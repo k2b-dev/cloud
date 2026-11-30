@@ -188,24 +188,80 @@ suite("first-login legal acceptance (isolated Postgres and Valkey)", () => {
     }
   });
 
-  test("the upgrade releases sign-ins that a later acceptance unlocked before, and no sign-in after a change", async () => {
+  test("the upgrade releases only sign-ins from before it that an acceptance unlocked, on every run and whatever the clocks say", async () => {
+    const migrate = async () => (await import("../../../core/src/migrate/core/auth.ts")).migrate();
     userId = crypto.randomUUID();
     await sql`INSERT INTO auth.users (id, uid, provider, profile) VALUES (${userId}::uuid, ${`legacy-${userId}`}, 'local', 'user')`;
     const legacy = await issue();
-    // the earlier acceptance wrote its row and left the flag; the request gate looked the row up
+    // a sign-in from before: no required version; the earlier acceptance wrote its row and left the flag
+    await sql`UPDATE auth.session_families SET legal_version = NULL WHERE user_id = ${userId}::uuid`;
     await sql`INSERT INTO auth.legal_acceptances (user_id, session_id, document_version, documents)
-      VALUES (${userId}::uuid, ${crypto.randomUUID()}::uuid, ${(await legalConsent.documents()).version}, '[]'::jsonb)`;
+      VALUES (${userId}::uuid, ${crypto.randomUUID()}::uuid, 'an-older-version', '[]'::jsonb)`;
     const changedId = crypto.randomUUID();
     await sql`INSERT INTO auth.users (id, uid, provider, profile) VALUES (${changedId}::uuid, ${`after-${changedId}`}, 'local', 'user')`;
+    // an acceptance of older documents, stamped after the sign-in by a clock that runs ahead
     await sql`INSERT INTO auth.legal_acceptances (user_id, accepted_at, session_id, document_version, documents)
-      VALUES (${changedId}::uuid, now() - interval '1 day', ${crypto.randomUUID()}::uuid, 'an-older-version', '[]'::jsonb)`;
+      VALUES (${changedId}::uuid, now() + interval '1 hour', ${crypto.randomUUID()}::uuid, 'an-older-version', '[]'::jsonb)`;
     userId = changedId;
     const waiting = await issue();
     expect(await session.authenticate(legacy)).toBeNull();
     expect(await session.authenticate(waiting)).toBeNull();
-    await (await import("../../../core/src/migrate/core/auth.ts")).migrate();
+    await migrate();
     expect((await session.authenticate(legacy))?.user.id).toBeDefined();
     expect(await session.authenticate(waiting)).toBeNull();
+    // a second boot changes nothing more
+    await migrate();
+    expect(await session.authenticate(waiting)).toBeNull();
+  });
+
+  test("an acceptance of documents that change while it waits for the lock is refused and lets nothing through", async () => {
+    userId = crypto.randomUUID();
+    await sql`INSERT INTO auth.users (id, uid, provider, profile) VALUES (${userId}::uuid, ${`race-${userId}`}, 'local', 'user')`;
+    const token = await issue();
+    const { version } = await legalConsent.documents();
+    // the operator's save holds the document's row, not yet committed, when the person confirms the version they saw
+    const saving = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const save = sql.begin(async (tx) => {
+      await settings.set("legal.terms.content", "Fixture terms, changed while confirming", tx);
+      saving.resolve();
+      await release.promise;
+    });
+    await saving.promise;
+    try {
+      let settled = false;
+      const confirming = accept(token, { accepted: true, version }).then((response) => {
+        settled = true;
+        return response;
+      });
+      await Bun.sleep(300);
+      expect(settled).toBe(false);
+      release.resolve();
+      await save;
+      await settings.invalidateSettingsCache(["legal.terms.content"]);
+      expect((await confirming).status).toBe(409);
+      expect(await session.authenticate(token)).toBeNull();
+      expect(await sql`SELECT 1 FROM auth.legal_acceptances WHERE user_id = ${userId}::uuid`).toHaveLength(0);
+      // the page shows the new version; confirming it goes on
+      expect((await accept(token, { accepted: true, version: (await legalConsent.documents()).version })).status).toBe(204);
+    } finally {
+      release.resolve();
+      await save.catch(() => {});
+      await settings.set("legal.terms.content", "Fixture terms");
+    }
+  });
+
+  test("two confirmations at once record one acceptance", async () => {
+    userId = crypto.randomUUID();
+    await sql`INSERT INTO auth.users (id, uid, provider, profile) VALUES (${userId}::uuid, ${`twice-${userId}`}, 'local', 'user')`;
+    const token = await issue();
+    const { version } = await legalConsent.documents();
+    const answers = await Promise.all([accept(token, { accepted: true, version }), accept(token, { accepted: true, version })]);
+    // the second one may find the sign-in already released before it starts (401) or under the lock (204)
+    expect(answers.map((answer) => answer.status).sort()).toContain(204);
+    expect(answers.every((answer) => answer.status === 204 || answer.status === 401)).toBe(true);
+    expect((await session.authenticate(token))?.user.id).toBe(userId);
+    expect(await sql`SELECT 1 FROM audit.events WHERE action = 'auth.legal.accept' AND target_id = ${userId}`).toHaveLength(1);
   });
 
   test("existing unflagged sessions survive the additive upgrade without fabricated acceptance", async () => {

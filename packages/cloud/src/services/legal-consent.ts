@@ -6,7 +6,7 @@ import { isAccountExpired } from "./account-model";
 import { audit } from "./audit";
 import { verifySessionToken } from "./identity";
 import { getIdentityRuntimeConfig } from "./identity/runtime-config";
-import { type LegalDocument, legalDocuments } from "./legal-documents";
+import { LEGAL_DOCUMENT_KEYS, type LegalDocument, legalDocuments } from "./legal-documents";
 import { toPgTextArray } from "./postgres";
 import { session } from "./session";
 import { sharedWorkstationIdleSeconds, withinIdleLimit } from "./session/shared-workstation";
@@ -89,12 +89,13 @@ export const legalConsent = {
   accept: async (c: Context, version: string) => {
     const pending = await legalConsent.pending(c);
     if (!pending) throw new HTTPException(401, { message: "Sign in again to continue." });
-    const current = await legalDocuments();
-    if (current.version !== version) throw new HTTPException(409, { message: "The documents changed. Reload and review them again." });
+    const stale = () => new HTTPException(409, { message: "The documents changed. Reload and review them again." });
+    // a quick answer for a page that shows an older version; the decision below is made under the locks
+    if ((await legalDocuments()).version !== version) throw stale();
     const familyIdle = withinIdleLimit(sql`sf.last_input_at`, await sharedWorkstationIdleSeconds());
     await sql.begin(async (tx) => {
-      const [user] = await tx<{ id: string; provider: "local" | "ipa"; profile: "guest" | "user" }[]>`
-        SELECT u.id, u.provider, u.profile FROM auth.users u JOIN auth.session_families sf ON sf.user_id = u.id
+      const [user] = await tx<{ id: string; provider: "local" | "ipa"; profile: "guest" | "user"; pending: boolean }[]>`
+        SELECT u.id, u.provider, u.profile, sf.legal_pending AS pending FROM auth.users u JOIN auth.session_families sf ON sf.user_id = u.id
         JOIN auth.signing_keys sk ON sk.kid = sf.signing_kid AND sk.state <> 'revoked'
         WHERE u.id = ${pending.user.id}::uuid AND sf.sid = ${pending.sid}::uuid
           AND u.auth_epoch = ${pending.authEpoch} AND sf.auth_epoch = u.auth_epoch
@@ -103,6 +104,16 @@ export const legalConsent = {
         FOR UPDATE OF u, sf
       `;
       if (!user || !(await isAccountAllowed(user, tx))) throw new HTTPException(401, { message: "Sign in again to continue." });
+      // an acceptance of this account that came first (another tab, a double submit) already let this sign-in go on
+      if (!user.pending) return;
+      // The documents as stored now, held until this acceptance commits: the administration's save of a document
+      // takes the same advisory locks, and every write locks its row. A version published meanwhile is refused here,
+      // so no sign-in that waits for newer documents is let through by an acceptance of older ones.
+      for (const key of LEGAL_DOCUMENT_KEYS) await tx`SELECT pg_advisory_xact_lock(hashtext(${`settings:${key}`}))`;
+      await tx`SELECT key FROM settings.entries WHERE key = ANY(${toPgTextArray(LEGAL_DOCUMENT_KEYS)}::text[]) FOR SHARE`;
+      const stored = await settings.readStates(LEGAL_DOCUMENT_KEYS, tx);
+      const current = await legalDocuments(async (key) => stored.get(key)?.value);
+      if (current.version !== version) throw stale();
       const documents = JSON.stringify(current.documents);
       await tx`
         INSERT INTO auth.legal_acceptances (user_id, session_id, document_version, documents)
@@ -110,8 +121,8 @@ export const legalConsent = {
         ON CONFLICT (user_id) DO UPDATE SET accepted_at = now(), session_id = EXCLUDED.session_id,
           document_version = EXCLUDED.document_version, documents = EXCLUDED.documents
       `;
-      // The person agreed to the current version, so every sign-in of theirs that waits for it may continue. Sign-in
-      // holds the same user row while it decides, so no sign-in falls between the two.
+      // The person agreed to the newest documents, which settles every earlier version a sign-in of theirs waits for.
+      // Sign-in holds the same user row while it decides, so no sign-in falls between the two.
       await tx`
         UPDATE auth.session_families SET legal_pending = false
         WHERE user_id = ${pending.user.id}::uuid AND legal_pending AND revoked_at IS NULL

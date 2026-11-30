@@ -271,11 +271,12 @@ const insertFamily = async (
   if (!activeKey) throw new Error(SIGNER_INACTIVE);
   await tx`
     INSERT INTO auth.session_families (
-      sid, user_id, auth_epoch, signing_kid, issued_at, expires_at, created_request_id, created_user_agent, legal_pending, pwa_device_id, app_device_id,
-      last_input_at
+      sid, user_id, auth_epoch, signing_kid, issued_at, expires_at, created_request_id, created_user_agent, legal_pending, legal_version,
+      pwa_device_id, app_device_id, last_input_at
     ) VALUES (${sid}, ${userId}, ${epoch}, ${signer.kid}, ${issuedAt}, ${expiresAt}, ${requestId}, ${userAgent},
       NOT EXISTS (SELECT 1 FROM auth.legal_acceptances WHERE user_id = ${userId}::uuid
-        AND (${legalVersion}::text IS NULL OR document_version = ${legalVersion})), ${options.pwaDeviceId ?? null}, ${options.appDeviceId ?? null},
+        AND (${legalVersion}::text IS NULL OR document_version = ${legalVersion})), ${legalVersion},
+      ${options.pwaDeviceId ?? null}, ${options.appDeviceId ?? null},
       ${options.sharedWorkstation && !options.pwaDeviceId ? issuedAt : null})
   `;
   if (options.sharedWorkstation && !options.pwaDeviceId)
@@ -410,10 +411,10 @@ const copyFamily = async (tx: SQL, from: string, to: { sid: string; authEpoch: n
   const [copied] = await tx<{ last_input_at: Date | null }[]>`
     INSERT INTO auth.session_families (
       sid, user_id, auth_epoch, signing_kid, issued_at, expires_at, created_request_id, created_user_agent, legal_pending,
-      pwa_device_id, app_device_id, last_input_at
+      legal_version, pwa_device_id, app_device_id, last_input_at
     )
     SELECT ${to.sid}::uuid, user_id, ${to.authEpoch}, ${to.kid}, issued_at, expires_at,
-      created_request_id, created_user_agent, legal_pending, pwa_device_id, app_device_id, last_input_at
+      created_request_id, created_user_agent, legal_pending, legal_version, pwa_device_id, app_device_id, last_input_at
     FROM auth.session_families WHERE sid = ${from}::uuid
     RETURNING last_input_at
   `;
