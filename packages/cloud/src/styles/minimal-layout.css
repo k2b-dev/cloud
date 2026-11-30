@@ -103,6 +103,114 @@
   border-bottom: 0;
 }
 
+/* The Empfang frame (`MinimalLayout reception`, cloud-dev/core-besucherseiten-v2): a faint wash of the house colour
+   at the top, the plate of who runs this door, and one calm column centred in the window; the footer stays quiet.
+   Four widths: a form, a share, a document, a place's wide page. Plain CSS on the server's markup: the column keeps
+   its place in every state, light and dark, from the phone to a wide screen. */
+.minimal-layout-main[data-reception] {
+  --reception-wash: color-mix(in srgb, var(--k2-primary) 9%, transparent);
+  --reception-wash-2: color-mix(in srgb, var(--k2-primary) 4%, transparent);
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  padding: 48px 16px 7vh;
+  background:
+    linear-gradient(180deg, var(--reception-wash) 0, var(--reception-wash-2) 160px, transparent 440px),
+    var(--k2-surface);
+}
+
+@media screen {
+  .dark .minimal-layout-main[data-reception],
+  .minimal-layout-main[data-reception].dark,
+  [data-theme="dark"] .minimal-layout-main[data-reception] {
+    --reception-wash: color-mix(in srgb, var(--k2-primary) 15%, transparent);
+    --reception-wash-2: color-mix(in srgb, var(--k2-primary) 5%, transparent);
+  }
+}
+
+.minimal-layout > .minimal-layout-main[data-reception] {
+  height: auto;
+}
+
+.minimal-reception-col {
+  width: 100%;
+  max-width: 360px;
+  min-width: 0;
+}
+
+.minimal-layout-main[data-reception="share"] > .minimal-reception-col {
+  max-width: 480px;
+}
+
+.minimal-layout-main[data-reception="document"] > .minimal-reception-col {
+  max-width: 640px;
+}
+
+.minimal-layout-main[data-reception="wide"] > .minimal-reception-col {
+  max-width: 960px;
+}
+
+/* the plate: who runs this door; its name is the one large type of the page */
+.minimal-reception-plate {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.minimal-reception-logo {
+  flex: none;
+  width: auto;
+  height: 40px;
+  margin-top: -3px;
+}
+
+.minimal-reception-who {
+  flex: 1;
+  min-width: 0;
+}
+
+.minimal-reception-who > p {
+  margin: 0;
+}
+
+.minimal-reception-house {
+  font: var(--k2-t-figure);
+  letter-spacing: -0.01em;
+  color: var(--k2-text);
+  overflow-wrap: anywhere;
+}
+
+.minimal-reception-meta {
+  margin-top: 4px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  overflow-wrap: anywhere;
+}
+
+.minimal-reception-plate > :last-child:not(.minimal-reception-who) {
+  flex: none;
+  align-self: center;
+}
+
+.minimal-reception-task {
+  margin-top: 40px;
+}
+
+/* in the Empfang frame the legal links read as one line: a middle dot between them */
+.minimal-layout-footer[data-ui="v2"][data-reception] nav a + a::before {
+  content: "·";
+  padding-right: 8px;
+  margin-left: -8px;
+  color: var(--k2-subtle);
+}
+
+/* the house that runs the door, quiet in the footer, while a place shows its own plate on top */
+.minimal-reception-operator {
+  width: 100%;
+  text-align: center;
+  color: var(--k2-subtle);
+}
+
 /* The visitor footer on v2: the legal links and the language and theme menus, quiet, centred, in v2's words and
    lines. On touch screens every control is at least 44 px tall. */
 .minimal-layout-footer[data-ui="v2"] {
