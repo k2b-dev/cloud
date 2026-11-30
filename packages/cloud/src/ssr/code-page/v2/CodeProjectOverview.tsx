@@ -1,12 +1,17 @@
 import { useToast } from "@k2b/ui/v2";
 import { For, type JSX, Show } from "solid-js";
 import { codeOwnPath } from "../../../contracts/code-routes";
+import { missingCodeChat } from "../CodeChatBinding";
 import type { CodeLive } from "../CodeLiveStrip";
-import type { CodePageAutomation, CodePageData, CodePageReady, CodePageRun } from "../data";
+import type { CodeChatBinding, CodePageAutomation, CodePageData, CodePageReady, CodePageRun } from "../data";
 import { opensPage, routeTitle, timing } from "../launch";
 import { personal, sentence, withQuery } from "../page-kit";
 import type { CodeProjectText } from "./CodeProject";
 import { copyText, RunRow } from "./parts";
+
+/** The chooser loads only when the owner opens it, as on the v1 page. */
+export const chooseChat = (codeId: string, binding: CodeChatBinding, text: CodeProjectText) =>
+  import("../CodeChatChooser").then((module) => module.openCodeChatChooser({ codeId, binding, text }));
 
 /** The overview shows this many of the newest runs; the Runs tab has them all. */
 const RECENT = 5;
@@ -55,6 +60,11 @@ export function CodeProjectOverview(props: {
     return current?.state === "visible" ? current.text : null;
   };
   const database = () => props.state.code.database;
+  // Only Code that writes to a chat has one; its read model lists the chat as a target it may write to.
+  const writesToChat = () =>
+    props.state.chatBinding !== undefined &&
+    (Boolean(missingCodeChat(props.state)) ||
+      (props.state.words?.current?.mayDo.items ?? []).some((row) => row.target?.ref.type === "core.ai.chat"));
   const megabytes = (bytes: number) => (bytes / 1_000_000).toLocaleString(props.text.locale(), { maximumFractionDigits: 1 });
   return (
     <div class="cp-cols">
@@ -220,6 +230,33 @@ export function CodeProjectOverview(props: {
                   : v().runsAsOwnerText
                 : v().runsAsYouText}
             </p>
+          </Show>
+          <Show when={writesToChat()}>
+            {/* The chat personal Code writes to with chat.send: named for its owner, who may choose another one. */}
+            <dl class="cp-kv cp-after">
+              <div>
+                <dt>{v().chat}</dt>
+                <dd>
+                  <Show when={props.state.chatBinding} fallback={<span class="cp-muted">{t().chatReadFailed}</span>}>
+                    {(binding) => (
+                      <>
+                        <span>
+                          {(() => {
+                            const chat = binding().chat;
+                            return chat?.state === "available" ? chat.title : chat?.state === "hidden" ? v().chatHidden : v().chatNone;
+                          })()}
+                        </span>
+                        <Show when={binding().canChange}>
+                          <button type="button" class="cp-tact" onClick={() => void chooseChat(props.state.code.id, binding(), props.text)}>
+                            {binding().chat?.state === "available" ? t().chatChooseOther : t().chatChoose}
+                          </button>
+                        </Show>
+                      </>
+                    )}
+                  </Show>
+                </dd>
+              </div>
+            </dl>
           </Show>
           <Show when={editor()}>
             <dl class="cp-kv cp-after">

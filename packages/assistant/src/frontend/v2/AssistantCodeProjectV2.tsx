@@ -13,7 +13,8 @@ export default function AssistantCodeProjectV2(props: { data: CodePageData }) {
   const locale = useLocale();
   const label = () => props.data.owner.title || viewText(locale()).myCode;
   return (
-    <Pane label={label()}>
+    // On the phone the sidebar is out of sight: the way back to the list stands above the project's own head.
+    <Pane label={label()} back={{ label: viewText(locale()).myCode, href: "/app/assistant?code=1" }} ownHead>
       <Canvas label={label()} height="fill">
         <CodeProject data={props.data} />
       </Canvas>

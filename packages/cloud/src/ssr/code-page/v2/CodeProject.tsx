@@ -6,17 +6,18 @@ import { z } from "zod";
 import { openPanel } from "../../../browser/panel";
 import { invokeCapabilityWithDataSchema } from "../../../capabilities/client";
 import { openActivationDialog, switchOnReady } from "../CodeActivation";
+import { missingCodeChat } from "../CodeChatBinding";
 import { runItems } from "../CodeLaunch";
 import { createCodeLive } from "../CodeLiveStrip";
 import { lastFinishedRun } from "../CodeOverview";
 import { CodeSecretsTab } from "../CodeSecrets";
 import { CodeVersions } from "../CodeVersions";
 import { followCodeRuns } from "../code-live";
-import type { CodePageData, CodePageReady } from "../data";
+import type { CodeChatBinding, CodePageData, CodePageReady } from "../data";
 import { type PageText, personal, usePageText, withQuery } from "../page-kit";
 import { createRunAction } from "../run-action";
 import { CodeProjectFiles } from "./CodeProjectFiles";
-import { CodeProjectOverview } from "./CodeProjectOverview";
+import { CodeProjectOverview, chooseChat } from "./CodeProjectOverview";
 import { CodeProjectRuns } from "./CodeProjectRuns";
 import { type CodeProjectMessages, codeProjectMessages } from "./messages";
 import { copyText, Empty } from "./parts";
@@ -99,7 +100,7 @@ function Ready(props: { data: CodePageData; state: CodePageReady; text: CodeProj
   const paused = () => code().state === "paused";
   const name = () => (personal(props.data) ? props.data.owner.title : t().accountName({ name: props.data.owner.title }));
   const [busy, setBusy] = createSignal(false);
-  const setPaused = async (pause: boolean) => {
+  const setPaused = async (pause: boolean): Promise<void> => {
     if (busy()) return;
     setBusy(true);
     const result = await invokeCapabilityWithDataSchema(
@@ -277,7 +278,63 @@ function Facts(props: { state: CodePageReady; data: CodePageData; text: CodeProj
   );
 }
 
-/** The one thing that needs someone, right in the head: a pause, or a version that waits. */
+/**
+ * Personal Code writes to a chat it does not have (never chosen, archived or deleted): it writes nothing until its owner
+ * chooses one or restores the archived chat; anyone else learns who can. The words are the v1 page's.
+ */
+function ChatMissing(props: { state: CodePageReady; binding: CodeChatBinding; text: CodeProjectText }) {
+  const t = props.text.t;
+  const v = props.text.v;
+  const toast = useToast();
+  const [restoring, setRestoring] = createSignal(false);
+  const chat = () => missingCodeChat(props.state);
+  const title = () => {
+    const current = chat();
+    if (!current || current.state === "unbound") return t().chatUnbound;
+    if (current.title) return t().chatMissingArchived({ title: current.title });
+    return current.reason === "deleted" ? t().chatMissingGone : t().chatMissingSome;
+  };
+  const archived = () => {
+    const current = chat();
+    return current?.state === "unavailable" && current.reason === "archived" && current.id ? current.id : null;
+  };
+  const restore = async (id: string): Promise<void> => {
+    if (restoring()) return;
+    setRestoring(true);
+    const response = await fetch(`/api/ai/conversations/${encodeURIComponent(id)}/restore`, {
+      method: "POST",
+      credentials: "same-origin",
+    }).catch(() => null);
+    setRestoring(false);
+    if (!response?.ok) {
+      toast(t().chatRestoreFailed, { status: "bad", retry: () => restore(id) });
+      return;
+    }
+    refreshCurrentPath();
+  };
+  return (
+    <p class="cp-problem" data-tone="bad">
+      <i class="ti ti-alert-circle" aria-hidden="true" />
+      <span>
+        {title()} {props.binding.canChange ? "" : t().chatMissingOther}
+      </span>
+      <Show when={props.binding.canChange}>
+        <button type="button" class="cp-link" onClick={() => void chooseChat(props.state.code.id, props.binding, props.text)}>
+          {t().chatChoose}
+        </button>
+        <Show when={archived()}>
+          {(id) => (
+            <button type="button" class="cp-link" aria-busy={restoring() ? "true" : undefined} onClick={() => void restore(id())}>
+              {v().chatRestore}
+            </button>
+          )}
+        </Show>
+      </Show>
+    </p>
+  );
+}
+
+/** The one thing that needs someone, right in the head: a pause, a missing chat, or a version that waits. */
 function Problem(props: { state: CodePageReady; data: CodePageData; text: CodeProjectText; onActivate: () => void }) {
   const v = props.text.v;
   const waiting = () => props.state.proposal ?? props.state.waiting;
@@ -288,6 +345,9 @@ function Problem(props: { state: CodePageReady; data: CodePageData; text: CodePr
           <i class="ti ti-player-pause" aria-hidden="true" />
           <span>{props.state.code.pausedAt ? v().pausedOn({ date: props.text.day(props.state.code.pausedAt) }) : v().pausedNow}</span>
         </p>
+      </Match>
+      <Match when={missingCodeChat(props.state) && props.state.chatBinding}>
+        {(binding) => <ChatMissing state={props.state} binding={binding()} text={props.text} />}
       </Match>
       <Match when={waiting()}>
         {(version) => (
