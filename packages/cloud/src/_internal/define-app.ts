@@ -117,6 +117,7 @@ import { normalizeLocale } from "../shared/locale";
 import { escapeHtml } from "../shared/markdown/shared";
 import { type CloudThemePreference, readThemePreferenceFromCookieHeader, themeBootstrapScript } from "../shared/theme";
 import { appAccentStyle, appV2InkStyle } from "../ssr/app-appearance";
+import { deferShellData } from "../ssr/shell-preload";
 import { validateAppAppearance } from "./app-appearance";
 import { appFaviconHref } from "./app-favicon";
 import { compileAppPresentation } from "./app-presentation";
@@ -733,20 +734,23 @@ export const defineApp = <
         return;
       }
       if (c.get("page").installable) return;
-      await Promise.all([
-        preloadLayoutAnnouncements(c),
-        preloadLayoutHelp(c),
-        user ? preloadPanelConsent(c) : undefined,
-        user ? readRailSnapshot(user).then((snapshot) => c.set("railPreferences", snapshot)) : undefined,
-        user ? preloadAdminCodeApprovals(c) : undefined,
-        // An unreadable preference keeps the page: Layout then applies the default, the privacy screen after two minutes.
-        user
-          ? screenPreferences.get(user.id).then(
-              (screen) => (c.get("page").screen = screen),
-              () => undefined,
-            )
-          : undefined,
-      ]);
+      // read only when the page shows the shell: `Layout` asks for it, a page without the shell reads none of it (#4889)
+      deferShellData(c, () =>
+        Promise.all([
+          preloadLayoutAnnouncements(c),
+          preloadLayoutHelp(c),
+          user ? preloadPanelConsent(c) : undefined,
+          user ? readRailSnapshot(user).then((snapshot) => c.set("railPreferences", snapshot)) : undefined,
+          user ? preloadAdminCodeApprovals(c) : undefined,
+          // An unreadable preference keeps the page: Layout then applies the default, the privacy screen after two minutes.
+          user
+            ? screenPreferences.get(user.id).then(
+                (screen) => (c.get("page").screen = screen),
+                () => undefined,
+              )
+            : undefined,
+        ]),
+      );
     }),
     createPageResponses(html, opts.id, (c) => ({ installable: requestInstallable(c.req.path) })),
   );
