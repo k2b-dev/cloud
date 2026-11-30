@@ -376,6 +376,8 @@ const loadCalendarState = async (params: {
       from: from.toISOString(),
       to: itemsTo.toISOString(),
       dateConfig: params.dateConfig,
+      // the month and the week draw what was done in their days too, struck through (mockup v7)
+      includeCompleted: calendarView === "month" || calendarView === "week",
     }),
     calendarView === "day" && params.includeTray !== false
       ? loadCalendarTray({ spaceId: params.spaceId, filter: params.calendarFilter, userId: params.user.id, dateConfig: params.dateConfig })

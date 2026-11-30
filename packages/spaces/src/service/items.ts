@@ -132,6 +132,7 @@ type DbCalendarItem = {
   recurrence_exdate: Date[] | null;
   recurring_event_id: string | null;
   recurrence_id: Date | null;
+  completed_at: Date | null;
 };
 
 type DbOverlapItem = {
@@ -1608,6 +1609,8 @@ const mapCalendarRow = (r: DbCalendarItem, tags: SpaceTag[], assignees: SpaceIte
   recurrence: mapRecurrence(r),
   recurringEventId: r.recurring_event_id,
   recurrenceId: r.recurrence_id?.toISOString() ?? null,
+  // only a completed item carries the key (the page props keep an undefined one), so open ones add no bytes
+  ...(r.completed_at ? { completedAt: r.completed_at.toISOString() } : {}),
   tags,
   assignees,
   activeBlockerCount,
@@ -3103,6 +3106,11 @@ export const listCalendar = async (
     sourceRootIds?: string[];
     /** Cloud calendar source: intersect the caller selection inside the permission-aware query. */
     sourceSpaceIds?: string[];
+    /**
+     * Also what was completed in the range, as a Space's month and week draw it (struck through). A completed series
+     * stays out: only its own rows have dates, so the range bounds what this adds.
+     */
+    includeCompleted?: boolean;
   },
 ): Promise<CalendarItem[]> => {
   const { from, to } = params;
@@ -3123,6 +3131,9 @@ export const listCalendar = async (
   const sourceMatch = params.sourceRootIds
     ? sql`COALESCE(i.recurring_event_id, i.id) = ANY(${toPgUuidArray(params.sourceRootIds)}::uuid[])`
     : sql`true`;
+  const completedMatch = params.includeCompleted
+    ? sql`(i.completed_at IS NULL OR i.recurrence_rrule IS NULL)`
+    : sql`i.completed_at IS NULL`;
 
   // Use subquery to get accessible space IDs first, then query items
   const rows = await sql<DbCalendarItem[]>`
@@ -3138,11 +3149,11 @@ export const listCalendar = async (
     )
     SELECT i.id, i.space_id, i.column_id, s.name as space_name, s.color as space_color,
            i.title, i.description, i.location, i.url, i.starts_at, i.ends_at, i.all_day, i.deadline, i.deadline_date::text AS deadline_date, i.priority,
-           i.recurrence_rrule, i.recurrence_dtstart, i.recurrence_exdate, i.recurring_event_id, i.recurrence_id
+           i.recurrence_rrule, i.recurrence_dtstart, i.recurrence_exdate, i.recurring_event_id, i.recurrence_id, i.completed_at
     FROM spaces.items i
     JOIN spaces.spaces s ON i.space_id = s.id
     WHERE i.space_id IN (SELECT id FROM accessible_spaces)
-      AND i.completed_at IS NULL
+      AND ${completedMatch}
       AND ${typeMatch}
       AND ${priorityMatch}
       AND ${columnMatch}
@@ -3212,13 +3223,20 @@ export const listCalendar = async (
     if (params.sourceLimit !== undefined && completed.length > params.sourceLimit) {
       throw new CalendarReadLimitError("Calendar source limit exceeded; narrow the date range or select one Space.");
     }
+    // A completed replacement among the rows (with `includeCompleted`) takes its slot as an override itself.
+    const listed = new Set(
+      items.filter((item) => item.recurringEventId && item.recurrenceId).map((item) => `${item.recurringEventId}|${item.recurrenceId}`),
+    );
     for (const event of recurringEvents) {
       if (!event.recurrence) continue;
       event.recurrence = {
         ...event.recurrence,
         exdate: [
           ...(event.recurrence.exdate ?? []),
-          ...completed.filter((child) => child.recurring_event_id === event.id).map((child) => child.recurrence_id.toISOString()),
+          ...completed
+            .filter((child) => child.recurring_event_id === event.id)
+            .map((child) => child.recurrence_id.toISOString())
+            .filter((recurrenceId) => !listed.has(`${event.id}|${recurrenceId}`)),
         ],
       };
     }

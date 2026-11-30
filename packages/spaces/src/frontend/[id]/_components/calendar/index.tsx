@@ -94,7 +94,8 @@ const toCalendarEvent = (
     allDay: isAllDayCalendarItem(item, view),
     colorHex: calendarItemColors(item, filter.colorBy, columns).color,
     display: isDeadline ? "marker" : undefined,
-    checked: calendarCheckable(item) ? false : undefined,
+    // a task done in the range stays on its day, struck through (the month and the week load them, mockup v7)
+    checked: isDeadline && item.completedAt ? true : calendarCheckable(item) ? false : undefined,
     // The checkbox marker and the flag are visual only, so the accessible name says what they show.
     accessibleDetail:
       [isDeadline ? t.deadline : null, isCalendarFlagged(item) ? `${t.priority}: ${item.priority === "urgent" ? t.urgent : t.high}` : null]
@@ -711,7 +712,7 @@ export default function Calendar(props: CalendarProps) {
     } catch (error) {
       throw failed(error);
     }
-    // A completed task leaves the calendar with the refresh, so the toast confirms it and offers Undo.
+    // The toast confirms it and offers Undo; the month and the week keep the task struck through, the day lets it go.
     confirmCompletion({ spaceId: props.spaceId, previous, changed, currentUserId: props.currentUserId }, t);
     reconcileAfterWrite();
   };

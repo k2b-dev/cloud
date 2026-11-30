@@ -109,7 +109,12 @@ function MonthContent(props: {
   return (
     <>
       <Show when={props.task}>
-        <span class="sp-cal-rg" aria-hidden="true" />
+        {/* a done task: the ring filled with a check, its title struck through (mockup v7 `.rg.on`, `.ce.tk.done`) */}
+        <span class="sp-cal-rg" data-on={props.event.checked ? "" : undefined} aria-hidden="true">
+          <Show when={props.event.checked}>
+            <i class="ti ti-check" />
+          </Show>
+        </span>
       </Show>
       <Show when={props.busy}>
         <i class="ti ti-lock sp-cal-rp" aria-hidden="true" />
@@ -117,7 +122,12 @@ function MonthContent(props: {
       <Show when={props.context.leadingTime}>
         <span class="sp-cal-tm">{props.context.leadingTime}</span>
       </Show>
-      <span class="sp-cal-t" data-calendar-title="" data-spaces-calendar-item="">
+      <span
+        class="sp-cal-t"
+        data-done={props.task && props.event.checked ? "" : undefined}
+        data-calendar-title=""
+        data-spaces-calendar-item=""
+      >
         {props.event.title}
       </span>
       <Show when={props.event.recurrence}>

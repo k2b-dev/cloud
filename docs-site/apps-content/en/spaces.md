@@ -341,8 +341,10 @@ selection.
 The calendar offers day, week, month, and year views. Below the day view, a
 row shows up to five overdue open tasks of the Space and up to five open tasks
 without a deadline assigned to you, each with **Show all** for the list view
-with the same query. Spaces no longer has a timeline view; an old link with
-`cv=timeline` opens the month view of its day.
+with the same query. The week and the month also show what was completed in
+their days: a done task keeps its place, struck through, with a check in its
+ring. Spaces no longer has a timeline view; an old link with `cv=timeline`
+opens the month view of its day.
 
 The month scrolls up and down through week rows, with the weekday names
 kept on top. The title follows the month in the center; other months' days
