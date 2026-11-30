@@ -86,11 +86,11 @@ test("rendered documents default to private, no-store so Back revalidates signed
   expect((await app.request("/old")).headers.get("cache-control")).toBeNull();
 });
 
-test("a rendered page names the session generation it was rendered under, and a page without one names none", async () => {
+test("a rendered page names the session generation its request carried, and a page without one names none", async () => {
   const app = new Hono().get("/", ...ssr(() => () => "Page")).get(
     "/signed-in",
     ...ssr((context) => {
-      // A sign-in during this request starts a new generation; the page belongs to it.
+      // A sign-in during this request starts a new generation; the page still names the one it was requested under.
       nextGeneration(context);
       return () => "Welcome";
     }),
@@ -100,5 +100,6 @@ test("a rendered page names the session generation it was rendered under, and a 
   const signedIn = await app.request("/signed-in", { headers: { Cookie: "cloud_sg=g1" } });
   const fresh = signedIn.headers.get("set-cookie")?.match(/cloud_sg=([^;]+)/)?.[1];
   expect(fresh).toMatch(/^[a-f0-9]{32}$/);
-  expect(signedIn.headers.get("nav-generation")).toBe(fresh!);
+  expect(signedIn.headers.get("nav-generation")).toBe("g1");
+  expect(fresh).not.toBe("g1");
 });
