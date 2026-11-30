@@ -13,6 +13,7 @@ mock.module("@k2b/cloud/server", () => ({
 }));
 
 let answer: { result: PreviewReadResult; immutable: boolean } | FilesError = new FilesError("not_found", 404);
+let lease: { url: string; method: "GET"; expires: string } | FilesError = new FilesError("not_found", 404);
 const requests: unknown[] = [];
 mock.module("./service", () => ({
   FilesError,
@@ -22,6 +23,11 @@ mock.module("./service", () => ({
       requests.push({ call, input });
       if (answer instanceof FilesError) throw answer;
       return answer;
+    },
+    downloadById: async (call: unknown, id: string, options: unknown) => {
+      requests.push({ call, id, options });
+      if (lease instanceof FilesError) throw lease;
+      return lease;
     },
   },
 }));
@@ -99,4 +105,31 @@ test("an entry ref longer than any Files hands out is rejected before the servic
   requests.length = 0;
   expect((await picture("x".repeat(513))).status).toBe(400);
   expect(requests).toEqual([]);
+});
+
+const download = (id = "entry-id") => api.request(`/entries/${encodeURIComponent(id)}/download`);
+
+test("a download link checks access when it is followed, then sends the browser to a fresh direct download", async () => {
+  requests.length = 0;
+  lease = { url: "https://files.example.test/lease/abc", method: "GET", expires: "2026-11-29T12:01:00Z" };
+  const response = await download("p:abc");
+  expect(response.status).toBe(302);
+  expect(response.headers.get("location")).toBe("https://files.example.test/lease/abc");
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  // A GET link changes nothing: the route asks for the lease without remembering the entry as recently opened.
+  expect(requests).toEqual([
+    { call: expect.objectContaining({ accessSubject: testCall(testActor).accessSubject }), id: "p:abc", options: { remember: false } },
+  ]);
+});
+
+test("a refused, missing, or folder download answers with the same 404", async () => {
+  const answers = [];
+  for (const failure of [new FilesError("not_found", 404), new FilesError("forbidden", 403), new FilesError("not_file", 400)]) {
+    lease = failure;
+    const response = await download();
+    expect(response.status).toBe(404);
+    expect(response.headers.get("location")).toBeNull();
+    answers.push(await response.json());
+  }
+  expect(answers).toEqual(Array(3).fill({ code: "not_found", message: "The requested path or identity was not found." }));
 });
