@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 
-import { Bar, Button, Chip, FilterBar, HeadSearch, List, ListOrder, Nav, Pane, Path, Row, Workspace } from "../src/v2";
+import { Bar, Button, Canvas, Chip, FilterBar, HeadSearch, List, ListOrder, Menu, Nav, Pane, Path, Row, Workspace } from "../src/v2";
 import { defineListQuery, field, type ListQueryStateOf } from "../src/v2/list-query";
 
 // A list whose head holds its filters while none is set, as a space shows its cards: "Status ist Aktiv" is the list's
@@ -98,9 +98,70 @@ const BareScreen = (props: { search: string }) => {
   );
 };
 
+// `?_inline`: a calendar's own toolbar holds the bar (`inline`, spaces-v2-mockup v7 "6 · Calendar"): "Heute ‹ ›
+// November 2026", then "● 3 überfällig · Filter · 43 Einträge · Monat ▾ · Tags" on the one line of the host
+const InlineScreen = (props: { search: string }) => {
+  const [state, setState] = createSignal<State>(query.parse(props.search).state);
+  const [range, setRange] = createSignal("month");
+  return (
+    <Workspace>
+      <Pane label="Kalender" head={<Bar start={<Path label="Ort" items={[{ label: "Werkstatt" }]} />} />}>
+        <Canvas label="Kalender" height={120}>
+          <div data-host-toolbar="" style={{ display: "flex", "align-items": "center", gap: "8px", padding: "8px 16px" }}>
+            <Button>Heute</Button>
+            {/* the arrows close together, as the mockup's */}
+            <span style={{ display: "flex", "margin-inline": "-6px" }}>
+              <Button variant="ghost" icon="chevron-left" label="Zurück" />
+              <Button variant="ghost" icon="chevron-right" label="Weiter" />
+            </span>
+            <strong style={{ "white-space": "nowrap" }}>November 2026</strong>
+            <FilterBar
+              inline
+              query={query}
+              state={state()}
+              onChange={setState}
+              results="43 Einträge"
+              quick={
+                <Chip status="bad" onClick={() => {}}>
+                  3 überfällig
+                </Chip>
+              }
+              display={[
+                {
+                  title: "Zeitraum",
+                  choice: range(),
+                  onChoose: setRange,
+                  items: [
+                    { label: "Monat", value: "month", icon: "calendar-month" },
+                    { label: "Woche", value: "week", icon: "calendar-week" },
+                  ],
+                },
+              ]}
+              // the host leaves its colour choice out on the phone, as the mockup's calendar does: its line has no room
+              end={
+                innerWidth >= 768 ? (
+                  <Menu
+                    variant="text"
+                    icon="palette"
+                    label="Farbe nach: Tags"
+                    items={[{ title: "Farbe nach", items: [{ label: "Tags", value: "tags" }] }]}
+                  >
+                    Tags
+                  </Menu>
+                ) : undefined
+              }
+            />
+          </div>
+        </Canvas>
+      </Pane>
+    </Workspace>
+  );
+};
+
 export const FilterHeadScreen = (props: { search: string }) => {
   if (new URLSearchParams(props.search).has("_own")) return <OwnGroupScreen search={props.search} />;
   if (new URLSearchParams(props.search).has("_bare")) return <BareScreen search={props.search} />;
+  if (new URLSearchParams(props.search).has("_inline")) return <InlineScreen search={props.search} />;
   const [state, setState] = createSignal<State>(query.parse(props.search).state);
   // `?full`: a sidebar (the list pane under 1200 px, a head row of 48) and a head end of a search, two deeds and "+"
   const full = new URLSearchParams(props.search).has("full");

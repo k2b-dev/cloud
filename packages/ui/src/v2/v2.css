@@ -8872,6 +8872,42 @@
   color: var(--k2-app-text);
   font-weight: 600;
 }
+/* A bar in a host's own toolbar (`inline`, a calendar's header): no edge and no room for statements, one line in quiet
+   words in the order of the mockup (v7 "6 · Calendar"): the quick filter, "Filter" with the number of set fields (it
+   opens the sheet), the count, the menus of how the list shows, then `end` */
+.k2-ui .k2-fbar[data-inline] {
+  /* at the host's end, by its margin: what has no room runs past the end, never back over the host's own parts */
+  flex: 0 1 auto;
+  margin-left: auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  min-height: 0;
+  padding: 0;
+  border-bottom: 0;
+}
+.k2-ui .k2-fbar[data-inline] > .k2-fbar-flow {
+  display: none;
+}
+.k2-ui .k2-fbar[data-inline] > .k2-btn {
+  display: inline-flex;
+  flex: none;
+}
+.k2-ui .k2-fbar[data-inline] > .k2-fbar-tail {
+  display: contents;
+}
+.k2-ui .k2-fbar[data-inline] > .k2-fbar-tail > * {
+  order: 2;
+  flex: none;
+}
+.k2-ui .k2-fbar[data-inline] > .k2-fbar-tail > .k2-fbar-quick {
+  order: -1;
+}
+/* the display menus stand in no box of their own (`display: contents`): their buttons take the order */
+.k2-ui .k2-fbar[data-inline] > .k2-fbar-tail > :is(.k2-fbar-results, .k2-fbar-display),
+.k2-ui .k2-fbar[data-inline] > .k2-fbar-tail > .k2-fbar-display > * {
+  order: 1;
+}
 
 /* Statement: ONE surface, tinted in the app colour: field · word · values, and a small round × inside it.
    rest: tint · hover: the whole statement a step stronger · pressed: one more · open (its editor): 1 px app line
@@ -9593,6 +9629,34 @@
   }
   .k2-ui .k2-pop.k2-fpop {
     width: calc(100vw - 16px);
+  }
+  /* in a host's toolbar (`inline`) the bar keeps its one line and gives no room away to a scroller: the count and the
+     quick filter leave (the host shows the quick filter in a line of its own, mockup v7), and the words of "Filter"
+     and of the menus of how the list shows give way to their symbols */
+  .k2-ui .k2-fbar[data-inline] {
+    overflow: visible;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .k2-ui .k2-fbar[data-inline] > .k2-fbar-tail > :is(.k2-fbar-results, .k2-fbar-quick),
+  .k2-ui .k2-fbar[data-inline] :is(.k2-fbar-order, .k2-fbar-view) {
+    display: none;
+  }
+  .k2-ui .k2-fbar[data-inline] > .k2-fbar-tail > :not(.k2-fbar-results, .k2-fbar-quick, .k2-fbar-more, .k2-fbar-gap) {
+    display: inline-flex;
+  }
+  .k2-ui .k2-fbar[data-inline] > .k2-btn .k2-fbar-n {
+    margin-left: 0;
+  }
+  /* a part that shows only its symbol keeps a symbol's narrow room */
+  .k2-ui .k2-fbar[data-inline] > .k2-btn,
+  .k2-ui .k2-fbar[data-inline] .k2-fbar-display .k2-btn {
+    padding-inline: 6px;
+    gap: 2px;
+  }
+  .k2-ui .k2-fbar[data-inline] > .k2-btn .k2-fbar-word,
+  .k2-ui .k2-fbar[data-inline] .k2-fbar-display .k2-btn > .k2-btn-label {
+    display: none;
   }
 }
 

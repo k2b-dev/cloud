@@ -376,3 +376,58 @@ test("in a list of 480 px and narrower with a filter the note gives up its words
     expect(seen).toContain(false);
   });
 });
+
+// A bar inside a host's own toolbar (`inline`, the calendar of spaces-v2-mockup v7 "6 · Calendar"): no edge of its own
+// and no room for statements, one line "● 3 überfällig · Filter · 43 Einträge · Monat ▾ · Tags" in quiet words; a set
+// filter shows as the number on "Filter", which opens the sheet. On the phone the words give way to their symbols.
+for (const [width, search] of [
+  [1440, "?_inline"],
+  [1440, "?_inline&tag=a"],
+  [390, "?_inline&tag=a"],
+] as const)
+  test(`at ${width} px a bar in a host's toolbar ${search.includes("tag") ? "with a filter set " : ""}has no edge, no statements and one quiet line`, async () => {
+    await withPage(search, width, async (page) => {
+      const found = await page.evaluate(() => {
+        const bar = document.querySelector<HTMLElement>("[data-host-toolbar] .k2-fbar")!;
+        const style = getComputedStyle(bar);
+        const shown = (element: Element) =>
+          (element as HTMLElement).checkVisibility({ visibilityProperty: true }) && element.getBoundingClientRect().width > 0;
+        const parts = [...bar.querySelectorAll<HTMLElement>(".k2-btn, .k2-chip, .k2-fbar-results")].filter(shown);
+        const tops = new Set(parts.map((part) => Math.round(part.getBoundingClientRect().top + part.getBoundingClientRect().height / 2)));
+        return {
+          edge: [style.paddingLeft, style.paddingTop, style.borderBottomWidth],
+          statements: [...bar.querySelectorAll(".k2-fbar-item")].filter(shown).length,
+          words: [...parts]
+            .sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)
+            .map((part) => part.innerText.replace(/\s+/g, " ").trim()),
+          quiet: [...bar.querySelectorAll<HTMLElement>(".k2-fbar-display .k2-btn, :scope > .k2-btn")].map((button) =>
+            button.getAttribute("data-variant"),
+          ),
+          lines: tops.size,
+          // the bar starts after the host's own parts (W3: over "November 2026" at 390 while it pushed to the right)
+          after: bar.getBoundingClientRect().left >= document.querySelector("[data-host-toolbar] strong")!.getBoundingClientRect().right,
+          inside:
+            Math.max(...parts.map((part) => part.getBoundingClientRect().right)) <=
+            document.querySelector(".k2-canvas")!.getBoundingClientRect().right - 16,
+        };
+      });
+      expect(found.edge).toEqual(["0px", "0px", "0px"]);
+      expect([found.statements, found.lines, found.quiet, found.after, found.inside]).toEqual([0, 1, ["text", "text"], true, true]);
+      const set = search.includes("tag");
+      if (width === 1440) expect(found.words).toEqual(["3 überfällig", set ? "Filter1" : "Filter", "43 Einträge", "Monat", "Tags"]);
+      // on the phone the count and the quick filter go, and the words of "Filter" and the period give way to their
+      // symbols
+      else expect(found.words).toEqual(["1", ""]);
+      expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+    });
+  });
+
+test('at 1440 px "Filter" of a bar in a host\'s toolbar opens the sheet with every field and its value', async () => {
+  await withPage("?_inline&tag=a", 1440, async (page) => {
+    await page.locator("[data-host-toolbar] .k2-fbar > .k2-btn").click();
+    const sheet = page.locator('[data-k2-part="FilterSheet"]');
+    await sheet.waitFor();
+    await settled(page);
+    expect(await sheet.getByText("Werkstatt").count()).toBeGreaterThan(0);
+  });
+});

@@ -983,7 +983,12 @@ name wraps in a small table and ends with "…" in one with column widths.
   where they have no room; a bar that is only "Filter" keeps its symbol in
   the head's row and adds no line. The first filter brings the bar
   under the head, which pushes the list down once and moves nothing in the
-  head. `quick` is a quick way into a filter that matters now, a pressable
+  head. `inline` puts the bar inside a host's own toolbar, such as a
+  calendar's header after "Heute ‹ › November 2026": no edge, no room for
+  statements, one line in quiet words (`quick`, "Filter" with the number
+  of set fields, which opens the sheet, `results`, the `display` menus,
+  `end`) at the host's end; on the phone `quick` and `results` leave and
+  "Filter" and the `display` menus show their symbols. `quick` is a quick way into a filter that matters now, a pressable
   `Chip` such as "● 2 fehlgeschlagen", at the start of the end. `note` holds quiet words about the list that are no filter ("Aus
   Aufträge · nächste Nr. A-1043"): after the filters, in the head's row
   while nothing is set, cut with "…" where the row is short, gone under ten
