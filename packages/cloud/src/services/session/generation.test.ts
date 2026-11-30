@@ -44,4 +44,5 @@ test("the session cookie changes only in the two helpers that start a new genera
     const body = session.slice(session.indexOf(helper), session.indexOf("\n};", session.indexOf(helper)));
     expect(body).toContain("nextGeneration(c);");
   }
-});
+  // Reads every package source once; a cold file cache on a busy runner needs more than the default.
+}, 30_000);

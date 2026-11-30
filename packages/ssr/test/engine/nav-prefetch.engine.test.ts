@@ -24,6 +24,12 @@ let seen: { path: string; prefetch: boolean }[] = [];
 let revision = 0;
 /** Early requests the test holds; each answers with the revision it saw when it arrived. */
 const held = new Set<() => void>();
+/** How many requests the server has held so far; a test waits for it before releasing. */
+let heldTotal = 0;
+const heldReached = async (count: number) => {
+  // Bounded by the test's timeout: the browser's request event comes before the server holds it.
+  while (heldTotal < count) await Bun.sleep(10);
+};
 const releaseHeld = () => {
   for (const release of held) release();
   held.clear();
@@ -44,7 +50,7 @@ beforeAll(async () => {
     `import { onMount, onCleanup } from "solid-js";
     import { installPageSwap, Link } from ${JSON.stringify(resolve(import.meta.dir, "../../src/nav.ts"))};
     export default function Rail() {
-      onMount(() => { onCleanup(installPageSwap({ prefetch: { generationCookie: "sg" } })); document.documentElement.dataset.ready = "yes"; });
+      onMount(() => { onCleanup(installPageSwap({ generationCookie: "sg", prefetch: true })); document.documentElement.dataset.ready = "yes"; });
       return <nav>
         <a id="b" href="/app/b">b</a><a id="c" href="/app/c">c</a>
         <a id="off" href="/app/off" data-nav-prefetch="off">off</a>
@@ -81,9 +87,14 @@ beforeAll(async () => {
       seen.push({ path: url.pathname, prefetch });
       const seenRevision = revision;
       const label = url.pathname.split("/").at(-1)!;
-      if (prefetch && url.searchParams.has("hold")) {
+      // `hold` holds early requests; `holdall` holds every swap fetch, never a document load.
+      const holds = url.searchParams.has("holdall")
+        ? request.headers.get("sec-fetch-dest") !== "document"
+        : prefetch && url.searchParams.has("hold");
+      if (holds) {
         const { promise, resolve } = Promise.withResolvers<void>();
         held.add(resolve);
+        heldTotal++;
         await promise;
       }
       // The page names the session generation it was rendered under: the one its request carried.
@@ -291,6 +302,36 @@ test(`${browserName}: links marked or unfit for a swap, and the shown page, are 
     await page.dispatchEvent("#c", "pointerdown", { button: 0, isPrimary: true, pointerType: "mouse" });
     await probe;
     expect(seen).toEqual([{ path: "/app/c", prefetch: true }]);
+  } finally {
+    await context.close();
+  }
+});
+
+test(`${browserName}: a page fetched again after a session change commits only if no further change came while it loaded`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    const other = await context.newPage();
+    await open(other);
+    await open(page);
+    const start = heldTotal;
+    await page.evaluate(() => document.querySelector("#b")!.setAttribute("href", "/app/b?holdall"));
+    await page.hover("#b");
+    await page.mouse.down();
+    await heldReached(start + 1);
+    await generation(other, "B");
+    const loads = documents(page);
+    await page.mouse.up();
+    // The early answer names generation A: the swap fetches the page again, under B.
+    releaseHeld();
+    await heldReached(start + 2);
+    // Another tab changes the session again while that page still loads.
+    await generation(other, "C");
+    releaseHeld();
+    await page.waitForFunction(() => document.documentElement.dataset.ready === "yes" && location.search === "?holdall");
+    await shows(page, "b r0");
+    expect(loads).toEqual([`${origin}/app/b?holdall`]);
+    expect(seen.map((request) => request.prefetch)).toEqual([true, false, false]);
   } finally {
     await context.close();
   }
