@@ -143,8 +143,15 @@ afterAll(async () => {
   await server?.stop(true);
 });
 
-const desktop: BrowserContextOptions = { viewport: { width: 1440, height: 900 }, acceptDownloads: true };
-const phone: BrowserContextOptions = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, acceptDownloads: true };
+// The page clock stands still (KEPT_NOW), so motion that waits on it would never end: menus and sheets stand at once.
+const desktop: BrowserContextOptions = { viewport: { width: 1440, height: 900 }, acceptDownloads: true, reducedMotion: "reduce" };
+const phone: BrowserContextOptions = {
+  viewport: { width: 390, height: 844 },
+  isMobile: true,
+  hasTouch: true,
+  acceptDownloads: true,
+  reducedMotion: "reduce",
+};
 
 const open = async (context: BrowserContextOptions, options: KeptHarnessOptions, before?: (page: Page) => Promise<unknown>) => {
   requests.length = 0;
