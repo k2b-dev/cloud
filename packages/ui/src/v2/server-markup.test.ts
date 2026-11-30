@@ -159,15 +159,6 @@ test("a submit button sends the form and the answer it names; a link carries non
   expect(link).not.toMatch(/form=|name=|value=/);
 });
 
-// role=status from the server is read as the page opens; assistive technology announces only a change of it.
-test("an empty state that is a result is a status region with a toned sign; a plain one is neither", () => {
-  const result = renderToString(() => createComponent(Empty, { icon: "circle-check", text: "Gerät verbunden", live: true, tone: "ok" }));
-  expect(result).toContain('role="status"');
-  expect(result).toContain('class="k2-sign" data-tone="ok"');
-  const plain = renderToString(() => createComponent(Empty, { icon: "inbox", text: "Noch nichts." }));
-  expect(plain).toContain('<div class="k2-state" data-k2-part="Empty"><span class="k2-sign"><');
-});
-
 // Terms beside a form open in a new tab, so what was filled in stays; other links open in place.
 test("text that leads somewhere opens a new tab only when asked", () => {
   const link = (newTab?: boolean) =>

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { User } from "@k2b/cloud/contracts";
 import { auth } from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
-import { serveCoreV2Sheet } from "@k2b/cloud/testing";
+import { withCoreStylesheet } from "@k2b/cloud/ssr/testing";
 import { Hono } from "hono";
 import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
 
@@ -40,8 +40,6 @@ const pendingUser: User = {
   manages: [],
   managesGroupIds: [],
 };
-// Core serves v2.css, so the pages link it alone (restored after this file).
-serveCoreV2Sheet();
 const spies: Array<{ mockRestore(): void }> = [];
 beforeEach(() => {
   spies.push(
@@ -57,7 +55,7 @@ afterEach(() => {
 
 test("the consent page renders the pending document version in a stable attribute", async () => {
   const app = new Hono().get("/auth/continue", ...handler);
-  const response = await app.request("https://cloud.example.test/auth/continue");
+  const response = await withCoreStylesheet(() => app.request("https://cloud.example.test/auth/continue"));
   expect(response.status).toBe(200);
   // The nightly, release and Chat smokes read this attribute to accept the documents.
   const html = await response.text();
@@ -67,8 +65,8 @@ test("the consent page renders the pending document version in a stable attribut
 
 test("the consent page is a v2 visitor page in one column, without v1 or Tailwind markup", async () => {
   const app = new Hono().get("/auth/continue", ...handler);
-  const html = await (await app.request("https://cloud.example.test/auth/continue")).text();
-  expect(html).toMatch(/<main class="minimal-layout-main" data-measure=""/);
+  const html = await (await withCoreStylesheet(() => app.request("https://cloud.example.test/auth/continue"))).text();
+  expect(html).toMatch(/<main class="minimal-layout-main" data-measure="task"/);
   expect(html).toMatch(/<h1 class="k2-record-name"[^>]*>Before you start<\/h1>/);
   expect(html).toContain('data-k2-part="Check"');
   expect(html).not.toMatch(/k2b-button|k2b-checkbox|bg-zinc|standalone-card|rounded-2xl/);

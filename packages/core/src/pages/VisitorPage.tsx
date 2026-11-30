@@ -15,7 +15,7 @@ export function VisitorPage(props: {
   children: JSX.Element;
 }) {
   return (
-    <MinimalLayout c={props.c} ui="v2" measure>
+    <MinimalLayout c={props.c} ui="v2" measure="task">
       <Workspace head={<Bar start={<RecordHead name={props.title} avatar={{ name: props.appName, image: "/branding/logo" }} />} />}>
         <Pane label={props.title}>
           <Show when={props.description}>

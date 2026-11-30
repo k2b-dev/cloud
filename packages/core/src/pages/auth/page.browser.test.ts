@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DEFAULT_ACCOUNT_CATEGORY_POLICY } from "@k2b/cloud/contracts";
 import * as services from "@k2b/cloud/services";
-import { serveCoreV2Sheet } from "@k2b/cloud/testing";
+import { withCoreStylesheet } from "@k2b/cloud/ssr/testing";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
@@ -28,8 +28,6 @@ const { buildTablerIconAssets } = await import("../../../scripts/tabler-assets")
 const publicDir = join(root, "public");
 const origin = "https://cloud.example.test";
 
-// Core serves v2.css, so the pages link it alone (restored after this file).
-serveCoreV2Sheet();
 const spies: Array<{ mockRestore(): void }> = [];
 /** The account types the page offers; the layout checks use a venue's, the flows every type. */
 let policy = DEFAULT_ACCOUNT_CATEGORY_POLICY;
@@ -98,9 +96,11 @@ const serverDocument = async (query: string, locale: string, cookie = "") => {
       return next();
     })
     .get("/auth/login", ...handler);
-  const response = await app.request(`https://cloud.example.test/auth/login${query}`, {
-    headers: { Cookie: `cloud.locale=${locale}; ${cookie}` },
-  });
+  const response = await withCoreStylesheet(() =>
+    app.request(`https://cloud.example.test/auth/login${query}`, {
+      headers: { Cookie: `cloud.locale=${locale}; ${cookie}` },
+    }),
+  );
   expect(response.status).toBe(200);
   return await response.text();
 };

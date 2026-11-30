@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import type { User } from "@k2b/cloud/contracts";
 import { auth } from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
-import { serveCoreV2Sheet } from "@k2b/cloud/testing";
+import { withCoreStylesheet } from "@k2b/cloud/ssr/testing";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
@@ -63,8 +63,6 @@ const pendingUser: User = {
 };
 
 let legalContent = privacyText;
-// Core serves v2.css, so the pages link it alone (restored after this file).
-serveCoreV2Sheet();
 const spies: Array<{ mockRestore(): void }> = [];
 beforeEach(() => {
   legalContent = privacyText;
@@ -158,7 +156,7 @@ const render = async (visit: Visit, locale: Locale) => {
       return next();
     })
     .get(pathname, ...visit.handlers);
-  const response = await app.request(`${origin}${visit.path}`, { headers: { Cookie: `cloud.locale=${locale}` } });
+  const response = await withCoreStylesheet(() => app.request(`${origin}${visit.path}`, { headers: { Cookie: `cloud.locale=${locale}` } }));
   expect(response.status).toBe(200);
   const [, attributes, content] = /<body([^>]*)>([\s\S]*)<\/body>/.exec(await response.text())!;
   return { attributes: attributes!, content: content! };
