@@ -3,7 +3,7 @@ import { existsSync, statSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { z } from "zod";
-import { fullShards } from "./affected-workspaces";
+import { testShardCounts } from "./affected-workspaces";
 import { hasIntegrationTarget } from "./fixtures/test-infra-env";
 import {
   behaviorIgnore,
@@ -24,6 +24,8 @@ import {
 
 const workspaceRoot = join(import.meta.dir, "..");
 const preload = join(workspaceRoot, "scripts", "fixtures", "test-infra.ts");
+// Repository-wide capacity discovery belongs outside an individual test's deadline.
+const fullCounts = await testShardCounts();
 
 describe("root test orchestration", () => {
   test("preserves package-owned test commands and preloads the infrastructure gate elsewhere", async () => {
@@ -419,9 +421,9 @@ for (const mode of ["unit", "webkit", "integration"] as const) {
       })
       .parse(Bun.YAML.parse(await Bun.file(join(workspaceRoot, ".github/workflows/ci.yml")).text()));
     const job = workflow.jobs[mode];
-    // The changes job plans the matrix with scripts/affected-workspaces.ts; the full set has fullShards.
+    // Use the same measured counts as the changes job; new files grow the matrix instead of failing a fixed count.
     expect(job.strategy.matrix.shard).toBe(`\${{ fromJSON(needs.changes.outputs.${mode}shards) }}`);
-    const shards = Array.from({ length: fullShards[mode] }, (_, index) => index + 1);
+    const shards = Array.from({ length: fullCounts[mode] }, (_, index) => index + 1);
     const command = job.steps.find((step) => step.run?.startsWith("bun run test "))?.run;
     if (!command) throw new Error(`${mode} job needs its test runner command`);
     const selection = '--workspaces "${{ needs.changes.outputs.workspaces }}"';
@@ -518,7 +520,7 @@ test("CI unit shards run every UI test file exactly once, including the fixture 
   const command = job.steps.find((step) => step.run?.startsWith("bun run test "))?.run;
   if (!command) throw new Error("unit job needs its test runner command");
   // Every UI change runs the full set (scripts/affected-workspaces.ts), so the full shard count covers it.
-  const total = fullShards.unit;
+  const total = fullCounts.unit;
   const options = parseArgs(
     command
       .replace("${{ matrix.shard }}", "1")
