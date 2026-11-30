@@ -738,7 +738,11 @@ height and line. Only the shown words are there for assistive technology.
   (13, 500) and its hint on the left, the control in a column of 300 px
   beside them, no line between settings; one column when its pane is
   narrower than 600 px (by the pane, not the window). Never stack `Field`s
-  as a settings page.
+  as a settings page. Every control of a group of settings starts on one
+  edge, and every word in it (a value, a placeholder, a chip of
+  `TagsInput`, a chosen entry, a date) stands in the row type, 13 px like
+  the name; a placeholder differs only by its quiet colour. Do not set type
+  on a control's parts: the rule `v2-field-type` reports it.
 - `Field`: `label`, `name`, `hint`, `error` (replaces the hint, marks the
   control), `optional` (one quiet word at the end of the label line: a unit
   such as "Sekunden", or "optional"), `action` (one quiet deed at the end
