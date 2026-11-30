@@ -46,6 +46,7 @@ The field kinds: `choice` (a listbox with ticks, counts with `counts: true`), `l
 - People narrow a list by several fields: status, amount, a person.
 - The state belongs in the address, shared by a link.
 - Sort and grouping are choices people make.
+- The line's own deeds ("+ Filter", the order, the grouping, how the list shows) are quiet words without a frame or a chevron; only the statements are chips.
 
 ### Search field
 
