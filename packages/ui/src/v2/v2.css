@@ -2265,6 +2265,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* a line that clips has no least height of its own in the grid: a lead taller than the first line (a mark of 24 px)
+     would hand 2 px of itself to the empty third line, and the row of 52 px would stand at 54 */
+  min-height: 1lh;
 }
 /* a line cut in its own box clips what reaches past it: a link in it draws its ring inside itself, as the row does */
 .k2-ui .k2-row > :is(.k2-row-l1, .k2-row-l2, .k2-row-l3) :is(a, [tabindex]):focus-visible {
