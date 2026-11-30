@@ -138,8 +138,9 @@ beforeEach(() => {
   );
 });
 
-const request = (path: string) => {
-  const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
+/** `pilot`: the administrator's list of the Mail v2 pilot (`*` for everyone); without it, nobody is in the pilot. */
+const request = (path: string, pilot?: string[]) => {
+  const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime; settings: unknown } }>();
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user });
     c.set("user", user);
@@ -147,6 +148,7 @@ const request = (path: string) => {
     c.set("credentialKind", "oauth");
     c.set("credentialScopes", ["mail:read"]);
     c.set("runtime", { apps: [] });
+    if (pilot) c.set("settings", { mail: { ui_v2_pilot: pilot } });
     await next();
   });
   app.get("/app/mail/:mailboxId/compose/local/:seedId", ...seedPage);
@@ -208,6 +210,45 @@ test("a draft that is no longer a draft keeps its page, which explains what happ
   const response = await request("Drf001?window=1");
   expect(response.status).toBe(200);
   expect(await response.text()).toContain("MailComposerPage");
+});
+
+test("on the v2 pilot a draft that waits for an approval shows itself, its approvals and the way to edit it", async () => {
+  spies.push(spyOn(access, "requireMailboxAccess").mockResolvedValue(ok({ scope: "mailbox", permission: "write", userId: user.id })));
+  const templates = spyOn(composeTemplates, "listComposeTemplates");
+  spies.push(templates);
+  pendingApprovals.mockResolvedValue({ items: [], nextCursor: null, count: 1, elsewhere: 0 });
+
+  const response = await request("Drf001", ["*"]);
+  expect(response.status).toBe(200);
+  const html = await response.text();
+  expect(html).toContain('data-k2-part="Workspace"');
+  expect(html).toContain("This draft waits for an approval. It is sent only after it.");
+  expect(html).toContain("MailDraftApprovals");
+  expect(html).toContain("customer@example.test");
+  // its one deed edits the draft in Mail, a reply in its conversation
+  expect(html).toContain(`href="/app/mail/${mailboxShortId}?conversation=${mailboxShortId}&amp;draft=${mailboxShortId}"`);
+  // the read view loads no composer: no templates, no v1 island
+  expect(templates).not.toHaveBeenCalled();
+  expect(html).not.toContain("MailComposerPage");
+});
+
+test("on the v2 pilot a draft that is no longer one says what became of it and leads to its message", async () => {
+  spies.push(spyOn(access, "requireMailboxAccess").mockResolvedValue(ok({ scope: "mailbox", permission: "write", userId: user.id })));
+  spies.push(spyOn(drafts, "getDraft").mockResolvedValue(ok({ ...draft, state: "sent" })));
+  const sent = await (await request("Drf001", ["*"])).text();
+  expect(sent).toContain("This message was sent by Test Writer.");
+  expect(sent).toContain(`href="/app/mail/${mailboxShortId}?conversation=${mailboxShortId}"`);
+  expect(sent).not.toContain("MailDraftApprovals");
+
+  // a discarded draft has nothing to open
+  spies.push(spyOn(drafts, "getDraft").mockResolvedValue(ok({ ...draft, state: "discarded" })));
+  const discarded = await (await request("Drf001", ["*"])).text();
+  expect(discarded).toContain("This draft was discarded by Test Writer.");
+  expect(discarded).not.toContain("?conversation=");
+
+  // an open draft without approvals still goes to Mail, as outside the pilot
+  spies.push(spyOn(drafts, "getDraft").mockResolvedValue(ok(draft)));
+  expect((await request("Drf001", ["*"])).status).toBe(302);
 });
 
 const pages = [
