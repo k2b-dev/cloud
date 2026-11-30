@@ -1488,7 +1488,8 @@ const RecordLine = (props: RecordHeadProps) => (
     <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
     <For each={props.ids}>
       {(id) => (
-        <span class="k2-record-id">
+        // an identifier without room is cut, then leaves as a whole (`data-k2-leaves`, the layout measure's word for it)
+        <span class="k2-record-id" data-k2-leaves="">
           <Show when={id.icon && !id.label}>
             <Icon name={id.icon!} />
           </Show>

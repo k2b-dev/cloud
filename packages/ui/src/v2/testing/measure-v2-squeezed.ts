@@ -58,6 +58,9 @@ export function measureSqueezedInPage(options: SqueezedOptions): { squeezed: str
       const clip = ancestor.getBoundingClientRect();
       if ((style.overflowY === "hidden" || style.overflowY === "clip") && (box.top >= clip.bottom - 0.5 || box.bottom <= clip.top + 0.5))
         outOfSight = true;
+      // a part that says it leaves as a whole (`data-k2-leaves`: a record's identifier, cut first) and shrank to
+      // nothing is gone on purpose; any other part pressed to nothing stays a finding
+      if (ancestor.hasAttribute("data-k2-leaves") && clip.width < 1) outOfSight = true;
       if (style.overflowX !== "hidden" && style.overflowX !== "clip") continue;
       shownWidth = Math.min(shownWidth, clip.width);
     }

@@ -1066,7 +1066,7 @@ describe("measureV2Layout", () => {
 
   // break-ui 25.11.: a sender pressed to 0 px by many marks, and "An" one letter per line beside a long sender.
   test(
-    "red: text pressed to nothing and text standing one letter per line; green: a visually hidden name",
+    "red: text pressed to nothing and text standing one letter per line; green: a visually hidden name and a part that leaves as a whole",
     async () => {
       const squeezed = columns(
         '<div class="row" style="display:flex">' +
@@ -1077,8 +1077,12 @@ describe("measureV2Layout", () => {
           '<span data-probe="name" style="flex:0 0 auto;width:8px;min-width:0;overflow-wrap:anywhere">Empfänger</span>' +
           '<span style="flex:none;white-space:nowrap">von Kundenservice Gewährleistung und Reklamation</span></div>',
       );
+      // a visually hidden name, and a part that says it leaves as a whole (a record's identifier) shrunk to nothing
       const hidden = columns(
-        '<div class="row">Eintrag<span style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">Name</span></div>',
+        '<div class="row">Eintrag<span style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">Name</span></div>' +
+          '<div class="row" style="display:flex">' +
+          '<span data-k2-leaves="" style="min-width:0;flex:0 1 0;overflow:hidden"><span>Lauf <b>R-0042</b></span></span>' +
+          '<span style="flex:none;white-space:nowrap">Wartet · Reklamation Gewährleistung · bis Mo · Vorschlag</span></div>',
       );
       const page = await open(squeezed, { width: 900 });
       const fine = await open(hidden);

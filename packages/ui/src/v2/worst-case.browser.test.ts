@@ -49,7 +49,7 @@ test("a summary that grows past its four lines after the page is live offers 'Me
     await more.waitFor();
     await more.click();
     await page.getByText("Sechste Zeile").waitFor();
-    expect(await page.getByRole("button", { name: "Weniger anzeigen" }).isVisible()).toBe(true);
+    await page.getByRole("button", { name: "Weniger anzeigen" }).waitFor({ state: "visible" });
   });
 });
 
