@@ -5,14 +5,13 @@ import { AdminLayout } from "@k2b/cloud/ssr";
 import { ssr } from "../../config";
 import { gatewayOpsMessages } from "../../messages";
 import { observabilityAdminNav } from "../_components/admin-nav";
-import type { KeyCell } from "../_components/KeyCells";
 import { areaText, readAttention } from "../_components/ObservabilityArea";
 import { getTelemetryAppTotals, getTelemetryPrefixTotals, getTelemetryTimeseries, type TelemetryTotals } from "../telemetry/service";
 import RoutesScreen from "./_components/RoutesScreen.island";
 import { ROUTES_SEARCH_MAX, routesQuery } from "./query";
 
 /** Bars the hero's history draws at most. */
-const TREND_BARS = 12;
+const HERO_BARS = 24;
 
 /** Apps the context column lists by their requests; the table shows every prefix. */
 const BY_APP = 12;
@@ -101,41 +100,48 @@ export default ssr<AuthContext>(async (c) => {
   const windowRequests = [...appTotals.values()].reduce((sum, totals) => sum + totals.requests, 0);
   // requests the router could not give to any app are counted under the gateway itself
   const unmatched = appTotals.get("gateway")?.requests ?? 0;
-  // k2b-ui gap: a Cells.Cell trend of more than about twelve bars runs over a long value in a narrow cell; neighbouring
-  // intervals are summed until at most twelve bars stand, so the history stays real and keeps beside its figure
-  const hourly = timeseries.map((point) => point.requests);
-  const step = Math.ceil(hourly.length / TREND_BARS);
-  const requestSeries = Array.from({ length: Math.ceil(hourly.length / step) }, (_, index) =>
-    hourly.slice(index * step, index * step + step).reduce((sum, value) => sum + value, 0),
-  );
-  // three cells beside the context column, so the hero keeps room for its history
-  const cells: KeyCell[] = [
-    // k2b-ui gap: hero band (look.md rule 1); until it lands the requests of the window lead, with their real history
+  // The hero's history: the requests and the errors among them per interval, summed into at most 24 bars, the last one
+  // ending now. The history stays real; it only gets coarser.
+  const step = Math.max(1, Math.ceil(timeseries.length / HERO_BARS));
+  const bars: { requests: number; errors: number }[] = [];
+  for (let end = timeseries.length; end > 0; end -= step) {
+    const slice = timeseries.slice(Math.max(0, end - step), end);
+    bars.unshift({
+      requests: slice.reduce((sum, point) => sum + point.requests, 0),
+      errors: slice.reduce((sum, point) => sum + point.serverErrors, 0),
+    });
+  }
+  const clock = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", timeZone: dateConfig.timeZone });
+  const day = new Intl.DateTimeFormat(locale, { day: "numeric", month: "numeric", timeZone: dateConfig.timeZone });
+  const firstAt = timeseries[0]?.at ? new Date(timeseries[0].at) : null;
+  const share = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 });
+  const hero = {
+    value: totals.error ? "—" : number(windowRequests),
+    label: t.routesRequestsIn({ window: t.routesWindow({ range }) }),
+    meta: totals.error
+      ? t.unavailable
+      : t.routesUnmatched({ count: number(unmatched), share: share.format(windowRequests > 0 ? unmatched / windowRequests : 0) }),
+    bars,
+    barsLabel: t.requestsTrend({
+      total: number(windowRequests),
+      peak: number(Math.max(0, ...bars.map((bar) => bar.requests))),
+    }),
+    caption: [firstAt ? (range === "7d" || range === "30d" ? day.format(firstAt) : clock.format(firstAt)) : "", t.routesNow] as [
+      string,
+      string,
+    ],
+  };
+  // the router's figures a person reads the traffic against
+  const figures = [
     {
-      icon: "arrows-exchange",
-      label: t.requests,
-      value: totals.error ? "—" : number(windowRequests),
-      meta: totals.error ? t.unavailable : unmatched > 0 ? t.unmatchedRequests({ count: number(unmatched), range }) : range,
-      tone: unmatched > 0 ? "warn" : undefined,
-      trend:
-        requestSeries.length > 1
-          ? {
-              values: requestSeries,
-              label: t.requestsTrend({ total: number(windowRequests), peak: number(Math.max(...requestSeries)) }),
-            }
-          : undefined,
-    },
-    {
-      icon: "route",
-      label: t.gatewayRoutesTitle,
+      label: t.routesPrefixes,
       value: snapshot ? number(snapshot.routeCount) : "—",
-      meta: snapshot ? `v${snapshot.tableVersion}` : t.noRouter,
+      note: snapshot ? t.routesTable({ version: String(snapshot.tableVersion) }) : t.noRouter,
     },
     {
-      icon: "clock",
-      label: t.uptime,
+      label: t.routesRouter,
       value: snapshot ? uptime(Date.now() - snapshot.startedAt, locale) : "—",
-      meta: snapshot
+      note: snapshot
         ? t.sinceTime({
             time: new Date(snapshot.startedAt).toLocaleTimeString(locale, {
               hour: "2-digit",
@@ -153,7 +159,8 @@ export default ssr<AuthContext>(async (c) => {
         nav={observabilityAdminNav(c, locale, attention, "gateway")}
         apps={apps.map((app) => ({ id: app.id, label: app.label }))}
         state={state}
-        cells={cells}
+        hero={hero}
+        figures={figures}
         warnings={(snapshot?.routeWarnings ?? []).map(
           (warning) => `${warning.prefix} · ${warning.appId}: ${warning.reason}${warning.detail ? ` (${warning.detail})` : ""}`,
         )}
