@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { appAccentStyle, appV2InkStyle } from "@k2b/cloud/ssr/app-appearance";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page, Route } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import { launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../../../ui/test/browser";
 import { FIXTURE_NOW as APPS_NOW, myAppsFixture } from "../code-overview.fixture";
 import {
   type AssistantV2FixtureState,
@@ -872,6 +872,7 @@ describe("Assistant on v2", () => {
           ]);
           await shoot(page, `${view.name}-chat-panel-sources`);
           // A click leaves no focus ring on the tab: v2's ring shows on keyboard focus only.
+          await settled(page);
           expect(await tab(panel, "Quellen").evaluate((element) => getComputedStyle(element).outlineStyle)).toBe("none");
         } else {
           // No room beside the chat: its row names it and opens the same tabs as a sheet.
@@ -929,7 +930,7 @@ describe("Assistant on v2", () => {
       expect(await show.textContent()).toBe("4");
       // Folded away, the panel names no alarm: the row above the field says it again.
       await page.locator(".assistant-wakeups").waitFor({ state: "visible" });
-      const cookie = async () => (await context.cookies()).find((entry) => entry.name === "assistant_chat_panel")?.value;
+      const cookie = async () => (await storedCookie(page, "assistant_chat_panel"))?.value;
       expect(await cookie()).toBe("384.c");
       await page.keyboard.press("Control+Alt+KeyB");
       await panel.waitFor();

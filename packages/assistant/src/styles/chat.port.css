@@ -254,7 +254,6 @@
   min-height: 0;
   overflow: auto;
   padding: 0 20px 20px;
-  scrollbar-width: thin;
 }
 :is(.gv-pnl, .gv-sheet) .gv-feedgrp {
   display: flex;
