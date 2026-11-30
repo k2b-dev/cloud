@@ -165,6 +165,7 @@ export function TableBlock(props: TableBlockProps): JSX.Element {
           rows={allRows()}
           columns={tableColumns()}
           renderCell={table().renderCell}
+          footer={table().footer}
           {...grouping()}
         />
       }
@@ -178,6 +179,7 @@ export function TableBlock(props: TableBlockProps): JSX.Element {
         onSortChange={view.setSort}
         columns={tableColumns()}
         renderCell={table().renderCell}
+        footer={table().footer}
         {...grouping()}
       />
     </DashboardFrame>

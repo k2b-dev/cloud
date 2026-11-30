@@ -104,7 +104,7 @@ A number on a range, such as an opacity or a zoom, with the number as it reads a
 
 ### ColorInput
 
-A colour: its swatch and code in one line, and the given swatches. The swatch opens a panel with a surface of saturation and brightness and a hue slider. A colour that is one of a few, such as a space's, takes `custom={false}`: only the row of swatches, one Tab stop, the arrows move and Enter picks.
+A colour: its swatch and code in one line, and the given swatches. The swatch opens a panel with a surface of saturation and brightness and a hue slider. A colour that is one of a few, such as a space's, takes `custom={false}`: only the row of square swatches, one Tab stop, the arrows move and Enter picks. `preview` stands before them: what the colour marks, such as the space's `Mark` with `color` set to the chosen value, so it follows each pick.
 
 <Props of="ColorInput" />
 

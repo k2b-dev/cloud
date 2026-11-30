@@ -3,7 +3,7 @@ import { isServer, render } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { createQuestion, type Question, quietFocus, useDialog } from "./behavior/overlays";
 import { OverPage } from "./columns-context";
-import { Icon } from "./marks";
+import { Icon, Mark, type MarkProps } from "./marks";
 
 // The overlays of v2: the behaviour (focus, Escape, placement, keys, the sheet on the phone) comes from the behaviour
 // layer on the ui-sdk core (`./behavior/overlays`); these components give it the one shape of v2 (`v2.css`, section
@@ -14,6 +14,13 @@ import { Icon } from "./marks";
 export type DialogProps = {
   /** The heading in the head of the dialog, which also names it for assistive technology. */
   title: string;
+  /**
+   * The sign of the thing the dialog is about, such as the base being exported: a 32 px `Mark` before the title. Leave it
+   * out for a dialog about nothing in particular.
+   */
+  mark?: Pick<MarkProps, "icon" | "color">;
+  /** One quiet line of facts under the title, such as "werkstatt.sqlite · 24 MB". */
+  meta?: string;
   /** Whether the dialog shows; the screen keeps this state, such as a signal set by the button that opens it. */
   open: boolean;
   /** Called with `false` when Escape, the close button, a press outside or a swipe closes the dialog. */
@@ -144,8 +151,14 @@ export const Dialog = (props: DialogProps) => {
       <div class="k2-dialog-grip" aria-hidden="true" />
       <div class="k2-slot" data-slot="head">
         <div class="k2-bar">
-          <div class="k2-bar-start">
-            <dialog.Title class="k2-dialog-title">{props.title}</dialog.Title>
+          <div class="k2-bar-start" data-sign={props.mark || props.meta ? "" : undefined}>
+            <Show when={props.mark}>{(mark) => <Mark icon={mark().icon} color={mark().color} />}</Show>
+            <Show when={props.meta} fallback={<dialog.Title class="k2-dialog-title">{props.title}</dialog.Title>}>
+              <div class="k2-dialog-name">
+                <dialog.Title class="k2-dialog-title">{props.title}</dialog.Title>
+                <p class="k2-dialog-meta">{props.meta}</p>
+              </div>
+            </Show>
           </div>
           <div class="k2-bar-end">
             {/* it stays on the phone, where other buttons of a head give way: the sheet's one visible way out */}
