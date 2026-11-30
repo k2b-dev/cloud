@@ -48,14 +48,14 @@ describe("Datensatz", () => {
       await cell(tab, "Einzelpreis", 4).press("Tab");
       await settled(tab);
       expect(await cell(tab, "Einzelpreis", 4).inputValue()).toMatch(/^12,4000\s€$/);
-      expect(await tab.locator(".gv-perr").innerText()).toContain("In Zeile 4 ist „Bezeichnung“ leer.");
+      expect(await tab.locator(".gv-perr").innerText()).toContain("In Zeile 4 fehlt die Bezeichnung.");
       expect(await cell(tab, "Bezeichnung", 4).getAttribute("aria-invalid")).toBe("true");
       expect(await bar(tab).innerText()).toContain("2 Änderungen");
       // the row without its name is no part of the record yet: the sum stays 217,32 € as in the mockup
       expect(await words(record)).toContain("Netto\n217,32 €");
       await shoot(tab, "record-a-light-1440");
       await bar(tab).getByRole("button", { name: "Speichern" }).click();
-      await bar(tab).getByText("In Zeile 4 ist „Bezeichnung“ leer.").waitFor();
+      await bar(tab).getByText("In Zeile 4 fehlt die Bezeichnung.").waitFor();
       await cell(tab, "Bezeichnung", 4).fill("Schlauch 28 Zoll");
       await bar(tab).getByRole("button", { name: "Erneut versuchen" }).click();
       await bar(tab).waitFor({ state: "detached" });
@@ -91,7 +91,7 @@ describe("Datensatz", () => {
       await problem.waitFor();
       expect(await problem.innerText()).toContain("Nicht gespeichert. Campus-Café Nord braucht immer eine Bestellnummer.");
       await shoot(tab, "record-c-light-1440");
-      await problem.getByRole("button", { name: "Zu „Bestellnummer“" }).click();
+      await problem.getByRole("button", { name: "Zur Bestellnummer" }).click();
       expect(await tab.evaluate(() => document.activeElement?.id)).toBe("gv-f-bestellnummer");
       await tab.keyboard.type("CN-2026-118");
       await bar(tab).getByRole("button", { name: "Erneut versuchen" }).click();

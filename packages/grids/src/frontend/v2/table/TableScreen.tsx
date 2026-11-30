@@ -145,7 +145,7 @@ export default function TableScreen(props: TableScreenProps) {
             state={state()}
             base={viewStates[currentView() ?? "alle"]}
             onChange={change}
-            results={t().countOfTotal({ formatted: number(page().matching), total: number(page().total) })}
+            // the count stands in the line's end in the mockup's words ("<b>214</b> Rechnungen"), so no `results` beside it
             end={
               <>
                 <Canvas label={t().countOf({ formatted: number(page().matching), table: props.config.name })}>
@@ -239,18 +239,37 @@ export default function TableScreen(props: TableScreenProps) {
                 onSelectAll={(on) => setSelected(on ? new Set(rows().map((row) => row.id)) : new Set<string>())}
                 recordHref={(id) => v2Paths.record(props.base.id, props.config.id, id)}
                 actions={(row) => (
-                  <Menu
-                    label={t().rowActions({ name: title(row) })}
-                    items={[
-                      { label: t().open, icon: "arrow-right", href: v2Paths.record(props.base.id, props.config.id, row.id) },
-                      ...(row.state === "draft"
-                        ? ([
-                            "separator",
-                            { label: t().deleteRecord, icon: "trash", danger: true, onClick: () => void remove(row) },
-                          ] as const)
-                        : []),
-                    ]}
-                  />
+                  <>
+                    {/* a record not finalised yet: edit and open at the row's end, as the mockup draws them under the pointer */}
+                    <Show when={row.state === "draft"}>
+                      <span class="gv-act-edit">
+                        <Button
+                          variant="ghost"
+                          icon="pencil"
+                          label={`${t().edit}: ${title(row)}`}
+                          href={v2Paths.record(props.base.id, props.config.id, row.id)}
+                        />
+                      </span>
+                      <Button
+                        variant="ghost"
+                        icon="arrow-right"
+                        label={`${t().open}: ${title(row)}`}
+                        href={v2Paths.record(props.base.id, props.config.id, row.id)}
+                      />
+                    </Show>
+                    <Menu
+                      label={t().rowActions({ name: title(row) })}
+                      items={[
+                        { label: t().open, icon: "arrow-right", href: v2Paths.record(props.base.id, props.config.id, row.id) },
+                        ...(row.state === "draft"
+                          ? ([
+                              "separator",
+                              { label: t().deleteRecord, icon: "trash", danger: true, onClick: () => void remove(row) },
+                            ] as const)
+                          : []),
+                      ]}
+                    />
+                  </>
                 )}
                 more={
                   more() > 0 ? (

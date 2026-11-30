@@ -255,6 +255,10 @@
 .gv-tbl tr:focus-within .gv-acts {
   visibility: visible;
 }
+/* edit shows under the pointer and in the focus; a selected row keeps open and "…" (as the mockup draws it) */
+.gv-tbl tr:not(:hover, :focus-within) .gv-act-edit {
+  display: none;
+}
 
 /* "N weitere" as the table's last row (.more-row) */
 .gv-tbl tr.gv-more td {
