@@ -1,11 +1,12 @@
 import { dates } from "@k2b/stdlib";
 import { Avatar, Button, Canvas, Icon, Menu, Pane, type Person, useLocale } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
-import GridsV2Frame from "../_frame/GridsV2Frame";
+import GridsV2Frame, { OVERVIEW } from "../_frame/GridsV2Frame";
 import { v2Paths } from "../paths";
 import type { BaseLink, BaseView } from "./api";
 import CreateTableDialog from "./CreateTableDialog";
 import { frameBase, tableGroups } from "./frame-base";
+import { baseColor } from "./identity";
 import { basesMessages } from "./messages";
 
 export type BaseHomeProps = {
@@ -60,6 +61,7 @@ export default function BaseHome(props: BaseHomeProps) {
     <GridsV2Frame
       base={frameBase(props.base, t().tables)}
       bases={props.bases}
+      current={OVERVIEW}
       // on the phone the way to a new table floats, as the mockup's "Neu"; on a wide screen it is the sidebar's "Neu".
       // An empty base has its own "Tabelle" in the middle, the page's one main action.
       primary={
@@ -71,8 +73,9 @@ export default function BaseHome(props: BaseHomeProps) {
           <div class="gp-home">
             <div class="gp-ohead">
               <div class="gp-orow">
-                <span class="gp-mark gp-m40">
-                  <Icon name="database" />
+                {/* the base's own sign: its icon on a tint of its colour */}
+                <span class="gp-mark gp-m40" style={{ "--c": baseColor(props.base.color) }}>
+                  <Icon name={props.base.icon} />
                 </span>
                 <div class="gp-oname">
                   <h1>{props.base.name}</h1>

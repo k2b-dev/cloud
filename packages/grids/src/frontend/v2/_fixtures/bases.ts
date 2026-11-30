@@ -18,6 +18,8 @@ const CODE = { id: "service_account:66666666-6666-4666-8666-666666666666", name:
 export const WERKSTATT_BASE: BaseView = {
   id: "0f6d3c1e-5b7a-4c2d-9e8f-1a2b3c4d5e6f",
   name: "Werkstatt",
+  icon: "tool",
+  color: "orange",
   permission: "admin",
   schemaVersion: 12,
   createdAt: "2026-11-02T08:00:00.000Z",
@@ -47,6 +49,8 @@ export const WERKSTATT_BASE: BaseView = {
 export const EMPTY_BASE: BaseView = {
   id: "7a1c2e3f-4b5d-4e6f-8a9b-0c1d2e3f4a5b",
   name: "Lager",
+  icon: "box",
+  color: "cyan",
   permission: "admin",
   schemaVersion: 1,
   createdAt: "2026-11-30T07:50:00.000Z",
@@ -57,8 +61,8 @@ export const EMPTY_BASE: BaseView = {
 };
 
 export const SWITCHER: BaseLink[] = [
-  { id: EMPTY_BASE.id, name: EMPTY_BASE.name },
-  { id: WERKSTATT_BASE.id, name: WERKSTATT_BASE.name },
+  { id: EMPTY_BASE.id, name: EMPTY_BASE.name, icon: EMPTY_BASE.icon, color: EMPTY_BASE.color },
+  { id: WERKSTATT_BASE.id, name: WERKSTATT_BASE.name, icon: WERKSTATT_BASE.icon, color: WERKSTATT_BASE.color },
 ];
 
 const grant = (id: string, entry: Omit<AccessEntry, "id" | "createdAt">): AccessEntry => ({
