@@ -92,7 +92,7 @@ export default function CalendarScreen(props: CalendarScreenProps) {
               onEventDrop={props.onMove ? (event, next) => props.onMove?.(event.id, next) : undefined}
               onEventResize={props.onMove ? (event, next) => props.onMove?.(event.id, next) : undefined}
               toolbarContent={
-                <span class="gc-legend" aria-label={t().colours}>
+                <span class="gc-legend" role="group" aria-label={t().colours}>
                   <For each={props.legend}>
                     {(entry) => (
                       <span>

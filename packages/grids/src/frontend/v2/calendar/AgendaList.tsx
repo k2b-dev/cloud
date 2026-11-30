@@ -28,11 +28,13 @@ export default function AgendaList(props: AgendaListProps) {
       <div class="gc-weeknav">
         <b>{props.week.number}</b>
         <span class="gc-range">{props.week.range}</span>
-        <a class="gc-step" href={props.week.previous.href} aria-label={props.week.previous.label}>
+        <a class="gc-step" href={props.week.previous.href} title={props.week.previous.label}>
           <i class="ti ti-chevron-left" aria-hidden="true" />
+          <span class="gc-sr">{props.week.previous.label}</span>
         </a>
-        <a class="gc-step" href={props.week.next.href} aria-label={props.week.next.label}>
+        <a class="gc-step" href={props.week.next.href} title={props.week.next.label}>
           <i class="ti ti-chevron-right" aria-hidden="true" />
+          <span class="gc-sr">{props.week.next.label}</span>
         </a>
       </div>
       <Show when={props.entries.length > 0} fallback={<p class="gc-agenda-empty">{props.words.empty}</p>}>
