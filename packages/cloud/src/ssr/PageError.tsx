@@ -1,4 +1,4 @@
-import { ButtonLink, NotFoundState, Placeholder } from "@k2b/ui";
+import { ButtonLink, Placeholder } from "@k2b/ui";
 import type { Context } from "hono";
 import type { PageErrorOptions, PageErrorStatus } from "../_internal/page-responses";
 import { PWA_SCOPE } from "../contracts/pwa";
@@ -8,12 +8,11 @@ import { resolveAppPresentation } from "../shared/app-presentation";
 import ErrorPageGame from "./ErrorPageGame.island";
 import Layout from "./Layout";
 import MinimalLayout from "./MinimalLayout";
-import PageErrorScreen from "./PageErrorScreen";
+import PageErrorScreen, { PageErrorContent } from "./PageErrorScreen";
 import PwaLayout from "./PwaLayout";
 import { pageErrorMessages } from "./page-error-messages";
 import { pwaMessages } from "./pwa-messages";
 import { getRuntimeContext } from "./runtime";
-import WaitingGame from "./WaitingGame.island";
 
 /**
  * The part a page of the mobile app belongs to, by its owner, in the reader's language. Read from the whole registry:
@@ -47,18 +46,6 @@ export const renderPageError = (c: Context, status: PageErrorStatus, options: Pa
   // Only the generic „not found“ and server failure show the waiting game, below the way out.
   const offered = offersMaintenanceGame(status, { ...options, path: c.req.path });
   const game = () => maintenanceGameMessages.resolve([getLocale(c)]).t;
-  const page = () => (
-    <>
-      {/* the v1 state takes the icon as its class */}
-      <NotFoundState
-        code={String(status)}
-        title={title}
-        description={description}
-        action={{ ...action, icon: action.icon && `ti ti-${action.icon}` }}
-      />
-      {offered ? <WaitingGame t={game()} /> : null}
-    </>
-  );
 
   if (options.layout === "pwa") {
     const pwa = pwaMessages.resolve([getLocale(c)]).t;
@@ -79,26 +66,35 @@ export const renderPageError = (c: Context, status: PageErrorStatus, options: Pa
     );
   }
 
+  const screen = {
+    status,
+    title,
+    description,
+    action,
+    // never a protocol-relative address: `//elsewhere.example/a` stays on this Cloud
+    retryHref: `${c.req.path.replace(/^\/+/, "/")}${new URL(c.req.url).search}`,
+    labels: { retry: t.retry, search: t.search, home: t.home },
+    game: offered ? (
+      <ErrorPageGame
+        t={game()}
+        keys={t.inviteKeys}
+        touch={t.inviteTouch}
+        compact={options.layout === "minimal" ? { key: t.inviteKey } : undefined}
+      />
+    ) : undefined,
+  };
   return () =>
     options.layout === "minimal" ? (
-      <MinimalLayout c={c}>
-        <main class="flex-1 bg-[var(--ui-canvas)] p-[var(--ui-space-shell)]">{page()}</main>
+      // a page outside the shell: the Empfang frame, the house's plate on top (cloud-dev/core-besucherseiten-v2, 34)
+      <MinimalLayout c={c} ui="v2" reception={{ width: "form" }}>
+        <PageErrorContent {...screen} compact />
       </MinimalLayout>
     ) : (
       // The Cloud shell's error page is a v2 screen; the minimal and the mobile app's pages follow with their v2 frames
       // (#4227, #4248). The shell gets no title: the phone bar shows the app, and the document keeps the page's title
       // through `page.title`.
       <Layout c={c} fullWidth ui="v2">
-        <PageErrorScreen
-          status={status}
-          title={title}
-          description={description}
-          action={action}
-          // never a protocol-relative address: `//elsewhere.example/a` stays on this Cloud
-          retryHref={`${c.req.path.replace(/^\/+/, "/")}${new URL(c.req.url).search}`}
-          labels={{ retry: t.retry, search: t.search, home: t.home }}
-          game={offered ? <ErrorPageGame t={game()} keys={t.inviteKeys} touch={t.inviteTouch} /> : undefined}
-        />
+        <PageErrorScreen {...screen} />
       </Layout>
     );
 };

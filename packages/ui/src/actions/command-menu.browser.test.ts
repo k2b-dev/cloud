@@ -116,7 +116,10 @@ describe("CommandMenu", () => {
       await page.keyboard.type("anruf");
       expect((await state(page)).active).toBe("Phone call");
       await page.keyboard.press("Enter");
-      await settled(page);
+      // Closing returns focus to the icon trigger, whose tooltip may start after the menu's motion.
+      // These assertions need closure and restored focus, not a globally quiet animation frame.
+      await page.getByRole("dialog", { name: "Add to message" }).waitFor({ state: "hidden" });
+      await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Add");
       expect(await chosen(page)).toEqual(["call"]);
       expect(await page.getByRole("dialog", { name: "Add to message" }).isVisible()).toBe(false);
       expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Add");
