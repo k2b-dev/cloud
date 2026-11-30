@@ -70,15 +70,10 @@ const open = async (width: number, query: string) => {
     deviceScaleFactor: 2,
     ...(phone ? { isMobile: true, hasTouch: true } : {}),
   });
-  const shell = (await html("/app/mail/inbox", { language: "de" }))
+  // the real Cloud shell around the space settings the dialog opens from (`?page` of the harness)
+  const shell = (await html("/app/mail/einstellungen?name=Spaces", { language: "de" }))
     .replace("</head>", `<link rel="stylesheet" href="/public/fonts.css"><link rel="stylesheet" href="/public/tabler-icons.css"></head>`)
-    .replace("</body>", `<script src="/harness.js"></script></body>`)
-    .replaceAll("Quarterly numbers", "Quartalszahlen")
-    .replaceAll("Reader for inbox", "Lesebereich")
-    .replaceAll("Sender details", "Absender")
-    .replaceAll(">Inbox<", ">Posteingang<")
-    .replaceAll(">Archive<", ">Archiv<")
-    .replaceAll(">Sent<", ">Gesendet<");
+    .replace("</body>", `<script src="/harness.js"></script></body>`);
   await page.route(`${origin}/**`, (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/share") return route.fulfill({ contentType: "text/html; charset=utf-8", body: shell });
@@ -93,7 +88,7 @@ const open = async (width: number, query: string) => {
       return route.fulfill({ contentType: "font/woff2", body: readFileSync(join(dist, url.pathname.slice(8))) });
     return route.fulfill({ status: 204 });
   });
-  await page.goto(`${origin}/share${query}`);
+  await page.goto(`${origin}/share${query}&page`);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   const dialog = page.getByRole("dialog");
   await dialog.waitFor();

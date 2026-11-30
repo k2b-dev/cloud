@@ -1794,6 +1794,12 @@
   padding: 0 var(--k2-edge) 12px;
   overflow-wrap: anywhere;
 }
+/* In a dialog, sections stand apart by space alone: the dialog is one surface of its own, so a line under each section
+   (rule 9 of a pane) would only cut it into strips. */
+.k2-ui .k2-dialog-body > .k2-sec {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
 /* in a side column (the info column of a record) a section is quieter: plain symbol, row title, 28 px head */
 .k2-ui .k2-pane[data-side] .k2-sec {
   border-bottom: 0;

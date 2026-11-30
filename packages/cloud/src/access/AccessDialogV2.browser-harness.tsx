@@ -1,5 +1,8 @@
+import { LocaleProvider } from "@k2b/ui";
+import { Facts, Section } from "@k2b/ui/v2";
+import { render } from "solid-js/web";
 import type { AccessEntry, Principal } from "../contracts/shared";
-import { openAccessDialog, ResourceApiKeys } from "./v2";
+import { AccessSummary, openAccessDialog, ResourceApiKeys } from "./v2";
 
 /**
  * The v2 access dialog for a browser test: invented people, groups and agents; the directory answers searches and
@@ -224,4 +227,31 @@ page.openShare = () => {
     page.result = saved;
   });
 };
+/**
+ * `?page`: the space settings the dialog opens from, a v2 page in the shell's content area (the shots load the real
+ * Cloud shell around it), so the pictures show the editor where a person meets it.
+ */
+const content = params.has("page") ? document.querySelector(".layout-content-main") : null;
+if (content) {
+  content.replaceChildren();
+  content.classList.add("k2-ui");
+  render(
+    () => (
+      <LocaleProvider locale="de">
+        <Section title="Lager Nord" summary="Gemeinsamer Bereich der Logistik">
+          <Facts
+            items={[
+              { label: "Art", value: "Space" },
+              { label: "Angelegt", value: "3. November 2026 von Mia Hoffmann" },
+            ]}
+          />
+        </Section>
+        <Section title="Zugriff" actions={[{ label: "Zugriff bearbeiten", onClick: () => page.openShare() }]}>
+          <AccessSummary entries={entries} />
+        </Section>
+      </LocaleProvider>
+    ),
+    content,
+  );
+}
 page.openShare();

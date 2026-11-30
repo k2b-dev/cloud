@@ -33,6 +33,8 @@ import { type PrincipalSearchEntry, searchPrincipals } from "./principal-search"
 
 /** How long typing pauses before the directory is asked, as in v1's combobox. */
 const SEARCH_DEBOUNCE_MS = 200;
+/** Core's help page on sharing: levels, service accounts of code and inherited access. */
+const SHARING_HELP = "/help/apps/core/core-sharing";
 /** Rows a section shows before "Show all": a long list stays scannable; staged rows always show. */
 const SECTION_ROWS = 8;
 
@@ -52,7 +54,6 @@ const changeIcon = { add: "plus", remove: "minus", change: "arrows-exchange", ne
 type Kind = "persons" | "groups" | "agents";
 const kindOf = (row: DraftRow): Kind =>
   row.principal.type === "group" ? "groups" : row.principal.type === "service_account" ? "agents" : "persons";
-const kindIcon: Record<Kind, string> = { persons: "user", groups: "users-group", agents: "robot" };
 
 /**
  * The access editor on v2: who may use one resource, by kind (people, groups, agents, service accounts, API keys,
@@ -237,18 +238,15 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
         {...principalFace(row().principal, state.nameOf(row()), row().display)}
         lines={[state.nameOf(row()), line(row())]}
         current={revealed() === row().key}
-        meta={
-          [
-            state.isViewer(row()) ? t().you : undefined,
-            state.canEdit() && row().next && state.lastManagers().has(row().key) ? t().managesAlone : undefined,
-          ]
-            .filter(Boolean)
-            .join(" · ") || undefined
-        }
+        meta={state.isViewer(row()) ? t().you : undefined}
         href={row().display.serviceAccountHref}
         end={
           <>
             {chip(state.mark(row()))}
+            {/* the last manager can be neither lowered nor removed: a state with consequences, said as a dot and a word */}
+            <Show when={state.canEdit() && row().next && state.lastManagers().has(row().key) && !state.mark(row())}>
+              <Chip status="warn">{t().managesAlone}</Chip>
+            </Show>
             <Show
               when={row().next && state.canEdit()}
               fallback={
@@ -372,7 +370,6 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
           : t().agent);
     return (
       <Section
-        icon="corner-down-right"
         title={t().inheritedTitle({ from: sectionProps.source.from })}
         count={entries().length}
         summary={t().inheritedSummary({ from: sectionProps.source.from })}
@@ -483,7 +480,7 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
 
       {/* The results stand above the list while the field holds a search; the list stays below them. */}
       <Show when={searchMode()}>
-        <Section icon="search" title={t().resultsFor({ query: query().trim() })}>
+        <Section title={t().resultsFor({ query: query().trim() })}>
           <Show when={!searchFailed()} fallback={<Failed text={access().retry} onRetry={() => search(query())} />}>
             <Show when={!searching()} fallback={<Loading rows={3} lines={2} />}>
               <Show
@@ -529,7 +526,6 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
             {(kind) => (
               <Show when={byKind(kind).length > 0}>
                 <Section
-                  icon={kindIcon[kind]}
                   title={kind === "persons" ? t().persons : kind === "groups" ? t().groups : t().agents}
                   count={count(byKind(kind))}
                   more={more(kind, byKind(kind))}
@@ -541,17 +537,16 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
           </For>
           <Show when={state.objectAccountRows().length > 0}>
             <Section
-              icon="code"
               title={t().serviceAccounts}
               count={count(state.objectAccountRows())}
-              summary={t().serviceAccountNote({ name: props.resourceName })}
-              more={more("code", state.objectAccountRows())}
+              summary={t().serviceAccountNoteShort}
+              more={more("code", state.objectAccountRows()) ?? { label: t().serviceAccountHelp, href: SHARING_HELP }}
             >
               <Rows id="code" rows={state.objectAccountRows()} />
             </Section>
           </Show>
           <Show when={state.apiKeyRows().length > 0}>
-            <Section icon="key" title={t().apiKeys} count={count(state.apiKeyRows())}>
+            <Section title={t().apiKeys} count={count(state.apiKeyRows())}>
               <Rows id="keys" rows={state.apiKeyRows()} />
             </Section>
           </Show>
@@ -560,7 +555,7 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
           <Empty icon="users" text={t().nobodyYet} />
         </Show>
         <Show when={state.showGeneral() && (state.canEdit() || state.generalOn("authenticated") || state.generalOn("public"))}>
-          <Section icon="world" title={t().general}>
+          <Section title={t().general}>
             <Show when={props.allowAuthenticated !== false || state.generalRow("authenticated")}>{generalRow("authenticated")}</Show>
             <Show when={props.allowPublic === true || state.generalRow("public")}>
               {generalRow("public")}
@@ -581,7 +576,6 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
 
       <Show when={state.changes().length > 0}>
         <Section
-          icon="list-check"
           title={t().whatChanges}
           count={state.changes().length}
           actions={[{ label: summaryOpen() ? t().hideChanges : t().showChanges, onClick: () => setSummaryOpen((value) => !value) }]}
