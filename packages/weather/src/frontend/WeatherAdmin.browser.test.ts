@@ -96,7 +96,8 @@ beforeAll(async () => {
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../cloud/", import.meta.url).pathname))).default;
   const build = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../styles.css")], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, "Could not compile the global stylesheet.");
-  css = (await build.outputs[0]!.text());
+  // the screen's own stylesheet, as the app's styles bring it
+  css = (await build.outputs[0]!.text()) + (await Bun.file(resolve(import.meta.dir, "../styles/admin.port.css")).text());
   fonts =
     (await Bun.file(resolve(uiDist, "plex.css")).text()).replaceAll("./fonts/", "https://weather.test/fonts/") +
     (await Bun.file(resolve(uiDist, "tabler.css")).text()).replace(/\.\/(tabler-icons-[\w-]+\.woff2)(\?[^)]*)?/, "https://weather.test/$1");
@@ -148,7 +149,7 @@ for (const state of ["usual", "worst"] as const)
         const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
         expect({ width, problems: layout.problems }).toEqual({ width, problems: [] });
         // no head (head rule): the purpose leads the content, and the place search is one link away
-        expect(await page.getByRole("link", { name: "Ortssuche", exact: true }).getAttribute("href")).toBe("/admin/base/places");
+        expect(await page.getByRole("link", { name: "Ortssuche einrichten", exact: true }).getAttribute("href")).toBe("/admin/base/places");
         expect(await page.getByRole("spinbutton", { name: "Vorhersage wiederverwenden" }).inputValue()).toBe(state === "usual" ? "30" : "1440");
         if (state === "worst") await page.getByText("Der gespeicherte Wert ist hier nicht lesbar. Speichern ersetzt ihn.").waitFor();
         if (shots) {

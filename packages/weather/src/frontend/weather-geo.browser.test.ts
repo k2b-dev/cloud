@@ -57,7 +57,8 @@ beforeAll(async () => {
   const assets = new Map(await Promise.all(built.outputs.map(async (asset) => [basename(asset.path), await asset.arrayBuffer()] as const)));
   const css = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../styles.css")], plugins: [tailwind] });
   if (!css.success) throw new AggregateError(css.logs, "Weather styles failed");
-  const styles = await css.outputs[0]!.text();
+  // the admin screen's own stylesheet, as the app's styles bring it
+  const styles = (await css.outputs[0]!.text()) + (await Bun.file(resolve(import.meta.dir, "../styles/admin.port.css")).text());
   // the Tabler font, so the screenshots show the symbols
   const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
   const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
@@ -115,7 +116,7 @@ for (const width of [1440, 390])
       settingsSaved = undefined;
       await page.goto(`${server.url.href}?settings`);
       await settled(page);
-      expect(await page.getByRole("link", { name: "Ortssuche", exact: true }).getAttribute("href")).toBe("/admin/base/places");
+      expect(await page.getByRole("link", { name: "Ortssuche einrichten", exact: true }).getAttribute("href")).toBe("/admin/base/places");
       const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
       expect({ width, problems: layout.problems }).toEqual({ width, problems: [] });
       // nothing changed: no bar; a change brings it with the count, and Save sends only the changed value, as a number
