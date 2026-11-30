@@ -1,5 +1,9 @@
+import { createContext } from "solid-js";
 import { foldable, measureBar, neverFolds } from "./fold-measure";
 import type { MenuEntry, MenuItem } from "./menu";
+
+/** Whether a part is made in the start of a `Bar`: a `RecordHead` there is the identity in a head's line. */
+export const InBarStart = createContext(false);
 
 /**
  * The fold of a bar's end: the buttons of the end that do not fit beside the whole start move into a menu "…" at the
