@@ -90,7 +90,6 @@ test("approvals lead with how many wait and list what, who, whose, what it asks 
     "Postfach info@moebel-beispiel.de",
     "Tom Beispiel, persönlich",
     "ein Ort in Spaces, den du nicht öffnen darfst",
-    "Darf neu Aufgaben anlegen im Space Logistik",
     "Für andere sichtbar",
     "Ins Internet",
   ])
@@ -100,7 +99,6 @@ test("approvals lead with how many wait and list what, who, whose, what it asks 
   expect(decided).toContain("Freigegeben von Ben Schulz");
   expect(decided).toContain("Änderungen angefordert von dir");
   const empty = text(render({ sec: "approvals" }, "empty"));
-  expect(empty).toContain("Keine Freigabe wartet");
   expect(empty).toContain("Keine Version wartet auf dich.");
   expect(empty).toContain("Richtlinie ansehen");
   expect(text(render({ sec: "approvals" }, "fail"))).toContain("Erneut versuchen");
@@ -113,7 +111,10 @@ test("a review stands beside its list with its views, its question, the reason a
   expect(html.match(/data-k2-part="Pane"[^>]*data-detail/g)?.length ?? html.match(/data-detail/g)?.length).toBeGreaterThan(0);
   expect(page).toContain("Rückruf bestätigen");
   expect(page).toContain("Version 3 von Rückruf bestätigen freigeben?");
-  expect(page).toContain("Sie darf etwas tun, das andere sehen. Das gibt laut Richtlinie Standard ein Admin frei.");
+  // Why an admin decides (mockup code-admin v13): the rule, then each row with what follows from it.
+  expect(page).toContain("Das gibt laut Richtlinie Standard ein Admin frei.");
+  expect(page).toContain("Sie darf etwas tun, das andere sehen.");
+  expect(page).toContain("Andere sehen, was sie ändert, ohne dass vorher jemand gefragt wird.");
   expect(page).toContain("mit Gustav eingereicht · gehört zu: info@moebel-beispiel.de");
   for (const tab of ["Übersicht", "Code", "Änderungen"]) expect(html).toContain(tab);
   for (const value of [

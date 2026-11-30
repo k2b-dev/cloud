@@ -288,11 +288,11 @@ test("a review opens as its own page on the phone, with the way back to the list
   await main().getByText("Version 3 von Rückruf bestätigen freigeben?").waitFor();
   const back = main().getByRole("link", { name: "Freigaben" }).filter({ visible: true }).first();
   expect(await back.getAttribute("href")).toBe("/admin/code?sec=approvals");
-  // The approval card decides on the phone too: both decisions side by side, the approve once on the page.
-  const card = main().locator(".cloud-approval-frame");
-  await card.getByRole("button", { name: "Ablehnen / ändern", exact: true }).waitFor();
+  // The decisions stand at the review's foot on the phone too (mockup code-admin v13): both, the approve once on the page.
+  const deck = main().locator(".ca-deck");
+  await deck.getByRole("button", { name: "Ablehnen oder ändern …", exact: true }).waitFor();
   expect(await main().getByRole("button", { name: "Version 3 freigeben" }).filter({ visible: true }).count()).toBe(1);
-  expect(await card.getByRole("button", { name: "Version 3 freigeben" }).isVisible()).toBe(true);
+  await deck.getByRole("button", { name: "Version 3 freigeben" }).waitFor();
   await back.click();
   await reload();
   await main().getByText("4 Freigaben warten").waitFor();
