@@ -54,6 +54,8 @@ test("the frame has no network, no navigation of its own and no same-origin acce
   expect(directives.get("form-action")).toBe("'none'");
   expect(directives.get("frame-src")).toBe("'none'");
   expect(directives.get("base-uri")).toBe("'none'");
+  // Peer connections do not go through fetch; this directive blocks them in every browser that enforces it.
+  expect(directives.get("webrtc")).toBe("'block'");
   // No URL source anywhere: data, blob and the page itself only.
   expect(CODE_FRAME_POLICY).not.toMatch(/https?:|\*|'self'/);
   expect(CODE_FRAME_SANDBOX.split(" ").sort()).toEqual(["allow-forms", "allow-modals", "allow-scripts"]);

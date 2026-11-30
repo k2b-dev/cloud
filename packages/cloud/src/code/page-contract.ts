@@ -32,6 +32,9 @@ export const CODE_FRAME_POLICY = [
   "object-src 'none'",
   "manifest-src 'none'",
   "base-uri 'none'",
+  // Peer connections bypass fetch. No browser enforces this yet (Chromium 158 and Firefox 159 ignore it); it takes
+  // effect as soon as one does.
+  "webrtc 'block'",
 ].join("; ");
 
 /**
