@@ -18,7 +18,7 @@ import { activityRequest } from "./history-requests";
 import { filesMessages } from "./messages";
 
 /** The views already ported to v2; the others keep their v1 screen until their port lands. */
-const V2_VIEWS = new Set(["directories", "archive", "shares", "templates"]);
+const V2_VIEWS = new Set(["directories", "archive", "shares", "templates", "settings"]);
 
 export default ssr<AuthContext>(async (c) => {
   const { t } = filesMessages.resolve([getLocale(c)]);
@@ -105,7 +105,15 @@ export default ssr<AuthContext>(async (c) => {
         nav={nav}
         clock={{ now: new Date().toISOString(), dateConfig: getDateConfig(c) }}
         data={
-          location.view === "templates"
+          location.view === "settings"
+            ? {
+                view: "settings",
+                configuration: initial.result.configuration,
+                availability: initial.result.availability,
+                root: initial.result.root,
+                issue: initial.result.issue,
+              }
+            : location.view === "templates"
             ? { view: "templates", location, templates }
             : location.view === "shares"
             ? { view: "shares", location, shares: initial.shares ?? { items: [], next: null }, uploads: initial.uploads ?? { items: [], next: null } }

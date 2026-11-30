@@ -300,3 +300,14 @@ export const templateStates: Record<string, () => FilesAdminData> = {
   vorlagen: () => ({ view: "templates", location: at({ view: "templates" }), templates: { items: templates, next: null } }),
   "vorlagen-leer": () => ({ view: "templates", location: at({ view: "templates" }), templates: { items: [], next: null } }),
 };
+
+export const settingsStates: Record<string, () => FilesAdminData> = {
+  einstellungen: () => ({ view: "settings", configuration, availability: { localLinuxEnabled: true, freeipaEnabled: true }, root: result([]).root, issue: null }),
+  "einstellungen-unlesbar": () => ({
+    view: "settings",
+    configuration: { ...configuration, unreadable: true },
+    availability: { localLinuxEnabled: true, freeipaEnabled: true },
+    root: null,
+    issue: null,
+  }),
+};
