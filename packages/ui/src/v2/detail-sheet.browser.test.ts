@@ -97,8 +97,8 @@ test("at 390 the details are a sheet over the note: 14 px below the top with its
     // the sheet's head stands under its grip, and its close stays (the way back gives way)
     const head = await page.locator(".k2-pane[data-detail] > [data-slot='head'] > .k2-bar").boundingBox();
     expect(head!.y).toBeGreaterThanOrEqual(30);
-    expect(await page.getByRole("button", { name: "Details schließen" }).isVisible()).toBe(true);
-    expect(await page.locator(".k2-pane[data-detail] > .k2-pane-back").isVisible()).toBe(false);
+    await page.getByRole("button", { name: "Details schließen" }).waitFor({ state: "visible" });
+    await page.locator(".k2-pane[data-detail] > .k2-pane-back").waitFor({ state: "hidden" });
     // the way back of a sheet is no part `Back` a shell would take into its bar
     expect(await page.locator("[data-k2-part='Back']").count()).toBe(0);
     expect((await measureV2Layout(page)).problems).toEqual([]);
@@ -114,6 +114,7 @@ test("at 390 the focus stays in the sheet, and what it holds scrolls inside whil
     }
     await page.keyboard.press("Shift+Tab");
     expect(await page.evaluate(() => document.querySelector(".k2-pane[data-detail]")!.contains(document.activeElement))).toBe(true);
+    await settled(page);
     const before = await page.evaluate(
       () => document.querySelector<HTMLElement>(".k2-pane:not([data-detail])")!.getBoundingClientRect().top,
     );
@@ -167,7 +168,7 @@ test("at 390 Escape, a tap on the dimmed note and a swipe down past a quarter cl
 test("at 390 a sheet without a head is named by its way back, which also closes it", async () => {
   await withPage(390, "bare", async (page) => {
     const back = page.locator(".k2-pane[data-detail] > .k2-pane-back");
-    expect(await back.isVisible()).toBe(true);
+    await back.waitFor({ state: "visible" });
     expect(await back.textContent()).toContain("Details zur Notiz");
     await back.getByRole("button", { name: "Notiz" }).click();
     await page.waitForFunction(() => !document.querySelector(".k2-pane[data-detail]"));
