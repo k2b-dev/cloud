@@ -253,30 +253,41 @@ suiteFor("database")("workflow observability", () => {
     expect(health?.oldestQueuedMs).toBeGreaterThan(500_000);
   });
 
-  test("the newest top-level runs, of all apps or of one, read through an index of their own, in two statements", async () => {
+  test("the newest top-level runs, of all apps or of one, return in order in two statements", async () => {
     expect(await ready()).toBe(true);
-    // the plan the run list and the timeline take without a workflow or scope filter, as the custom plan sees it
-    const planOf = async (appId: string | null) =>
-      sql.begin(async (tx) => {
-        // a test database is small, so only an index the query can use counts, not the planner's taste for scans
-        await tx`SET LOCAL enable_seqscan = off`;
-        const rows = await tx.unsafe(`
-          EXPLAIN (FORMAT JSON)
-          SELECT r.id FROM workflows.run AS r
-          WHERE ${appId === null ? "TRUE" : "r.app_id = 'probe'"}
-            AND r.parent_run_id IS NULL AND r.created_at >= now() - INTERVAL '24 hours'
-          ORDER BY r.created_at DESC, r.id DESC
-          LIMIT 500
-        `);
-        return JSON.stringify(rows);
-      });
-    expect(await planOf(null)).toContain("idx_workflows_run_recent");
-    expect(await planOf("probe")).toContain("idx_workflows_run_app_recent");
+    const appId = `recent-${crypto.randomUUID()}`;
+    const otherAppId = `recent-other-${crypto.randomUUID()}`;
+    const runIds: string[] = [];
+    for (const owner of [appId, otherAppId]) {
+      const { scopeId } = await listening(owner, "probe.recent");
+      for (const key of ["older", "newer"]) {
+        const emission = await emitWorkflowEvent({ appId: owner, scopeId, type: "probe.recent", dedupeKey: key }, { dispatch: "now" });
+        const runId = emission.runIds[0]!;
+        await sql`UPDATE workflows.run SET created_at = ${new Date(NOW.getTime() + runIds.length * 1_000)} WHERE id = ${runId}::uuid`;
+        runIds.push(runId);
+      }
+    }
 
     const meter = await meterSql();
     try {
-      // the sample and the count of the window, nothing per run
-      expect(await meter.during(() => listWorkflowRunTimeline({}, { limit: 500 }))).toHaveLength(2);
+      // Guard the public result and SQL budget, not a planner choice on a tiny table.
+      // The sample and the count of the window cost two statements, nothing per run.
+      for (const filter of [{}, { appId }]) {
+        expect(
+          await meter.during(async () => {
+            const timeline = await listWorkflowRunTimeline(filter, { limit: 500 });
+            const expected = filter.appId ? runIds.slice(0, 2).reverse() : [...runIds].reverse();
+            expect(timeline.runs.filter((run) => runIds.includes(run.id)).map((run) => run.id)).toEqual(expected);
+            expect(timeline.runs.every((run) => run.parentRunId === null)).toBe(true);
+            if (filter.appId) {
+              expect(timeline.total).toBe(2);
+              expect(timeline.runs).toHaveLength(2);
+            } else {
+              expect(timeline.total).toBeGreaterThanOrEqual(runIds.length);
+            }
+          }),
+        ).toHaveLength(2);
+      }
     } finally {
       await meter.close();
     }
