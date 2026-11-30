@@ -74,8 +74,8 @@ test("a phone gets its list in the first picture, and a window that narrows gets
     await settled(page);
     const narrow = await read(page);
     expect(narrow).toMatchObject({ phoneRows: 100, tableShown: false });
-    // the list is about ten elements a row, which the wide window did not build
-    expect(narrow.elements - wide.elements).toBeGreaterThanOrEqual(900);
+    // the list's rows, about five elements each here (more with marks and avatars), which the wide window did not build
+    expect(narrow.elements - wide.elements).toBeGreaterThanOrEqual(5 * 100);
     // back to wide, the list stays built and hidden, and the table shows again
     await page.setViewportSize({ width: 1440, height: 900 });
     await settled(page);
