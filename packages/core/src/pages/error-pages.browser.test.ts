@@ -11,7 +11,8 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
 import type { Browser, Page } from "playwright";
-import { launchBrowser } from "../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../ui/test/browser";
+import { plexPreloads } from "../../../ui/test/plex-preloads";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 
 // Core's error pages on v2, as the server sends them, in the Cloud shell before any island runs: the 404 of every
@@ -114,6 +115,8 @@ const open = async (view: View, path: string, theme: "light" | "dark" = "light")
     // the page's own script follows the system's scheme while the person chose "automatic"
     colorScheme: theme,
   });
+  // the faces as the page head preloads them, so the first frame shows Plex (fonts.css answers once they are served)
+  const plex = plexPreloads(`${origin}/public/fonts/`);
   await tab.route(`${origin}/**`, (route) => {
     const requested = new URL(route.request().url()).pathname;
     if (requested === path) return route.fulfill({ contentType: "text/html; charset=utf-8", body: html });
@@ -124,11 +127,12 @@ const open = async (view: View, path: string, theme: "light" | "dark" = "light")
       });
     if (requested.endsWith("/app.css")) return route.fulfill({ contentType: "text/css", body: pageCss.app });
     if (requested === "/public/global.css") return route.fulfill({ contentType: "text/css", body: pageCss.global });
-    if (requested.startsWith("/public/")) return route.fulfill({ path: join(root, requested) }).catch(() => route.fulfill({ status: 404 }));
+    if (requested.startsWith("/public/")) return plex.fulfill(route, join(root, requested)).catch(() => route.fulfill({ status: 404 }));
     return route.fulfill({ status: 404, body: "" });
   });
   await tab.goto(`${origin}${path}`);
   await tab.evaluate(() => document.fonts.ready);
+  await settled(tab);
   return { tab, status: response.status };
 };
 
@@ -225,8 +229,7 @@ describe("error pages on v2", () => {
         const actions = (await tab.locator(".k2-es-actions").boundingBox())!;
         if (shots) await tab.screenshot({ path: join(shots, `404-${view.name}-game.png`) });
         await tab.keyboard.press("Escape");
-        await tab.waitForTimeout(200);
-        expect(await tab.evaluate(() => document.documentElement.dataset.lauf)).toBe("wait");
+        await tab.waitForFunction(() => document.documentElement.dataset.lauf === "wait");
         expect(await reachable()).toBe("primary");
         expect(actions.y + actions.height).toBeLessThan(view.height / 2);
       } finally {
