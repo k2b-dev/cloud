@@ -13,6 +13,8 @@ export type V2Base = {
   id: string;
   name: string;
   permission: Exclude<PermissionLevel, "none">;
+  /** The base's schema version; every change to tables, fields or groups names it. */
+  schemaVersion: number;
   createdAt: string;
   updatedAt: string;
   tables: V2TableSummary[];
@@ -92,7 +94,7 @@ export const getBase = async (id: string, caller: BaseCaller, opts: { since?: st
   // Without read the base does not exist for the caller.
   const permission = row ? await basePermission(id, caller) : "none";
   if (!row || permission === "none") return fail(err.notFound("Base"));
-  let home: Pick<V2Base, "tables" | "groups" | "activity">;
+  let home: Pick<V2Base, "schemaVersion" | "tables" | "groups" | "activity">;
   try {
     home = await baseHome(await GridsBase.open(await host.open(id), clock), opts.since);
   } catch (error) {
@@ -116,7 +118,7 @@ const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
  * per table its records, those since `since` and the latest change (an index lookup); the last writes from the audit
  * (by its key); then the names of everyone named.
  */
-async function baseHome(base: GridsBase, since?: string): Promise<Pick<V2Base, "tables" | "groups" | "activity">> {
+async function baseHome(base: GridsBase, since?: string): Promise<Pick<V2Base, "schemaVersion" | "tables" | "groups" | "activity">> {
   const tables = base.schema.tables;
   const created = (t: string) => (since === undefined ? "NULL" : `(SELECT count(*) FROM ${q(t)} WHERE created_at >= ?)`);
   const latest = (t: string, column: string) => `(SELECT ${column} FROM ${q(t)} ORDER BY updated_at DESC, id DESC LIMIT 1)`;
@@ -151,6 +153,7 @@ async function baseHome(base: GridsBase, since?: string): Promise<Pick<V2Base, "
         changedBy: by ? named.get(by)! : null,
       };
     }),
+    schemaVersion: base.schema.version,
     groups: base.schema.groups ?? [],
     activity: writes.map((w) => ({
       at: String(w.at),
