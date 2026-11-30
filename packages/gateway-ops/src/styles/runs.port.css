@@ -391,11 +391,12 @@ a.gw-rn-ln:hover > span:last-child {
 .gw-rn-tbl tbody tr:not(.gw-rn-grp):hover td {
   background: var(--k2-n50);
 }
+/* the open run is set off by its tint and its name in the app's ink, no stripe at its start (accent-stripes) */
 .gw-rn-tbl tr[aria-current] td {
   background: var(--k2-app-tint);
 }
-.gw-rn-tbl tr[aria-current] td:first-child {
-  box-shadow: inset 2px 0 0 var(--k2-app-text);
+.gw-rn-tbl tr[aria-current] .gw-rn-cellnm b {
+  color: var(--k2-app-text);
 }
 .gw-rn-tbl tr.gw-rn-grp td {
   height: 34px;
