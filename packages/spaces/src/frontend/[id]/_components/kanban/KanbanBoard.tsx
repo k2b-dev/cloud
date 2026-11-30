@@ -928,19 +928,19 @@ export default function KanbanBoard(props: Props) {
    * column that shows no cards, that column's strip. The person's next focus change or click ends this, so a later
    * redraw never pulls the focus back.
    */
-  let dropFocus: { itemId: string; bucketKey: string } | null = null;
+  /** `handedBack`: where a closing question put the focus instead, which is no place the person chose. */
+  let dropFocus: { itemId: string; bucketKey: string; handedBack?: Element } | null = null;
   // The dropped card's own link counts too: a question the drop asked hands the focus back to the card when it closes,
   // and the card is drawn again while the move saves, so its grip still takes the focus after that.
   const isDropFocusTarget = (element: Element, focus: { itemId: string; bucketKey: string }) =>
     element.closest<HTMLElement>("[data-spaces-kanban-grip]")?.dataset.spacesKanbanGrip === focus.itemId ||
     element.closest<HTMLElement>("[data-spaces-kanban-card]")?.dataset.itemId === focus.itemId ||
     element.closest<HTMLElement>("[data-spaces-kanban-fold]")?.dataset.spacesKanbanFold === focus.bucketKey;
-  const restoreDropFocus = () => {
-    const focus = dropFocus;
-    if (!focus) return;
+  const focusDropTarget = (focus: NonNullable<typeof dropFocus>) =>
     queueMicrotask(() => {
       // Only while focus fell to the page because the dropped card moved or its grip was drawn again.
-      const focusLost = !document.activeElement || document.activeElement === document.body;
+      const active = document.activeElement;
+      const focusLost = !active || active === document.body || active === focus.handedBack;
       if (dropFocus !== focus || !focusLost) return;
       const target =
         boardScrollContainer?.querySelector<HTMLElement>(`[data-spaces-kanban-grip="${CSS.escape(focus.itemId)}"]`) ??
@@ -951,6 +951,8 @@ export default function KanbanBoard(props: Props) {
       target.focus({ preventScroll: true });
       target.scrollIntoView({ block: "nearest", inline: "nearest" });
     });
+  const restoreDropFocus = () => {
+    if (dropFocus) focusDropTarget(dropFocus);
   };
   // Runs after each redraw that can take the focus: the optimistic move, which can come frames later inside a view
   // transition, the grip returning after the save, and the refresh.
@@ -1372,7 +1374,16 @@ export default function KanbanBoard(props: Props) {
         onKeyDown={handleBoardKeyDown}
         onFocusIn={(event) => {
           setFocusedItemId(event.target.closest<HTMLElement>("[data-spaces-kanban-card]")?.dataset.itemId);
-          if (dropFocus && !isDropFocusTarget(event.target, dropFocus)) dropFocus = null;
+          if (dropFocus && !isDropFocusTarget(event.target, dropFocus)) {
+            // Focus from outside the board is a question the drop asked handing it back as it closes; when the dropped
+            // card has already left its place, the question picks the next card, so the dropped card's grip takes it.
+            // A focus change inside the board is the person's own and ends the restore.
+            if (event.relatedTarget instanceof Node && boardScrollContainer?.contains(event.relatedTarget)) dropFocus = null;
+            else {
+              dropFocus.handedBack = event.target;
+              focusDropTarget(dropFocus);
+            }
+          }
         }}
         onFocusOut={(event) => {
           // Focus that leaves the board for another control ends the drop's focus restore; a redrawn grip has none.
