@@ -95,6 +95,15 @@ test("all methods, root and params share the checked route grammar", () => {
     expect(matchCodeRoute(route, "GET", path)).toBeNull();
   expect(matchCodeRoute(route, "POST", "/items/one")).toBeNull();
 });
+test("literal segments may name files, never the dot segments", () => {
+  for (const path of ["/export.csv", "/vendor/chart.min.js", "/.well-known", "/a..b"])
+    expect(CodeRouteSchema.safeParse({ method: "GET", path, public: false }).success).toBe(true);
+  for (const path of ["/.", "/..", "/a/../b", "/a/./b", "/./", "/a/.."])
+    expect(CodeRouteSchema.safeParse({ method: "GET", path, public: false }).success).toBe(false);
+  const route = CodeRouteSchema.parse({ method: "GET", path: "/export.csv", public: false });
+  expect(matchCodeRoute(route, "GET", "/export.csv")).toEqual({});
+  expect(matchCodeRoute(route, "GET", "/exportXcsv")).toBeNull();
+});
 test("redirects resolve within the Code namespace and cannot escape through URL tricks", () => {
   expect(codeOwnPath("c_one", "/items?q=one")).toBe("/code/c_one/items?q=one");
   expect(codeOwnPath("c_one", "/code/c_one/items")).toBe("/code/c_one/items");

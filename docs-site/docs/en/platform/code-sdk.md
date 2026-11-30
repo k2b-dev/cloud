@@ -396,45 +396,27 @@ manifest-src 'none'; base-uri 'none'
 `<kit>`, `<fonts.css>` and `<fonts>` are `/public/code-kit/`,
 `/public/fonts.css` and `/public/fonts/` of the public Cloud origin.
 
-The page reaches no network. Images are `data:` URLs or inline SVG. The frame
+The page reaches no network of its own. Images are `data:` URLs or inline SVG. The frame
 sits in a wrapper document of the Cloud without scripts, whose policy is
 `frame-src 'none'`. So the frame cannot navigate itself anywhere either, and a
 blocked navigation sends no request. The gateway's `frame-ancestors 'self'`
-keeps every Cloud page out of the frame. Data enters and leaves only through
-the `cloud` bridge, which calls this Code's own routes as the viewer.
+keeps every Cloud page out of the frame. The page's links, forms and `fetch`
+calls reach this Code's own routes as the viewer, through Cloud; nothing else
+leaves the frame.
 
 ### Plain web code in the frame
-
-### The kit
-
-Cloud loads the kit into every page's frame: Cloud's v2 design tokens on the
-root, light and dark, IBM Plex Sans and a dozen classes. Free `<style>` is
-allowed; use the tokens, such as `var(--k2-text)`, `var(--k2-muted)`,
-`var(--k2-line)` and `var(--k2-surface)`, so the page follows the theme.
-
-| Class | Use |
-| --- | --- |
-| `page`, `page narrow` | The page's column, wide or at the reading measure |
-| `muted` | A quiet line |
-| `section` | A topic with an `h2`; a line parts it from the one before |
-| `grid` | Parts side by side while each keeps 280 px |
-| `stats`, `stat` | Key figures: `<div class="stat"><span>Label</span><strong>12</strong><small>Note</small></div>` |
-| `table`, `num`, `scroll` | A data table, right-aligned numbers, a wrapper that scrolls sideways |
-| `btn`, `btn primary`, `btn danger` | Buttons and link buttons |
-| `field`, `error`, `row` | A label around a field, the error under it, fields or buttons in one line |
-| `badge`, `notice` | A short state and a message, with `data-tone="ok"`, `warn`, `bad` or `info` |
-
-Core serves the kit below
-`/public/code-kit/` with content-hashed names, and the frame's policy allows
-exactly that path for styles, `/public/fonts.css` and `/public/fonts/` of the public Cloud
-origin (`app.url`).
-
 
 A page is a plain web page: HTML, CSS and, with a script grant, JavaScript.
 There is no Cloud API to learn. Cloud's own script in the frame, which the page
 never calls, takes the page's requests to the Cloud page around the frame,
 which sends them to this Code's own routes as the viewer, with the session's
 CSRF token:
+
+Addresses are relative to the page, as on any website: from `/code/<code-id>/`,
+`./orders` is this Code's `/orders`, and from `/code/<code-id>/orders/A100`,
+`../` leads back to its root. An address that starts with `/` names the
+Cloud's root, outside this Code. The Code's root without its slash moves to
+`/code/<code-id>/`.
 
 - `fetch("./api/items")`, `fetch("./save", { method: "POST", body })`: a real
   `Response` with its status, `content-type`, `url` and `redirected`. A route's
@@ -462,6 +444,30 @@ The frame is as tall as its content and follows the Cloud's theme.
 
 Limits: 4 requests at a time and 60 per minute, plus hosting's own
 per-visitor limit; 10 Cloud notices per minute about failed navigations.
+
+### The kit
+
+Cloud loads the kit into every page's frame: Cloud's v2 design tokens on the
+root, light and dark, IBM Plex Sans and a dozen classes. Free `<style>` is
+allowed; use the tokens, such as `var(--k2-text)`, `var(--k2-muted)`,
+`var(--k2-line)` and `var(--k2-surface)`, so the page follows the theme.
+
+| Class | Use |
+| --- | --- |
+| `page`, `page narrow` | The page's column, wide or at the reading measure |
+| `muted` | A quiet line |
+| `section` | A topic with an `h2`; a line parts it from the one before |
+| `grid` | Parts side by side while each keeps 280 px |
+| `stats`, `stat` | Key figures: `<div class="stat"><span>Label</span><strong>12</strong><small>Note</small></div>` |
+| `table`, `num`, `scroll` | A data table, right-aligned numbers, a wrapper that scrolls sideways |
+| `btn`, `btn primary`, `btn danger` | Buttons and link buttons |
+| `field`, `error`, `row` | A label around a field, the error under it, fields or buttons in one line |
+| `badge`, `notice` | A short state and a message, with `data-tone="ok"`, `warn`, `bad` or `info` |
+
+Core serves the kit below
+`/public/code-kit/` with content-hashed names, and the frame's policy allows
+exactly that path for styles, `/public/fonts.css` and `/public/fonts/` of the public Cloud
+origin (`app.url`).
 
 ### Where a page appears
 
@@ -1125,11 +1131,13 @@ app.post("/save", async c => {
 `get`, `post`, `put`, `delete` and `all` accept a handler and optional
 `{ public: true | false, layout: "plain" }`; `layout` is described in
 [Where a page appears](#where-a-page-appears). Paths contain literal segments and named parameters
-such as `:id`; declarations match in order. `HEAD` uses the GET handler.
-Handlers return `c.json(value, status?)`, `c.text(text, status?)` or
+such as `:id`; declarations match in order. A literal segment may hold dots,
+such as `/export.csv`, but is never `.` or `..`. `HEAD` uses the GET handler.
+Handlers return a page (`` html`…` ``), `c.json(value, status?)`,
+`c.text(text, status?)`, `c.file(body, { name, type? })` or
 `c.redirect(path, status?)`. Redirects stay inside this Code's namespace;
-`/next` resolves to `/code/<code-id>/next`. Code cannot return arbitrary headers,
-cookies or HTML. Routes support `app.get(path, options, handler)` (and the same
+`/next` resolves to `/code/<code-id>/next`. Code cannot return arbitrary headers
+or cookies. Routes support `app.get(path, options, handler)` (and the same
 order for `post`, `put`, `delete` and `all`) so the handler stays last.
 `app.get(path, handler, options)` remains a compatibility overload.
 `c.req` provides `path`, `method`, `raw`, `param(name)`, `query(name)`, `json()`,
