@@ -25,10 +25,7 @@ export default function DeletingScreen(props: DeletingScreenProps) {
     <>
       <V2WorkspaceNavigation label={t().appName} groups={nav.groups()} />
       {nav.dialog()}
-      <Workspace
-        sidebar={<Nav title={t().appName} icon="activity-heartbeat" groups={nav.groups()} />}
-        sidebarLabel={words().bases}
-      >
+      <Workspace sidebar={<Nav title={t().appName} icon="activity-heartbeat" groups={nav.groups()} />} sidebarLabel={words().bases}>
         {/* the row stands at the top like any detail; the sidebar's open entry already names the base */}
         <Pane label={props.base.name}>
           <List label={words().deletingTitle}>
