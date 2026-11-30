@@ -191,7 +191,7 @@ describe("ssr.pwaAccess", () => {
     const { response, document } = await render("/pwa/admin-only");
     expect(response.status).toBe(403);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
-    expect(document.querySelector(".k2b-mobile-shell .k2b-placeholder")?.textContent).toContain("Access denied");
+    expect(document.querySelector(".k2b-mobile-shell .k2b-placeholder")?.textContent).toContain("You don't have access to this");
     expect(document.querySelector('.k2b-placeholder a[href="/pwa/"]')?.textContent).toBe("Back to Start");
     expect(document.querySelector('link[rel="manifest"]')).not.toBeNull();
     expect(document.body.textContent).not.toContain("admin handler");
@@ -224,7 +224,7 @@ describe("ssr.pwaAccess", () => {
   test("renders the app's 404 in the phone frame", async () => {
     const { response, document } = await render("/pwa/missing", { "Accept-Language": "de" });
     expect(response.status).toBe(404);
-    expect(document.querySelector(".k2b-mobile-shell__title")?.textContent).toBe("Seite nicht gefunden");
+    expect(document.querySelector(".k2b-mobile-shell__title")?.textContent).toBe("Diese Seite gibt es nicht");
     expect(document.querySelector(".k2b-placeholder a")?.textContent).toBe("Zum Start");
   });
 });

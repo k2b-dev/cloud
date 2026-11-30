@@ -158,7 +158,7 @@ describe("Automationen als Code v5 surface in a real engine", () => {
         try {
           expect(await overflow(h.page)).toBeLessThanOrEqual(0);
           const origin = h.page.locator(".cloud-approval__origin").first();
-          expect(await origin.textContent()).toContain("Aus der Automation „Morgenbriefing“ · im Chat „Morgenbriefing“");
+          expect(await origin.textContent()).toContain("Aus Code „Morgenbriefing“ · im Chat „Morgenbriefing“");
           const choose = h.page.getByRole("link", { name: "Chat wählen …: Morgenbriefing braucht einen Chat" });
           // The page loads the section in the browser here; its row is the test's own condition.
           await choose.waitFor();

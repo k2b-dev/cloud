@@ -73,9 +73,6 @@ packages/notebooks/src/frontend/_components/AdminNotebooksAppSettings.browser.te
 packages/notebooks/src/frontend/lib/notebook-charts.browser.test.ts | 6
 packages/notebooks/src/frontend/lib/notebook-maps.browser.test.ts | 5
 packages/proxy-auth/src/frontend/_components/ProxyAuthScreen.browser.test.ts | 5
-packages/pulse/src/frontend/PulseMobileHeaders.browser.test.ts | 5
-packages/pulse/src/frontend/PulseWorkspace.browser.test.ts | 10
-packages/pulse/src/frontend/SqlConsole.browser.test.ts | 10
 packages/spaces/src/frontend/[id]/_components/calendar/calendar-month.browser-suite.ts | 1
 packages/spaces/src/frontend/[id]/_components/calendar/calendar-tray.browser-suite.ts | 1
 packages/spaces/src/frontend/[id]/_components/detail/item-detail.browser-suite.ts | 2

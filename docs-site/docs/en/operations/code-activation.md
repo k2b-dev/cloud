@@ -5,7 +5,7 @@ section: Operations
 order: 1255
 description: Upgrade and recover Code activation while preserving normal shares and version entries.
 tags: [code, operations, recovery]
-updated: 2026-11-18
+updated: 2026-11-30
 ---
 
 # Code activation recovery
@@ -15,6 +15,26 @@ Activation checks the owner, version approval and the executing account’s read
 access at every declared event place, then switches the active version and its
 version entry atomically. It never creates or repairs target grants. Target managers use the normal share dialog to grant the Code
 service account View or Edit by its exact handle.
+
+## Revoke a version's approval
+
+Upgrade **all Core replicas** to the new version and apply its additive
+migrations before invoking `core.code.version.revoke`.
+The migrations preserve revocation evidence and link saved-version preview jobs to the
+version they execute. No new service, credential or setting is required.
+
+Revoking the active version pauses the Code with `pause_reason='revoked'` and
+cancels its event subscriptions. Revoking an inactive version preserves the
+Code's current state and subscriptions. Both fence the revoked version's runs
+and preview jobs and request cancellation of its unfinished activations. Pages
+refuse a revoked version independently of pause state. Cancellation reaches
+runners through their existing heartbeat and lease mechanism; completed
+external effects are not undone. Draft tests on unsaved source use fake data
+and remain available for preparing a replacement.
+
+To recover, submit and activate a new version with any approval required by
+the current policy. Do not remove revocation evidence or resume the old
+version. See [Code versions and approval](/en/docs/platform/code-versions#revoke-an-approved-version).
 
 ## Recover review chat work
 

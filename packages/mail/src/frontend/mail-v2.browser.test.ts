@@ -362,6 +362,70 @@ describe("Mail on the v2 pilot", () => {
     }
   }, 60_000);
 
+  // "Als Text kopieren": a row's menu copies its whole conversation, oldest first; a message's "…" copies that message.
+  test("Copy as text puts a conversation or one message on the clipboard as plain text, with their header lines", async () => {
+    const page = await open(MAIL_V2_PATH);
+    try {
+      // the clipboard records what is written, as the browser would hand it on
+      await page.evaluate(() => {
+        const copied: string[] = [];
+        Object.assign(window, { copied });
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: {
+            write: async (items: ClipboardItem[]) => {
+              for (const item of items) copied.push(await (await item.getType("text/plain")).text());
+            },
+            writeText: async (text: string) => void copied.push(text),
+          },
+        });
+      });
+      const copied = () => page.evaluate(() => (window as unknown as { copied: string[] }).copied);
+      const toastSaid = (words: string) => page.locator("[data-k2b-toast-container] .k2b-toast", { hasText: words });
+
+      const asked = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/workspace-detail/Demo01"));
+      await row(page, "Holzwerk Brandt").click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Als Text kopieren" }).click();
+      await asked;
+      await toastSaid("Kopiert").waitFor();
+      const [conversation] = await copied();
+      const parts = conversation!.split("\n\n----------------------------------------\n\n");
+      expect(parts).toHaveLength(3);
+      expect(parts[0]).toStartWith(
+        "Von: Holzwerk Brandt <einkauf@holzwerk-brandt.example>\nAn: Kontakt <kontakt@solberg-kramer.example>\nDatum: ",
+      );
+      expect(parts[0]).toContain("Betreff: Angebot Eichenplatten – Liefertermin");
+      expect(parts[0]).toContain("wir brauchen 14 Eichenplatten");
+      expect(parts[2]).toContain("die 14 Platten können wir in KW 49 liefern");
+      expect(new URL(page.url()).searchParams.has("conversation")).toBe(false);
+
+      // one message, from its "…" in the reader
+      await rowLink(page, "Holzwerk Brandt").click();
+      await page.getByRole("button", { name: "Nachrichtenaktionen" }).first().click();
+      await page.getByRole("menuitem", { name: "Als Text kopieren" }).click();
+      await page.waitForFunction(() => (window as unknown as { copied: string[] }).copied.length === 2);
+      const single = (await copied())[1]!;
+      expect(single).toStartWith("Von: Holzwerk Brandt <einkauf@holzwerk-brandt.example>");
+      expect(single).not.toContain("----------------------------------------");
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // A failed copy says so where the person looks.
+  test("a copy that fails shows an error", async () => {
+    const page = await open(MAIL_V2_PATH);
+    try {
+      await page.route("**/workspace-detail/Demo01**", (route) => route.fulfill({ status: 500, json: { error: "invented" } }));
+      await row(page, "Holzwerk Brandt").click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Als Text kopieren" }).click();
+      await page.locator("[data-k2b-toast-container] .k2b-toast", { hasText: "Nicht kopiert" }).waitFor();
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   // The selection's bar offers v1's set (MailBulkActionBar): what has no room folds into the status row's "…".
   test("a selection offers v1's bulk actions, folded where they do not fit, and a folded one acts on the selection", async () => {
     const page = await open(MAIL_V2_PATH);

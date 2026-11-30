@@ -19,6 +19,7 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 
 const { default: MinimalLayout } = await import("./MinimalLayout");
 const recipe = await import("../../../ui/skills/k2b-ui/recipes/public-page");
+const { Pane, Workspace } = await import("@k2b/ui/v2");
 type Context = Parameters<typeof MinimalLayout>[0]["c"];
 
 /** What the registered Core serves: from the v2 sheet on it declares `/public/v2.css`; an older Core does not. */
@@ -46,6 +47,28 @@ const render = (kiosk: boolean, core: Core = "with v2.css") => {
     }),
   );
   return { html, page };
+};
+
+/** A visitor page of a few lines (a dead link, a password), far shorter than the window. */
+const renderShort = () => {
+  declare("with v2.css");
+  const context = {
+    get: (key: string) => (key === "page" ? {} : key === "runtime" ? { apps: [legalApp] } : undefined),
+    req: { raw: { headers: new Headers({ "Accept-Language": "en" }), url: "https://cloud.test/share/probe" } },
+  } as unknown as Context;
+  return renderToString(() =>
+    createComponent(MinimalLayout, {
+      c: context,
+      ui: "v2",
+      get children() {
+        return createComponent(Workspace, {
+          get children() {
+            return createComponent(Pane, { label: "Link", children: "This link no longer works." });
+          },
+        });
+      },
+    }),
+  );
 };
 
 let browser: Browser;
@@ -156,6 +179,29 @@ describe("MinimalLayout ui v2", () => {
             await tab.close();
           }
         }, 30_000);
+
+  // QA round 30 (Files visitor pages): the content's own height of 100% kept a short page's Workspace from stretching,
+  // so its frame ended in the middle of the window. It reaches the footer now, on the desktop and on the phone.
+  for (const width of [1440, 390])
+    test(`a short visitor page at ${width} px fills the window down to its footer`, async () => {
+      const tab = await browser.newPage({ viewport: { width, height: 900 } });
+      try {
+        await tab.setContent(
+          `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${sheets["with v2.css"].css}</style></head>` +
+            `<body class="${sheets["with v2.css"].body}">${renderShort()}</body></html>`,
+        );
+        await settled(tab);
+        const boxes = await tab.evaluate(() => {
+          const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().toJSON() as DOMRect;
+          return { main: box("main"), workspace: box("[data-k2-workspace]"), footer: box("footer") };
+        });
+        expect(Math.round(boxes.workspace.bottom)).toBe(Math.round(boxes.main.bottom));
+        expect(boxes.footer.top).toBeGreaterThanOrEqual(boxes.main.bottom - 0.5);
+        expect(boxes.footer.bottom).toBeGreaterThan(890);
+      } finally {
+        await tab.close();
+      }
+    }, 30_000);
 
   // review of #4231: the page paints its surface from the v2 token, also in the dark theme (`class="dark"` on <html>).
   // Beside an older Core the body keeps that Core's v1 surface around its v1 footer; the v2 content paints its own.

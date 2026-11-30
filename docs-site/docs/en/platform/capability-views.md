@@ -110,6 +110,13 @@ New and changed blocks:
 | `Choice` | `id`, `title`, `description?`, `mode: "one" \| "many"`, `options`, `option: { id, title, subtitle? }`, `submit`, `then?` |
 | `Draft` | `context?` (read-only rows, text or people) and `fields` (`text`, `textarea`, or `select` from the Code page form fields) |
 
+Key figures (`Stats`) stand in one framed strip with a line between them, in
+every place: the figure in the lead type role, its sign on a chip tinted by
+`tone`, and one quiet line under it. Without a sign, `tone` colours the figure
+itself; a negative figure reads red. In a conversation a `Detail` is a framed
+panel with its title and a label column, its rows spaced by their height, and
+an earlier value named quietly after the new one.
+
 The renderer, never the app, decides depth. A frame with a chart or table and a
 card with an image are islands; key figures, text lists, and the options of a
 choice stay flat. A view in the conversation has no hull of its own. Blocks
@@ -269,8 +276,9 @@ binds its view for the `preview` place, which allows no `Choice` and no
 `Draft`. Without a reader view, on an error, a timeout, or without access, the
 column shows the search facts (`metadata`, `preview`, `previewUrl`) as before.
 
-The hits keep a 360 px column; the preview takes the rest of the dialog, and
-detail blocks stand flat in it. A button left of **Close** maximizes the search
+The hits keep a 360 px column; the preview takes the rest of the dialog. In
+it, a `Detail` is a framed panel with its title, a label column and a line
+between its rows, and an earlier value is struck through. A button left of **Close** maximizes the search
 to nearly the whole window, with 440 px for the hits; the browser remembers the
 choice. On a phone the search already fills the screen and the preview opens as
 its own page. Files' `entry.read` puts the picture of an image file before its details. The
