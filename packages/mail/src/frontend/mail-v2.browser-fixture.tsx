@@ -835,6 +835,54 @@ export default function MailV2Fixture(props: {
         />
       </LocaleProvider>
     );
+  // `?review=worst`: the worst a draft brings (break-ui): a subject, names and addresses without a place to break, many
+  // recipients and files, and a writer with a very long name
+  if (review === "worst") {
+    const long = "Donaudampfschifffahrtsgesellschaftskapitänswitwenrentenversicherungsnachweis";
+    const people = Array.from({ length: 24 }, (_, index) => ({
+      name: index % 3 === 0 ? null : `Person ${index} ${long}`,
+      address: `empfaenger.${index}.${long.toLowerCase()}@architektur-winter-und-partner-gesellschaft.example`,
+    }));
+    const worst = mailDraftView({
+      locale,
+      dateConfig,
+      mailboxId: "Box001",
+      draftId: "Drf001",
+      draft: {
+        ...readDraft,
+        subject: `AW: WG: ${long} – Rückfrage zur ${long} und allen Anlagen`,
+        to: people.slice(0, 16),
+        cc: people.slice(16, 22),
+        bcc: people.slice(22),
+        body: `${long}\n\nhttps://example.org/${"a".repeat(180)}\n\n${"Ein sehr langer Satz ohne Ende ".repeat(40)}`,
+        attachments: Array.from({ length: 12 }, (_, index) => ({
+          ...readDraft.attachments[0]!,
+          id: `Att${String(index).padStart(3, "0")}`,
+          filename: `${index}-${long}-${long}.pdf`,
+          byteLength: 1024 ** 2 * 37 * (index + 1),
+        })),
+        lastEditedByDisplayName: `Maximiliane ${long}`,
+      },
+      rights: "read",
+      revision: 120_000,
+      from: `${long} <${long.toLowerCase()}@solberg-kramer.example>`,
+    });
+    return (
+      <LocaleProvider locale={locale}>
+        <MailDraftReviewV2
+          {...place}
+          subject={`AW: WG: ${long} – Rückfrage zur ${long} und allen Anlagen`}
+          {...worst}
+          text={{
+            attachments: conversationText.attachments,
+            noMessageBody: conversationText.noMessageBody,
+            to: conversationText.to,
+            close: pages.draftClose,
+          }}
+        />
+      </LocaleProvider>
+    );
+  }
   if (review === "read")
     return (
       <LocaleProvider locale={locale}>

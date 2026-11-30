@@ -85,6 +85,10 @@
   font-size: 12px;
   line-height: 16px;
   color: var(--k2-n600);
+  /* one line: a long name or place ends with "…" instead of pushing the facts down (break-ui) */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .mail-rp .hacts {
   display: flex;
@@ -298,6 +302,17 @@
 .mail-rp .att .file > i {
   font-size: 18px;
   color: var(--k2-n500);
+}
+/* a file never grows past its column: its name ends with "…" (break-ui) */
+.mail-rp .att .file {
+  max-width: 100%;
+  min-width: 0;
+}
+.mail-rp .att .file > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .mail-rp .att .file > i.pdf {
   color: var(--k2-bad);

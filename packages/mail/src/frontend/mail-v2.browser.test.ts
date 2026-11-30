@@ -1144,6 +1144,60 @@ describe("Mail on the v2 pilot", () => {
       await page.close();
     }
   }, 60_000);
+
+  // break-ui on a draft's page: words without a place to break, two dozen recipients, a dozen files, a very long writer
+  test("a draft's page holds the worst a draft brings: nothing scrolls sideways, the head keeps its rows, every file stays in view", async () => {
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      const page = await browser.newPage({ viewport: { width, height } });
+      const errors = pageErrors(page);
+      try {
+        await page.goto(`${server.url}/app/mail/Box001/drafts/Drf001?review=worst`);
+        await page.locator(".mail-rp.ohead h1").waitFor();
+        const measured = await page.evaluate(() => {
+          const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+          const rows = (element: Element) => {
+            const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight);
+            return Math.round(element.getBoundingClientRect().height / lineHeight);
+          };
+          return {
+            sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            title: rows(document.querySelector(".mail-rp.ohead h1")!),
+            meta: rows(document.querySelector(".mail-rp.ohead .ometa")!),
+            // the facts that show: rows (the phone keeps one, a wide head may wrap) and whether each stays inside the head
+            factRows: new Set(
+              [...document.querySelectorAll<HTMLElement>(".mail-rp.ohead .facts > div")]
+                .filter((fact) => fact.getClientRects().length > 0)
+                .map((fact) => Math.round(fact.getBoundingClientRect().top)),
+            ).size,
+            factsInside: [...document.querySelectorAll<HTMLElement>(".mail-rp.ohead .facts > div")]
+              .filter((fact) => fact.getClientRects().length > 0)
+              .every((fact) => fact.getBoundingClientRect().right <= box(".mail-rp.ohead").right + 0.5),
+            files: [...document.querySelectorAll(".mail-rp .att .file")].map((file) => {
+              const rect = file.getBoundingClientRect();
+              return rect.left >= 0 && rect.right <= window.innerWidth;
+            }),
+            to: box(".mail-rp .msg .addr").right <= window.innerWidth,
+          };
+        });
+        expect({ width, ...measured }).toEqual({
+          width,
+          sideways: 0,
+          title: 1,
+          meta: 1,
+          factRows: width < 768 ? 1 : measured.factRows <= 2 ? measured.factRows : "at most 2",
+          factsInside: true,
+          files: Array.from({ length: 12 }, () => true),
+          to: true,
+        });
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }
+  }, 60_000);
 });
 
 // The live states the mockup has no picture of: each measured on its own, so a double line, a line inside one thing
