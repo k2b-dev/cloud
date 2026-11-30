@@ -233,17 +233,27 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
   };
   const AccessRow = (rowProps: { row: DraftRow }): JSX.Element => {
     const row = () => rowProps.row;
+    const alone = () => state.canEdit() && Boolean(row().next) && state.lastManagers().has(row().key);
     return (
       <Row
         {...principalFace(row().principal, state.nameOf(row()), row().display)}
-        lines={[state.nameOf(row()), line(row())]}
+        // the last manager, who can be neither lowered nor removed: its state as a dot and a word leads the second line,
+        // where it fits at every width (the name line gives its note only half the room); the row keeps two lines
+        lines={[
+          state.nameOf(row()),
+          alone() ? (
+            <>
+              <Chip status="warn" quiet>
+                {t().managesAlone}
+              </Chip>
+              {` · ${line(row())}`}
+            </>
+          ) : (
+            line(row())
+          ),
+        ]}
         current={revealed() === row().key}
         meta={state.isViewer(row()) ? t().you : undefined}
-        // the last manager can be neither lowered nor removed: a state with consequences, said as a dot and a word on
-        // the row's own line, so the name keeps its width on the phone
-        marks={
-          state.canEdit() && row().next && state.lastManagers().has(row().key) ? <Chip status="warn">{t().managesAlone}</Chip> : undefined
-        }
         href={row().display.serviceAccountHref}
         end={
           <>
