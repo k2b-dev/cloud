@@ -393,7 +393,11 @@ Hover and focus fetch nothing. It skips the shown page, links inside
 `data-nav-prefetch="off"`, `Link`s with `onNavigate`, and data saver or 2G
 connections. A non-GET `fetch()` or `XMLHttpRequest`, a form submission, a
 bfcache return, or `announceSessionChange()` in any tab drops it, also after the
-click took it; the swap then fetches again. Early requests send
+click took it; the swap then fetches again. Presses with a modifier key or
+another button start nothing, only the pressed link's activation takes the
+request, and an unused one ends after 2 seconds. Put the session into the
+shell signature and call `announceSessionChange()` around every session
+change. Early requests send
 `Purpose: prefetch`.
 
 Any failure loads the requested URL once as a document and leaves the old

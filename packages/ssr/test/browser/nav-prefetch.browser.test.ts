@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, expect, jest, spyOn, test } from "bun:test";
 import { announceSessionChange, installPrefetch, PREFETCH_TTL_MS, type Prefetcher, SESSION_CHANNEL } from "../../src/nav-prefetch";
 
 type Request = { url: string; headers: Headers; signal: AbortSignal; resolve: (response: Response) => void };
@@ -44,13 +44,17 @@ const link = (path: string, attributes = "") => {
   template.innerHTML = `<a href="${path}" ${attributes}>${path}</a>`;
   const anchor = template.content.firstElementChild as HTMLAnchorElement;
   document.body.append(anchor);
+  links.set(path, anchor);
   return anchor;
 };
 const press = (anchor: HTMLAnchorElement, init: PointerEventInit = {}) =>
   anchor.dispatchEvent(
     new PointerEvent("pointerdown", { bubbles: true, composed: true, button: 0, isPrimary: true, pointerType: "touch", ...init }),
   );
-const take = (path: string, scope = "/app") => prefetcher.take(new URL(path, location.href).href, scope);
+/** The link created last for each path: its activation is the one that may take the request. */
+const links = new Map<string, HTMLAnchorElement>();
+const take = (path: string, scope = "/app", anchor = links.get(path.split("#")[0]!)!) =>
+  prefetcher.take(anchor, new URL(path, location.href).href, scope);
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 test("a press starts the click's request at once with a purpose header, and only that click takes it, once", async () => {
@@ -175,6 +179,34 @@ test("a page restored from the back-forward cache drops the early request", () =
   Object.defineProperty(restored, "persisted", { value: true });
   window.dispatchEvent(restored);
   expect(take("/app/a")).toBeUndefined();
+});
+
+test("a press with a modifier key starts nothing, and only the pressed link's own activation takes the request", () => {
+  for (const modifier of ["ctrlKey", "metaKey", "shiftKey", "altKey"]) press(link("/app/new-tab"), { [modifier]: true });
+  press(link("/app/middle"), { button: 1, pointerType: "mouse" });
+  expect(requests).toEqual([]);
+
+  const pressed = link("/app/same");
+  press(pressed);
+  // Another link to the same page, or swapPage() from code, is another activation.
+  expect(take("/app/same", "/app", link("/app/same"))).toBeUndefined();
+  expect(requests[0]!.signal.aborted).toBe(true);
+  press(pressed);
+  expect(take("/app/same", "/app", pressed)?.stale()).toBe(false);
+});
+
+test("an abandoned press frees its request when its time is up, without waiting for another press", async () => {
+  answer = "held";
+  jest.useFakeTimers();
+  try {
+    press(link("/app/long-press"));
+    jest.advanceTimersByTime(PREFETCH_TTL_MS - 1);
+    expect(requests[0]!.signal.aborted).toBe(false);
+    jest.advanceTimersByTime(1);
+  } finally {
+    jest.useRealTimers();
+  }
+  expect(requests[0]!.signal.aborted).toBe(true);
 });
 
 test("data saver and 2G connections, refused links and other buttons start nothing", async () => {
