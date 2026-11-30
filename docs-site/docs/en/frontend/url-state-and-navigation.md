@@ -271,10 +271,64 @@ milliseconds. Past it, the swap gives up and loads the document, so a hanging
 request never leaves the old page pending. Without `timeout` there is no
 limit.
 
+`installPageSwap({ generationCookie, prefetch: true })` starts a link's request when a mouse,
+pen, or finger presses it, instead of at the click that follows. The press
+lasts about 100 ms with a mouse and longer with a finger, and the server works
+during that time. Only the click of that press uses the answer, at most 2
+seconds later. A newer press, a cancelled touch (a scroll), or a drag drops
+it. The swap runs every check above on the answer.
+
+Hover and keyboard focus fetch nothing. A page fetched on intent would show
+what the server allowed seconds earlier, under the session that was current
+then, without a check at the click.
+
+Nav starts an early request only for links that it would swap: same-origin
+pages inside the declared scope. Only the activation of the pressed link takes
+the request: another link to the same page, or `swapPage()` from code, fetches
+again. An unused request ends when its 2 seconds are up. Nav never starts an
+early request:
+
+- for a press with Ctrl, Cmd, Shift, or Alt, or with another button than the
+  primary one, because a new tab or window follows, not a swap;
+- for the page that is already shown;
+- for links inside an element with `data-nav-prefetch="off"`, and `Link`s
+  with an `onNavigate` handler, because the island owns their click;
+- on data saver or 2G connections.
+
+The server anchors the session. Each answer names the session generation it
+was rendered under in its `Nav-Generation` header. The server gives the cookie
+`generationCookie` a new value whenever the browser's session changes: sign-in,
+sign-out, renewal, or an account switch. That covers every way to change the
+session, form posts and other tabs included, because the cookie changes
+together with the session cookie. With `generationCookie` set, every swap reads
+the cookie from `document.cookie` right before it commits: a first try, a
+retry, Back and Forward, and a soft refresh. A page whose header differs from
+the cookie loads as a document instead, once, with the fallback reason
+`session`. A missing header and a missing cookie count as equal: without the
+cookie no session has changed since that page was rendered. An early answer
+needs both; without them the swap fetches the page again.
+
+A state change in this tab also drops the early request, even when the click
+has already taken it and it is still loading:
+
+- a `fetch()` or `XMLHttpRequest` with a method other than GET, HEAD, or
+  OPTIONS, when it starts and when it ends;
+- a form submission;
+- a page restored from the back-forward cache.
+
+Whenever an early answer is not shown, the swap fetches the page again. An
+access right revoked between the press and the click, about 100 ms, races the
+early request exactly as it races any navigation already on its way: the
+server answered while the right still held. An early request sends the header
+`Purpose: prefetch`, so servers can count early requests. A route that must
+not do work before the click answers it with an error status; the click then
+loads the document. Give an in-scope link whose GET request changes something
+`data-nav-prefetch="off"`, or better make that change a POST.
+
 Right before such a document load, `window` receives `ssr:nav-fallback` with
 `detail: { reason, url, status? }`. `reason` is a stable code: `network`,
 `timeout`, `status`, `content-type`, `redirect`, `shell`, `assets`, `head`,
-`module`, `commit`, `history`, `history-limit`, or `error`; `status` names a non-200 response.
+`module`, `commit`, `history`, `history-limit`, `session`, or `error`; `status` names a non-200 response.
 Hosts count it to find pages that keep falling back. `url` is the requested URL;
 strip it before reporting. Links outside the scope are not failures and emit
 nothing.
@@ -337,6 +391,14 @@ behind the page title on phones swap like links in the column.
 It replaces the header, banners, warnings, page trail, main content, footer,
 and the page's shell data and Help ids. Regular and full-page layouts can
 swap between each other.
+
+Cloud starts the request of a swapping link when it is pressed, as described
+for [`installPageSwap({ generationCookie, prefetch: true })`](#swap-server-rendered-pages), with the
+[session generation cookie](/en/docs/identity/authentication#browser-sessions)
+`cloud_sg`. Every SSR page sends the generation it was rendered under as
+`Nav-Generation`, and the browser session is also part of the shell signature.
+A press without a click, such as a touch that becomes a scroll, costs the
+server one page render.
 
 Back and Forward restore the page scroller; a link opens the next page at the
 top, or at its hash target. When a swap takes longer than 200 ms, a thin bar at the top of

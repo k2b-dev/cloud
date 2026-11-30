@@ -35,6 +35,7 @@
 @import "./effects.css";
 @import "./approvals.css";
 @import "./blocks.css";
+@import "./blocks-panels.port.css";
 @import "./code-page.css";
 @import "./feat-code.css";
 @import "./input.css";
@@ -553,7 +554,16 @@ solid-island {
   opacity: 0.7;
 }
 
+/* The page's menu "…" in the phone bar: there only where the page has one (Layout marks it on its shell). As strong
+   as the dropdown's own display (`.k2b-ui .k2b-dropdown`), and after it. */
+.k2b-ui .layout-header-page-menu {
+  display: none;
+}
+
 @media not all and (min-width: 48rem) {
+  .layout-shell-content[data-page-menu] .layout-header .layout-header-page-menu {
+    display: flex;
+  }
   /* Layout marks a page with workspace navigation on its shell. */
   .layout-shell-content[data-workspace-navigation] .layout-header-title {
     display: none;

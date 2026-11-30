@@ -1,5 +1,47 @@
 # Finance serialization
 
+`datev.masterData` writes/reads Debitoren/Kreditoren 700, category 16/5
+(254 columns); `datev.accountLabels` writes/reads Kontenbeschriftungen 20/3
+(4 columns, writes `de-DE`, reads `de-DE`/`en-GB`/`en-EN`). Each has
+`validateHeader(unknown)`, `validate(unknown)`,
+`serialize({ header, rows })` and `parse(Uint8Array)`. Writers revalidate and
+return `FinanceResult<{ bytes, rowCount }>` (UTF-8 BOM/CRLF). Namespace selects
+category/version; headers contain consultant/client, fiscalYearStart,
+accountLength, a required caller createdAt for writing, and optional label,
+chartOfAccounts, applicationInformation. No period, currency or finalize. Person accounts have
+exactly `accountLength + 1` digits; explicit row `accountType` is `debtor` (1–6)
+or `creditor` (7–9). Optional `recipientType` is `"0"`, `"1"`, `"2"`.
+`DatevMasterDataHeader` is the shared write header for both namespaces;
+`DatevParsedHeader` is their shared read header, where createdAt is optional.
+DATEV carries no timestamp time zone: a read createdAt preserves the digits in
+UTC-shaped syntax and is not reliably UTC. Parsed account-label rows have type
+`DatevParsedAccountLabel`; the writer's `DatevAccountLabel` allows only `de-DE`.
+
+`parse` returns `{ header, rows, issues, encoding }` directly. It accepts EXTF
+and DTVF, UTF-8 with BOM or BOM-less CP1252/ISO-8859-1; encoding reports
+`utf-8` or `windows-1252`. Invalid headers/heading shape give null header and
+no rows; bad data rows are omitted while following rows continue. Issues have
+one-based physical `line`, `field`, and zero-based source-row `path`; optional
+`column` is the CSV field number. Parsed rows project supported fields only:
+unmapped columns are ignored, not preserved. Keep original bytes for lossless
+storage. See `docs/finance.md#write-and-read-datev-master-data` for the field
+table and examples. These APIs are absent from 0.36.1 and older; check the
+installed finance exports.
+
+Reading preserves name/recipient-type mismatches and header-label punctuation
+stored by DATEV; writers keep their stricter rules. International postal codes
+accept up to 10 text characters. This deliberately deviates from DATEV's digits-only
+postal-code expression; verify international codes on the first real import.
+Writers require `euCountry` and `vatId` together or neither; readers preserve
+partial pairs. Callers enforce name and country requirements for each recipient
+type or country. Populated header period fields 15/16 produce one nonfatal
+line-1 issue and are ignored; writers leave them empty. Empty data lines are
+skipped while retaining physical issue line numbers. BOM-less valid multi-byte UTF-8 produces a line-1
+encoding issue with no rows; confirm the source encoding and convert to UTF-8 with BOM.
+
+All DATEV CSV writers accept optional `chartOfAccounts` for header field 27:
+two or four digits such as `"04"`; omission preserves existing booking bytes.
+
 Since 0.36.0, optional `DatevPosting.documentGuid` fills EXTF column 20:
 cell value `BEDI "<GUID>"`, raw CSV `"BEDI ""<GUID>"""`. Pass the bare document
 GUID from Belegtransfer (36 characters, hex 8-4-4-4-12, no braces); preserve the

@@ -61,7 +61,18 @@ const VersionSchema = z.object({
 });
 const VersionReceiptSchema = z.object({
   version: VersionSchema,
-  status: z.enum(["submitted", "pending", "approved", "changes_requested", "rejected", "withdrawn", "superseded", "expired", "cancelled"]),
+  status: z.enum([
+    "submitted",
+    "pending",
+    "approved",
+    "changes_requested",
+    "rejected",
+    "revoked",
+    "withdrawn",
+    "superseded",
+    "expired",
+    "cancelled",
+  ]),
   decision: z
     .object({
       approved: z.boolean(),

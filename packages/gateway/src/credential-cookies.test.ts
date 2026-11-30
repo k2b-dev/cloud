@@ -13,6 +13,7 @@ const nonCredentials = new Map([
   ["cloud.locale", "Language preference."],
   ["cloud.timezone", "Time zone preference."],
   ["cloud_seen_hints", "Dismissed UI hint IDs."],
+  ["cloud_sg", "Session generation: a random value that changes with the session cookie; it grants nothing."],
   ["pwa_ended", "Display marker telling the phone to discard local drafts."],
   ["pwa_last_address", "Last address label shown by the mobile app."],
   ["cloud_mail_workspace", "Mail layout and pinned mailbox preferences."],
