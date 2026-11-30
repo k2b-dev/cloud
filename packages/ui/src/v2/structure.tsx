@@ -35,6 +35,11 @@ export type SectionProps = {
   title: string;
   /** A quiet count after the title. */
   count?: number | string;
+  /**
+   * A quiet note after the count, on the title's line, such as the day of a day list ("Mon 30 Nov"): the meta type in
+   * the quiet ink; where the line has no room it is cut with "…" before the deeds, which keep their place.
+   */
+  meta?: string;
   /** At most two text buttons in the head; on the phone they keep only their symbol. */
   actions?: TwoActions;
   /** One sentence under the head that sums the section up. */
@@ -104,6 +109,11 @@ export const Section = (props: SectionProps) => {
         <h3>{props.title}</h3>
         <Show when={props.count !== undefined}>
           <span class="k2-sh-count">{props.count}</span>
+        </Show>
+        <Show when={props.meta}>
+          <span class="k2-sh-meta" title={props.meta}>
+            {props.meta}
+          </span>
         </Show>
         <Show when={props.actions?.length || fold}>
           <span class="k2-sh-end">
