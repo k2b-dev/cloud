@@ -27,11 +27,21 @@ The working surface of an app: one per screen.
 - `sidebar` (usually `Nav`), `sidebarWidth` (default 200–248), `sidebarLabel`
   (name of its grip).
 - `head`: a `Bar` across the main column (56 px).
+- `top`: the page as a whole across every column, under the head and
+  above a list and its open detail alike (a mirror's figure, its last sync
+  and its exceptions; a `Band` or a port's `Canvas`). It keeps its place
+  when a detail opens or closes; a line parts it from the columns. On the
+  phone it scrolls away with the list and gives way while a detail is the
+  page.
 - `primary`: the main `Action`. It floats bottom right on the phone only;
   also put the same action as `Button variant="primary" floats` in the head
   end, so the head lets it go on the phone (one primary per page).
 - children: a `Pane` or a `Pane.Split`, written as JSX inside the Workspace
   (a pane made before it, kept in a variable, is not counted).
+- `plain`: no card around the content (no surface, edge or corners, no line
+  under the head); for a page of tiles that are cards of their own, such as a
+  start page's `Board`, on the page background (`Layout surface={false}` in
+  Cloud).
 - `accent={pageAccent(color)}`: the page's own colour from data (`#rrggbb`
   or `#rgb`), such as the colour a place chose for its visitor page;
   `pageAccent` is a part of its own, so a page without an accent loads none
@@ -145,8 +155,13 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   scrolls, and on the phone it always starts at the top. Only for a page
   with little on it and nothing beside it, such as the first start of an
   app without data: one `Text type="lead"` line and `Tiles perRow={4}` with
-  the ways to start, without a sidebar. The line stands centred over the
-  cards, on the phone at the start. No line or box of its own; CSS
+  the ways to start, without a sidebar. An app with one way to start puts
+  its primary `Button` in an `Inline` under the line instead of cards. The
+  line and the buttons stand centred, on the phone at the start. A
+  `Section` under them (a few entries, such as what is still being
+  deleted) keeps the start block's measure: its content 920 px across,
+  centred. No line or
+  box of its own; CSS
   alone, so the server's first render already stands there.
 - children: bands, sections, groups, lists, tables, notices, `Text`.
 
@@ -273,7 +288,8 @@ Tiles of an overview that the person arranges, such as the widgets of a
 start page: `tiles: { id, size, title, source?, icon, color?, href?,
 sizes?, onSettings? }[]`, `label`, and the content of a tile as the
 children function `(tile) => …` (a `List`, `Facts`, `Text` or a state).
-`small` is one column, `medium` two, `large` two by two; a row is 172 px;
+`small` is one column, `medium` two, `large` two by two; a row is 172 px
+(a tile's list rows are 38 px, three to a row height);
 four columns from about 960 px, two below; on the phone medium and large
 take the whole width, two small stand side by side, each as high as its
 content. `arrange={{ onOrder, onSize, onRemove, disabled? }}` arranges it:
@@ -334,7 +350,9 @@ words on their text edge, never at the right: "All deliveries ›"; its
 `meta` shows only in a
 `Pane side`, where the link becomes a row), `id` (an anchor for a link
 such as `/me#screen`), children. No line under
-the head or between entries, one line at the end: the section owns it, so a
+the head or between entries, one line at the end that separates it from
+what follows; the last section of a pane has nothing below it and draws
+none. The section owns that line, so a
 `Bar`, a `Notice`, `Cells` or a `Table` in it draw none of their own, and a
 `Notice` that ends it meets its line. A long title (a
 question, a name) wraps onto more lines and the head grows with it; no word
@@ -364,7 +382,10 @@ inside it.
 rows belong to, for the tint of the open row, the page's app
 by default). Rows part with the quiet line (`--k2-hairline-subtle`); the
 clear line (`--k2-hairline`) only separates two things: a head and its
-content, a list and its detail, one section and the next. A `Row`:
+content, a list and its detail, one section and the next. `ListGroup`
+(`label`, `count`) stands between rows of one long list in parts of one
+kind ("Heute · 20", "Personen 14"): a small quiet label with a quiet line
+under it, none above. Parts read on their own are `Section`s. A `Row`:
 
 - `lines`: 1–3 texts. 1 line 40 px, 2 lines 52 px (second quiet), 3 lines
   72 px (mail: sender, subject, preview).
@@ -587,6 +608,12 @@ name wraps in a small table and ends with "…" in one with column widths.
 
 ### Icon, Avatar, Chip, Progress, Ticks, RangeBar, Heat
 
+`Ticks` states: `ok`, `warn` (slow or waiting, amber), `bad` (failed, red,
+taller), `none` (no data, a low stub) and `open` (a place not filled, such as
+a shift short of a person: an amber outline). `DayBar` draws a day over its
+hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
+`label`, `color`) with one `label`.
+
 - `Icon`: `name`, `label` (without one it is decoration), `tone`.
 - `Avatar`: a `Person`; the place sets the size. With `image` the picture
   lies over the initials: while it loads and when it fails the initials
@@ -718,9 +745,14 @@ height and line. Only the shown words are there for assistive technology.
   (a field changed while the save ran keeps its change). `UnsavedBar draft
   onSave`, last in the form's `Pane`, shows "• **1 Änderung** nicht gespeichert ·
   Verwerfen · Speichern" on a light card floating at the bottom of the pane (across it on the phone)
-  only while something changed; it covers no last row and moves nothing.
+  only while something changed. While it shows, the pane keeps a room of its
+  own at its bottom and the column ends above it, so it covers no field,
+  scrolled or not, also over a form a `Canvas` draws; it moves nothing.
   `onSave(value)` stores and resolves with what is stored now, or nothing;
   a save that throws keeps the bar with the reason and "Erneut versuchen".
+  `saveLabel` names a save that takes a step first ("Vorschau" for a change
+  checked in a dialog); `onSave` resolves `false` when the person steps
+  back, and the draft stays as it is.
   Escape discards (it asks first when more than one change would go), and
   leaving the page with changes asks first. No footer save `Bar` beside it.
   Changes that are not fields of one form (a list of grants saved as a
@@ -895,7 +927,9 @@ height and line. Only the shown words are there for assistive technology.
   gap of less than one tab may stand before the menu tab.
 - `StatusRow`: `lead` (the one statement, "7 ungelesen"; cut with "…"
   first where it does not fit, its whole words as a hint on hover),
-  `loading` (results
+  `status` (`ok`, `warn`, `bad`: the sign of the state before the lead in
+  its colour, a check, a circle with "!", a triangle; the lead says it in
+  words), `loading` (results
   refresh in place: `true` turns a quiet mark after the lead; pass `false`
   while idle so its 16 px stay reserved and nothing moves; leave it out where
   the row never refreshes), `facts: { before?, value?, after? }[]` (they
@@ -903,8 +937,8 @@ height and line. Only the shown words are there for assistive technology.
   beside a short lead they take the rest, beside a long lead they keep their
   width and the lead is cut; where both are long the lead keeps 40 % (60 %
   below 600 px, where the controls fold) and the later figures give way
-  whole, so the filters keep their words; they go on the phone; put what must
-  stay in `lead`),
+  whole, so the filters keep their words; on the phone too, in the row's one
+  line where they fit; put what must stay in `lead`),
   `marks` (tinted chips of the statement, an exception such as
   `<Chip status="bad">1 ohne Zugriff</Chip>`: after the lead, they keep their
   width while the lead is cut, stay on the phone, and give way whole only
@@ -915,7 +949,8 @@ height and line. Only the shown words are there for assistive technology.
   `ListOrder` with the sort and the grouping of a list query, or a quiet
   `Button variant="ghost" menu`, each with an `icon`; below 600 px of row
   they keep only their symbols, the words stay their names; on the phone
-  they stay in the row, and what has no room folds into one "+n" menu),
+  they stay in the row, and what has no room folds into one "+n" menu; a
+  `Spark` there gives way before a word of the lead is cut for it),
   `selection: { count, actions, clear }` (while rows are selected the row
   becomes the bar of what can be done with them; the count stands in 14 px
   600 and is never cut, and actions without room go whole into a "…" menu
@@ -1034,7 +1069,12 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `true` when the person agrees. An alert dialog without a close button,
   never a sheet; focus starts on the other button, Escape answers no, a
   press outside does nothing. Call it from a menu entry with `void`, so the
-  menu closes while it asks.
+  menu closes while it asks. Opened while a modal `<dialog>` is open (a v1
+  settings dialog), it stands inside that dialog, where it takes input.
+- `overlayParent()`: where an overlay that brings its own host mounts, such as
+  a dialog opened from code: the topmost open modal `<dialog>`, else `<body>`.
+  Everything outside a modal dialog is inert, so a host elsewhere takes no
+  input.
 
 - `Menu`: `items`, the button's look like `Button` (`label`, `icon`,
   `variant`, `disabled`; children are the words). Without words it is the
@@ -1103,6 +1143,11 @@ For a button whose only deed is its menu, use `Menu` with words or an
 Each stands where the data will stand, without a box, so the head and the
 status row above it never move.
 
+- `ErrorScreen`: `code`, `title`, `text`, `actions` (the primary `Button`, then
+  one secondary), `foot` (a quiet invitation such as the waiting game). A page
+  that could not open: the code large as an outline, alone, centred, no head;
+  stand it alone in a `Pane`. `compact` for a narrow column of words (the
+  Empfang frame): at its start, smaller, the ways out at full width.
 - `Empty`: `icon`, `text` (one sentence that says what is the matter: "Noch
   keine Einlieferung." is not "Keine Treffer mit diesem Filter."), `action`
   (the way out), `secondary` (a second, quieter way out after it, as a

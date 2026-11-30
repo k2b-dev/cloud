@@ -7,12 +7,14 @@ import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
+import { measureV2Layout } from "../../../ui/src/v2/testing";
 import { launchBrowser, settled } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import {
   type BlockScene,
   FIT_FIXTURE_COLOUR,
   fixtureImage,
+  gustavView,
   imageEdgeScenes,
   imageFitScenes,
   imageLayoutScenes,
@@ -126,12 +128,17 @@ const imageRequests: string[] = [];
 
 const MAIN = `<main style="box-sizing:border-box;padding:24px 16px;max-width:calc(764px + 32px);margin:0 auto">`;
 
+/** The search dialog's preview column (cloud-dev/v2-global-search v9): a v2 scope with its 16 px inset. */
+const PREVIEW = (width: number) =>
+  `<main class="k2-ui" style="box-sizing:border-box;width:${width}px;padding:14px 16px 20px;background:var(--k2-surface)">`;
+
 const open = async (
   scene: BlockScene,
   width: number,
   drawn: "server" | "browser" = "browser",
   host: "result" | "preview" | "review" = "result",
   clock = false,
+  column?: number,
 ): Promise<Page> => {
   const tab = await browser.newPage({ viewport: { width, height: 1000 } });
   // A fake clock holds frames too, so the caller settles the page once it lets time run again.
@@ -155,7 +162,7 @@ const open = async (
       contentType: "text/html",
       body:
         `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/styles.css"><style>${icons.css}</style></head>` +
-        `<body class="k2b-ui">${MAIN}${drawn === "server" ? render(scene) : ""}</main>` +
+        `<body class="k2b-ui">${column ? PREVIEW(column) : MAIN}${drawn === "server" ? render(scene) : ""}</main>` +
         `${drawn === "browser" ? '<script type="module" src="/harness.js"></script>' : ""}</body></html>`,
     });
   });
@@ -179,7 +186,115 @@ const tableHeights = (tab: Page) =>
     ),
   );
 
+/**
+ * QA round 27 (#4799): a detail's values stand in the regular weight and in the text colour, a state as its coloured dot
+ * and its word, a figure with a problem tone in that tone, and a figure's note under its value. Read in the page.
+ */
+const qaFacts = () => {
+  const style = (element: Element) => getComputedStyle(element);
+  const values = [...document.querySelectorAll(".cb-det dd")];
+  const plain = values.filter((value) => !value.querySelector('[data-k2-part="Chip"]'));
+  const chip = document.querySelector('.cb-det [data-k2-part="Chip"]')!;
+  const dot = chip.querySelector("[data-status]")!;
+  const cells = [...document.querySelectorAll(".cb-stat")];
+  const value = (cell: Element) => cell.querySelector(".v")!;
+  const note = cells[1]!.querySelector(".o")!;
+  const probe = document.createElement("span");
+  probe.style.color = "var(--k2-warn-ink)";
+  document.querySelector(".cb-stats")!.append(probe);
+  const warnInk = style(probe).color;
+  probe.remove();
+  return {
+    weights: [...new Set(plain.map((element) => style(element).fontWeight))],
+    plainColour: [...new Set(plain.map((element) => style(element).color))].length,
+    textColour: style(plain[0]!).color,
+    state: {
+      word: chip.textContent?.trim(),
+      dot: dot.getBoundingClientRect().width > 0 && style(dot).backgroundColor !== "rgba(0, 0, 0, 0)",
+      colour: style(chip).color,
+    },
+    open: style(value(cells[2]!)).color === warnInk,
+    brutto: style(value(cells[0]!)).color === warnInk,
+    note: { text: note.textContent, under: note.getBoundingClientRect().top >= value(cells[1]!).getBoundingClientRect().bottom },
+  };
+};
+type QaFacts = ReturnType<typeof qaFacts>;
+const expectQaFacts = (look: QaFacts) => {
+  expect(look.weights).toEqual(["400"]);
+  expect(look.plainColour).toBe(1);
+  expect(look.state.word).toBe("Überfällig");
+  expect(look.state.dot).toBe(true);
+  expect(look.state.colour).not.toBe(look.textColour);
+  expect(look.open).toBe(true);
+  expect(look.brutto).toBe(false);
+  expect(look.note).toEqual({ text: "Anzahlung 15.10.", under: true });
+};
+
 describe("BlockTree", () => {
+  // The same record in a conversation (v24 panels): the same four facts.
+  test("the record in a conversation keeps regular values, a state as dot and word, the problem tone and the note", async () => {
+    const tab = await open(scenes.find((entry) => entry.name === "09-datensatz-grids")!, 1440);
+    try {
+      expectQaFacts(await tab.evaluate(qaFacts));
+    } finally {
+      await tab.close();
+    }
+  });
+
+  // The search preview of the approved mockup: figures in one framed strip, fields in a framed panel with their label
+  // column, all on v2's type roles, whole and uncut, beside the dialog's list (724 px at 1440) and on the phone (390 px).
+  for (const [width, column] of [
+    [1440, 724],
+    [390, 390],
+  ] as const)
+    test(`the record preview at ${column} px keeps v2's layout rules and the mockup's panels`, async () => {
+      const scene = scenes.find((entry) => entry.name === "09-datensatz-grids")!;
+      const tab = await open(scene, width, "browser", "preview", false, column);
+      try {
+        const layout = await measureV2Layout(tab, { root: "main" });
+        expect(layout.problems).toEqual([]);
+        // a mail's fields and its text keep the same rules
+        const message = await open(scenes.find((entry) => entry.name === "10-nachricht-mail")!, width, "browser", "preview", false, column);
+        try {
+          expect((await measureV2Layout(message, { root: "main" })).problems).toEqual([]);
+          const shots = process.env.CAPBLOCKS_SHOTS;
+          if (shots) await message.locator("main").screenshot({ path: resolve(shots, `10-preview-light-${column}.png`) });
+        } finally {
+          await message.close();
+        }
+        const look = await tab.evaluate(() => {
+          const stats = document.querySelector(".cb-stats")!;
+          const cells = [...stats.querySelectorAll(".cb-stat")];
+          const panel = document.querySelector(".cb-pn")!;
+          const rows = [...panel.querySelectorAll(".cb-det > div")];
+          const style = (element: Element) => getComputedStyle(element);
+          return {
+            frames: [stats, panel].map((element) => `${style(element).borderTopWidth} ${style(element).borderTopLeftRadius}`),
+            dividers: cells.map((cell) => style(cell).borderLeftWidth),
+            value: `${style(stats.querySelector(".v")!).fontSize}/${style(stats.querySelector(".v")!).lineHeight} ${style(stats.querySelector(".v")!).fontWeight}`,
+            open: style(cells[2]!.querySelector(".v")!).color === style(cells[0]!.querySelector(".v")!).color ? "same" : "state",
+            labels: rows.map((row) => Math.round(row.querySelector("dd")!.getBoundingClientRect().left - row.getBoundingClientRect().left)),
+            lines: rows.map((row) => style(row).borderTopWidth),
+          };
+        });
+        expect(look.frames).toEqual(["1px 14px", "1px 14px"]);
+        expect(look.dividers).toEqual(["0px", "1px", "1px"]);
+        expect(look.value).toBe("18px/24px 600");
+        expect(look.open).toBe("state");
+        // one label column: 14 px inset, 132 px and the gap beside the list, 104 px on the phone
+        expect(new Set(look.labels)).toEqual(new Set([column === 724 ? 158 : 130]));
+        expect(look.lines).toEqual(["0px", ...Array.from({ length: 6 }, () => "1px")]);
+        expectQaFacts(await tab.evaluate(qaFacts));
+        const shots = process.env.CAPBLOCKS_SHOTS;
+        if (shots) {
+          mkdirSync(shots, { recursive: true });
+          await tab.locator("main").screenshot({ path: resolve(shots, `09-preview-light-${column}.png`) });
+        }
+      } finally {
+        await tab.close();
+      }
+    });
+
   test("every fixture is a valid bound result view of its app", () => {
     for (const scene of scenes)
       expect(() => validateBlocks(scene.blocks, "result", { appId: scene.app.slice(1), appPrefixes: [scene.app] })).not.toThrow();
@@ -261,6 +376,62 @@ describe("BlockTree", () => {
           await tab.close();
         }
       });
+
+  test("Gustav's analysis is a view he may show: the same check his show tool and cloud.view run", async () => {
+    const { checkGustavView } = await import("../ai/gustav-views");
+    expect(checkGustavView({ version: 1, blocks: gustavView })).toEqual({ view: { version: 1, blocks: gustavView } });
+  });
+
+  for (const width of [1440, 390])
+    test(`at ${width} px Gustav's chart and table in the chat stand side by side on a wide column and stack on a phone`, async () => {
+      const scene = scenes.find((entry) => entry.name === "08-gustav-auswertung")!;
+      const tab = await open(scene, width);
+      try {
+        await tab.locator(".cloud-blocks__cell[data-kind='Chart'] .k2b-chart__svg svg").waitFor();
+        const facts = await tab.evaluate(() => {
+          const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+          const chart = box(".cloud-blocks__cell[data-kind='Chart']");
+          const table = box(".cloud-blocks__cell[data-kind='Table']");
+          return {
+            overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            chart: { top: Math.round(chart.top), left: Math.round(chart.left), width: Math.round(chart.width) },
+            table: {
+              top: Math.round(table.top),
+              left: Math.round(table.left),
+              width: Math.round(table.width),
+              bottom: Math.round(chart.bottom),
+            },
+            column: Math.round(box(".cloud-blocks").width),
+            points: document.querySelectorAll(".cloud-blocks__cell[data-kind='Chart'] svg [data-chart-role]").length,
+            // The rows a reader sees; a hidden copy keeps the table's room while its code loads.
+            rows: Array.from(document.querySelectorAll(".cloud-blocks__cell[data-kind='Table'] .k2b-data-table__row"))
+              .filter((row) => !row.closest("[aria-hidden='true']"))
+              .map((row) => row.textContent?.trim()),
+          };
+        });
+        expect(facts.overflow).toBe(0);
+        expect(facts.points).toBeGreaterThan(0);
+        expect(facts.rows).toHaveLength(4);
+        expect(facts.rows[0]).toContain("Galerie Albers");
+        if (width === 1440) {
+          // One row: the chart left, the table right, equally wide.
+          expect(facts.chart.top).toBe(facts.table.top);
+          expect(facts.table.left).toBeGreaterThan(facts.chart.left);
+          expect(Math.abs(facts.chart.width - facts.table.width)).toBeLessThanOrEqual(1);
+        } else {
+          // A phone stacks them, each the column's width.
+          expect(facts.table.top).toBeGreaterThanOrEqual(facts.table.bottom);
+          expect(facts.chart.width).toBe(facts.table.width);
+        }
+        const shots = process.env.CAPBLOCKS_SHOTS;
+        if (shots) {
+          mkdirSync(shots, { recursive: true });
+          await tab.screenshot({ path: resolve(shots, `${scene.name}-chat-light-${width}.png`), fullPage: true });
+        }
+      } finally {
+        await tab.close();
+      }
+    });
 
   for (const width of [1440, 390])
     test(`at ${width} px a search preview's picture keeps one 4:3 place while it loads, once drawn, and when refused`, async () => {
@@ -597,8 +768,9 @@ describe("BlockTree", () => {
   });
 
   for (const width of [1440, 390])
-    test(`at ${width} px tables and key figures keep the room of their first frame when their code arrives`, async () => {
-      for (const scene of scenes.filter((entry) => entry.blocks.some((block) => block.kind === "Table" || block.kind === "Stats"))) {
+    test(`at ${width} px tables keep the room of their first frame when their code arrives`, async () => {
+      // key figures stand whole from the first frame (no code to load); tables keep the room their frame reserves
+      for (const scene of scenes.filter((entry) => entry.blocks.some((block) => block.kind === "Table"))) {
         const first = await open(scene, width, "server");
         const drawn = await open(scene, width);
         try {

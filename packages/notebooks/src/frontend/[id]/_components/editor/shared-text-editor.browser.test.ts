@@ -47,6 +47,11 @@ const open = async (options: { doc?: string; device?: BrowserContextOptions } = 
 
 const cell = (page: Page, row: number, column: number) => page.locator(`.k2b-ste-cell[data-r="${row}"][data-c="${column}"]`);
 const toolbarButton = (page: Page, name: string) => page.locator(".notebooks-editor-toolbar").getByRole("button", { name, exact: true });
+// Rarer marks stand in the pill's "⋮" (cloud-dev/notebooks-editor-pill v1).
+const moreAction = async (page: Page, name: string) => {
+  await toolbarButton(page, "More").click();
+  await page.getByRole("menuitem", { name: new RegExp(`^${name}`) }).click();
+};
 const text = (page: Page) => page.evaluate(() => window.noteHarness.text());
 const waitForText = async (page: Page, expected: string) => {
   try {
@@ -180,7 +185,7 @@ describe("Notebook on the shared text editor", () => {
       await page.keyboard.press("ControlOrMeta+Shift+h");
       await waitForText(page, "| ==Design== |");
       expect(await activeCell(page)).toBe("1,0");
-      await toolbarButton(page, "Highlight").click();
+      await moreAction(page, "Highlight");
       await waitForText(page, "| Design |");
       await page.keyboard.press("ControlOrMeta+e");
       await waitForText(page, "| `Design` |");
@@ -580,7 +585,7 @@ describe("Notebook on the shared text editor", () => {
       await page.waitForFunction(() => !window.noteHarness.text().includes("**After"));
       await page.evaluate(() => window.noteHarness.placeCaret("After the table.", 0));
       await page.keyboard.press("Shift+End");
-      await toolbarButton(page, "Strikethrough").click();
+      await moreAction(page, "Strikethrough");
       await waitForText(page, "~~After the table.~~");
     } finally {
       await close();

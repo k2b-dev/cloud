@@ -2,7 +2,9 @@
 
 A recipe is a whole screen in one file under `recipes/`, with sample data at
 the top and one default export. Copy the file, keep its structure, replace
-the data. The pictures in `images/` are drawn from these files by
+the data. Recipes are the way without a mockup: a small change, a
+draft, and a good base for a mockup. A screen that
+has an approved mockup is ported from it instead ([mockups](mockups.md)). The pictures in `images/` are drawn from these files by
 `packages/ui/scripts/v2-preview.ts` (light, 1440 and 390 px), and a browser
 test keeps every recipe free of findings, so code and picture always match.
 
@@ -360,7 +362,13 @@ there is nothing to show), its `Mark` in the app's colour, its name and
   the dialog's choice, which a quiet line under the cards says.
 - Four in one row on a wide screen, 2 × 2 where four do not fit and on
   the phone; the line stands centred, on the phone at the start.
-- States: `grids` (the first base: tables and a sign for the blank base).
+- An app with one way to start puts its primary `Button` in an `Inline`
+  under the line instead of cards; it stands centred like the line. A
+  `Section` under it (what a person still follows, such as bases being
+  deleted) keeps the start block's 920 px, centred, and draws no line
+  under it as the pane's last section.
+- States: `grids` (the first base: tables and a sign for the blank base),
+  `single` (one way to start, with a section under it).
 
 ## states.tsx: the states of a list
 

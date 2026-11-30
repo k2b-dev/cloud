@@ -17,15 +17,22 @@ export type UnsavedChanges = {
   save: () => Promise<unknown>;
 };
 
-export type UnsavedBarProps<T extends object> =
+export type UnsavedBarProps<T extends object> = {
+  /**
+   * The words of the save button when saving takes a step first, such as "Vorschau" for a change that is checked in
+   * a dialog before it is stored. `onSave` then resolves `false` when the person steps back: the draft stays as it is.
+   */
+  saveLabel?: string;
+} & (
   | {
       /** The form's values against what is stored (`createDraft`). */
       draft: Draft<T>;
       /**
        * Stores the values and resolves with what is stored now, or with nothing when that is what was sent. A save
-       * that throws keeps the bar with the error's message and "Erneut versuchen".
+       * that throws keeps the bar with the error's message and "Erneut versuchen"; `false` means the person stepped
+       * back from the step before the save (`saveLabel`), and the draft stays.
        */
-      onSave: (value: T) => Promise<T | undefined | void> | T | undefined | void;
+      onSave: (value: T) => Promise<T | undefined | void | false> | T | undefined | void | false;
       changes?: undefined;
     }
   | {
@@ -33,7 +40,8 @@ export type UnsavedBarProps<T extends object> =
       changes: UnsavedChanges;
       draft?: undefined;
       onSave?: undefined;
-    };
+    }
+);
 
 /** What Escape belongs to before the bar: an open dialog, menu, list or a control that holds something open. */
 const ownedEscape = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [aria-expanded="true"]';
@@ -42,8 +50,9 @@ const ownedEscape = '[role="dialog"], [role="alertdialog"], [role="menu"], [role
  * The floating bar of a settings form with unsaved changes (look rule 12): "1 Änderung nicht gespeichert · Verwerfen ·
  * Speichern", light with a warning dot, at
  * the bottom of its pane, in the middle; on the phone across the pane, above the safe area. It is there while the
- * draft differs from what is stored, renders nothing otherwise (also on the server), and stands at the end of the
- * pane's column, so it covers no last row and nothing moves when it comes. Put it last in the `Pane` of the form.
+ * draft differs from what is stored and renders nothing otherwise (also on the server). While it shows, the pane keeps
+ * a room of its own at its bottom and its column ends above it, so the bar covers no field, scrolled or not, and
+ * nothing moves when it comes. Put it last in the `Pane` of the form.
  *
  * - Speichern runs `onSave`; while it runs the button is busy. A failed save keeps the bar with the reason.
  * - Verwerfen and Escape go back to the stored values; Escape asks first when more than one change would go.
@@ -96,6 +105,8 @@ export const UnsavedBar = <T extends object>(props: UnsavedBarProps<T>) => {
     setFailure(undefined);
     try {
       const stored = await props.onSave?.(sent);
+      // the person stepped back from the step before the save: nothing was stored
+      if (stored === false) return;
       leaving(() => {
         draft.saved(stored ?? sent, sent);
         setSaving(false);
@@ -166,7 +177,7 @@ export const UnsavedBar = <T extends object>(props: UnsavedBarProps<T>) => {
           {t().discard}
         </Button>
         <Button variant="primary" busy={saving()} onClick={() => void save()}>
-          {failure() ? t().retry : t().save}
+          {failure() ? t().retry : (props.saveLabel ?? t().save)}
         </Button>
       </section>
     </Show>

@@ -96,6 +96,22 @@ test("red: a Canvas around the whole screen or inside a plain element; green: in
   ]);
 });
 
+test("green: a Canvas in a slot of Cloud's AdminWorkspace stands in a Workspace; red: one in another component's slot", () => {
+  expect(
+    screen(
+      'import { AdminWorkspace } from "@k2b/cloud/ssr/islands";',
+      'import { Canvas, Pane } from "@k2b/ui/v2";',
+      'import { Other } from "./other";',
+      "export const Admin = (props: { nav: never }) => (",
+      '  <AdminWorkspace nav={props.nav} top={<Canvas label="Band"><div class="free" /></Canvas>}>',
+      '    <Pane label="Liste" />',
+      "  </AdminWorkspace>",
+      ");",
+      'export const Elsewhere = () => <Pane><Other top={<Canvas label="Band" />} /></Pane>;',
+    ),
+  ).toEqual([[9, "<Canvas> stands outside a v2 primitive"]]);
+});
+
 test("green: a v1 screen is untouched, also with a type-only import from v2", () => {
   expect(
     screen('import { Button } from "@k2b/ui";', 'export const Old = () => <div class="flex gap-2 p-4"><Button>Save</Button></div>;'),
@@ -105,6 +121,33 @@ test("green: a v1 screen is untouched, also with a type-only import from v2", ()
       'import type { TypeRole } from "@k2b/ui/v2";',
       'import { type typeRoles } from "@k2b/ui/v2";',
       'export const Old = (props: { role: TypeRole }) => <div class="flex gap-2">{props.role}</div>;',
+    ),
+  ).toEqual([]);
+});
+
+test("green: a visitor task's own markup in the Empfang column; red: the same beside it or in a frame without reception", () => {
+  const page = (frame: string) =>
+    screen(
+      'import { MinimalLayout as Frame } from "@k2b/cloud/ssr";',
+      'import { Button } from "@k2b/ui/v2";',
+      "export const SignIn = () => (",
+      `  <Frame c={c} ui="v2" ${frame}>`,
+      '    <section class="core-visit"><h1 class="cv-title">Anmelden</h1><Button>Weiter</Button></section>',
+      "  </Frame>",
+      ");",
+      'export const Beside = () => <div class="cv-gap"><Button>Weiter</Button></div>;',
+    );
+  expect(page('reception={{ width: "form" }}')).toEqual([[8, "class on <div> in a v2 screen"]]);
+  expect(page('measure="task"')).toEqual([
+    [5, "class on <section> in a v2 screen"],
+    [5, "class on <h1> in a v2 screen"],
+    [8, "class on <div> in a v2 screen"],
+  ]);
+  // the frame alone makes no v2 screen: a v1 visitor page keeps its classes
+  expect(
+    screen(
+      'import { MinimalLayout } from "@k2b/cloud/ssr";',
+      'export const Old = () => <MinimalLayout c={c}><div class="p-4">Hallo</div></MinimalLayout>;',
     ),
   ).toEqual([]);
 });

@@ -1,0 +1,191 @@
+import { navigateTo } from "@k2b/ssr/nav";
+import { dates } from "@k2b/stdlib";
+import { useLocale } from "@k2b/ui";
+import { DateInput, Notice } from "@k2b/ui/v2";
+import { For, type JSX, Show } from "solid-js";
+import type { AutomationLogItem } from "../../../contracts";
+import { type MailCodeHistoryData, mailCodeHistoryHref } from "../../MailCodeHistory";
+import { mailCodeHistoryMessages } from "../../mail-code-history-messages";
+import { historyEffects, historyOutcome, historyReason, historyStateLabel } from "../../mail-code-history-words";
+import { mailCodeV2Messages } from "../../mail-code-v2-messages";
+import {
+  DayPickPort,
+  DetailLinkPort,
+  DetailPort,
+  HistoryEntryPort,
+  HistoryListPort,
+  type PortTone,
+  QuietPort,
+  SectionPort,
+} from "./mail-code.port";
+
+/** Good states stay neutral; colour only for a problem (look rule 7). */
+const outcomeTones: Record<AutomationLogItem["outcome"], PortTone> = {
+  assigned: "neutral",
+  effects: "neutral",
+  skipped: "neutral",
+  manual_change: "neutral",
+  uncertain: "warn",
+  nobody: "warn",
+  failed: "bad",
+};
+const stateTone = (state: string): PortTone =>
+  state === "failed" ? "bad" : state === "needs_attention" || state === "unsupported" || state === "indeterminate" ? "warn" : "neutral";
+
+type HistoryState = { day: string; before?: string | null; entry?: string | null; runAfter?: string | null; run?: string | null };
+
+/**
+ * The retired rules' history as a tab of the mailbox's Code page on UI v2 (mockup cloud-dev/m-mail-v2 v2, "06-code"):
+ * the day, what the rules did on it, and the earlier runs. Read-only and rendered on the server; every choice is an
+ * address, so reload and back return to the same day, entry and run.
+ */
+export default function MailCodeHistoryV2(props: { data: MailCodeHistoryData }): JSX.Element {
+  const locale = useLocale();
+  const t = () => mailCodeHistoryMessages.resolve([locale()]).t;
+  const v = () => mailCodeV2Messages.resolve([locale()]).t;
+  const href = (state: HistoryState) => mailCodeHistoryHref(props.data.codeHref, state);
+  // opening an entry or a run keeps the pages shown, so the opened line stays on the page it was clicked on
+  const current = (): HistoryState => ({
+    day: props.data.day,
+    before: props.data.before,
+    entry: props.data.entry,
+    runAfter: props.data.runAfter,
+    run: props.data.run?.id ?? null,
+  });
+  // Days and times in UTC, as the step says beside the day
+  const heading = () => dates.formatDate(new Date(`${props.data.day}T00:00:00Z`), { locale: locale(), timeZone: "UTC" });
+  const time = (iso: string) => dates.formatTime(new Date(iso), { locale: locale(), timeZone: "UTC" });
+  // a run's moment without its year, as the mockup's "26. Okt., 08:41": the runs are the recent ones
+  const moment = (iso: string) =>
+    new Intl.DateTimeFormat(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }).format(
+      new Date(iso),
+    );
+  const openRun = () => {
+    const run = props.data.run;
+    return run && !("failed" in run) ? run : null;
+  };
+  const retry = (title: string) => (
+    <Notice tone="bad" inset actions={[{ label: t().tryAgain, icon: "refresh", onClick: () => navigateTo(href(current())) }]}>
+      {title}
+    </Notice>
+  );
+  return (
+    <>
+      <DayPickPort
+        field={
+          // a picked day opens at once: the step is an address, so reload and back return to it
+          <DateInput
+            label={v().day}
+            value={props.data.dayInvalid ? undefined : props.data.day}
+            onInput={(value) => {
+              if (value && value !== props.data.day) navigateTo(href({ day: value }));
+            }}
+          />
+        }
+        hint={v().dayHint}
+        error={props.data.dayInvalid ? t().dayInvalid : undefined}
+      />
+      <SectionPort
+        title={t().log({ day: heading() })}
+        count={props.data.items.length}
+        more={
+          <Show when={props.data.nextCursor}>
+            {(cursor) => (
+              <a href={href({ day: props.data.day, before: cursor(), runAfter: props.data.runAfter, run: props.data.run?.id ?? null })}>
+                {t().older}
+              </a>
+            )}
+          </Show>
+        }
+      >
+        <Show when={props.data.items.length} fallback={<QuietPort>{t().empty}</QuietPort>}>
+          <HistoryListPort>
+            <For each={props.data.items}>
+              {(item) => {
+                const open = () => props.data.entry === item.id;
+                return (
+                  <HistoryEntryPort
+                    kind="entry"
+                    href={href({ ...current(), entry: open() ? null : item.id })}
+                    open={open()}
+                    time={time(item.at)}
+                    who={{ kind: item.by.kind, name: item.by.name }}
+                    subject={item.conversation.subject}
+                    state={{ word: historyOutcome(t(), item.outcome), tone: outcomeTones[item.outcome] }}
+                    sub={item.effects.length ? historyEffects(t(), item) : undefined}
+                    detail={
+                      <>
+                        <Show when={item.reasons.length}>
+                          <DetailPort label={t().why} lines={item.reasons.map((reason) => ({ text: historyReason(t(), reason) }))} />
+                        </Show>
+                        <Show when={item.undo.by}>{(by) => <QuietPort>{t().undone({ name: by().name })}</QuietPort>}</Show>
+                        <DetailLinkPort href={item.conversation.href}>{t().openConversation}</DetailLinkPort>
+                      </>
+                    }
+                  />
+                );
+              }}
+            </For>
+          </HistoryListPort>
+        </Show>
+      </SectionPort>
+      <Show when={!props.data.runsForbidden}>
+        <SectionPort
+          title={t().runs}
+          count={props.data.runs?.items.length}
+          more={
+            <Show when={props.data.runs?.nextCursor}>
+              {(cursor) => <a href={href({ ...current(), entry: null, runAfter: cursor(), run: null })}>{t().moreRuns}</a>}
+            </Show>
+          }
+        >
+          <Show when={props.data.run && "failed" in props.data.run}>{retry(t().runFailed)}</Show>
+          <Show when={props.data.runs} fallback={retry(t().runsFailed)}>
+            {(runs) => (
+              <Show when={runs().items.length} fallback={<QuietPort>{t().noRuns}</QuietPort>}>
+                <HistoryListPort>
+                  <For each={runs().items}>
+                    {(run) => {
+                      const open = () => openRun()?.id === run.id;
+                      return (
+                        <HistoryEntryPort
+                          kind="run"
+                          href={href({ ...current(), run: open() ? null : run.id })}
+                          open={open()}
+                          time={moment(run.createdAt)}
+                          who={{ kind: "rule", name: run.name }}
+                          state={{ word: historyStateLabel(t(), run.state), tone: stateTone(run.state) }}
+                          // a failed run says why in one line; its steps open only on a click
+                          sub={run.failure ? (run.failure.error ? `${run.failure.key}: ${run.failure.error}` : run.failure.key) : undefined}
+                          subTone="bad"
+                          detail={
+                            <Show when={open() && openRun()}>
+                              {(opened) => (
+                                <>
+                                  <DetailPort
+                                    label={t().steps({ count: opened().stepCount })}
+                                    lines={opened().steps.map((step) => ({
+                                      text: step.error ? `${step.key}: ${step.error}` : step.key,
+                                      state: { word: historyStateLabel(t(), step.state), tone: stateTone(step.state) },
+                                    }))}
+                                  />
+                                  <Show when={opened().stepCount > opened().steps.length}>
+                                    <QuietPort>{t().moreSteps({ count: opened().stepCount - opened().steps.length })}</QuietPort>
+                                  </Show>
+                                </>
+                              )}
+                            </Show>
+                          }
+                        />
+                      );
+                    }}
+                  </For>
+                </HistoryListPort>
+              </Show>
+            )}
+          </Show>
+        </SectionPort>
+      </Show>
+    </>
+  );
+}
