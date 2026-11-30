@@ -328,7 +328,7 @@ describe("OAuth authorization pages in a browser", () => {
         try {
           expect(await tab.getByRole("heading", { level: 1 }).textContent()).toBe(title);
           const words = tab.getByText(body);
-          expect(await words.isVisible()).toBe(true);
+          await words.waitFor({ state: "visible" });
           const box = (await words.boundingBox())!;
           const result = await tab.evaluate(() => ({
             forms: document.querySelectorAll("form").length,

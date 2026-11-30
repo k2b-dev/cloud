@@ -370,14 +370,14 @@ describe("OAuth on v2", () => {
     const { context, tab, errors } = await open(phone, "/admin/oauth");
     try {
       const fab = tab.locator(".k2-fab");
-      expect(await fab.isVisible()).toBe(true);
+      await fab.waitFor({ state: "visible" });
       // the open client by its address, as a row press leads there
       await tab.goto(`${origin}/admin/oauth?client=${GRAFANA}`);
       await tab.waitForSelector('body[data-ready="true"]');
       expect(await fab.count()).toBe(0);
-      expect(await tab.getByRole("button", { name: "Bearbeiten" }).isVisible()).toBe(true);
+      await tab.getByRole("button", { name: "Bearbeiten" }).waitFor({ state: "visible" });
       await tab.getByRole("button", { name: "Weitere Aktionen" }).click();
-      for (const deed of ["Neu erzeugen", "Löschen"]) expect(await tab.getByRole("menuitem", { name: deed }).isVisible(), deed).toBe(true);
+      for (const deed of ["Neu erzeugen", "Löschen"]) await tab.getByRole("menuitem", { name: deed }).waitFor({ state: "visible" });
       await shoot(tab, "oauth-record-menu-390");
       await tab.keyboard.press("Escape");
       await tab.getByRole("link", { name: "Alle Clients" }).first().click();
