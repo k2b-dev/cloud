@@ -24,7 +24,7 @@ const events = [
     id: "review" + index, title: "Review " + (index + 1), start: at("05", 8 + index), end: at("05", 9 + index), color: index % 2 ? "amber" : "blue",
   })),
   ...Array.from({ length: 3 }, (_, index) => ({ id: "call" + index, title: "Call " + (index + 1), start: at("10", 9 + index), end: at("10", 10 + index) })),
-  { id: "fair", title: "Fair", start: "2026-11-03", end: "2026-11-05", allDay: true, color: "emerald" },
+  { id: "fair", title: "Fair", start: "2026-11-03", end: "2026-11-06", allDay: true, color: "emerald" },
   { id: "launch", title: "Launch", start: "2026-11-11", end: "2026-11-11", allDay: true, color: "violet" },
 ];
 export function Fixture() {
