@@ -41,7 +41,7 @@ export const copyMailAsText = (input: {
   });
   void write(made).then(
     () => void toast.success(input.text.copied),
-    () => void toast.error(input.text.copyTextFailed),
+    () => void toast.error(input.text.copyTextFailed, { title: input.text.notCopied }),
   );
 };
 

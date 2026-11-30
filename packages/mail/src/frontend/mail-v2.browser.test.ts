@@ -411,7 +411,7 @@ describe("Mail on the v2 pilot", () => {
       await page.route("**/workspace-detail/Demo01**", (route) => route.fulfill({ status: 500, json: { error: "invented" } }));
       await row(page, "Holzwerk Brandt").click({ button: "right" });
       await page.getByRole("menuitem", { name: "Als Text kopieren" }).click();
-      await page.locator("[data-k2b-toast-container] .k2b-toast", { hasText: "Text konnte nicht kopiert werden" }).waitFor();
+      await page.locator("[data-k2b-toast-container] .k2b-toast", { hasText: "Nicht kopiert" }).waitFor();
     } finally {
       await page.close();
     }
