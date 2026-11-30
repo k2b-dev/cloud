@@ -1,0 +1,6 @@
+### A top-level hook closed the platform sql in a run without test targets
+
+- **What happened:** A plain `bun run test` without `CLOUD_TEST_*` showed a red for `packages/spaces/src/migrate.integration.test.ts` that named no test. All three of its tests had skipped.
+- **Root cause:** The file gated its database through `scripts/fixtures/test-infra.ts`, but its top-level `afterAll` called `sql.close()` unconditionally. Bun runs top-level hooks even when every test skips, and before the platform starts, the platform `sql` refuses every use, so the close threw "sql used before platform start". CI never saw it: its unit job sets `CLOUD_TEST_VALKEY_URL`, and the test preload then starts the platform.
+- **Error class:** Cleanup in a top-level hook that assumes the gated setup ran.
+- **Guard:** The `test-hook-sql` rule (`scripts/checks/test-hook-sql.ts`) rejects a top-level `afterAll`, `afterEach`, `beforeAll` or `beforeEach` that uses the platform `sql` before a guard (`if`, `return`, `?.`, or a loop over what the setup created). The Spaces hook now returns when the file has no database. The rule cannot see a test body that reaches the platform `sql` through application code, as seven Grids tests do (#4757). Those need their own gate.

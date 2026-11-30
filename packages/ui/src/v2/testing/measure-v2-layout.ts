@@ -6,6 +6,9 @@
  *   is a vertical hairline, an element matched by `columns`, or the edge of `root`. One line may start further in: a
  *   row's own line that starts at the row's text (after its symbol or face, as in a nav's list) and reaches the end.
  * - **double:** no two parallel lines lie at most 1 px apart over more than 1 px of length, also across components.
+ * - **near:** no two horizontal dividers lie less than 16 px apart over the same width (at least 60 px, and 90 % of the
+ *   shorter one): they read as one doubled line, such as a Bar's line at the end of a Section above the Section's own.
+ *   Frames and rounded boxes are no dividers.
  * - **type:** every run of text is set in a type role: 12, 13, 14 or 18 px on a 16, 20 or 24 px line, in 400, 500 or
  *   600. Reading text (`prose`) may also use 16 px and a 22 px line.
  * - **grip:** the pill of every grip is centred on its 1 px line within ±0.25 CSS px, measured in the DOM and again
@@ -26,7 +29,7 @@
  * are no dividers), `data-k2-figure` (a drawn mark such as the track of steps; its lines are no dividers), `data-k2-canvas` (free drawing: never measured inside, only the line it draws itself) and
  * `data-k2-avatar` (initials, no type role). The options take other selectors, for the mockup's classes for example.
  *
- * - **inside:** a band or a group is one thing (rule 9): a horizontal hairline inside it separates its parts and is a
+ * - **inside:** a band, a section or a group is one thing (rule 9): a horizontal hairline inside it separates its parts and is a
  *   finding at any distance from other lines. A frame, a control's outline and a figure's track are no such line.
  * - **cut:** a control's label never leaves its box and is never clipped, unless it ends in "…" in its own box (the
  *   way back to a list with a long name); a one-line text (the lines of a row, the
@@ -94,7 +97,9 @@ export type V2GripMeasure = {
 export type V2Layout = {
   edge: string[];
   double: string[];
-  /** Lines inside one thing (a band, a group), whatever their distance to other lines. */
+  /** Parallel horizontal dividers less than 16 px apart over the same width: a doubled line. */
+  near: string[];
+  /** Lines inside one thing (a band, a section, a group), whatever their distance to other lines. */
   inside: string[];
   /** Cut control labels and one-line texts that wrap. */
   cut: string[];
@@ -130,6 +135,7 @@ type Rect = { left: number; top: number; width: number; height: number };
 type DomResult = {
   edge: string[];
   double: string[];
+  near: string[];
   inside: string[];
   cut: string[];
   out: string[];
@@ -146,6 +152,7 @@ function measureInPage(options: InPage): DomResult {
   const empty: DomResult = {
     edge: [],
     double: [],
+    near: [],
     inside: [],
     cut: [],
     out: [],
@@ -533,12 +540,37 @@ function measureInPage(options: InPage): DomResult {
         }
     }
 
+    // 4a. Near lines: two parallel horizontal dividers less than 16 px apart over the same width read as one doubled
+    // line (a Bar's line at the end of a Section, 8 px above the Section's own). One of the two owns the edge. A frame
+    // (a Group, a field) and a rounded box stand on their own and are not dividers.
+    const near: string[] = [];
+    const nearDividers = hairlines(horizontal)
+      .filter((line) => !line.boxed && !line.round)
+      .sort((a, b) => a.across0 - b.across0);
+    for (const [index, a] of nearDividers.entries())
+      for (const b of nearDividers.slice(index + 1)) {
+        // from line to line; lines at most 1 px apart are the double rule's
+        const apart = b.across0 - a.across0;
+        if (apart >= 16) break;
+        if (b.across0 - a.across1 <= 1 || a.element === b.element || collapsedPair(a.element, b.element)) continue;
+        const shared = Math.min(a.along1, b.along1) - Math.max(a.along0, b.along0);
+        const shorter = Math.min(a.along1 - a.along0, b.along1 - b.along0);
+        if (shared < 60 || shared < 0.9 * shorter) continue;
+        near.push(
+          `near lines: ${name(a.element)} ${a.how} at y ${round(a.across0)} and ${name(b.element)} ${b.how} at y ${round(b.across0)} are ${round(apart)} px apart over ${round(shared)} px; one of them owns the edge`,
+        );
+      }
+
     // 4b. Lines inside one thing: a hairline drawn inside a band or a group, not on its own edge (rule 9).
     const inside: string[] = [];
     for (const line of hairlines(horizontal)) {
       if (line.boxed || line.round) continue;
       const owner = line.element.parentElement?.closest(options.unbroken);
       if (!owner || !root.contains(owner)) continue;
+      // A table in it (and its phone form), cells and a danger zone (a framed list of deeds) keep the lines between their
+      // rows: they are theirs, not lines between the parts of the owner.
+      const table = line.element.closest("table, [data-k2-part='Table'], .k2-table-phone, .k2-cells, [data-k2-part='DangerZone']");
+      if (table && owner.contains(table)) continue;
       // Inside the owner's own border: a line on its edge lies on the owner's line, which the double rule reports.
       const box = owner.getBoundingClientRect();
       const ownerStyle = getComputedStyle(owner);
@@ -748,6 +780,8 @@ function measureInPage(options: InPage): DomResult {
       // the head is a bar or a pane's tabs; a pane without a head starts with its status row
       const bar = pane.querySelector(':scope > [data-slot="head"] > *') ?? pane.querySelector(':scope > [data-slot="status"] > *');
       if (!bar || !visible(bar)) return null;
+      // a record's own head (a tinted block with its facts) is no bar: it stands taller than its neighbours on purpose
+      if (bar.matches("[data-k2-part='RecordHead']")) return null;
       const box = bar.getBoundingClientRect();
       const least = Number.parseFloat(getComputedStyle(bar).minHeight);
       return least > 0 && box.height > least + 0.5 ? null : box.bottom;
@@ -831,6 +865,7 @@ function measureInPage(options: InPage): DomResult {
     return {
       edge,
       double,
+      near,
       inside,
       cut,
       out: sticksOut,
@@ -917,7 +952,7 @@ export async function measureV2Layout(page: Page, options: V2LayoutOptions = {})
     skip: options.skip ?? "[data-k2-canvas]",
     figure: options.figure ?? "[data-k2-figure]",
     untyped: options.untyped ?? "[data-k2-avatar], [data-k2-glyph]",
-    unbroken: options.unbroken ?? "[data-k2-part='Band'], [data-k2-part='Group']",
+    unbroken: options.unbroken ?? "[data-k2-part='Band'], [data-k2-part='Section'], [data-k2-part='Group']",
     controls: options.controls ?? ".k2-btn, .k2-chip, .k2-tab",
     frames: options.frames ?? ".k2-bar, .k2-pane",
     // A row of three lines cuts each line; in a row of one or two lines the title may wrap (it is what the row is about).
@@ -988,10 +1023,22 @@ export async function measureV2Layout(page: Page, options: V2LayoutOptions = {})
       if (JSON.stringify(now) !== JSON.stringify(then))
         grip.push("the grips moved between the DOM measurement and the screenshots; measure a page that holds still");
     }
-    const problems = [...dom.pseudo, ...dom.edge, ...dom.double, ...dom.inside, ...dom.cut, ...dom.out, ...dom.heads, ...dom.type, ...grip];
+    const problems = [
+      ...dom.pseudo,
+      ...dom.edge,
+      ...dom.double,
+      ...dom.near,
+      ...dom.inside,
+      ...dom.cut,
+      ...dom.out,
+      ...dom.heads,
+      ...dom.type,
+      ...grip,
+    ];
     return {
       edge: dom.edge,
       double: dom.double,
+      near: dom.near,
       inside: dom.inside,
       cut: dom.cut,
       out: dom.out,

@@ -3,6 +3,8 @@ import { navigateTo, refreshCurrentPath } from "@k2b/ssr/nav";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import {
   Button,
+  ColorInput,
+  IconInput,
   Placeholder,
   prompts,
   SettingsCollection,
@@ -20,6 +22,7 @@ import { apiClient } from "@/api/client";
 import type { PublicBase } from "../../../api/public-dto";
 import type { DocumentDefaults } from "../../../contracts";
 import { createDraft } from "../editor-draft";
+import { GRIDS_COLOR } from "../frame/grids-color";
 import { errorMessage } from "../utils/api-helpers";
 import { useGridsSettingsMessages } from "./messages";
 
@@ -380,7 +383,7 @@ export function TrashSection(props: { baseId: string }) {
 }
 
 export function GeneralForm(props: {
-  base: { id: string; name: string; description: string | null };
+  base: { id: string; name: string; description: string | null; icon?: string | null; color?: string | null };
   onDirtyChange: (dirty: boolean) => void;
   onSavingChange: (saving: boolean) => void;
 }) {
@@ -389,6 +392,8 @@ export function GeneralForm(props: {
   const initial = {
     name: props.base.name,
     description: props.base.description ?? "",
+    icon: props.base.icon ?? "",
+    color: props.base.color ?? "",
   };
   const [saved, setSaved] = createSignal(initial);
   const draft = createDraft(initial);
@@ -397,16 +402,21 @@ export function GeneralForm(props: {
   };
   const name = () => draft.draft().name;
   const description = () => draft.draft().description;
-  const changeCount = () => Number(name() !== saved().name) + Number(description() !== saved().description);
+  const icon = () => draft.draft().icon;
+  const color = () => draft.draft().color;
+  const changeCount = () =>
+    Number(name() !== saved().name) +
+    Number(description() !== saved().description) +
+    Number(icon() !== saved().icon || color() !== saved().color);
   createEffect(() => props.onDirtyChange(draft.dirty()));
   onCleanup(() => props.onDirtyChange(false));
 
-  const mutation = mutations.create<PublicBase, { name: string; description: string }>({
+  const mutation = mutations.create<PublicBase, { name: string; description: string; icon: string; color: string }>({
     mutation: async (intent, { abortSignal }) => {
       const res = await apiClient.bases[":baseId"].$patch(
         {
           param: { baseId: props.base.id },
-          json: { name: intent.name, description: intent.description || null },
+          json: { name: intent.name, description: intent.description || null, icon: intent.icon || null, color: intent.color || null },
         },
         { init: { signal: abortSignal } },
       );
@@ -417,6 +427,8 @@ export function GeneralForm(props: {
       const snapshot = {
         name: next.name,
         description: next.description ?? "",
+        icon: next.icon ?? "",
+        color: next.color ?? "",
       };
       setSaved(snapshot);
       draft.markSaved(snapshot);
@@ -432,7 +444,7 @@ export function GeneralForm(props: {
   });
 
   const save = () => {
-    const intent = { name: name().trim(), description: description().trim() };
+    const intent = { name: name().trim(), description: description().trim(), icon: icon(), color: color() };
     if (!intent.name || mutation.loading()) return;
     mutation.mutate(intent);
   };
@@ -478,6 +490,37 @@ export function GeneralForm(props: {
               lines={3}
               disabled={mutation.loading()}
             />
+          )}
+        </SettingsField>
+        {/* the base's sign, chosen as a table's icon is; without a colour it takes the app's */}
+        <SettingsField
+          label={t().sign}
+          description={t().signDescription}
+          error={() => undefined}
+          changed={() => icon() !== saved().icon || color() !== saved().color}
+        >
+          {(control) => (
+            <div class="flex items-start gap-2">
+              <ColorInput
+                compact
+                aria-label={t().color}
+                aria-describedby={control.describedBy()}
+                value={() => color() || GRIDS_COLOR}
+                onValueChange={(v) => patch({ color: v })}
+                disabled={mutation.loading()}
+              />
+              <div class="min-w-0 flex-1">
+                <IconInput
+                  aria-label={t().icon}
+                  aria-describedby={control.describedBy()}
+                  value={() => icon() || null}
+                  onValueChange={(v) => patch({ icon: v ?? "" })}
+                  placeholder={t().searchIcons}
+                  clearable
+                  disabled={mutation.loading()}
+                />
+              </div>
+            </div>
           )}
         </SettingsField>
       </SettingsGroup>

@@ -173,6 +173,9 @@ dates.formatDuration("2025-03-01", "2025-03-03");   // "2 days"
 // Relative wording and duration units come from Intl and follow the context
 // locale (default "en"); pass `base` for deterministic output.
 dates.formatDateTimeRelative(t, { locale: "de" });  // "vor 30 Minuten"
+// The short form leads a quiet line: today in short words, then by calendar day in the zone.
+dates.formatDateTimeRelative(t, { base, style: "short", timeZone: "Europe/Berlin" }); // "8 min. ago"
+dates.formatDateTimeRelative(y, { base, style: "short", locale: "de", timeZone: "Europe/Berlin" }); // "Gestern, 16:20"
 dates.formatTimeSpan(t, { base, locale: "de" });    // "vor 3 Stunden"
 dates.formatDuration(a, b, { locale: "de" });       // "2 Stunden, 30 Minuten"
 

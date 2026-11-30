@@ -10,6 +10,7 @@ import {
   ViewUiSettingsSchema,
 } from "../contracts";
 import { withNormalizedSelectColors } from "../field-types/select-colors";
+import { RECORD_COUNT_CAP } from "../record-count-cap";
 import type { GridsWorkflow } from "../workflows/contracts";
 import { CUSTOM_APP_SUMMARY_COLUMNS, type CustomAppSummary, mapSummaryRow } from "./custom-apps";
 import { mapDocumentTemplate } from "./document-mappers";
@@ -39,10 +40,17 @@ type BaseCatalog = {
   sidebarDocumentTemplates: Array<{ template: DocumentTemplate; tableId: string }>;
   workflows: GridsWorkflow[];
   customApps: CustomAppSummary[];
+  /** The live records of each table, counted up to `RECORD_COUNT_CAP + 1`: more reads as "more than the cap". */
+  recordCounts: Record<string, number>;
+  /** The base's documents, counted up to `RECORD_COUNT_CAP + 1` as records are, for the sidebar's "Dokumente". */
+  documentCount: number;
 };
 
-/** One row of the catalog statement: each kind of resource as a JSON array of its rows. */
-type CatalogRow = Record<"tables" | "fields" | "views" | "forms" | "document_templates" | "workflows" | "custom_apps", DbRow[]>;
+/** One row of the catalog statement: each kind of resource as a JSON array of its rows, the counts as one object. */
+type CatalogRow = Record<"tables" | "fields" | "views" | "forms" | "document_templates" | "workflows" | "custom_apps", DbRow[]> & {
+  record_counts: Record<string, number> | null;
+  document_count: number | null;
+};
 
 /** The timestamps a row carries as JSON text, back to the dates the mappers read from a plain row. */
 const fromJson = (row: DbRow): DbRow => {
@@ -178,6 +186,8 @@ export const listForBase = async (params: {
       sidebarDocumentTemplates: [],
       workflows: [],
       customApps: [],
+      recordCounts: {},
+      documentCount: 0,
     };
   }
 
@@ -210,11 +220,21 @@ export const listForBase = async (params: {
       CASE WHEN ${params.customApps === true} THEN
         (SELECT COALESCE(jsonb_agg(to_jsonb(ca) ORDER BY ca.name, ca.id), '[]'::jsonb)
            FROM (SELECT ${CUSTOM_APP_SUMMARY_COLUMNS()} FROM grids.custom_apps WHERE base_id = b.id AND deleted_at IS NULL) ca)
-      ELSE '[]'::jsonb END AS custom_apps
+      ELSE '[]'::jsonb END AS custom_apps,
+      (SELECT COALESCE(jsonb_object_agg(t.id, (
+          SELECT count(*)::int FROM (
+            SELECT 1 FROM grids.records r
+             WHERE r.table_id = t.id AND r.deleted_at IS NULL
+             LIMIT ${RECORD_COUNT_CAP + 1}) capped)), '{}'::jsonb)
+         FROM grids.tables t
+        WHERE t.base_id = b.id AND t.deleted_at IS NULL) AS record_counts,
+      -- the base's documents for the sidebar's "Dokumente", bounded as the records are (index on base and time)
+      (SELECT count(*)::int FROM (
+         SELECT 1 FROM grids.documents d WHERE d.base_id = b.id LIMIT ${RECORD_COUNT_CAP + 1}) capped) AS document_count
     FROM grids.bases b
     WHERE b.id = ${params.baseId}::uuid AND b.deleted_at IS NULL
   `;
-  const rows = (key: keyof CatalogRow) => (row?.[key] ?? []).map(fromJson);
+  const rows = (key: Exclude<keyof CatalogRow, "record_counts" | "document_count">) => (row?.[key] ?? []).map(fromJson);
   const [tableRows, fieldRows, viewRows, formRows, documentTemplateRows] = [
     rows("tables"),
     rows("fields"),
@@ -255,5 +275,7 @@ export const listForBase = async (params: {
     sidebarDocumentTemplates,
     workflows: rows("workflows").map(mapWorkflow),
     customApps: rows("custom_apps").map(mapSummaryRow),
+    recordCounts: row?.record_counts ?? {},
+    documentCount: row?.document_count ?? 0,
   };
 };

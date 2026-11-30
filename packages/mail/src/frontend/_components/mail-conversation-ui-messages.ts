@@ -342,6 +342,7 @@ export const mailConversationUiMessages = i18n.define({
       reviewResend: "Review and resend",
       undoSendFailed: "Could not undo this send",
       scheduledCancelledDraft: "Scheduled send cancelled. The message was restored as a draft.",
+      sendCancelled: "Send cancelled",
       sendUndone: "Send undone.",
       recoveryDraftFailed: "Could not prepare a recovery draft",
       duplicatePartialWarning: "Some recipients already received this message and may receive a duplicate if you send the new draft.",
@@ -760,6 +761,7 @@ export const mailConversationUiMessages = i18n.define({
       reviewResend: "Prüfen und erneut senden",
       undoSendFailed: "Das Senden konnte nicht rückgängig gemacht werden",
       scheduledCancelledDraft: "Geplantes Senden abgebrochen. Die Nachricht wurde als Entwurf wiederhergestellt.",
+      sendCancelled: "Senden abgebrochen",
       sendUndone: "Senden rückgängig gemacht.",
       recoveryDraftFailed: "Der Wiederherstellungsentwurf konnte nicht vorbereitet werden",
       duplicatePartialWarning:

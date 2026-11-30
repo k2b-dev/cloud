@@ -32,7 +32,17 @@ export const CodeVersionCardSnapshotSchema = z.strictObject({
   }),
   review: z
     .strictObject({
-      status: z.enum(["not_required", "pending", "approved", "changes_requested", "rejected", "withdrawn", "superseded", "expired"]),
+      status: z.enum([
+        "not_required",
+        "pending",
+        "approved",
+        "changes_requested",
+        "rejected",
+        "revoked",
+        "withdrawn",
+        "superseded",
+        "expired",
+      ]),
       origin: z.discriminatedUnion("kind", [
         z.strictObject({ kind: z.literal("cli") }),
         z.strictObject({ kind: z.literal("ai_chat"), conversationId: z.string(), automaticAfterReview: z.boolean() }),

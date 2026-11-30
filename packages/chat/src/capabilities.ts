@@ -1,5 +1,10 @@
 import { defineCapabilities } from "@k2b/cloud";
-import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
+import {
+  type CapabilityExecutionContext,
+  UniversalSearchDataSchema,
+  type UniversalSearchInput,
+  UniversalSearchInputSchema,
+} from "@k2b/cloud/contracts";
 import { err, fail, ok, type Result } from "@k2b/cloud/server";
 import { z } from "zod";
 import { chatEvents } from "./app-events";
@@ -32,6 +37,7 @@ import { authorizeDiscussion, checkDiscussionCredentialScope } from "./service/d
 import { changeDiscussionMessage, listDiscussion, postDiscussion, resolveDiscussionMessage, reviewQuotes } from "./service/discussions";
 import { messages } from "./service/messages";
 import { notificationPreferences } from "./service/notification-preferences";
+import { searchConversations } from "./service/search";
 import { threadFollows } from "./service/thread-follows";
 
 const messageTargetId = (context: CapabilityExecutionContext) => (context.target?.type === "chat.message" ? context.target.id : "");
@@ -75,6 +81,34 @@ const contextFor = (context: CapabilityExecutionContext): ChatContext => ({
   caller: { authority: context.authority, signal: context.signal, locale: context.locale, requestId: context.requestId },
 });
 const envelope = <T>(result: Result<T>) => (result.ok ? ok({ data: result.data }) : result);
+
+/**
+ * Cloud's search finds a chat by its title, a direct message by the other person's name, and a thread by its name, which
+ * says the chat it is in.
+ */
+const searchChats = async (input: UniversalSearchInput, context: CapabilityExecutionContext) => {
+  const result = await searchConversations({ ...contextFor(context), q: input.query, limit: input.limit });
+  if (!result.ok) return result;
+  const t = catalog(context);
+  return ok({
+    data: result.data.map((match) =>
+      match.kind === "thread" && match.thread
+        ? {
+            ref: { type: "chat.thread", id: match.thread },
+            title: match.name.slice(0, 500),
+            context: t.searchThreadIn({ title: match.title }).slice(0, 200),
+            icon: "ti ti-message-circle",
+            links: [{ rel: "open" as const, href: threadHref(match.conversation, match.thread) }],
+          }
+        : {
+            ref: { type: "chat.conversation", id: match.conversation },
+            title: match.title.slice(0, 500),
+            icon: "ti ti-messages",
+            links: [{ rel: "open" as const, href: threadHref(match.conversation, "general") }],
+          },
+    ),
+  });
+};
 const NotificationReadInput = z.strictObject({
   conversation: ConversationParamSchema.shape.conversation.describe(
     "Six-character Chat conversation ID from a Chat link or conversation response.",
@@ -113,6 +147,11 @@ export const chatCapabilities = defineCapabilities({
       icon: "ti ti-message",
       reader: "message.read",
     },
+    thread: {
+      title: "Chat thread",
+      description: "A thread in an accessible Chat conversation or channel; Cloud's search finds it and opens it in its chat.",
+      icon: "ti ti-message-circle",
+    },
   },
   events: chatEvents,
   queries: {
@@ -125,6 +164,25 @@ export const chatCapabilities = defineCapabilities({
       data: ConversationReadDataSchema,
       openWorld: false,
       run: readConversation,
+    },
+    "conversation.search": {
+      title: "Search chats",
+      description:
+        "Find Chat conversations, channels and direct messages the caller may read by their title, a direct message by the other person's name, and their threads by name. Returns chat.conversation refs for conversation.read and chat.thread refs with an open link; excludes item discussions, whose access their owning app decides.",
+      input: UniversalSearchInputSchema,
+      data: UniversalSearchDataSchema,
+      openWorld: false,
+      universalSearch: {
+        tags: [
+          {
+            tag: "chat",
+            title: "Chats",
+            description: "Show chats, channels, direct messages and threads.",
+            aliases: ["dm", "channel", "thread"],
+          },
+        ],
+      },
+      run: searchChats,
     },
     "discussion.list": {
       title: "List item discussion",
@@ -347,6 +405,10 @@ export const chatCapabilities = defineCapabilities({
         types: {
           conversation: { title: "Chat-Unterhaltung", description: "Eine Chat-Unterhaltung mit aktuellem Leserecht und Teilnahme." },
           message: { title: "Chatnachricht", description: "Eine Nachricht in einem zugänglichen Chat oder einer Element-Diskussion." },
+          thread: {
+            title: "Chat-Thread",
+            description: "Ein Thread in einem zugänglichen Chat oder Kanal; die Cloud-Suche findet ihn und öffnet ihn in seinem Chat.",
+          },
         },
         events: {
           "message.posted": {
@@ -380,6 +442,22 @@ export const chatCapabilities = defineCapabilities({
             title: "Chat-Unterhaltung lesen",
             description:
               "Titel und aktuelles Recht einer gewöhnlichen Chat-Unterhaltung oder eines Kanals lesen. System-Chats sind ausgeschlossen.",
+          },
+          "conversation.search": {
+            title: "Chats suchen",
+            description:
+              "Chats, Kanäle und Direktnachrichten mit Leserecht nach ihrem Titel finden, eine Direktnachricht auch nach dem Namen der anderen Person, und ihre Threads nach Namen. Liefert chat.conversation-Refs für conversation.read und chat.thread-Refs mit Link; ohne Element-Diskussionen, deren Zugriff die besitzende App entscheidet.",
+            input: {
+              scope: "Optionaler Ressourcenkontext, der die Suche einschränkt.",
+              "scope.type": "Qualifizierter Ressourcentyp des Suchkontexts.",
+              "scope.id": "Stabile Ressourcen-ID des Suchkontexts.",
+              query: "Vom Benutzer eingegebener Suchtext. Leerer Text ist zulässig, wenn eine Facette die Abfrage einschränkt.",
+              tags: "Von dieser Abfrage unterstützte kanonische Suchfacetten.",
+              limit: "Maximale Anzahl der zurückzugebenden Ergebnisse.",
+            },
+            searchTags: {
+              chat: { title: "Chats", description: "Chats, Kanäle, Direktnachrichten und Threads anzeigen." },
+            },
           },
           "discussion.list": {
             title: "Element-Diskussion lesen",

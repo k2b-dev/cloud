@@ -1,39 +1,59 @@
 import { LocaleProvider } from "@k2b/ui";
 import type { NavProps } from "@k2b/ui/v2";
+import { gatewayOpsMessages } from "../../messages";
 import { BAD_ROUTE_SHARE, buildOverviewSignals, overviewQuery, overviewVerdict } from "../overview";
 import type { FailingRoute, OverviewApp } from "./OverviewScreen";
 import OverviewScreen from "./OverviewScreen.island";
-import { opsCharts } from "./ops-chart";
 
 // Invented operations for render and browser tests: fixed times, no production data.
 
 export type OverviewFixtureData = "normal" | "quiet" | "worst";
 
+/** The admin bar as `observabilityAdminNav` builds it, with the overview current. */
 const nav: NavProps = {
   title: "Administration",
   icon: "settings",
-  groups: [{ items: [{ label: "Übersicht", icon: "dashboard", href: "/admin/observability", current: true }] }],
+  groups: [
+    {
+      items: [
+        { label: "Apps", icon: "apps", href: "/admin/apps", count: 12 },
+        { label: "Zugänge", icon: "users", href: "/admin/accounts" },
+        { label: "Einstellungen", icon: "adjustments-horizontal", href: "/admin/settings" },
+      ],
+    },
+    {
+      label: "Betrieb",
+      items: [
+        { label: "Observability", icon: "activity-heartbeat", href: "/admin/observability" },
+        { label: "Übersicht", icon: "layout-dashboard", href: "/admin/observability", nested: true, current: true, dot: "bad" },
+        { label: "Logs", icon: "file-text", href: "/admin/observability/logs", nested: true },
+        { label: "Läufe", icon: "player-play", href: "/admin/observability/runs", nested: true },
+        { label: "Workflows", icon: "git-branch", href: "/admin/observability/workflows", nested: true },
+        { label: "Capabilities", icon: "plug", href: "/admin/observability/capabilities", nested: true },
+        { label: "Telemetrie", icon: "chart-line", href: "/admin/observability/telemetry", nested: true },
+        { label: "Metriken", icon: "chart-dots", href: "/admin/observability/metrics", nested: true },
+        { label: "Zustellungen", icon: "send", href: "/admin/observability/deliveries", nested: true },
+        { label: "Gateway", icon: "route", href: "/admin/observability/gateway", nested: true },
+        { label: "Infrastruktur", icon: "server-2", href: "/admin/observability/infrastructure", nested: true, dot: "warn" },
+        { label: "Einstellungen", icon: "adjustments", href: "/admin/observability/settings", nested: true },
+      ],
+    },
+  ],
 };
 
-const END = Date.parse("2026-11-24T09:00:00.000Z");
-const HOUR = 3_600_000;
-/** 24 hourly points: a quiet base with a short burst, as an incident looks. */
-const series = (base: number, burst: number) =>
-  Array.from({ length: 24 }, (_, index) => ({ x: END - (23 - index) * HOUR, y: index >= 15 && index <= 17 ? burst : base + (index % 3) }));
-
-const APPS: [id: string, label: string, icon: string, color: string][] = [
-  ["mail", "Mail", "mail", "#2563eb"],
-  ["files", "Dateien", "folder", "#d97706"],
-  ["pulse", "Pulse", "activity", "#db2777"],
-  ["grids", "Grids", "table", "#16a34a"],
-  ["notebooks", "Notizbücher", "notebook", "#7c3aed"],
-  ["spaces", "Spaces", "layout-kanban", "#0891b2"],
-  ["chat", "Chat", "message-circle", "#0d9488"],
-  ["contacts", "Kontakte", "address-book", "#ea580c"],
-  ["calendar", "Kalender", "calendar", "#c2410c"],
-  ["assistant", "Assistent", "sparkles", "#9333ea"],
-  ["tools", "Werkzeuge", "tool", "#475569"],
-  ["core", "Cloud", "cloud", "#57534e"],
+const APPS: [id: string, label: string, icon: string, color: string, requests: number][] = [
+  ["mail", "Mail", "mail", "#2563eb", 14_210],
+  ["files", "Dateien", "folder", "#d97706", 9_822],
+  ["pulse", "Pulse", "activity", "#db2777", 0],
+  ["grids", "Grids", "table", "#16a34a", 6_104],
+  ["notebooks", "Notizbücher", "notebook", "#7c3aed", 5_390],
+  ["spaces", "Spaces", "layout-kanban", "#0891b2", 4_127],
+  ["chat", "Chat", "message-circle", "#0d9488", 3_018],
+  ["contacts", "Kontakte", "address-book", "#ea580c", 1_840],
+  ["calendar", "Kalender", "calendar", "#c2410c", 1_206],
+  ["assistant", "Assistent", "sparkles", "#9333ea", 1_094],
+  ["tools", "Werkzeuge", "tool", "#475569", 612],
+  ["core", "Cloud", "cloud", "#57534e", 767],
 ];
 const app = (id: string) => {
   const found = APPS.find((entry) => entry[0] === id);
@@ -72,10 +92,15 @@ const WORST_ROUTE: FailingRoute = {
 
 /** Server errors per hour of the window: a quiet base with the burst of the incident. */
 const ERRORS = [4, 6, 3, 5, 8, 6, 4, 3, 2, 3, 5, 9, 12, 48, 61, 22, 9, 7, 10, 14, 18, 25, 16, 11];
+/** Log warnings and errors per hour. */
+const WARNINGS = [3, 2, 2, 1, 1, 2, 4, 6, 9, 7, 5, 4, 6, 11, 14, 9, 6, 5, 4, 3, 4, 6, 5, 3];
+const LOG_ERRORS = [0, 1, 0, 0, 0, 0, 1, 1, 2, 1, 1, 2, 3, 9, 12, 5, 2, 1, 2, 2, 3, 4, 3, 2];
+const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 
 /** The overview for one window and data set, as the page renders it. */
 export const OverviewScreenFixture = (props: { search: string; locale?: string; data?: OverviewFixtureData }) => {
   const locale = props.locale ?? "de";
+  const { t } = gatewayOpsMessages.resolve([locale]);
   const data = props.data ?? "normal";
   const query = overviewQuery(locale);
   const { state } = query.parse(new URLSearchParams(props.search));
@@ -89,34 +114,28 @@ export const OverviewScreenFixture = (props: { search: string; locale?: string; 
       offlineApps: quiet
         ? []
         : worst
-          ? ["kunden-und-auftraege-werkstatt-nord", "mail", "files", "notebooks", "calendar", "календарь-синхронизация"]
-          : ["pulse"],
+          ? ["Kunden & Aufträge (Werkstatt Nord) – Auftragsverwaltung", "Mail", "Dateien", "Notizbücher", "Kalender", "Календарь"]
+          : ["Pulse"],
       serverErrors: quiet ? 0 : worst ? 1_234_567 : 311,
-      rateLimited: quiet ? 0 : 12,
+      rateLimited: worst ? 12 : 0,
       failedRuns: quiet ? 0 : worst ? 98_765 : 14,
       stuckRuns: quiet ? 0 : 1,
       logErrors: quiet ? 0 : 23,
       unavailable: worst ? { logs: "connect ECONNREFUSED 10.0.0.12:5432 — the log store did not answer within 5 s" } : {},
+      // whom the signals are about, as the page words them from its reads
+      who: quiet
+        ? {}
+        : worst
+          ? { "failed-runs": "Postfach importieren 4.211, Backup Datenbank 1.002 +17" }
+          : {
+              "offline-apps": "Pulse seit 10:40",
+              "failed-runs": "Postfach importieren 9, Backup Datenbank 3 +2",
+              "stuck-runs": "Suchindex seit 40 Min.",
+            },
     },
     locale,
   );
   const verdict = overviewVerdict(signals, locale);
-  const [logChart] = opsCharts(
-    [
-      {
-        kind: "line",
-        title: "Protokollstufen im Zeitverlauf",
-        description: "Warnungen und Fehler im gewählten Auswertungszeitraum.",
-        maxGap: HOUR,
-        error: worst ? "Der Protokollspeicher war nicht lesbar." : null,
-        series: [
-          { label: "Warnungen", data: series(4, 30) },
-          { label: "Fehler", data: series(0, 12) },
-        ],
-      },
-    ],
-    locale,
-  );
   const errors = quiet ? ERRORS.map(() => 0) : worst ? ERRORS.map((value) => value * 4_000) : ERRORS;
   const apps: OverviewApp[] = [
     ...(worst
@@ -126,14 +145,16 @@ export const OverviewScreenFixture = (props: { search: string; locale?: string; 
             label: "Kunden & Aufträge (Werkstatt Nord) – Auftragsverwaltung",
             icon: "tool",
             status: "bad" as const,
+            requests: "0",
           },
         ]
       : []),
-    ...APPS.map(([id, label, icon, color]) => ({
+    ...APPS.map(([id, label, icon, color, requests]) => ({
       id,
       label,
       icon,
       color,
+      requests: (worst ? requests * 98_765 : requests).toLocaleString("de"),
       status: quiet ? ("ok" as const) : id === "pulse" ? ("bad" as const) : id === "chat" ? ("warn" as const) : ("ok" as const),
     })),
   ];
@@ -142,29 +163,31 @@ export const OverviewScreenFixture = (props: { search: string; locale?: string; 
       <OverviewScreen
         nav={nav}
         state={state}
-        verdict={{ label: verdict.label, description: verdict.description }}
-        signals={signals.filter((signal) => signal.id !== "server-errors")}
-        cells={[
-          {
-            icon: "alert-circle",
-            label: "Serverfehler",
-            value: quiet ? "0" : worst ? "1.234.567" : "311",
-            meta: quiet ? "0 % von 45.530 Anfragen" : worst ? "10 % von 12.345.678.901 Anfragen" : "0,68 % von 45.530 Anfragen",
-            tone: quiet ? undefined : "bad",
-            href: "/admin/observability/telemetry?range=24h&only=errors",
-            trend: { values: errors, label: "Serverfehler je Stunde" },
-          },
-          { icon: "apps", label: "Apps online", value: quiet ? "12/12" : "10/12", meta: "registrierte Apps" },
-          { icon: "player-play", label: "Läufe", value: worst ? "12.345.678" : "3.482", meta: "24h" },
+        readAt="14:32"
+        hero={{
+          value: quiet ? "0" : worst ? "1.234.567" : "311",
+          label: t.serverErrorsIn({ window: t.windowShort({ range }) }),
+          meta: quiet ? "0 % von 45.530 Anfragen" : worst ? "10 % von 12.345.678.901 Anfragen" : "0,68 % von 45.530 Anfragen",
+          href: "/admin/observability/telemetry?range=24h&only=errors",
+          bars: errors,
+          barsLabel: "Serverfehler je Stunde",
+          caption: ["gestern 15:00", t.serverErrorsPer({ per: t.perInterval({ minutes: 60 }) }), t.now],
+        }}
+        figures={[
+          { label: t.appsOnline, value: quiet ? "12" : "11", note: t.ofTotal({ total: "12" }) },
+          { label: t.runs, value: worst ? "12.345.678" : "3.482", note: "p95 4,2 s" },
+          { label: t.logEntries, value: worst ? "98.765.432" : "9.120", note: t.windowShort({ range: "24h" }), wide: true },
         ]}
-        logs={
-          logChart && {
-            chart: logChart,
-            empty: "Keine Werte",
-            href: "/admin/observability/logs?time=last-24h",
-            linkLabel: "Protokolle öffnen",
-          }
-        }
+        signals={signals.filter((signal) => signal.id !== "server-errors")}
+        quiet={verdict.tone === "ok" ? verdict.label : undefined}
+        logs={{
+          warnings: quiet ? WARNINGS.map(() => 0) : WARNINGS,
+          errors: quiet ? LOG_ERRORS.map(() => 0) : LOG_ERRORS,
+          totals: { warnings: sum(WARNINGS).toLocaleString("de"), errors: sum(LOG_ERRORS).toLocaleString("de") },
+          per: t.perInterval({ minutes: 60 }),
+          href: "/admin/observability/logs?time=last-24h",
+          error: worst ? "Der Protokollspeicher war nicht lesbar." : null,
+        }}
         routes={{
           rows: quiet ? [] : worst ? [WORST_ROUTE, ...ROUTES] : ROUTES,
           error: null,
@@ -175,6 +198,7 @@ export const OverviewScreenFixture = (props: { search: string; locale?: string; 
             key: "postgres",
             label: "Postgres",
             icon: "database",
+            color: "#336791",
             href: "/admin/observability/infrastructure/postgres",
             status: worst ? "warn" : "ok",
           },
@@ -182,6 +206,7 @@ export const OverviewScreenFixture = (props: { search: string; locale?: string; 
             key: "valkey",
             label: "Valkey",
             icon: "database",
+            color: "#b91c1c",
             href: "/admin/observability/infrastructure/valkey",
             status: worst ? "bad" : "ok",
           },
@@ -189,6 +214,7 @@ export const OverviewScreenFixture = (props: { search: string; locale?: string; 
             key: "nats",
             label: "NATS",
             icon: "topology-star-3",
+            color: "#0f766e",
             href: "/admin/observability/infrastructure/nats",
             status: quiet ? "ok" : worst ? undefined : "warn",
           },

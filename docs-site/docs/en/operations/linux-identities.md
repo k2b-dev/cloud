@@ -184,7 +184,7 @@ the owner's own membership in their personal group; it supplies their primary
 Linux group and is excluded from the user-member query above.
 
 Files group directories associated with a recorded personal group appear as
-**Legacy** in **Files administration → Directories**, including after account
+**Legacy** in **Files administration → Storages → Groups**, including after account
 retirement. These are Filegate directories under the configured group path,
 not the user's Linux home path. Files preserves their contents and excludes
 these bindings from automatic archival. An administrator can browse them and

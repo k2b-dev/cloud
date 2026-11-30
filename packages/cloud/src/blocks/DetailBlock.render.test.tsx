@@ -35,7 +35,8 @@ const shown = (locale: string, block: Block = detail) => {
       },
     }),
   );
-  return Array.from(html.matchAll(/<strong[^>]*>([^<]*)<\/strong>/g), (match) => match[1]!.replaceAll("&nbsp;", " "));
+  // each value of the details panel, as its row shows it beside its label
+  return Array.from(html.matchAll(/<dd[^>]*>(?:<!--[^>]*-->)*([^<]*)/g), (match) => match[1]!.replaceAll("&nbsp;", " "));
 };
 
 for (const [locale, size, price, share, weight] of [

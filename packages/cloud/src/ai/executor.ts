@@ -379,7 +379,7 @@ const createChatSteering =
 
 const withResultView = (block: AiTurnBlock): AiTurnBlock => {
   if (block.kind !== "tool" || block.status !== "completed" || block.isError) return block;
-  const view = capabilityResultView(block.result) ?? undefined;
+  const view = capabilityResultView(block.result, block.name) ?? undefined;
   return { ...block, view, ...(viewChoice(view ?? null) ? { choice: block.choice ?? { state: "open" } } : {}) };
 };
 
@@ -618,7 +618,7 @@ const createEventMapper = (
       ...(receiptsOf(displayCallId) ? { receipts: receiptsOf(displayCallId) } : {}),
     };
     if (block.status === "completed" && !block.isError) {
-      block.view = capabilityResultView(block.result) ?? undefined;
+      block.view = capabilityResultView(block.result, block.name) ?? undefined;
       if (viewChoice(block.view ?? null)) block.choice = { state: "open" };
     }
     toolBlocks.set(callId, block);

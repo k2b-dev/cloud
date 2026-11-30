@@ -1,7 +1,6 @@
 # Known one-shot visibility assertions, one per file: <file> | <count>.
 # A file may only lose them; `bun scripts/check.ts one-shot-visibility --fix` lowers or removes entries.
 docs-site/src/ui/topics/topics.browser.test.ts | 1
-packages/accounts/src/frontend/agents/agent-screens.browser.test.ts | 1
 packages/assistant/src/frontend/AssistantChatSidebar.browser.test.ts | 1
 packages/assistant/src/frontend/AssistantGustav.browser.test.ts | 1
 packages/assistant/src/frontend/AssistantQueue.browser.test.ts | 2
@@ -48,7 +47,6 @@ packages/core/src/pages/admin/maintenance/Maintenance.browser.test.ts | 1
 packages/core/src/pages/admin/places-and-maps/PlacesAndMaps.browser.test.ts | 1
 packages/core/src/pages/admin/storage/StorageArea.browser.test.ts | 5
 packages/core/src/pages/me/account-flows.browser.test.ts | 1
-packages/dashboard/src/frontend/dashboard-home.browser.test.ts | 2
 packages/filesv2/src/frontend/History.browser.test.ts | 8
 packages/filesv2/src/frontend/Search.browser.test.ts | 9
 packages/gateway-ops/src/observability/logs/_components/LogsScreen.browser.test.ts | 10
@@ -63,7 +61,7 @@ packages/mail/src/frontend/_components/MailRemoteImages.browser.test.ts | 1
 packages/mail/src/frontend/_components/MailboxDetails.browser.test.ts | 2
 packages/mail/src/frontend/mail-shell.browser-suite.ts | 36
 packages/mail/src/frontend/mail-v2-later.browser.test.ts | 5
-packages/mail/src/frontend/mail-v2.browser.test.ts | 2
+packages/mail/src/frontend/mail-v2.browser.test.ts | 1
 packages/notebooks/src/frontend/[id]/_components/detail/detail-panel.browser.test.ts | 6
 packages/notebooks/src/frontend/[id]/_components/editor/EditorToolbar.browser.test.ts | 10
 packages/notebooks/src/frontend/[id]/_components/editor/note-preview.browser.test.ts | 2
@@ -74,9 +72,6 @@ packages/notebooks/src/frontend/_components/AdminNotebooksAppSettings.browser.te
 packages/notebooks/src/frontend/lib/notebook-charts.browser.test.ts | 6
 packages/notebooks/src/frontend/lib/notebook-maps.browser.test.ts | 5
 packages/proxy-auth/src/frontend/_components/ProxyAuthScreen.browser.test.ts | 5
-packages/pulse/src/frontend/PulseMobileHeaders.browser.test.ts | 5
-packages/pulse/src/frontend/PulseWorkspace.browser.test.ts | 10
-packages/pulse/src/frontend/SqlConsole.browser.test.ts | 10
 packages/spaces/src/frontend/[id]/_components/calendar/calendar-month.browser-suite.ts | 1
 packages/spaces/src/frontend/[id]/_components/calendar/calendar-tray.browser-suite.ts | 1
 packages/spaces/src/frontend/[id]/_components/detail/item-detail.browser-suite.ts | 2

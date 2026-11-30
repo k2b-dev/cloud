@@ -233,4 +233,39 @@ describe("search reader previews", () => {
     );
     expect(dispatch).not.toHaveBeenCalled();
   });
+
+  test("another app's objects show the names their readers give this person, never the titles the previewed app wrote", async () => {
+    const asked: unknown[] = [];
+    const table = {
+      kind: "Table",
+      title: "Related",
+      columns: [{ path: ["ref"], label: "Object", type: "ref" }],
+      rows: [
+        { ref: { type: "demo.item", id: "i1", title: "Own item" } },
+        { ref: { type: "mail.message", id: "m1", title: "Kündigung Müller" } },
+        { ref: { type: "contacts.contact", id: "c9" } },
+      ],
+    };
+    const response = await routes({
+      dispatch: async () => Response.json({ data: {}, view: { version: 1, blocks: [table] } }),
+      nameResources: async (input) => {
+        asked.push(input.refs);
+        expect(input.path).toBe("/api/search/preview");
+        return new Map([[JSON.stringify(["contacts.contact", "c9"]), { title: "Paul Ostermann" }]]);
+      },
+    }).request(path);
+    const body = await response.json();
+    expect(JSON.stringify(body)).not.toContain("Kündigung Müller");
+    expect(asked).toEqual([
+      [
+        { type: "mail.message", id: "m1" },
+        { type: "contacts.contact", id: "c9" },
+      ],
+    ]);
+    expect(body.view.blocks[0].rows.map((row: { ref: unknown }) => row.ref)).toEqual([
+      { type: "demo.item", id: "i1", title: "Own item" },
+      { type: "mail.message", id: "m1" },
+      { type: "contacts.contact", id: "c9", title: "Paul Ostermann" },
+    ]);
+  });
 });

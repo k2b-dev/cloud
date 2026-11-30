@@ -128,8 +128,11 @@ which:
   shows the icon of its file family in the muted text colour.
 - A **web link** (an absolute URL, or a relative one that a browser resolves
   to another host, such as `//host` or `/\host`) is prose text with a thin
-  underline in the link accent and a small ↗. A **mail link** (`mailto:`,
-  `tel:`) is the same without the arrow.
+  underline in the link accent, then the host it leads to in a quieter
+  colour and a small ↗. The host is also part of the link's accessible name,
+  so words from a model or another person never pass as one of Cloud's own
+  actions. Link text that is the address itself shows no second host. A
+  **mail link** (`mailto:`, `tel:`) has neither host nor arrow.
 
 A link around an image is the image: a plain anchor without pill or arrow,
 named by the image's alternative text.

@@ -240,6 +240,9 @@ export function createAccessDialogState(
     setDraft(next);
   };
 
+  /** Every staged change goes; what was saved stays (a partial save moved it into the draft's base). */
+  const discardAll = () => edit((current) => emptyDraft(current.base));
+
   // ── What changes ──────────────────────────────────────────────────────
   const changeItems = (): AccessChange[] =>
     changes().map((change) => {
@@ -458,20 +461,29 @@ export function createAccessDialogState(
     const description = principal.type === "service_account" ? foundDescriptions.get(principal.serviceAccountId) : undefined;
     return description ? { ...display, serviceAccountDescription: description } : display;
   };
-  const addFound = (account: FoundServiceAccount) => {
+  /**
+   * A level the row may take, else its first one: a level chosen before adding (such as Manage) that the principal
+   * cannot have, such as Manage for Code, falls back to the first level offered to it.
+   */
+  const startLevel = (principal: Principal, kind: ServiceAccountKind | undefined, wanted?: string): DraftLevel => {
+    const option = wanted ? levelsFor(principal, kind).find((candidate) => candidate.key === wanted) : undefined;
+    return option ? { permission: option.level, ...(option.scope ? { scope: option.scope } : {}) } : firstLevel(principal, kind);
+  };
+  const addFound = (account: FoundServiceAccount, level?: string) => {
     edit((current) =>
       addPrincipal(
         current,
         account.principal,
         { ...account.display, ...(account.description ? { serviceAccountDescription: account.description } : {}) },
-        firstLevel(account.principal, account.display.serviceAccountKind),
+        startLevel(account.principal, account.display.serviceAccountKind, level),
       ),
     );
   };
 
-  const addSelected = (principal: Principal, display: DraftDisplay) =>
+  /** Adds a principal with its first level, or with `level` (a level key) where the principal may have it. */
+  const addSelected = (principal: Principal, display: DraftDisplay, level?: string) =>
     edit((current) =>
-      addPrincipal(current, principal, withDescription(principal, display), firstLevel(principal, display.serviceAccountKind)),
+      addPrincipal(current, principal, withDescription(principal, display), startLevel(principal, display.serviceAccountKind, level)),
     );
 
   return {
@@ -506,6 +518,7 @@ export function createAccessDialogState(
     canAddObjectAccounts,
     showObjectAccounts,
     edit,
+    discardAll,
     changeItems,
     save,
     dismiss,

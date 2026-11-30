@@ -14,9 +14,15 @@ export const typeRoles = {
   body: { size: 14, lineHeight: 20, weight: 400 },
   /** The one main statement or name. */
   lead: { size: 18, lineHeight: 24, weight: 600 },
+  /**
+   * The one hero of a screen: the figure that answers a page's question (`Figures`), or the title of an error page
+   * (`ErrorScreen`).
+   */
+  figure: { size: 30, lineHeight: 34, weight: 600 },
 } as const;
 
-export type TypeRole = keyof typeof typeRoles;
+/** The roles `Text` takes; `figure` belongs to `Figures` and `ErrorScreen` alone, the one hero of a screen. */
+export type TypeRole = Exclude<keyof typeof typeRoles, "figure">;
 
 /** The three weights; emphasis is a weight, never a size. */
 export const fontWeights = [400, 500, 600] as const;
@@ -45,6 +51,8 @@ export const heights = {
   bar: 40,
   columns: 36,
   row: 40,
+  /** A row that leads with a thing's mark of 32 px (a file's thumbnail, a folder), in a table or a list. */
+  rowMark: 44,
   row2: 52,
   row3: 72,
   dense: 32,
