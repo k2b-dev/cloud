@@ -52,9 +52,10 @@ const [unit, webkit, integration] = await Promise.all([
 const discovered = { unit, webkit, integration };
 const fullCounts = await testShardCounts();
 // Repository discovery reads thousands of files; prepare it outside a test's 5 s deadline.
-const [docsSelection, weatherSelection] = await Promise.all([
+const [docsSelection, weatherSelection, emptySelection] = await Promise.all([
   selectTests("pull_request", ["docs-site/docs/en/x.md"]),
   selectTests("pull_request", ["packages/weather/src/x.ts"]),
+  selectTests("pull_request", []),
 ]);
 const selectedSuites = (kind: keyof typeof discovered, workspaces: string[]) =>
   selectSuites(discovered[kind], { integration: kind === "integration", workspaces }, workspaceRoot);
@@ -107,11 +108,16 @@ test("shared workspaces, configuration, scripts, workflows and shared fixtures s
   ]);
 });
 
-test("pure documentation leaves the docs filter in charge without selecting application tests", () => {
-  const docs = ["docs-site/docs/en/contributing/testing.md", "scripts/README.md", "skills/cloud-cli/SKILL.md", "README.md"];
-  expect(affectedWorkspaces(docs, real)).toEqual([]);
-  expect(affectedWorkspaces([...docs, "scripts/checks/ci-gate.ts"], real)).toBe("all");
-  expect(affectedWorkspaces([...docs, "packages/e/src/index.ts"], graph)).toEqual(["packages/e"]);
+test("documentation and skill files select the packages whose tests read them", () => {
+  const docs = affectedWorkspaces(["docs-site/docs/en/platform/code-sdk.md"], real);
+  expect(docs).toContain("packages/cloud");
+  expect(docs).toContain("packages/assistant");
+  expect(docs).toContain("docs-site");
+  const skills = affectedWorkspaces(["skills/cloud-cli/references/new.md"], real);
+  expect(skills === "all" || skills.includes("packages/cloud-cli")).toBeTrue();
+  expect(skills === "all" || skills.includes("packages/assistant")).toBeTrue();
+  expect(skills).toBe("all");
+  for (const file of ["scripts/README.md", "README.md"]) expect(affectedWorkspaces([file], real)).toBe("all");
   expect(shardsFor("unit", selectedSuites("unit", []))).toEqual([1]);
 });
 
@@ -304,13 +310,16 @@ test("a quote closes only on the same quote character (#4672 review 4)", async (
   }
 });
 
-test("WebKit follows actual selected browser tests; docs-only changes skip empty WebKit and integration jobs", () => {
+test("WebKit follows actual selected browser tests, including documentation readers; only empty selections skip", () => {
   const docs = docsSelection;
-  expect(docs.workspaces).toBe("");
-  expect(docs.browsertests).toBeFalse();
-  expect(docs.integrationtests).toBeFalse();
-  expect(docs.webkitshards).toEqual([1]);
-  expect(docs.integrationshards).toEqual([1]);
+  expect(docs.workspaces.split(" ")).toContain("docs-site");
+  expect(docs.browsertests).toBeTrue();
+  expect(docs.integrationtests).toBeTrue();
+  expect(emptySelection.workspaces).toBe("");
+  expect(emptySelection.browsertests).toBeFalse();
+  expect(emptySelection.integrationtests).toBeFalse();
+  expect(emptySelection.webkitshards).toEqual([1]);
+  expect(emptySelection.integrationshards).toEqual([1]);
   const app = weatherSelection;
   expect(app.workspaces.split(" ")).toContain("packages/weather");
   expect(app.browsertests).toBeTrue();

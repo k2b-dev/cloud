@@ -18,8 +18,8 @@
  * shared workspace (`fullSetWorkspaces`). The workspace root suites under
  * `tests/` and `scripts/` run in every selection.
  *
- * Pure documentation outside application workspaces leaves the existing docs
- * path filter in charge. Selection or discovery errors run the full set.
+ * Documentation can be a test input too: it selects its workspace and readers,
+ * or the full set outside a workspace. Selection or discovery errors run the full set.
  */
 import { readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
@@ -156,10 +156,6 @@ export const affectedWorkspaces = (changed: string[], graph: Graph): string[] | 
   const dirs = [...graph.keys()].sort((a, b) => b.length - a.length);
   const touched = new Set<string>();
   for (const file of changed.map((line) => line.trim()).filter(Boolean)) {
-    // Code, configuration, workflows and shared fixtures remain full-run inputs,
-    // even when a documentation file changes alongside them.
-    if (/^(docs-site\/docs\/|skills\/)/.test(file) || (/\.mdx?$/.test(file) && (!file.includes("/") || file.startsWith("scripts/"))))
-      continue;
     const dir = dirs.find((candidate) => file.startsWith(`${candidate}/`));
     if (!dir || fullSetWorkspaces.includes(dir)) return "all";
     touched.add(dir);

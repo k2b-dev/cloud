@@ -1486,9 +1486,10 @@ The full set runs when a change touches a shared workspace (`packages/cloud`,
 `packages/stdlib`, `packages/ui`) or a shared input outside a workspace:
 root configuration, `bun.lock`, `styles.css`, `scripts/` (including rules),
 `.github/`, patches, or shared test fixtures. Selection or test discovery
-errors also run the full set. Pure documentation under `docs-site/docs/`,
-`skills/`, root Markdown files, and Markdown under `scripts/` select no
-application tests; the existing documentation path filter still applies.
+errors also run the full set. Documentation can be an input to application
+tests: changes under `docs-site/docs/` select the documentation workspace and
+the packages whose tests read it. Skill files and Markdown outside a workspace
+select the full set. The existing documentation path filter still applies.
 The `check` job always runs every rule over the whole repository. The merge
 queue, `workflow_dispatch`, and nightly keep their full test sets.
 `scripts/affected-workspaces.ts` prints the selection and shard counts:
@@ -1501,8 +1502,9 @@ bun run test --workspaces "packages/mail packages/chat"
 `gate` runs with `always()` and rejects draft PR events before aggregation,
 so a light result for the same head SHA cannot authorize a PR after it becomes
 ready. Ready runs aggregate every job and require `mirror` and `unit` to
-succeed. Integration and WebKit may skip for pure documentation or when the
-application selection contains no tests for that mode. Existing path filters
+succeed. Integration may skip only on a pull request whose selection contains
+no integration tests; merge groups and manual runs always require it. WebKit
+may skip when its selection contains no browser tests. Existing path filters
 still control the other optional jobs; failed or cancelled jobs fail the gate.
 The `ci-gate` rule and its tests check the job list, exact draft and path conditions,
 the red draft gate, skip allowances, event triggers, and concurrency policy.
