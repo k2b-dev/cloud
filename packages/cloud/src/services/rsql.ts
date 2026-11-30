@@ -101,6 +101,17 @@ function createConnection(config: ConnectionConfig, budgets: RsqlBudgets, appId:
           foreign_keys: true,
         };
       };
+      /** Records where an object lives before its namespace exists, and rechecks it after a concurrent intent. */
+      const place = async (id: string, physical: string) => {
+        try {
+          await sql`INSERT INTO rsql.namespaces(app_id,object_id,namespace,server_url) VALUES(${appId},${id},${physical},${config.url})
+          ON CONFLICT(app_id,object_id) DO NOTHING`;
+          forgetRsqlNamespace(appId, id);
+          if ((await resolveRsqlNamespace(appId, id, config.url)) !== physical) throw new RsqlTransportError("rsql_unavailable");
+        } catch {
+          throw new RsqlTransportError("rsql_unavailable");
+        }
+      };
       const { name, query, tables, table, changelog, overview } = client.ns(namespace);
       return {
         name,
@@ -111,16 +122,19 @@ function createConnection(config: ConnectionConfig, budgets: RsqlBudgets, appId:
         overview,
         async create(bytes: number, timeoutMs: number) {
           const settings = configuration(bytes, timeoutMs);
+          await place(objectId, namespace);
+          return client.namespaces.create({ name: namespace, config: settings });
+        },
+        /** Copies this database into a new object of the same app, for example a backup; the target must not exist yet. */
+        async duplicate(targetObjectId: string) {
+          let target: string;
           try {
-            await sql`INSERT INTO rsql.namespaces(app_id,object_id,namespace,server_url) VALUES(${appId},${objectId},${namespace},${config.url})
-            ON CONFLICT(app_id,object_id) DO NOTHING`;
-            // Recheck placement after a concurrent provisioning intent.
-            forgetRsqlNamespace(appId, objectId);
-            if ((await resolveRsqlNamespace(appId, objectId, config.url)) !== namespace) throw new RsqlTransportError("rsql_unavailable");
+            target = await resolveRsqlNamespace(appId, targetObjectId, config.url);
           } catch {
             throw new RsqlTransportError("rsql_unavailable");
           }
-          return client.namespaces.create({ name: namespace, config: settings });
+          await place(targetObjectId, target);
+          return client.namespaces.duplicate(namespace, target);
         },
         configure: (bytes: number, timeoutMs: number) => client.namespaces.update(namespace, configuration(bytes, timeoutMs)),
         export: () => client.namespaces.exportDb(namespace),

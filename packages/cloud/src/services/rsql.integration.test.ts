@@ -114,6 +114,28 @@ suiteFor(
       await raw.namespaces.delete(legacy);
     }
   });
+  test("duplicate copies a database into a new object of the same app and refuses an existing target", async () => {
+    const app = connection("rsql-duplicate");
+    const source = await app.database(objectId);
+    const copyId = `${objectId}_copy`;
+    await source.create(104857600, 15000);
+    try {
+      expect((await source.query.exec({ sql: "CREATE TABLE t (v TEXT)", params: [] })).ok).toBe(true);
+      expect((await source.query.exec({ sql: "INSERT INTO t VALUES ('kept')", params: [] })).ok).toBe(true);
+      expect((await source.duplicate(copyId)).ok).toBe(true);
+      await source.query.exec({ sql: "UPDATE t SET v = 'changed'", params: [] });
+      const copy = await app.database(copyId);
+      expect(copy.name).not.toBe(source.name);
+      const read = await copy.query.run({ sql: "SELECT v FROM t", params: [] });
+      expect(read.ok && read.data.data).toEqual([{ v: "kept" }]);
+      expect((await source.duplicate(copyId)).ok).toBe(false);
+      // Another app reaches neither the copy nor its placement.
+      expect((await connection("rsql-duplicate-other").database(copyId)).name).not.toBe(copy.name);
+      await copy.remove();
+    } finally {
+      await source.remove();
+    }
+  });
   test("a reused handle observes setting invalidation and remove clears cached placement", async () => {
     const app = connection("rsql-invalidation");
     const original = await app.snapshot();
