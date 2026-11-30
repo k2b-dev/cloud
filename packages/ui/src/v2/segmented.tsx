@@ -27,10 +27,10 @@ export type SegmentedControlProps = {
 };
 
 /**
- * A few values side by side in one frame, one of which is chosen: a choice of a value (a format, a unit, a size, the
- * kind of account), never a way between views, which is `Tabs`. One Tab stop on the chosen value; the arrows move and
- * choose, as in any radio group (the behaviour layer on the ui-sdk core). The chosen value takes a quiet fill; every
- * value keeps its weight and width, so choosing moves nothing.
+ * A few values side by side on one grey track, one of which is chosen: a choice of a value (a format, a unit, a size,
+ * the kind of account), never a way between views, which is `Tabs`. One Tab stop on the chosen value; the arrows move
+ * and choose, as in any radio group (the behaviour layer on the ui-sdk core). The chosen value is lifted on the surface
+ * with a control's edge; every value keeps its weight and width, so choosing moves nothing.
  *
  * When every value has an `href`, each is a link to its own address, the chosen one marked as current: the choice
  * works without a script and stays in the address, so reload and back keep it.
