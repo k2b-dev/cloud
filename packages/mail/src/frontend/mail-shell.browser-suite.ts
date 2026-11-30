@@ -3558,7 +3558,8 @@ export const defineMailShellTests = (part: MailShellPart, screenshots: string | 
             const message = page.locator('[data-mail-message-id="Msg001"]');
             await message.locator("[data-mail-message-header]").click({ button: "right" });
             await page.locator(contextMenu).getByRole("menuitem", { name: "Copy message Cloud ID" }).click();
-            await page.getByText("Message Cloud ID copied").waitFor();
+            // The toast itself: its screen-reader line in the live region carries the same words a moment later.
+            await page.locator("[data-k2b-toast-container] .k2b-toast", { hasText: "Message Cloud ID copied" }).waitFor();
 
             await page.getByRole("button", { name: "More conversation actions" }).click();
             await page.locator(dropdown).getByRole("menuitem", { name: "Copy conversation Cloud ID" }).click();

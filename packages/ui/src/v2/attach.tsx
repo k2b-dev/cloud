@@ -341,15 +341,32 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
       options.onSidebarCollapsedChange?.(collapsed);
     };
     // Mod+Alt+S and `toggleWorkspaceSidebar`: in a narrow window the sidebar is a drawer, and they open and close it
+    // The Nav's own button (`Workspace collapsible` with a Nav) puts the sidebar away from the end of its title row; the
+    // head's button then brings it back. The focus goes with each to the button that now stands, so it is never lost.
+    const away = aside.querySelector<HTMLElement>(".k2-nav-away");
     const toggleSidebar = (): boolean => {
       if (toggle && toggle.getClientRects().length > 0) void withLive((parts) => parts.toggleDrawer()).catch(() => {});
-      else if (collapse.getClientRects().length > 0) set(!element.hasAttribute("data-collapsed"));
-      else return false;
+      else if (collapse.getClientRects().length > 0 || (away && away.getClientRects().length > 0)) {
+        const collapsed = !element.hasAttribute("data-collapsed");
+        // the focus in the sidebar that goes away moves to the button that brings it back
+        const inside = collapsed && aside.contains(document.activeElement);
+        set(collapsed);
+        if (inside) collapse.focus();
+      } else return false;
       return true;
     };
     Reflect.set(element, sidebarKey, toggleSidebar);
     stops.push(() => Reflect.deleteProperty(element, sidebarKey));
-    listen(collapse, "click", () => set(!element.hasAttribute("data-collapsed")));
+    listen(collapse, "click", () => {
+      const collapsed = !element.hasAttribute("data-collapsed");
+      set(collapsed);
+      if (!collapsed && away) away.focus();
+    });
+    if (away)
+      listen(away, "click", () => {
+        set(true);
+        collapse.focus();
+      });
     listen(document, "keydown", (event) => {
       if (!(event instanceof KeyboardEvent)) return;
       if (event.defaultPrevented || !event.altKey || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.code !== "KeyS") return;
