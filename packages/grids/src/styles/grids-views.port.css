@@ -1,0 +1,80 @@
+/* cloud-dev/grids-v2-neu v19, parts 1–3: the kind of a table's view as one segment of three icon buttons (neu.css
+   `.kindsw`), ported 1:1. Kept mockup numbers: 28 px high, 32 px per kind, symbol 15 px. Only tokens are read; no v2
+   class is named.
+   Scope: `.gw-*`, inside a Canvas of a view's head (`frontend/v2/views/KindSwitch.tsx`). */
+
+.gw-kinds {
+  display: inline-flex;
+  height: 28px;
+  border: 1px solid var(--k2-line-control);
+  border-radius: 8px;
+  overflow: hidden;
+  vertical-align: middle;
+}
+.gw-kind {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  color: var(--k2-n500);
+  font-size: 15px;
+  text-decoration: none;
+}
+.gw-kind + .gw-kind {
+  border-left: 1px solid var(--k2-line-control);
+}
+a.gw-kind:hover {
+  color: var(--k2-text);
+  background: var(--k2-n50);
+}
+/* the open view's kind, in the tint of the app */
+.gw-kind[aria-current] {
+  background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 11%, var(--k2-surface));
+  color: var(--k2-app-text);
+}
+.gw-kind[aria-disabled] {
+  color: var(--k2-n300);
+}
+.gw-kind:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.gw-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* how many records the view shows, before the order (rest.css `.count`, `.tsep`) */
+.gw-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+}
+.gw-count {
+  font-size: 12.5px;
+  color: var(--k2-n600);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.gw-count b {
+  color: var(--k2-text);
+  font-weight: 600;
+}
+.gw-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--k2-line);
+}
+
+/* the phone: the view's head keeps its tabs and filters; how many and the kind wait for a wider screen (mockup p-tiles,
+   phone) */
+@media not all and (min-width: 768px) {
+  .gw-tool,
+  .gw-kinds {
+    display: none;
+  }
+}

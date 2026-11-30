@@ -289,6 +289,11 @@ export type FilterBarProps<F extends Fields, S extends string, G extends string>
   views?: FilterBarViews;
   /** What the list shows, such as "9 Artikel": the phone sheet's button reads "9 Artikel zeigen". */
   results?: string;
+  /**
+   * What stands at the end of the line, such as the count, the order and the kind of a table's view on a wide screen
+   * (the mockup's one line of filters and tools). Without it the line ends with its statements.
+   */
+  end?: JSX.Element;
 };
 
 /**
@@ -551,6 +556,9 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
         </Show>
       </div>
       <OrderButtons query={props.query} state={props.state} onOpen={(display) => openSheet({ display })} />
+      <Show when={props.end}>
+        <div class="k2-fbar-end">{props.end}</div>
+      </Show>
       <Show when={props.views && props.views.stores.length > 0 ? props.views : undefined}>
         {(views) => (
           <div class="k2-fbar-end">

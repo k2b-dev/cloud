@@ -15,6 +15,9 @@ The one way to let people filter, sort or group a list or table. Recipe:
 3. **Show** it with `FilterBar` (in `Pane status`, above the `StatusRow`) and
    `ListOrder` (in `StatusRow filters`). Both write the address and call
    `onChange` with the new state; the app loads its rows for it.
+   `FilterBar end` holds what stands at the end of its line on a wide screen
+   (the count, the order and the kind of a table's view), when the list has
+   no `StatusRow` of its own.
 
 ```tsx
 <Pane

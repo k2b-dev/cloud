@@ -39,6 +39,7 @@ The field kinds: `choice` (a listbox with ticks, counts with `counts: true`), `l
 - People narrow a list by several fields: status, amount, a person.
 - The state belongs in the address, shared by a link.
 - Sort and grouping are choices people make.
+- A list without a `StatusRow` puts its count, its order and the kind of its view in `FilterBar end`: filters and tools stand as one line, with one line under it.
 
 ### Search field
 

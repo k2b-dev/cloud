@@ -5,6 +5,8 @@ import GridsV2Frame from "../_frame/GridsV2Frame";
 import { v2Messages } from "../messages";
 import type { Base, TableConfig, View } from "../model";
 import { v2Paths } from "../paths";
+import KindSwitch from "../views/KindSwitch";
+import { viewMessages } from "../views/messages";
 import { type InvoicePage, invoicePage, PAGE_SIZE } from "./data";
 import InvoiceTable from "./InvoiceTable";
 import { type InvoiceListState, invoiceQuery } from "./query";
@@ -32,6 +34,7 @@ export type TableScreenProps = {
 export default function TableScreen(props: TableScreenProps) {
   const locale = useLocale();
   const t = () => v2Messages.resolve([locale()]).t;
+  const k = () => viewMessages.resolve([locale()]).t;
   const toast = useToast();
   const query = createMemo(() => invoiceQuery(locale()));
   const [state, setState] = createSignal(props.state);
@@ -124,31 +127,6 @@ export default function TableScreen(props: TableScreenProps) {
           }
           end={
             <>
-              <Canvas label={t().countOf({ formatted: number(page().matching), table: props.config.name })}>
-                <span class="gv-tool">
-                  <span class="gv-count">
-                    <Show
-                      when={selected().size > 0}
-                      fallback={
-                        <Show
-                          when={filtered()}
-                          fallback={
-                            <>
-                              <b>{number(page().total)}</b> {props.config.name}
-                            </>
-                          }
-                        >
-                          <b>{number(page().matching)}</b> {t().ofTotal({ total: number(page().total) })}
-                        </Show>
-                      }
-                    >
-                      <b>{number(selected().size)}</b> {t().selectedWord}
-                    </Show>
-                  </span>
-                  <span class="gv-tsep" aria-hidden="true" />
-                  <ListOrder query={query()} state={state()} onChange={change} />
-                </span>
-              </Canvas>
               <Button variant="ghost" icon="settings" label={t().configureTable} href={v2Paths.config(props.base.id, props.config.id)} />
               <Button variant="primary" icon="plus" href={newRecord} floats>
                 {props.config.recordName}
@@ -168,6 +146,47 @@ export default function TableScreen(props: TableScreenProps) {
             base={viewStates[currentView() ?? "alle"]}
             onChange={change}
             results={t().countOfTotal({ formatted: number(page().matching), total: number(page().total) })}
+            end={
+              <>
+                <Canvas label={t().countOf({ formatted: number(page().matching), table: props.config.name })}>
+                  <span class="gv-tool">
+                    <span class="gv-count">
+                      <Show
+                        when={selected().size > 0}
+                        fallback={
+                          <Show
+                            when={filtered()}
+                            fallback={
+                              <>
+                                <b>{number(page().total)}</b> {props.config.name}
+                              </>
+                            }
+                          >
+                            <b>{number(page().matching)}</b> {t().ofTotal({ total: number(page().total) })}
+                          </Show>
+                        }
+                      >
+                        <b>{number(selected().size)}</b> {t().selectedWord}
+                      </Show>
+                    </span>
+                    <span class="gv-tsep" aria-hidden="true" />
+                    <ListOrder query={query()} state={state()} onChange={change} />
+                  </span>
+                </Canvas>
+                {/* the kind of the view (mockup `.kindsw`), the same part as the tiles and calendar views */}
+                <Canvas label={k().kindGroup}>
+                  <KindSwitch
+                    kind="table"
+                    href={(kind) =>
+                      kind === "table"
+                        ? href(state())
+                        : `${href(state())}${href(state()).includes("?") ? "&" : "?"}art=${kind === "tiles" ? "kacheln" : "kalender"}`
+                    }
+                    labels={{ group: k().kindGroup, table: k().kindTable, tiles: k().kindTiles, calendar: k().kindCalendar }}
+                  />
+                </Canvas>
+              </>
+            }
           />
         }
       >

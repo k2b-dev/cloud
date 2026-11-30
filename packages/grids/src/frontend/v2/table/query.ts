@@ -41,6 +41,8 @@ export const invoiceQuery = (locale: string) => {
       default: { field: "datum", direction: "desc" },
     },
     group: { zustand: { label: t.state }, kunde: { label: name("kunde") } },
+    // the kind of the view ("art=kacheln"), which the tiles and calendar screens of slice 8 read
+    pageParams: ["art"],
   });
 };
 
