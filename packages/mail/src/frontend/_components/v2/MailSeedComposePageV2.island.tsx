@@ -1,57 +1,101 @@
 import { useLocale } from "@k2b/ui";
-import { Canvas, Empty, Loading, Pane, Workspace } from "@k2b/ui/v2";
-import { type ComponentProps, createSignal, onMount, Show } from "solid-js";
-import type { MailDraftSeed } from "../../../contracts";
+import { Empty, Failed, Loading, Pane, Workspace } from "@k2b/ui/v2";
+import { type ComponentProps, createSignal, Match, onMount, Switch } from "solid-js";
+import { apiClient } from "../../../api/client";
+import type { MailDraft, MailDraftSeed } from "../../../contracts";
 import { openMailUserDraftStorage } from "../../../lib/mail-user-draft-storage";
-import MailComposerPage from "../MailComposerPage";
+import { readApiError } from "../api-response";
 import type MailDraftSeedComposerPage from "../MailDraftSeedComposerPage.island";
+import { openInMailbox } from "../mail-compose-route";
 import { mailComposerMessages } from "../mail-composer-messages";
-import { readMailDraftSeed } from "../mail-draft-seed-store";
+import { mailDraftJournalKey, readMailDraftJournal } from "../mail-draft-journal";
+import { readMailDraftSeed, removeMailDraftSeed } from "../mail-draft-seed-store";
+import { waitForMailPageTransition } from "../mail-page-transition";
+
+/** `pageswap`'s outgoing view transition, where the browser has one, skipped. */
+const skipPageTransition = (event: Event) => {
+  if (!("viewTransition" in event)) return;
+  const transition = event.viewTransition;
+  if (transition && typeof transition === "object" && "skipTransition" in transition && typeof transition.skipTransition === "function")
+    transition.skipTransition();
+};
+
+type SeedState = { kind: "reading" } | { kind: "saving" } | { kind: "gone" } | { kind: "failed"; message: string };
 
 /**
- * A new message that is not saved yet, in a window of its own, on UI v2: the composer fills the window (an editor has no
- * head of its own; the browser window names it). The message lives in this browser until it is saved, so the page reads
- * it once it runs; until then the composer's place loads, and a message that is gone says so with the way back.
+ * An unsaved new message's own window on UI v2. The v2 pilot has no page of its own for a message that is not saved:
+ * as "In own window" does on v2 (`ownWindowOpensSeed`), the message is saved as a draft first, with what was typed
+ * into it on this device, and its window opens over the mailbox, the same window as everywhere in Mail. The message
+ * lives in this browser until it is saved, so the page does this once it runs; the seed's id keeps the save to one
+ * draft when the page loads again. A message that is gone says so with the way back; a save that fails keeps the
+ * message and offers to try again.
  */
 export default function MailSeedComposePageV2(props: ComponentProps<typeof MailDraftSeedComposerPage>) {
   const locale = useLocale();
   const t = () => mailComposerMessages.resolve([locale()]).t;
-  const [seed, setSeed] = createSignal<MailDraftSeed | null>();
+  const [state, setState] = createSignal<SeedState>({ kind: "reading" });
+  const failure = () => {
+    const current = state();
+    return current.kind === "failed" ? current.message : null;
+  };
+  let storage: ReturnType<typeof openMailUserDraftStorage> | undefined;
+  let seed: MailDraftSeed | null = null;
+
+  const save = async () => {
+    if (!storage || !seed) return;
+    setState({ kind: "saving" });
+    const journalKey = mailDraftJournalKey(props.mailboxId, seed.id);
+    try {
+      const typed = readMailDraftJournal(storage, journalKey);
+      const response = await apiClient.mailboxes[":mailboxId"]["draft-seeds"].materialize.$post({
+        param: { mailboxId: props.mailboxId },
+        json: { idempotencyKey: seed.id, origin: seed.origin, draft: typed?.content ?? seed.content },
+      });
+      if (!response.ok) return setState({ kind: "failed", message: await readApiError(response, t().draftCreateFailed) });
+      const draft: MailDraft = await response.json();
+      try {
+        removeMailDraftSeed(storage, props.mailboxId, seed.id);
+        storage.removeItem(journalKey);
+      } catch {
+        // The saved draft is what counts; a seed left behind expires on its own.
+      }
+      // A redirect, not a step a person takes: no page transition into the mailbox. One started while this page is
+      // still coming into view would be aborted, and the browser reports that as an error.
+      await waitForMailPageTransition();
+      addEventListener("pageswap", skipPageTransition, { once: true });
+      openInMailbox({ id: draft.id, mailboxId: props.mailboxId });
+    } catch {
+      setState({ kind: "failed", message: t().draftCreateFailed });
+    }
+  };
 
   onMount(() => {
     try {
-      setSeed(
-        props.currentActor.kind === "user"
-          ? readMailDraftSeed(openMailUserDraftStorage(localStorage, props.currentActor.id), props.mailboxId, props.seedId)
-          : null,
-      );
+      if (props.currentActor.kind === "user") {
+        storage = openMailUserDraftStorage(localStorage, props.currentActor.id);
+        seed = readMailDraftSeed(storage, props.mailboxId, props.seedId);
+      }
     } catch {
-      setSeed(null);
+      seed = null;
     }
+    if (!seed) return setState({ kind: "gone" });
+    void save();
   });
 
   return (
     <Workspace>
       <Pane label={t().newMessage}>
-        <Show when={seed() !== undefined} fallback={<Loading rows={3} />}>
-          <Show
-            when={seed()}
-            fallback={
-              <Empty
-                icon="mail-off"
-                tone="warn"
-                text={`${t().temporaryMessageUnavailable}. ${t().temporaryMessageDescription}`}
-                action={{ label: t().backToMailbox, href: props.returnHref }}
-              />
-            }
-          >
-            {(value) => (
-              <Canvas label={t().newMessage} height="fill">
-                <MailComposerPage {...props} initialSeed={value()} />
-              </Canvas>
-            )}
-          </Show>
-        </Show>
+        <Switch fallback={<Loading rows={3} />}>
+          <Match when={state().kind === "gone"}>
+            <Empty
+              icon="mail-off"
+              tone="warn"
+              text={`${t().temporaryMessageUnavailable}. ${t().temporaryMessageDescription}`}
+              action={{ label: t().backToMailbox, href: props.returnHref }}
+            />
+          </Match>
+          <Match when={failure()}>{(message) => <Failed text={message()} onRetry={() => void save()} />}</Match>
+        </Switch>
       </Pane>
     </Workspace>
   );

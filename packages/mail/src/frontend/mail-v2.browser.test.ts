@@ -1007,25 +1007,31 @@ describe("Mail on the v2 pilot", () => {
     }
   }, 60_000);
 
-  // An unsaved new message in its own window (compose/local/[seedId]): the composer fills the window; the message lives
-  // in the browser, and one that is gone says so with the way back.
-  test("an unsaved message's own window shows its composer, or says it is gone and leads back", async () => {
+  // An unsaved new message in its own window (compose/local/[seedId]): on v2 it is saved as a draft (once, by the seed's
+  // id) and opens in the draft's window over the mailbox, as "In own window" does on v2; one that is gone says so with
+  // the way back.
+  test("an unsaved message's own window saves it and opens its draft's window, or says it is gone and leads back", async () => {
     const { MAIL_V2_SEED_ID, mailV2SeedStorage } = await import("./mail-v2.browser-fixture");
-    const page = await browser.newPage({ viewport: { width: 1024, height: 768 } });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const errors = pageErrors(page);
     try {
       await page.addInitScript((entries) => {
-        // only the window itself: the composer's sandboxed preview frame has no storage
-        if (window !== window.top) return;
+        // only the window itself, and only before the message is saved: a frame or the mailbox page writes nothing
+        if (window !== window.top || !location.pathname.includes("/compose/local/")) return;
         for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value);
       }, mailV2SeedStorage(MAIL_V2_NOW));
       await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+      const api = await answerReplyApi(page);
+      const saved = page.waitForRequest((request) => request.url().endsWith("/draft-seeds/materialize"));
       await page.goto(`${server.url}/app/mail/Box001/compose/local/${MAIL_V2_SEED_ID}?window=1&seedPage=1`);
-      await page.getByRole("textbox", { name: /Betreff/ }).waitFor();
-      expect(await page.getByRole("textbox", { name: /Betreff/ }).inputValue()).toBe("Termin Küche");
-      expect(await page.getByText("petra.lindqvist@example.org").count()).toBeGreaterThan(0);
-      // nothing of v1's page frame: the composer stands in the v2 pane
-      expect(await page.locator('[data-k2-part="Pane"] [data-k2-part="Canvas"]').count()).toBe(1);
+      const body = (await saved).postDataJSON();
+      expect(body).toMatchObject({ idempotencyKey: MAIL_V2_SEED_ID, draft: { subject: "Termin Küche" } });
+      // the draft's window over the mailbox, named by its subject, as everywhere in Mail
+      await page.waitForURL(/\/app\/mail\/Box001\?draft=DrfNew$/);
+      await page.locator(".mail-compose-window").getByText("Termin Küche").first().waitFor();
+      expect(api.calls.filter((call) => call === "POST /draft-seeds/materialize")).toHaveLength(1);
+      // the browser no longer holds the message: it is a draft now
+      expect(await page.evaluate((id) => Object.keys(localStorage).some((key) => key.includes(id)), MAIL_V2_SEED_ID)).toBe(false);
       expect(errors).toEqual([]);
 
       const gone = await browser.newPage({ viewport: { width: 1024, height: 768 } });
