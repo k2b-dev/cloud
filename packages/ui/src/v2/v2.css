@@ -1276,6 +1276,7 @@
 .k2-ui .k2-figures-value {
   flex: none;
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
 }
 .k2-ui .k2-figures-value[data-tone="app"] {
   color: var(--k2-app-text);
@@ -1336,20 +1337,26 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  padding-inline: 16px;
+  padding-inline: 24px;
 }
+/* 24 px on each side of the line between two figures, as the approved statements draw them; the first has no room
+   before it */
 .k2-ui .k2-figure:first-child {
   padding-inline-start: 0;
 }
 .k2-ui .k2-figure + .k2-figure {
   border-inline-start: var(--k2-hairline);
 }
+/* the label keeps the line height of a row (12/20), as the approved statements draw it, so label and value stand as
+   one block of 44 px */
 .k2-ui .k2-figure > dt {
   font: var(--k2-t-meta);
+  line-height: 20px;
   color: var(--k2-subtle);
   white-space: nowrap;
 }
 .k2-ui .k2-figure > dd {
+  color: var(--k2-text);
   display: flex;
   align-items: baseline;
   gap: 6px;
@@ -1384,9 +1391,11 @@
   --k2-state-dot: var(--k2-bad-dot);
   color: var(--k2-bad);
 }
+/* quiet words on the value's line, with its line height, so they never make the value's line taller */
 .k2-ui .k2-figure-unit,
 .k2-ui .k2-figure-link {
   font: var(--k2-t-meta);
+  line-height: 24px;
   color: var(--k2-subtle);
   text-decoration: none;
 }
@@ -1394,7 +1403,29 @@
   color: var(--k2-text);
   text-decoration: underline;
 }
-@media not all and (min-width: 768px) {
+/* in a pane narrower than the approved wide statement (1180 px) the figures move closer and a `wide` one leaves, so the
+   main figure and its bars keep their room */
+@container k2-pane (max-width: 1180px) {
+  .k2-ui .k2-figure {
+    padding-inline: 16px;
+  }
+  .k2-ui .k2-figure[data-wide] {
+    display: none;
+  }
+  /* the lines stand between the figures that are shown: the first one shown has none and no room before it */
+  .k2-ui .k2-figure + .k2-figure {
+    border-inline-start: 0;
+  }
+  .k2-ui .k2-figure:not([data-wide]) ~ .k2-figure:not([data-wide]) {
+    border-inline-start: var(--k2-hairline);
+  }
+  .k2-ui .k2-figure:not([data-wide]):not(.k2-figure:not([data-wide]) ~ .k2-figure) {
+    padding-inline-start: 0;
+  }
+}
+/* a column as narrow as a phone (600 px, as the approved statements measure it on their column, not on the window):
+   the figures stand under the main figure */
+@container k2-pane (max-width: 600px) {
   .k2-ui .k2-figures-main {
     flex: 1 1 100%;
   }
@@ -1410,15 +1441,22 @@
   .k2-ui .k2-figures-trend > .k2-spark > i {
     width: 4px;
   }
+  /* on the phone the figures share the width in equal columns, a line and 10 px on each side between them */
   .k2-ui .k2-figures-list {
     flex: 1 1 100%;
     margin: 0;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
   }
   .k2-ui .k2-figure {
-    flex: 1 1 0;
+    padding-inline: 10px;
   }
-  .k2-ui .k2-figure-unit {
-    display: none;
+  /* a unit that does not fit beside its value in a column goes under it, whole */
+  .k2-ui .k2-figure > dd {
+    flex-wrap: wrap;
+    column-gap: 6px;
+    row-gap: 0;
   }
 }
 
