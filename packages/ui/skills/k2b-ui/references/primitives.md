@@ -663,6 +663,15 @@ name wraps in a small table and ends with "…" in one with column widths.
   one shared tip shows day and count on hover and focus. As a
   `detailEmpty` `hero`, made once in the component.
 
+### PaneName
+
+`PaneName name="…"` in the head `Bar`'s `start` of a `Pane detail`, with
+what the place shows meanwhile as children ("4 von 12", or nothing): once
+the first part of the pane's content (the object's own head) scrolled away,
+the name of the object stands in that place, cut with "…", so a long
+detail keeps saying what is open. Both share one place: the head keeps its
+height and line. Only the shown words are there for assistive technology.
+
 ## Controls
 
 - `Button`: `variant` `primary` (one per page), default (framed), `ghost`,
@@ -709,7 +718,9 @@ name wraps in a small table and ends with "…" in one with column widths.
   (a field changed while the save ran keeps its change). `UnsavedBar draft
   onSave`, last in the form's `Pane`, shows "• **1 Änderung** nicht gespeichert ·
   Verwerfen · Speichern" on a light card floating at the bottom of the pane (across it on the phone)
-  only while something changed; it covers no last row and moves nothing.
+  only while something changed. While it shows, the pane keeps a room of its
+  own at its bottom and the column ends above it, so it covers no field,
+  scrolled or not, also over a form a `Canvas` draws; it moves nothing.
   `onSave(value)` stores and resolves with what is stored now, or nothing;
   a save that throws keeps the bar with the reason and "Erneut versuchen".
   Escape discards (it asks first when more than one change would go), and
@@ -1017,6 +1028,10 @@ For a button whose only deed is its menu, use `Menu` with words or an
   Escape and the close button close it, focus returns to what opened it.
   `dismissible={false}`: a press outside, a swipe and the back gesture do
   not close it; Escape, the close button and the foot still do.
+  A dialog about one thing (a base to export, a field to change) carries
+  its sign with `mark` (`icon`, `color`: a 32 px `Mark` before the title)
+  and one quiet line of facts under the title with `meta`
+  ("werkstatt.sqlite · 24 MB"); the head grows with them.
 - `Dialog.confirm({ title, confirm, description?, cancel? })`: resolves
   `true` when the person agrees. An alert dialog without a close button,
   never a sheet; focus starts on the other button, Escape answers no, a
@@ -1090,6 +1105,10 @@ For a button whose only deed is its menu, use `Menu` with words or an
 Each stands where the data will stand, without a box, so the head and the
 status row above it never move.
 
+- `ErrorScreen`: `code`, `title`, `text`, `actions` (the primary `Button`, then
+  one secondary), `foot` (a quiet invitation such as the waiting game). A page
+  that could not open: the code large as an outline, alone, centred, no head;
+  stand it alone in a `Pane`.
 - `Empty`: `icon`, `text` (one sentence that says what is the matter: "Noch
   keine Einlieferung." is not "Keine Treffer mit diesem Filter."), `action`
   (the way out), `secondary` (a second, quieter way out after it, as a

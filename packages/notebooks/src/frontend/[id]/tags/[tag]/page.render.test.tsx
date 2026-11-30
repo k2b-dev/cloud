@@ -198,7 +198,7 @@ describe("Book tag page SSR", () => {
     const html = await render("mode=book", "en", 403);
     expect(html).not.toContain("Onboarding");
     expect(html).not.toContain("notebook-book-shell");
-    expect(html).toMatch(/Access denied/i);
+    expect(html).toMatch(/You don't have access to this/i);
     for (const call of Object.values(calls)) expect(call).not.toHaveBeenCalled();
   });
 });
