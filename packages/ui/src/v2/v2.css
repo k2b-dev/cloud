@@ -9895,9 +9895,9 @@
    by the rules above. */
 @media print {
   .k2-ui,
-  .k2-ui *,
-  .k2-ui *::before,
-  .k2-ui *::after {
+  .k2-ui [class],
+  .k2-ui [class]::before,
+  .k2-ui [class]::after {
     transition: none !important;
     animation: none !important;
   }
