@@ -348,9 +348,11 @@
     display: contents;
   }
 
-  /* One row: the title gives way and ends in "…" before Today or the views go to a row of their own. */
+  /* The navigation never gets narrower than its arrows and title, so the application's controls go to a row of their
+     own before they could cover an arrow; the rest of the row goes to the title. */
   .k2b-ui .k2b-calendar-header__navigation {
     flex: 1 1 0;
+    min-width: min-content;
   }
 
   .k2b-ui .k2b-calendar-header__title {
@@ -855,8 +857,9 @@
   font-weight: 600;
 }
 
-/* With a range the month scrolls through its weeks: five rows share the
-   height below the weekday row, which stays in place. Rows sit at their week's
+/* With a range the month scrolls through its weeks: six rows share the
+   height below the weekday row, which stays in place, so the first picture
+   of a month shows all of its weeks, also when it needs six. Rows sit at their week's
    place in the track, so rows that render or load later move nothing. */
 
 .k2b-ui .k2b-calendar-month-viewport {
@@ -895,12 +898,12 @@
   padding-block: 0;
 }
 
-/* Whole pixels, as the week view's columns: a scroll position lands exactly on a row, and the last of the five rows
+/* Whole pixels, as the week view's columns: a scroll position lands exactly on a row, and the last of the six rows
    shows whole, so focusing it scrolls nothing. The rows take their height from percentages of the scroller, which
    layout resolves, and not from container units: WebKit kept the place and height that server-rendered rows had
    before mount until a later restyle, even with the right week index already in their style. */
 .k2b-ui .k2b-calendar-month[data-continuous] .k2b-calendar-month__track {
-  height: calc(var(--k2b-calendar-weeks) * max(5rem, round(down, calc((100% - var(--k2b-calendar-weekday-row)) / 5), 1px)));
+  height: calc(var(--k2b-calendar-weeks) * max(5rem, round(down, calc((100% - var(--k2b-calendar-weekday-row)) / 6), 1px)));
 }
 
 /* Placed in the scroller, below the weekday row: there a percentage is of the scroller's visible height. */
@@ -908,9 +911,9 @@
   position: absolute;
   top: calc(
     var(--k2b-calendar-weekday-row) + var(--k2b-calendar-week-index) *
-      max(5rem, round(down, calc((100% - var(--k2b-calendar-weekday-row)) / 5), 1px))
+      max(5rem, round(down, calc((100% - var(--k2b-calendar-weekday-row)) / 6), 1px))
   );
-  height: max(5rem, round(down, calc((100% - var(--k2b-calendar-weekday-row)) / 5), 1px));
+  height: max(5rem, round(down, calc((100% - var(--k2b-calendar-weekday-row)) / 6), 1px));
   inset-inline: 0;
 }
 
