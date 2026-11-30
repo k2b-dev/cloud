@@ -42,7 +42,8 @@ export const HostsFixture = (props: { search: string; data?: HostsFixtureData; n
           lastSyncedAt: data === "empty" ? null : new Date(Date.now() - (data === "overdue" ? 180 : 12) * 60 * 1000).toISOString(),
           overdue: data === "overdue",
           withoutKeys: data === "worst" ? 3_210 : everyHost.filter((host) => host.sshFingerprints.length === 0).length,
-          firstWithoutKeys: [...everyHost].sort((a, b) => a.fqdn.localeCompare(b.fqdn)).find((host) => host.sshFingerprints.length === 0)?.fqdn ?? null,
+          firstWithoutKeys:
+            [...everyHost].sort((a, b) => a.fqdn.localeCompare(b.fqdn)).find((host) => host.sshFingerprints.length === 0)?.fqdn ?? null,
           firstUngrouped: [...ungrouped].sort((a, b) => a.fqdn.localeCompare(b.fqdn))[0]?.fqdn ?? null,
         }}
         cron="*/5 * * * *"

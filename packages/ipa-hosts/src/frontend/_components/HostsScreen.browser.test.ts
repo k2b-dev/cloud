@@ -192,7 +192,8 @@ describe("Hosts on v2", () => {
       await tab.getByRole("button", { name: "Weitere Aktionen für server" }).first().click();
       await tab.getByRole("menuitem", { name: "Löschen" }).waitFor({ state: "visible" });
       await tab.keyboard.press("Escape");
-      await tab.getByRole("link", { name: "Hostgruppen" }).first().click();
+      // the way back to the list
+      await tab.locator('[data-k2-part="Back"] a').click();
       await fab.waitFor();
       expect(errors).toEqual([]);
     } finally {
@@ -329,23 +330,22 @@ describe("Hosts on v2", () => {
     }
   }, 60_000);
 
-  test("a sync asks twice, and the schedule can only be saved once it was read", async () => {
+  test("a sync starts at once and then offers its logs; the schedule can only be saved once it was read", async () => {
     const { context, tab, errors, calls } = await open(desktop, "/admin/ipa-hosts");
     try {
-      // syncing waits in the head's "…"
-      await tab.getByRole("button", { name: "Weitere Aktionen", exact: true }).click();
-      await tab.getByRole("menuitem", { name: "Jetzt synchronisieren" }).click();
-      await tab.getByRole("alertdialog").getByRole("button", { name: "Synchronisierung starten" }).click();
-      await tab.getByRole("alertdialog").getByRole("button", { name: "Protokolle anzeigen" }).click();
-      await tab.waitForURL(/observability\/logs\?source=ipa-hosts:sync/);
+      // a sync changes nothing in FreeIPA: it starts without a question, and the sync line says it runs
+      await tab.getByRole("button", { name: "Jetzt abgleichen" }).click();
+      await tab.getByText("Abgleich läuft …").waitFor();
       expect(calls).toEqual(["POST /api/ipa-hosts/sync"]);
+      await tab.getByRole("region", { name: "Spiegel aus FreeIPA" }).getByRole("link", { name: "Protokolle" }).click();
+      await tab.waitForURL(/observability\/logs\?source=ipa-hosts:sync/);
     } finally {
       await context.close();
     }
     const schedule = await open(desktop, "/admin/ipa-hosts");
     try {
-      await schedule.tab.getByRole("button", { name: "Weitere Aktionen", exact: true }).click();
-      await schedule.tab.getByRole("menuitem", { name: "Host-Synchronisierung" }).click();
+      // the schedule beside the last sync opens its setting
+      await schedule.tab.getByRole("button", { name: "alle 5 Minuten" }).click();
       const dialog = schedule.tab.getByRole("dialog");
       await dialog.getByRole("textbox", { name: "Zeitplan (Cron)" }).fill("0 * * * *");
       await dialog.getByRole("button", { name: "Speichern" }).click();
@@ -357,8 +357,7 @@ describe("Hosts on v2", () => {
     }
     const unread = await open(desktop, "/admin/ipa-hosts", "normal", [{ request: "GET /api/ipa-hosts/settings/sync-cron", times: 1 }]);
     try {
-      await unread.tab.getByRole("button", { name: "Weitere Aktionen", exact: true }).click();
-      await unread.tab.getByRole("menuitem", { name: "Host-Synchronisierung" }).click();
+      await unread.tab.getByRole("button", { name: "alle 5 Minuten" }).click();
       expect(await unread.tab.getByRole("dialog").getByRole("button", { name: "Speichern" }).isDisabled()).toBe(true);
       expect([...errors, ...unread.errors]).toEqual([]);
     } finally {

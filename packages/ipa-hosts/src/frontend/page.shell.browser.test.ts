@@ -104,11 +104,12 @@ const firstHtml = async (search: string, data: Data) => {
       hostsTotal: data === "worst" ? 123_456 : hosts.length,
       hostsUngrouped: data === "worst" ? 24_691 : ungrouped.length,
       hostgroupsTotal: data === "worst" ? 12_345 : groups.length,
-      // real clock: the page words the last sync relative to now, so it lies twelve minutes (overdue: three hours)
-      // before now on any day
+      // the last sync lies twelve minutes (overdue: three hours) before now on any day
+      // real clock: the page words the last sync relative to now
       lastSyncedAt: data === "empty" ? null : new Date(Date.now() - (data === "overdue" ? 180 : 12) * 60 * 1000).toISOString(),
       hostsWithoutKeys: data === "worst" ? 3_210 : hosts.filter((host) => host.sshFingerprints.length === 0).length,
-      firstWithoutKeys: [...hosts].sort((a, b) => a.fqdn.localeCompare(b.fqdn)).find((host) => host.sshFingerprints.length === 0)?.fqdn ?? null,
+      firstWithoutKeys:
+        [...hosts].sort((a, b) => a.fqdn.localeCompare(b.fqdn)).find((host) => host.sshFingerprints.length === 0)?.fqdn ?? null,
       firstUngrouped: [...ungrouped].sort((a, b) => a.fqdn.localeCompare(b.fqdn))[0]?.fqdn ?? null,
     }),
   ];
@@ -248,11 +249,15 @@ describe("Hosts in the Cloud shell", () => {
         });
         try {
           if (name === "dialog-neue-gruppe") {
-            await tab.getByRole("button", { name: "Neue Hostgruppe" }).first().click();
+            // the head line's button, on the phone the floating one
+            await tab
+              .getByRole("button", { name: /^(Neue )?Hostgruppe$/ })
+              .filter({ visible: true })
+              .first()
+              .click();
             await tab.getByRole("dialog").getByRole("textbox", { name: "Name" }).fill("werkstatt-sued");
           } else {
-            // k2b-ui gap: on the phone a section action keeps only its symbol and loses its name (DP); found by its section
-            await tab.getByRole("region", { name: "Hostgruppen" }).getByRole("button").first().click();
+            await tab.getByRole("button", { name: "Zu Hostgruppe hinzufügen" }).click();
             const dialog = tab.getByRole("dialog");
             await dialog.getByRole("searchbox").fill("a");
             await dialog.getByRole("option", { name: /^drucker/ }).click();

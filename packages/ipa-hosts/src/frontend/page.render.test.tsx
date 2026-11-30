@@ -96,25 +96,23 @@ test("hosts render on v2; an open host is read on its own, so it stays open outs
     expect(response.status, html).toBe(200);
     expect(html).toContain('data-k2-part="Workspace"');
     const text = read(html);
-    // the hero says what matters with its figure; a search says how many of all it shows
-    expect(text).toContain("Hosts ohne Gruppe 7 1 von 12.345");
-    // no figure tiles: nothing counts the hosts in groups a second time
-    expect(text).not.toContain("in Gruppen");
-    expect(text).not.toContain("Zuordnung erforderlich");
+    // the band counts the whole mirror, whatever the search shows; a search says how many hosts it shows
+    expect(text).toContain("5.678 Hosts aus FreeIPA in 12.345 Hostgruppen");
+    expect(text).toContain("1 von 5.678 Hosts");
     // the open host is read by its exact name, though it is not on this page and the search names something else
     expect(hosts.mock.calls[0]![0]).toEqual({ fqdn: "far-away.example" });
     expect(text).toContain("archiv");
     const gone = read(await (await app.request("/admin/ipa-hosts?host=weg.example", { headers: { "Accept-Language": "de" } })).text());
     expect(gone).toContain("Diesen Host gibt es im Spiegel nicht mehr.");
-    // the lead counts the mirror, not the page: 12.345 groups although the page holds fewer, and every host without one
+    // what needs a hand: one line each, with how many and the first by name
     const all = read(await (await app.request("/admin/ipa-hosts", { headers: { "Accept-Language": "de" } })).text());
-    expect(all).toContain("Hostgruppen 12.345");
-    // the share and the last sync stand quiet under the figure; the hosts without keys are the one exception line
-    expect(all).toContain(
-      "Hosts ohne Gruppe 7 von 5.678 Hosts · noch nie abgeglichen ● 3 Hosts ohne SSH-Schlüssel db9.werkstatt.example und 2 weitere",
-    );
-    const ungrouped = read(await (await app.request("/admin/ipa-hosts?tab=ungrouped", { headers: { "Accept-Language": "de" } })).text());
-    expect(ungrouped).toContain("Hosts ohne Gruppe 7");
+    expect(all).toContain("Noch nicht abgeglichen");
+    expect(all).toContain("7 Hosts ohne Gruppe neu-01.werkstatt.example und 6 weitere");
+    expect(all).toContain("3 ohne SSH-Schlüssel db9.werkstatt.example und 2 weitere");
+    // the old view of the hosts without a group answers with its filter
+    const old = await app.request("/admin/ipa-hosts?tab=ungrouped&ungrouped_page=2", { headers: { "Accept-Language": "de" } });
+    expect(old.status).toBe(301);
+    expect(old.headers.get("location")).toBe("/admin/ipa-hosts?filter=ungrouped");
   } finally {
     for (const spy of spies) spy.mockRestore();
   }
@@ -166,7 +164,8 @@ test("an open group pages its hosts: the pager names the page, a host keeps it f
     const html = await (await app.request("/admin/ipa-hosts?group=server&hosts_page=2", { headers: { "Accept-Language": "de" } })).text();
     expect(read50.mock.calls[0]![0]).toEqual({ cn: "server", page: 2, perPage: 50 });
     expect(read(html)).toContain("2 / 3");
-    expect(read(html)).toContain("h050.example");
+    // the short name strong, the domain quiet
+    expect(html).toMatch(/<b>h050<\/b><em>\.example<\/em>/);
     expect(html).toContain("hosts_page=3");
     // a host opened from page 2 leads back to page 2
     expect(html).toMatch(/href="[^"]*host=h050\.example[^"]*"/);
