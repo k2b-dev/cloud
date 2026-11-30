@@ -383,6 +383,8 @@ test("limits are settings with their value beside them, grouped; runners show pl
     "Wanduhr je Lauf (ms)",
     "Brückenaufrufe je Lauf",
     "Datenbank je Code (Bytes)",
+    "Datenbankverbindung für Apps",
+    "Gemeinsam für alle Apps, auch Code.",
     "KI-Referenzbudget je Versuch (USD)",
     "Gleichzeitige Läufe je Code",
     "Gleichzeitige Läufe je Besitzer",

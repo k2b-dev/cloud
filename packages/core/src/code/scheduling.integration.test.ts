@@ -10,6 +10,8 @@ import { RunnerLeaseLostError } from "@k2b/cloud/code/runner";
 import type { CapabilityExecutionContext, CodeCheckedVersionManifest, User } from "@k2b/cloud/contracts";
 import { coreSettings } from "@k2b/cloud/services";
 import { approvalArgsDigest } from "@k2b/cloud/services/approvals";
+import * as rsqlConnection from "@k2b/cloud/services/rsql";
+import { rsqlHandleFixture } from "@k2b/cloud/services/rsql.test-fixture";
 import { createSync, type Queue, type Sync, type Worker } from "@k2b/sync";
 import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTVerifyGetKey } from "jose";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
@@ -36,7 +38,6 @@ import { listCodeAutomations } from "./automations";
 import { authorizeCodeCall, createCodeBridgeHost, requireCodeRunFence } from "./bridge";
 import { dispatchCodeDatabase } from "./database";
 import type { CodeDatabaseClient } from "./database-client";
-import { codeDatabaseSettings } from "./database-settings";
 import { claimCodeWork } from "./dispatch";
 import { receiveCodeOutput, replayCodeOutput } from "./output";
 import * as ownerTransport from "./owner-transport";
@@ -440,15 +441,7 @@ suiteFor(
     const proof = await claims(lease);
     await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${code.codeId}`;
     const call = { claims: proof, kind: "query" as const, call: { capability: "example.read", target: null, refs: {}, input: {} } };
-    const values = {
-      "core.code.rsql_url": "http://rsql.test",
-      "core.code.rsql_api_token": "fixture",
-      "core.code.rsql_allowed_targets": ["rsql.test"],
-    };
-    const config = spyOn(codeDatabaseSettings, "read").mockImplementation(async <K extends keyof typeof values>(key: K) => ({
-      value: values[key],
-      stored: "readable" as const,
-    }));
+    const config = spyOn(rsqlConnection, "connectRsql").mockReturnValue(rsqlHandleFixture("http://rsql.test"));
     const operations: string[] = [];
     const client: CodeDatabaseClient = {
       create: async () => {
@@ -479,6 +472,10 @@ suiteFor(
           expect(await response.json()).toMatchObject({ ok: true });
         });
         expect(statements).toHaveLength(operation === "db.exec" ? 26 : 14);
+        // The injected adapter stands in for platform provisioning, which persists namespace placement.
+        if (operation === "db.exec")
+          await sql`INSERT INTO rsql.namespaces(app_id,object_id,namespace,server_url)
+            SELECT 'core',namespace,namespace,server_url FROM code.databases WHERE code_id=${code.codeId}`;
       }
       expect(operations).toEqual(["create", "db.exec", "db.query"]);
       for (const trigger of ["schedule", "event", "manual"] as const) {

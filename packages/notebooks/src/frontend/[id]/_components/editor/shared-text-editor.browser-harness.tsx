@@ -1,6 +1,6 @@
 import { caretIntoTableCell, createEditor, tableCellCompletions } from "@k2b/editor";
 /**
- * The Notebook editor composition from NoteEditor.client.tsx around the shared
+ * The Notebook editor composition from NoteEditor.tsx around the shared
  * @k2b/ui TextEditor, with an in-page server and a second person instead of
  * the WebSocket provider. Keep the extension list in step with NoteEditor.
  */
@@ -172,7 +172,7 @@ function Harness() {
       localChartPreviews(markdown ?? ytext.toString(), locale, notebookChartOptions, (diagnostic) => diagnostic.code),
   });
 
-  // Same order and modes as NoteEditor.client.tsx.
+  // Same order and modes as NoteEditor.tsx.
   let openTablePicker = () => {};
   const extensions = createEditor();
   extensions.use(blockPreviews.listener);
@@ -332,7 +332,7 @@ function Harness() {
 
   return (
     <LocaleProvider locale={locale}>
-      <div class="flex flex-1 min-h-0 min-w-0 flex-col">
+      <div class="notebook-editor-frame flex flex-1 min-h-0 min-w-0 flex-col">
         <Show when={unknown()}>
           {(action) => (
             <NoticeCard
@@ -453,7 +453,7 @@ const dispose = params.has("workspace")
               <AppWorkspace.Content>
                 <AppWorkspace.Main scroll={false}>
                   <div
-                    class="notebook-document-surface flex flex-1 min-w-0 min-h-0 flex-col"
+                    class="notebook-document-surface nb-note flex flex-1 min-w-0 min-h-0 flex-col"
                     data-comments=""
                     data-full-width={params.has("fullWidth") ? "" : undefined}
                   >
@@ -471,4 +471,12 @@ const dispose = params.has("workspace")
         stop();
       };
     })()
-  : render(() => <Harness />, document.getElementById("root")!);
+  : render(
+      () => (
+        // the note page's surface, which scopes the tool pill (note.port.css)
+        <div class="notebook-document-surface nb-note flex flex-1 min-w-0 min-h-0 flex-col">
+          <Harness />
+        </div>
+      ),
+      document.getElementById("root")!,
+    );

@@ -673,7 +673,7 @@ for (const theme of ["light", "dark"])
                 data: {
                   code: {
                     ...data.state.code,
-                    pausedBy: { name: "Lena" },
+                    pausedBy: { name: "Lena", isYou: false },
                     pauseReason: "manual",
                     pausedAt: "2026-11-14T12:49:04.000Z",
                     owner: { kind: "person", userId: "fixture-user" },
@@ -689,7 +689,7 @@ for (const theme of ["light", "dark"])
           await page.getByRole("button", { name: "Automationen fortsetzen", exact: true }).waitFor();
           await page.getByText("Nicht gestartet: Lena hat die Automation inzwischen pausiert.", { exact: true }).waitFor();
           expect(await page.locator(".cloud-code__head-text > .cloud-code__meta").textContent()).toContain(
-            "Du hast die Automationen am 14. Nov. 2026 pausiert. Die Seiten bleiben erreichbar.",
+            "Lena hat die Automationen am 14. Nov. 2026 pausiert. Die Seiten bleiben erreichbar.",
           );
         } else {
           await page.getByRole("link", { name: "Version ansehen", exact: true }).waitFor();
