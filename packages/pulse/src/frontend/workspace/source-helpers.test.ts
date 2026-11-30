@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { PulseSource } from "../../contracts";
-import { sourceStatus } from "./source-helpers";
+import { lastDelivery, sourceStatus } from "./source-helpers";
 
 const labels = {
   paused: "paused",
@@ -51,4 +51,28 @@ test("source status order: paused, throttled, error, stale, healthy, waiting", (
   const throttled = { ...failing, status: { ...failing.status, throttled: true } };
   expect(sourceStatus(throttled, labels).label).toBe("throttled");
   expect(sourceStatus({ ...throttled, enabled: false }, labels).label).toBe("paused");
+});
+
+test("a source turns overdue once the server's clock passes two of its intervals, and never while paused", () => {
+  // a metrics source fetched every 60 s, last values at 10:41:00; the clock is the server time of each list answer
+  const metrics: PulseSource = {
+    ...source,
+    kind: "metrics",
+    scrapeIntervalSeconds: 60,
+    status: { ...source.status, newestDataAt: "2026-11-25T10:41:00.000Z" },
+  };
+  let now = "2026-11-25T10:41:30.000Z";
+  expect(lastDelivery(metrics, now)).toEqual({ at: "2026-11-25T10:41:00.000Z", overdue: false });
+  // one fetch late is not yet overdue
+  now = "2026-11-25T10:43:00.000Z";
+  expect(lastDelivery(metrics, now).overdue).toBe(false);
+  // past two intervals the next refresh shows it overdue
+  now = "2026-11-25T10:43:01.000Z";
+  expect(lastDelivery(metrics, now).overdue).toBe(true);
+  expect(lastDelivery({ ...metrics, enabled: false }, now).overdue).toBe(false);
+  // a push source follows its expected interval; the server's own mark counts at once; never delivered has no time
+  expect(lastDelivery({ ...source, lastSeenAt: "2026-11-25T08:00:00.000Z" }, "2026-11-25T09:59:00.000Z").overdue).toBe(false);
+  expect(lastDelivery({ ...source, lastSeenAt: "2026-11-25T08:00:00.000Z" }, "2026-11-25T10:00:01.000Z").overdue).toBe(true);
+  expect(lastDelivery({ ...source, lastSeenAt: now, staleSince: now }, now).overdue).toBe(true);
+  expect(lastDelivery(source, now)).toEqual({ at: null, overdue: false });
 });
