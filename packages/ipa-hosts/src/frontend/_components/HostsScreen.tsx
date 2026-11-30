@@ -586,6 +586,115 @@ export default function HostsScreen(props: HostsScreenProps) {
       // the list floats "Hostgruppe" on the phone; an empty mirror's way on is its sync, in its empty state. With a
       // group or host open there is none: on the phone the record is a page of its own
       primary={emptyMirror() || props.group || props.host ? undefined : { label: t().hostgroupShort, icon: "plus", onClick: newGroup }}
+      top={
+        emptyMirror() ? undefined : (
+          <Canvas label={t().mirror}>
+            <Port accent={props.accent}>
+              <Band
+                ctx={ctx()}
+                figures={props.figures}
+                syncing={syncing()}
+                schedule={scheduleWords()}
+                onSchedule={() => void openSchedule()}
+                action={
+                  <Show
+                    when={syncing()}
+                    fallback={
+                      <Show when={!props.figures.overdue}>
+                        <Button icon="refresh" onClick={() => void sync()}>
+                          {t().syncNow}
+                        </Button>
+                      </Show>
+                    }
+                  >
+                    <Button icon="file-text" href={LOGS}>
+                      {t().logs}
+                    </Button>
+                  </Show>
+                }
+                alertActions={
+                  <>
+                    <Button icon="file-text" href={LOGS}>
+                      {t().logs}
+                    </Button>
+                    <Button icon="refresh" onClick={() => void sync()}>
+                      {t().syncAgain}
+                    </Button>
+                  </>
+                }
+              />
+              <Toolbar
+                ctx={ctx()}
+                clearFilter={href({ filter: null })}
+                narrowed={Boolean(props.filter || props.search)}
+                count={t().shownOfHosts({ shown: number(shownHosts().length), total: number(props.figures.hostsTotal) })}
+                filterMenu={
+                  <Menu
+                    variant="ghost"
+                    icon="plus"
+                    label={t().addFilter}
+                    items={(["ungrouped", "nokey"] as const).map((filter) => ({
+                      label: filterName(filter),
+                      icon: filter === "ungrouped" ? "stack-pop" : "key-off",
+                      checked: props.filter === filter,
+                      href: href({ filter: props.filter === filter ? null : filter, group: null, host: null }),
+                    }))}
+                  >
+                    {t().filter}
+                  </Menu>
+                }
+                groupingMenu={
+                  <Menu
+                    variant="ghost"
+                    icon="arrows-sort"
+                    label={t().grouping({ name: props.grouping === "none" ? t().noGrouping : t().byGroup })}
+                    items={[
+                      { label: t().byGroup, checked: props.grouping === "group", href: href({ grouping: "group" }) },
+                      { label: t().noGrouping, checked: props.grouping === "none", href: href({ grouping: "none" }) },
+                    ]}
+                  >
+                    {props.grouping === "none" ? t().noGrouping : t().byGroup}
+                  </Menu>
+                }
+                reset={
+                  <Button variant="ghost" href={href({ filter: null, search: "", group: null, host: null })}>
+                    {t().reset}
+                  </Button>
+                }
+                searchOpen={searching()}
+                search={
+                  <Show
+                    when={searching()}
+                    fallback={<Button variant="ghost" icon="search" label={`${t().searchHosts} (/)`} onClick={openSearch} />}
+                  >
+                    <Input
+                      type="search"
+                      icon="search"
+                      label={t().searchHosts}
+                      placeholder={t().searchHosts}
+                      value={props.search}
+                      onKeyDown={(event) => {
+                        if (event.isComposing) return;
+                        const input = event.currentTarget as HTMLInputElement;
+                        if (event.key === "Enter") location.assign(href({ search: input.value.trim(), group: null, host: null }));
+                        if (event.key === "Escape") {
+                          if (props.search) location.assign(href({ search: "", group: null, host: null }));
+                          else setSearching(false);
+                        }
+                      }}
+                    />
+                  </Show>
+                }
+                primary={
+                  <Button variant="primary" icon="plus" floats onClick={newGroup}>
+                    {t().newGroup}
+                  </Button>
+                }
+              />
+            </Port>
+          </Canvas>
+        )
+      }
     >
       <Pane.Split>
         <Pane label={t().hosts} scrollKey="ipa-hosts" width={props.group || props.host ? { min: 360, default: 560 } : undefined}>
@@ -610,107 +719,6 @@ export default function HostsScreen(props: HostsScreenProps) {
                   />
                 }
               >
-                <Band
-                  ctx={ctx()}
-                  figures={props.figures}
-                  syncing={syncing()}
-                  schedule={scheduleWords()}
-                  onSchedule={() => void openSchedule()}
-                  action={
-                    <Show
-                      when={syncing()}
-                      fallback={
-                        <Show when={!props.figures.overdue}>
-                          <Button icon="refresh" onClick={() => void sync()}>
-                            {t().syncNow}
-                          </Button>
-                        </Show>
-                      }
-                    >
-                      <Button icon="file-text" href={LOGS}>
-                        {t().logs}
-                      </Button>
-                    </Show>
-                  }
-                  alertActions={
-                    <>
-                      <Button icon="file-text" href={LOGS}>
-                        {t().logs}
-                      </Button>
-                      <Button icon="refresh" onClick={() => void sync()}>
-                        {t().syncAgain}
-                      </Button>
-                    </>
-                  }
-                />
-                <Toolbar
-                  ctx={ctx()}
-                  clearFilter={href({ filter: null })}
-                  narrowed={Boolean(props.filter || props.search)}
-                  count={t().shownOfHosts({ shown: number(shownHosts().length), total: number(props.figures.hostsTotal) })}
-                  filterMenu={
-                    <Menu
-                      variant="ghost"
-                      icon="plus"
-                      label={t().addFilter}
-                      items={(["ungrouped", "nokey"] as const).map((filter) => ({
-                        label: filterName(filter),
-                        icon: filter === "ungrouped" ? "stack-pop" : "key-off",
-                        checked: props.filter === filter,
-                        href: href({ filter: props.filter === filter ? null : filter, group: null, host: null }),
-                      }))}
-                    >
-                      {t().filter}
-                    </Menu>
-                  }
-                  groupingMenu={
-                    <Menu
-                      variant="ghost"
-                      icon="arrows-sort"
-                      label={t().grouping({ name: props.grouping === "none" ? t().noGrouping : t().byGroup })}
-                      items={[
-                        { label: t().byGroup, checked: props.grouping === "group", href: href({ grouping: "group" }) },
-                        { label: t().noGrouping, checked: props.grouping === "none", href: href({ grouping: "none" }) },
-                      ]}
-                    >
-                      {props.grouping === "none" ? t().noGrouping : t().byGroup}
-                    </Menu>
-                  }
-                  reset={
-                    <Button variant="ghost" href={href({ filter: null, search: "", group: null, host: null })}>
-                      {t().reset}
-                    </Button>
-                  }
-                  searchOpen={searching()}
-                  search={
-                    <Show
-                      when={searching()}
-                      fallback={<Button variant="ghost" icon="search" label={`${t().searchHosts} (/)`} onClick={openSearch} />}
-                    >
-                      <Input
-                        type="search"
-                        icon="search"
-                        label={t().searchHosts}
-                        placeholder={t().searchHosts}
-                        value={props.search}
-                        onKeyDown={(event) => {
-                          if (event.isComposing) return;
-                          const input = event.currentTarget as HTMLInputElement;
-                          if (event.key === "Enter") location.assign(href({ search: input.value.trim(), group: null, host: null }));
-                          if (event.key === "Escape") {
-                            if (props.search) location.assign(href({ search: "", group: null, host: null }));
-                            else setSearching(false);
-                          }
-                        }}
-                      />
-                    </Show>
-                  }
-                  primary={
-                    <Button variant="primary" icon="plus" floats onClick={newGroup}>
-                      {t().newGroup}
-                    </Button>
-                  }
-                />
                 <HostList
                   ctx={ctx()}
                   grouped={props.grouping === "group"}
