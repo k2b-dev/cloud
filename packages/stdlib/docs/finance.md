@@ -1,7 +1,8 @@
 # DATEV and SEPA serialization
 
-`@k2b/stdlib/finance` validates typed inputs and generates DATEV booking CSV or
-SEPA credit-transfer XML. It does not query data, map fields, store files, submit
+`@k2b/stdlib/finance` validates typed inputs, generates DATEV booking and master
+data CSV or SEPA credit-transfer XML, and reads DATEV master data exports.
+It does not query data, map fields, store files, submit
 payments, or track payment status. Generating a file is not a payment.
 
 ```sh
@@ -73,7 +74,7 @@ Input paths contain field names and zero-based row indices. XML errors use
 are `INTERNAL`; invalid caller data is `BAD_INPUT`. Diagnostic messages are not
 stable localization keys; use codes and paths for application UI.
 
-Every batch requires a supported literal `format`, `currency: "EUR"`, and
+Booking and SEPA batches require a supported literal `format`, `currency: "EUR"`, and
 `createdAt` as a UTC timestamp with exactly three fractional digits, for example
 `"2026-09-11T12:34:56.789Z"`. The caller supplies and persists the timestamp and
 payment IDs. SEPA dates and timestamps reject year zero (as required by XSD).
@@ -137,6 +138,7 @@ Supported fields and limits inherited from the Grids implementation:
 | Fiscal, period, and document dates | Real ISO dates in 2000–2099; period within one fiscal year; document within period |
 | `label` | 1–30 characters; Unicode letters/numbers, `_`, `.`, `-`, `/`, spaces |
 | `finalize` | Required boolean; controls DATEV import finalization |
+| `chartOfAccounts` | Optional header field 27; two or four digits such as `"04"`, preserving leading zeros |
 | `amount` | `0.01` through `9999999999.99` |
 | `direction` | `S` or `H`; credits use the appropriate side, not a negative amount |
 | `account`, `counterAccount` | 1–9 digits, not all zero; at most `accountLength + 1` digits |
@@ -179,6 +181,130 @@ and the [combined example](../examples/datev-beleglink.ts). Applications own
 GUID generation, persistence, matching documents to rows and import order.
 
 **Release verification note:** Ein Testimport in DATEV ist hier nicht möglich; die Kanzlei muss einmal Testimport plus Beleglink prüfen.
+
+## Write and read DATEV master data
+
+Use `datev.masterData` for **Debitoren/Kreditoren**, category 16, version 5
+(254 columns), and `datev.accountLabels` for **Kontenbeschriftungen**, category
+20, version 3 (4 columns). Both expose `validateHeader(unknown)`,
+`validate(unknown)`, `serialize({ header, rows })` and `parse(bytes)`.
+Validation and serialization return `FinanceResult`; serialization revalidates
+and returns `{ bytes, rowCount }`. Output uses UTF-8 BOM, CRLF and quoted text,
+with doubled inner quotes. The date-range and booking-only header fields stay
+empty. These namespaces select the category and version; pass no `format`,
+`currency`, period or finalization setting.
+
+```ts
+import { datev } from "@k2b/stdlib/finance";
+import type { DatevMasterDataHeader } from "@k2b/stdlib/finance";
+
+const header: DatevMasterDataHeader = {
+  consultantNumber: "29098", clientNumber: "55003",
+  fiscalYearStart: "2026-01-01", accountLength: 4,
+  createdAt: "2026-11-29T12:34:56.789Z", // optional caller timestamp
+  chartOfAccounts: "04", // optional; header field 27
+};
+const batch = datev.masterData.validate({
+  header,
+  rows: [
+    { account: "10001", accountType: "debtor", recipientType: "2",
+      companyName: "Example GmbH", shortName: "Example",
+      street: "Beispielstraße 1", postalCode: "01234", city: "Dresden", country: "DE",
+      euCountry: "DE", vatId: "123456789", email: "info@example.com",
+      iban: "DE89370400440532013000", customerNumber: "K-1", diverseAccount: false },
+    { account: "70001", accountType: "creditor", recipientType: "1",
+      lastName: "Example", firstName: "Anna" },
+  ],
+});
+if (!batch.ok) throw new Error(JSON.stringify(batch.error));
+const file = datev.masterData.serialize(batch.data);
+if (!file.ok) throw new Error(JSON.stringify(file.error));
+
+const parsed = datev.masterData.parse(file.data.bytes);
+// parse returns this object directly, not FinanceResult.
+parsed.header;   // DatevMasterDataHeader | null
+parsed.rows;     // valid DatevMasterDataRow[] only, in source order
+parsed.encoding; // "utf-8" | "windows-1252"
+for (const issue of parsed.issues) {
+  console.log(issue.line, issue.field, issue.path, issue.message);
+}
+
+const labels = datev.accountLabels.serialize({
+  header,
+  rows: [{ account: "4400", label: "Office supplies", languageId: "de-DE",
+    longLabel: "Office supplies and equipment" }],
+});
+```
+
+Headers share the booking header's consultant/client, fiscal-year,
+`accountLength`, optional `applicationInformation` and `chartOfAccounts` rules.
+Optional `label` accepts 0–30 characters; optional `createdAt` uses the same
+UTC timestamp syntax as bookings. No clock is read. Both writers reject empty
+batches, unknown fields, controls and unpaired surrogates.
+DATEV header timestamps carry no time zone: the reader preserves their digits
+in the UTC-shaped `createdAt` string without recovering the exporter's zone.
+
+The supported master-data fields are:
+
+| API field | DATEV column | Limit or values |
+| --- | --- | --- |
+| `account`, `accountType` | 1 | Exactly `accountLength + 1` digits; `debtor` starts with 1–6, `creditor` with 7–9 |
+| `companyName` | 2 | 50 characters, recipient type `"2"` |
+| `lastName`, `firstName` | 4, 5 | 30 characters each, recipient type `"1"` |
+| `unspecifiedName` | 6 | 50 characters, recipient type `"0"` |
+| `recipientType` | 7 | `"0"` unspecified, `"1"` person, `"2"` company; omitted uses DATEV's company default |
+| `shortName` | 8 | 15 characters |
+| `euCountry`, `vatId` | 9, 10 | Two uppercase country letters (including EL/XI); VAT ID without country prefix, up to 13 characters |
+| `street`, `postalCode`, `city`, `country` | 16, 18, 19, 20 | 36 characters, 1–10 digits, 30 characters, two uppercase country letters |
+| `email`, `iban` | 33, 45 | 60 and 34 characters; syntax/checksum and ownership are not checked |
+| `customerNumber`, `taxNumber` | 99, 100 | 15 and 20 characters |
+| `diverseAccount` | 105 | Optional boolean, written as unquoted 0/1 |
+
+Only `account` and `accountType` are required on a master-data row. Names are
+optional for partial updates, but supplied nonempty names must match the
+recipient type. Account type is inferred from the first digit when parsing.
+Empty optional cells are omitted from parsed rows. Other columns are ignored
+on read and left empty on write: parsing returns the supported field projection,
+not a lossless representation of all 254 fields. Applications must preserve
+the original bytes when they need unsupported bank, payment or reminder fields.
+
+Account labels require `account`, `label` (up to 40 characters), and
+`languageId: "de-DE"`; `longLabel` is optional (up to 300 characters).
+Accounts preserve leading zeros and accept 1 through `accountLength + 1`
+digits, excluding all-zero accounts. Other language IDs are unsupported.
+
+Readers recognize UTF-8 **with BOM**; BOM-less input uses Windows-1252, which
+also handles the shared ISO-8859-1 repertoire. These two legacy encodings cannot
+be reliably distinguished. A UTF-8 file without BOM is treated as legacy text.
+UTF-16/32 input is unsupported. Readers accept EXTF and DATEV's DTVF marker,
+check header 700, category, name, format version, account length and dates, and
+require the declared column count. DATEV's official sample and prose table use
+different heading spellings. Supported columns must be in their declared
+positions with either official spelling; reordered columns fail. Unmapped
+column labels are not compared.
+
+An invalid header or heading shape returns `header: null`, no rows, and issues.
+Once that boundary passes, a bad row is omitted and following rows continue.
+Each issue includes a one-based physical `line` and a `field`; `path` retains
+the zero-based source row index, including rejected rows. When present,
+`column` is the one-based CSV field number. Malformed quotes and invalid UTF-8
+recover at the next physical line; DATEV forbids embedded line breaks. A file
+with only header and headings can be read as zero rows. Readers and writers
+hold the file in memory; applications own upload and row budgets.
+
+The tests read the unmodified official CP1252 examples offline and check
+round trips, field limits and recovery. A live import into DATEV Rechnungswesen
+has not been verified. UTF-8 output supports manual import and
+`accounting:extf-files`; DATEV's KrStaPv app does not support Unicode.
+
+Sources (checked 2026-11-30): DATEV Developer Portal
+[Debitoren/Kreditoren](https://developer.datev.de/de/file-formats/details/datev-format/format-description/debitorskreditors),
+[Sachkontenbeschriftung](https://developer.datev.de/de/file-formats/details/datev-format/format-description/gl-account-description),
+[Header](https://developer.datev.de/de/file-formats/details/datev-format/format-description/header),
+[character set](https://developer.datev.de/de/file-formats/details/datev-format/character-set),
+[Import/Export](https://developer.datev.de/de/file-formats/details/datev-format/importexport),
+and the [official sample archive](https://developer.datev.de/assets/Musterdaten_DATEV_Format_0_7f9322b9cc.zip).
+See the [typed master-data example](../examples/datev-master-data.ts).
 
 ## Generate SEPA credit transfers
 
