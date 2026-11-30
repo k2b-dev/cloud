@@ -42,7 +42,9 @@ export function PolicyForm(props: { editor: CodePolicyEditor; pausedHref: string
         <div>
           <div class="cpo-lbl" id={`${name}-label`}>
             {t().rowLabel({ row })}
-            <span class="cpo-use">{t().usage({ n: e.usage[row] ?? 0 })}</span>
+            <Show when={!e.groupId}>
+              <span class="cpo-use">{t().usage({ n: e.usage[row] ?? 0 })}</span>
+            </Show>
           </div>
           <p class="cpo-cons">
             {e.groupId ? t().defaultIs({ value: e.cellLabel(cellOf(e.draft(), null, row)) }) : t().policyConsequence({ row })}

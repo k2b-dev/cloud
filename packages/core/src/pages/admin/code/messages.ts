@@ -152,12 +152,10 @@ export const codeAdminMessages = i18n.define({
       signOutFailed: "Could not finish signing out. Reload to check your current sign-in, or try signing out again.",
       reload: "Reload",
       decidedBy: ({ who, when }: { who: string; when: string }) => `${who} · ${when}`,
-      automationCount: ({ n }: N) => (n === 1 ? "1 automation" : `${EN(n)} automations`),
       alwaysHuman: "Always needs a person",
       alwaysHumanSub: "These never run unattended. This cannot change.",
       policyUnknownTitle: "Cloud does not know yet whether the policy was saved.",
       checkState: "Check state",
-      whatChanges: "What changes",
       pausesNone: "No automation pauses.",
       pausesNamed: ({ n }: N) =>
         n === 1 ? "1 automation pauses until you approve its version:" : `${n} automations pause until you approve their version:`,
@@ -165,8 +163,6 @@ export const codeAdminMessages = i18n.define({
       // Policy
       policyLead:
         "What automations may do without a person. The policy never extends permissions: an automation may do at most what its person may.",
-      appliesToAll: "Applies to everyone without a group rule",
-      lastChange: ({ who, when }: { who: string; when: string }) => `Last changed by ${who}, ${when}`,
       presetOff: "Off",
       presetOffSub: "No automation runs without a person",
       presetAdmin: "Admin approval",
@@ -194,8 +190,6 @@ export const codeAdminMessages = i18n.define({
       grpAiNet: "Goes outside",
       rowLabel: ({ row }: Row) => ROW_EN[row][0],
       // Rows that go outside describe what they do; the others give examples.
-      rowExample: ({ row }: Row) =>
-        row === "ai" || row === "internet" || row === "public_routes" || row === "owner_data" ? ROW_EN[row][1] : `e.g. ${ROW_EN[row][1]}`,
       usage: ({ n }: N) => (n === 0 ? "not used" : n === 1 ? "1 Code" : `${n} Code`),
       value: ({ value }: { value: CodePolicyValue }) => ({ automatic: "Automatic", admin: "Admin approval", never: "Never" })[value],
       inherit: "As default",
@@ -390,7 +384,6 @@ export const codeAdminMessages = i18n.define({
       databaseUnavailable: "Size unknown: the database cannot be reached right now.",
       mbOf: ({ used, limit }: { used: string; limit: string }) => `${used} of ${limit} MB`,
       ownerCapacity: "Owner's capacity",
-      presetInForce: ({ preset }: { preset: string }) => `Preset “${preset}” applies`,
       group: "Group",
       groupNew: "New group rules",
       rules: "Rules",
@@ -509,12 +502,10 @@ export const codeAdminMessages = i18n.define({
         "Das Abmelden konnte nicht abgeschlossen werden. Lade neu, um deine aktuelle Anmeldung zu prüfen, oder versuche das Abmelden erneut.",
       reload: "Neu laden",
       decidedBy: ({ who, when }: { who: string; when: string }) => `${who} · ${when}`,
-      automationCount: ({ n }) => (n === 1 ? "1 Automation" : `${DE(n)} Automationen`),
       alwaysHuman: "Braucht immer einen Menschen",
       alwaysHumanSub: "Diese Dinge laufen nie unbeaufsichtigt. Das lässt sich nicht ändern.",
       policyUnknownTitle: "Cloud weiß noch nicht, ob die Richtlinie gespeichert ist.",
       checkState: "Stand prüfen",
-      whatChanges: "Was sich ändert",
       pausesNone: "Keine Automation wird pausiert.",
       pausesNamed: ({ n }) =>
         n === 1
@@ -523,8 +514,6 @@ export const codeAdminMessages = i18n.define({
       saveAndPause: ({ n }) => `Speichern und ${n} pausieren`,
       policyLead:
         "Was Automationen ohne Menschen tun dürfen. Die Richtlinie erweitert nie Rechte: Eine Automation darf höchstens, was ihre Person darf.",
-      appliesToAll: "Gilt für alle, die keine Gruppenregel haben",
-      lastChange: ({ who, when }: { who: string; when: string }) => `Zuletzt geändert von ${who}, ${when}`,
       presetOff: "Aus",
       presetOffSub: "Keine Automation läuft ohne Menschen",
       presetAdmin: "Admin gibt frei",
@@ -551,8 +540,6 @@ export const codeAdminMessages = i18n.define({
       grpAsk: "Fragt sonst nach",
       grpAiNet: "Geht nach außen",
       rowLabel: ({ row }: Row) => ROW_DE[row][0],
-      rowExample: ({ row }: Row) =>
-        row === "ai" || row === "internet" || row === "public_routes" || row === "owner_data" ? ROW_DE[row][1] : `z. B. ${ROW_DE[row][1]}`,
       usage: ({ n }: N) => (n === 0 ? "nicht genutzt" : n === 1 ? "1 Code" : `${n} Code`),
       value: ({ value }: { value: CodePolicyValue }) => ({ automatic: "Automatisch", admin: "Admin gibt frei", never: "Nie" })[value],
       inherit: "Wie Standard",
@@ -740,7 +727,6 @@ export const codeAdminMessages = i18n.define({
       databaseUnavailable: "Größe unbekannt: Die Datenbank ist gerade nicht erreichbar.",
       mbOf: ({ used, limit }) => `${used} von ${limit} MB`,
       ownerCapacity: "Kontingent des Besitzers",
-      presetInForce: ({ preset }) => `Voreinstellung „${preset}“ gilt`,
       group: "Gruppe",
       groupNew: "Neue Gruppenregeln",
       rules: "Regeln",

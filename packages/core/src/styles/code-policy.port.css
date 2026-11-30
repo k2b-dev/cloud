@@ -370,6 +370,8 @@
 /* ── groups: the list with its bar, the open group's rows beside it (mock `.bar`, `.lrow`) ── */
 .cpo-list {
   display: block;
+  flex: 1;
+  min-width: 0;
   height: 100%;
   overflow: auto;
 }
@@ -432,7 +434,7 @@ a.cpo-lrow:hover {
     display: none;
   }
 }
-@container (max-width: 760px) {
+@container (max-width: 600px) {
   .cpo-presets {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -447,7 +449,11 @@ a.cpo-lrow:hover {
   }
   .cpo-choice {
     justify-self: start;
-    flex-wrap: wrap;
+    max-width: 100%;
+  }
+  /* a group's four values stay on one line on the phone: narrower segments, never a value alone on a second line */
+  .cpo-choice label {
+    padding: 0 8px;
   }
   .cpo-was {
     text-align: left;
@@ -466,5 +472,13 @@ a.cpo-lrow:hover {
   .cpo-unsaved {
     padding: 12px 16px;
     flex-wrap: wrap;
+  }
+  /* the sentence takes the whole line; Discard and Save stand under it, Save at the end (the mockup squeezed the
+     sentence beside both buttons into a column of single words) */
+  .cpo-unsaved .cpo-w {
+    flex-basis: 100%;
+  }
+  .cpo-unsaved [data-primary] {
+    margin-left: auto;
   }
 }

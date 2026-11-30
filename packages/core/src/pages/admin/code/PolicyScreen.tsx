@@ -1,4 +1,4 @@
-import { formatDate, formatDateTime } from "@k2b/cloud/shared";
+import { formatDateTime } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { Avatar, Bar, Button, Canvas, Dialog, Digest, Empty, Facts, Icon, Lookup, Pane, Row, Section, StatusRow, Text } from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
@@ -139,7 +139,16 @@ export default function PolicyScreen(props: PolicyScreenProps) {
                 <div>{what}</div>
                 <div class="cpo-w">{`${entry.by ?? t().unknownAuthor} · ${how}`}</div>
               </div>
-              <span class="cpo-w">{formatDate(entry.at, props.dateConfig)}</span>
+              <span class="cpo-w">
+                {
+                  // a day of this year, short, as the mockup has it ("29.11.")
+                  new Intl.DateTimeFormat(props.dateConfig.locale, {
+                    day: "2-digit",
+                    month: "2-digit",
+                    timeZone: props.dateConfig.timeZone,
+                  }).format(new Date(entry.at))
+                }
+              </span>
             </div>
           );
         }}
