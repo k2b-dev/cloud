@@ -1,0 +1,138 @@
+import { Database } from "bun:sqlite";
+import { describe, expect, test } from "bun:test";
+import { GridsBase, importBase } from "./base";
+import { anna, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
+import { compileSql, conditionSql, evaluate } from "./formula";
+import { MemoryHost } from "./memory-store";
+import type { BaseSchema, Field, Formula } from "./model";
+import { parseSchema } from "./schema";
+import { type BaseStore, GridsDbError, type Host, type Result, type Statement } from "./store";
+
+const code = async (p: Promise<unknown>) =>
+  p.then(
+    () => "ok",
+    (e: unknown) => (e instanceof GridsDbError ? e.code : Promise.reject(e)),
+  );
+
+describe("rules compile to SQL that Grids writes itself", () => {
+  const fields: Field[] = [
+    { name: "a", type: "money", currency: "EUR" },
+    { name: "b", type: "money", currency: "EUR" },
+    { name: "served", type: "date" },
+    { name: "issued", type: "date" },
+    { name: "kind", type: "select", options: ["invoice", "reversal"] },
+    { name: "c", type: "decimal", scale: 3 },
+  ];
+  const q = (n: string) => `"${n}"`;
+
+  test("text and date comparisons quote literals, number comparisons align scales", () => {
+    expect(conditionSql({ op: "lte", args: [{ ref: "served" }, { ref: "issued" }] }, fields, q)).toBe('("served" <= "issued")');
+    expect(conditionSql({ op: "eq", args: [{ ref: "kind" }, { text: "it's" }] }, fields, q)).toBe(`("kind" = 'it''s')`);
+    expect(conditionSql({ op: "gt", args: [{ ref: "a" }, { const: "1.5" }] }, fields, q)).toBe('(("a") > (15) * 10)');
+  });
+
+  test("unknown fields and comparisons SQL cannot express exactly are refused", () => {
+    expect(() => conditionSql({ op: "empty", ref: "nope" }, fields, q)).toThrow("unknown field");
+    expect(() => conditionSql({ op: "eq", args: [{ ref: "a" }, { op: "div", args: [{ ref: "b" }, { ref: "a" }] }] }, fields, q)).toThrow(
+      "cannot be checked",
+    );
+  });
+
+  // Regression: denominators were aligned on the larger one, which is wrong once a constant divisor leaves 3, 7, …
+  test("a sum with a division by a constant aligns on the least common multiple", () => {
+    const db = new Database(":memory:");
+    const formula: Formula = { op: "add", args: [{ op: "div", args: [{ ref: "a" }, { const: "3" }] }, { ref: "c" }] };
+    const exact = compileSql(formula, fields, (n) => `:${n}`)!;
+    for (const [a, c] of [
+      [100, 1],
+      [1000, 7],
+      [-250, 33],
+    ] as const) {
+      const sql = db.query(`SELECT (${exact.n}) AS n`).get({ ":a": a, ":c": c }) as { n: number };
+      const want = evaluate(formula, { a, c }, fields);
+      // n / d from SQL equals the exact rational.
+      expect(BigInt(sql.n) * want.d).toBe(want.n * exact.d);
+    }
+  });
+});
+
+describe("a schema from outside cannot change generated SQL", () => {
+  const good = JSON.parse(JSON.stringify(invoicesSchema)) as BaseSchema;
+  test("the example schema parses", () => {
+    expect(parseSchema(good).tables.map((t) => t.name)).toEqual(["customer", "invoice", "payment"]);
+  });
+  test("raw SQL rules, text where numbers go into DDL, and odd names are refused", () => {
+    const withSql = { ...good, tables: [{ ...good.tables[2], rules: { checks: [{ name: "x", sql: "1=1", message: "x" }] } }] };
+    const lengthText = {
+      version: 1,
+      tables: [{ name: "t", label: "T", rules: {}, fields: [{ name: "n", type: "text", maxLength: "1) OR (1" }] }],
+    };
+    const quoted = { version: 1, tables: [{ name: 't"x', label: "T", rules: {}, fields: [] }] };
+    const internal = { version: 1, tables: [{ name: "grids_audit", label: "T", rules: {}, fields: [] }] };
+    for (const bad of [withSql, lengthText, quoted, internal]) expect(() => parseSchema(bad)).toThrow(GridsDbError);
+  });
+});
+
+describe("import reads only real tables", () => {
+  test("a file whose audit table is a view is refused", async () => {
+    const host = new MemoryHost();
+    const base = await GridsBase.create(host, "src", invoicesSchema, frozenClock());
+    const file = await base.store.exportFile();
+    const hostile = Database.deserialize(file);
+    hostile.run("DROP TABLE grids_audit");
+    hostile.run(
+      "CREATE VIEW grids_audit AS SELECT 1 AS id, '' AS at, '' AS actor, '' AS table_name, 1 AS row_id, '' AS op, '' AS before, '' AS after",
+    );
+    expect(await code(importBase(host, "dst", new Uint8Array(hostile.serialize()), frozenClock()))).toBe("import");
+  });
+});
+
+/** Counts round trips, the unit rsql bills per request. */
+class CountingHost implements Host {
+  readonly kind = "counting";
+  calls = { transaction: 0, query: 0 };
+  private readonly inner = new MemoryHost();
+  private wrap(store: BaseStore): BaseStore {
+    const calls = this.calls;
+    return {
+      name: store.name,
+      transaction: (s: Statement[]): Promise<Result[]> => (calls.transaction++, store.transaction(s)),
+      query: (sql: string, params?: Statement["params"]) => (calls.query++, store.query(sql, params)),
+      exportFile: () => store.exportFile(),
+      duplicate: (t: string) => store.duplicate(t),
+    };
+  }
+  async create(name: string) {
+    return this.wrap(await this.inner.create(name));
+  }
+  async importFile(name: string, file: Uint8Array) {
+    return this.wrap(await this.inner.importFile(name, file));
+  }
+}
+
+describe("hot paths have a fixed number of round trips", () => {
+  test("insert 1, read 1, update 2, finalise 2", async () => {
+    const host = new CountingHost();
+    const base = await GridsBase.create(host, "count", invoicesSchema, frozenClock());
+    const customer = await base.insert(anna, "customer", { name: "Mia Lindqvist" });
+    const measure = async (fn: () => Promise<unknown>) => {
+      host.calls.transaction = 0;
+      host.calls.query = 0;
+      await fn();
+      return host.calls.transaction + host.calls.query;
+    };
+    let id = 0;
+    expect(
+      await measure(async () => {
+        id = await base.insert(anna, "invoice", { customer_id: customer, issue_date: "2026-11-30", kind: "invoice", lines: sampleLines });
+      }),
+    ).toBe(1);
+    expect(await measure(() => base.get("invoice", id))).toBe(1);
+    expect(await measure(() => base.update(anna, "invoice", id, { order_ref: "PO-1" }))).toBe(2);
+    expect(
+      await measure(() =>
+        base.update(anna, "invoice", id, { vat_total: 4055, gross_total: 25787, pdf: "file:a", einvoice: "file:b" }, { finalize: true }),
+      ),
+    ).toBe(2);
+  });
+});

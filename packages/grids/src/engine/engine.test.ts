@@ -1,0 +1,14 @@
+import { automationSuite } from "./automation.suite";
+import { MemoryHost } from "./memory-store";
+import { propertySuite } from "./property.suite";
+import { recipeSuite } from "./recipe.suite";
+import { rulesSuite } from "./rules.suite";
+import { sumsSuite } from "./sums.suite";
+
+// The engine against SQLite in process; engine.integration.test.ts runs the same suites against rsql.
+const host = new MemoryHost();
+rulesSuite(host);
+sumsSuite(host);
+propertySuite(host);
+recipeSuite(host);
+automationSuite(host);
