@@ -677,9 +677,12 @@ export const CloudResourceViewSchema = z
       .string()
       .trim()
       .min(1)
-      .max(120)
+      .max(200)
+      .regex(/^[^\n\r]*$/, "One line")
       .optional()
-      .describe("Where the resource lives, in the caller's locale, such as a mailbox or a base: 'Rechnungen 2026'."),
+      .describe(
+        "Where the resource lives, as the caller sees it, without a date: a mailbox, a base, a notebook, a folder path ('Rechnungen 2026').",
+      ),
     priority: z.number().int().min(0).max(9).optional().describe("App-local relevance hint from zero to nine."),
     metadata: z.array(CloudResourceMetadataSchema).max(20).optional().describe("Small structured metadata shown with the result."),
     links: z.array(CapabilitySemanticLinkSchema).min(1).max(10).describe("Semantic links for the resource."),

@@ -97,7 +97,7 @@ export const SearchItemSchema = z.object({
   context: CloudResourceReferenceSchema.shape.context,
   status: CloudResourceReferenceSchema.shape.status,
   /** Where the result lives, such as a mailbox or a base; the preview's head says "in <location>". */
-  location: z.string().min(1).max(120).optional(),
+  location: z.string().min(1).max(200).optional(),
   preview: z.string().optional(),
   icon: z.string().optional(),
   priority: z.number().int().min(0).max(9).optional(),
