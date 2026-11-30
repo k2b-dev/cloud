@@ -1,0 +1,6 @@
+### A stale weight hid a Mail suite that filled a unit shard alone
+
+- **What happened:** Unit shard 1 ran out of its 20-minute budget inside `@k2b/cloud-app-mail rest` on a runner about twice as slow as usual (#4684). The PR under test did not touch Mail.
+- **Root cause:** `scripts/test-weights.json` weighed Mail rest at 778 s, just under the 810-s cap for one unit suite (nine tenths of the 15-min target). In 46 runs it took 660 s at the median and up to 959 s. One suite of that size leaves a shard no room for a slow runner, and the planner cannot split it. `@k2b/ui v2` had grown the same way: 879 s at most, weighed at 764 s.
+- **Error class:** The cap only sees the weights. When the table is not refreshed, a suite can grow past the cap, and the check stays green.
+- **Guard:** The existing cap test in `scripts/run-tests.test.ts` (no unit suite above 810 s) fails as soon as the table holds fresh times. This fix refreshed the unit table from twelve runs, and the test then named `@k2b/ui v2`. Mail rest now runs as `shell`, `code-v2` and `rest` (at most 457, 275 and 228 s), and `@k2b/ui v2` as `v2` and `v2-islands-recipes` (673 and 206 s). Unit tests run in fifteen shards. When a suite runs more than 1.2 times its weight, its shard names it; refresh the table with `bun scripts/test-weights.ts --run <id>` before that suite reaches the cap.

@@ -201,7 +201,7 @@ Action. Read the `core` SDK declarations for the current inputs:
 | `sheet.toOds({ name, sheets })` | OpenDocument spreadsheet of plain cells. Worksheet names are unique, at most 31 characters. |
 | `finance.datev({ name, batch })` | DATEV CSV using stdlib's validation and exact amount strings. |
 | `finance.sepa({ name, batch })` | SEPA SCT XML using stdlib's validation and exact amount strings. |
-| `chart.render({ name, chart })` | SVG from the same checked chart description as Code pages, including a title. |
+| `chart.render({ name, chart })` | SVG from the same checked chart description as capability views, including a title. |
 
 Each helper is an alias of an ordinary versioned Core read Query under
 `core.file.*.v1`. The checker records its operation and `read` policy. File

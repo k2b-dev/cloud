@@ -117,6 +117,27 @@ describe(`Markdown links in ${browserName}`, () => {
     expect(result.fragments).toBeGreaterThanOrEqual(2);
   });
 
+  test("a web link's host stands after its words, quieter and without the underline", async () => {
+    const host = await page.evaluate(() => {
+      const link = document.querySelector<HTMLElement>('#md a[data-link="web"]')!;
+      const shown = link.querySelector<HTMLElement>(".k2b-text-link__host");
+      if (!shown) return null;
+      const words = link.firstChild!;
+      const range = document.createRange();
+      range.selectNodeContents(words);
+      // after the last line of the words: further right on that line, or on a line below it
+      const last = [...range.getClientRects()].at(-1)!;
+      const box = shown.getBoundingClientRect();
+      return {
+        after: box.top >= last.bottom - 1 || (box.top < last.bottom && box.left >= last.right),
+        quieter: getComputedStyle(shown).color !== getComputedStyle(link).color,
+        underline: getComputedStyle(shown).textDecorationLine,
+        name: link.getAttribute("aria-label")?.endsWith(`(${shown.textContent})`),
+      };
+    });
+    expect(host).toEqual({ after: true, quieter: true, underline: "none", name: true });
+  });
+
   test("pills keep prose ink and a neutral fill; only the icon carries the type colour", async () => {
     const colours = await page.evaluate(() => {
       const root = document.getElementById("md")!;
