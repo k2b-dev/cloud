@@ -45,6 +45,12 @@ In the head `Bar start`, such as a record opened beside a list, it is the identi
 
 <Props of="RecordHead RecordFact RecordId" />
 
+### PaneName
+
+The name of an open object in its pane's head: while the object's own head (the first part of the pane) is in sight, the place shows what it holds, such as "4 von 12"; once that head scrolled away, the object's name stands there, cut with "…". Both share one place, so the head never moves. Put it in the head `Bar`'s `start` of a `Pane detail`.
+
+<Props of="PaneName" />
+
 ### Cells
 
 Two to four key statements side by side, with the area's colour; one under the other on the phone.

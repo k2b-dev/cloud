@@ -30,7 +30,16 @@ describe("explicit first-login acceptance", () => {
     const dom = createDomTestHarness();
     const { default: Consent } = await import("../src/pages/auth/ConsentForm.island");
     const dispose = render(
-      () => createComponent(Consent, { userId: "user-1", version: "a".repeat(64), redirectTo: "/app/contacts" }),
+      () =>
+        createComponent(Consent, {
+          userId: "user-1",
+          version: "a".repeat(64),
+          redirectTo: "/app/contacts",
+          documents: [
+            { kind: "terms", href: "/legal/terms", meta: "About 6 minutes" },
+            { kind: "privacy", href: "/legal/privacy", meta: "About 9 minutes" },
+          ],
+        }),
       dom.root,
     );
     cleanup = () => {
@@ -66,10 +75,11 @@ describe("explicit first-login acceptance", () => {
     const navigated = new Promise<string>((done) => {
       spyOn(dom.window.location, "assign").mockImplementation((url) => done(String(url)));
     });
-    Array.from(dom.root.querySelectorAll("button"))
-      .find((b) => b.textContent?.includes("Cancel and sign out"))!
+    Array.from(dom.root.querySelectorAll("a"))
+      .find((link) => link.textContent?.includes("Cancel and sign out"))!
       .click();
-    expect(await navigated).toBe("/auth/login");
+    // the sign-in says it signed out
+    expect(await navigated).toBe("/auth/login?signedOut=1");
     expect(signOut.mock.calls.map(([userId]) => userId)).toEqual(["user-1"]);
   });
   test("network failure retains the choice and permits a retry without showing success", async () => {

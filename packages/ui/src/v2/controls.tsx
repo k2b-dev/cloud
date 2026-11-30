@@ -72,7 +72,8 @@ export type FieldProps = {
   required?: boolean;
   /**
    * One quiet deed for this field at the end of its label line, such as "Auf Standard zurücksetzen": a text button of
-   * the label line's 20 px, so the field keeps its height with and without it. It takes the place of `optional`.
+   * the label line's 20 px, so the field keeps its height with and without it. It takes the place of `optional`. With
+   * `href` it is a way elsewhere, such as "Passwort vergessen?", and reads as a link, in the link colour.
    */
   action?: Action;
   /** The one control: `Input`, `Select`, `DateInput`, `Choice`, `Rating`, `TagsInput`, `ImageInput`, `CodeInput`, `Slider` or `ColorInput`. */
@@ -184,6 +185,10 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
     <Show when={props.error ?? props.hint}>
       {(text) => (
         <span class="k2-field-message" id={message} data-error={props.error ? "" : undefined} role={props.error ? "alert" : undefined}>
+          {/* an error carries its sign before its words, never its colour alone */}
+          <Show when={props.error}>
+            <Icon name="alert-circle" />
+          </Show>
           {text()}
         </span>
       )}
@@ -258,7 +263,8 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
   );
 };
 
-const useField = () => useContext(FieldContext);
+/** The field around a control, if any: its ids, its name and whether it is required. */
+export const useField = () => useContext(FieldContext);
 
 type InputBase = {
   /** The text in the field. */
@@ -461,11 +467,22 @@ export const Input = (props: InputProps) => {
   const head = props.type === "search" ? useContext(HeadSearchContext)?.(props, () => end()) : undefined;
   // the end is made once, here (reading the prop twice would make its JSX twice)
   const end = resolveChildren(() => props.end);
+  // The browser honours `autofocus` once, for the server's markup. A field made again in the browser (an island
+  // renders anew) takes the focus itself, unless the person already put it elsewhere; the page does not scroll for it.
+  let control: HTMLInputElement | HTMLTextAreaElement | undefined;
+  onMount(() => {
+    if (!props.autofocus || !control) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== control) return;
+    control.focus({ preventScroll: true });
+  });
   const shared = () => ({
     id: field?.control,
     name: props.name ?? field?.name,
     form: props.form,
-    autofocus: props.autofocus,
+    // in the server's markup only: a browser that honours a late attribute itself (WebKit) would take the focus from
+    // where the person put it; a field made in the browser focuses itself on mount (below)
+    autofocus: isServer ? props.autofocus : undefined,
     placeholder: props.placeholder,
     value: props.value ?? "",
     "aria-label": field ? undefined : props.label,
@@ -518,6 +535,7 @@ export const Input = (props: InputProps) => {
             {...shared()}
             ref={(element) => {
               input = element;
+              control = element;
               forwardRef(props.ref, element);
             }}
             tabIndex={hosted() ? -1 : undefined}
@@ -539,6 +557,7 @@ export const Input = (props: InputProps) => {
           {...shared()}
           rows={rowsFor(props.value, props.rows)}
           ref={(element) => {
+            control = element;
             forwardRef(props.ref, element);
             if (!sizesToText()) followText(element, () => props.value);
           }}

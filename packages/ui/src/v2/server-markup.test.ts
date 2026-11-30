@@ -14,6 +14,8 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { Pane, Tiles, Workspace } = await import("./layout");
 const { Input } = await import("./controls");
 const { List, Row, Text } = await import("./content");
+const { CodeFigure } = await import("./components");
+const { Button } = await import("./button");
 const { Empty } = await import("./states");
 const { Heat } = await import("./heat");
 
@@ -131,6 +133,40 @@ test("a text field sends autocomplete, length, keyboard, spelling and capitals i
   );
 });
 
+test("a code figure shows the code in groups and reads it sign by sign with what it is for", () => {
+  const markup = renderToString(() => createComponent(CodeFigure, { value: "123456", label: "Vergleichscode" }));
+  expect(markup).toContain(">Vergleichscode: 1 2 3 4 5 6</span>");
+  expect([...markup.matchAll(/<span aria-hidden="true">(\d+)<\/span>/g)].map((match) => match[1])).toEqual(["123", "456"]);
+});
+
+// A page of one task (a code to enter) focuses its field before any script runs; a field elsewhere does not.
+test("a text field takes the focus from the server's markup only when it says so, and sends a form it does not stand in", () => {
+  const input = (props: { autofocus?: boolean; form?: string }) =>
+    renderToString(() => createComponent(Input, { label: "Code", name: "user_code", ...props })).match(/<input[^>]*>/)?.[0] ?? "";
+  expect(input({ autofocus: true, form: "code-form" })).toMatch(/autofocus/);
+  expect(input({ autofocus: true, form: "code-form" })).toContain('form="code-form"');
+  expect(input({})).not.toMatch(/autofocus|form=/);
+});
+
+test("a submit button sends the form and the answer it names; a link carries none of them", () => {
+  const button = renderToString(() =>
+    createComponent(Button, { type: "submit", form: "decision", name: "decision", value: "deny", children: "Ablehnen" }),
+  );
+  for (const attribute of ['type="submit"', 'form="decision"', 'name="decision"', 'value="deny"']) expect(button).toContain(attribute);
+  const link = renderToString(() =>
+    createComponent(Button, { href: "/", form: "decision", name: "decision", value: "deny", children: "Start" }),
+  );
+  expect(link).not.toMatch(/form=|name=|value=/);
+});
+
+// Terms beside a form open in a new tab, so what was filled in stays; other links open in place.
+test("text that leads somewhere opens a new tab only when asked", () => {
+  const link = (newTab?: boolean) =>
+    renderToString(() => createComponent(Text, { href: "/legal/terms", newTab, children: "Nutzungsbedingungen" }));
+  expect(link(true)).toMatch(/<a[^>]*target="_blank"[^>]*rel="noopener"/);
+  expect(link()).not.toMatch(/target=|rel=/);
+});
+
 // A page to read, not to arrange (a visitor page, a wall screen): a fixed width keeps the column, without a grip.
 test("a fixed width keeps a column and a table column without a grip", async () => {
   const { Table } = await import("./content");
@@ -222,6 +258,23 @@ test("a Workspace brings the page's live region in its server markup: a status a
   expect(markup).toContain('data-k2-part="Announcer"');
   expect(markup).toMatch(/role="status"[^>]*aria-live="polite"/);
   expect(markup).toMatch(/role="alert"[^>]*aria-live="assertive"/);
+});
+
+// What spans every column comes with the first markup, between the head and the columns, so nothing moves later.
+test("a Workspace sends its top across the columns in the server's markup, between its head and its panes", () => {
+  const markup = renderToString(() =>
+    createComponent(Workspace, {
+      get top() {
+        return createComponent(Text, { children: "41 Hosts aus FreeIPA" });
+      },
+      get children() {
+        return createComponent(Pane, { label: "Liste", children: "" });
+      },
+    }),
+  );
+  expect(markup).toMatch(/<div class="k2-slot" data-slot="top">.*41 Hosts aus FreeIPA.*<\/div>.*data-k2-part="Pane"/s);
+  const without = renderToString(() => createComponent(Workspace, { children: createComponent(Pane, { label: "Liste", children: "" }) }));
+  expect(without).not.toContain('data-slot="top"');
 });
 
 // The button that puts the sidebar away ends the first Nav's title row, from the server on; a second Nav and a sidebar
@@ -517,4 +570,10 @@ test("a button with a person draws the avatar it was given in place of its symbo
   expect(markup).toContain(">MS<");
   // the person takes the symbol's place
   expect(markup).not.toContain("ti-user");
+});
+
+test("a field that takes the focus says so in the server's markup, so the first page already has it there", () => {
+  const markup = renderToString(() => createComponent(Input, { autofocus: true, value: "" }));
+  expect(markup).toMatch(/<input[^>]* autofocus[ >=]/);
+  expect(renderToString(() => createComponent(Input, { value: "" }))).not.toContain("autofocus");
 });

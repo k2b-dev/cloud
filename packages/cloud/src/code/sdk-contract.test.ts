@@ -115,6 +115,7 @@ test("manifest SDK names are generic, validated, hash-covered and distinct from 
   for (const sdkExportName of [
     "app",
     "db",
+    "kv",
     "http",
     "constructor",
     "default",

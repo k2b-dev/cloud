@@ -487,7 +487,9 @@ describe("measureV2Layout", () => {
         `<div class="k2-row" data-lines="3"><span class="k2-row-l1">Holzwerk Brandt</span><span class="k2-row-l2">Angebot</span>` +
         `<span class="k2-row-l3" data-probe="preview" style="max-width:120px;${line}">Guten Tag Frau Solberg, die Platten können wir liefern</span></div>` +
         // The title of a two-line row may wrap: it is what the row is about.
-        `<div class="k2-row" data-lines="2"><span class="k2-row-l1" style="max-width:120px">Quittung Q-2611-00021 wartet auf Unterschrift</span><span class="k2-row-l2">seit 18. Nov.</span></div>`,
+        `<div class="k2-row" data-lines="2"><span class="k2-row-l1" style="max-width:120px">Quittung Q-2611-00021 wartet auf Unterschrift</span><span class="k2-row-l2">seit 18. Nov.</span></div>` +
+        // A long name a part of the button shortens on purpose with "…", as a base switcher does: the part's own clip.
+        `<div class="row"><button type="button" class="k2-btn" data-k2-part="Button" aria-label="Base wechseln, aktuell Ersatzteilverwaltung" style="width:140px"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Ersatzteilverwaltung-und-Reparaturdokumentation</span></button></div>`,
     );
 
   test(
@@ -538,6 +540,27 @@ describe("measureV2Layout", () => {
       } finally {
         await green.close();
         await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "the outline looks through a wrapper without a box (an island) and passes over a form that draws nothing; a plain box stays a problem",
+    async () => {
+      const pane = (inner: string) =>
+        `<section class="k2-pane" data-k2-part="Pane" aria-label="Anmelden"><div class="k2-scroll">${inner}</div></section>`;
+      const band = '<section class="k2-band" data-k2-part="Band"><span class="k2-text" data-k2-part="Text">Mia</span></section>';
+      const island = await open(pane(`<solid-island style="display:contents"><form id="f" hidden></form>${band}</solid-island>`));
+      const plain = await open(pane(`<div>${band}</div>`));
+      try {
+        const clean = await describeV2Page(island);
+        expect(clean.includes("Problems (") ? clean : "").toBe("");
+        expect(clean).toContain("Band");
+        expect(await describeV2Page(plain)).toContain("plain <div> in Pane");
+      } finally {
+        await island.close();
+        await plain.close();
       }
     },
     TEST_TIMEOUT,

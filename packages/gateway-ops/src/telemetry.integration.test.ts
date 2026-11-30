@@ -62,3 +62,27 @@ dbTest("listTelemetryEvents pages events that share one timestamp exactly once, 
     await sql`DELETE FROM gateway.telemetry_events WHERE app_id = ${appId}`;
   }
 });
+
+dbTest("gatewayLastDay reads one state per hour of the last 24 from the rollups: failing, slow or erring, fine, quiet", async () => {
+  const { gatewayLastDay } = await import("./telemetry");
+  const appId = `test-${crypto.randomUUID()}`;
+  // a day long past, so the rows of other tests stand outside its window
+  const now = new Date("2001-01-01T12:30:00Z");
+  try {
+    await sql`
+      INSERT INTO gateway.telemetry_rollups_minute (bucket, app_id, route_prefix, method, status_code, request_count, error_count, slow_count)
+      VALUES
+        ('2001-01-01T09:00:00Z', ${appId}, '/x', 'GET', 200, 100, 2, 0),
+        ('2001-01-01T10:05:00Z', ${appId}, '/x', 'GET', 500, 100, 10, 0),
+        ('2001-01-01T11:10:00Z', ${appId}, '/x', 'GET', 200, 100, 0, 0),
+        ('2000-12-31T12:59:00Z', ${appId}, '/x', 'GET', 500, 100, 100, 0)
+    `;
+    const day = await gatewayLastDay(now);
+    expect(day).toHaveLength(24);
+    // the window ends with the current hour (12:00–13:00) and starts 24 hours before; the failing minute before it is out
+    expect(day.slice(20)).toEqual(["warn", "bad", "ok", "none"]);
+    expect(day.slice(0, 20).every((hour) => hour === "none")).toBe(true);
+  } finally {
+    await sql`DELETE FROM gateway.telemetry_rollups_minute WHERE app_id = ${appId}`;
+  }
+});

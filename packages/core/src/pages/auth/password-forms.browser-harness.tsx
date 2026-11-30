@@ -16,7 +16,7 @@ render(
   () => (
     <LocaleProvider locale={document.documentElement.lang || "en"}>
       {window.location.pathname === "/auth/login-form" ? (
-        <LoginForm defaultUsername="eva" redirectTo={redirectTo} />
+        <LoginForm frame={{ title: "Sign in", help: [] }} defaultUsername="eva" redirectTo={redirectTo} />
       ) : window.location.pathname === "/auth/new-password" ? (
         <NewPasswordForm defaultUsername="eva" redirectTo={redirectTo} signOutFailed={signOutFailed} />
       ) : (

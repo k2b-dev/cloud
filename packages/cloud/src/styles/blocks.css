@@ -181,6 +181,13 @@
   font-weight: 500;
 }
 
+/* 9 px between paragraphs, as the approved search preview (cloud-dev/v2-global-search v9) sets them */
+.k2b-ui .cloud-blocks__paragraphs {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+}
+
 .k2b-ui .cloud-blocks__text,
 .k2b-ui .cloud-blocks__hint {
   margin: 0;

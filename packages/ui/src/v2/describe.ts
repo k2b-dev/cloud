@@ -339,7 +339,9 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
             .map((chip) => `[${chip.getAttribute("data-status") ? `${chip.getAttribute("data-status")} ` : ""}${quote(chip.textContent)}]`);
           const select = element.querySelector(".k2-mark, [data-k2-mark]") ? " select-all" : "";
           if (element.hasAttribute("data-selecting")) return `StatusRow selecting ${quote(lead)}: ${end ? words(end).join(" ") : ""}`;
-          return `StatusRow ${quote(lead)}${marks.length ? ` ${marks.join(" ")}` : ""}${facts.length ? ` · ${facts.join(" · ")}` : ""}${select}${end ? ` | ${words(end).join(" ")}` : ""}`;
+          // the state the statement's sign shows: StatusRow warn "2 Quellen brauchen dich"
+          const sign = element.querySelector(".k2-status-sign")?.getAttribute("data-status");
+          return `StatusRow ${sign ? `${sign} ` : ""}${quote(lead)}${marks.length ? ` ${marks.join(" ")}` : ""}${facts.length ? ` · ${facts.join(" · ")}` : ""}${select}${end ? ` | ${words(end).join(" ")}` : ""}`;
         }
         const startWords = start ? words(start) : [];
         const endWords = end ? words(end) : [];
@@ -359,7 +361,8 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       }
       case "Band": {
         const tone = element.getAttribute("data-tone");
-        return `Band${tone ? ` ${tone}` : ""}${label ? ` ${quote(label)}` : ""}${rest().length ? `: ${rest().join(" ")}` : ""}`;
+        const print = element.hasAttribute("data-print-region") ? " print" : "";
+        return `Band${tone ? ` ${tone}` : ""}${print}${label ? ` ${quote(label)}` : ""}${rest().length ? `: ${rest().join(" ")}` : ""}`;
       }
       case "Cells": {
         const cells = [...element.querySelectorAll("[data-k2-part='Cells.Cell']")].map(
@@ -521,13 +524,22 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       if (node.nodeType === 3 && node.textContent?.trim() && owner === "Band")
         problems.push(`loose text ${quote(node.textContent, 30)} in Band: put it in <Text>`);
       if (node.nodeType !== 1) continue;
-      const child = node as Element;
-      // the rule a primitive makes for itself (a split's context column): part of that primitive, not the screen's
-      if (ownedChild(child) || child.matches("style[data-k2-rule]")) continue;
-      problems.push(
-        `plain <${child.tagName.toLowerCase()}> in ${where} ${quote(child.textContent, 30)}: no primitive owns it; use Band, Section, Group, List, Table, Notice or Text`,
-      );
+      checkChild(node as Element, where);
     }
+  };
+  // On a laid-out page, an element that draws nothing at this width is no part of it (a form whose fields name it), and
+  // one without a box of its own (`display: contents`, such as the wrapper of an island) is looked through: its
+  // children stand in the container.
+  const checkChild = (child: Element, where: string) => {
+    // the rule a primitive makes for itself (a split's context column): part of that primitive, not the screen's
+    if (ownedChild(child) || child.matches("style[data-k2-rule]")) return;
+    if (options.layout && child.getClientRects().length === 0) {
+      if (getComputedStyle(child).display === "contents") for (const inner of child.children) checkChild(inner, where);
+      return;
+    }
+    problems.push(
+      `plain <${child.tagName.toLowerCase()}> in ${where} ${quote(child.textContent, 30)}: no primitive owns it; use Band, Section, Group, List, Table, Notice or Text`,
+    );
   };
 
   const visit = (element: Element, depth: number) => {
@@ -664,7 +676,24 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
         labelStyle.position === "absolute" &&
         (labelStyle.clipPath !== "none" || labelStyle.clip !== "auto");
       if (visuallyHidden) continue;
-      if (label.scrollWidth > label.clientWidth + 1 || shown.right > box.right + 0.5)
+      // A label is cut where it clips its words (its scroll width only counts then: an empty hit area around a small
+      // button on a touch screen widens it without cutting anything) or where its words run past the control's edge.
+      // Words a part inside shortens on purpose (its own clip, such as a name that ends in "…") are that part's.
+      const clips = labelStyle.overflowX !== "visible" && label.scrollWidth > label.clientWidth + 1;
+      const clippedInside = (node: Node) => {
+        for (let up = node.parentElement; up && up !== label; up = up.parentElement)
+          if (getComputedStyle(up).overflowX !== "visible") return true;
+        return false;
+      };
+      const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+      let spills = false;
+      for (let text = walker.nextNode(); text && !spills; text = walker.nextNode()) {
+        if (!text.textContent?.trim() || clippedInside(text)) continue;
+        const words = document.createRange();
+        words.selectNodeContents(text);
+        spills = Array.from(words.getClientRects()).some((r) => r.width > 0 && (r.left < box.left - 0.5 || r.right > box.right + 0.5));
+      }
+      if (clips || spills || shown.right > box.right + 0.5)
         problems.push(
           `${part(control) || "control"} ${quote(control.getAttribute("aria-label") ?? control.textContent, 30)} cuts its label: give it the room of its whole label`,
         );

@@ -135,6 +135,13 @@ export type WorkspaceProps = {
   sidebarCollapsed?: boolean;
   /** The head across the main column: a `Bar` (56 px here) with tabs or a path and the actions. */
   head?: JSX.Element;
+  /**
+   * What stands across every column under the head, above a list and its open detail alike: the page as a whole, such
+   * as a mirror's figure with its last sync and its exceptions (a `Band`, or the `Canvas` of a port). It keeps its
+   * place and its height when a detail opens or closes, from the server's markup on. On the phone it scrolls away with
+   * the page, and while a detail is the page it gives way, as the list does.
+   */
+  top?: JSX.Element;
   /** The main action; on the phone it floats at the bottom right. `onClick` needs the Workspace in an island. */
   primary?: Action;
   /**
@@ -166,6 +173,12 @@ export type WorkspaceProps = {
    * gives no accent, and the app's colour stands.
    */
   accent?: PageAccent;
+  /**
+   * The workspace lays its content on the page itself, without its card: no surface, edge or corners, and no line
+   * under its head. For a page of tiles that are cards of their own, such as a start page's widgets on the page's
+   * background. A page with lists, tables or a reader keeps the card.
+   */
+  plain?: boolean;
   /**
    * A `Pane` or `Pane.Split`, written inside the Workspace: its columns tell it their widths, so it knows when the
    * sidebar becomes a drawer. A column made before the Workspace (kept in a variable) is not counted.
@@ -248,6 +261,7 @@ export const Workspace = (props: WorkspaceProps) => {
     </SidebarAwayContext.Provider>
   ));
   const head = resolveChildren(() => props.head);
+  const top = resolveChildren(() => props.top);
   // `detailEmpty` written as an object in JSX is a getter that makes its hero anew on every read: read it once here.
   const detailEmpty = createMemo(() => props.detailEmpty);
   const emptyHero = resolveChildren(() => detailEmpty()?.hero);
@@ -337,6 +351,7 @@ export const Workspace = (props: WorkspaceProps) => {
       // the room its sidebar's grip leaves the columns, for the grip of a server's workspace (`attachWorkspace`)
       data-k2-room={sidebar() ? room() : undefined}
       data-k2-accent={accent() ? "" : undefined}
+      data-plain={props.plain ? "" : undefined}
       style={custom({
         ...accent(),
         "--k2-ws-side": `${sideWidth()}px`,
@@ -383,6 +398,11 @@ export const Workspace = (props: WorkspaceProps) => {
               </Show>
             </Show>
             {head()}
+          </div>
+        </Show>
+        <Show when={top()}>
+          <div class="k2-slot" data-slot="top">
+            {top()}
           </div>
         </Show>
         {body()}
@@ -988,13 +1008,21 @@ export type BandProps = {
   tone?: "note" | "ai" | "yours" | "bad" | "warn" | "app";
   /** A name for the band, for assistive technology. */
   label?: string;
+  /** What prints of the page: the band alone, without the page around it (`data-print-region`), such as a legal text. */
+  print?: boolean;
   /** `Text`, `Row`s, `Prose`, `Tiles` or fields. */
   children: JSX.Element;
 };
 
 /** A band of free height with one line below, from edge to edge. What stands in it draws no line of its own. */
 export const Band = (props: BandProps) => (
-  <section class="k2-band" data-k2-part="Band" data-tone={props.tone} aria-label={props.label}>
+  <section
+    class="k2-band"
+    data-k2-part="Band"
+    data-tone={props.tone}
+    aria-label={props.label}
+    data-print-region={props.print ? "" : undefined}
+  >
     {props.children}
   </section>
 );
