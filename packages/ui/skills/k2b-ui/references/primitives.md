@@ -320,7 +320,9 @@ loads and when it fails. No `src`: no cover, never an empty band.
 ### Section
 
 A titled part: `icon`, `color` (icon on a tinted tile), `title`, `count`,
-`actions` (≤ 2 text buttons in the head), `summary` (one sentence),
+`meta` (a quiet note after the count, such as the day of a day list:
+"Today 5 Mon 30 Nov"; cut with "…" before the deeds where the line has no
+room), `actions` (≤ 2 text buttons in the head), `summary` (one sentence),
 `measure` (its head, sentence and rows keep the reading measure of `Prose`,
 720 px of text, so a short list in a wide pane stays together; its line
 still reaches the column's edges), `more` (one link under the rows, its
@@ -736,7 +738,8 @@ name wraps in a small table and ends with "…" in one with column widths.
   `swatches` (presets), `disabled`. Swatch and code (any CSS colour typed
   in), a surface of saturation and brightness, a hue slider, the presets.
   `custom={false}`: the colour is one of `swatches` (a space's colour):
-  only the row of swatches, named by its field, one Tab stop, the arrows
+  only the row of square swatches (22 px, 6 px apart), after `preview` (what the colour marks,
+  tinted by the caller: `<Mark icon color={value} />`), named by its field, one Tab stop, the arrows
   move and Enter or Space picks, the chosen one carries its ring.
 - `DangerZone`: `label`, `items: { title, text, action }[]`; the deeds of a
   settings page that cannot be taken back, framed at its end with a thin
