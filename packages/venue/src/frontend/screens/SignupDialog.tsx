@@ -1,16 +1,17 @@
 import { dates } from "@k2b/stdlib";
 import { query } from "@k2b/stdlib/solid";
-import { DateRangePicker, type DateRangeValue, useLocale } from "@k2b/ui";
+import { useLocale } from "@k2b/ui";
 import {
   Bar,
   Button,
-  Canvas,
   Check,
   Choice,
+  DateInput,
   Dialog,
   Empty,
   Failed,
   Field,
+  Inline,
   Input,
   List,
   Loading,
@@ -18,6 +19,7 @@ import {
   Row,
   Section,
   Text,
+  TimeInput,
   useToast,
 } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, Show } from "solid-js";
@@ -28,12 +30,31 @@ import { slotStaffingLabel } from "../_components/venue-workspace/schedule";
 import { announceTaken, cancelAssignment, createActionKeys, leaveQuestion, takeShift } from "../_components/venue-workspace/shift-actions";
 import { assignmentActionKey, FOLLOWING_WEEKS, slotActionKey } from "../_components/venue-workspace/shift-detail";
 import { SIGNUP_PAGE_DAYS, visibleSignupSlots } from "../_components/venue-workspace/signup-slots";
-import { defaultShiftRange, groupSlotsByDay, isSlotActive, readError, timeZoneDateConfig } from "../_components/venue-workspace/utils";
+import { defaultShiftRange, groupSlotsByDay, isSlotActive, readError } from "../_components/venue-workspace/utils";
 import { shiftDate } from "../dashboard-query";
 import { useVenueWords } from "./messages";
 import { slotChip } from "./ShiftDetailPane";
 
 type SlotPage = { startDate: string; slots: UpcomingSlot[] };
+
+/** A moment as the venue's clock reads it: its day ("2026-11-30") and its time ("14:00"). */
+type Clock = { date: string; time: string };
+
+const clockAt = (instant: string, timeZone: string): Clock => ({
+  date: dates.formatDateKey(new Date(instant), { timeZone }),
+  time: new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone }).format(new Date(instant)),
+});
+
+/** The instant of a day and time in the venue's clock, or `null` while one of them is missing. */
+const instantAt = (clock: Clock, timeZone: string): Date | null =>
+  clock.date && clock.time
+    ? new Date(dates.zonedDateTimeToInstant(`${clock.date}T${clock.time}`, timeZone, { disambiguation: "compatible" }))
+    : null;
+
+const spanAt = (range: { start: string | null; end: string | null }, timeZone: string) => ({
+  from: range.start ? clockAt(range.start, timeZone) : { date: "", time: "" },
+  until: range.end ? clockAt(range.end, timeZone) : { date: "", time: "" },
+});
 
 /**
  * Signing up: a shift from the list (14 days at a time, from today in the venue's time zone) or free time with a
@@ -58,7 +79,7 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
   const toast = useToast();
   const venue = () => props.dashboard.venue;
   const [mode, setMode] = createSignal<"shifts" | "free">(venue().signupMode === "free" ? "free" : "shifts");
-  const [range, setRange] = createSignal<DateRangeValue>(defaultShiftRange());
+  const [span, setSpan] = createSignal(spanAt(defaultShiftRange(), venue().timezone));
   const [note, setNote] = createSignal("");
   const [onlyFree, setOnlyFree] = createSignal(true);
   const [followingWeeks, setFollowingWeeks] = createSignal(false);
@@ -120,9 +141,16 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
       await pages.refresh();
     });
   };
+  /** The end a few hours after the start, in the venue's clock. */
+  const endAfter = (hours: number) => {
+    const start = instantAt(span().from, venue().timezone);
+    if (start) setSpan({ ...span(), until: clockAt(new Date(start.getTime() + hours * 60 * 60_000).toISOString(), venue().timezone) });
+  };
   const signUpFree = async () => {
-    const value = range();
-    if (!value.start || !value.end) return setError(t().pickStartEnd);
+    const start = instantAt(span().from, venue().timezone);
+    const end = instantAt(span().until, venue().timezone);
+    if (!start || !end || end <= start) return setError(t().pickStartEnd);
+    const value = { start: start.toISOString(), end: end.toISOString() };
     setSaving(true);
     setError(null);
     try {
@@ -180,20 +208,40 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
                 </Notice>
               )}
             </Show>
-            {/* k2b-ui gap (lane K): v2 has DatePicker with a time (#4224) only as a calendar panel, no field for a span of day and time with durations; the v1 picker keeps its behaviour in a canvas. */}
-            <Canvas label={t().time}>
-              <DateRangePicker
-                label={t().time}
-                value={range}
-                onValueChange={setRange}
-                withTime
-                dateConfig={timeZoneDateConfig(venue().timezone, locale())}
-                durationPresets={[2, 4, 8].map((hours) => ({
-                  label: new Intl.NumberFormat(locale(), { style: "unit", unit: "hour", unitDisplay: "narrow" }).format(hours),
-                  minutes: hours * 60,
-                }))}
-              />
-            </Canvas>
+            {/* the span in the venue's clock: a day and a time for its start and its end, and an end a few hours on */}
+            <Field.Row>
+              <Field name="from-day" label={t().freeFrom} required>
+                <DateInput
+                  value={span().from.date}
+                  onInput={(date) => setSpan({ ...span(), from: { ...span().from, date } })}
+                  timeZone={venue().timezone}
+                />
+              </Field>
+              <Field name="from-time" label={t().startTime} required>
+                <TimeInput value={span().from.time} onInput={(time) => setSpan({ ...span(), from: { ...span().from, time } })} />
+              </Field>
+            </Field.Row>
+            <Field.Row>
+              <Field name="until-day" label={t().freeUntil} required>
+                <DateInput
+                  value={span().until.date}
+                  onInput={(date) => setSpan({ ...span(), until: { ...span().until, date } })}
+                  timeZone={venue().timezone}
+                />
+              </Field>
+              <Field name="until-time" label={t().endTime} required>
+                <TimeInput value={span().until.time} onInput={(time) => setSpan({ ...span(), until: { ...span().until, time } })} />
+              </Field>
+            </Field.Row>
+            <Inline>
+              <For each={[2, 4, 8]}>
+                {(hours) => (
+                  <Button onClick={() => endAfter(hours)}>
+                    {new Intl.NumberFormat(locale(), { style: "unit", unit: "hour", unitDisplay: "narrow" }).format(hours)}
+                  </Button>
+                )}
+              </For>
+            </Inline>
             <Field name="note" label={t().note} optional={words().optional}>
               <Input multiline value={note()} onInput={setNote} />
             </Field>
