@@ -4,6 +4,10 @@ import type { User } from "@k2b/cloud/contracts";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { GridsBase } from "../engine/base";
+import { anna as engineAnna, frozenClock } from "../engine/engine.test-fixture";
+import type { BaseSchema, Field } from "../engine/model";
+import { applySchema } from "../engine/schema-change";
 import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess, listBaseAccess, revokeBaseAccess, updateBaseAccess } from "./access";
 import { createBase, deleteBase, getBase, listBases, renameBase } from "./bases";
@@ -120,5 +124,32 @@ describe("Grids v2 base directory", () => {
     expect(left!.n).toBe(0);
     const store = await new PlatformHost(async () => 1_048_576).open(base.data.id);
     await expect(store.query("SELECT 1")).rejects.toThrow();
+  });
+
+  baseTest("a destructive schema change keeps one backup, which goes with the base", async () => {
+    const created = await createBase({ name: "Sicherung" }, anna.caller);
+    if (!created.ok) throw new Error(created.error.message);
+    const id = created.data.id;
+    const host = new PlatformHost(async () => 1_048_576);
+    const base = await GridsBase.open(await host.open(id), frozenClock());
+    const note = { name: "note", type: "text" } as const;
+    const items = (...fields: Field[]): BaseSchema => ({
+      version: base.schema.version,
+      tables: [{ name: "item", label: "Items", fields, rules: {} }],
+    });
+    const apply = (next: BaseSchema) => applySchema(base, engineAnna, next, { expectVersion: next.version, backupName: "pre" });
+    await apply(items({ name: "title", type: "text" }, note));
+    await base.insert(engineAnna, "item", { title: "eins", note: "weg" });
+    const first = await apply(items({ name: "title", type: "text" }));
+    expect(first.backup).toBe(`${id}:backup`);
+    const backup = await host.open(`${id}:backup`);
+    expect(await backup.query("SELECT note FROM item")).toEqual([{ note: "weg" }]);
+    // The next destructive change replaces the backup instead of adding one.
+    await apply(items({ name: "title", type: "text" }, note));
+    await base.update(engineAnna, "item", 1, { note: "neu" });
+    expect((await apply(items({ name: "title", type: "text" }))).backup).toBe(`${id}:backup`);
+    expect(await backup.query("SELECT note FROM item")).toEqual([{ note: "neu" }]);
+    expect((await deleteBase(id, anna.caller)).ok).toBe(true);
+    await expect(backup.query("SELECT 1")).rejects.toThrow();
   });
 });

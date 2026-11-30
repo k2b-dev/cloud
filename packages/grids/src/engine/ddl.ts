@@ -20,6 +20,7 @@ export const metaTables: string[] = [
   // A schema change writes its record first, with a recount taken inside the same transaction.
   `CREATE TRIGGER grids_migrations_recheck BEFORE INSERT ON grids_migrations WHEN json_extract(NEW.report, '$.recheck.blocked') > 0 BEGIN SELECT RAISE(ABORT, 'grids:blocked'); END`,
   `CREATE TRIGGER grids_migrations_values BEFORE INSERT ON grids_migrations WHEN json_extract(NEW.report, '$.recheck.failed') > 0 BEGIN SELECT RAISE(ABORT, 'grids:conversion'); END`,
+  `CREATE TRIGGER grids_migrations_rows BEFORE UPDATE ON grids_migrations WHEN json_extract(NEW.report, '$.recheck.rows') > 0 BEGIN SELECT RAISE(ABORT, 'grids:schema_rows'); END`,
   `CREATE TRIGGER grids_audit_no_replace BEFORE INSERT ON grids_audit WHEN NEW.id > 0 AND EXISTS (SELECT 1 FROM grids_audit WHERE id = NEW.id) BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
   `CREATE TRIGGER grids_sequences_insert BEFORE INSERT ON grids_sequences WHEN EXISTS (SELECT 1 FROM grids_sequences WHERE name = NEW.name) BEGIN SELECT RAISE(ABORT, 'grids:sequence'); END`,
   `CREATE TRIGGER grids_sequences_advance BEFORE UPDATE ON grids_sequences WHEN NEW.name IS NOT OLD.name OR NEW.prefix IS NOT OLD.prefix OR NEW.width IS NOT OLD.width OR NEW.next IS NOT OLD.next + 1 BEGIN SELECT RAISE(ABORT, 'grids:sequence'); END`,
@@ -42,7 +43,7 @@ const finaliseColumns = ["state", "finalised_at", "finalised_by"];
  * index, because SQLite can change a column constraint only by rebuilding the table, which rsql refuses for a table
  * other tables point to. Triggers and indexes are recreated on every schema change.
  */
-function column(f: Field, table: Table): string | null {
+export function columnDef(f: Field, table: Table): string | null {
   if (!stored(table, f)) return null;
   const c = q(f.name);
   switch (f.type) {
@@ -214,7 +215,7 @@ export function tableDdl(t: Table): string {
     `updated_at TEXT NOT NULL`,
     `updated_by TEXT NOT NULL`,
     `revision INTEGER NOT NULL DEFAULT 0 CHECK (revision >= 0)`,
-    ...t.fields.map((f) => column(f, t)).filter((x): x is string => x !== null),
+    ...t.fields.map((f) => columnDef(f, t)).filter((x): x is string => x !== null),
   ];
   if (t.rules.finalise) {
     cols.push(`state TEXT NOT NULL DEFAULT 'draft'`, `finalised_at TEXT`, `finalised_by TEXT`);
@@ -367,7 +368,7 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
   return out;
 }
 
-function searchExpr(t: Table): ((row: string) => string) | null {
+export function searchExpr(t: Table): ((row: string) => string) | null {
   const direct = t.rules.search ?? [];
   const lists = t.fields.filter((f): f is Extract<Field, { type: "list" }> => f.type === "list" && !!f.search?.length);
   if (!direct.length && !lists.length) return null;

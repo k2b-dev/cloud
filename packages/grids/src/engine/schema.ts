@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { searchDdl, systemColumns, tableSupport, tableTriggers } from "./ddl";
 import { conditionSql, FormulaError } from "./formula";
-import type { BaseSchema, Condition, Field, Formula, ListField, Table } from "./model";
+import type { BaseSchema, Condition, Field, Formula, ListField } from "./model";
 import { GridsDbError } from "./store";
 
 /**
