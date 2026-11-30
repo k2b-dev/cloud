@@ -848,6 +848,9 @@ describe("Assistant on v2", () => {
           expect(frame.width).toBeLessThanOrEqual(420);
           expect(await panel.locator(".k2-tab[data-overflow], .k2-tab[data-k2-more]").count()).toBe(0);
           expect(frame.height).toBe(frame.layout);
+          // The alarm stands once: under "Als Nächstes" in the panel, not again in a row above the field (QA 29).
+          await page.locator(".assistant-wakeups").waitFor({ state: "attached" });
+          await page.locator(".assistant-wakeups").waitFor({ state: "hidden" });
           expect(frame.timelineEnd).toBeLessThanOrEqual(frame.start);
           // Files shows the chat's files as pages, its way to add more, and Gustav's working files with the room used.
           await tab(panel, "Dateien").click();
@@ -872,6 +875,8 @@ describe("Assistant on v2", () => {
           expect(await tab(panel, "Quellen").evaluate((element) => getComputedStyle(element).outlineStyle)).toBe("none");
         } else {
           // No room beside the chat: its row names it and opens the same tabs as a sheet.
+          // On the phone no panel names the alarm, so its row above the field stays.
+          await page.locator(".assistant-wakeups").waitFor({ state: "visible" });
           const open = page.getByRole("button", { name: "Inhalte dieses Chats" });
           expect(await open.textContent()).toBe("4");
           await open.click();
@@ -922,11 +927,15 @@ describe("Assistant on v2", () => {
       await panel.getByRole("button", { name: "Seitenpanel ausblenden (Strg+Alt+B)" }).click();
       const show = page.getByRole("button", { name: "Seitenpanel einblenden (Strg+Alt+B)" });
       expect(await show.textContent()).toBe("4");
+      // Folded away, the panel names no alarm: the row above the field says it again.
+      await page.locator(".assistant-wakeups").waitFor({ state: "visible" });
       const cookie = async () => (await context.cookies()).find((entry) => entry.name === "assistant_chat_panel")?.value;
       expect(await cookie()).toBe("384.c");
       await page.keyboard.press("Control+Alt+KeyB");
       await panel.waitFor();
       expect(await cookie()).toBe("384");
+      // Beside the chat the panel names the alarm under "Als Nächstes": the row above the field gives way (QA 29).
+      await page.locator(".assistant-wakeups").waitFor({ state: "hidden" });
       expect(errors).toEqual([]);
       expect(unanswered).toEqual([]);
     } finally {
