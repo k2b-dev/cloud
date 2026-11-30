@@ -48,8 +48,14 @@ test("mixed image intake keeps every outcome in drop order without moving the fi
     ]);
     const rows = tab.locator('[data-k2-part="List"] [data-k2-part="Row"]');
     await tab.waitForFunction(() => document.querySelectorAll('[data-k2-part="List"] [data-k2-part="Row"]').length >= 2);
-    const before = await rows.first().boundingBox();
-    expect(before).not.toBeNull();
+    // read in one step on the page: WebKit decodes HEIC itself and may redraw the row while a locator measures it
+    const firstRow = () =>
+      tab.evaluate(() => {
+        const box = document.querySelector('[data-k2-part="List"] [data-k2-part="Row"]')?.getBoundingClientRect();
+        return box ? { x: box.x, y: box.y, width: box.width, height: box.height } : null;
+      });
+    const before = await firstRow();
+    expect(before?.height ?? 0).toBeGreaterThan(0);
     // Safari can finish the native path before this point. Order and geometry still hold.
     await tab.evaluate(() => window.releaseDecodes());
     await tab.locator('[data-k2-part="Row"]').filter({ hasText: "broken.heic" }).filter({ hasText: "could not be read" }).waitFor();
@@ -63,7 +69,7 @@ test("mixed image intake keeps every outcome in drop order without moving the fi
     expect(await failure.textContent()).toContain("This image could not be read.");
     expect(await failure.textContent()).toContain("Export it again from the source app");
     expect(await failure.getByRole("button", { name: "Remove" }).count()).toBe(1);
-    expect(await rows.first().boundingBox()).toEqual(before);
+    expect(await firstRow()).toEqual(before);
   } finally {
     await tab.context().close();
   }
