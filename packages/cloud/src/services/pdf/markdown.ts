@@ -164,6 +164,7 @@ a.k2b-reference { padding: .05em .3em; border-radius: .3em; background: #eeeff2;
 .k2b-reference__document, .k2b-reference__size { color: #555c68; font-weight: 400; }
 .k2b-reference__size { margin-left: .35em; font-size: .85em; }
 .k2b-reference__icon, .k2b-text-link__external { display: none; }
+.k2b-text-link__host { display: inline-block; margin-left: .35em; color: #555c68; font-size: .875em; text-decoration: none; }
 `;
 
 /**
