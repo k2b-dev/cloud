@@ -39,7 +39,7 @@ const evaluateCondition = (expression: string, eventName: string, draft?: boolea
     {
       changes: {
         outputs: Object.fromEntries(
-          [...pathFiltered, "cloud", "release", "releasebody", "runner"].map((id) => [
+          [...pathFiltered, "cloud", "release", "releasebody", "runner", "integrationtests"].map((id) => [
             id,
             changed ? "true" : id === "bundles" ? "" : "false",
           ]),
@@ -86,7 +86,7 @@ test("draft events run only the light jobs; ready PRs, merge groups, and dispatc
           ? ["changes", "setup", "check", "gate"]
           : changed
             ? [...jobs, "gate"]
-            : ["changes", "mirror", "setup", "check", "unit", "integration", "gate"],
+            : ["changes", "mirror", "setup", "check", "unit", "gate"],
       );
       expect(await gate(Object.fromEntries(jobs.filter((id) => !selected.includes(id)).map((id) => [id, "skipped"])), isDraft)).toEqual(
         isDraft ? draftFailure : { code: 0, stderr: "" },
@@ -104,7 +104,7 @@ test("a successful light run leaves a red required gate that cannot authorize th
   expect(await gate({}, true)).toEqual(draftFailure);
   expect(await gate(skipped)).toEqual({
     code: 1,
-    stderr: "Jobs that did not pass: mirror (skipped), unit (skipped), integration (skipped)",
+    stderr: "Jobs that did not pass: mirror (skipped), unit (skipped)",
   });
 });
 
@@ -129,7 +129,7 @@ test("the gate fails when a job that must always run was skipped", async () => {
   // setup failed, so check, unit, and integration were skipped behind it.
   expect(await gate({ setup: "failure", check: "skipped", unit: "skipped", integration: "skipped" })).toEqual({
     code: 1,
-    stderr: "Jobs that did not pass: setup (failure), check (skipped), unit (skipped), integration (skipped)",
+    stderr: "Jobs that did not pass: setup (failure), check (skipped), unit (skipped)",
   });
   // An abandoned `changes` skips every path-filtered job; only `changes` reveals it.
   expect(await gate({ changes: "abandoned", ...Object.fromEntries(pathFiltered.map((id) => [id, "skipped"])) })).toEqual({
