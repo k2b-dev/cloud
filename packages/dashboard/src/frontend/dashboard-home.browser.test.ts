@@ -362,7 +362,7 @@ describe("the dashboard on v2 in a browser", () => {
       try {
         await answered(page, "spaces/today");
         const blocks = tile(page, "spaces/today").locator('[data-host="widget"]');
-        await expect(blocks.textContent()).resolves.toContain("A capability widget answer");
+        expect(await blocks.textContent()).toContain("A capability widget answer");
         expect(await blocks.locator("a").getAttribute("href")).toBe("/app/spaces");
         expect(await blocks.evaluate((element) => getComputedStyle(element).display)).toBe("flex");
         expect((await layout(page)).overflow).toBeLessThanOrEqual(1);
