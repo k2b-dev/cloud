@@ -39,6 +39,11 @@ export default function ToolsScreen(props: {
   views?: JSX.Element;
   /** The width of a detail that opens beside the tool's list, while one is open. */
   detail?: number;
+  /**
+   * No head (head rule, 29.11.): a page whose head would only say where it stands. The sidebar's current entry shows
+   * the place, the main deed stands at the top of the sidebar, and on the phone it floats; `end` is not shown.
+   */
+  headless?: boolean;
   children: JSX.Element;
 }) {
   const locale = useLocale();
@@ -76,25 +81,27 @@ export default function ToolsScreen(props: {
     <>
       <V2WorkspaceNavigation label={open()?.name ?? t().appName} groups={groups()} />
       <Workspace
-        sidebar={<Nav title={t().appName} icon="tools" groups={groups()} />}
+        sidebar={<Nav title={t().appName} icon="tools" primary={props.headless ? props.primary : undefined} groups={groups()} />}
         head={
-          <Bar
-            start={
-              // a tool's own views (tabs) or where it stands; the overview is named by the sidebar's current entry
-              props.views ??
-              (open() ? (
-                <Path
-                  label={t().appName}
-                  items={[
-                    { label: t().appName, href: "/tools" },
-                    // the tool's own step is the current address: a link there would reload and drop what is open
-                    ...(props.item ? [{ label: open()!.name }, { label: props.item }] : [{ label: open()!.name }]),
-                  ]}
-                />
-              ) : undefined)
-            }
-            end={props.end}
-          />
+          props.headless ? undefined : (
+            <Bar
+              start={
+                // a tool's own views (tabs) or where it stands; the overview is named by the sidebar's current entry
+                props.views ??
+                (open() ? (
+                  <Path
+                    label={t().appName}
+                    items={[
+                      { label: t().appName, href: "/tools" },
+                      // the tool's own step is the current address: a link there would reload and drop what is open
+                      ...(props.item ? [{ label: open()!.name }, { label: props.item }] : [{ label: open()!.name }]),
+                    ]}
+                  />
+                ) : undefined)
+              }
+              end={props.end}
+            />
+          )
         }
         primary={props.primary}
         detail={props.detail}

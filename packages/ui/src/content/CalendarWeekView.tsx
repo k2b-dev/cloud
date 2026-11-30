@@ -37,7 +37,6 @@ import {
   createTimeView,
   dayBands,
   dayGaps,
-  dayLoad,
   eventAccent,
   foldedEntries,
   gapAside,
@@ -669,7 +668,6 @@ export const CalendarWeekView = (props: TimeViewProps) => {
                   return Boolean(current && current.key === key && current.start === undefined);
                 };
                 const badge = () => props.owner.dayBadges?.[key];
-                const load = () => dayLoad(view, key);
                 const date = () => view.parseKey(key);
                 return (
                   <button
@@ -721,11 +719,6 @@ export const CalendarWeekView = (props: TimeViewProps) => {
                           </span>
                         )}
                       </Show>
-                    </span>
-                    <span class="k2b-calendar-week__load" aria-hidden="true">
-                      <For each={load()}>
-                        {(piece) => <span style={{ width: `${((piece.end - piece.start) / wake()) * 100}%`, background: piece.color }} />}
-                      </For>
                     </span>
                     <span class="k2b-calendar-week__cheer" aria-hidden="true">
                       <i class="ti ti-confetti" aria-hidden="true" />

@@ -1,8 +1,10 @@
-import { Button, InlineGuidance, TextInput } from "@k2b/ui";
-import { createSignal, Show } from "solid-js";
+import { Button, Field, Input } from "@k2b/ui/v2";
+import { createSignal } from "solid-js";
+import { PublicPasswordForm } from "./public.port";
 import { publicClient } from "./public-client";
 import { useSharePasswordMessages } from "./share-password-messages";
 
+/** The password of a protected share: sent once, then the page loads again with the share's access cookie. */
 export default function PublicShareUnlock(props: { token: string; kind: "download" | "inbox" }) {
   const t = useSharePasswordMessages();
   const [password, setPassword] = createSignal("");
@@ -31,25 +33,28 @@ export default function PublicShareUnlock(props: { token: string; kind: "downloa
     }
   };
   return (
-    <form class="flex flex-col gap-4" onSubmit={(event) => void submit(event)}>
-      <TextInput
-        password
-        label={t().enterPassword}
-        value={password}
-        onValueChange={setPassword}
-        autocomplete="current-password"
-        required
-        maxLength={256}
-        disabled={busy()}
-      />
-      <Show when={error()}>
-        <div role="alert">
-          <InlineGuidance tone="danger">{error()}</InlineGuidance>
-        </div>
-      </Show>
-      <Button type="submit" variant="primary" loading={busy()} disabled={!password()}>
-        {t().unlock}
-      </Button>
-    </form>
+    <PublicPasswordForm
+      onSubmit={(event) => void submit(event)}
+      field={
+        <Field label={t().enterPassword} error={error() || undefined} required>
+          {/* k2b-ui gap: v2 Input has no autofocus; the field is the first stop after the top bar. */}
+          <Input
+            type="password"
+            value={password()}
+            onInput={setPassword}
+            autocomplete="current-password"
+            maxLength={256}
+            spellcheck={false}
+            autocapitalize="off"
+            disabled={busy()}
+          />
+        </Field>
+      }
+      submit={
+        <Button type="submit" variant="primary" icon="lock-open" busy={busy()} disabled={!password()}>
+          {t().unlock}
+        </Button>
+      }
+    />
   );
 }

@@ -292,6 +292,12 @@ the app's accent, and `--k2-app-ink` is its nearest tone that keeps 4.5:1 on
 the v2 surface and tint in each theme. The shell around it stays v1. Use it only on
 a page whose content is built with `@k2b/ui/v2`.
 
+`surface={false}` leaves out the content card: the page's content stands on the
+page background itself, on a signed-in phone too, where the card under the
+title row goes. Use it for a page of tiles that are cards of their own, such as
+the start page, together with `Workspace plain`; a page with lists, tables or a
+reader keeps its card.
+
 On a signed-in phone, an open v2 detail's way back (`Pane back`, the part
 `Back`) takes the title's place in the phone bar, such as “‹ Posteingang”, with
 search, help and the app menu beside it. The content starts at the top, and the
@@ -338,7 +344,14 @@ weights 400, 500, and 600 next to its stylesheets, and Core serves every face
 with `font-display: optional`. A face that is ready for the first frame is the
 one the page shows. A face that arrives later never replaces the fallback on a
 page already shown, so text does not re-wrap and no button changes its width.
-The next full page load finds the face in the browser cache. A page that swaps
+WebKit can set text it lays out later in such a face, such as an island's
+first render, so the page head checks the first frame before it is painted,
+in Chromium and WebKit: if one of the three preloaded faces (Latin IBM Plex
+Sans at 400, 500 and 600, normal) is missing, the page takes the IBM Plex Sans
+faces out of its stylesheets and stays in the fallback, the faces that made
+the frame included. Every font stack then goes on to what follows Plex in it,
+so an app's own font stays as it is. Other faces are not checked. The next
+full page load finds the faces in the browser cache. A page that swaps
 its content in place, such as with `@k2b/ssr/nav` or the accounts page swap,
 keeps the document, so a face that missed the first frame stays in the fallback
 there until the next full load. Other faces load when a page first uses them:

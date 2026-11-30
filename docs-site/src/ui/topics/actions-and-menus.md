@@ -12,14 +12,14 @@ Offers of a workshop. The head holds the views, a hint on the refresh button, a 
 
 <Example recipe="actions" height="560" default="List" />
 
-- One main action per page: the filled `primary` in the head, mirrored as `Workspace primary` so the phone shows it.
+- One main action per page: `Nav primary` at the top of the sidebar, or the filled `primary` in a head the page keeps for its views; mirrored as `Workspace primary` so the phone shows it.
 - A deed that cannot be taken now is `disabled`, and a sentence beside it says why, such as the `Notice` "Freigabe fehlt".
 - A deed under way is `busy`: the button keeps its width, its look and the focus, and takes no second press.
 - A toggle is `pressed`: `true` on, `false` off. Never on a link or on the primary action.
 
 ## On the phone
 
-Every control of a head stays on the phone, a `Popover` and a `Menu` alike. Only the twin of `Workspace primary` (`floats`) and a detail's close × beside its way back (`closes`) leave the head there.
+Every control of a head stays on the phone, a `Popover` and a `Menu` alike. Only the twin of `Workspace primary` (`floats`) and a detail's close × beside its way back (`closes`) leave the head there, and the page's own "…" marked `Menu hosted` where the host repeats it in its bar (Cloud's phone bar, see `V2WorkspaceNavigation` `menu`).
 
 ## Menu or popover?
 
@@ -45,6 +45,12 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 The one button: `primary` once per page, framed by default, `ghost` and `text` for quiet places; `busy`, `pressed` and `disabled` for its state. `primary` takes the main colour of its app: blue, or plum for an app with `appearance.primary: "ai"`, such as the Assistant.
 
 <Props of="Button" />
+
+### SplitButton
+
+A main way with a menu of the other ways beside it, such as "Neue Aufgabe" with "Neuer Termin" and templates: two buttons joined into one shape, each a Tab stop of its own; the chevron opens the menu. As the page's main action it is `primary` and `floats`: on the phone the floating button stands for the main way and the head keeps the other ways behind a "…", so no way is lost. A button whose only deed is its menu is a `Menu` with words instead.
+
+<Props of="SplitButton" />
 
 ### Menu
 

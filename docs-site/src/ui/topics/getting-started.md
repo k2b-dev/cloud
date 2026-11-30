@@ -40,7 +40,7 @@ $ bun scripts/check.ts v2-app-layout-css
 - **Types** reject wrong props, such as an icon button without `label`.
 - **The rule `v2-app-layout-css`** reports `class`, `style`, spreads and stylesheets outside `Canvas`.
 - **The outline** of `describeV2` lists every part with its text and ends with `Problems` when something is off.
-- **The measurement** (`measureV2Layout`) checks edges, double lines, type roles and grips at 1440 and 390 px. It also checks that panes side by side draw the line under their heads at one height.
+- **The measurement** (`measureV2Layout`) checks edges, double lines and lines closer than 16 px, type roles and grips at 1440 and 390 px. It also checks that panes side by side draw the line under their heads at one height.
 
 The [rules](/en/ui/v2/rules) say why each of these holds.
 

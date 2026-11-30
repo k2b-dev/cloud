@@ -30,7 +30,8 @@ describe("Document to Markdown tool", () => {
     expect(html).toContain("sent to this Cloud server for conversion");
     expect(html).toContain("Neither the upload nor the Markdown result is stored");
     expect(html).toContain("Choose one supported document");
-    // one head row: no status row under it
+    // head rule: no head row at all (the sidebar's current entry shows the place) and no status row
+    expect(html).not.toContain('data-k2-part="Path"');
     expect(html).not.toContain('data-k2-part="StatusRow"');
     expect(html).not.toContain('data-k2-part="Loading"');
   });
@@ -39,15 +40,10 @@ describe("Document to Markdown tool", () => {
     const html = renderView({ initialBusy: true, initialFilename: "handbook.pdf" });
 
     expect(html).toContain("Converting handbook.pdf…");
+    // the way out stands with the word that says what happens
     expect(html).toContain("Cancel");
-    // the document on its way is the last step of the path
-    expect(html.slice(html.indexOf('data-k2-part="Path"'))).toContain("handbook.pdf");
     // what happens is announced in the browser through the frame's one live region (`announce`), which is always there
     expect(html.match(/role="status"[^>]*aria-live="polite"/g)).toHaveLength(1);
-    // the path has no link to its own address: a click there would reload and drop the conversion
-    expect(html.slice(html.indexOf('data-k2-part="Path"'), html.indexOf("</nav>", html.indexOf('data-k2-part="Path"')))).not.toContain(
-      'href="/tools/document-markdown"',
-    );
   });
 
   test("keeps extracted Markdown plain and exposes copy and download actions", () => {
@@ -63,15 +59,17 @@ describe("Document to Markdown tool", () => {
     });
 
     expect(html).toContain("quarterly-report.docx");
-    expect(html).toContain("2 KB → 48 B Markdown · nothing stored");
     expect(html).toContain('aria-label="Plain Markdown extracted from quarterly-report.docx"');
     expect(html).toContain("&lt;script>alert('unsafe')&lt;/script>");
     expect(html).not.toContain("<script>alert");
     expect(html).toContain(">Copy<");
     expect(html).toContain("Download .md");
-    expect(html.slice(html.indexOf('data-k2-part="Path"'))).toContain("quarterly-report.docx");
-    // the whole name stands with the result, where the path gives way on the phone
-    expect(html).toContain('data-k2-part="RecordHead">quarterly-report.docx</h1>');
+    // the name stands once, in the converted file's head; there is no path row above it
+    expect(html).not.toContain('data-k2-part="Path"');
+    expect(html.match(/quarterly-report\.docx<\/h1>/g)).toHaveLength(1);
+    // the ported head (u2-tools-mockup): the file's kind, its sizes and that nothing is kept, under its name
+    expect(html).toContain('class="dm-head"');
+    expect(html).toContain("Word · 2 KB → 48 B Markdown · nothing stored");
     expect(html).not.toContain('data-k2-part="StatusRow"');
   });
 

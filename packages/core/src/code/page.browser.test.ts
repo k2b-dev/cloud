@@ -8,6 +8,7 @@ import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
+import { FONT_FALLBACK_HEAD, FONT_PRELOAD_LINKS } from "../../../../scripts/fixtures/cloud-font-head";
 import { meterType } from "../../../../scripts/fixtures/type-meter";
 import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { plexPreloads } from "../../../ui/test/plex-preloads";
@@ -63,6 +64,8 @@ const state = {
    * out of the server's page, and WebKit draws the island's first render with it (#4612).
    */
   plex: plexPreloads("/public/fonts/"),
+  /** The font files come a second late, as on a slow first visit, to a page with Cloud's own font head (#4619). */
+  lateFonts: false,
   reads: [] as Record<string, unknown>[],
   readReplies: [] as Reply[],
   reports: [] as Record<string, unknown>[],
@@ -112,7 +115,7 @@ const documentFor = (tree: CodePageTree, path: string) => {
   const form = JSON.stringify(tree).includes('"kind":"Form"');
   return (
     `<!doctype html><html lang="${locale}" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
-    `<title>${tree.title} · Cloud</title>${state.plex.links}<link rel="stylesheet" href="/public/fonts.css"><link rel="stylesheet" href="/public/tabler-icons.css">` +
+    `<title>${tree.title} · Cloud</title>${state.lateFonts ? `${FONT_PRELOAD_LINKS}${FONT_FALLBACK_HEAD}` : state.plex.links}<link rel="stylesheet" href="/public/fonts.css"><link rel="stylesheet" href="/public/tabler-icons.css">` +
     `<style>${css}</style><style>body{margin:0}.code-test-shell{position:fixed;inset:0;display:flex;flex-direction:column;padding:8px;background:var(--k2b-surface-canvas)}@media (max-width:47.999rem){.code-test-shell{padding:0}}</style>` +
     `</head><body class="k2b-ui">${body}` +
     `<script type="application/json" id="props">${json({ tree, codeId, csrf, locale, timeZone: "UTC" })}</script>` +
@@ -185,7 +188,9 @@ if (!location.search.includes("hold")) window.mount();`;
     port: 0,
     async fetch(request) {
       const url = new URL(request.url);
-      if (url.pathname === "/public/fonts.css") await state.plex.ready;
+      if (url.pathname === "/public/fonts.css" && !state.lateFonts) await state.plex.ready;
+      // fixed wait: a real late download, not a held route; WebKit treats only that one as arrived (#4619)
+      if (state.lateFonts && url.pathname.startsWith("/public/fonts/")) await Bun.sleep(1000);
       if (url.pathname.startsWith("/public/")) {
         const file = new Response(Bun.file(join(root, url.pathname)));
         state.plex.served(url.pathname);
@@ -389,6 +394,7 @@ const reset = () => {
   state.label = { kind: "person", name: "Lea Muster" };
   state.facts = null;
   state.plex = plexPreloads("/public/fonts/");
+  state.lateFonts = false;
   state.reads = [];
   state.readReplies = [];
   state.reports = [];
@@ -398,6 +404,7 @@ const reset = () => {
 type Camera = "code" | "denied" | null;
 type OpenOptions = {
   hold?: boolean;
+  lateFonts?: boolean;
   camera?: Camera;
   path?: string;
   height?: number;
@@ -411,6 +418,7 @@ type OpenOptions = {
 async function open(width: number, options: OpenOptions = {}) {
   reset();
   if (options.frame) state.frame = options.frame;
+  if (options.lateFonts) state.lateFonts = true;
   if (options.locale) state.locale = options.locale;
   if (options.label) state.label = options.label;
   if (options.facts) state.facts = options.facts;
@@ -560,6 +568,28 @@ describe("Code page in a browser", () => {
       }
     }
   }, 60_000);
+
+  // A slow first visit: the preloaded Plex faces miss the first frame. The page keeps the fallback, also for what the
+  // island renders after the faces arrived; WebKit set that in Plex, 2 px taller and wider than the server's (#4619).
+  for (const width of [1280, 390])
+    test(`${width}px: with the fonts a second late, the first client render shows the server's page in place`, async () => {
+      const { page, errors, close } = await open(width, { hold: true, lateFonts: true });
+      try {
+        await settled(page);
+        const server = await boxes(page);
+        // fixed wait: the late faces have arrived before the island renders
+        await page.waitForTimeout(1500);
+        await settled(page);
+        expect(await page.evaluate(() => document.documentElement.getAttribute("data-k2-fonts"))).toBe("fallback");
+        expect(await boxes(page)).toEqual(server);
+        await page.evaluate(() => (window as unknown as { mount: () => void }).mount());
+        await settled(page);
+        expect(await boxes(page)).toEqual(server);
+        expect(errors).toEqual([]);
+      } finally {
+        await close();
+      }
+    }, 60_000);
 
   for (const width of [1280, 390]) {
     test(`${width}px: every block fits, and the first client render shows the server's page in place`, async () => {

@@ -35,6 +35,9 @@ const screens = {
   table: "table",
   // the states of the primitives (no mockup of its own): only the layout rules
   keys: "keys",
+  // a record's own head (accounts-v2-mockup v4): only the layout rules here, its numbers in their own test below
+  accountRecord: "account-record",
+  groupRecord: "group-record",
 } as const;
 
 /** Boxes relative to the workspace, measured in the mockup at 1440 × 900 and 390 × 844 (left,top width×height). */
@@ -110,6 +113,8 @@ const mockup: Record<keyof typeof screens, Record<number, Record<string, [string
     },
   },
   keys: { 1440: {}, 390: {} },
+  accountRecord: { 1440: {}, 390: {} },
+  groupRecord: { 1440: {}, 390: {} },
   // tabelle-grids.html; the table is wider than its column and scrolls sideways
   table: {
     1440: {

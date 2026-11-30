@@ -1,6 +1,7 @@
 import type { DropdownAction, DropdownItem } from "@k2b/ui";
 import { getMailAction, type MailActionId } from "./mail-actions";
 import type { mailConversationUiMessages } from "./mail-conversation-ui-messages";
+import type { MailListItem } from "./mail-navigation";
 
 type MailConversationText = ReturnType<typeof mailConversationUiMessages.resolve>["t"];
 
@@ -193,3 +194,70 @@ export type MailRespondRequest = { conversationId: string; intent: MailRespondIn
 /** Opens the empty window a draft moves into; null when the browser blocks pop-up windows. */
 export const openMailReplyWindow = (): Window | null =>
   window.open("about:blank", "", "popup,width=1120,height=820,resizable=yes,scrollbars=yes");
+
+/** What a conversation row can do with its conversation; a part left out is not available to this person here. */
+export type MailConversationRowMenuActions = {
+  itemAction: (item: MailListItem, actionId: MailActionId) => void | Promise<void>;
+  manageTags: (item: MailListItem) => void | Promise<void>;
+  /** Absent for a person who sees only assigned conversations. */
+  merge?: (item: MailListItem) => void | Promise<void>;
+  /** Opens the conversation and answers its latest message there or in a window of its own. */
+  respond: (item: MailListItem, intent: MailRespondIntent, options: { window: boolean }) => void;
+  /** Absent where nobody can be assigned, as in a personal mailbox. */
+  assignToMe?: (item: MailListItem) => void;
+  assigneeNames: (userIds: readonly string[]) => string[];
+  setCompletion: (item: MailListItem, completion: "done" | "open") => void;
+};
+
+/**
+ * The "…" and right-click menu of one conversation row: the reader's menu for that conversation. v1's and v2's rows
+ * build it here, so both offer the same; `other` holds the Cloud links of the conversation.
+ */
+export const mailConversationRowMenuItems = (input: {
+  t: MailConversationText;
+  item: MailListItem;
+  canWrite: boolean;
+  currentUserId: string | null;
+  spamAction: "junk" | "not_spam";
+  actions: MailConversationRowMenuActions;
+  other: readonly DropdownAction[];
+}): DropdownItem[] => {
+  const { t, item, actions, currentUserId } = input;
+  const assignToMe = actions.assignToMe;
+  const merge = actions.merge;
+  return mailConversationMenuItems({
+    t,
+    ...(input.canWrite
+      ? {
+          respond: { replyAll: false, run: (intent, options) => actions.respond(item, intent, options) },
+          ...(assignToMe && currentUserId
+            ? {
+                assignToMe: {
+                  assigned: item.assigneeUserIds.includes(currentUserId),
+                  others: actions.assigneeNames(item.assigneeUserIds.filter((userId) => userId !== currentUserId)),
+                  run: () => assignToMe(item),
+                },
+              }
+            : {}),
+          ...(item.workStatus
+            ? {
+                completion: {
+                  done: item.workStatus === "done",
+                  run: () => actions.setCompletion(item, item.workStatus === "done" ? "open" : "done"),
+                },
+              }
+            : {}),
+          organize: {
+            unread: item.unread,
+            flagged: item.flagged,
+            spamAction: input.spamAction,
+            kept: item.kept,
+            run: (actionId: MailActionId) => actions.itemAction(item, actionId),
+            manageTags: () => actions.manageTags(item),
+          },
+          ...(merge ? { conversation: [{ label: t.mergeWithConversation, icon: "ti ti-git-merge", action: () => merge(item) }] } : {}),
+        }
+      : {}),
+    other: input.other,
+  });
+};

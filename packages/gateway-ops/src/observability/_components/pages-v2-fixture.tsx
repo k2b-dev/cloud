@@ -19,6 +19,35 @@ const nav: NavProps = {
   icon: "settings",
   groups: [{ items: [{ label: "Betrieb", icon: "dashboard", href: "/admin/observability", current: true }] }],
 };
+/** The admin bar as `observabilityAdminNav` builds it for the gateway routes. */
+const routesNav: NavProps = {
+  title: "Administration",
+  icon: "settings",
+  groups: [
+    {
+      items: [
+        { label: "Apps", icon: "apps", href: "/admin/apps", count: 12 },
+        { label: "Zugänge", icon: "users", href: "/admin/accounts" },
+        { label: "Einstellungen", icon: "adjustments-horizontal", href: "/admin/settings" },
+      ],
+    },
+    {
+      label: "Betrieb",
+      items: [
+        { label: "Observability", icon: "activity-heartbeat", href: "/admin/observability" },
+        { label: "Übersicht", icon: "layout-dashboard", href: "/admin/observability", nested: true },
+        { label: "Logs", icon: "file-text", href: "/admin/observability/logs", nested: true },
+        { label: "Läufe", icon: "player-play", href: "/admin/observability/runs", nested: true },
+        { label: "Telemetrie", icon: "chart-line", href: "/admin/observability/telemetry", nested: true },
+        { label: "Metriken", icon: "chart-dots", href: "/admin/observability/metrics", nested: true },
+        { label: "Zustellungen", icon: "send", href: "/admin/observability/deliveries", nested: true },
+        { label: "Gateway", icon: "route", href: "/admin/observability/gateway", nested: true, current: true },
+        { label: "Infrastruktur", icon: "server-2", href: "/admin/observability/infrastructure", nested: true, dot: "warn" },
+        { label: "Einstellungen", icon: "adjustments", href: "/admin/observability/settings", nested: true },
+      ],
+    },
+  ],
+};
 const APPS = [
   { id: "mail", label: "Mail", icon: "mail", color: "#2563eb" },
   { id: "files", label: "Dateien", icon: "folder", color: "#d97706" },
@@ -27,14 +56,48 @@ const APPS = [
 ];
 const LONG = "/api/werkstatt/kunden/:kundeId/auftraege/:auftragId/positionen/:positionId/anhaenge/:anhangId/vorschau";
 
+/** The apps behind the router's prefixes, as a Cloud with its built-in apps registers them. */
+const ROUTE_APPS = [
+  { id: "mail", label: "Mail", icon: "mail", color: "#2563eb" },
+  { id: "files", label: "Dateien", icon: "folder", color: "#d97706" },
+  { id: "grids", label: "Grids", icon: "table", color: "#16a34a" },
+  { id: "notebooks", label: "Notizbücher", icon: "notebook", color: "#7c3aed" },
+  { id: "spaces", label: "Spaces", icon: "layout-kanban", color: "#0891b2" },
+  { id: "chat", label: "Chat", icon: "message-circle", color: "#0d9488" },
+  { id: "contacts", label: "Kontakte", icon: "address-book", color: "#ea580c" },
+  { id: "venue", label: "Venue", icon: "coffee", color: "#c2410c" },
+  { id: "assistant", label: "Assistent", icon: "sparkles", color: "#9333ea" },
+  { id: "core", label: "Cloud", icon: "cloud", color: "#57534e" },
+  { id: "tools", label: "Werkzeuge", icon: "tool", color: "#475569" },
+  { id: "pulse", label: "Pulse", icon: "activity", color: "#db2777" },
+];
+/** One prefix per app with the window's traffic, most requests first (invented, shaped like the mockup's table). */
+const ROUTES: [prefix: string, app: string, requests: number, errors: number][] = [
+  ["/mail", "mail", 14_210, 9],
+  ["/api/files", "files", 9_822, 22],
+  ["/grids", "grids", 6_104, 6],
+  ["/notebooks", "notebooks", 5_390, 0],
+  ["/spaces", "spaces", 4_127, 0],
+  ["/api/chat", "chat", 3_018, 61],
+  ["/contacts", "contacts", 1_840, 0],
+  ["/venue", "venue", 1_206, 0],
+  ["/assistant", "assistant", 1_094, 0],
+  ["/core", "core", 767, 0],
+  ["/tools", "tools", 612, 0],
+  ["/api/pulse", "pulse", 214, 214],
+];
+/** Every app the routes fixture names, so each of them is a filter option. */
+const ROUTE_FILTER_APPS = [...ROUTE_APPS, ...APPS.filter((app) => !ROUTE_APPS.some((known) => known.id === app.id))];
+const routeApp = (id: string) => ROUTE_APPS.find((app) => app.id === id) ?? ROUTE_APPS[0]!;
+
 const routes = (worst: boolean): RouteRow[] => [
   ...(worst ? [{ prefix: LONG, app: { ...APPS[3]! }, requests: "12.345.678.901", errors: "123.456", failing: true }] : []),
-  ...["/api/mail", "/api/mail/send", "/api/files", "/api/files/upload", "/api/notebooks", "/api/notebooks/search"].map((prefix, index) => ({
+  ...ROUTES.map(([prefix, app, requests, errors]) => ({
     prefix,
-    app: { ...APPS[index >> 1]! },
-    requests: (48_213 - index * 7_001).toLocaleString("de"),
-    errors: String(index === 1 ? 41 : 0),
-    failing: index === 1,
+    app: { ...routeApp(app) },
+    requests: requests.toLocaleString("de"),
+    errors: errors.toLocaleString("de"),
+    failing: errors > 0,
   })),
 ];
 
@@ -107,32 +170,40 @@ export const PagesFixture = (props: { screen: PagesFixtureScreen; search: string
   const params = new URLSearchParams(props.search);
   const screen = () => {
     if (props.screen === "routes") {
-      const query = routesQuery("de", APPS);
+      const query = routesQuery("de", ROUTE_FILTER_APPS);
       return (
         <RoutesScreen
-          nav={nav}
-          apps={APPS.map((app) => ({ id: app.id, label: app.label }))}
+          nav={routesNav}
+          apps={ROUTE_FILTER_APPS.map((app) => ({ id: app.id, label: app.label }))}
           state={query.parse(params).state}
-          cells={[
-            {
-              icon: "arrows-exchange",
-              label: "Anfragen",
-              value: worst ? "12.345.678.901" : "45.530",
-              meta: "214 nicht zugeordnet · 24h",
-              tone: "warn",
-              trend: {
-                values: [1430, 890, 1460, 4230, 6500, 5850, 6230, 6090, 5100, 3770, 2590, 2180],
-                label: "Anfragen je zwei Stunden: 48.320 insgesamt, höchstens 6.500 in einem Abschnitt",
-              },
-            },
-            { icon: "route", label: "Routen", value: worst ? "12.345" : "86", meta: "v412" },
-            { icon: "clock", label: "Laufzeit", value: "6 Tg.", meta: "seit 09:12" },
+          hero={{
+            value: worst ? "12.345.678.901" : "45.530",
+            label: "Anfragen in 24 Std",
+            meta: "214 ohne passende Route · 0,4 %",
+            // requests per hour of the window, with the errors among them (invented)
+            bars: [
+              820, 610, 480, 410, 390, 520, 940, 1620, 2610, 3180, 3320, 3010, 2840, 2990, 3240, 3110, 2980, 2710, 2390, 2080, 1690, 1410,
+              1180, 1000,
+            ].map((requests, index) => ({
+              requests: worst ? requests * 1000 : requests,
+              errors: [13, 14, 21].includes(index) ? 214 : index % 5 === 0 ? 9 : 0,
+            })),
+            barsLabel: "Anfragen je Abschnitt des Zeitraums: 45.530 insgesamt, höchstens 3.320 in einem Abschnitt",
+            caption: ["15:00", "jetzt"],
+          }}
+          figures={[
+            { label: "Präfixe", value: String(routes(worst).length), note: "Tabelle v412" },
+            { label: "Router", value: "6 Tg.", note: "seit 09:12" },
           ]}
           warnings={worst ? [`${LONG} · werkstatt: shadowed (a longer prefix of another app answers first)`] : []}
           rows={routes(worst)}
           total={routes(worst).length}
           trafficError={null}
-          byApp={APPS.map((app, index) => ({ ...app, requests: worst ? 12_345_678_901 / (index + 1) : 14_210 - index * 3_100 }))}
+          byApp={
+            worst
+              ? APPS.map((app, index) => ({ ...app, requests: 12_345_678_901 / (index + 1) }))
+              : ROUTES.slice(0, 12).map(([, app, requests]) => ({ ...routeApp(app), requests }))
+          }
         />
       );
     }

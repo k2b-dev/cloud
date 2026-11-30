@@ -14,8 +14,11 @@ installCompactShellHarness(launchBrowser);
 
 /** Rows in the page's content. Doubling them must not add restyled elements. */
 const ROWS = 1500;
-/** The shell's fixed share: its head, tabs, sidebar rows and the changed node with its neighbours. */
-const SHELL = 80;
+/**
+ * The shell's fixed share: its head, tabs, sidebar rows and the changed node with its neighbours. The phone bar's page
+ * menu (29.11.) adds one restyled element there: the phone's overview went from 80 to 81 for a paragraph.
+ */
+const SHELL = 81;
 
 /** Each change happens in an untouched row: `deep` is its selector. */
 type Change = { name: string; run: (page: Page, deep: string) => Promise<void> };

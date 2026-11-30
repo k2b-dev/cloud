@@ -7,6 +7,8 @@ import DocumentMarkdown, { DocumentMarkdownView } from "./tools/DocumentMarkdown
 import EncodingTool from "./tools/EncodingTool.island";
 import EncryptionTool from "./tools/EncryptionTool.island";
 import HashGenerator from "./tools/HashGenerator.island";
+import ImageProcessor, { ImageProcessorView } from "./tools/ImageProcessor.island";
+import { openFixturePhotos } from "./tools/image-processor/photo-fixture";
 import LoremIpsumGenerator from "./tools/LoremIpsumGenerator.island";
 import MailtoGenerator from "./tools/MailtoGenerator.island";
 import MarkdownPdf from "./tools/MarkdownPdf.island";
@@ -24,9 +26,11 @@ const documentFixture = [
   "",
   "## Leistungen",
   "",
-  "- Wartung der Heizungsanlage, **zweimal jährlich**",
-  "- Austausch der Thermostatventile im Erdgeschoss",
-  "- Prüfung der Abgaswerte nach 1. BImSchV",
+  "| Pos. | Leistung | Menge | Preis |",
+  "| ---- | -------- | ----: | ----: |",
+  "| 1 | Wartung der Heizungsanlage, **zweimal jährlich** | 2 | 320,00 € |",
+  "| 2 | Austausch der Thermostatventile im Erdgeschoss | 6 | 486,00 € |",
+  "| 3 | Prüfung der Abgaswerte nach 1. BImSchV | 1 | 95,00 € |",
   "",
   "Das Angebot gilt bis zum 31. Dezember 2026. Fragen beantworten wir gern unter https://example.org/kontakt.",
 ].join("\n");
@@ -51,9 +55,7 @@ export const v2Screens: Record<string, () => JSX.Element> = {
     return <WebhookTester data={data} />;
   },
   "document-markdown": () => <DocumentMarkdown />,
-  // a converted document: an invented quote with a heading, a list and a link.
-  // k2b-ui gap: Prose draws a Markdown table with 700 heads, without cell gaps ("2" and "320,00 €" read as
-  // "2320,00 €") and off the text edge; the table returns to this fixture once Prose sets tables.
+  // a converted document: an invented quote with a heading, a table (as a Word table converts) and a link.
   "document-result": () => (
     <DocumentMarkdownView
       initialResult={{
@@ -67,14 +69,33 @@ export const v2Screens: Record<string, () => JSX.Element> = {
     />
   ),
   "markdown-pdf": () => <MarkdownPdf />,
+  image: () => <ImageProcessor />,
+};
+
+// The photo editor with photos open: they are opened in the browser first, as a drop opens them.
+const photoScreens: Record<string, { count: number; mode?: "markup"; reverse?: boolean }> = {
+  "image-worst": { count: 4, reverse: true },
+  "image-open": { count: 4 },
+  "image-one": { count: 1 },
+  "image-markup": { count: 2, mode: "markup" },
 };
 
 const params = new URL(location.href).searchParams;
-render(
-  () => (
-    <LocaleProvider locale={params.get("locale") ?? "de"}>
-      {(v2Screens[location.pathname === "/tools/webhooks" ? "webhooks" : (params.get("screen") ?? "catalog")] ?? v2Screens.catalog!)()}
-    </LocaleProvider>
-  ),
-  document.getElementById("app")!,
-);
+const screen = location.pathname === "/tools/webhooks" ? "webhooks" : (params.get("screen") ?? "catalog");
+const photos = photoScreens[screen];
+// an IIFE bundle has no top-level await
+void (async () => {
+  const initialImages = photos ? await openFixturePhotos(photos.count, photos.reverse) : undefined;
+  render(
+    () => (
+      <LocaleProvider locale={params.get("locale") ?? "de"}>
+        {initialImages ? (
+          <ImageProcessorView initialImages={initialImages} initialEditorMode={photos?.mode} />
+        ) : (
+          (v2Screens[screen] ?? v2Screens.catalog!)()
+        )}
+      </LocaleProvider>
+    ),
+    document.getElementById("app")!,
+  );
+})();

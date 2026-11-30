@@ -1,0 +1,602 @@
+/* MOCKUP PORT: cloud-dev/v2-gwops-rest v7, screen 01-overview (source: the mockup's v3 HTML, which the v7 images
+   show unchanged). The mockup's CSS (taste.css and the overview's parts) ported nearly 1:1. Values map to @k2b/ui v2
+   tokens where one exists; numbers without a token keep the mockup's value (sizes, gaps, the 360 px side column).
+   It reads tokens only and never names a v2 class. Scope: `.gw-ov`, inside the overview's Canvas.
+
+   Token map: n950/n900 → --k2-text, n800 → --k2-n800, n700 → --k2-muted, n600 → --k2-n600, n500 → --k2-n500,
+   n400 → --k2-n400, n200 → --k2-n200, hair → --k2-line-subtle, line → --k2-line, edge → --k2-line-control,
+   bad → --k2-bad-dot, bad-ink → --k2-bad, warn → --k2-warn-dot, warn-ink → --k2-warn-ink, ink → --k2-app-text,
+   #fff → --k2-surface, mono → --k2-font-mono. */
+
+.gw-ov {
+  container: gw-ov / inline-size;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.gw-ov :where(h2, p, ul, dl, dd) {
+  margin: 0;
+  padding: 0;
+}
+.gw-ov :where(ul) {
+  list-style: none;
+}
+.gw-ov :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.gw-ov :where(a):focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+.gw-ov .gw-mono {
+  font-family: var(--k2-font-mono);
+  font-size: 12px;
+}
+
+/* ── the first line: the window, when it was read, and a new read (no head: it stands beside the figures it sets) ── */
+.gw-ov-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 52px;
+  padding: 0 24px;
+}
+.gw-ov-stamp {
+  font-size: 12px;
+  color: var(--k2-n500);
+  white-space: nowrap;
+}
+.gw-ov-top-end {
+  margin-left: auto;
+}
+
+/* ── hero band (look rule 1): the figure free, its real history, the key figures ── */
+.gw-ov-band {
+  padding: 18px 24px 14px;
+  border-bottom: 1px solid var(--k2-line);
+}
+.gw-ov-hrow {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+}
+.gw-ov-hfig {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: none;
+}
+.gw-ov-hero {
+  font-size: 30px;
+  line-height: 34px;
+  font-weight: 600;
+  color: var(--k2-app-text);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+.gw-ov-what {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--k2-text);
+  margin-top: 2px;
+}
+.gw-ov-hmeta {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--k2-n500);
+}
+.gw-ov-trend {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 160px;
+  max-width: 420px;
+}
+.gw-ov-bars {
+  display: block;
+  width: 100%;
+  height: 56px;
+}
+.gw-ov-bars rect {
+  fill: color-mix(in srgb, var(--k2-bad-dot) 30%, var(--k2-surface));
+}
+.gw-ov-bars rect[data-now] {
+  fill: var(--k2-bad-dot);
+}
+.gw-ov-bars rect[data-none] {
+  fill: var(--k2-n200);
+}
+.gw-ov-tcap {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  line-height: 14px;
+  /* the mockup draws the two ends a step lighter (n400); that misses 4.5:1, so all three take n500 */
+  color: var(--k2-n500);
+  font-variant-numeric: tabular-nums;
+}
+.gw-ov-kfig {
+  display: flex;
+  align-items: stretch;
+  margin-left: auto;
+}
+.gw-ov-kfig > div {
+  padding: 0 24px;
+  border-left: 1px solid var(--k2-line);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+.gw-ov-kfig > div:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+.gw-ov-kfig dt {
+  font-size: 12px;
+  color: var(--k2-n500);
+  white-space: nowrap;
+}
+.gw-ov-kfig dd {
+  margin: 2px 0 0;
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 600;
+  color: var(--k2-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.gw-ov-kfig dd small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--k2-n500);
+}
+
+/* the exceptions: ONE flow line, "● N word · who ›" */
+.gw-ov-exc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--k2-line-subtle);
+  font-size: 13px;
+}
+.gw-ov-exc > li {
+  min-width: 0;
+  max-width: 100%;
+}
+.gw-ov-exc a,
+.gw-ov-exc > li > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--k2-n800);
+  max-width: 100%;
+  min-width: 0;
+}
+.gw-ov-exc b {
+  font-weight: 600;
+  color: var(--k2-text);
+  white-space: nowrap;
+}
+.gw-ov-exc .gw-ov-who {
+  color: var(--k2-n500);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gw-ov-exc [data-tone="bad"] b {
+  color: var(--k2-bad);
+}
+.gw-ov-exc [data-tone="warn"] b {
+  color: var(--k2-warn-ink);
+}
+.gw-ov-chev {
+  display: inline-flex;
+  font-size: 13px;
+  color: var(--k2-n400);
+}
+.gw-ov-exc a:hover b {
+  text-decoration: underline;
+}
+
+/* a state: a dot and a word; neutral when good, colour only for a problem */
+.gw-ov-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--k2-n400);
+  display: inline-block;
+  flex: none;
+}
+.gw-ov-dot[data-tone="bad"] {
+  background: var(--k2-bad-dot);
+}
+.gw-ov-dot[data-tone="warn"] {
+  background: var(--k2-warn-dot);
+}
+.gw-ov-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  color: var(--k2-n800);
+}
+.gw-ov-state[data-tone="bad"] {
+  color: var(--k2-bad);
+  font-weight: 500;
+}
+.gw-ov-state[data-tone="warn"] {
+  color: var(--k2-warn-ink);
+  font-weight: 500;
+}
+.gw-ov-state[data-tone="off"] {
+  color: var(--k2-n500);
+}
+
+/* an object's sign in its colour */
+.gw-ov-mark {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 13px;
+  flex: none;
+  color: color-mix(in srgb, var(--gw-c, var(--k2-n500)) 88%, var(--k2-ink-mix));
+  background: color-mix(in srgb, var(--gw-c, var(--k2-n500)) 13%, var(--k2-surface));
+}
+.gw-ov-mark[data-size="28"] {
+  width: 28px;
+  height: 28px;
+  font-size: 16px;
+  border-radius: 8px;
+}
+
+/* ── the columns: the main reads beside the services and apps ── */
+.gw-ov-cols {
+  display: flex;
+  min-height: 0;
+}
+.gw-ov-main {
+  flex: 1;
+  min-width: 0;
+}
+.gw-ov-side {
+  width: 360px;
+  flex: none;
+  border-left: 1px solid var(--k2-line);
+  padding: 0 20px;
+}
+
+/* sections in a column */
+.gw-ov-cs {
+  padding: 16px 24px 8px;
+  border-top: 1px solid var(--k2-line);
+}
+.gw-ov-cs:first-child {
+  border-top: 0;
+}
+.gw-ov-side .gw-ov-cs {
+  padding: 16px 0 8px;
+}
+.gw-ov-cshead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  height: 28px;
+  margin-bottom: 4px;
+}
+.gw-ov-cshead h2 {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.gw-ov-cshead em {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+.gw-ov-more {
+  margin-left: auto;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--k2-muted);
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+.gw-ov-more:hover {
+  color: var(--k2-text);
+}
+.gw-ov-empty {
+  padding: 10px 0 12px;
+  color: var(--k2-n500);
+}
+
+/* the failing routes: a dense table on wide screens, rows on the phone */
+.gw-ov-tbl {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+.gw-ov-tbl th {
+  text-align: left;
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--k2-n500);
+  height: 34px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--k2-line);
+  white-space: nowrap;
+  background: var(--k2-surface);
+}
+.gw-ov-tbl td {
+  height: 44px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--k2-n800);
+}
+/* the route takes what the figures leave; the app and the figures keep their width */
+.gw-ov-tbl .gw-ov-col-app {
+  width: 22%;
+}
+.gw-ov-tbl .gw-ov-col-num {
+  width: 92px;
+}
+.gw-ov-tbl td + td,
+.gw-ov-tbl th + th {
+  box-shadow: inset 1px 0 0 var(--k2-line-subtle);
+}
+.gw-ov-tbl tr:last-child td {
+  border-bottom: 0;
+}
+.gw-ov-tbl td:first-child,
+.gw-ov-tbl th:first-child {
+  padding-left: 0;
+}
+.gw-ov-tbl td:last-child,
+.gw-ov-tbl th:last-child {
+  padding-right: 0;
+}
+.gw-ov-tbl .gw-ov-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.gw-ov-tbl tbody tr:hover td {
+  background: var(--k2-n50);
+}
+.gw-ov-route {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gw-ov-route:hover {
+  text-decoration: underline;
+}
+.gw-ov-cellnm {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.gw-ov-cellnm span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gw-ov-rate[data-bad] {
+  color: var(--k2-bad);
+  font-weight: 500;
+}
+.gw-ov-rows {
+  display: none;
+  flex-direction: column;
+}
+.gw-ov-r {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  border-top: 1px solid var(--k2-line-subtle);
+  padding: 8px 0;
+}
+.gw-ov-rows > li:first-child > .gw-ov-r {
+  border-top: 0;
+}
+.gw-ov-r-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.gw-ov-r-main .gw-mono {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--k2-text);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gw-ov-r-meta {
+  color: var(--k2-n500);
+  font-size: 12px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gw-ov-r-end {
+  margin-left: auto;
+  flex: none;
+}
+
+/* the log severity: two lines over the window */
+.gw-ov-legend {
+  display: flex;
+  gap: 16px;
+  font-size: 12px;
+  color: var(--k2-n600);
+  margin: 6px 0 4px;
+}
+.gw-ov-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.gw-ov-legend i {
+  width: 10px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--k2-warn-dot);
+}
+.gw-ov-legend span + span i {
+  background: var(--k2-bad-dot);
+}
+.gw-ov-chart {
+  display: block;
+  width: 100%;
+  height: 150px;
+  overflow: visible;
+}
+.gw-ov-chart line {
+  stroke: var(--k2-n200);
+}
+.gw-ov-chart line + line {
+  stroke: var(--k2-line-subtle);
+}
+.gw-ov-chart polyline {
+  fill: none;
+  stroke-width: 1.6;
+  stroke: var(--k2-warn-dot);
+}
+.gw-ov-chart polyline + polyline {
+  stroke: var(--k2-bad-dot);
+}
+
+/* the services and the apps: one row each, its sign, its name, a dot and a word */
+.gw-ov-srow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  border-top: 1px solid var(--k2-line-subtle);
+  font-size: 13px;
+}
+.gw-ov-slist > li:first-child > .gw-ov-srow {
+  border-top: 0;
+}
+.gw-ov-srow .gw-ov-nm {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--k2-text);
+  font-weight: 500;
+}
+.gw-ov-srow .gw-ov-v {
+  color: var(--k2-n600);
+  font-size: 12px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+a.gw-ov-srow:hover .gw-ov-nm {
+  text-decoration: underline;
+}
+
+/* ── widths ── */
+@container gw-ov (min-width: 1680px) {
+  .gw-ov-side {
+    width: 440px;
+  }
+}
+@container gw-ov (max-width: 1180px) {
+  .gw-ov-cols {
+    flex-direction: column;
+  }
+  .gw-ov-side {
+    width: auto;
+    border-left: 0;
+    border-top: 1px solid var(--k2-line);
+    padding: 0 24px;
+  }
+  .gw-ov-kfig > div {
+    padding: 0 16px;
+  }
+  .gw-ov-hide-m {
+    display: none !important;
+  }
+}
+@container gw-ov (max-width: 600px) {
+  .gw-ov-top {
+    padding: 0 16px;
+    height: 46px;
+  }
+  .gw-ov-stamp {
+    display: none;
+  }
+  .gw-ov-band {
+    padding: 14px 16px 12px;
+  }
+  .gw-ov-hrow {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+  .gw-ov-trend {
+    max-width: none;
+  }
+  .gw-ov-bars {
+    height: 44px;
+  }
+  .gw-ov-kfig {
+    margin-left: 0;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    border-top: 1px solid var(--k2-line-subtle);
+    padding-top: 10px;
+  }
+  .gw-ov-kfig > div {
+    padding: 0 10px;
+  }
+  .gw-ov-kfig > div:first-child {
+    padding-left: 0;
+  }
+  .gw-ov-kfig dd {
+    font-size: 15px;
+  }
+  .gw-ov-exc {
+    flex-direction: column;
+    gap: 8px;
+  }
+  .gw-ov-cs {
+    padding: 14px 16px 6px;
+  }
+  .gw-ov-side {
+    padding: 0 16px;
+  }
+  .gw-ov-hide-p {
+    display: none !important;
+  }
+  .gw-ov-rows {
+    display: flex;
+  }
+}

@@ -20,14 +20,19 @@ const testCss =
 
 let browser: Browser;
 let client: string;
+let canvasClient: string;
 beforeAll(async () => {
-  [client, browser] = await Promise.all([bundleV2Entry("v2-unsaved-bar.client.tsx", "dom"), launchBrowser()]);
+  [client, canvasClient, browser] = await Promise.all([
+    bundleV2Entry("v2-unsaved-bar.client.tsx", "dom"),
+    bundleV2Entry("v2-unsaved-canvas.client.tsx", "dom"),
+    launchBrowser(),
+  ]);
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
 });
 
-const open = async (width: number, run: (page: Page) => Promise<void>) => {
+const open = async (width: number, run: (page: Page) => Promise<void>, script?: string) => {
   const phone = width < 768;
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: phone, hasTouch: phone });
   const page = await context.newPage();
@@ -37,7 +42,7 @@ const open = async (width: number, run: (page: Page) => Promise<void>) => {
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
-    await page.addScriptTag({ content: client });
+    await page.addScriptTag({ content: script ?? client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
     await run(page);
@@ -66,7 +71,35 @@ for (const width of [1440, 390]) {
       await field(page, "Name").fill("Mira S.");
       await settled(page);
       await bar(page).waitFor();
-      expect(await bar(page).innerText()).toContain("1 Änderung");
+      // the approved settings frames: a light card on the pane's surface, a warning dot, the count in bold
+      const look = await page.evaluate(() => {
+        const unsaved = document.querySelector(".k2-unsaved")!;
+        const dot = unsaved.querySelector(".k2-dot");
+        return {
+          text: unsaved.querySelector(".k2-unsaved-text")?.textContent,
+          bold: unsaved.querySelector(".k2-unsaved-text > b")?.textContent,
+          background: getComputedStyle(unsaved).backgroundColor,
+          surface: getComputedStyle(document.querySelector(".k2-pane")!).backgroundColor,
+          dot: dot ? getComputedStyle(dot).backgroundColor : null,
+        };
+      });
+      expect(look).toEqual({
+        text: "1 Änderung nicht gespeichert",
+        bold: "1 Änderung",
+        background: look.surface,
+        surface: look.surface,
+        dot: "rgb(245, 158, 11)",
+      });
+      // the count is never cut; "nicht gespeichert" stands beside it where it fits (not beside both buttons at 390)
+      expect(
+        await page.evaluate(() => {
+          const text = document.querySelector(".k2-unsaved-text")!.getBoundingClientRect();
+          const count = document.querySelector(".k2-unsaved-text > b")!.getBoundingClientRect();
+          const more = document.querySelector(".k2-unsaved-more")!.getBoundingClientRect();
+          const inside = (box: DOMRect) => box.top >= text.top - 0.5 && box.bottom <= text.bottom + 0.5 && box.right <= text.right + 0.5;
+          return { count: inside(count), more: inside(more) };
+        }),
+      ).toEqual({ count: true, more: width >= 600 });
       expect(await fields(page)).toEqual(before);
       const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
       expect(layout.problems).toEqual([]);
@@ -83,15 +116,17 @@ for (const width of [1440, 390]) {
       await bar(page).waitFor();
       const geometry = async () =>
         page.evaluate(() => {
-          const pane = document.querySelector(".k2-pane > .k2-scroll")!.getBoundingClientRect();
+          const pane = document.querySelector(".k2-pane")!.getBoundingClientRect();
+          const column = document.querySelector(".k2-pane > .k2-scroll")!.getBoundingClientRect();
           const unsaved = document.querySelector(".k2-unsaved")!.getBoundingClientRect();
           const fieldsNow = [...document.querySelectorAll(".k2-field")];
           const last = fieldsNow[fieldsNow.length - 1]!.getBoundingClientRect();
-          return { pane, unsaved, last };
+          return { pane, column, unsaved, last };
         });
-      let { pane, unsaved } = await geometry();
-      // at the bottom of the column while it scrolls
-      expect(Math.round(pane.bottom - unsaved.bottom)).toBe(width < 600 ? 12 : 22);
+      let { pane, column, unsaved } = await geometry();
+      // at the bottom of the pane, in a room of its own: the column ends 12 px above it, so it covers nothing
+      expect(Math.round(pane.bottom - unsaved.bottom)).toBe(width < 600 ? 16 : 22);
+      expect(Math.round(unsaved.top - column.bottom)).toBeGreaterThanOrEqual(12);
       if (width < 600) {
         expect(Math.round(unsaved.left - pane.left)).toBe(12);
         expect(Math.round(pane.right - unsaved.right)).toBe(12);
@@ -104,13 +139,65 @@ for (const width of [1440, 390]) {
       });
       await settled(page);
       let last: DOMRect;
-      ({ pane, unsaved, last } = await geometry());
-      expect(last.bottom).toBeLessThanOrEqual(unsaved.top);
-      expect(Math.round(pane.bottom - unsaved.bottom)).toBe(width < 600 ? 12 : 22);
+      ({ pane, column, unsaved, last } = await geometry());
+      expect(last.bottom).toBeLessThanOrEqual(column.bottom);
+      expect(column.bottom).toBeLessThanOrEqual(unsaved.top);
+      expect(Math.round(pane.bottom - unsaved.bottom)).toBe(width < 600 ? 16 : 22);
       if (shots) await page.screenshot({ path: `${shots}/unsaved-bar-${width}-end.png` });
     });
   }, 30_000);
 }
+
+// Grids' record draws its form in a Canvas (design QA round 35): the bar stood over the last field, "E-Rechnung", until
+// the pane was scrolled to its end. Now the column ends above the bar's room: whatever is in sight is never under the
+// bar, and scrolled to the end the last field stands whole above it, at 1440 and 390 px.
+for (const width of [1440, 390])
+  test(`${width} px: in a pane that draws its form in a Canvas the bar covers no field, and the last one is reachable above it`, async () => {
+    await open(
+      width,
+      async (page) => {
+        await field(page, "Angabe 1").fill("x");
+        await settled(page);
+        await bar(page).waitFor();
+        const read = () =>
+          page.evaluate(() => {
+            const column = document.querySelector(".k2-pane > .k2-scroll")!.getBoundingClientRect();
+            const unsaved = document.querySelector(".k2-unsaved")!.getBoundingClientRect();
+            // what of a field is in sight (the column clips the rest) and lies under the bar
+            const covered = [...document.querySelectorAll(".k2-field")].filter((element) => {
+              const box = element.getBoundingClientRect();
+              const top = Math.max(box.top, column.top);
+              const bottom = Math.min(box.bottom, column.bottom);
+              return bottom > top && bottom > unsaved.top && top < unsaved.bottom;
+            }).length;
+            const all = document.querySelectorAll<HTMLElement>(".k2-field");
+            const last = all[all.length - 1]!;
+            return { covered, column: column.bottom, bar: unsaved.top, last: last.getBoundingClientRect().bottom };
+          });
+        let found = await read();
+        expect(found.covered).toBe(0);
+        expect(found.column).toBeLessThanOrEqual(found.bar);
+        // the last field: the keyboard reaches it, and what is in sight of it is never under the bar (how far an engine
+        // scrolls a field it focuses is the engine's)
+        await field(page, "E-Rechnung").focus();
+        await settled(page);
+        expect(await page.evaluate(() => document.activeElement?.closest(".k2-field")?.textContent)).toContain("E-Rechnung");
+        found = await read();
+        expect(found.covered).toBe(0);
+        // scrolled to the end, the whole last field stands above the bar
+        await page.evaluate(() => {
+          const scroll = document.querySelector(".k2-pane > .k2-scroll")!;
+          scroll.scrollTop = scroll.scrollHeight;
+        });
+        await settled(page);
+        found = await read();
+        expect(found.covered).toBe(0);
+        expect(found.last).toBeLessThanOrEqual(found.column);
+        expect((await measureV2Layout(page)).problems).toEqual([]);
+      },
+      canvasClient,
+    );
+  }, 30_000);
 
 test("Verwerfen and Escape go back to the stored values; Escape asks first when more than one change would go", async () => {
   await open(1440, async (page) => {
@@ -162,6 +249,7 @@ test("Speichern stores the values; a failed save keeps the bar with the reason, 
     const failure = bar(page).getByRole("alert");
     await failure.waitFor();
     expect(await failure.innerText()).toBe("Nicht gespeichert: Verbindung unterbrochen.");
+    expect(await bar(page).locator(".k2-dot").getAttribute("data-status")).toBe("bad");
     expect(await field(page, "Name").inputValue()).toBe("Mira S.");
     expect(await page.evaluate(() => window.__saves)).toEqual([]);
 

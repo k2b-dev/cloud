@@ -3,6 +3,7 @@ import { existsSync, statSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { z } from "zod";
+import { fullShards } from "./affected-workspaces";
 import { hasIntegrationTarget } from "./fixtures/test-infra-env";
 import {
   behaviorIgnore,
@@ -409,7 +410,7 @@ for (const mode of ["unit", "webkit", "integration"] as const) {
   test(`CI ${mode} shards cover the selection exactly once and fit the measured budget`, async () => {
     const matrixJob = z.object({
       "timeout-minutes": z.number(),
-      strategy: z.object({ "fail-fast": z.boolean(), matrix: z.object({ shard: z.array(z.number().int().positive()) }) }),
+      strategy: z.object({ "fail-fast": z.boolean(), matrix: z.object({ shard: z.string() }) }),
       steps: z.array(z.object({ run: z.string().optional() })),
     });
     const workflow = z
@@ -418,12 +419,22 @@ for (const mode of ["unit", "webkit", "integration"] as const) {
       })
       .parse(Bun.YAML.parse(await Bun.file(join(workspaceRoot, ".github/workflows/ci.yml")).text()));
     const job = workflow.jobs[mode];
-    const shards = job.strategy.matrix.shard;
+    // The changes job plans the matrix with scripts/affected-workspaces.ts; the full set has fullShards.
+    expect(job.strategy.matrix.shard).toBe(`\${{ fromJSON(needs.changes.outputs.${mode}shards) }}`);
+    const shards = Array.from({ length: fullShards[mode] }, (_, index) => index + 1);
     const command = job.steps.find((step) => step.run?.startsWith("bun run test "))?.run;
     if (!command) throw new Error(`${mode} job needs its test runner command`);
+    const selection = '--workspaces "${{ needs.changes.outputs.workspaces }}"';
+    expect(command).toContain(selection);
     const options = parseArgs(
-      command.replace("${{ matrix.shard }}", "1").replace("${{ strategy.job-total }}", String(shards.length)).split(" ").slice(3),
+      command
+        .replace("${{ matrix.shard }}", "1")
+        .replace("${{ strategy.job-total }}", String(shards.length))
+        .replace(selection, "--workspaces all")
+        .split(" ")
+        .slice(3),
     );
+    expect(options.workspaces).toBeUndefined();
     expect(options.integration).toBe(mode === "integration");
     expect(Boolean(options.browser)).toBe(mode === "webkit");
     if (options.integration) expect(options.exclude).toBe("grids");
@@ -498,7 +509,6 @@ test("CI unit shards run every UI test file exactly once, including the fixture 
     .object({
       jobs: z.object({
         unit: z.object({
-          strategy: z.object({ matrix: z.object({ shard: z.array(z.number()) }) }),
           steps: z.array(z.object({ run: z.string().optional() })),
         }),
       }),
@@ -507,19 +517,20 @@ test("CI unit shards run every UI test file exactly once, including the fixture 
   const job = workflow.jobs.unit;
   const command = job.steps.find((step) => step.run?.startsWith("bun run test "))?.run;
   if (!command) throw new Error("unit job needs its test runner command");
+  // Every UI change runs the full set (scripts/affected-workspaces.ts), so the full shard count covers it.
+  const total = fullShards.unit;
   const options = parseArgs(
     command
       .replace("${{ matrix.shard }}", "1")
-      .replace("${{ strategy.job-total }}", String(job.strategy.matrix.shard.length))
+      .replace("${{ strategy.job-total }}", String(total))
+      .replace('--workspaces "${{ needs.changes.outputs.workspaces }}"', "--workspaces all")
       .split(" ")
       .slice(3),
   );
   expect(options.integration).toBeFalse();
   expect(Boolean(options.browser)).toBeFalse();
   const shards = await Promise.all(
-    job.strategy.matrix.shard.map((index) =>
-      discoverTestSuites(workspaceRoot, { ...options, shard: { index, total: job.strategy.matrix.shard.length } }),
-    ),
+    Array.from({ length: total }, (_, index) => discoverTestSuites(workspaceRoot, { ...options, shard: { index: index + 1, total } })),
   );
   const suites = shards.flat().filter((suite) => suite.cwd === cwd);
   const selected: string[] = [];
@@ -609,6 +620,42 @@ test("integration --list prints the exact selection without a target, heavy slot
   const suites = await discoverTestSuites(workspaceRoot, parseArgs(args));
   expect(run.stdout.toString().trim().split("\n")).toEqual(suites.map((suite) => suite.name));
 });
+
+test("a process a suite leaves running is named and stopped, so it cannot hold the job's output open (#4748)", async () => {
+  // A background process inherits the suite's stdout. GitHub ends a step only when its output closes, so a leftover
+  // kept unit (7) running until the 30-minute job timeout although the runner had finished within its budget.
+  const marker = "397.25";
+  const suite: TestSuite = { name: "leaky suite", cwd: workspaceRoot, command: ["bash", "-c", `sleep ${marker} & echo started`] };
+  const leftovers = () =>
+    Bun.spawnSync(["ps", "-eo", "pid=,args="])
+      .stdout.toString()
+      .split("\n")
+      .flatMap((line) => (line.trim().endsWith(`sleep ${marker}`) ? [Number(line.trim().split(/\s+/)[0])] : []));
+  const run = Bun.spawn(
+    [
+      process.execPath,
+      "--no-env-file",
+      "-e",
+      `import { runTestCommand } from ${JSON.stringify(join(workspaceRoot, "scripts/run-tests.ts"))};
+     process.exitCode = await runTestCommand(${JSON.stringify(suite)}, process.env, 60_000);`,
+    ],
+    { cwd: workspaceRoot, env: process.env, stdout: "pipe", stderr: "pipe" },
+  );
+  try {
+    const closed = Promise.all([new Response(run.stdout).text(), new Response(run.stderr).text(), run.exited]);
+    const result = await Promise.race([closed, Bun.sleep(10_000).then(() => "still open" as const)]);
+    expect(result).not.toBe("still open");
+    const [stdout, stderr, code] = result as [string, string, number];
+    expect(code).toBe(0);
+    expect(stdout).toContain("started");
+    expect(stderr).toContain("::warning title=Test suite left processes running::leaky suite left 1 process running");
+    expect(stderr).toContain(`sleep ${marker}`);
+    expect(leftovers()).toEqual([]);
+  } finally {
+    for (const pid of leftovers()) process.kill(pid, "SIGKILL");
+    run.kill("SIGKILL");
+  }
+}, 30_000);
 
 test("an active command fails at its budget instead of waiting for the job timeout", async () => {
   const suite: TestSuite = {

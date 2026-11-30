@@ -3,6 +3,7 @@
    other's source. */
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "./reader.css";
+@import "./mailbox.port.css";
 /* The composer frame of the v2 pilot; it draws only inside a v2 scope. */
 @import "@k2b/editor/composer.css";
 @source "../**/*.{ts,tsx}";
@@ -1440,6 +1441,7 @@
   gap: 0.375rem;
   margin-block: 0.75rem 0.5rem;
   padding: 0.125rem 0 0.125rem 0.75rem;
+  /* accent-stripes: allow the quote mark the sent mail itself carries (3 px, compose-renderer), mirrored here */
   border-inline-start: 3px solid var(--k2b-border-strong);
 }
 .k2b-ui .mail-quote-card-head {

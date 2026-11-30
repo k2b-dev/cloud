@@ -109,7 +109,17 @@ test("an island with a Workspace, a Nav and a Menu loads no tree and no menu pan
   console.info(`Workspace, Nav and Menu: ${total} bytes of packages/ui/src (budget ${leanBudget})`);
   expect(
     Object.keys(modules).filter((module) =>
-      ["v2/nav-tree.tsx", "v2/menu-panel.tsx", "v2/head-search.tsx", "v2/nav-drop.ts", "v2/row-drag.ts", "v2/accent.ts"].includes(module),
+      [
+        "v2/nav-tree.tsx",
+        "v2/menu-panel.tsx",
+        "v2/head-search.tsx",
+        "v2/nav-drop.ts",
+        "v2/row-drag.ts",
+        "v2/accent.ts",
+        "surfaces/person-color.ts",
+        "v2/board.tsx",
+        "v2/behavior/board.tsx",
+      ].includes(module),
     ),
   ).toEqual([]);
   expect(total).toBeLessThanOrEqual(leanBudget);
@@ -125,6 +135,18 @@ test("pageAccent brings the page accent along", async () => {
   expect(modules["v2/accent.ts"]).toBeGreaterThan(800);
 }, 60_000);
 
+// A person on a button (`Button avatar`) is an `Avatar` the page passes in, so the face (its initials, its picture, the
+// colour of the person) comes with `Avatar`: a button that drew the face itself cost every island 1 KB (28.11.2026).
+test("Avatar brings the face along, and a button without a person loads none of it", async () => {
+  const [lean, face] = await Promise.all([
+    islandModules(`import { Button, Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Button, Menu, Nav, Workspace);\n`),
+    islandModules(`import { Avatar, Button, Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Avatar, Button, Menu, Nav, Workspace);\n`),
+  ]);
+  expect(lean["surfaces/person-color.ts"]).toBeUndefined();
+  expect(face["surfaces/person-color.ts"]).toBeGreaterThan(0);
+  expect(face["v2/marks.tsx"]! - (lean["v2/marks.tsx"] ?? 0)).toBeGreaterThan(400);
+}, 60_000);
+
 // A head's search (`HeadSearch`: its symbol, its overlay, "/", its words and its held menu) comes with the part that
 // places it, as the tree and the panel do: an island whose head has no search loads none of it.
 test("HeadSearch brings the head search along", async () => {
@@ -132,6 +154,24 @@ test("HeadSearch brings the head search along", async () => {
     `import { HeadSearch, Menu, Nav, Workspace } from ${v2Index};\nconsole.log(HeadSearch, Menu, Nav, Workspace);\n`,
   );
   expect(modules["v2/head-search.tsx"]).toBeGreaterThan(0);
+}, 60_000);
+
+// A field (its frame: label line, deed, message) and a setting ("geändert · vorher …", its catalog) come with `Field`
+// and `Setting`, never with the `Input` a nav's search uses: `Field.Row` is attached with a pure `Object.assign`, as
+// `Avatar.Stack` is, since a top-level `Field.Row = …` kept the whole frame in every island (#4223, 2.3 KB). The
+// quota of a nav comes with `NavQuota`.
+test("Field, Setting and NavQuota bring their parts along, and a nav with its search loads none of them", async () => {
+  const [lean, parts] = await Promise.all([
+    islandModules(`import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu, Nav, Workspace);\n`),
+    islandModules(
+      `import { Field, Menu, Nav, NavQuota, Setting, Workspace } from ${v2Index};\nconsole.log(Field, Menu, Nav, NavQuota, Setting, Workspace);\n`,
+    ),
+  ]);
+  expect(lean["v2/setting-messages.ts"]).toBeUndefined();
+  expect(parts["v2/setting-messages.ts"]).toBeGreaterThan(0);
+  // the frame of a field is more than 1.5 KB of `controls.tsx`, and the quota more than 300 B of `components.tsx`
+  expect(parts["v2/controls.tsx"]! - (lean["v2/controls.tsx"] ?? 0)).toBeGreaterThan(1500);
+  expect(parts["v2/components.tsx"]! - (lean["v2/components.tsx"] ?? 0)).toBeGreaterThan(300);
 }, 60_000);
 
 test("navTree and menuPanel bring the tree and the panel along", async () => {
@@ -157,4 +197,12 @@ test("a List of Rows that can be dragged loads no drop of a sidebar place", asyn
   const modules = await islandModules(`import { List, Row } from ${v2Index};\nconsole.log(List, Row);\n`);
   expect(modules["v2/nav-drop.ts"]).toBeUndefined();
   expect(modules["v2/row-drag.ts"]).toBeGreaterThan(0);
+}, 60_000);
+
+// A board (its grid, its drag and drop, its sizes and its words) comes with `Board`: a page without one loads none of it.
+test("Board brings the board along, and only it", async () => {
+  const modules = await islandModules(`import { Board } from ${v2Index};\nconsole.log(Board);\n`);
+  expect(modules["v2/board.tsx"]).toBeGreaterThan(0);
+  expect(modules["v2/behavior/board.tsx"]).toBeGreaterThan(0);
+  expect(modules["v2/nav-tree.tsx"]).toBeUndefined();
 }, 60_000);

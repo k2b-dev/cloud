@@ -113,7 +113,7 @@ test("a row leads with the thing's mark; a person or a box in a selection takes 
   expect(person).not.toContain("data-mark");
 });
 
-test("an activity sends the person, the sentence as the link of the thing, and where and when", () => {
+test("an activity sends the person, the sentence as the link of the thing, and when and where", () => {
   const activity = html(Digest, {
     label: "Aktivität",
     activity: [
@@ -123,8 +123,31 @@ test("an activity sends the person, the sentence as the link of the thing, and w
   });
   expect(activity).toContain('aria-label="Felix Thal"');
   expect(activity).toContain('href="/t/auftraege"');
-  expect(activity).toContain("Werkstatt · 09:42");
+  expect(activity).toContain("09:42 · Werkstatt");
   expect(activity.match(/data-activity/g)?.length).toBe(2);
+});
+
+test("initials come from the first and the last word of a name, skip suffixes, and never split a character", async () => {
+  const { initialsOf } = await import("./types");
+  const of = (name: string) => initialsOf({ name });
+  expect(of("Charles Augustus Montgomery III")).toBe("CM");
+  expect(of("Ölaf Ärger Jr.")).toBe("ÖÄ");
+  expect(of("José María García")).toBe("JG");
+  expect(of("Mira")).toBe("M");
+  // Jun and Sen are surnames; only "jun." and "sen." with their dot are suffixes
+  expect(of("Li Jun")).toBe("LJ");
+  expect(of("Amartya Sen")).toBe("AS");
+  expect(of("Karl Weber sen.")).toBe("KW");
+  // words without a letter give none, so two signs always fit the circle; a name of signs alone shows its first one,
+  // whole, never half of it
+  expect(of("🦊 Fuchs Bau")).toBe("FB");
+  expect(of("👩‍🔧 Jana Berger")).toBe("JB");
+  expect(of("🎉🎉🎉 Festkomitee Sommerfest – Planung 🎉🎉🎉")).toBe("FP");
+  expect(of("„Mira“ Solberg")).toBe("MS");
+  expect(of("👩‍🔧 🦊")).toBe("👩‍🔧");
+  expect(of("Éva Ångström")).toBe("ÉÅ");
+  expect(of("Éva Nagy")).toBe("ÉN");
+  expect(initialsOf({ name: "Felix Thal", initials: "FX" })).toBe("FX");
 });
 
 test("a key number with its history that is loading: the bar on the value, the history keeps its place", () => {

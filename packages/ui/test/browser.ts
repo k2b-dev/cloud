@@ -306,6 +306,12 @@ const probeMainThread = async (page: Page): Promise<string> => {
           const entry = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
           const at = (time: number) => (time ? `${Math.round(time)} ms` : "not yet");
           const now = `now ${Math.round(performance.now())} ms`;
+          // What the page itself fetched and holds, apart from the test's view of the network: a module script whose
+          // imports the page never asked for stalls DOMContentLoaded with nothing open (#4707).
+          const fetched = (performance.getEntriesByType("resource") as PerformanceResourceTiming[])
+            .slice(-10)
+            .map((resource) => `${resource.name} ${at(resource.responseEnd)}`);
+          const scripts = Array.from(document.scripts).map((script) => `${script.src || "inline"} (${script.type || "classic"})`);
           return {
             state: document.readyState,
             // An enhanced link moves history only from inside its view transition's update.
@@ -313,11 +319,13 @@ const probeMainThread = async (page: Page): Promise<string> => {
             timing: entry
               ? `Page timing of ${entry.name}: response ${at(entry.responseEnd)}, DOMContentLoaded ${at(entry.domContentLoadedEventStart)}, load ${at(entry.loadEventStart)}, ${now}`
               : `Page timing of ${location.href}: no navigation entry, ${now}`,
+            resources: fetched.length ? `Page resources (its own timing):\n${fetched.join("\n")}` : "Page resources (its own timing): none",
+            scripts: scripts.length ? `Page scripts: ${scripts.join(", ")}` : "Page scripts: none",
           };
         })
         .then(
-          ({ state, transition, timing }) =>
-            `Main thread: answered in ${Date.now() - started} ms, readyState ${state}, view transition ${transition ? "active" : "none"}\n${timing}`,
+          ({ state, transition, timing, resources, scripts }) =>
+            `Main thread: answered in ${Date.now() - started} ms, readyState ${state}, view transition ${transition ? "active" : "none"}\n${timing}\n${resources}\n${scripts}`,
         ),
       new Promise<string>((resolve) => {
         // Before a commit, Chromium holds page.evaluate until the pending navigation ends, so silence alone does not prove a blocked page there.

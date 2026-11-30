@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { Hono } from "hono";
 import { createComponent } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import type { User } from "../../packages/cloud/src/contracts";
+import type { AppAppearance, User } from "../../packages/cloud/src/contracts";
 import type { RuntimeContext } from "../../packages/cloud/src/ssr";
 import { registerSsrTestPlugin } from "../../packages/ui/test/ssr-test-plugin";
 import { stubRailSnapshot } from "./rail-snapshot";
@@ -21,8 +21,9 @@ const logo = `data:image/svg+xml;base64,${readFileSync(resolve(import.meta.dir, 
  * The real Cloud shell (icon rail, tinted page, phone bar) around an empty `#root`, rendered by the public `Layout` on
  * the server, so pictures of an app's screens show a page as a person sees it. The screens mount into `#root` in the
  * browser; the shell itself stays as the server drew it. `app` is the open app; the rail lists it among a few others.
+ * Its `appearance` (as in the app's `defineApp`) gives the page the app's colour, as `Layout` sets it on a real page.
  */
-export async function renderCloudShell(app: { id: string; name: string; icon: string }) {
+export async function renderCloudShell(app: { id: string; name: string; icon: string; appearance?: AppAppearance }) {
   registerSsrTestPlugin({ dev: true, rootDir: mkdtempSync(resolve(tmpdir(), `${app.id}-shell-`)) });
   const [{ defineApp }, { Layout }, settings, help] = await Promise.all([
     import("../../packages/cloud/src"),
@@ -68,7 +69,7 @@ export async function renderCloudShell(app: { id: string; name: string; icon: st
     entry("spaces", "Spaces", "layout-kanban"),
     entry("grids", "Grids", "table"),
   ].filter((other) => other.id !== app.id);
-  const apps = [entry(app.id, app.name, app.icon), ...others];
+  const apps = [{ ...entry(app.id, app.name, app.icon), ...(app.appearance ? { appearance: app.appearance } : {}) }, ...others];
   const defined = defineApp({ ...apps[0]!, baseUrl: `http://${app.id}:3000` });
   // the page's own title (breadcrumbs), handed in per address, as the page renders it
   const titles = new Map<string, Crumb[]>();

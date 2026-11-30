@@ -33,8 +33,8 @@ import { layoutCalendarIntervals } from "./calendar-event-layout";
 import { useCalendarMessages } from "./calendar-messages";
 import { fitMonthWeek, layoutMonthWeek, monthLaneCapacity } from "./calendar-month-layout";
 import {
+  MONTH_LOAD_AHEAD_ROWS,
   MONTH_ROW_BLOCK,
-  MONTH_ROWS_IN_VIEW,
   monthFocusRow,
   monthOfWeek,
   monthRenderWindow,
@@ -1129,7 +1129,9 @@ const CalendarHeader = <V extends string>(props: {
 
   return (
     <header class="k2b-calendar-header" data-view-switcher={props.owner.viewSwitcher === false ? "false" : undefined}>
+      {/* "Today ‹ › title": the title comes last, so a longer one never moves Today or the arrows. */}
       <div class="k2b-calendar-header__navigation">
+        {todayButton()}
         {navButton(previous, "ti-chevron-left", props.labels.previous, -1)}
         {navButton(next, "ti-chevron-right", props.labels.next, 1)}
         <div class="k2b-calendar-header__title">
@@ -1148,7 +1150,6 @@ const CalendarHeader = <V extends string>(props: {
         <div class="k2b-calendar-header__content">{props.owner.toolbarContent}</div>
       </Show>
       <div class="k2b-calendar-header__actions">
-        {todayButton()}
         <Show when={props.owner.viewSwitcher !== false}>
           <Show
             when={!props.owner.onViewChange && props.owner.getViewHref}
@@ -1612,6 +1613,7 @@ const MonthView = (props: {
   const [labelShown, setLabelShown] = createSignal(false);
   const [pulseKey, setPulseKey] = createSignal("");
   let scroller: HTMLDivElement | undefined;
+  let track: HTMLDivElement | undefined;
   let weekdayElement: HTMLDivElement | undefined;
   let ready = false;
   let positioned = false;
@@ -1755,8 +1757,8 @@ const MonthView = (props: {
   /** Asks for more weeks near either end; weeks inserted above a running glide would move its way, so it waits. */
   const loadNearEdges = () => {
     if (!scroller) return;
-    if (!glideTarget && scroller.scrollTop < MONTH_ROWS_IN_VIEW * rowHeight()) loadMore("earlier");
-    if (scroller.scrollTop + viewHeight() > (trackWeeks().length - MONTH_ROWS_IN_VIEW * 2) * rowHeight()) loadMore("later");
+    if (!glideTarget && scroller.scrollTop < MONTH_LOAD_AHEAD_ROWS * rowHeight()) loadMore("earlier");
+    if (scroller.scrollTop + viewHeight() > (trackWeeks().length - MONTH_LOAD_AHEAD_ROWS * 2) * rowHeight()) loadMore("later");
   };
   const reportVisible = () => {
     if (!ready) return;
@@ -2035,6 +2037,9 @@ const MonthView = (props: {
       setMounted(true);
       measureScroll();
       previousWeeks = trackWeeks();
+      // The track still has the height of the first paint's weeks, which start at the month, and the style that adds
+      // the earlier weeks renders only after this effect: set it now, so the browser does not clamp the scroll below.
+      track?.style.setProperty("--k2b-calendar-weeks", String(previousWeeks.length));
       const row = monthRowOf(previousWeeks, hostMonthKey());
       if (row !== undefined && loaded(hostKey())) scroller.scrollTop = row * rowHeight();
       // Too few weeks below the month, such as the days of another view while the month's own load, cannot put its
@@ -2908,7 +2913,7 @@ const MonthView = (props: {
         style={{ "--k2b-calendar-lane": `${MONTH_LANE_REM}rem`, "--k2b-calendar-lane-gap": `${MONTH_LANE_GAP_REM}rem` }}
       >
         {weekdayRow()}
-        <div class="k2b-calendar-month__track" role="rowgroup" style={{ "--k2b-calendar-weeks": String(trackWeeks().length) }}>
+        <div ref={track} class="k2b-calendar-month__track" role="rowgroup" style={{ "--k2b-calendar-weeks": String(trackWeeks().length) }}>
           <For each={renderedWeeks()}>{continuousRow}</For>
         </div>
       </div>

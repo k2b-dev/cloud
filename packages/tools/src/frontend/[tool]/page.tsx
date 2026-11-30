@@ -29,13 +29,13 @@ type ToolProps = {
 
 const toolComponents: Record<string, (props: ToolProps) => JSX.Element> = {
   "image-converter": () => <ImageConverter />,
-  image: () => <ImageProcessor />,
 };
 
 /** The tools on v2; each island renders the whole Tools screen with its own panes. */
 const v2Tools: Partial<Record<string, (props: ToolProps) => JSX.Element>> = {
   speedtest: (props) => <SpeedTest server={props.speedtestConfig?.server} enabled={props.speedtestConfig?.enabled} />,
   webhooks: (props) => (props.webhookData ? <WebhookTester data={props.webhookData} /> : null),
+  image: () => <ImageProcessor />,
   "document-markdown": () => <DocumentMarkdown />,
   "markdown-pdf": () => <MarkdownPdf />,
   password: () => <PasswordGenerator />,
@@ -62,7 +62,6 @@ export default ssr<AuthContext>(async (c) => {
   const speedtestConfig = tool.id === "speedtest" ? await readSpeedtestConfig() : undefined;
   const webhookData = tool.id === "webhooks" ? await loadWebhookTester(c, new URL(c.req.url)) : undefined;
   const breadcrumbs = [{ title: labels.home, href: "/" }, { title: labels.appName, href: "/tools" }, { title: tool.name }];
-  const regionLayout = tool.id === "image" || tool.id === "image-converter";
   // A tool rebuilt on v2 is its own whole screen (the Tools frame comes with it); the others keep the v1 frame until
   // they move too.
   const v2 = v2Tools[tool.id];
@@ -75,15 +74,11 @@ export default ssr<AuthContext>(async (c) => {
 
   return () => (
     <Layout c={c} fullPage workspaceSidebarCollapsible title={breadcrumbs}>
-      <ToolsWorkspace activeToolId={tool.id} layout={regionLayout ? "regions" : "main"}>
-        {regionLayout ? (
-          renderTool?.({})
-        ) : (
-          <div class="mx-auto flex h-full min-h-0 w-full max-w-5xl flex-col gap-4">
-            <ShowToolHeader icon={tool.icon} name={tool.name} description={tool.description} />
-            {renderTool?.({})}
-          </div>
-        )}
+      <ToolsWorkspace activeToolId={tool.id} layout="main">
+        <div class="mx-auto flex h-full min-h-0 w-full max-w-5xl flex-col gap-4">
+          <ShowToolHeader icon={tool.icon} name={tool.name} description={tool.description} />
+          {renderTool?.({})}
+        </div>
       </ToolsWorkspace>
     </Layout>
   );
