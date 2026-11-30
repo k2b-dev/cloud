@@ -57,9 +57,11 @@ describe("Pulse pages on the server", () => {
     const admin = render(() => createComponent(StartScreen, { deleting: fixtureNav().deleting }));
     expect(admin.text).toContain("Wird gelöscht");
     expect(admin.text).toContain("Testbasis Herbst");
-    // the stopped deletion has its word and its retry from the first picture on
+    // the stopped deletion has its word and its retry from the first picture on; the running one stands under the
+    // head that already says it, with no sentence of its own
     expect(admin.text).toContain("Fehlgeschlagen");
     expect(admin.text).toContain("Erneut versuchen");
+    expect(admin.text).not.toContain("im Hintergrund");
   });
 
   test("the sidebar of a base lists the bases and the deletions under Wird gelöscht", () => {
@@ -73,7 +75,9 @@ describe("Pulse pages on the server", () => {
     const nav = fixtureNav();
     const page = render(() => createComponent(DeletingScreen, { nav, base: nav.deleting[1]! }));
     expect(page.text).toContain("Altes Lager");
-    expect(page.text).toContain("Die Basis konnte nicht gelöscht werden.");
+    // its state as dot and word, without a sentence that only repeats it
+    expect(page.text).toContain("Fehlgeschlagen");
+    expect(page.text).not.toContain("Die Basis konnte nicht gelöscht werden.");
     expect(page.text).toContain("Erneut versuchen");
     expect(page.text).toContain("Webshop");
     expect(page.loading).toBe(0);

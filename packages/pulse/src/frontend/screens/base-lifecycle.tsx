@@ -1,5 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import { Button, Chip, Dialog, Field, Input, Row, useToast } from "@k2b/ui/v2";
+import { Button, Dialog, Field, Inline, Input, Row, Text, useToast } from "@k2b/ui/v2";
 import { createSignal, onCleanup } from "solid-js";
 import type { PulseBase, PulseBaseNav } from "../../contracts";
 import { jsonFetch } from "../http";
@@ -7,12 +7,17 @@ import { usePulseMessages } from "../use-messages";
 import { baseStoreMessages } from "../workspace/base-store-messages";
 import { installPeriodicRefresh } from "../workspace/periodic-refresh";
 import { useScreenMessages } from "./messages";
+import { baseColor, iconName } from "./store-state";
 
 /**
  * A base admin follows a running deletion here, since the base is no place any more, and resumes a failed one. Once
  * the deletion finished the row says so and leads back to Pulse.
  */
-export function DeletingBase(props: { base: PulseBaseNav }) {
+export function DeletingBase(props: {
+  base: PulseBaseNav;
+  /** The row stands alone (the base's own page), not under a "Wird gelöscht" head: a running deletion names itself. */
+  alone?: boolean;
+}) {
   const locale = useLocale();
   const t = () => baseStoreMessages.resolve([locale()]).t;
   const pulse = usePulseMessages();
@@ -62,20 +67,27 @@ export function DeletingBase(props: { base: PulseBaseNav }) {
     }
   };
   const state = () => (deleted() ? t().stateDeleted : failed() ? t().stateFailed : t().stateDeleting);
-  const text = () => (deleted() ? t().deletedText : failed() ? t().failedDelete : followed.failed() ? t().staleText : t().deletingText);
+  const tone = () => (deleted() ? ("ok" as const) : failed() ? ("bad" as const) : undefined);
+  // a running deletion needs its word only where no "Wird gelöscht" stands above it
+  const word = () => deleted() || failed() || props.alone;
   return (
     <Row
-      // a failed deletion in red, a running one in amber, a finished one in green: colour, symbol and word
-      mark={
-        failed()
-          ? { icon: "alert-circle", color: "#dc2626" }
-          : deleted()
-            ? { icon: "check", color: "#059669" }
-            : { icon: "trash", color: "#d97706" }
+      // the base's own sign, as the sidebar shows it; its state is the dot and the word after the name
+      mark={{ icon: iconName(props.base.icon), color: baseColor(props.base.color) }}
+      // one line, the name; a second only while the state did not load, to say why "Erneut versuchen" stands there
+      lines={followed.failed() && !deleted() && !failed() ? [name(), t().staleText] : [name()]}
+      meta={
+        word() ? (
+          <Inline>
+            <Text tone={tone()} muted={tone() === undefined}>
+              ●
+            </Text>
+            <Text tone={tone() === "bad" ? "bad" : undefined} muted={tone() === undefined} weight={tone() === "bad" ? "medium" : undefined}>
+              {state()}
+            </Text>
+          </Inline>
+        ) : undefined
       }
-      lines={[name(), text()]}
-      // a running deletion says so in its line; a failed or finished one has its word
-      meta={failed() || deleted() ? <Chip status={failed() ? "bad" : "ok"}>{state()}</Chip> : undefined}
       // retrying is offered where it can help: a failed deletion, or a follow-up that stopped answering; once the
       // base is gone the way leads back to Pulse
       action={

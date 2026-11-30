@@ -32,7 +32,7 @@ export default function DeletingScreen(props: DeletingScreenProps) {
         {/* the row stands at the top like any detail; the sidebar's open entry already names the base */}
         <Pane label={props.base.name}>
           <List label={words().deletingTitle}>
-            <DeletingBase base={props.base} />
+            <DeletingBase base={props.base} alone />
           </List>
         </Pane>
       </Workspace>
