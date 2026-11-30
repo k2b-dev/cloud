@@ -5192,10 +5192,14 @@
   height: 24px;
   padding-left: 7px;
 }
+/* a value in a field speaks in one type step: a chip of tags reads as the typed text and the placeholder beside it
+   (row, 400, the text colour), not as a chip's meta label */
 .k2-ui .k2-input[data-tags] > .k2-chip {
   padding-right: 2px;
   background: var(--k2-n100);
   max-width: 100%;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
 }
 /* a chip with its remove button: the button sits in its round end */
 .k2-ui .k2-chip:has(> .k2-chip-x) {
