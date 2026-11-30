@@ -47,7 +47,7 @@ const waitFor = async (condition: () => boolean) => {
 const entries = [
   ["Third-party app without Code declarations", "", "inventory.item", {}],
   ["Spaces", "spaces/src/frontend/[id]/_components/edit/AccessSection.tsx", "spaces.space", { spaceId: "Targ01" }],
-  ["Spaces admin", "spaces/src/frontend/_components/AdminSpaceActions.island.tsx", "spaces.space", { spaceId: "Targ01" }],
+  ["Spaces admin", "spaces/src/frontend/_components/admin-space-actions.ts", "spaces.space", { spaceId: "Targ01" }],
   ["Mail", "mail/src/frontend/_components/MailboxSettings.tsx", "mail.mailbox", { context: { mailbox: { id: "Targ01" } } }],
   ["Mail admin", "mail/src/frontend/_components/MailAdminMailboxActions.island.tsx", "mail.mailbox", { mailboxId: "Targ01" }],
   ["Notebooks", "notebooks/src/frontend/[id]/_components/settings/AccessSection.tsx", "notebooks.notebook", { notebook: { id: "Targ01" } }],

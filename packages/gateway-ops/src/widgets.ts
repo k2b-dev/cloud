@@ -6,6 +6,7 @@ import { formatDurationMs, formatNumber } from "@k2b/cloud/shared";
 import { type Context, Hono } from "hono";
 import { buildGatewayHealth } from "./health";
 import { gatewayOpsMessages } from "./messages";
+import { gatewayLastDay } from "./telemetry";
 
 /**
  * Platform health widget — admin only. Status includes app liveness and the
@@ -20,7 +21,7 @@ export const gatewayHealthWidgetHandler = async (c: Context<AuthContext>) => {
   const locale = getLocale(c);
   const { t } = gatewayOpsMessages.resolve([locale]);
 
-  const [health, snapshot] = await Promise.all([buildGatewayHealth(), latestGatewayRouteSnapshot()]);
+  const [health, snapshot, day] = await Promise.all([buildGatewayHealth(), latestGatewayRouteSnapshot(), gatewayLastDay()]);
   const { apps: total, healthy, degraded, offline } = health.summary;
   const unhealthy = degraded + offline;
   const { size } = getWidgetRequest(c);
@@ -46,6 +47,17 @@ export const gatewayHealthWidgetHandler = async (c: Context<AuthContext>) => {
       message: size === "small" ? smallMessage() : message(),
     },
   ];
+  // the last 24 hours of traffic, one tick per hour: how the platform has been, not only how it is now
+  blocks.push({
+    kind: "slots",
+    label: t.widgetLastDayLabel({
+      ok: formatNumber(day.filter((hour) => hour === "ok").length, { locale }),
+      warn: formatNumber(day.filter((hour) => hour === "warn").length, { locale }),
+      bad: formatNumber(day.filter((hour) => hour === "bad").length, { locale }),
+    }),
+    slots: day,
+    foot: t.widgetLastDay,
+  });
   if (size !== "small") {
     blocks.push({
       kind: "pills",

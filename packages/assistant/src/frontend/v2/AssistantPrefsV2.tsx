@@ -1,26 +1,37 @@
-import { confirmDiscardIfDirty, useLocale } from "@k2b/ui";
-import { Canvas, Failed, Loading, Pane, Tabs } from "@k2b/ui/v2";
-import { createResource, createSignal, Match, Show, Switch } from "solid-js";
+import { aiModelClassLabel } from "@k2b/cloud/ai/ui";
+import type { AiModelRequest } from "@k2b/cloud/shared";
+import { Link } from "@k2b/ssr/nav";
+import { confirmDiscardIfDirty, toast, useLocale } from "@k2b/ui";
+import { Canvas, createDraft, Failed, Loading, Menu, Pane, UnsavedBar } from "@k2b/ui/v2";
+import { createEffect, createResource, createSignal, For, Match, Show, Switch } from "solid-js";
 import { assistantApi } from "../../api/client";
+import { openAssistantMemoryLearningActivity } from "../AssistantMemoryLearningActivity";
 import {
   ApiAccessPanel,
   ApprovalPreferences,
   type AssistantPrefsSeed,
   ChatSettings,
+  createPersonalization,
   loadOpenAiApiAccess,
-  MemorySettings,
   SystemPromptPanel,
 } from "../AssistantPrefsModals";
 import { AssistantSkillEditor, type AssistantSkillEditorRequest, AssistantSkillsSettings } from "../AssistantSkillsSettings";
 import { type AssistantPrefsTab, assistantPrefsHref } from "../assistant-navigation";
 import { assistantMessages } from "../messages";
 import { useAssistantText } from "../ui-copy";
+import { assistantV2Messages } from "./assistant-v2-messages";
 
 /**
- * Gustav's settings as a page of v2 (screen brief 3, recipe "settings"): its tabs in the pane's head, each tab's
- * content below. The address names the tab (`?prefs=<tab>`), so reload and Back keep it. Unsaved personalization asks
- * before another tab opens, as the dialog asked before it closed.
+ * Gustav's settings on v2, ported from the approved mockup (cloud-dev/v2-assistant-mockup v2, screen 4
+ * "Gustav-Einstellungen": `.ohead` with its facts and tabs, `.sec` sections with their words on the left). The
+ * address names the tab (`?prefs=<tab>`), so reload and Back keep it. Personalization is ported: its two switches save
+ * with Cloud's `UnsavedBar`, its memories are rows with their deeds in a menu, the learning activity one press away.
+ * The other tabs keep their v1 content under the same head until their own port. Unsaved switches ask before another
+ * tab opens. Styles: `styles/project.port.css` (head `.gp-*`, sections `.gs-*`) and `styles/prefs.port.css`.
  */
+/** Memories a screen holds before the list gets its search. */
+const MEMORY_SEARCH_FROM = 10;
+
 export default function AssistantPrefsV2(props: {
   basePath: string;
   tab: AssistantPrefsTab;
@@ -39,7 +50,32 @@ export default function AssistantPrefsV2(props: {
   });
   const data = () => (reads() === 0 ? (props.initial ?? undefined) : read());
   const refetch = () => setReads((count) => count + 1);
+  const v2 = () => assistantV2Messages.resolve([locale()]).t;
   const [dirty, setDirty] = createSignal(false);
+  // Personalization: the list and its deeds (shared with v1's dialog), and the two switches as the page's draft.
+  const memory = createPersonalization();
+  const [draft, setDraft] = createSignal<ReturnType<typeof createDraft<{ memoryEnabled: boolean; memoryLearningEnabled: boolean }>>>();
+  createEffect(() => {
+    const prefs = data()?.prefs;
+    if (prefs && !draft())
+      setDraft(createDraft({ memoryEnabled: prefs.memoryEnabled, memoryLearningEnabled: prefs.memoryLearningEnabled }));
+  });
+  createEffect(() => setDirty(draft()?.dirty() ?? false));
+  const dateOf = (iso: string) => new Intl.DateTimeFormat(locale(), { day: "2-digit", month: "2-digit" }).format(new Date(iso));
+  // The head's facts (mockup screen 4): how many memories, the person's own Skills, the model new chats start with.
+  const [memoryCount, setMemoryCount] = createSignal<number>();
+  createEffect(() => {
+    const items = memory.memories();
+    if (items && !memory.query().trim()) setMemoryCount(items.length);
+  });
+  const [skills] = createResource(async () => {
+    const list = await assistantApi.listSkills().catch(() => null);
+    // Own: written by the person (no app brought it) and theirs to change.
+    return list ? list.filter((skill) => !skill.source && skill.permission === "admin").length : null;
+  });
+  const ownSkills = () => skills() ?? undefined;
+  const modelLabel = (selection: AiModelRequest | null) =>
+    !selection ? v2().prefsModelDefault : "class" in selection ? aiModelClassLabel(locale(), selection.class) : v2().prefsModelOwn;
   const [suggest, setSuggest] = createSignal<boolean>();
   const [skillEditor, setSkillEditor] = createSignal<AssistantSkillEditorRequest>();
   const [skillsRefresh, setSkillsRefresh] = createSignal(0);
@@ -59,73 +95,241 @@ export default function AssistantPrefsV2(props: {
   ];
 
   return (
-    <Pane
-      // The name the sidebar and the path give it, also while its code loads.
-      label={assistantMessages.resolve([locale()]).t.personalize}
-      head={
-        <Tabs
-          label={text("Gustav settings")}
-          items={tabs().map((entry) => ({
-            label: entry.label,
-            icon: entry.icon,
-            current: entry.id === props.tab,
-            href: assistantPrefsHref(props.basePath, entry.id),
-            // The link took the click; the workspace moves the address, after the question about unsaved changes.
-            onNavigate: () => void choose(entry.id),
-          }))}
-        />
-      }
-    >
+    <Pane label={assistantMessages.resolve([locale()]).t.personalize}>
       <Show when={!read.loading} fallback={<Loading rows={4} lines={2} />}>
         <Show when={data()} fallback={<Failed text={text("Failed to load AI preferences")} onRetry={() => void refetch()} />}>
           {(loaded) => (
-            // k2b-ui gap: #4405: the settings' fields (label-left rows, switches, the personalization list, the Skill editor)
-            // are v1's shared settings parts; they draw themselves here until v2 has its settings fields (recipe
-            // "settings"), which the styling round brings.
-            <Canvas label={tabs().find((entry) => entry.id === props.tab)?.label ?? text("Gustav settings")}>
-              <div class="assistant-prefs-v2">
-                <Switch>
-                  <Match when={props.tab === "personalization"}>
-                    <MemorySettings
-                      prefs={loaded().prefs}
-                      onDirtyChange={setDirty}
-                      // In the flow at the end of the tab; it moves to the pane's foot (sticky while there are changes)
-                      // with G's Pane foot (#4334).
-                      placeFooter={(footer) => <div class="assistant-prefs-v2__foot">{footer}</div>}
-                    />
-                  </Match>
-                  <Match when={props.tab === "chat"}>
-                    <ChatSettings suggest={suggest() ?? loaded().prefs.suggestNextMessage} onSuggestChange={setSuggest} />
-                  </Match>
-                  <Match when={props.tab === "skills"}>
-                    <Show
-                      when={skillEditor()}
-                      fallback={<AssistantSkillsSettings refreshKey={skillsRefresh()} onOpenEditor={setSkillEditor} />}
-                    >
-                      {(request) => (
-                        <AssistantSkillEditor
-                          request={request()}
-                          onBack={(changed) => {
-                            setSkillEditor(undefined);
-                            if (changed) setSkillsRefresh((value) => value + 1);
-                          }}
-                          onClose={() => setSkillEditor(undefined)}
-                        />
+            <Canvas label={v2().prefsTitle} height="fill">
+              <div class="gp">
+                <header class="gp-ohead">
+                  <div class="gp-orow">
+                    <span class="gp-mark gp-m40 gp-solid" aria-hidden="true">
+                      <i class="ti ti-moustache" />
+                    </span>
+                    <div class="gp-oname">
+                      <h1>{v2().prefsTitle}</h1>
+                      <p class="gp-ometa">{v2().prefsMeta}</p>
+                    </div>
+                    <dl class="gp-facts">
+                      {/* Always three facts, each "–" until read, so the head never moves (mockup screen 4). */}
+                      <div>
+                        <dt>{v2().prefsMemories}</dt>
+                        <dd>{memoryCount()?.toLocaleString(locale()) ?? "–"}</dd>
+                      </div>
+                      <div>
+                        <dt>{text("Skills")}</dt>
+                        <dd>{ownSkills() === undefined ? "–" : v2().prefsOwnSkills({ count: ownSkills()! })}</dd>
+                      </div>
+                      <div>
+                        <dt>{v2().prefsModel}</dt>
+                        <dd>{modelLabel(loaded().prefs.selection)}</dd>
+                      </div>
+                    </dl>
+                  </div>
+                  <nav class="gp-tabs" aria-label={text("Gustav settings")}>
+                    <For each={tabs()}>
+                      {(entry) => (
+                        <Link
+                          href={assistantPrefsHref(props.basePath, entry.id)}
+                          aria-current={entry.id === props.tab ? "page" : undefined}
+                          // The link took the click; the workspace moves the address, after the question about unsaved changes.
+                          onNavigate={() => void choose(entry.id)}
+                        >
+                          {entry.label}
+                          {/* Counts only where the mockup has one: the person's own Skills. */}
+                          <Show when={entry.id === "skills" && ownSkills() !== undefined}>
+                            {" "}
+                            <em>{ownSkills()!.toLocaleString(locale())}</em>
+                          </Show>
+                        </Link>
                       )}
-                    </Show>
-                  </Match>
-                  <Match when={props.tab === "system-prompt"}>
-                    <SystemPromptPanel />
-                  </Match>
-                  <Match when={props.tab === "approvals"}>
-                    <ApprovalPreferences />
-                  </Match>
-                  <Match when={props.tab === "api-access" && loaded().access}>{(access) => <ApiAccessPanel access={access()} />}</Match>
-                </Switch>
+                    </For>
+                  </nav>
+                </header>
+                <div class="gp-body gp-body--settings">
+                  <Switch>
+                    <Match when={props.tab === "personalization" ? draft() : undefined}>
+                      {(form) => (
+                        <div class="gs">
+                          <section class="gs-sec" aria-labelledby="gs-memories">
+                            <div class="gs-shead">
+                              <h2 id="gs-memories">
+                                {v2().prefsMemories}
+                                <Show when={!memory.query().trim() && memory.memories()?.length}>{(count) => <em>{count()}</em>}</Show>
+                              </h2>
+                              <p class="gs-desc">{v2().prefsMemoriesHint}</p>
+                            </div>
+                            <div class="gs-fields gs-wide">
+                              <ul class="gs-rows">
+                                <For
+                                  each={
+                                    [
+                                      { key: "memoryEnabled", label: v2().prefsUse, hint: v2().prefsUseHint },
+                                      { key: "memoryLearningEnabled", label: v2().prefsLearn, hint: v2().prefsLearnHint },
+                                    ] as const
+                                  }
+                                >
+                                  {(entry) => (
+                                    <li class="gs-r">
+                                      <span class="gs-main">
+                                        <span class="gs-nm gs-inline">{entry.label}</span>
+                                        <span class="gs-meta">{entry.hint}</span>
+                                      </span>
+                                      <button
+                                        type="button"
+                                        role="switch"
+                                        class="gs-toggle"
+                                        aria-checked={form().value()[entry.key]}
+                                        aria-label={entry.label}
+                                        disabled={memory.busy()}
+                                        onClick={() => form().set(entry.key, !form().value()[entry.key])}
+                                      />
+                                      {/* What learning did stays one press away behind the learning switch's ⋯ (the mockup has no row for it). */}
+                                      <Show when={entry.key === "memoryLearningEnabled" && form().stored().memoryLearningEnabled}>
+                                        <Menu
+                                          label={v2().prefsActivity}
+                                          items={[
+                                            {
+                                              label: v2().prefsActivityOpen,
+                                              icon: "history",
+                                              onClick: () => void openAssistantMemoryLearningActivity(),
+                                            },
+                                          ]}
+                                        />
+                                      </Show>
+                                    </li>
+                                  )}
+                                </For>
+                              </ul>
+                              {/* The search only where the list is longer than a screen (more than ten), and while it searches. */}
+                              <Show when={(memoryCount() ?? 0) > MEMORY_SEARCH_FROM || memory.query().trim()}>
+                                <label class="gs-search">
+                                  <i class="ti ti-search" aria-hidden="true" />
+                                  <input
+                                    type="search"
+                                    aria-label={v2().prefsSearch}
+                                    placeholder={v2().prefsSearch}
+                                    value={memory.query()}
+                                    onInput={(event) => memory.setQuery(event.currentTarget.value)}
+                                  />
+                                </label>
+                              </Show>
+                              <Show
+                                when={memory.memories()}
+                                fallback={
+                                  <Show when={memory.memories.error} fallback={<p class="gs-none">{text("Loading personalization")}</p>}>
+                                    <p class="gs-none" role="alert">
+                                      {text("Could not load personalization")}{" "}
+                                      <button type="button" class="gs-link" onClick={() => void memory.refetch()}>
+                                        {text("Retry")}
+                                      </button>
+                                    </p>
+                                  </Show>
+                                }
+                              >
+                                {(items) => (
+                                  <Show
+                                    when={items().length > 0}
+                                    fallback={<p class="gs-none">{memory.query().trim() ? v2().prefsNoMatch : v2().prefsNone}</p>}
+                                  >
+                                    <ul class="gs-rows gs-memories" aria-busy={memory.busy() || memory.memories.loading}>
+                                      <For each={items()}>
+                                        {(item) => (
+                                          <li class="gs-r">
+                                            <span class="gs-mark" aria-hidden="true">
+                                              <i class={item.priority === "pinned" ? "ti ti-pin" : "ti ti-bulb"} />
+                                            </span>
+                                            <span class="gs-main gs-main--line">
+                                              <span class="gs-nm" title={item.content}>
+                                                {item.content}
+                                              </span>
+                                              <span class="gs-meta">
+                                                {item.source === "user" ? v2().prefsFromYou : v2().prefsLearned} · {dateOf(item.updatedAt)}
+                                              </span>
+                                            </span>
+                                            <Menu
+                                              label={text("Actions for") + " " + item.content.slice(0, 60)}
+                                              items={[
+                                                { label: v2().prefsEdit, icon: "pencil", onClick: () => void memory.editMemory(item) },
+                                                {
+                                                  label: item.priority === "pinned" ? v2().prefsUnpin : v2().prefsPin,
+                                                  icon: item.priority === "pinned" ? "pinned-off" : "pin",
+                                                  onClick: () => void memory.togglePinned(item),
+                                                },
+                                                "separator",
+                                                { label: v2().prefsDelete, icon: "trash", onClick: () => void memory.removeMemory(item) },
+                                              ]}
+                                            />
+                                          </li>
+                                        )}
+                                      </For>
+                                    </ul>
+                                  </Show>
+                                )}
+                              </Show>
+                              <div>
+                                <button type="button" class="gs-btn" disabled={memory.busy()} onClick={() => void memory.addMemory()}>
+                                  <i class="ti ti-plus" aria-hidden="true" />
+                                  {v2().prefsAdd}
+                                </button>
+                              </div>
+                            </div>
+                          </section>
+                        </div>
+                      )}
+                    </Match>
+                    <Match when={props.tab === "chat"}>
+                      <ChatSettings suggest={suggest() ?? loaded().prefs.suggestNextMessage} onSuggestChange={setSuggest} />
+                    </Match>
+                    <Match when={props.tab === "skills"}>
+                      <Show
+                        when={skillEditor()}
+                        fallback={<AssistantSkillsSettings refreshKey={skillsRefresh()} onOpenEditor={setSkillEditor} />}
+                      >
+                        {(request) => (
+                          <AssistantSkillEditor
+                            request={request()}
+                            onBack={(changed) => {
+                              setSkillEditor(undefined);
+                              if (changed) setSkillsRefresh((value) => value + 1);
+                            }}
+                            onClose={() => setSkillEditor(undefined)}
+                          />
+                        )}
+                      </Show>
+                    </Match>
+                    <Match when={props.tab === "system-prompt"}>
+                      <SystemPromptPanel />
+                    </Match>
+                    <Match when={props.tab === "approvals"}>
+                      <ApprovalPreferences />
+                    </Match>
+                    <Match when={props.tab === "api-access" && loaded().access}>{(access) => <ApiAccessPanel access={access()} />}</Match>
+                  </Switch>
+                </div>
               </div>
             </Canvas>
           )}
         </Show>
+      </Show>
+      {/* The switches' changes: Cloud's bar at the pane's end saves only what changed. */}
+      <Show when={props.tab === "personalization" ? draft() : undefined}>
+        {(form) => (
+          <UnsavedBar
+            draft={form()}
+            onSave={async (value) => {
+              const stored = form().stored();
+              await assistantApi.updatePrefs({
+                ...(value.memoryEnabled !== stored.memoryEnabled ? { memoryEnabled: value.memoryEnabled } : {}),
+                ...(value.memoryLearningEnabled !== stored.memoryLearningEnabled
+                  ? { memoryLearningEnabled: value.memoryLearningEnabled }
+                  : {}),
+              });
+              toast.success(v2().prefsSaved);
+              return value;
+            }}
+          />
+        )}
       </Show>
     </Pane>
   );

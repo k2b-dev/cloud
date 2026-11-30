@@ -328,6 +328,8 @@ export const venueMessages = i18n.define({
       widgetRegistrationNeeded: ({ count }: { count: number }) => `${count === 1 ? "person" : "people"} still needed`,
       widgetNextShift: "Your next shift",
       widgetNoUpcoming: "No upcoming shifts",
+      widgetShiftShort: ({ shift, count }: { shift: string; count: number }) =>
+        count === 1 ? `${shift} is one person short` : `${shift} is ${count} people short`,
       item: "Item",
       currentStatus: "Current status",
       open: "Open",
@@ -957,6 +959,7 @@ export const venueMessages = i18n.define({
       widgetRegistrationNeeded: ({ count }) => `${count === 1 ? "Person" : "Personen"} noch benötigt`,
       widgetNextShift: "Deine nächste Schicht",
       widgetNoUpcoming: "Keine anstehenden Schichten",
+      widgetShiftShort: ({ shift, count }) => (count === 1 ? `im ${shift} fehlt eine Person` : `im ${shift} fehlen ${count} Personen`),
       item: "Eintrag",
       currentStatus: "Aktueller Status",
       open: "Geöffnet",

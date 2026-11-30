@@ -108,19 +108,25 @@ export const currentWeatherWidgetHandler = async (c: Context<AuthContext>) => {
   const forecasts = await Promise.all(
     capped.map(async (loc) => {
       try {
+        // one place shows today's low and high too: the full forecast (cached like the current weather) holds them
+        if (capped.length === 1) {
+          const full = await weatherService.forecast.get({ lat: String(loc.lat), lon: String(loc.lon) });
+          return { loc, data: full?.current ?? null, today: full?.daily[0] };
+        }
         return {
           loc,
           data: await weatherService.forecast.current.get({
             lat: String(loc.lat),
             lon: String(loc.lon),
           }),
+          today: undefined,
         };
       } catch (error) {
         log.warn("Weather widget forecast failed", {
           locationId: loc.id,
           error: error instanceof Error ? error.message : String(error),
         });
-        return { loc, data: null };
+        return { loc, data: null, today: undefined };
       }
     }),
   );
@@ -147,13 +153,36 @@ export const currentWeatherWidgetHandler = async (c: Context<AuthContext>) => {
       return c.json(body);
     }
     const ic = iconFor(entry.data.icon, t);
+    const today = entry.today;
+    const range = today
+      ? t.widgetTodayRange({ name: entry.loc.name, low: number.format(today.tempMin), high: number.format(today.tempMax) })
+      : undefined;
     const blocks: WidgetBlock[] = [
       {
-        kind: "hero",
+        kind: "figure",
         icon: ic.ti,
-        tone: "blue",
-        title: `${number.format(entry.data.temperature)}°C · ${ic.verbal}`,
-        subtitle: entry.loc.name,
+        value: `${number.format(entry.data.temperature)}°`,
+        text: ic.verbal,
+        // today's low and high on the one scale of every temperature: blue when freezing, green when mild, amber when hot
+        ...(today && range
+          ? {
+              range: {
+                min: -15,
+                max: 35,
+                low: today.tempMin,
+                high: today.tempMax,
+                label: range,
+                stops: [
+                  { at: -15, color: "#1d4ed8" },
+                  { at: 0, color: "#0369a1" },
+                  { at: 12, color: "#0f766e" },
+                  { at: 22, color: "#15803d" },
+                  { at: 35, color: "#b45309" },
+                ],
+              },
+            }
+          : {}),
+        foot: range ?? entry.loc.name,
       },
     ];
     if (size === "large") {

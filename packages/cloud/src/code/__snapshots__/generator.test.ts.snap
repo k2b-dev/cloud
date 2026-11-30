@@ -362,7 +362,7 @@ exports[`Code SDK generation Mail content paths distinguish inline text from ori
 exports[`Code SDK generation snapshots a complete SDK generated from a third-party capability contract: declarations 1`] = `
 "// Generated from Cloud capability manifests. Do not edit.
 // Numbered InputN and DataN types are legacy aliases.
-/** Opaque, expiring, single-use file from this run. Only Core can redeem it; it contains no bytes or URL. */
+/** Expiring, single-use file from this run. Only Core can redeem it; no bytes or URL. */
 declare const __codeFileRef: unique symbol;
 export type FileRef = {
   readonly [__codeFileRef]: true;
@@ -372,30 +372,30 @@ export type FileRef = {
   readonly size: number;
 };
 
-/** A generated SDK method bound to its application and optional resource. Only accepted in AI tools arrays. */
+/** Bound SDK method; accepted only in AI tools arrays. */
 declare const __codeAiTool: unique symbol;
 export type CodeAiTool = { readonly [__codeAiTool]: true };
 
-/** A target identity created by a generated factory, never an authorization grant. */
+/** Factory-created target identity, never an authorization grant. */
 declare const __codeHandle: unique symbol;
 export type CodeHandle<Type extends string, Id extends string = string> = {
   readonly [__codeHandle]: Type;
   readonly type: Type;
   readonly id: Id;
 };
-/** Query data and the capability envelope's optional pagination, shared by queries returning domain data. */
+/** Query data with optional pagination. */
 export type CodeQueryResult<Data> = {
   data: Data;
   page?: { hasMore: true; nextCursor: string } | { hasMore: false };
 };
-/** Visitor identity is presentation and handler input, never the authority for SDK data calls. */
+/** Visitor identity for presentation and handlers; grants no SDK authority. */
 export type CodeUser = {
   id: string;
-  /** Cloud login handle, distinct from the immutable user ID. */
+  /** Cloud login handle, distinct from user ID. */
   username: string;
   groupIds: string[];
   groupNames: string[];
-  /** The signed-in person's Cloud account profile. Workload accounts cannot visit private pages. */
+  /** Visitor's account kind; workload accounts cannot visit private pages. */
   kind: "user" | "guest";
   name: string;
 };
@@ -412,14 +412,14 @@ export type CodeRequest = {
 };
 /** Authenticated route context. */
 export type CodeContext<Variables extends object = {}> = {
-  /** Request-local variables, declared once on app.use<Variables>(). */
+  /** Request-local variables from app.use<Variables>(). */
   set<Key extends keyof Variables & string>(key: Key, value: Variables[Key]): void;
   get<Key extends keyof Variables & string>(key: Key): Variables[Key];
   req: CodeRequest;
   user: CodeUser | null;
   json(value: unknown, status?: number): Response;
   text(value: string, status?: number): Response;
-  /** Draws a page built from SDK blocks; its root is \`<Page>\`. */
+  /** Draws SDK blocks rooted in \`<Page>\`. */
   page(page: CodePageBlock): Response;
   redirect(location: string, status?: number): Response;
 };
@@ -430,7 +430,7 @@ export type CodeMiddleware<Variables extends object = {}> = (
   c: CodeContext<Variables>,
   next: CodeNext,
 ) => Response | void | Promise<Response | void>;
-/** One schedule occurrence, stable across retries. Manual runs have scheduledAt null. */
+/** Stable across retries; scheduledAt is null for manual runs. */
 export type CodeScheduleContext = { runId: string; scheduledAt: string | null; input: unknown };
 export type CodeScheduleHandler = (context: CodeScheduleContext) => void | Promise<void>;
 /** Known platform refusals. Applications may add their own stable codes. */
@@ -540,6 +540,9 @@ export type KnownCodeErrorCode =
   | "code_job_output_limit"
   | "code_job_request_limit"
   | "code_job_time_limit"
+  | "code_kv_key"
+  | "code_kv_limit"
+  | "code_kv_value"
   | "code_mandate_mismatch"
   | "code_manifest_invalid"
   | "code_members_only"
@@ -665,9 +668,9 @@ export type KnownCodeErrorCode =
   | "quota_exhausted"
   | "quota_usage_unknown"
   | "runner_lease_lost";
-/** Keeps application-defined codes valid while offering the known codes in editors. */
+/** Known codes plus application-defined codes. */
 export type CodeErrorCode = KnownCodeErrorCode | (string & {});
-/** A refused SDK call. Codes are lowercase snake_case; status distinguishes forbidden and missing targets. */
+/** SDK refusal. Lowercase snake_case codes; status distinguishes forbidden/missing targets. */
 export declare class CodeError extends Error {
   readonly code: CodeErrorCode;
   readonly status: number;
@@ -675,10 +678,10 @@ export declare class CodeError extends Error {
   constructor(code: CodeErrorCode, status?: number, message?: string, details?: unknown);
 }
 
-/** Opaque header placeholder. It never contains a value; only Core can substitute it at an approved destination. */
+/** Valueless header placeholder; Core substitutes only at approved destinations. */
 declare const __codeSecret: unique symbol;
 export type CodeSecret = string & { readonly [__codeSecret]: true };
-/** Bounded public HTTPS result. Raw bytes are base64; text/json decode UTF-8 after Core redacts echoed credentials. */
+/** Bounded HTTPS result. Base64 bytes; UTF-8 text/json after Core redacts echoed credentials. */
 export type CodeHttpResult = {
   status: number;
   headers: Record<string, string>;
@@ -687,7 +690,7 @@ export type CodeHttpResult = {
   json(): Promise<unknown>;
 };
 export type CodeHttp = {
-  /** Declare exact HTTPS origins for dynamic URLs and redirects. Literal array; never grants runtime authority. */
+  /** Literal exact HTTPS origins for dynamic URLs/redirects; grants no runtime authority. */
   allow(origins: readonly string[]): void;
   fetch(
     url: string,
@@ -699,22 +702,32 @@ export type CodeHttp = {
   ): Promise<CodeHttpResult>;
 };
 
-/** SQLite scalar parameters are sent as bound values, never interpolated into SQL. */
+/** Bound SQLite scalars; never interpolate into SQL. */
 export type CodeDatabaseValue = string | number | boolean | null;
 export type CodeDatabaseStatement = { sql: string; params?: readonly CodeDatabaseValue[] };
-/** Persistent database owned by this Code, shared across its versions. */
+/** This Code's persistent database, shared across versions. */
 export type CodeDatabase = {
   query<Row = Record<string, CodeDatabaseValue>>(sql: string, params?: readonly CodeDatabaseValue[]): Promise<Row[]>;
   exec(sql: string, params?: readonly CodeDatabaseValue[]): Promise<{ changes: number }>;
   batch(statements: readonly CodeDatabaseStatement[]): Promise<{ changes: number }[]>;
 };
 
-/** Decision questions accept boolean as an alias for the historical noul spelling. */
+/** JSON state in this Code's database. Generic reads do not validate values. */
+export type CodeKv = {
+  get<T = unknown>(key: string): Promise<T | undefined>;
+  set(key: string, value: CodeJsonValue): Promise<void>;
+  delete(key: string): Promise<void>;
+  /** UTF-8 byte order; after = last key returned. Default/max limit: 85. */
+  list(prefix?: string, options?: { limit?: number; after?: string }): Promise<string[]>;
+};
+export type CodeJsonValue = string | number | boolean | null | CodeJsonValue[] | { [key: string]: CodeJsonValue };
+
+/** boolean aliases the historical noul spelling. */
 export type CodeDecisionQuestion =
   | { type: "noul" | "boolean"; instructions: unknown; criteria?: { true?: unknown; false?: unknown } }
   | { type: "choice"; instructions: unknown; criteria: Record<string, unknown> }
   | { type: "score"; instructions: unknown; criteria: readonly unknown[] };
-/** input aliases state; when both are present state retains precedence. */
+/** input aliases state; state takes precedence. */
 export type CodeDecisionInput<Input> = Omit<Input, "state" | "questions"> &
   ({ state: unknown; input?: unknown } | { input: unknown; state?: unknown }) & { questions: Record<string, CodeDecisionQuestion> };
 export type CodeDecisionAnswer<Question, Answer> = Question extends { type: "boolean" | "noul" }
@@ -737,7 +750,7 @@ type CodeJsonRequiredKeys<Schema> = Schema extends { required: readonly (infer R
     ? never
     : Required
   : never;
-/** The supported JSON output schema projected into its validated result. */
+/** Validated result of the supported JSON output schema. */
 export type CodeJsonOutput<Schema> = Schema extends { enum: readonly (infer Value)[] }
   ? Value
   : Schema extends { type: "string" }
@@ -763,7 +776,7 @@ export type CodeGenerationOutput<Input> = Input extends { output: infer Output }
       : unknown
   : unknown;
 
-/** A run-local step. Its first terminal result wins; later calls do nothing. */
+/** Run-local step; first terminal result wins. */
 export type CodeLogStep = {
   start(): void;
   succeed(message?: string): void;
@@ -771,7 +784,7 @@ export type CodeLogStep = {
   skip(reason: string): void;
 };
 export type CodeLogStepOptions = { icon?: string; description?: string };
-/** Structured output visible only to people who may manage the Code. */
+/** Structured output for Code managers only. */
 export type CodeLogger = {
   info(text: string): void;
   warn(text: string): void;
@@ -919,13 +932,12 @@ type CodePageRef0 = ((S74d33dc1d944 | S3d52bedc5066 | Sfd63ba3e49b7 | S34c2f1d4e
 export type CodePageTree = { asOf?: string; children: Array<CodePageRef0>; color?: (("zinc" | "blue" | "emerald" | "amber" | "red")) & (string); eyebrow?: string; follow?: Array<string>; icon?: string; kind: ("Page") & (string); subtitle?: string; title: string; version: (1) & (number) };
 export type CodeChartDescription = (Sc731f500124b | S9c03cb5a3302 | Sdda147b6785c | S1b69bf224ffe | Se91e56a2986c | S59ef4b158af4 | S2aa515990a9c | S8d14adeeaf74 | S9b9c7678925c | Sc05000fd895c | Sdf289439ae47 | Sdb5c57fbbc5a | (Sde04f7de3f13 | Sb1dc445a76e2) | S2b209d7c7a8a | S597064cf2f55 | Se434e8daea47 | Scb1d604e2024 | S2e4574ad6b22 | S7405123d54ef | Sfbe43f3b3ef2 | Sbd866db8dbab);
 /**
- * Page building blocks for TSX. Blocks return descriptions, never DOM nodes or callback handlers; Core checks the
- * page and draws it. A part such as a field or a column belongs inside its block (\`cld code check\` names a misplaced
- * one); JSX cannot type which element a child is, so the checker and Core enforce it.
+ * TSX blocks return descriptions, never DOM nodes or callbacks. Core checks and draws them.
+ * Nest fields/columns in their block; \`cld code check\` and Core enforce nesting that JSX cannot type.
  */
 export type CodePageNode = CodePageTree["children"][number];
 declare const __codePageBlock: unique symbol;
-/** A block made by an SDK component. Only blocks make pages; what a block holds is Cloud's business. */
+/** Opaque SDK block; only blocks make pages. */
 export type CodePageBlock = { readonly [__codePageBlock]: true };
 export type CodePageChild = CodePageBlock | readonly CodePageChild[] | false | null | undefined;
 export type CodePageComponent<P> = (props: P) => CodePageBlock;
@@ -939,15 +951,15 @@ type TextChildren = string | number | readonly (string | number)[];
 export declare const Text: CodePageComponent<{ text?: string; children?: TextChildren }>;
 export declare const Heading: CodePageComponent<{ text?: string; children?: TextChildren; level?: 2 | 3 | 4 }>;
 
-/** One key figure inside \`Stats\`: value first, then how it changed against what. */
+/** Key figure in \`Stats\`: value, change and comparison. */
 export declare const Stat: CodePageComponent<CodeNodeProps<"Stats">["items"][number] & NoChildren>;
-/** A row of up to six key figures; its children are \`Stat\` blocks. */
+/** Up to six \`Stat\` children. */
 export declare const Stats: CodePageComponent<Parts>;
-/** One column inside \`Table\`; \`key\` names the row field it shows. */
+/** \`Table\` column; \`key\` names its row field. */
 export declare const Column: CodePageComponent<CodeNodeProps<"Table">["columns"][number] & NoChildren>;
-/** Rows are data, such as the result of an SDK call; columns are \`Column\` children. */
+/** Data rows with \`Column\` children. */
 export declare const Table: CodePageComponent<Omit<CodeNodeProps<"Table">, "columns"> & Parts>;
-/** One label and value inside \`Detail\`. */
+/** Label/value in \`Detail\`. */
 export declare const Item: CodePageComponent<CodeNodeProps<"Detail">["items"][number] & NoChildren>;
 export declare const Detail: CodePageComponent<Omit<CodeNodeProps<"Detail">, "items"> & Parts>;
 
@@ -955,19 +967,19 @@ type CodePageField = CodeNodeProps<"Form">["fields"][number];
 type FieldProps<V> = Omit<CodePageField, "type" | "value" | "options"> & { value?: V } & NoChildren;
 /** One choice inside \`Field.Select\`. */
 export declare const Option: CodePageComponent<NonNullable<CodePageField["options"]>[number] & NoChildren>;
-/** Form fields, each a block of its own inside \`Form\`. The submitted value arrives under \`name\`. */
+/** \`Form\` children; submitted values use \`name\`. */
 export declare const Field: {
   Text: CodePageComponent<FieldProps<string>>;
   Email: CodePageComponent<FieldProps<string>>;
   Number: CodePageComponent<FieldProps<number>>;
   Textarea: CodePageComponent<FieldProps<string>>;
   Checkbox: CodePageComponent<FieldProps<boolean>>;
-  /** A text field with a camera button; the read code goes into the field. */
+  /** Text field with camera input for scanned codes. */
   Scan: CodePageComponent<FieldProps<string>>;
   /** Its choices are \`Option\` children. */
   Select: CodePageComponent<Omit<FieldProps<string>, "children"> & Parts>;
 };
-/** Sends its fields to an own route with POST; its children are \`Field\` blocks. */
+/** POSTs \`Field\` children to this Code's route. */
 export declare const Form: CodePageComponent<Omit<CodeNodeProps<"Form">, "fields"> & Parts>;
 export declare const Link: CodePageComponent<CodeNodeProps<"Link"> & NoChildren>;
 export declare const Button: CodePageComponent<Omit<Extract<CodePageNode, { kind: "Button" }>, "kind"> & NoChildren>;
@@ -980,7 +992,7 @@ type CodeChartProps<K> = CodeChartDescription extends infer D
       : never
     : never
   : never;
-/** Charts with their data as props, like \`@k2b/ui/charts\`; \`Chart.Empty\` keeps a chart's place while there is no data. */
+/** Chart data as props, like \`@k2b/ui/charts\`; \`Chart.Empty\` holds its place without data. */
 export declare const Chart: {
   [K in CodeChartDescription["kind"] as Capitalize<K>]: CodePageComponent<CodeChartProps<K>>;
 } & {
@@ -1000,6 +1012,7 @@ export declare namespace jsx {
 export declare const secrets: Readonly<Record<string, CodeSecret>>;
 export declare const http: CodeHttp;
 export declare const db: CodeDatabase;
+export declare const kv: CodeKv;
 export declare const logger: CodeLogger;
 "
 `;
@@ -1007,7 +1020,7 @@ export declare const logger: CodeLogger;
 exports[`Code SDK generation snapshots a complete SDK generated from a third-party capability contract: runtime 1`] = `
 "// Generated from Cloud capability manifests. Do not edit.
 const __codeSdk = (() => {
-const manifest = {"appMethods":{"all":1,"delete":1,"get":1,"on":1,"post":1,"put":1,"schedule":1},"apps":[{"exportName":"work_shop"}],"databaseMessages":{"code_db_busy":"A Code database is being initialized or deleted. Try again shortly.","code_db_full":"This Code has reached its database storage limit. Remove data or ask an administrator to raise the limit.","code_db_invalid":"Use a database statement with bound scalar parameters, or a nonempty atomic batch.","code_db_limit":"The database result exceeds the bridge size limit. Select fewer rows or columns.","code_db_owner_full":"This owner has reached the total reserved database capacity. Delete unused Code or ask an administrator to raise the owner limit.","code_db_sql":"The database statement failed. Check the SQL and its bound parameters.","code_db_timeout":"The database call exceeded its time limit. A write may already have committed; check its outcome before retrying.","code_db_unavailable":"The Code database service is unavailable. Ask an administrator to configure RSQL in Core settings.","code_db_undeclared":"This version has no checked database evidence. Import db from @sdk and check and submit the Code again."},"events":[{"place":null,"type":"work-shop.changed","version":1}],"handles":[{"appId":"work-shop","exportName":"work_shop","factoryPath":[],"type":null},{"appId":"work-shop","exportName":"work_shop","factoryPath":["item"],"type":"work-shop.item"},{"appId":"work-shop","exportName":"work_shop","factoryPath":["workshop"],"type":"work-shop.workshop"}],"mode":"resource","operations":[{"appId":"work-shop","capability":"work-shop.catalog.list","idempotency":"none","kind":"query","methodPath":["catalog","list"],"refs":{},"target":null},{"appId":"work-shop","capability":"work-shop.stock.export","idempotency":"none","kind":"query","methodPath":["stock","export"],"refs":{},"target":"work-shop.workshop"},{"appId":"work-shop","capability":"work-shop.stock.list","idempotency":"none","kind":"query","methodPath":["stock","list"],"refs":{},"target":"work-shop.workshop"},{"appId":"work-shop","capability":"work-shop.workshop.read","idempotency":"none","kind":"query","methodPath":["workshop","read"],"refs":{},"target":null},{"appId":"work-shop","capability":"work-shop.item.create","idempotency":"required","kind":"action","methodPath":["item","create"],"refs":{},"target":"work-shop.workshop"},{"appId":"work-shop","capability":"work-shop.item.inspect","idempotency":"none","kind":"action","methodPath":["inspect"],"refs":{},"target":"work-shop.item"},{"appId":"work-shop","capability":"work-shop.item.move","idempotency":"none","kind":"action","methodPath":["item","move"],"refs":{"destination":"work-shop.workshop"},"target":"work-shop.workshop"}],"owner":{"kind":"resource","ref":{"id":"owner-shop","type":"work-shop.workshop"}},"pageLimits":{"bytes":65536,"chartMarks":3840,"chartSeries":8,"chartValues":480,"columns":20,"depth":12,"details":100,"explorerViews":6,"fields":40,"follow":8,"nodes":256,"rows":200,"stats":6,"trend":60}};
+const manifest = {"appMethods":{"all":1,"delete":1,"get":1,"on":1,"post":1,"put":1,"schedule":1},"apps":[{"exportName":"work_shop"}],"databaseMessages":{"code_db_busy":"A Code database is being initialized or deleted. Try again shortly.","code_db_full":"This Code has reached its database storage limit. Remove data or ask an administrator to raise the limit.","code_db_invalid":"Use a database statement with bound scalar parameters, or a nonempty atomic batch.","code_db_limit":"The database result exceeds the bridge size limit. Select fewer rows or columns.","code_db_owner_full":"This owner has reached the total reserved database capacity. Delete unused Code or ask an administrator to raise the owner limit.","code_db_sql":"The database statement failed. Check the SQL and its bound parameters.","code_db_timeout":"The database call exceeded its time limit. A write may already have committed; check its outcome before retrying.","code_db_unavailable":"The Code database service is unavailable. Ask an administrator to configure RSQL in Core settings.","code_db_undeclared":"This version has no checked database evidence. Import db or kv from @sdk and check and submit the Code again."},"events":[{"place":null,"type":"work-shop.changed","version":1}],"handles":[{"appId":"work-shop","exportName":"work_shop","factoryPath":[],"type":null},{"appId":"work-shop","exportName":"work_shop","factoryPath":["item"],"type":"work-shop.item"},{"appId":"work-shop","exportName":"work_shop","factoryPath":["workshop"],"type":"work-shop.workshop"}],"kvLimits":{"keyLength":512,"listLimit":85,"valueBytes":8192},"mode":"resource","operations":[{"appId":"work-shop","capability":"work-shop.catalog.list","idempotency":"none","kind":"query","methodPath":["catalog","list"],"refs":{},"target":null},{"appId":"work-shop","capability":"work-shop.stock.export","idempotency":"none","kind":"query","methodPath":["stock","export"],"refs":{},"target":"work-shop.workshop"},{"appId":"work-shop","capability":"work-shop.stock.list","idempotency":"none","kind":"query","methodPath":["stock","list"],"refs":{},"target":"work-shop.workshop"},{"appId":"work-shop","capability":"work-shop.workshop.read","idempotency":"none","kind":"query","methodPath":["workshop","read"],"refs":{},"target":null},{"appId":"work-shop","capability":"work-shop.item.create","idempotency":"required","kind":"action","methodPath":["item","create"],"refs":{},"target":"work-shop.workshop"},{"appId":"work-shop","capability":"work-shop.item.inspect","idempotency":"none","kind":"action","methodPath":["inspect"],"refs":{},"target":"work-shop.item"},{"appId":"work-shop","capability":"work-shop.item.move","idempotency":"none","kind":"action","methodPath":["item","move"],"refs":{"destination":"work-shop.workshop"},"target":"work-shop.workshop"}],"owner":{"kind":"resource","ref":{"id":"owner-shop","type":"work-shop.workshop"}},"pageLimits":{"bytes":65536,"chartMarks":3840,"chartSeries":8,"chartValues":480,"columns":20,"depth":12,"details":100,"explorerViews":6,"fields":40,"follow":8,"nodes":256,"rows":200,"stats":6,"trend":60}};
 const RESOURCE_ID_MAX = 512;
 const CODE_BOUND_CHAT_ID = "bound-chat";
 
@@ -1032,6 +1045,71 @@ const db = Object.freeze({
   query: (sql, params = []) => invoke("db.query", { sql, params }),
   exec: (sql, params = []) => invoke("db.exec", { sql, params }),
   batch: statements => invoke("db.batch", { statements: statements.map(({ sql, params = [] }) => ({ sql, params })) }),
+});
+// Reads never issue a schema write: bridge Actions are automatic-retry boundaries.
+async function kvExists() {
+  return (await db.query("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='code_kv'")).length !== 0;
+}
+let kvReady;
+function prepareKv() {
+  return kvReady ??= db.exec("CREATE TABLE IF NOT EXISTS code_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    .catch(error => { kvReady = undefined; throw error; });
+}
+function kvKey(key, prefix = false) {
+  if (typeof key !== "string" || (!prefix && key.length === 0) || key.length > manifest.kvLimits.keyLength)
+    throw new CodeError("code_kv_key", 400, "Use a nonempty key of at most " + manifest.kvLimits.keyLength + " UTF-16 code units (a list prefix may be empty).");
+}
+function kvJson(value, ancestors = new Set()) {
+  if (value === null || typeof value === "string" || typeof value === "boolean" ||
+      (typeof value === "number" && Number.isFinite(value))) return;
+  if (typeof value !== "object" || ancestors.has(value)) throw new Error("Not JSON");
+  const prototype = Object.getPrototypeOf(value);
+  if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) throw new Error("Not plain JSON");
+  ancestors.add(value);
+  for (const entry of Array.isArray(value) ? value : Object.values(value)) kvJson(entry, ancestors);
+  ancestors.delete(value);
+}
+const kv = Object.freeze({
+  async get(key) {
+    kvKey(key);
+    if (!await kvExists()) return undefined;
+    const rows = await db.query("SELECT value FROM code_kv WHERE key = ?", [key]);
+    if (!rows.length) return undefined;
+    try { return JSON.parse(rows[0].value); }
+    catch { throw new CodeError("code_kv_value", 400, "The stored kv value is not valid JSON. Repair or delete it."); }
+  },
+  async set(key, value) {
+    kvKey(key);
+    let json;
+    try {
+      kvJson(value);
+      json = JSON.stringify(value);
+    } catch { throw new CodeError("code_kv_value", 400, "Use plain JSON values without cycles, undefined, non-finite numbers or class instances."); }
+    if (new TextEncoder().encode(json).byteLength > manifest.kvLimits.valueBytes)
+      throw new CodeError("code_kv_value", 400, "The JSON kv value exceeds " + manifest.kvLimits.valueBytes + " UTF-8 bytes.");
+    await prepareKv();
+    await db.exec("INSERT INTO code_kv(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [key, json]);
+  },
+  async delete(key) {
+    kvKey(key);
+    if (!await kvExists()) return;
+    await db.exec("DELETE FROM code_kv WHERE key = ?", [key]);
+  },
+  async list(prefix = "", options = {}) {
+    kvKey(prefix, true);
+    const limit = options?.limit === undefined ? manifest.kvLimits.listLimit : options.limit;
+    if (!options || typeof options !== "object" || Array.isArray(options) ||
+        !Number.isInteger(limit) || limit < 1 || limit > manifest.kvLimits.listLimit)
+      throw new CodeError("code_kv_limit", 400, "Use a kv list limit from 1 to " + manifest.kvLimits.listLimit + ".");
+    const after = options.after;
+    if (after !== undefined) kvKey(after);
+    if (!await kvExists()) return [];
+    // 0xFF sorts after every valid UTF-8 suffix, including U+10FFFF.
+    const rows = await db.query("SELECT key FROM code_kv WHERE key >= max(?1, ?2) AND key <> ?2" +
+      " AND key < ?1 || CAST(x'FF' AS TEXT) AND instr(key, ?1) = 1 ORDER BY key COLLATE BINARY LIMIT ?3",
+      [prefix, after ?? "", limit]);
+    return rows.map(row => row.key);
+  },
 });
 // The loader binds the run-local output object, never a second bridge or credential.
 const logger = Object.freeze(Object.fromEntries(["info", "warn", "error", "step"].map(method => [method, (...args) => {
@@ -1229,7 +1307,7 @@ const http = Object.freeze({
 const builtPages = new WeakSet();
 const __codeSdk = Object.freeze({
   markPage: page => { builtPages.add(page); return page; },
-  namespaces, chat, owner, app, secrets, http, db, logger, CodeError,
+  namespaces, chat, owner, app, secrets, http, db, kv, logger, CodeError,
   bind(cloud) {
     if (bridge || !cloud || typeof cloud.call !== "function") throw new CodeError("code_sdk_invalid_bridge");
     bridge = cloud;
@@ -1341,6 +1419,7 @@ export const work_shop = __codeSdk.namespaces["work_shop"];
 export const owner = __codeSdk.owner;
 export const app = __codeSdk.app;
 export const db = __codeSdk.db;
+export const kv = __codeSdk.kv;
 
 const __codePage = (() => {
   const components = new Set();
