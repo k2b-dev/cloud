@@ -1,8 +1,8 @@
 import { einvoice } from "@k2b/stdlib/finance";
 import type { Actor } from "./grids";
 
-export const anna: Actor = { id: "user:anna" };
-export const ben: Actor = { id: "user:ben" };
+export const anna: Actor = { id: "account:anna" };
+export const ben: Actor = { id: "account:ben" };
 
 /** Frozen clock: one second per call from a fixed instant. */
 export function frozenClock() {

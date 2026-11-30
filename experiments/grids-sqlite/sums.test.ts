@@ -31,7 +31,7 @@ for (const host of hosts()) {
 
     test("Summe über Verweis follows every child write by its delta, also raw SQL, and never touches a finalised parent", async () => {
       const { base, invoices } = await fresh();
-      await base.finalise(ben, "invoice", invoices[0]!, { pdf: "file:rechnung.pdf" });
+      await base.finalise(ben, "invoice", invoices[0]!, { pdf: "file:rechnung.pdf", einvoice: "file:rechnung.xml" });
       const before = await base.store.query("SELECT * FROM invoice WHERE id = ?", [invoices[0]!]);
       const next = rng(7);
       const pick = () => invoices[Math.floor(next() * invoices.length)]!;
@@ -50,7 +50,7 @@ for (const host of hosts()) {
           const id = payments[Math.floor(next() * payments.length)]!;
           await base.tx(anna, [
             {
-              sql: `UPDATE payment SET invoice_id = ?, updated_at = ${STAMP}, updated_by = 'user:anna' WHERE id = ?`,
+              sql: `UPDATE payment SET invoice_id = ?, updated_at = ${STAMP}, updated_by = 'account:anna' WHERE id = ?`,
               params: [pick(), id],
             },
           ]);
@@ -83,7 +83,7 @@ for (const host of hosts()) {
       const { base, invoices } = await fresh();
       const id = invoices[1]!;
       const raw = (sql: string) =>
-        code(base.tx(anna, [{ sql: `${sql}, updated_at = ${STAMP}, updated_by = 'user:anna' WHERE id = ${id}` }]));
+        code(base.tx(anna, [{ sql: `${sql}, updated_at = ${STAMP}, updated_by = 'account:anna' WHERE id = ${id}` }]));
       // A list row whose net is not round(qty × price) — even when every sum matches it.
       const lines = JSON.stringify([{ description: "x", qty: 1000, unit_price: 10000, vat_rate: 1900, net: 101 }]);
       const groups = JSON.stringify([{ vat_rate: 1900, basis: 101, vat: 19 }]);

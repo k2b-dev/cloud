@@ -55,7 +55,7 @@ function column(f: Field, table: Table): string | null {
     case "person":
       return f.multiple
         ? `${c} TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(${c}) AND json_type(${c}) = 'array')`
-        : `${c} TEXT${nn} CHECK (${c} GLOB 'user:?*' OR ${c} GLOB 'group:?*')`;
+        : `${c} TEXT${nn} CHECK (${c} GLOB 'account:?*' OR ${c} GLOB 'group:?*')`;
     case "file":
       return `${c} TEXT${nn}`;
     case "list":
@@ -140,7 +140,7 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
   // Person (several): every entry is a plain user or group id.
   for (const f of t.fields)
     if (f.type === "person" && f.multiple) {
-      const bad = `EXISTS (SELECT 1 FROM json_each(NEW.${q(f.name)}) j WHERE j.type IS NOT 'text' OR NOT (j.value GLOB 'user:?*' OR j.value GLOB 'group:?*'))`;
+      const bad = `EXISTS (SELECT 1 FROM json_each(NEW.${q(f.name)}) j WHERE j.type IS NOT 'text' OR NOT (j.value GLOB 'account:?*' OR j.value GLOB 'group:?*'))`;
       add(`${f.name}_ins`, `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN ${bad} BEGIN SELECT RAISE(ABORT, 'grids:person_${f.name}'); END`);
       add(
         `${f.name}_upd`,

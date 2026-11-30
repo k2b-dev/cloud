@@ -30,7 +30,8 @@ for (const host of hosts()) {
     };
     const draft = (base: GridsBase, customer: number, lines = sampleLines) =>
       base.insert(anna, "invoice", { customer_id: customer, issue_date: "2026-11-29", kind: "invoice", lines });
-    const issue = (base: GridsBase, id: number) => base.finalise(ben, "invoice", id, { pdf: "file:rechnung.pdf" });
+    const issue = (base: GridsBase, id: number) =>
+      base.finalise(ben, "invoice", id, { pdf: "file:rechnung.pdf", einvoice: "file:rechnung.xml" });
 
     test("line × price is rounded per line, VAT per rate on the sum, exactly as @k2b/stdlib finance", async () => {
       const { base, customer } = await fresh();
@@ -57,21 +58,21 @@ for (const host of hosts()) {
       // Summe must equal its list.
       expect(
         await raw(
-          `UPDATE invoice SET net_total = net_total + 1, gross_total = gross_total + 1, updated_at = (SELECT now FROM grids_context), updated_by = 'user:anna' WHERE id = ?`,
+          `UPDATE invoice SET net_total = net_total + 1, gross_total = gross_total + 1, updated_at = (SELECT now FROM grids_context), updated_by = 'account:anna' WHERE id = ?`,
           [id],
         ),
       ).toBe("sum");
       // Same-row rule (CHECK): gross = net + VAT.
       expect(
         await raw(
-          `UPDATE invoice SET gross_total = 1, updated_at = (SELECT now FROM grids_context), updated_by = 'user:anna' WHERE id = ?`,
+          `UPDATE invoice SET gross_total = 1, updated_at = (SELECT now FROM grids_context), updated_by = 'account:anna' WHERE id = ?`,
           [id],
         ),
       ).toBe("check");
       // List rows are validated against the declared sub-schema.
       expect(
         await raw(
-          `UPDATE invoice SET lines = '[{"description":"x","qty":"1","unit_price":1,"vat_rate":700,"net":624},{"description":"y","qty":1000,"unit_price":2110800,"vat_rate":1900,"net":21108}]', updated_at = (SELECT now FROM grids_context), updated_by = 'user:anna' WHERE id = ?`,
+          `UPDATE invoice SET lines = '[{"description":"x","qty":"1","unit_price":1,"vat_rate":700,"net":624},{"description":"y","qty":1000,"unit_price":2110800,"vat_rate":1900,"net":21108}]', updated_at = (SELECT now FROM grids_context), updated_by = 'account:anna' WHERE id = ?`,
           [id],
         ),
       ).toBe("list_lines");
@@ -88,7 +89,7 @@ for (const host of hosts()) {
       // No actor, no write: forged stamps are refused.
       expect(await code(base.store.transaction([{ sql: `DELETE FROM invoice WHERE id = ?`, params: [id] }]))).toBe("stamp");
       expect(
-        await raw(`UPDATE invoice SET updated_by = 'user:mallory', updated_at = (SELECT now FROM grids_context) WHERE id = ?`, [id]),
+        await raw(`UPDATE invoice SET updated_by = 'account:mallory', updated_at = (SELECT now FROM grids_context) WHERE id = ?`, [id]),
       ).toBe("stamp");
     });
 
@@ -110,7 +111,7 @@ for (const host of hosts()) {
         await code(
           base.tx(ben, [
             {
-              sql: `UPDATE invoice SET pdf = 'file:x', state = 'final', number = 'RE-2026-00009', finalised_by = 'user:ben', finalised_at = (SELECT now FROM grids_context), updated_at = (SELECT now FROM grids_context), updated_by = 'user:ben' WHERE id = ?`,
+              sql: `UPDATE invoice SET pdf = 'file:x', einvoice = 'file:x', state = 'final', number = 'RE-2026-00009', finalised_by = 'account:ben', finalised_at = (SELECT now FROM grids_context), updated_at = (SELECT now FROM grids_context), updated_by = 'account:ben' WHERE id = ?`,
               params: [d],
             },
           ]),
@@ -156,12 +157,12 @@ for (const host of hosts()) {
       await issue(base, a);
       const rows = await base.audit("invoice", a);
       expect(rows.map((r) => [r.op, r.actor])).toEqual([
-        ["insert", "user:anna"],
-        ["update", "user:anna"],
-        ["update", "user:ben"],
+        ["insert", "account:anna"],
+        ["update", "account:anna"],
+        ["update", "account:ben"],
       ]);
       const last = JSON.parse(rows[2]!.after as string);
-      expect([last.state, last.number, last.finalised_by]).toEqual(["final", "RE-2026-00001", "user:ben"]);
+      expect([last.state, last.number, last.finalised_by]).toEqual(["final", "RE-2026-00001", "account:ben"]);
       expect(JSON.parse(rows[1]!.before as string).order_ref).toBeNull();
       expect(await code(base.tx(anna, [{ sql: "UPDATE grids_audit SET actor = 'x'" }]))).toBe("audit_append_only");
       expect(await code(base.tx(anna, [{ sql: "DELETE FROM grids_audit" }]))).toBe("audit_append_only");
@@ -173,9 +174,11 @@ for (const host of hosts()) {
       // Without the required file nothing happens and no number is used.
       expect(await code(base.finalise(ben, "invoice", a))).toBe("required_before_finalise");
       // A patch that breaks a rule rolls back the whole step.
-      expect(await code(base.finalise(ben, "invoice", a, { pdf: "file:x.pdf", order_ref: "x".repeat(101) }))).toBe("check");
+      expect(await code(base.finalise(ben, "invoice", a, { pdf: "file:x.pdf", einvoice: "file:x.xml", order_ref: "x".repeat(101) }))).toBe(
+        "check",
+      );
       expect((await base.get("invoice", a))!.state).toBe("draft");
-      await base.finalise(ben, "invoice", a, { pdf: "file:re-2026-00001.pdf" });
+      await base.finalise(ben, "invoice", a, { pdf: "file:re-2026-00001.pdf", einvoice: "file:re-2026-00001.xml" });
       const done = (await base.get("invoice", a))!;
       expect([done.state, done.number, done.pdf]).toEqual(["final", "RE-2026-00001", "file:re-2026-00001.pdf"]);
       expect(await code(base.update(anna, "invoice", a, { pdf: "file:other.pdf" }))).toBe("locked");
@@ -190,12 +193,12 @@ for (const host of hosts()) {
         issue_date: "2026-11-29",
         kind: "invoice",
         lines: [],
-        assignees: ["user:anna", "group:buero", "user:gone"],
+        assignees: ["account:anna", "group:buero", "account:gone"],
       });
-      expect((await base.get("invoice", id))!.assignees).toEqual(["user:anna", "group:buero", "user:gone"]);
+      expect((await base.get("invoice", id))!.assignees).toEqual(["account:anna", "group:buero", "account:gone"]);
       expect(await code(base.update(anna, "invoice", id, { assignees: ["anna"] }))).toBe("person_assignees");
-      const directory = new Map([["user:anna", "Anna Roth"]]);
-      expect(["user:anna", "group:buero", "user:gone"].map((p) => personLabel(p, directory))).toEqual([
+      const directory = new Map([["account:anna", "Anna Roth"]]);
+      expect(["account:anna", "group:buero", "account:gone"].map((p) => personLabel(p, directory))).toEqual([
         "Anna Roth",
         "Gelöschte Gruppe",
         "Gelöschte Person",
@@ -234,7 +237,7 @@ for (const host of hosts()) {
       const [old] = await backup.query("SELECT discount FROM customer WHERE id = ?", [customer]);
       expect(old!.discount).toBe("2,5"); // backup keeps the previous version
       const [mig] = await base.store.query("SELECT version, actor, json_extract(report, '$.converted') AS converted FROM grids_migrations");
-      expect(mig).toEqual({ version: 2, actor: "user:anna", converted: 3 });
+      expect(mig).toEqual({ version: 2, actor: "account:anna", converted: 3 });
       // Regenerated triggers still guard the changed table; the column is a STRICT INTEGER now.
       await base.update(anna, "customer", customer, { discount: 300 });
       const audit = await base.audit("customer", customer);
@@ -242,7 +245,7 @@ for (const host of hosts()) {
       expect(
         await code(
           base.tx(anna, [
-            { sql: "UPDATE customer SET discount = 'x', updated_at = (SELECT now FROM grids_context), updated_by = 'user:anna'" },
+            { sql: "UPDATE customer SET discount = 'x', updated_at = (SELECT now FROM grids_context), updated_by = 'account:anna'" },
           ]),
         ),
       ).toBe("sql");

@@ -31,7 +31,7 @@ export type ListField = Extract<ScalarField, { type: "text" | "integer" | "decim
 export type Field =
   | ScalarField
   | (Base & { type: "reference"; table: string })
-  /** Plain principal ids (user:<id>, group:<id>); no cascade when Cloud deletes one. */
+  /** Plain principal ids (account:<id>, group:<id>); no cascade when Cloud deletes one. */
   | (Base & { type: "person"; multiple?: boolean })
   /** A stored file reference; Grids keeps files, Code generates them. */
   | (Base & { type: "file" })
@@ -87,6 +87,11 @@ export const invoicesSchema: BaseSchema = {
         { name: "name", type: "text", required: true, maxLength: 200 },
         { name: "email", type: "text", unique: true, maxLength: 320 },
         { name: "discount", type: "text", label: "Rabatt (Freitext, wird Dezimal)" },
+        { name: "street", type: "text", maxLength: 200 },
+        { name: "postal_code", type: "text", maxLength: 20 },
+        { name: "city", type: "text", maxLength: 100 },
+        { name: "country", type: "text", maxLength: 2 },
+        { name: "vat_id", type: "text", maxLength: 40 },
       ],
       rules: { search: ["name", "email"] },
     },
@@ -102,6 +107,7 @@ export const invoicesSchema: BaseSchema = {
         { name: "order_ref", type: "text", label: "Bestellnummer", maxLength: 100 },
         { name: "assignees", type: "person", label: "Zuständig", multiple: true },
         { name: "pdf", type: "file", label: "PDF" },
+        { name: "einvoice", type: "file", label: "E-Rechnung" },
         {
           name: "lines",
           type: "list",
@@ -156,7 +162,7 @@ export const invoicesSchema: BaseSchema = {
         },
       ],
       rules: {
-        finalise: { sequenceField: "number", requires: ["pdf"] },
+        finalise: { sequenceField: "number", requires: ["pdf", "einvoice"] },
         reversal: { negate: ["net_total", "vat_total", "gross_total"], invert: { list: "lines", column: "qty" } },
         checks: [
           {

@@ -80,6 +80,7 @@ export class GridsBase {
 
   async insert(actor: Actor, table: string, input: Row): Promise<number> {
     const t = this.table(table);
+    checkFields(t, input);
     const row = this.encode(t, this.computeRow(t, input));
     const cols = Object.keys(row);
     const [r] = await this.tx(actor, [
@@ -113,49 +114,61 @@ export class GridsBase {
     return row;
   }
 
-  async update(actor: Actor, table: string, id: number, patch: Row) {
+  /**
+   * Change fields; with { finalize: true } the same statement also finalises.
+   * Options are a separate argument, so no field name is reserved. expectNumber
+   * lets a Code page render a document with the number it will get: if another
+   * record took that number first, nothing changes and the call fails with
+   * "number_changed".
+   */
+  async update(actor: Actor, table: string, id: number, patch: Row, opts: { finalize?: boolean; expectNumber?: string } = {}) {
     const t = this.table(table);
+    checkFields(t, patch);
     const current = await this.get(table, id);
     if (!current) throw new GridsDbError("not found", "not_found");
     const userFields = Object.fromEntries(t.fields.filter((f) => stored(t, f)).map((f) => [f.name, current[f.name]]));
     const row = this.encode(t, this.computeRow(t, { ...userFields, ...patch }));
-    const cols = Object.keys(row);
-    await this.tx(actor, [
+    const seq = t.rules.finalise?.sequenceField;
+    const cols = Object.keys(row).filter((c) => c !== seq);
+    const set = cols.map((c) => `${q(c)} = ?`);
+    const params: (string | number | null)[] = cols.map((c) => row[c] as string | number | null);
+    let where = "id = ?";
+    const whereParams: (string | number)[] = [id];
+    if (opts.finalize) {
+      if (!seq) throw new GridsDbError("table cannot be finalised", "finalise");
+      const next = `(SELECT prefix || printf('%0' || width || 'd', next) FROM grids_sequences WHERE name = '${table}.${seq}')`;
+      set.push("state = 'final'", `${q(seq)} = ${next}`, `finalised_by = ${ACTOR}`, `finalised_at = ${NOW}`);
+      if (opts.expectNumber !== undefined) {
+        where += ` AND ${next} = ?`;
+        whereParams.push(opts.expectNumber);
+      }
+    }
+    const [r] = await this.tx(actor, [
       {
-        sql: `UPDATE ${q(table)} SET ${cols.map((c) => `${q(c)} = ?`).join(", ")}, updated_at = ${NOW}, updated_by = ${ACTOR} WHERE id = ?`,
-        params: [...cols.map((c) => row[c] as string | number | null), id],
+        sql: `UPDATE ${q(table)} SET ${[...set, `updated_at = ${NOW}`, `updated_by = ${ACTOR}`].join(", ")} WHERE ${where} RETURNING id`,
+        params: [...params, ...whereParams],
+        mode: "query",
       },
     ]);
+    if (!r!.data!.length) throw new GridsDbError("the next number changed", "number_changed");
+  }
+
+  /** The number a finalise would take now. */
+  async nextNumber(table: string): Promise<string> {
+    const seq = this.table(table).rules.finalise!.sequenceField;
+    const [r] = await this.store.query("SELECT prefix || printf('%0' || width || 'd', next) AS n FROM grids_sequences WHERE name = ?", [
+      `${table}.${seq}`,
+    ]);
+    return r!.n as string;
   }
 
   async delete(actor: Actor, table: string, id: number) {
     await this.tx(actor, [{ sql: `DELETE FROM ${q(table)} WHERE id = ?`, params: [id] }]);
   }
 
-  /** The number comes from the base's own sequence inside the same statement; triggers check it. */
-  /**
-   * Finalise, optionally together with field changes (e.g. the PDF a Code page
-   * just rendered): one statement, one transaction. Either everything is stored
-   * and locked, or nothing changes and no number is used.
-   */
-  async finalise(actor: Actor, table: string, id: number, patch: Row = {}) {
-    const t = this.table(table);
-    const seq = t.rules.finalise!.sequenceField;
-    let cols: string[] = [];
-    let row: Row = {};
-    if (Object.keys(patch).length) {
-      const current = await this.get(table, id);
-      if (!current) throw new GridsDbError("not found", "not_found");
-      const userFields = Object.fromEntries(t.fields.filter((f) => stored(t, f)).map((f) => [f.name, current[f.name]]));
-      row = this.encode(t, this.computeRow(t, { ...userFields, ...patch }));
-      cols = Object.keys(row).filter((c) => c !== seq);
-    }
-    await this.tx(actor, [
-      {
-        sql: `UPDATE ${q(table)} SET ${cols.map((c) => `${q(c)} = ?, `).join("")}state = 'final', ${q(seq)} = (SELECT prefix || printf('%0' || width || 'd', next) FROM grids_sequences WHERE name = ?), finalised_by = ${ACTOR}, finalised_at = ${NOW}, updated_at = ${NOW}, updated_by = ${ACTOR} WHERE id = ?`,
-        params: [...cols.map((c) => row[c] as string | number | null), `${table}.${seq}`, id],
-      },
-    ]);
+  /** Shorthand for update(…, { finalize: true }). */
+  finalise(actor: Actor, table: string, id: number, patch: Row = {}, opts: { expectNumber?: string } = {}) {
+    return this.update(actor, table, id, patch, { ...opts, finalize: true });
   }
 
   /** Correction of a finalised record: a new record that copies the inputs, flips the declared input and points back. */
@@ -189,6 +202,13 @@ export class GridsBase {
   async audit(table: string, id: number) {
     return this.store.query(`SELECT * FROM grids_audit WHERE table_name = ? AND row_id = ? ORDER BY id`, [table, id]);
   }
+}
+
+/** Only declared fields may be written; names starting with grids_ or _ are never fields. */
+function checkFields(t: Table, row: Row) {
+  for (const k of Object.keys(row))
+    if (k.startsWith("_") || k.startsWith("grids_") || !t.fields.some((f) => f.name === k))
+      throw new GridsDbError(`unknown field ${k}`, "field");
 }
 
 const jsonField = (f: Field | undefined) => !!f && (f.type === "list" || f.type === "grouped" || (f.type === "person" && !!f.multiple));
