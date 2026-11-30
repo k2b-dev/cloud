@@ -21,6 +21,13 @@ if (!isServer)
 const flush = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 };
+/** What a button is called: its words, or the title that names it (a row's open button lies over the row, empty). */
+const buttonName = (button: HTMLButtonElement) =>
+  button.textContent ||
+  (button.getAttribute("aria-labelledby") ?? "")
+    .split(" ")
+    .map((id) => button.ownerDocument.getElementById(id)?.textContent ?? "")
+    .join(" ");
 const initial: PublicShare = {
   kind: "download",
   title: "Shared",
@@ -48,17 +55,18 @@ describe("public folder navigation", () => {
   test("opens a shared folder, loads its next page and returns to the selection", async () => {
     const dom = createDomTestHarness();
     const { default: PublicShareList } = await import("../src/frontend/PublicShare.island");
-    const dispose = render(() => createComponent(PublicShareList, { token: "test-token", share: initial }), dom.root);
+    const dispose = render(() => createComponent(PublicShareList, { token: "test-token", share: initial, facts: [] }), dom.root);
     cleanup = () => {
       dispose();
       dom.cleanup();
     };
     const click = (name: string) => {
-      const button = [...dom.root.querySelectorAll("button")].find((button) => button.textContent?.includes(name));
+      const button = [...dom.root.querySelectorAll("button")].find((button) => buttonName(button).includes(name));
       expect(button).toBeDefined();
       button!.click();
     };
-    click("Open folder");
+    // the folder's row opens it (its title is the row's button)
+    click("Docs");
     await flush();
     expect(requests[0]?.path).toBe("Docs");
     requests[0]!.resolve(
@@ -91,9 +99,9 @@ describe("public folder navigation", () => {
   test("unmount aborts a pending folder request", async () => {
     const dom = createDomTestHarness();
     const { default: PublicShareList } = await import("../src/frontend/PublicShare.island");
-    const dispose = render(() => createComponent(PublicShareList, { token: "test-token", share: initial }), dom.root);
+    const dispose = render(() => createComponent(PublicShareList, { token: "test-token", share: initial, facts: [] }), dom.root);
     cleanup = () => dom.cleanup();
-    [...dom.root.querySelectorAll("button")].find((button) => button.textContent?.includes("Open folder"))!.click();
+    [...dom.root.querySelectorAll("button")].find((button) => buttonName(button).includes("Docs"))!.click();
     await flush();
     dispose();
     expect(requests[0]?.signal.aborted).toBeTrue();
@@ -111,6 +119,7 @@ describe("public folder navigation", () => {
             next: "expired",
             items: [{ path: "Docs/old.txt", name: "old.txt", directory: false, size: 1 }],
           },
+          facts: [],
         }),
       dom.root,
     );
@@ -118,7 +127,7 @@ describe("public folder navigation", () => {
       dispose();
       dom.cleanup();
     };
-    [...dom.root.querySelectorAll("button")].find((button) => button.textContent?.includes("Load more"))!.click();
+    [...dom.root.querySelectorAll("button")].find((button) => buttonName(button).includes("Load more"))!.click();
     await flush();
     requests[0]!.resolve(Response.json({ code: "cursor_invalid", message: "Changed" }, { status: 409 }));
     await flush();

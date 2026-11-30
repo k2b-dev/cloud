@@ -488,6 +488,7 @@ export async function readCodeAdminApproval(versionId: string, context: CodeCont
       outcome: "approved" | "changes_requested" | "rejected" | null;
       comment: string | null;
       withdrawn: boolean;
+      revoked: boolean;
       origin: CodeSubmissionOrigin;
       author_avatar: string | null;
       author_name: string | null;
@@ -503,6 +504,7 @@ export async function readCodeAdminApproval(versionId: string, context: CodeCont
       (SELECT COALESCE(NULLIF(display_name,''),uid) FROM auth.users WHERE id=v.created_by) AS author_name,
       (SELECT COALESCE(NULLIF(display_name,''),uid) FROM auth.users WHERE id=c.owner_user_id) AS owner_name,
       (SELECT COALESCE(NULLIF(display_name,''),uid) FROM auth.users WHERE id=d.decided_by) AS decided_by_name,
+      EXISTS(SELECT 1 FROM code.version_revocations rev WHERE rev.version_id=v.id) AS revoked,
       EXISTS(SELECT 1 FROM code.version_withdrawals w WHERE w.version_id=v.id) AS withdrawn,r.status AS request_status,
       (SELECT e.text FROM code.version_explanations e WHERE e.version_id=v.id AND e.locale=${locale}) AS explanation,(r.expires_at>now()) AS unexpired,
       d.approved,d.outcome,d.comment,d.sole_admin,d.decided_by,d.decided_at
@@ -595,19 +597,21 @@ export async function readCodeAdminApproval(versionId: string, context: CodeCont
           }
         : null,
     approvalId: row.approval_id,
-    status: row.withdrawn
-      ? "withdrawn"
-      : row.approved === true
-        ? "approved"
-        : row.approved === false
-          ? (row.outcome ?? "rejected")
-          : row.approval_id === null
-            ? "submitted"
-            : pending
-              ? "pending"
-              : row.request_status === "cancelled"
-                ? "superseded"
-                : "expired",
+    status: row.revoked
+      ? "revoked"
+      : row.withdrawn
+        ? "withdrawn"
+        : row.approved === true
+          ? "approved"
+          : row.approved === false
+            ? (row.outcome ?? "rejected")
+            : row.approval_id === null
+              ? "submitted"
+              : pending
+                ? "pending"
+                : row.request_status === "cancelled"
+                  ? "superseded"
+                  : "expired",
     code: { id: row.code_id, title: row.title, owner, state: row.state },
     ownerName,
     version: { id: versionId, number: row.number, submittedAt: iso(row.created_at), author: { id: row.created_by, name: authorName } },

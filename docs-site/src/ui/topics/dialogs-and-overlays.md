@@ -27,6 +27,7 @@ Everything above the page keeps these rules:
 - A short task that belongs to the page behind it: invite a person, save as a template.
 - A few fields; the page stays where it was when it closes.
 - On the phone the same dialog is a sheet.
+- A dialog about one thing carries that thing's sign and one line of facts in its head (`mark`, `meta`): "Werkstatt exportieren" with the base's sign, "Neue Base aus einer Datei" with the file's name and size.
 
 ### A page of its own
 
