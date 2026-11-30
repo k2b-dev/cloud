@@ -1143,7 +1143,8 @@ status row above it never move.
 - `ErrorScreen`: `code`, `title`, `text`, `actions` (the primary `Button`, then
   one secondary), `foot` (a quiet invitation such as the waiting game). A page
   that could not open: the code large as an outline, alone, centred, no head;
-  stand it alone in a `Pane`.
+  stand it alone in a `Pane`. `compact` for a narrow column of words (the
+  Empfang frame): at its start, smaller, the ways out at full width.
 - `Empty`: `icon`, `text` (one sentence that says what is the matter: "Noch
   keine Einlieferung." is not "Keine Treffer mit diesem Filter."), `action`
   (the way out), `secondary` (a second, quieter way out after it, as a
