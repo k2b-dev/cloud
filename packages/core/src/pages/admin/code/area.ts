@@ -138,6 +138,7 @@ export const codePolicyRowCode = (row: CodePolicyRow): string =>
 /** Limits shown under Administration › Code › Limits, in this order. */
 export const CODE_LIMIT_KEYS = [
   "core.code.wall_clock_ms",
+  "core.code.file_bytes",
   "core.code.calls_per_run",
   "core.code.calls_per_second",
   "core.code.database_bytes",

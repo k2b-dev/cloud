@@ -15,6 +15,7 @@ const structured: Readonly<Record<string, { file: string; command: string }>> = 
     "core.code.calls_per_run",
     "core.code.calls_per_second",
     "core.code.wall_clock_ms",
+    "core.code.file_bytes",
     "core.code.database_bytes",
     "core.code.database_owner_bytes",
     "core.code.database_unused_days",
