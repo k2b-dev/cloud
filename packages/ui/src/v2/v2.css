@@ -347,6 +347,58 @@
   color: inherit;
   margin: 0;
 }
+/* scrollbars: central rule begin */
+/* One scrollbar for every scroller in the scope, as v1 draws it inside `.k2b-ui`, so a page on v2.css alone looks the
+   same as one in the Cloud shell: no track, no corner, no arrows, only a fully round thumb in the neutral of the theme.
+   Chromium and WebKit draw a fixed 0.5rem scrollbar whose thumb is 4px wide at rest and 6px, a little stronger, under
+   the pointer or while dragged; the thumb widens inside that fixed room, so hovering never moves content. Chromium
+   ignores every ::-webkit-scrollbar rule of an element with a `scrollbar-width` or `scrollbar-color`, so only engines
+   without ::-webkit-scrollbar (Firefox) get those two. Touch screens keep their native overlay scrollbars, forced
+   colours the system ones, and the document the browser's own (WebKit styles it from the body, so a `.k2-ui` body is
+   left out). Every element is matched directly, since a direct match beats an inherited value, with no specificity
+   and in the components layer, so a scroller that hides its scrollbar (`scrollbar-width: none`, `display: none` on
+   its ::-webkit-scrollbar) keeps hiding it. scripts/checks/scrollbars.ts keeps other rules from drawing their own. */
+@layer components {
+  @media (pointer: fine) and (forced-colors: none) {
+    :where(.k2-ui:not(body), .k2-ui *)::-webkit-scrollbar {
+      width: 0.5rem;
+      height: 0.5rem;
+      background: transparent;
+    }
+    :where(.k2-ui:not(body), .k2-ui *)::-webkit-scrollbar-track,
+    :where(.k2-ui:not(body), .k2-ui *)::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+    :where(.k2-ui:not(body), .k2-ui *)::-webkit-scrollbar-button {
+      display: none;
+      width: 0;
+      height: 0;
+    }
+    :where(.k2-ui:not(body), .k2-ui *)::-webkit-scrollbar-thumb {
+      min-width: 2rem;
+      min-height: 2rem;
+      border: 0.125rem solid transparent;
+      border-radius: 9999px;
+      background: color-mix(in srgb, var(--k2-n500) 45%, transparent);
+      background-clip: padding-box;
+    }
+    :where(.k2-ui:not(body), .k2-ui *)::-webkit-scrollbar-thumb:hover,
+    :where(.k2-ui:not(body), .k2-ui *)::-webkit-scrollbar-thumb:active {
+      border-width: 0.0625rem;
+      background: color-mix(in srgb, var(--k2-n500) 80%, transparent);
+      background-clip: padding-box;
+    }
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    @media (forced-colors: none) {
+      :where(.k2-ui:not(body), .k2-ui *) {
+        scrollbar-width: thin;
+        scrollbar-color: color-mix(in srgb, var(--k2-n500) 45%, transparent) transparent;
+      }
+    }
+  }
+}
+/* scrollbars: central rule end */
 .k2-ui .k2-icon {
   font-size: 16px;
   line-height: 1;
