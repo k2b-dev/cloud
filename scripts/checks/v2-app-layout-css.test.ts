@@ -96,6 +96,22 @@ test("red: a Canvas around the whole screen or inside a plain element; green: in
   ]);
 });
 
+test("green: a Canvas in a slot of Cloud's AdminWorkspace stands in a Workspace; red: one in another component's slot", () => {
+  expect(
+    screen(
+      'import { AdminWorkspace } from "@k2b/cloud/ssr/islands";',
+      'import { Canvas, Pane } from "@k2b/ui/v2";',
+      'import { Other } from "./other";',
+      "export const Admin = (props: { nav: never }) => (",
+      '  <AdminWorkspace nav={props.nav} top={<Canvas label="Band"><div class="free" /></Canvas>}>',
+      '    <Pane label="Liste" />',
+      "  </AdminWorkspace>",
+      ");",
+      'export const Elsewhere = () => <Pane><Other top={<Canvas label="Band" />} /></Pane>;',
+    ),
+  ).toEqual([[9, "<Canvas> stands outside a v2 primitive"]]);
+});
+
 test("green: a v1 screen is untouched, also with a type-only import from v2", () => {
   expect(
     screen('import { Button } from "@k2b/ui";', 'export const Old = () => <div class="flex gap-2 p-4"><Button>Save</Button></div>;'),

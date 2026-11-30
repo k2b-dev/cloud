@@ -508,6 +508,14 @@
   flex: 1;
   min-height: 0;
 }
+/* `Workspace top`: the page as a whole across every column, under the head and above a list and its detail. A box of
+   its own (a slot draws none elsewhere), as high as its content, whatever opens beside the list; its line parts it
+   from the columns, which start under it. */
+.k2-ui .k2-ws-main > [data-slot="top"] {
+  display: block;
+  min-width: 0;
+  border-bottom: var(--k2-hairline);
+}
 /* The sidebar as a drawer (a tablet, a narrow window): where the workspace cannot hold the sidebar at its default
    beside every column at its minimum, the rule the workspace makes from its own widths hides the sidebar and sets
    --k2-ws-toggle and --k2-ws-drawer on the main column. The button that opens the drawer then stands at the start of
@@ -538,7 +546,7 @@
    middle, and the line moves its content past them, as a head does. A column that starts with its content keeps
    the row of the buttons, so they never cover a word. */
 .k2-ui
-  .k2-ws-main:has(> .k2-pane > .k2-slot:first-child, > .k2-split > .k2-pane:first-child > .k2-slot:first-child)
+  .k2-ws-main:has(> .k2-pane > .k2-slot:first-child, > .k2-split > .k2-pane:first-child > .k2-slot:first-child):not(:has(> [data-slot="top"]))
   > [data-slot="head"][data-toggle-only]
   > :is(.k2-ws-toggle, .k2-ws-collapse) {
   position: absolute;
@@ -548,9 +556,22 @@
 .k2-ui .k2-ws-main:has(> .k2-pane > [data-slot="status"]:first-child, > .k2-split > .k2-pane:first-child > [data-slot="status"]:first-child) {
   --k2-ws-line: var(--k2-h-status);
 }
-.k2-ui .k2-ws-main:has(> [data-slot="head"][data-toggle-only]) > .k2-pane > .k2-slot:first-child > :is(.k2-bar, .k2-fbar),
-.k2-ui .k2-ws-main:has(> [data-slot="head"][data-toggle-only]) > .k2-split > .k2-pane:first-child > .k2-slot:first-child > :is(.k2-bar, .k2-fbar) {
+.k2-ui .k2-ws-main:has(> [data-slot="head"][data-toggle-only]):not(:has(> [data-slot="top"])) > .k2-pane > .k2-slot:first-child > :is(.k2-bar, .k2-fbar),
+.k2-ui .k2-ws-main:has(> [data-slot="head"][data-toggle-only]):not(:has(> [data-slot="top"])) > .k2-split > .k2-pane:first-child > .k2-slot:first-child > :is(.k2-bar, .k2-fbar) {
   padding-left: calc(var(--k2-edge) + var(--k2-ws-drawer, 0) * (var(--k2-h-control) + 8px - 10px));
+}
+/* A workspace without a head but with a `top`: the buttons stand at the start of the top, on its first line, and the
+   top moves its content past them while they show (the sidebar a drawer, or put away): no row only for them. */
+.k2-ui .k2-ws-main:has(> [data-slot="top"]) > [data-slot="head"][data-toggle-only] > :is(.k2-ws-toggle, .k2-ws-collapse) {
+  position: absolute;
+  margin: 0;
+  top: calc((var(--k2-h-head) - var(--k2-h-control)) / 2);
+}
+.k2-ui .k2-ws-main > [data-slot="head"][data-toggle-only] ~ [data-slot="top"] {
+  padding-left: calc(var(--k2-ws-drawer, 0) * (var(--k2-h-control) + 8px));
+}
+.k2-ui .k2-ws[data-collapsed] > .k2-ws-main > [data-slot="head"][data-toggle-only] ~ [data-slot="top"] {
+  padding-left: calc(var(--k2-h-control) + 8px);
 }
 /* The collapse of the sidebar (`collapsible`): on a wide screen a button at the start of the head hides and shows the
    column; while it is hidden, the column and its line are gone and the head's content stays past the button. The
@@ -8032,6 +8053,23 @@
     scrollbar-width: none;
   }
   .k2-ui .k2-ws-main > .k2-split::-webkit-scrollbar {
+    display: none;
+  }
+  /* With a `top`, the main column is the page's scroll instead, so the top scrolls away with the list above it; the
+     split under it grows with its panes. While a detail is the page, the top gives way, as the list does. */
+  .k2-ui .k2-ws-main:has(> [data-slot="top"]) {
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+  .k2-ui .k2-ws-main:has(> [data-slot="top"])::-webkit-scrollbar {
+    display: none;
+  }
+  .k2-ui .k2-ws-main:has(> [data-slot="top"]) > .k2-split {
+    flex: none;
+    overflow: visible;
+  }
+  .k2-ui .k2-ws-main:has(> .k2-split > .k2-pane[data-detail]) > [data-slot="top"] {
     display: none;
   }
   .k2-ui .k2-split > .k2-seam {
