@@ -375,6 +375,27 @@ test("two places of the same name read apart by their state in the sidebar", asy
   }
 }, 30_000);
 
+// The port of cloud-dev/wetter-ort-v2: no head over a place (its name is the content's first line), "Ort hinzufügen" at
+// the top of the sidebar, and a place without a forecast keeps its name and menu, so it can still be removed.
+test("a place has no head, adds from the sidebar, and keeps its menu without a forecast", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await page.goto(`${server.url.href}?screen=record`);
+    await page.getByRole("heading", { name: "Ulm", level: 1 }).waitFor();
+    // the head slot holds only the drawer's button
+    expect(await page.locator('[data-k2-part="Workspace"] [data-slot="head"]:not([data-toggle-only])').count()).toBe(0);
+    const nav = page.locator('[data-k2-part="Nav"]').first();
+    expect(await nav.getByRole("button", { name: "Ort hinzufügen", exact: true }).count()).toBe(1);
+    await page.goto(`${server.url.href}?screen=failed`);
+    await page.getByRole("heading", { name: "Ulm", level: 1 }).waitFor();
+    await page.getByText("Wetterdaten nicht verfügbar").waitFor();
+    await page.getByRole("button", { name: "Weitere Optionen für den Ort" }).click();
+    await page.getByRole("menuitem", { name: "Ort entfernen" }).waitFor();
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
 // Weather v4 (review 27.11.: "das klebt hier oben", "zu sehr Wireframe-MVP"): the day has air above its warmest label
 // and no label cut at the drawing's edge, its rain bars stay in the plot, the week stands on one scale in colour, the
 // signs carry the colours of weather, and a missing week is one quiet line, not a hole.
@@ -419,9 +440,9 @@ for (const width of [1440, 390])
       expect(await legend.textContent()).toBe("LeichtMäßigStarkExtrem");
       expect(await legend.locator("[data-wx-swatch]").count()).toBe(8);
       await page.getByText("Deutschland · DWD").waitFor({ state: "attached" });
-      // the section names the week once: its drawing and its table repeat no region of the same name
+      // the section names the week once
       expect(await page.locator('[aria-label="7-Tage-Vorhersage"]').count()).toBe(1);
-      // the week shows once: the table on a wide screen, one line per day on the phone
+      // the week shows once: one line per day on one scale, at every width
       const bars = page.locator('[data-k2-part="RangeBar"]:visible');
       expect(await bars.count()).toBe(7);
       // the coldest day (So. 29., -3,4°) starts at the scale's start; its words stand beside the bar, which says nothing
@@ -429,34 +450,26 @@ for (const width of [1440, 390])
         await bars.nth(3).evaluate((track) => track.querySelector("i")!.getBoundingClientRect().left - track.getBoundingClientRect().left),
       ).toBe(0);
       expect(await bars.nth(3).getAttribute("aria-hidden")).toBe("true");
-      if (width === 390) {
-        // the phone (review 27.11., "busy and heavy"): a quieter day of about 160 px, and each day one line of 44 px
-        const phone = await page.evaluate(() => ({
-          day: [...document.querySelectorAll<HTMLElement>(".wx-day-phone > div")].map((day) => day.getBoundingClientRect().height),
-          rows: [...document.querySelectorAll<HTMLElement>('.wx-week-phone [role="listitem"]')].map(
-            (row) => row.getBoundingClientRect().height,
-          ),
-          lists: [...document.querySelectorAll<HTMLElement>('[data-k2-part="Table"], [data-k2-part="List"]')]
-            .filter((list) => list.getClientRects().length > 0)
-            .map((list) => list.getAttribute("aria-label")),
-        }));
-        expect(phone.day.length).toBe(1);
-        expect(phone.day[0]!).toBeLessThanOrEqual(180);
-        expect(phone.rows).toEqual([44, 44, 44, 44, 44, 44, 44]);
-        // the hours' list stays; the week's table and its phone rows give way to the one-line days
-        expect(phone.lists).toEqual(["Stündliche Vorhersage"]);
-      }
-      // a sunny day's sign is amber, a rainy one blue: data colours, not the text ink; read on the week that shows
-      const colors = await page.evaluate(
-        (week) => ({
-          ink: getComputedStyle(document.querySelector(week)!).color,
-          signs: ["sun", "cloud-rain"].map(
-            (name) => getComputedStyle(document.querySelector(`${week} [data-k2-part="Icon"][data-name="${name}"]`)!).color,
-          ),
-          shown: document.querySelector(week)!.getClientRects().length > 0,
-        }),
-        width === 390 ? ".wx-week-phone" : ".wx-week-wide",
-      );
+      // the mockup's rows (cloud-dev/wetter-ort-v2): a day of 40 px and an hour of 36 px wide, 44 and 40 px on the phone
+      const rows = await page.evaluate(() => ({
+        day: [...document.querySelectorAll<HTMLElement>(".wx-day-wide, .wx-day-phone")]
+          .filter((day) => day.getClientRects().length > 0)
+          .map((day) => day.getBoundingClientRect().height),
+        week: [...new Set([...document.querySelectorAll<HTMLElement>(".wxp-wk")].map((row) => row.getBoundingClientRect().height))],
+        hours: [...new Set([...document.querySelectorAll<HTMLElement>(".wxp-hr")].map((row) => row.getBoundingClientRect().height))],
+      }));
+      expect(rows.day.length).toBe(1);
+      expect({ week: rows.week, hours: rows.hours }).toEqual(width === 390 ? { week: [44], hours: [40] } : { week: [40], hours: [36] });
+      // the phone (review 27.11., "busy and heavy"): a quieter day of about 160 px
+      if (width === 390) expect(rows.day[0]!).toBeLessThanOrEqual(180);
+      // a sunny day's sign is amber, a rainy one blue: data colours, not the text ink
+      const colors = await page.evaluate(() => ({
+        ink: getComputedStyle(document.querySelector(".wxp-week")!).color,
+        signs: ["sun", "cloud-rain"].map(
+          (name) => getComputedStyle(document.querySelector(`.wxp-week [data-k2-part="Icon"][data-name="${name}"]`)!).color,
+        ),
+        shown: document.querySelector(".wxp-week")!.getClientRects().length > 0,
+      }));
       expect(colors.shown).toBe(true);
       expect(colors.signs[0]).not.toBe(colors.signs[1]);
       expect(colors.signs).not.toContain(colors.ink);

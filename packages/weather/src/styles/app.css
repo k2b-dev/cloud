@@ -3,6 +3,7 @@
    other's source. */
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "./admin.port.css";
+@import "./weather-place.port.css";
 @source "../**/*.{ts,tsx}";
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -11,24 +12,9 @@
    take over. The radar legend also stands on the v1 wall display, outside a canvas. --wx-c is the app's own property
    because @k2b/ui/v2 exports no checked colour path for drawings (#4467). */
 
-/* The phone shows the quieter day and the week as one line per day; from 768 px the full day and the week's table. */
-@media not all and (min-width: 768px) {
-  [data-k2-canvas] :is(.wx-day-wide, .wx-week-wide) {
-    display: none;
-  }
-}
-@media (min-width: 768px) {
-  [data-k2-canvas] :is(.wx-day-phone, .wx-week-phone) {
-    display: none;
-  }
-}
-
 /* each part's colour, set inline by the drawing; the text colour until it is */
-:is(.wx-sign, .wx-stop, .wx-night, .wx-rain, .wx-area, .wx-line, .wx-dot, .wx-swatch) {
+:is(.wx-stop, .wx-night, .wx-rain, .wx-area, .wx-line, .wx-dot, .wx-swatch) {
   --wx-c: currentColor;
-}
-[data-k2-canvas] .wx-sign {
-  color: var(--wx-c);
 }
 [data-k2-canvas] .wx-stop {
   stop-color: var(--wx-c);

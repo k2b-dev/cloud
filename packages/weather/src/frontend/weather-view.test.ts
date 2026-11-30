@@ -41,7 +41,8 @@ const data = (overrides: { chances?: (number | null)[]; gust?: number | null; da
 
 /** Ulm, where the invented afternoon happens. */
 const ULM = { lat: 48.4, lon: 9.99 };
-const plain = (texts: string[]) => texts.map((text) => text.replace(/[\u00a0\u202f]/g, " "));
+const plain = (alerts: { kind: string; text: string }[]) =>
+  alerts.map(({ kind, text }) => `${kind}: ${text.replace(/[\u00a0\u202f]/g, " ")}`);
 
 describe("the weather of a location in the reader's words", () => {
   const { t } = weatherMessages.resolve(["de"]);
@@ -49,7 +50,7 @@ describe("the weather of a location in the reader's words", () => {
 
   test("says from which hour rain is more likely than not, and today's low and high", () => {
     const weather = format.weather(data(), ULM);
-    expect(plain(weather.alerts)).toEqual(["Regen ab 17:00 · 60 %"]);
+    expect(plain(weather.alerts)).toEqual(["rain: Regen ab 17:00 · 60 %"]);
     expect(weather.today).toEqual({ low: "2,9°", high: "9,1°" });
     expect(weather.hourly.map((hour) => hour.rainChance)).toEqual([null, 10, 30, 60, 80]);
     expect(weather.hourly[0]).toMatchObject({ time: "Jetzt", degrees: 8, rain: "–" });
@@ -73,6 +74,9 @@ describe("the weather of a location in the reader's words", () => {
   });
 
   test("names rain that is likely now and gusts from the DWD's lowest warning level", () => {
-    expect(plain(format.weather(data({ chances: [50, 90], gust: 50 }), ULM).alerts)).toEqual(["Regen ab Jetzt · 50 %", "Böen bis 50 km/h"]);
+    expect(plain(format.weather(data({ chances: [50, 90], gust: 50 }), ULM).alerts)).toEqual([
+      "rain: Regen ab Jetzt · 50 %",
+      "gusts: Böen bis 50 km/h",
+    ]);
   });
 });

@@ -38,7 +38,8 @@ const PHONE: Geometry = {
   gap: 10,
   rain: 22,
   axis: 26,
-  left: 40,
+  // room for a degree of three signs ("−28°") before the now dot
+  left: 48,
   bar: 0.24,
   rainColor: cssColor(RAIN_SOFT),
   compact: true,

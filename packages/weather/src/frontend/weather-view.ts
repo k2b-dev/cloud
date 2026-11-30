@@ -39,6 +39,9 @@ export type WeatherDay = {
   sunshine: string;
 };
 
+/** One thing that stands out today: rain that becomes likely, or strong gusts. */
+export type WeatherAlert = { kind: "rain" | "gusts"; text: string };
+
 /** The weather of the open location, every value already in the reader's words and numbers. */
 export type WeatherNow = {
   icon: string;
@@ -59,10 +62,10 @@ export type WeatherNow = {
   /** Today's lowest and highest temperature from the daily forecast; null without one. */
   today: { low: string; high: string } | null;
   /**
-   * What stands out in the next hours, each one short statement: rain likely from an hour on, strong gusts. Empty on
-   * an ordinary day, so the hero stays quiet.
+   * What stands out in the next hours, each one short statement with its kind (the sign it stands with): rain likely
+   * from an hour on, strong gusts. Empty on an ordinary day, so the hero stays quiet.
    */
-  alerts: string[];
+  alerts: WeatherAlert[];
   hourly: WeatherHour[];
   daily: WeatherDay[];
 };
@@ -127,17 +130,20 @@ export const weatherFormat = (locale: string, t: WeatherMessages, now: Date) => 
     const firstDay = data.daily[0];
     const rainy = data.hourly.findIndex((entry) => (entry.precipitationProbability ?? 0) >= RAIN_LIKELY);
     const rainHour = data.hourly[rainy];
-    const alerts = [
+    const alerts: WeatherAlert[] = [
       ...(rainHour
         ? [
-            t.rainFrom({
-              time: hour(rainHour.timestamp, rainy === 0),
-              chance: percent(rainHour.precipitationProbability ?? 0),
-            }),
+            {
+              kind: "rain" as const,
+              text: t.rainFrom({
+                time: hour(rainHour.timestamp, rainy === 0),
+                chance: percent(rainHour.precipitationProbability ?? 0),
+              }),
+            },
           ]
         : []),
       ...(current.windGust != null && current.windGust >= GUSTS_NOTABLE
-        ? [t.gustsUpTo({ speed: `${number(current.windGust)} km/h` })]
+        ? [{ kind: "gusts" as const, text: t.gustsUpTo({ speed: `${number(current.windGust)} km/h` }) }]
         : []),
     ];
     return {

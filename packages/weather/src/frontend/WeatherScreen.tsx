@@ -2,14 +2,11 @@ import { cloudIdMessages, useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
 import { navigateTo } from "@k2b/ssr/nav";
 import {
-  Bar,
+  type Action,
   Button,
   Canvas,
   Choice,
   Dialog,
-  Empty,
-  Facts,
-  Failed,
   Field,
   Icon,
   Lookup,
@@ -20,22 +17,19 @@ import {
   Notice,
   Pane,
   RangeBar,
-  RecordHead,
-  Section,
-  Table,
   Text,
   useLocale,
   useToast,
   Workspace,
 } from "@k2b/ui/v2";
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, For, type JSX, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { weatherMessages } from "../messages";
 import DayChart from "./_components/DayChart";
 import RadarCard from "./_components/RadarCard";
 import { buildDisplayUrl } from "./params";
 import { temperatureColor, temperatureStops, toneColor, type WeatherTone } from "./weather-scale";
-import type { GeoResult, WeatherDay, WeatherNow, WeatherOpen, WeatherPlace } from "./weather-view";
+import type { GeoResult, WeatherOpen, WeatherNow, WeatherPlace } from "./weather-view";
 
 export type WeatherScreenProps = {
   places: readonly WeatherPlace[];
@@ -54,9 +48,11 @@ const messageOf = async (response: { json: () => Promise<unknown> }, fallback: s
 const geoKey = (place: GeoResult) => JSON.stringify([place.name, place.lat, place.lon]);
 
 /**
- * Weather on v2: the saved locations in the sidebar, the open one as a record. Its current weather leads in the status
- * row and the cells, the hours and days are tables, the radar and the remaining values stand at the side. Adding a
- * location and setting up the wall display are dialogs; removing asks first.
+ * Weather on v2, ported from the approved mockup cloud-dev/wetter-ort-v2 (styles/weather-place.port.css): the saved
+ * places in the sidebar with "Ort hinzufügen" as its main action (the floating button on the phone), and the open
+ * place as one drawing in a Canvas: its name with the menu, now as the screen's figure, the day, the week and the
+ * hours, and beside them what was measured, the radar and the sources. There is no head: the place's name is the
+ * first line of its content. Adding a place and setting up the wall display are dialogs; removing asks first.
  */
 export default function WeatherScreen(props: WeatherScreenProps) {
   const locale = useLocale();
@@ -66,24 +62,27 @@ export default function WeatherScreen(props: WeatherScreenProps) {
   const [adding, setAdding] = createSignal(false);
   const [displaying, setDisplaying] = createSignal(false);
 
-  const groups = (): NavGroup[] => [
-    {
-      // "Ort hinzufügen" stands once, in the head (the FAB on the phone), not also as the group's "+"
-      label: t().locations,
-      items: props.places.map((place) => ({
-        // two places of the same name ("Neustadt") read apart by their state
-        label:
-          place.state && props.places.some((other) => other !== place && other.name === place.name)
-            ? `${place.name}, ${place.state}`
-            : place.name,
-        icon: place.icon,
-        href: `/app/weather/${place.id}`,
-        current: place.id === props.open?.id,
-        count: place.temperature ?? undefined,
-      })),
-    },
-  ];
-  const add = { label: t().addLocation, icon: "map-pin-plus", onClick: () => setAdding(true) };
+  const groups = (): NavGroup[] =>
+    props.places.length === 0
+      ? []
+      : [
+          {
+            label: t().locations,
+            items: props.places.map((place) => ({
+              // two places of the same name ("Neustadt") read apart by their state
+              label:
+                place.state && props.places.some((other) => other !== place && other.name === place.name)
+                  ? `${place.name}, ${place.state}`
+                  : place.name,
+              icon: place.icon,
+              href: `/app/weather/${place.id}`,
+              current: place.id === props.open?.id,
+              count: place.temperature ?? undefined,
+            })),
+          },
+        ];
+  // "Ort hinzufügen" stands once: at the top of the sidebar, and floating on the phone
+  const add: Action = { label: t().addLocation, icon: "map-pin-plus", onClick: () => setAdding(true) };
 
   const remove = async (id: string) => {
     if (!(await Dialog.confirm({ title: t().removeLocationConfirm, confirm: t().removeLocation }))) return;
@@ -113,63 +112,49 @@ export default function WeatherScreen(props: WeatherScreenProps) {
   return (
     <>
       <V2WorkspaceNavigation label={props.open?.name ?? t().appName} groups={groups()} />
-      <Workspace
-        sidebar={<Nav title={t().appName} icon="temperature-celsius" groups={groups()} />}
-        head={
-          <Bar
-            // without an open place the sidebar already names the app: the head holds only its action
-            start={
-              props.open ? (
-                // the place carries its sign in the app colour; its state and station stand with the measurements, so a
-                // long name keeps the head to one row on the phone (a kind chip beside it wrapped the head)
-                <RecordHead name={props.open.name} avatar={{ name: props.open.name, color: "var(--k2-app-text)" }} />
-              ) : undefined
-            }
-            end={
-              <>
-                <Show when={props.open}>
-                  {(open) => (
-                    // the display stands once, in the place's menu, which stays on the phone too
-                    <Menu label={t().locationOptions} items={menu(open())} />
-                  )}
-                </Show>
-                <Button variant="primary" icon="map-pin-plus" floats onClick={() => setAdding(true)}>
-                  {t().addLocation}
-                </Button>
-              </>
-            }
-          />
-        }
-        primary={add}
-      >
-        <Show
-          when={props.open}
-          fallback={
-            <Pane label={t().appName}>
-              <Empty
-                icon={props.missing ? "map-pin-off" : "map-pin"}
-                text={
-                  props.missing
-                    ? `${t().locationNotFound}. ${t().locationNotFoundDescription}`
-                    : `${t().noLocationsTitle}. ${t().noLocationsDescription}`
+      <Workspace sidebar={<Nav title={t().appName} icon="temperature-celsius" primary={add} groups={groups()} />} primary={add}>
+        <Pane label={props.open ? t().weatherFor({ name: props.open.name }) : t().appName} scrollKey={`weather-${props.open?.id ?? ""}`}>
+          <Canvas label={props.open ? t().weatherFor({ name: props.open.name }) : t().appName}>
+            <div class="wxp">
+              <Show
+                when={props.open}
+                fallback={
+                  props.missing ? (
+                    <Statement icon="map-pin-off" title={t().locationNotFound} text={t().locationNotFoundDescription} />
+                  ) : (
+                    <Statement icon="map-pin" title={t().noLocationsTitle} text={t().noLocationsDescription}>
+                      {/* the phone adds through the floating button; the stylesheet hides this one there */}
+                      <span class="wxp-add">
+                        <Button variant="primary" icon="map-pin-plus" onClick={() => setAdding(true)}>
+                          {t().addLocation}
+                        </Button>
+                      </span>
+                    </Statement>
+                  )
                 }
-              />
-            </Pane>
-          }
-        >
-          {(open) => (
-            <Show
-              when={props.weather}
-              fallback={
-                <Pane label={open().name}>
-                  <Failed text={t().weatherUnavailableGermany} onRetry={() => window.location.reload()} />
-                </Pane>
-              }
-            >
-              {(weather) => <WeatherRecord open={open()} weather={weather()} />}
-            </Show>
-          )}
-        </Show>
+              >
+                {(open) => (
+                  <>
+                    <Hero open={open()} weather={props.weather} menu={<Menu label={t().locationOptions} items={menu(open())} />} />
+                    <Show
+                      when={props.weather}
+                      fallback={
+                        // the place's name and menu stay above, so a place without a forecast can still be removed
+                        <Statement icon="cloud-off" title={t().weatherUnavailable} text={t().weatherUnavailableGermany}>
+                          <Button icon="refresh" onClick={() => window.location.reload()}>
+                            {t().retry}
+                          </Button>
+                        </Statement>
+                      }
+                    >
+                      {(weather) => <WeatherRecord open={open()} weather={weather()} />}
+                    </Show>
+                  </>
+                )}
+              </Show>
+            </div>
+          </Canvas>
+        </Pane>
       </Workspace>
       <AddLocationDialog open={adding()} onOpenChange={setAdding} />
       <Show when={props.open}>
@@ -179,217 +164,200 @@ export default function WeatherScreen(props: WeatherScreenProps) {
   );
 }
 
-/** The open location: the hero and its day, the week and the hours in the colours of weather, the measurements and radar. */
+/** One quiet statement where the content would stand: no place yet, a place that is not saved, no forecast. */
+function Statement(props: { icon: string; title: string; text: string; children?: JSX.Element }) {
+  return (
+    <div class="wxp-none">
+      <Icon name={props.icon} />
+      <h2>{props.title}</h2>
+      <p>{props.text}</p>
+      {props.children}
+    </div>
+  );
+}
+
+/**
+ * The first lines of a place: its name with its state and station and the place's menu, then now as the screen's
+ * one figure, its sign in the colour of the weather, today's high and low, and what stands out as a sign and words.
+ */
+function Hero(props: { open: WeatherOpen; weather: WeatherNow | null; menu: JSX.Element }) {
+  const locale = useLocale();
+  const t = () => weatherMessages.resolve([locale()]).t;
+  const meta = () => [props.open.state, props.weather ? `${t().station} ${props.weather.station}` : null].filter(Boolean).join(" · ");
+  return (
+    <div class="wxp-hero">
+      <div class="wxp-place">
+        <div>
+          <h1 class="wxp-name">{props.open.name}</h1>
+          <Show when={meta()}>
+            <p class="wxp-meta">{meta()}</p>
+          </Show>
+        </div>
+        {props.menu}
+      </div>
+      <Show when={props.weather}>
+        {(w) => (
+          <div class="wxp-now">
+            <span>
+              <span class="wxp-sign">
+                <Icon name={w().icon} color={toneColor(w().tone)} />
+              </span>
+              <span class="wxp-figure">{w().temperature}</span>
+              <span class="wxp-cond">{w().condition}</span>
+            </span>
+            <Show when={w().today}>
+              {(today) => (
+                <span class="wxp-facts">
+                  <span>
+                    {t().high} <b>{today().high}</b>
+                  </span>
+                  <span>
+                    {t().low} <b>{today().low}</b>
+                  </span>
+                </span>
+              )}
+            </Show>
+            <For each={w().alerts}>
+              {(alert) => (
+                <span class="wxp-alert">
+                  <Icon name={alert.kind === "rain" ? "droplet" : "wind"} color={toneColor(alert.kind === "rain" ? "rain" : "plain")} />
+                  {alert.text}
+                </span>
+              )}
+            </For>
+          </div>
+        )}
+      </Show>
+    </div>
+  );
+}
+
+/** A sign in the colour of its weather and its words; on the phone the words of a day give way to the sign's name. */
+const Sign = (props: { icon: string; tone: WeatherTone; condition: string }) => (
+  <span class="wxp-sg">
+    <Icon name={props.icon} label={props.condition} color={toneColor(props.tone)} />
+    <span aria-hidden="true">{props.condition}</span>
+  </span>
+);
+
+/** A value with a small sign in its colour, such as rain with a drop; none is a quiet dash. */
+const Value = (props: { class: string; icon?: string; color?: string; value: string; none?: boolean }) => (
+  <span class={`wxp-v ${props.class}`} data-none={props.none ? "" : undefined}>
+    <Show when={!props.none && props.icon}>
+      <Icon name={props.icon!} color={props.color} />
+    </Show>
+    {props.value}
+  </span>
+);
+
+/** The open place: the day, the week on one scale, the hours, and beside them what was measured, the radar and sources. */
 function WeatherRecord(props: { open: WeatherOpen; weather: WeatherNow }) {
   const locale = useLocale();
   const t = () => weatherMessages.resolve([locale()]).t;
   const w = () => props.weather;
   // the week's one scale: every day's bar stands on the coldest low and the warmest high of the week
   const week = (): [number, number] => [Math.min(...w().daily.map((day) => day.low)), Math.max(...w().daily.map((day) => day.high))];
-  const sign = (row: { icon: string; tone: WeatherTone; condition: string }) => (
-    <>
-      <Icon name={row.icon} color={toneColor(row.tone)} /> {row.condition}
-    </>
-  );
-  // a rain chance in the colour of rain: a drop and its share; no chance is a quiet dash
-  const rain = (row: { rain: string; rainChance: number | null }) =>
-    row.rainChance === null ? (
-      row.rain
-    ) : (
-      <>
-        <Icon name="droplet" color={toneColor("rain")} /> {row.rain}
-      </>
-    );
-  // an hour's degrees with a thermometer in their colour, as on the day's line
-  const degrees = (hour: { degrees: number; temperature: string }) => (
-    <>
-      <Icon name="temperature" color={temperatureColor(hour.degrees)} /> {hour.temperature}
-    </>
-  );
-  // a day from its low to its high on the week's one scale, coloured cold to warm; its low and high stand beside it
-  const range = (day: WeatherDay) => <RangeBar from={day.low} to={day.high} domain={week()} stops={temperatureStops} decorative />;
-  const facts = () => [...(w().today ? [`${t().high} ${w().today!.high}`, `${t().low} ${w().today!.low}`] : []), ...w().alerts];
+  const rain = "droplet";
   return (
-    <Pane label={t().weatherFor({ name: props.open.name })} scrollKey={`weather-${props.open.id}`}>
-      {/* k2b-ui gap: the hero band (one figure 30/34 with its trend beside it) comes from lane DP (#4360); until then the
-          figure and its words stand in the drawing of the day (DayChart). */}
-      <Canvas
-        label={t().dayAhead({
-          now: `${w().temperature} ${w().condition}`,
-          from: w().hourly[0]?.temperature ?? w().temperature,
-          to: w().hourly.at(-1)?.temperature ?? w().temperature,
-        })}
-      >
+    <>
+      {/* the full day from 560 px of room, the phone's quieter day below it: the stylesheet shows one of the two. The
+          drawing's own words are decoration; its label says the day in a sentence, and the rows below hold the values. */}
+      <Show when={w().hourly.length > 1}>
         <div
-          style={{
-            padding: "16px var(--k2-edge) 4px",
-            display: "flex",
-            "flex-wrap": "wrap",
-            "align-items": "center",
-            gap: "4px 16px",
-          }}
+          class="wxp-day"
+          role="img"
+          aria-label={t().dayAhead({
+            now: `${w().temperature} ${w().condition}`,
+            from: w().hourly[0]?.temperature ?? w().temperature,
+            to: w().hourly.at(-1)?.temperature ?? w().temperature,
+          })}
         >
-          <span style={{ display: "inline-flex", "align-items": "center", gap: "10px" }}>
-            <i
-              class={`ti ti-${w().icon} wx-sign`}
-              aria-hidden="true"
-              style={{ "font-size": "28px", "line-height": 1, "--wx-c": toneColor(w().tone) }}
-            />
-            <span style={{ font: "600 30px/36px var(--k2-font)", color: "var(--k2-text)", "font-variant-numeric": "tabular-nums" }}>
-              {w().temperature}
-            </span>
-            <span style={{ font: "var(--k2-t-body)", color: "var(--k2-text)" }}>{w().condition}</span>
-          </span>
-          <Show when={facts().length > 0}>
-            <span style={{ font: "var(--k2-t-body)", color: "var(--k2-muted)", "overflow-wrap": "anywhere" }}>{facts().join(" · ")}</span>
-          </Show>
-        </div>
-        {/* the full day from 768 px, the phone's quieter day below: the app stylesheet shows one of the two */}
-        <Show when={w().hourly.length > 1}>
           <div class="wx-day-wide">
             <DayChart hours={w().hourly} rain={t().rainChance} locale={locale()} />
           </div>
           <div class="wx-day-phone">
             <DayChart hours={w().hourly} rain={t().rainChance} locale={locale()} compact />
           </div>
-        </Show>
-      </Canvas>
-      <Pane.Split>
-        <Pane label={t().hourlyForecast}>
-          <Section icon="calendar" title={t().sevenDayForecast} summary={w().daily.length > 0 ? undefined : t().noForecast}>
-            <Show when={w().daily.length > 0}>
-              <Canvas label={t().weekDays}>
-                {/* the week on the phone: one line of 44 px per day, without lines between them; the sign in its colour, the
-                    day in regular weight, the low, the range on the week's one scale, the high, the rain quiet at the end.
-                    From 768 px the table below shows it; the app stylesheet shows one of the two wrappers.
-                    k2b-ui gap: a v2 list of one-line rows with an inset hairline or none (owner Y: List inset, after
-                    #4355; #4463). When it lands, these hand-drawn lines go, and the week's table moves out of this
-                    Canvas again: it stands here only so the breakpoint can switch between the two. */}
-                <div class="wx-week-phone" role="list" style={{ padding: "0 var(--k2-edge) 4px" }}>
-                  <For each={w().daily}>
-                    {(day) => (
-                      <div
-                        role="listitem"
-                        style={{
-                          display: "grid",
-                          "grid-template-columns": "20px minmax(0, 1fr) 40px minmax(56px, 1.4fr) 40px 44px",
-                          "align-items": "center",
-                          "column-gap": "8px",
-                          height: "44px",
-                          font: "var(--k2-t-body)",
-                          color: "var(--k2-text)",
-                          "font-variant-numeric": "tabular-nums",
-                        }}
-                      >
-                        <Icon name={day.icon} label={day.condition} color={toneColor(day.tone)} />
-                        <span style={{ overflow: "hidden", "text-overflow": "ellipsis", "white-space": "nowrap" }}>{day.day}</span>
-                        <span style={{ "text-align": "end", color: "var(--k2-muted)" }}>{day.lowText}</span>
-                        <RangeBar from={day.low} to={day.high} domain={week()} stops={temperatureStops} decorative />
-                        <span>{day.highText}</span>
-                        <span style={{ "text-align": "end", font: "var(--k2-t-meta)", color: "var(--k2-subtle)" }}>{day.rain}</span>
-                      </div>
-                    )}
-                  </For>
-                </div>
-                <div class="wx-week-wide">
-                  {/* the section names the week; the table repeats no name of its own */}
-                  <Table
-                    rows={w().daily}
-                    // a narrow column of the wide screen (1024 px) reads the week in two lines: the sign, the day and its range,
-                    // the bar under them (the phone has its own one-line days above)
-                    phone={(day) => ({
-                      lines: [
-                        <>
-                          <Icon name={day.icon} label={day.condition} color={toneColor(day.tone)} /> {day.day} · {day.range}
-                        </>,
-                        range(day),
-                      ],
-                      time: rain(day),
-                    })}
-                    columns={[
-                      { title: t().day, width: { min: 64, default: 88 }, cell: (day) => day.day },
-                      { title: t().condition, width: { min: 140, default: 168 }, cell: sign },
-                      {
-                        title: t().low,
-                        width: { min: 56, default: 64 },
-                        align: "end",
-                        cell: (day) => day.lowText,
-                      },
-                      {
-                        title: t().temperature,
-                        cell: range,
-                      },
-                      { title: t().high, width: { min: 56, default: 64 }, cell: (day) => day.highText },
-                      { title: t().rainChance, width: { min: 80, default: 88 }, align: "end", cell: rain },
-                      { title: t().sunshineDay, width: { min: 64, default: 72 }, align: "end", drop: true, cell: (day) => day.sunshine },
-                    ]}
-                  />
-                </div>
-              </Canvas>
+        </div>
+      </Show>
+      <div class="wxp-split">
+        <div class="wxp-main">
+          <section class="wxp-sec wxp-week" aria-label={t().sevenDayForecast}>
+            <h2>{t().sevenDayForecast}</h2>
+            <Show when={w().daily.length > 0} fallback={<p>{t().noForecast}</p>}>
+              <For each={w().daily}>
+                {(day, index) => (
+                  <div class="wxp-wk">
+                    <span class="dy" data-today={index() === 0 ? "" : undefined}>
+                      {day.day}
+                    </span>
+                    <Sign icon={day.icon} tone={day.tone} condition={day.condition} />
+                    <span class="lo">{day.lowText}</span>
+                    <RangeBar from={day.low} to={day.high} domain={week()} stops={temperatureStops} decorative />
+                    <span class="hi">{day.highText}</span>
+                    <Value class="rn" icon={rain} color={toneColor("rain")} value={day.rain} none={day.rainChance === null} />
+                    <Value class="sn" value={day.sunshine} />
+                  </div>
+                )}
+              </For>
             </Show>
-          </Section>
-          <Section icon="clock" title={t().nextHours} summary={w().hourly.length > 0 ? undefined : t().noForecast}>
-            <Show when={w().hourly.length > 0}>
-              <Table
-                label={t().hourlyForecast}
-                rows={w().hourly}
-                phone={(hour) => ({
-                  lines: [
-                    <>
-                      {hour.time} · {degrees(hour)}
-                    </>,
-                    sign(hour),
-                  ],
-                  time: rain(hour),
-                })}
-                columns={[
-                  { title: t().time, width: { min: 64, default: 80 }, cell: (hour) => hour.time },
-                  { title: t().condition, width: { min: 160, default: 220 }, cell: sign },
-                  { title: t().temperature, width: { min: 88, default: 104 }, align: "end", cell: degrees },
-                  { title: t().rainChance, cell: rain },
+          </section>
+          <section class="wxp-sec wxp-hours" aria-label={t().nextHours}>
+            <h2>{t().nextHours}</h2>
+            <Show when={w().hourly.length > 0} fallback={<p>{t().noForecast}</p>}>
+              <For each={w().hourly}>
+                {(hour, index) => (
+                  <div class="wxp-hr">
+                    <span class="tm" data-now={index() === 0 ? "" : undefined}>
+                      {hour.time}
+                    </span>
+                    <Sign icon={hour.icon} tone={hour.tone} condition={hour.condition} />
+                    <Value class="dg" icon="temperature" color={temperatureColor(hour.degrees)} value={hour.temperature} />
+                    <Value class="rn" icon={rain} color={toneColor("rain")} value={hour.rain} none={hour.rainChance === null} />
+                  </div>
+                )}
+              </For>
+            </Show>
+          </section>
+        </div>
+        <div class="wxp-side">
+          <section class="wxp-sec" aria-label={t().measuredNow}>
+            <h2>{t().measuredNow}</h2>
+            <dl class="wxp-dl">
+              <For
+                each={[
+                  [t().humidity, w().humidity],
+                  [t().wind, w().wind],
+                  [t().clouds, w().clouds],
+                  [t().precipitation, w().rain],
+                  [t().pressure, w().pressure],
+                  [t().dewPoint, w().dewPoint],
+                  [t().visibility, w().visibility],
+                  [t().sunshine, w().sunshine],
                 ]}
-              />
-            </Show>
-          </Section>
-        </Pane>
-        <Pane side width={{ min: 300, default: 360 }} label={t().currentConditions}>
-          <Section icon="gauge" title={t().measuredNow}>
-            <Facts
-              items={[
-                ...(props.open.state ? [{ label: t().stateLabel, value: props.open.state }] : []),
-                { label: t().station, value: w().station },
-                { label: t().humidity, value: w().humidity },
-                { label: t().wind, value: w().wind },
-                { label: t().clouds, value: w().clouds },
-                { label: t().precipitation, value: w().rain },
-                { label: t().pressure, value: w().pressure },
-                { label: t().dewPoint, value: w().dewPoint },
-                { label: t().visibility, value: w().visibility },
-                { label: t().sunshine, value: w().sunshine },
-              ]}
-            />
-          </Section>
-          <Section icon="radar" title={t().rainRadar}>
-            <Canvas label={t().radarAlt}>
-              {/* the radar keeps the text edge, so its dark picture never meets the column's line */}
-              <div style={{ padding: "0 20px" }}>
-                <RadarCard showLegend locale={locale()} />
-              </div>
-            </Canvas>
-          </Section>
+              >
+                {([label, value]) => (
+                  <>
+                    <dt>{label}</dt>
+                    <dd>{value}</dd>
+                  </>
+                )}
+              </For>
+            </dl>
+          </section>
+          <section class="wxp-sec" aria-label={t().rainRadar}>
+            <h2>{t().rainRadar}</h2>
+            <RadarCard showLegend locale={locale()} />
+          </section>
           <Show when={props.open.geoapify}>
-            <Section icon="map-pin" title={t().location}>
-              <Text type="meta" href="https://www.geoapify.com/">
-                {t().locationSource}
-              </Text>
-              <Text type="meta" href="https://www.openstreetmap.org/copyright">
-                {t().openStreetMap}
-              </Text>
-            </Section>
+            <p class="wxp-src">
+              {t().location}: <a href="https://www.geoapify.com/">Geoapify</a> ·{" "}
+              <a href="https://www.openstreetmap.org/copyright">{t().openStreetMap}</a>
+            </p>
           </Show>
-        </Pane>
-      </Pane.Split>
-    </Pane>
+        </div>
+      </div>
+    </>
   );
 }
 

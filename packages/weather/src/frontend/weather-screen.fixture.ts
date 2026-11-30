@@ -41,7 +41,7 @@ const weather: WeatherNow = {
   visibility: "18,5 km",
   sunshine: "0 min",
   today: { low: "2,9°", high: "9,1°" },
-  alerts: ["Regen ab 17:00 · 60 %"],
+  alerts: [{ kind: "rain", text: "Regen ab 17:00 · 60 %" }],
   hourly: hours.map((time, index) => ({
     time,
     icon: conditions[index]![0],
@@ -147,7 +147,10 @@ export const weatherScreenFixtures: Record<string, WeatherScreenProps> = {
       visibility: "–",
       sunshine: "–",
       today: null,
-      alerts: ["Regen ab Jetzt · 100 %", "Böen bis 187 km/h"],
+      alerts: [
+        { kind: "rain", text: "Regen ab Jetzt · 100 %" },
+        { kind: "gusts", text: "Böen bis 187 km/h" },
+      ],
       hourly: weather.hourly.map((hour, index) => ({
         ...hour,
         icon: "cloud-storm",
