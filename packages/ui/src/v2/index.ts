@@ -152,6 +152,8 @@ export {
   type WorkspaceLayoutProps,
   type WorkspaceProps,
 } from "./layout";
+// groups inside one list ("Heute · 20"): a module of its own, so a list without groups loads none of it
+export { ListGroup, type ListGroupProps } from "./list-group";
 export { Lookup, type LookupLoad, type LookupProps, type LookupResolve } from "./lookup";
 export {
   Avatar,

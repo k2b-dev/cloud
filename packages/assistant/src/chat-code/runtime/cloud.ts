@@ -150,7 +150,9 @@ export function createCloud(
   function freeze<T extends object>(value: T): T {
     for (const key of Object.keys(value) as (keyof T)[]) {
       const member = value[key];
-      if (typeof member === "function") Object.defineProperty(value, key, { value: guarded(member), enumerable: true });
+      // A callable namespace such as cloud.view keeps its own methods, guarded and frozen like every other member.
+      if (typeof member === "function")
+        Object.defineProperty(value, key, { value: freeze(Object.assign(guarded(member), member)), enumerable: true });
       else if (member && typeof member === "object") freeze(member);
     }
     return Object.freeze(value);
