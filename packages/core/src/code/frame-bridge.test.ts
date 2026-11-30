@@ -44,6 +44,7 @@ test("every message is checked against the contract: shape, kind, sizes and extr
     { type: "navigate", url: `${origin}/code/c_page/`, method: "GET", contentType: "text/plain", body: "" },
     { type: "confirm", id: 2, text: "Sure?" },
     { type: "alert", text: "Saved" },
+    { type: "unconfirmed" },
   ];
   for (const message of valid) expect(CodeFrameMessageSchema.safeParse(message).success).toBe(true);
   const invalid = [
@@ -61,6 +62,7 @@ test("every message is checked against the contract: shape, kind, sizes and extr
     { type: "confirm", id: 2, text: "x".repeat(CODE_FRAME_LIMITS.questionChars + 1) },
     { type: "confirm", text: "Sure?" },
     { type: "alert", text: "x", tone: "bad" },
+    { type: "unconfirmed", text: "x" },
     { ...fetchMessage, headers: { Cookie: "x" } },
     { type: "navigate", url: "x".repeat(CODE_FRAME_LIMITS.urlBytes + 1), method: "GET", contentType: "text/plain", body: "" },
   ];

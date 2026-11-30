@@ -205,7 +205,8 @@ Write the page as any web page. Scripts need the route option
 - `confirm()` and `alert()` show Cloud's dialog and notice. Ask inside a click
   or submit handler, such as `<form onsubmit="return confirm('Delete?')">`:
   `confirm()` returns `false` at once, and when the viewer agrees Cloud
-  repeats that click or submit with `confirm()` returning `true`. `prompt()`
+  repeats that click or submit with `confirm()` returning `true`, for exactly
+  the request it asked about. `prompt()`
   returns `null`; ask with a form. A message after an action belongs in the
   page the route returns (`.notice`).
 - Other sites, other Codes and the rest of the Cloud are not reachable from the
