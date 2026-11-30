@@ -512,6 +512,14 @@ export type PaneProps = {
    */
   back?: Action;
   /**
+   * `"sheet"`: on the phone the detail opens as a sheet over what it belongs to, instead of a page of its own: the list
+   * or the note stays in sight behind it, dimmed, and keeps its head. The sheet stands 14 px below the window's top
+   * with a grip, scrolls inside, and closes by a swipe down, a tap on the dimmed content, Escape or its head's
+   * `Button closes`; each of them takes its `back`, so the address stays the one truth. While it is open the focus stays
+   * inside. On a wide screen it is the detail beside the list as before. Needs `detail` and `back`.
+   */
+  phone?: "sheet";
+  /**
    * The content brings the pane's identity head itself, such as a ported screen's head with the item's name and facts:
    * the way back then carries itself alone ("‹ Planning"), so the name stands once on the page, in that head.
    */
@@ -636,6 +644,21 @@ export const Pane = (props: PaneProps) => {
     return <HeadBlockContext.Provider value={claim}>{props.head}</HeadBlockContext.Provider>;
   });
   let section: HTMLElement | undefined;
+  const sheet = () => props.detail === true && props.phone === "sheet" && props.back !== undefined;
+  // `phone="sheet"`: the detail watches the phone's sheet (pane-sheet.ts), loaded only for such a detail
+  createEffect(() => {
+    const pane = section;
+    if (!sheet() || !pane) return;
+    let stop: (() => void) | undefined;
+    let gone = false;
+    void import("./pane-sheet").then(({ watchPaneSheet }) => {
+      if (!gone) stop = watchPaneSheet(pane);
+    });
+    onCleanup(() => {
+      gone = true;
+      stop?.();
+    });
+  });
   // `print`: the column watches the browser's print (pane-print.ts), loaded only for such a column
   createEffect(() => {
     const pane = section;
@@ -676,6 +699,8 @@ export const Pane = (props: PaneProps) => {
       aria-label={props.label}
       data-width={props.width ? "" : undefined}
       data-detail={props.detail ? "" : undefined}
+      data-phone={sheet() ? "sheet" : undefined}
+      data-sheet-head={sheet() && head() ? "" : undefined}
       data-side={props.side ? "" : undefined}
       data-wide-back={props.wideBack && props.back ? "" : undefined}
       data-center={props.center ? "" : undefined}
@@ -688,7 +713,8 @@ export const Pane = (props: PaneProps) => {
       {/* the way back shows on the phone (with `wideBack` everywhere), above the head; a public part, so a shell can find it */}
       <Show when={props.back}>
         {(back) => (
-          <div class="k2-pane-back" data-k2-part="Back">
+          // a sheet's way back closes it; it is no part `Back` a shell takes into its bar, as the list stays the page
+          <div class="k2-pane-back" data-k2-part={sheet() ? undefined : "Back"}>
             {/* a long name is cut with "…"; the whole name is the hint under the pointer */}
             <ActionButton action={{ icon: "chevron-left", ...back() }} variant="text" titled />
             {/* the workspace's head gives way here: a pane without a head of its own names what stands open */}
