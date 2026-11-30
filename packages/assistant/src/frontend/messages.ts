@@ -30,7 +30,7 @@ export const assistantMessages = i18n.define({
         "Analyze files, transform data, create native chat views, generate documents and combine discovered Cloud capabilities with one-off runner scripts. For lasting Code and schedules use code-authoring. For plain arithmetic or date offsets, use calculate.",
       skillDataAnalysisTitle: "assistant-data-analysis",
       skillDataAnalysisDescription:
-        "Analyze source data, explain metrics and comparisons, and build evidence-backed reports or dashboards in Assistant Code Mode. Use for multi-step analysis, data exploration, and dashboards; computed charts, tables and one-off dashboards use cloud.view.* in the run, a dashboard to keep, reload or share uses lasting Code, and a few non-run values use the chart tool.",
+        "Analyze source data, explain metrics and comparisons, and build evidence-backed reports or dashboards in Assistant Code Mode. Use for multi-step analysis, data exploration, and dashboards; computed charts, tables and one-off dashboards use cloud.view in the run, a dashboard to keep, reload or share uses lasting Code, and a few non-run values use the chart or show tool.",
       skillCloudAssistantTitle: "cloud-assistant",
       skillCloudAssistantDescription:
         'Use for work involving Cloud Assistant itself: finding or reading earlier conversations, recovering resources used in chats, messaging another conversation, or creating and managing reminders and recurring scheduled chat work. Also use when a request refers to earlier work, such as "like last time", "as last week", or "the report you made me".',
