@@ -1,4 +1,4 @@
-import type { DisplaySettings, FormSettings } from "../config/display-model";
+import type { DisplaySettings } from "../config/display-model";
 import type { Field, TableConfig } from "../model";
 import { PEOPLE } from "./werkstatt";
 
@@ -78,26 +78,6 @@ export const DISPLAY_SETTINGS: Record<string, DisplaySettings> = {
     calendar: { start: "annahme", end: "abholung", color: "status" },
   },
 };
-
-export const FORM_SETTINGS: FormSettings = {
-  public: true,
-  link: "cloud.example.org/f/werkstatt-auftrag",
-  rate: 10,
-  thanks: "Danke! Wir melden uns heute noch.",
-  heading: { title: "Auftrag für die Werkstatt", text: "Werkstatt Lindenstraße" },
-  fields: [
-    { id: "kontakt", visibility: "required", placeholder: "Name oder Firma" },
-    { id: "telefon", visibility: "visible" },
-    { id: "fahrrad", visibility: "visible", placeholder: "Marke, Modell, Jahr" },
-    { id: "wunsch", visibility: "required" },
-    { id: "wunschtermin", visibility: "visible", placeholder: "TT.MM.JJJJ" },
-    { id: "monteur", visibility: "internal" },
-    { id: "status", visibility: "internal", default: "Offen" },
-  ],
-};
-
-/** "Über das Formular": records the public form created in the last 30 days. */
-export const FORM_RECEIVED = 41;
 
 /**
  * The record the display preview shows, per table: each field's value as the server writes it, its picture (the

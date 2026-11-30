@@ -5,7 +5,7 @@
 export const GRIDS_V2_BASE = "/app/grids/v2";
 
 /** The areas of a table's configuration, in the order of its tabs. */
-export const CONFIG_TABS = ["felder", "regeln", "darstellung", "formular"] as const;
+export const CONFIG_TABS = ["felder", "regeln", "darstellung"] as const;
 export type ConfigTab = (typeof CONFIG_TABS)[number];
 
 export const v2Paths = {

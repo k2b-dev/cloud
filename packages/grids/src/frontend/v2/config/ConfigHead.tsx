@@ -7,7 +7,7 @@ export type ConfigSummary = {
   id: string;
   name: string;
   schemaVersion: number;
-  /** Who changed the schema last; the tabs Darstellung and Formular leave it out (mockup v19, part 4 D/E). */
+  /** Who changed the schema last; the tab Darstellung leaves it out (mockup v20, part 4 D). */
   changed?: { at: string; by: string };
   records: number;
   finalised?: number;
@@ -39,14 +39,13 @@ const sizeText = (bytes: number, locale: string) =>
 /**
  * The head of a table's configuration, ported from cloud-dev/grids-v2-neu v19 (part 4): the tinted head with the
  * table's mark, "Konfiguration <Tabelle>", its schema version and who changed it last, its facts, and the tabs
- * Felder, Regeln, Darstellung and Formular with the tab's deeds at their end. A drawing: every tab of the configuration
+ * Felder, Regeln and Darstellung with the tab's deeds at their end. A drawing: every tab of the configuration
  * places it first in its own `Canvas` (styles/grids-config.port.css), inside `<div class="gv-cfg">`.
  */
 export default function ConfigHead(props: ConfigHeadProps) {
   const t = () => v2Messages.resolve([props.locale]).t;
   const number = (value: number) => value.toLocaleString(props.locale);
-  const tabLabel = (tab: ConfigTab) =>
-    ({ felder: t().tabFields, regeln: t().tabRules, darstellung: t().tabDisplay, formular: t().tabForm })[tab];
+  const tabLabel = (tab: ConfigTab) => ({ felder: t().tabFields, regeln: t().tabRules, darstellung: t().tabDisplay })[tab];
   const tabCount = (tab: ConfigTab) => (tab === "felder" ? props.table.fields : tab === "regeln" ? props.table.rules : undefined);
   return (
     <header class="gv-ohead">

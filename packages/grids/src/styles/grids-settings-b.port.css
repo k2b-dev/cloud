@@ -1,10 +1,9 @@
-/* cloud-dev/grids-v2-neu v19, part 4 D and E (p-set-d, Formular): the configuration tabs "Darstellung" and "Formular",
-   ported nearly 1:1 (rest.css `.tset`, `.editor`, `.setrow`, `.secA`, `.rows .r`; neu.css `.flist`, `.vis`,
-   `.linkbox`, `.fprev`, `.ev`). Values map to @k2b/ui v2 tokens where one exists; kept mockup numbers: preview column
-   360 px (380 for the form), setting control 340 px, section 760 px wide at most, rows 44 px, visibility 118 px.
-   Only tokens are read; no v2 class is named.
+/* cloud-dev/grids-v2-neu v20, part 4 D (p-set-d): the configuration tab "Darstellung", ported nearly 1:1 (rest.css
+   `.tset`, `.editor`, `.setrow`, `.secA`; neu.css `.ev`). Values map to @k2b/ui v2 tokens where one exists; kept
+   mockup numbers: preview column 360 px, setting control 340 px, section 760 px wide at most. Only tokens are read; no
+   v2 class is named.
    Scope: `.gs-*`, inside `.gv-cfg` (lane A's configuration drawing) in the Canvas of
-   `frontend/v2/config/{Display,Form}Screen.tsx`. */
+   `frontend/v2/config/DisplayScreen.tsx`. */
 
 .gs-tset {
   display: grid;
@@ -12,9 +11,6 @@
   min-height: 100%;
   font: var(--k2-t-row);
   color: var(--k2-text-2);
-}
-.gs-tset[data-form] {
-  grid-template-columns: minmax(0, 1fr) 380px;
 }
 .gs-content {
   min-width: 0;
@@ -38,31 +34,13 @@
 .gs-sec:first-child {
   border-top: 0;
 }
-.gs-sec h2,
-.gs-shead h2 {
+
+.gs-sec h2 {
   margin-bottom: 12px;
   font-size: 15px;
   font-weight: 600;
   line-height: 22px;
   color: var(--k2-text);
-}
-.gs-shead {
-  display: flex;
-  align-items: flex-start;
-  gap: 16px;
-  margin-bottom: 12px;
-}
-.gs-shead h2 {
-  margin-bottom: 0;
-}
-.gs-desc {
-  margin-top: 2px;
-  font-size: 13px;
-  color: var(--k2-n600);
-}
-.gs-act {
-  margin-left: auto;
-  flex: none;
 }
 
 /* one setting: words left, the control at a fixed width beside them */
@@ -74,8 +52,8 @@
   padding: 14px 0;
   border-top: var(--k2-hairline-subtle);
 }
-.gs-sec > h2 + .gs-row,
-.gs-shead + .gs-row {
+
+.gs-sec > h2 + .gs-row {
   border-top: 0;
   padding-top: 0;
 }
@@ -149,181 +127,9 @@
   text-overflow: ellipsis;
 }
 
-/* the public link to copy */
-.gs-link {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  padding: 0 2px 0 10px;
-  border: 1px solid var(--k2-line-control);
-  border-radius: var(--k2-r-control);
-  background: var(--k2-n50);
-  color: var(--k2-n800);
-  font-family: var(--k2-font-mono);
-  font-size: 12px;
-}
-.gs-link > :first-child {
-  color: var(--k2-n500);
-  font-size: 15px;
-}
-.gs-link-text {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.gs-link + .gs-row {
-  margin-top: 6px;
-  border-top: 0;
-}
-
-/* the fields of the form in their order */
-.gs-flist {
-  display: flex;
-  flex-direction: column;
-}
-.gs-r {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  border-top: var(--k2-hairline-subtle);
-}
-.gs-r:first-child {
-  border-top: 0;
-}
-.gs-r[data-over] {
-  box-shadow: inset 0 2px 0 var(--k2-blue);
-}
-.gs-grip {
-  display: grid;
-  place-items: center;
-  width: 14px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--k2-n300);
-  font-size: 15px;
-  cursor: grab;
-  touch-action: none;
-}
-.gs-grip:hover {
-  color: var(--k2-n600);
-}
-.gs-mark {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  flex: none;
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--k2-app, var(--k2-n500)) 13%, var(--k2-surface));
-  color: color-mix(in srgb, var(--k2-app, var(--k2-n500)) 88%, var(--k2-ink-mix));
-  font-size: 15px;
-}
-.gs-main {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  flex: 1;
-  min-width: 0;
-}
-.gs-nm {
-  overflow: hidden;
-  font-weight: 500;
-  color: var(--k2-text);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.gs-meta {
-  overflow: hidden;
-  font: var(--k2-t-meta);
-  color: var(--k2-n500);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.gs-vis {
-  display: flex;
-  justify-content: flex-start;
-  flex: none;
-  width: 150px;
-  color: var(--k2-n600);
-}
-.gs-vis[data-off] {
-  color: var(--k2-n400);
-}
-
-/* the preview of the form, as a person without an account sees it */
-.gs-fprev {
-  padding: 18px;
-  border: var(--k2-hairline);
-  border-radius: 10px;
-  background: var(--k2-surface);
-}
-.gs-fprev-title {
-  margin-bottom: 2px;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--k2-text);
-}
-.gs-fprev > p:not(.gs-fprev-title) {
-  margin-bottom: 14px;
-  font-size: 12.5px;
-  color: var(--k2-n600);
-}
-.gs-fld {
-  margin-bottom: 12px;
-}
-.gs-fld-label {
-  display: block;
-  margin-bottom: 5px;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--k2-text);
-}
-.gs-fld-label em {
-  font-style: normal;
-  color: var(--k2-bad);
-}
-.gs-fld-box {
-  display: flex;
-  align-items: center;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--k2-line-control);
-  border-radius: var(--k2-r-control);
-  color: var(--k2-n500);
-  font-size: 13px;
-}
-.gs-fld-box[data-long] {
-  height: 64px;
-  align-items: flex-start;
-  padding-top: 7px;
-}
-.gs-send {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 32px;
-  border-radius: var(--k2-r-control);
-  background: var(--k2-primary);
-  color: var(--k2-primary-ink);
-  font-weight: 500;
-}
-.gs-sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 /* narrower: the preview stands under the settings, a setting's words above its control */
 @container gv-cfg (max-width: 900px) {
-  .gs-tset,
-  .gs-tset[data-form] {
+  .gs-tset {
     grid-template-columns: minmax(0, 1fr);
   }
   .gs-preview {
@@ -344,8 +150,5 @@
   }
   .gs-preview {
     padding: 16px 16px 88px;
-  }
-  .gs-vis {
-    width: auto;
   }
 }

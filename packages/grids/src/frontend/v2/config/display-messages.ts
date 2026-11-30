@@ -1,6 +1,6 @@
 import { i18n } from "@k2b/stdlib";
 
-/** Words of the configuration tabs "Darstellung" and "Formular" (mockup cloud-dev/grids-v2-neu v19, part 4 D/E). */
+/** Words of the configuration tab "Darstellung" (mockup cloud-dev/grids-v2-neu v20, part 4 D). */
 export const displayMessages = i18n.define({
   baseLocale: "en",
   messages: {
@@ -24,25 +24,6 @@ export const displayMessages = i18n.define({
       previewEntry: "Calendar entry",
       pickField: "Add a field",
       views: "Views",
-      publicHeading: "Public",
-      publicText: ({ table }: { table: string }) => `Anyone with the link can add records to “${table}” without an account.`,
-      publicSwitch: "Public form",
-      copy: "Copy",
-      copied: "Link copied",
-      rate: "Submissions per address",
-      perHour: ({ count }: { count: number }) => `${count} per hour`,
-      thanks: "Text after sending",
-      formFields: "Fields in the form",
-      visibilityRequired: "visible, required",
-      visibilityVisible: "visible",
-      visibilityInternal: "internal only",
-      visibilityOf: ({ field }: { field: string }) => `Visibility of ${field}`,
-      defaultValue: ({ value }: { value: string }) => `Default: ${value}`,
-      moveField: ({ field }: { field: string }) => `Move ${field}`,
-      send: "Send",
-      received: "Through the form",
-      receivedValue: ({ count }: { count: string }) => count,
-      inDays: ({ days }: { days: number }) => `in ${days} days`,
     },
     de: {
       record: "Datensatz",
@@ -64,26 +45,6 @@ export const displayMessages = i18n.define({
       previewEntry: "Termin im Kalender",
       pickField: "Feld hinzufügen",
       views: "Ansichten",
-      publicHeading: "Öffentlich",
-      // the table's name, not the record's: "einen" fits only some words (einen Auftrag, eine Rechnung)
-      publicText: ({ table }: { table: string }) => `Wer den Link hat, kann ohne Konto Datensätze in „${table}“ anlegen.`,
-      publicSwitch: "Öffentliches Formular",
-      copy: "Kopieren",
-      copied: "Link kopiert",
-      rate: "Einsendungen je Adresse",
-      perHour: ({ count }: { count: number }) => `${count} je Stunde`,
-      thanks: "Text nach dem Absenden",
-      formFields: "Felder im Formular",
-      visibilityRequired: "sichtbar, Pflicht",
-      visibilityVisible: "sichtbar",
-      visibilityInternal: "nur intern",
-      visibilityOf: ({ field }: { field: string }) => `Sichtbarkeit von ${field}`,
-      defaultValue: ({ value }: { value: string }) => `Standard: ${value}`,
-      moveField: ({ field }: { field: string }) => `${field} verschieben`,
-      send: "Absenden",
-      received: "Über das Formular",
-      receivedValue: ({ count }: { count: string }) => count,
-      inDays: ({ days }: { days: number }) => `in ${days} Tagen`,
     },
   },
 });

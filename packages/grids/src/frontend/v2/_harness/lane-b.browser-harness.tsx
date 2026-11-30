@@ -2,7 +2,7 @@ import { LocaleProvider } from "@k2b/ui";
 import { Empty, ListOrder, Pane } from "@k2b/ui/v2";
 import { createSignal, type JSX } from "solid-js";
 import { render } from "solid-js/web";
-import { DISPLAY_CONFIGS, DISPLAY_SETTINGS, FORM_RECEIVED, FORM_SETTINGS, PREVIEW_RECORDS } from "../_fixtures/display";
+import { DISPLAY_CONFIGS, DISPLAY_SETTINGS, PREVIEW_RECORDS } from "../_fixtures/display";
 import { ERSATZTEILE, ersatzteileQuery, type TilesVariant, tilesFixture } from "../_fixtures/ersatzteile";
 import { type CalendarVariant, calendarFixture, TERMINE } from "../_fixtures/termine";
 import { exportFixture, importFailedFixture, importReadyFixture, importRunningFixture, type TransferVariant } from "../_fixtures/transfer";
@@ -10,7 +10,6 @@ import { WERKSTATT } from "../_fixtures/werkstatt";
 import GridsV2Frame from "../_frame/GridsV2Frame";
 import CalendarScreen from "../calendar/CalendarScreen";
 import DisplayScreen from "../config/DisplayScreen";
-import FormScreen from "../config/FormScreen";
 import TilesScreen from "../tiles/TilesScreen";
 import ExportDialog from "../transfer/ExportDialog";
 import ImportDialog from "../transfer/ImportDialog";
@@ -178,9 +177,6 @@ const screens: Record<string, () => JSX.Element> = {
       views={2}
       onChange={keep}
     />
-  ),
-  formular: () => (
-    <FormScreen base={WERKSTATT} config={DISPLAY_CONFIGS.auftraege!} settings={FORM_SETTINGS} received={FORM_RECEIVED} onChange={keep} />
   ),
   calendar: () => <CalendarPage />,
   tiles: () => <TilesPage />,

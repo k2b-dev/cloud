@@ -1,21 +1,20 @@
 import { type AuthContext, getLocale, getUserBackedActor } from "@k2b/cloud/server";
 import { Layout } from "@k2b/cloud/ssr";
 import { ssr } from "../../../config";
-import { DISPLAY_CONFIGS, DISPLAY_SETTINGS, FORM_RECEIVED, FORM_SETTINGS, PREVIEW_RECORDS } from "../_fixtures/display";
+import { DISPLAY_CONFIGS, DISPLAY_SETTINGS, PREVIEW_RECORDS } from "../_fixtures/display";
 import { PEOPLE, TABLE_CONFIGS, WERKSTATT } from "../_fixtures/werkstatt";
 import { v2Messages } from "../messages";
 import { CONFIG_TABS, type ConfigTab } from "../paths";
 import ConfigPending from "./ConfigPending.island";
 import DisplayScreen from "./DisplayScreen.island";
 import FieldsScreen from "./FieldsScreen.island";
-import FormScreen from "./FormScreen.island";
 
 /** A colour for a person's initials when Cloud gives none: the same for the same name. */
 const colourOf = (name: string) => `hsl(${[...name].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 360} 45% 38%)`;
 
 /**
  * A table's configuration in Grids v2: the tab "Felder" with its editor and the schema change dialog, and the other
- * tabs' frame until their screens land (Regeln in slice 7, Darstellung and Formular in slice 8). Renders from the
+ * tabs' frame until their screens land (Regeln in slice 7, Darstellung in slice 8). Renders from the
  * fixtures of the base "Werkstatt" until the engine's API (slice 5b) answers.
  */
 export default ssr<AuthContext>(async (c) => {
@@ -44,8 +43,6 @@ export default ssr<AuthContext>(async (c) => {
           preview={PREVIEW_RECORDS[config.id]!}
           views={2}
         />
-      ) : known === "formular" && config.id === "auftraege" ? (
-        <FormScreen base={WERKSTATT} config={config} settings={FORM_SETTINGS} received={FORM_RECEIVED} />
       ) : (
         <ConfigPending base={WERKSTATT} config={config} tab={known satisfies ConfigTab} />
       )}
