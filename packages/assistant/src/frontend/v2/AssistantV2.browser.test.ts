@@ -893,7 +893,11 @@ describe("Assistant on v2", () => {
           // 384 px, or the tab row's natural width where its four names need more: every tab stays whole, none in "Mehr".
           expect(frame.width).toBeGreaterThanOrEqual(384);
           expect(frame.width).toBeLessThanOrEqual(420);
-          expect(await panel.locator(".k2-tab[data-overflow], .k2-tab[data-k2-more]").count()).toBe(0);
+          // no tab overflows, and "Mehr" (kept hidden in the markup while every tab has room) does not show
+          expect([
+            await panel.locator(".k2-tab[data-overflow]").count(),
+            await panel.locator(".k2-tab[data-k2-more]").filter({ visible: true }).count(),
+          ]).toEqual([0, 0]);
           expect(frame.height).toBe(frame.layout);
           // The alarm stands once: under "Als Nächstes" in the panel, not again in a row above the field (QA 29).
           await page.locator(".assistant-wakeups").waitFor({ state: "attached" });
@@ -938,7 +942,11 @@ describe("Assistant on v2", () => {
             "Wecker1",
             "Quellen3",
           ]);
-          expect(await sheet.locator(".k2-tab[data-overflow], .k2-tab[data-k2-more]").count()).toBe(0);
+          // no tab overflows, and "Mehr" (kept hidden in the markup while every tab has room) does not show
+          expect([
+            await sheet.locator(".k2-tab[data-overflow]").count(),
+            await sheet.locator(".k2-tab[data-k2-more]").filter({ visible: true }).count(),
+          ]).toEqual([0, 0]);
           await shoot(page, `${view.name}-chat-panel-sheet`);
           await sheet.getByRole("button", { name: "Schließen" }).click();
           await sheet.waitFor({ state: "detached" });
