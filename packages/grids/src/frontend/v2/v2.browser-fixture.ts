@@ -9,11 +9,11 @@ import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser"
 
 /**
  * The Grids v2 screens in a real browser inside the real Cloud shell: the harness (v2.browser-harness.tsx) mounts the
- * screen for the address from the fixtures, the test stands in for the server. `GRIDS_V2_SHOTS=<dir>` saves pictures.
+ * screen for the address from the fixtures, the test stands in for the server. A test passes `shots` (its
+ * `GRIDS_V2_SHOTS=<dir>`) to save pictures.
  */
 const ui = resolve(import.meta.dir, "../../../../ui");
 export const origin = "https://cloud.example.test";
-const shots = process.env.GRIDS_V2_SHOTS;
 
 export type View = { width: number; height: number; touch: boolean; name: string };
 export const wide: View = { width: 1440, height: 900, touch: false, name: "1440" };
@@ -69,10 +69,11 @@ type Setup = {
   harness: Awaited<ReturnType<typeof buildHarness>>;
   icons: { css: string; font: string };
   plex: { css: string; dir: string };
+  shots?: string;
 };
 let setup: Setup | undefined;
 
-export const startV2Browser = async () => {
+export const startV2Browser = async (shots?: string) => {
   const harness = await buildHarness();
   const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
   const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
@@ -93,7 +94,7 @@ export const startV2Browser = async () => {
     renderCloudShell({ id: "grids", name: "Grids", icon: "table", appearance: { accent: "#008f4c" } }),
     launchBrowser(),
   ]);
-  setup = { browser, shell, css, harness, icons, plex };
+  setup = { browser, shell, css, harness, icons, plex, shots };
 };
 
 export const stopV2Browser = async () => {
@@ -147,7 +148,7 @@ export const openV2 = async (view: View, address: string) => {
 };
 
 export const shoot = async (tab: Page, name: string) => {
-  if (shots) await tab.screenshot({ path: join(shots, `${name}.png`) });
+  if (setup?.shots) await tab.screenshot({ path: join(setup.shots, `${name}.png`) });
 };
 
 /** The v2 outline and layout rules hold on the page. */

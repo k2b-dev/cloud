@@ -8,7 +8,7 @@ import { axeViolations, expectClean, openV2, phone, shoot, startV2Browser, stopV
 // "Vorschau" opens the schema change dialog with its dry run, stepping back keeps the draft, and the v2 rules and axe
 // hold at 1440 and 390 px.
 
-beforeAll(startV2Browser, launchHookMs);
+beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
 afterAll(stopV2Browser);
 
 const RECHNUNGEN = "/app/grids/v2/werkstatt/rechnungen/konfiguration";
@@ -167,11 +167,11 @@ describe("Konfiguration › Felder", () => {
       await field(tab, "Positionen").click();
       const editor = tab.getByRole("complementary", { name: "Positionen" });
       await editor.waitFor();
-      expect(await tab.getByRole("list", { name: "Felder" }).isVisible()).toBe(false);
+      await tab.getByRole("list", { name: "Felder" }).waitFor({ state: "hidden" });
       await shoot(tab, "config-positionen-page-light-390");
       await editor.getByRole("link", { name: "Felder" }).click();
       await editor.waitFor({ state: "detached" });
-      expect(await tab.getByRole("list", { name: "Felder" }).isVisible()).toBe(true);
+      await tab.getByRole("list", { name: "Felder" }).waitFor({ state: "visible" });
       expect(errors).toEqual([]);
     } finally {
       await context.close();
