@@ -2,8 +2,8 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { CodeBridgeRefusal } from "@k2b/cloud/api";
 import { CODE_DATABASE_LIMITS } from "@k2b/cloud/code";
 import { connectRsql, type RsqlConnection } from "@k2b/cloud/services/rsql";
-import * as placement from "../../../cloud/src/services/rsql-namespace";
-import * as settings from "../../../cloud/src/services/settings/store";
+import * as placement from "@k2b/cloud/services/rsql-namespace";
+import * as settings from "@k2b/cloud/services/settings/store";
 import { CODE_RSQL_BUDGETS, codeRsqlResult, createCodeDatabaseClient } from "./database-client";
 
 let owner: ReturnType<typeof spyOn>;

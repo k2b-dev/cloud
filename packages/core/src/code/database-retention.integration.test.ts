@@ -2,10 +2,10 @@ import { afterAll, beforeAll, beforeEach, expect, setSystemTime, spyOn, test } f
 import { sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
 import * as rsqlConnection from "@k2b/cloud/services/rsql";
+import { rsqlHandleFixture } from "@k2b/cloud/services/rsql.test-fixture";
 import * as storedSettings from "@k2b/cloud/services/settings";
 import type { SQL } from "bun";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
-import { rsqlHandleFixture } from "../../../cloud/src/services/rsql.test-fixture";
 import { migrate as migrateAudit } from "../migrate/core/audit";
 import { migrate as migrateAuth } from "../migrate/core/auth";
 import { migrate as migrateCode } from "../migrate/core/code";

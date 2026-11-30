@@ -278,7 +278,18 @@ databaseSuite()("Administration › Code: statements per first view and the inde
       ];
       // Warm the caches a running server holds (settings, catalog), as every request after the first finds them.
       for (const [, query] of sections) await (await load(query))();
-      for (const [name, query] of sections) report[name] = (await measure(meter, query)).statements;
+      for (const [name, query] of sections) {
+        const measured = await measure(meter, query);
+        report[name] = measured.statements;
+        if (name === "limits") {
+          expect(measured.data.limits).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({ key: "rsql.url" }),
+              expect.objectContaining({ key: "rsql.api_token", kind: "secret", value: "" }),
+            ]),
+          );
+        }
+      }
     } finally {
       await meter.close();
     }
@@ -286,6 +297,7 @@ databaseSuite()("Administration › Code: statements per first view and the inde
     console.log(JSON.stringify({ statements: counts }));
     // Every first view: the area's counts (one statement) and the section's own reads. An open approval adds the
     // review (its approval eligibility is the approvals service's own transaction) beside its list.
+    // Limits read the shared registry once, including both Core and platform RSQL settings.
     expect(counts).toEqual({
       approvals: 4,
       "approval open": 30,

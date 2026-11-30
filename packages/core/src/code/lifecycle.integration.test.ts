@@ -5,6 +5,7 @@ import { RunnerLeaseLostError } from "@k2b/cloud/code/runner";
 import type { CapabilityExecutionContext, User } from "@k2b/cloud/contracts";
 import { accounts } from "@k2b/cloud/services";
 import * as rsqlConnection from "@k2b/cloud/services/rsql";
+import { rsqlHandleFixture } from "@k2b/cloud/services/rsql.test-fixture";
 import { z } from "zod";
 import {
   compileCapabilities,
@@ -14,7 +15,6 @@ import {
 } from "../../../../scripts/fixtures/code-platform";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import { rsqlHandleFixture } from "../../../cloud/src/services/rsql.test-fixture";
 import type { MailRequestContext } from "../../../mail/src/service/auth";
 import { migrate as migrateCode } from "../migrate/core/code";
 import { migrate as migrateLifecycle } from "../migrate/core/code-lifecycle";
