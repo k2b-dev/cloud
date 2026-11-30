@@ -258,7 +258,8 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
   );
 };
 
-const useField = () => useContext(FieldContext);
+/** The field around a control, if any: its ids, its name and whether it is required. */
+export const useField = () => useContext(FieldContext);
 
 type InputBase = {
   /** The text in the field. */

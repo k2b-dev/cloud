@@ -21,6 +21,7 @@ import {
   Prose,
   Row,
   Section,
+  SegmentedControl,
   Select,
   Slider,
   Table,
@@ -192,6 +193,15 @@ export function Fixture() {
             </Field>
             <Field name="accent" label="Akzentfarbe">
               <ColorInput value="#0f766e" swatches={["#0f766e", "#1d4ed8"]} />
+            </Field>
+            <Field name="format" label="Format">
+              <SegmentedControl
+                value="webp"
+                options={[
+                  { value: "jpeg", label: "JPEG" },
+                  { value: "webp", label: "WebP" },
+                ]}
+              />
             </Field>
             <Disclosure title="Was gilt für laufende Sitzungen?">
               <Text type="body">Sie laufen bis zu ihrem Ende.</Text>
