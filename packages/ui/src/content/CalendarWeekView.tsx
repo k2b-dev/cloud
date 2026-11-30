@@ -62,6 +62,8 @@ import {
 
 /** Room a bar keeps beside its title and date hint: padding, torn edge, gap, and an icon such as a task box. */
 const HINT_SLACK_PX = 36;
+/** The hour a working day starts: a week opens there unless an entry of it starts earlier. */
+const WORKING_DAY_START = 8;
 
 /**
  * The week view with `dayHours`: the loaded days side by side in one strip, seven on a wide screen and three on a
@@ -132,15 +134,47 @@ export const CalendarWeekView = (props: TimeViewProps) => {
     }, 1600);
     scroller.scrollTo({ left: target, ...(top === undefined ? {} : { top }), behavior: prefersReducedMotion() ? "instant" : "smooth" });
   };
-  /** The scroll position of a minute in the timeline, with now in the upper third. */
-  const topFor = (minute: number) => {
+  /**
+   * The scroll position that puts a minute of the timeline at `share` of the visible hours from their top: 0 at the top
+   * edge, a third for now in the upper third.
+   */
+  const topFor = (minute: number, share = 1 / 3) => {
     if (!scroller) return 0;
     const body = scroller.querySelector<HTMLElement>("[data-calendar-body]");
     const head = scroller.querySelector<HTMLElement>(".k2b-calendar-week__top");
     if (!body || !head) return 0;
     const geometry = readDayGeometry(body, wake(), nightsOpen());
     const offset = body.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - head.offsetHeight;
-    return Math.max(0, offset + dayY(geometry, minute) - (scroller.clientHeight - head.offsetHeight) / 3);
+    return Math.max(0, offset + dayY(geometry, minute) - (scroller.clientHeight - head.offsetHeight) * share);
+  };
+  /**
+   * Where a week opens: its first hour at the top, the earlier of the week's first timed entry and the start of a
+   * working day (08:00), so a week shows its morning and not an empty early hour. Now moves it only where it would
+   * otherwise be out of sight: then it stands in the upper third, as before.
+   */
+  const firstTopOf = (key: string) => {
+    const week = weekKeysOf(view, key);
+    const working = Math.max(0, (WORKING_DAY_START - view.hours()[0]) * 60);
+    const first = Math.min(working, ...week.flatMap((day) => view.dayOf(day).bands.map((band) => band.start)));
+    const top = clearHours(topFor(Math.max(0, first), 0));
+    if (!scroller || !week.includes(view.nowKey())) return top;
+    const now = topFor(view.nowMinute(), 0);
+    const head = scroller.querySelector<HTMLElement>(".k2b-calendar-week__top")?.offsetHeight ?? 0;
+    return now >= top && now < top + scroller.clientHeight - head ? top : clearHours(topFor(view.nowMinute()));
+  };
+  /** A place where an hour's label would stand half under the sticky head moves up until the label stands whole below it. */
+  const clearHours = (top: number) => {
+    const head = scroller?.querySelector<HTMLElement>(".k2b-calendar-week__top");
+    if (!scroller || !head) return top;
+    const origin = scroller.getBoundingClientRect().top - scroller.scrollTop;
+    // the head sticks at the strip's top: below it, the hours show from `top + height` on
+    const edge = top + head.offsetHeight;
+    for (const label of scroller.querySelectorAll<HTMLElement>(".k2b-calendar-week__hour")) {
+      const box = label.getBoundingClientRect();
+      if (box.height === 0) continue;
+      if (box.top - origin < edge - 0.5 && box.bottom - origin > edge + 0.5) return Math.max(0, box.top - origin - head.offsetHeight - 2);
+    }
+    return top;
   };
   /** The first column of a week: its first day, or on a phone a day of it kept inside the week. */
   const columnFor = (key: string, phoneDay?: string) => {
@@ -152,10 +186,8 @@ export const CalendarWeekView = (props: TimeViewProps) => {
   const positionAt = (key: string) => {
     if (!scroller) return;
     measureCount();
-    const today = view.nowKey();
-    const inWeek = weekKeysOf(view, key).includes(today);
     scroller.scrollLeft = leftOf(columnFor(key, key));
-    scroller.scrollTop = inWeek ? topFor(view.nowMinute()) : topFor(60);
+    scroller.scrollTop = firstTopOf(key);
     lastLeft = scroller.scrollLeft;
     syncFirst();
   };
