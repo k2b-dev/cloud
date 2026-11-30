@@ -1,6 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { deleteAccess } from "@k2b/cloud/server";
 import { logger, get as settingsGet } from "@k2b/cloud/services";
+import { buildConcurrentIndexesInBackground } from "@k2b/cloud/services/concurrent-index";
 import { ensureSchema } from "@k2b/cloud/services/postgres";
 import { BaseTimezoneSchema } from "./base-settings";
 import {
@@ -11,6 +12,7 @@ import {
   installReceiptCheckpoints,
   installSourceRejections,
   installSqlConsole,
+  LIST_INDEXES,
 } from "./schema";
 
 const MIGRATIONS = [
@@ -71,4 +73,6 @@ export const migrate = async (timezone: string | undefined = undefined): Promise
     return counts;
   });
   if (removed) log.warn("Pulse ClickHouse baseline reset removed old data", removed);
+  // the lists work without them until they are valid; startup never waits for the build
+  void buildConcurrentIndexesInBackground(LIST_INDEXES, { log, purpose: "source list and history" });
 };

@@ -246,6 +246,35 @@ export const buildContextBoxModel = (
   };
 };
 
+/**
+ * The chat's files that are not one of its results (those already stand under Results): uploads and Gustav's other
+ * files, newest first, at most three before "Show all". `origin` says who brought each one.
+ */
+export const contextBoxFiles = (
+  snapshot: Pick<AssistantChatContextSnapshot, "files" | "fileCount" | "results">,
+  formatSize: (bytes: number) => string,
+): { count: number; more: boolean; rows: Array<ContextBoxRow & { origin: "user" | "assistant" }> } => {
+  const delivered = new Set(snapshot.results.flatMap((result) => (result.file ? [result.file.path] : [])));
+  const files = snapshot.files
+    .filter((file) => !delivered.has(file.path))
+    .toSorted((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt) || a.path.localeCompare(b.path));
+  const count = Math.max(files.length, snapshot.fileCount - (snapshot.files.length - files.length));
+  return {
+    count,
+    more: count > CONTEXT_BOX_GROUP_LIMIT,
+    rows: files.slice(0, CONTEXT_BOX_GROUP_LIMIT).map((file) => ({
+      key: `file:${file.path}`,
+      icon: kindIcon[fileKind(file.mediaType, file.path)],
+      title: fileName(file.path),
+      trailing: formatSize(file.size),
+      tooltip: file.path,
+      open: { kind: "file", path: file.path, title: fileName(file.path) },
+      hover: { kind: "download", path: file.path, name: fileName(file.path) },
+      origin: file.origin,
+    })),
+  };
+};
+
 /** Results and group rows that are new or changed since the snapshot the box holds while the person reads it. */
 export const contextBoxPending = (held: AssistantChatContextSnapshot, live: AssistantChatContextSnapshot): number => {
   const before = new Map(held.results.map((result) => [result.key, result.deliveredAt]));

@@ -3,6 +3,7 @@ import { existsSync, statSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { z } from "zod";
+import { fullShards } from "./affected-workspaces";
 import { hasIntegrationTarget } from "./fixtures/test-infra-env";
 import {
   behaviorIgnore,
@@ -409,7 +410,7 @@ for (const mode of ["unit", "webkit", "integration"] as const) {
   test(`CI ${mode} shards cover the selection exactly once and fit the measured budget`, async () => {
     const matrixJob = z.object({
       "timeout-minutes": z.number(),
-      strategy: z.object({ "fail-fast": z.boolean(), matrix: z.object({ shard: z.array(z.number().int().positive()) }) }),
+      strategy: z.object({ "fail-fast": z.boolean(), matrix: z.object({ shard: z.string() }) }),
       steps: z.array(z.object({ run: z.string().optional() })),
     });
     const workflow = z
@@ -418,12 +419,22 @@ for (const mode of ["unit", "webkit", "integration"] as const) {
       })
       .parse(Bun.YAML.parse(await Bun.file(join(workspaceRoot, ".github/workflows/ci.yml")).text()));
     const job = workflow.jobs[mode];
-    const shards = job.strategy.matrix.shard;
+    // The changes job plans the matrix with scripts/affected-workspaces.ts; the full set has fullShards.
+    expect(job.strategy.matrix.shard).toBe(`\${{ fromJSON(needs.changes.outputs.${mode}shards) }}`);
+    const shards = Array.from({ length: fullShards[mode] }, (_, index) => index + 1);
     const command = job.steps.find((step) => step.run?.startsWith("bun run test "))?.run;
     if (!command) throw new Error(`${mode} job needs its test runner command`);
+    const selection = '--workspaces "${{ needs.changes.outputs.workspaces }}"';
+    expect(command).toContain(selection);
     const options = parseArgs(
-      command.replace("${{ matrix.shard }}", "1").replace("${{ strategy.job-total }}", String(shards.length)).split(" ").slice(3),
+      command
+        .replace("${{ matrix.shard }}", "1")
+        .replace("${{ strategy.job-total }}", String(shards.length))
+        .replace(selection, "--workspaces all")
+        .split(" ")
+        .slice(3),
     );
+    expect(options.workspaces).toBeUndefined();
     expect(options.integration).toBe(mode === "integration");
     expect(Boolean(options.browser)).toBe(mode === "webkit");
     if (options.integration) expect(options.exclude).toBe("grids");
@@ -498,7 +509,6 @@ test("CI unit shards run every UI test file exactly once, including the fixture 
     .object({
       jobs: z.object({
         unit: z.object({
-          strategy: z.object({ matrix: z.object({ shard: z.array(z.number()) }) }),
           steps: z.array(z.object({ run: z.string().optional() })),
         }),
       }),
@@ -507,19 +517,20 @@ test("CI unit shards run every UI test file exactly once, including the fixture 
   const job = workflow.jobs.unit;
   const command = job.steps.find((step) => step.run?.startsWith("bun run test "))?.run;
   if (!command) throw new Error("unit job needs its test runner command");
+  // Every UI change runs the full set (scripts/affected-workspaces.ts), so the full shard count covers it.
+  const total = fullShards.unit;
   const options = parseArgs(
     command
       .replace("${{ matrix.shard }}", "1")
-      .replace("${{ strategy.job-total }}", String(job.strategy.matrix.shard.length))
+      .replace("${{ strategy.job-total }}", String(total))
+      .replace('--workspaces "${{ needs.changes.outputs.workspaces }}"', "--workspaces all")
       .split(" ")
       .slice(3),
   );
   expect(options.integration).toBeFalse();
   expect(Boolean(options.browser)).toBeFalse();
   const shards = await Promise.all(
-    job.strategy.matrix.shard.map((index) =>
-      discoverTestSuites(workspaceRoot, { ...options, shard: { index, total: job.strategy.matrix.shard.length } }),
-    ),
+    Array.from({ length: total }, (_, index) => discoverTestSuites(workspaceRoot, { ...options, shard: { index: index + 1, total } })),
   );
   const suites = shards.flat().filter((suite) => suite.cwd === cwd);
   const selected: string[] = [];
