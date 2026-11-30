@@ -47,6 +47,16 @@ const textFields = (root: Element): Map<string, TextField[]> => {
   return fields;
 };
 
+/** Whether `node` is a text field the person typed into and whose text differs from the server's. */
+export const typedField = (node: Element): boolean => {
+  const typed = (globalThis as { [TYPED]?: WeakSet<EventTarget> })[TYPED];
+  return (
+    typed?.has(node) === true &&
+    (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) &&
+    node.value !== node.defaultValue
+  );
+};
+
 /** Before the island renders: the text typed into its server fields, and the selection of the focused one. */
 export const captureTypedFields = (root: Element): Carried[] => {
   const typed = (globalThis as { [TYPED]?: WeakSet<EventTarget> })[TYPED];

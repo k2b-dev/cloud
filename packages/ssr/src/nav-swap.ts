@@ -3,7 +3,7 @@ import type { ScrollSnapshot } from "./nav";
 import { captureScroll, documentNavigate, restoreScroll, swapKey } from "./nav-history";
 import { installPrefetch, type LoadedPage, loadPage, type Prefetcher } from "./nav-prefetch";
 import { allowsLeave, holdsUnsavedInput } from "./nav-veto";
-import { captureTypedFields, composingIn, focusTypedField, restoreTypedFields } from "./typed-fields";
+import { captureTypedFields, composingIn, focusTypedField, restoreTypedFields, typedField } from "./typed-fields";
 
 type SwapState = {
   document: Document;
@@ -1006,75 +1006,154 @@ const syncAttributes = (shown: Element, next: Element): void => {
   for (const { name, value } of [...next.attributes])
     if (shown.getAttribute(name) !== value && !personal(shown, name)) shown.setAttribute(name, value);
 };
-/** Focuses the element at a place of the markup, the way mounting carries focus; -1 or a missing place focuses nothing. */
+/** Focuses the element at a place of the markup; -1 or a missing place focuses nothing. */
 const focusAt = (elements: HTMLCollectionOf<Element>, index: number): void => {
   const element = index >= 0 ? elements[index] : undefined;
   if (element instanceof HTMLElement || element instanceof SVGElement) element.focus({ preventScroll: true });
 };
+/** A record's identity: `data-key` on the element that shows one record (a row, a card). */
+const keyOf = (node: Node): string | undefined => (node instanceof Element ? (node.getAttribute("data-key") ?? undefined) : undefined);
 /** Islands in `node` leave without ssr:island-dispose: the page stays, so what other islands opened stays open. */
 const removeNode = (node: Node): void => {
   if (node instanceof Element) disposeIslands(node, false);
   node.parentNode?.removeChild(node);
 };
+/** Moves a node that stays, keeping its state where the browser can (`moveBefore`); inserts a new one. */
+const place = (parent: Node, node: Node, before: Node | null): void => {
+  const move: unknown = Reflect.get(parent, "moveBefore");
+  if (node.parentNode === parent && typeof move === "function") {
+    try {
+      Reflect.apply(move, parent, [node, before]);
+      return;
+    } catch {
+      // A node the browser cannot move atomically is moved the classic way.
+    }
+  }
+  parent.insertBefore(node, before);
+};
+/** What the person would lose with this node: text typed and not saved, a guarded draft, an unfinished character. */
+const holdsWork = (node: Node): boolean =>
+  node instanceof Element && (typedField(node) || captureTypedFields(node).length > 0 || holdsUnsavedInput(node) || composingIn(node));
+/** A typed field directly inside `node`: its record is `node` itself, so changed text around it means another record. */
+const holdsTypedField = (node: Element): boolean => [...node.children].some(typedField);
+const sameKind = (shown: Node, next: Node): boolean =>
+  shown.nodeType === next.nodeType &&
+  (!(shown instanceof Element) ||
+    (next instanceof Element &&
+      shown.localName === next.localName &&
+      keyOf(shown) === keyOf(next) &&
+      (!isWrapper(shown) || shown.getAttribute("data-id") === next.getAttribute("data-id"))));
+/** The shown children paired with the fetched ones: keyed by `data-key`, the rest by position among unkeyed ones. */
+const pairChildren = (shown: Node, next: Node) => {
+  const keyed = new Map<string, Node>();
+  const unkeyed: Node[] = [];
+  for (const node of shown.childNodes) {
+    const key = keyOf(node);
+    if (key !== undefined && !keyed.has(key)) keyed.set(key, node);
+    else unkeyed.push(node);
+  }
+  let cursor = 0;
+  const pairs: { before?: Node; after: Node }[] = [];
+  const taken = new Set<Node>();
+  for (const after of next.childNodes) {
+    const key = keyOf(after);
+    const candidate = key !== undefined ? keyed.get(key) : unkeyed[cursor++];
+    const before = candidate && !taken.has(candidate) && sameKind(candidate, after) ? candidate : undefined;
+    if (before) taken.add(before);
+    pairs.push(before ? { before, after } : { after });
+  }
+  const leaving = [...shown.childNodes].filter((node) => !taken.has(node));
+  return { pairs, leaving };
+};
 /**
- * One island of a soft refresh. Same props: it stays as it is. Unsaved input or an input method composition: it
- * stays too, the person's work wins over newer data. Otherwise it renders the new props in the same wrapper, and the
- * focused element and typed text move to the same place, as when an island first renders over its server markup.
+ * One island of a soft refresh. Same props: it stays as it is. Otherwise it renders the new props in the same wrapper,
+ * the focus moves to the same place, and typed text moves only inside a keyed record (`inRecord`), where the island
+ * still shows the same record. Unsaved work that cannot move this way stops the refresh (returns false in the check).
  */
-const refreshIsland = (shown: HTMLElement, next: HTMLElement): void => {
-  const props = serverProps(next);
-  if (props === mountedProps(shown) || holdsUnsavedInput(shown) || composingIn(shown)) return;
-  const focused = [...shown.getElementsByTagName("*")].indexOf(document.activeElement!);
+const refreshIsland = (shown: HTMLElement, next: HTMLElement, inRecord: boolean, apply: boolean): boolean => {
+  if (serverProps(next) === mountedProps(shown)) return true;
+  if (holdsUnsavedInput(shown) || composingIn(shown)) {
+    // A keyed draft keeps its older data until it is saved or discarded; an unkeyed one may now be another record's.
+    return inRecord;
+  }
   const typed = captureTypedFields(shown);
+  if (typed.length > 0 && !inRecord) return false;
+  if (!apply) return true;
+  const focused = [...shown.getElementsByTagName("*")].indexOf(document.activeElement!);
   disposeIslands(shown, false);
   syncAttributes(shown, next);
   shown.replaceChildren(...next.childNodes);
   mountIslands(shown);
   const typedFocus = restoreTypedFields(shown, typed);
   if (typedFocus) focusTypedField(typedFocus);
+  // Focus carries no data: it goes to the same place rather than to the body.
   else focusAt(shown.getElementsByTagName("*"), focused);
+  return true;
 };
-const sameKind = (shown: Node, next: Node): boolean =>
-  shown.nodeType === next.nodeType &&
-  (!(shown instanceof Element) ||
-    (next instanceof Element &&
-      shown.localName === next.localName &&
-      (!isWrapper(shown) || shown.getAttribute("data-id") === next.getAttribute("data-id"))));
-/** Brings the shown nodes to the fetched ones position by position, keeping every node that stays the same kind. */
-const refreshChildren = (shown: Node, next: Node): void => {
-  const kept = [...shown.childNodes];
-  const arriving = [...next.childNodes];
-  for (let index = 0; index < Math.max(kept.length, arriving.length); index++) {
-    const before = kept[index];
-    const after = arriving[index];
-    if (!after) removeNode(before!);
-    else if (!before) shown.appendChild(document.adoptNode(after));
-    else if (!sameKind(before, after)) {
-      if (before instanceof Element) disposeIslands(before, false);
-      shown.replaceChild(document.adoptNode(after), before);
-    } else if (isWrapper(before)) refreshIsland(before, after as HTMLElement);
+/**
+ * Brings the shown children to the fetched ones. Records with `data-key` move with their nodes; unkeyed nodes match by
+ * position. With `apply` false it only checks that no unsaved work would be lost or move into another record.
+ */
+const refreshChildren = (shown: Node, next: Node, inRecord: boolean, apply: boolean): boolean => {
+  // An unkeyed row with a typed field whose server text changed may now show another record.
+  // The column itself is the page, not a record.
+  if (
+    !inRecord &&
+    shown instanceof Element &&
+    !shown.hasAttribute("data-nav-root") &&
+    holdsTypedField(shown) &&
+    shown.textContent !== next.textContent
+  )
+    return false;
+  const { pairs, leaving } = pairChildren(shown, next);
+  if (!apply) {
+    if (leaving.some(holdsWork)) return false;
+    return pairs.every(({ before, after }) => {
+      if (!before) return true;
+      const record = inRecord || keyOf(before) !== undefined;
+      if (isWrapper(before)) return refreshIsland(before, after as HTMLElement, record, false);
+      return !(before instanceof Element) || refreshChildren(before, after, record, false);
+    });
+  }
+  for (const node of leaving) removeNode(node);
+  let at: Node | null = shown.firstChild;
+  for (const { before, after } of pairs) {
+    const node = before ?? document.adoptNode(after);
+    if (node !== at) place(shown, node, at);
+    at = node.nextSibling;
+    if (!before) continue;
+    const record = inRecord || keyOf(before) !== undefined;
+    if (isWrapper(before)) refreshIsland(before, after as HTMLElement, record, true);
     else if (before instanceof Element) {
       syncAttributes(before, after as Element);
-      refreshChildren(before, after);
+      refreshChildren(before, after, record, true);
     } else if (before.nodeValue !== after.nodeValue) before.nodeValue = after.nodeValue;
   }
+  return true;
 };
 /**
  * A soft refresh's commit: the shown column takes the fetched page's markup in place. Nodes that stay keep their
  * focus, scroll position, typed text and open state; new islands mount. Title, description and shell attributes follow.
+ * Returns false, changing nothing, when unsaved work would be lost or end up in another record.
  */
 const refreshColumn = (
   context: NonNullable<ReturnType<typeof shellContext>>,
   next: NonNullable<ReturnType<typeof shellContext>>,
   fetched: Document,
-): void => {
-  const all = context.root.getElementsByTagName("*");
-  const focused = [...all].indexOf(document.activeElement!);
+): boolean => {
+  if (!refreshChildren(context.root, next.root, false, false)) return false;
+  const focused = document.activeElement;
+  const record = focused instanceof Element ? focused.closest("[data-key]") : null;
+  const placeInRecord = record && context.root.contains(record) ? [...record.getElementsByTagName("*")].indexOf(focused!) : -1;
   syncAttributes(context.root, next.root);
-  refreshChildren(context.root, next.root);
+  refreshChildren(context.root, next.root, false, true);
   mountIslands(context.root);
-  // A replaced node takes its focus with it: the element now at the same place takes it, as islands do on mounting.
-  if (!context.root.contains(document.activeElement)) focusAt(all, focused);
+  if (focused instanceof HTMLElement && focused.isConnected && document.activeElement !== focused)
+    // A record moved without `moveBefore` lost the focus of an element that is still there.
+    focused.focus({ preventScroll: true });
+  else if (record?.isConnected && !context.root.contains(document.activeElement))
+    // The focused element left its record: the element at its place in the same record takes the focus.
+    focusAt(record.getElementsByTagName("*"), placeInRecord);
   document.title = fetched.title;
   syncDescription(fetched);
   for (const name of context.shell.getAttribute("data-nav-attributes")?.split(/\s+/).filter(Boolean) ?? []) {
@@ -1082,6 +1161,7 @@ const refreshColumn = (
     if (value === null) context.shell.removeAttribute(name);
     else context.shell.setAttribute(name, value);
   }
+  return true;
 };
 
 /**
@@ -1122,7 +1202,11 @@ const commit = (
     // Still the same page (no redirect): update the shown column in place, without history, scroll or focus moves.
     if (options.refresh && target.href === window.location.href) {
       committed = true;
-      refreshColumn(context, next, fetched);
+      if (!refreshColumn(context, next, fetched)) {
+        // Unsaved work would be lost or move into another record: the column stays, and the host can say so.
+        window.dispatchEvent(new CustomEvent("ssr:nav-refresh-deferred", { detail: { root: context.root } }));
+        return;
+      }
       swappedRoot = context.root;
       window.dispatchEvent(new CustomEvent("ssr:nav-swapped", { detail: { root: swappedRoot } }));
       return;

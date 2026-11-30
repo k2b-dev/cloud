@@ -44,7 +44,7 @@ export const registerLeaveCheck = (check: (event: BeforeLeaveEvent) => void, uns
 };
 
 /** Whether an island inside `root` holds input that protectUnsavedInput() guards and that is unsaved now. */
-export const holdsUnsavedInput = (root: HTMLElement): boolean => {
+export const holdsUnsavedInput = (root: Node): boolean => {
   for (const { element, unsaved } of shared[vetoKey] ?? []) {
     if (!unsaved || !element || !root.contains(element)) continue;
     try {

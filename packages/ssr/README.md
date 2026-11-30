@@ -398,10 +398,12 @@ click took it; the swap then fetches again. Early requests send
 
 `refreshCurrentPath()` with an installed swap and the page in scope is a soft
 refresh: it updates the shown column in place, without a history entry, and
-keeps scroll, focus, typed text, open dialogs and every island whose props did
-not change. An island whose props changed renders again, with its focus and
-typed text carried over; one with dirty `protectUnsavedInput()` input keeps its
-older data. It drops prefetched pages; a failure loads the document once.
+keeps scroll, focus, open dialogs and every island whose props did not change.
+Elements with `data-key` are records: they match by key and move with their
+nodes, and typed text moves only within its record. When unsaved work would be
+lost or could move into another record, the refresh is deferred and `window`
+receives `ssr:nav-refresh-deferred`. It drops the early request of a pressed
+link; a failure loads the document once.
 
 Any failure loads the requested URL once as a document and leaves the old
 column untouched until then. Right before, `window` receives `ssr:nav-fallback`

@@ -255,19 +255,40 @@ the page and updates the shown column node by node, without a history entry.
 It keeps the following:
 
 - the window and region scroll, and the focus;
-- text typed into fields, also in an island that renders again;
+- text typed into fields, within the record it was typed for;
 - an open dialog, unless its own island renders again;
 - the state of every island whose props did not change: that island stays as
   it is.
 
-An island whose props changed renders the new props in its wrapper. Focus and
-typed text move to the same place, as when an island first renders over its
-server markup. An island with input that `protectUnsavedInput()` reports as
-dirty keeps its older data until the input is saved or discarded; the soft
-refresh asks nobody. A soft refresh drops every prefetched page. Its promise
-settles once the column shows the server's state. When the page redirects
-elsewhere, it swaps to that page; a failure loads the document once. Without a
-swap, or outside its scope, `refreshCurrentPath()` loads the document as before.
+Give each element that shows one record, such as a row or a card,
+`data-key` with the record's id. Siblings with `data-key` are matched by key:
+a record that moved keeps its nodes, typed text, and focus. Other nodes are
+matched by their place among unkeyed siblings.
+
+An island whose props changed renders the new props in its wrapper, and the
+focus moves to the same place. Typed text moves along only inside a keyed
+record. Unsaved work never moves into another record: before nav changes
+anything, it checks every node it would remove, replace, or render again. The
+soft refresh is deferred when work would be lost or could belong to another
+record:
+
+- typed text in an unkeyed island with new props;
+- typed text in an unkeyed row whose server text changed;
+- a dirty `protectUnsavedInput()` editor or an input method composition outside
+  a keyed record;
+- any of these in a node that leaves.
+
+A deferred refresh leaves the column as it is, and `window` receives
+`ssr:nav-refresh-deferred` with `detail: { root }`, so the page can say that
+newer data is waiting; call `refreshCurrentPath()` again after the save. Inside
+a keyed record, a dirty editor or a composition keeps its island with the older
+data while the rest of the page updates. The soft refresh asks nobody.
+
+A soft refresh drops the early request of a pressed link. Its promise settles
+once the column shows the server's state, or once the refresh was deferred.
+When the page redirects elsewhere, it swaps to that page; a failure loads the
+document once. Without a swap, or outside its scope, `refreshCurrentPath()`
+loads the document as before.
 
 The swap fetches the page and loads its island modules before it changes the
 old column. Then it disposes the old islands, pushes history, replaces the

@@ -77,8 +77,10 @@ build, mount runtime, or adapters reaches every application: also run the
   (write, form submission, bfcache return, session announcement) makes it
   stale until the commit, and the swap fetches again.
   A soft refresh (`refreshCurrentPath()` in scope) updates the column in
-  place: islands with unchanged props or dirty `protectUnsavedInput()` input
-  stay untouched, and islands that render again leave without
+  place. `data-key` gives records their identity; state and typed text never
+  cross it. A dry run checks every node the refresh would remove, replace or
+  render again and defers the whole refresh (`ssr:nav-refresh-deferred`)
+  when unsaved work would be lost. Islands that render again leave without
   `ssr:island-dispose`, which would close every `@k2b/ui` dialog.
 
 ## Build pipeline
