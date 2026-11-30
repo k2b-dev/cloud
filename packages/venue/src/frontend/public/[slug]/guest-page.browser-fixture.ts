@@ -327,9 +327,18 @@ export const mockupCafe: Fixture = (() => {
       name: "Campus-Café Nord",
       accentColor: "#ea580c",
       icon: "ti ti-coffee",
-      description: "Kaffee, Suppe und Kuchen im Erdgeschoss von Haus B, Campus Nord. Studierende machen hier alles selbst, jeden Tag frisch.",
+      description:
+        "Kaffee, Suppe und Kuchen im Erdgeschoss von Haus B, Campus Nord. Studierende machen hier alles selbst, jeden Tag frisch.",
     }),
-    rules: week(id, [["08:00–15:00"], ["08:00–15:00"], ["08:00–15:00"], ["08:00–15:00", "17:00–20:00"], ["08:00–15:00"], ["10:00–14:00"], []]),
+    rules: week(id, [
+      ["08:00–15:00"],
+      ["08:00–15:00"],
+      ["08:00–15:00"],
+      ["08:00–15:00", "17:00–20:00"],
+      ["08:00–15:00"],
+      ["10:00–14:00"],
+      [],
+    ]),
     changes: [change(id, "2026-12-24", "closed", "Heiligabend"), change(id, "2026-12-31", "open", "Silvester", "10:00–14:00")],
     sections: [
       section(id, "menu", "Speisekarte", {

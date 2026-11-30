@@ -121,11 +121,7 @@ export default function GuestFeedback(props: GuestFeedbackProps) {
             text={t().feedbackArrived}
             stars={<Rating readOnly value={arrived().rating} />}
             comment={arrived().comment}
-            back={
-              <Button href={props.backUrl}>
-                {back()}
-              </Button>
-            }
+            back={<Button href={props.backUrl}>{back()}</Button>}
           />
         )}
       </Match>

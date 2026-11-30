@@ -4,7 +4,7 @@ import type { JSX } from "solid-js";
 import type { PublicStatus, PublicWindow } from "../../../contracts";
 import { type VenueMessages, venueMessages } from "../../../messages";
 import { formatClockRange, formatVenueTime } from "../../../time-format";
-import { GuestBody, guestHasSide, type Hero, type PhoneFormat } from "./guest-page.port";
+import { GuestBody, GuestGone, guestHasSide, type Hero, type PhoneFormat } from "./guest-page.port";
 
 /**
  * The venue's page for guests without an account, ported from the approved mockup (cloud-dev/core-besucherseiten-v2
@@ -184,15 +184,10 @@ export const GuestUnavailable = (): JSX.Element => {
   const locale = useLocale();
   const t = () => venueMessages.resolve([locale()]).t;
   return (
-    <div class="venue-guest vg-gone">
-      <span class="vg-gone-mark" aria-hidden="true">
-        <i class="ti ti-building-store" />
-      </span>
-      <h1>{t().guestPageUnavailableTitle}</h1>
-      <p class="vg-lede">{t().guestPageUnavailable}</p>
-      <div class="vg-wide">
-        <Button href="/app/venue">{t().guestOpenVenues}</Button>
-      </div>
-    </div>
+    <GuestGone
+      title={t().guestPageUnavailableTitle}
+      text={t().guestPageUnavailable}
+      action={<Button href="/app/venue">{t().guestOpenVenues}</Button>}
+    />
   );
 };

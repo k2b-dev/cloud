@@ -319,10 +319,7 @@ export default function PublicVenuePage(props: PublicVenuePageProps) {
   });
 
   return (
-    <Show
-      when={props.displayHeight === "full"}
-      fallback={<ScrollablePage status={statusQuery.data() ?? null} {...diagnostics()} />}
-    >
+    <Show when={props.displayHeight === "full"} fallback={<ScrollablePage status={statusQuery.data() ?? null} {...diagnostics()} />}>
       <Show when={statusQuery.data()} fallback={<UnavailablePage {...diagnostics()} />}>
         {(current) => <FullDisplay status={current()} feedbackQr={feedbackQr()} {...diagnostics()} />}
       </Show>

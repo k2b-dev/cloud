@@ -56,19 +56,19 @@ const serverPage = async (content: () => JSX.Element, address: string, reception
         : key === "settings"
           ? { app: { name: "Kulturhaus Cloud" } }
           : key === "runtime"
-          ? {
-              apps: [
-                {
-                  id: "legal",
-                  routes: [],
-                  legalLinks: [
-                    { label: "Impressum", href: "/impressum" },
-                    { label: "Datenschutz", href: "/datenschutz" },
-                  ],
-                },
-              ],
-            }
-          : undefined,
+            ? {
+                apps: [
+                  {
+                    id: "legal",
+                    routes: [],
+                    legalLinks: [
+                      { label: "Impressum", href: "/impressum" },
+                      { label: "Datenschutz", href: "/datenschutz" },
+                    ],
+                  },
+                ],
+              }
+            : undefined,
     req: { raw: { headers: new Headers({ "Accept-Language": "de" }), url: `${origin}${address}` } },
   } as unknown as Parameters<typeof MinimalLayout>[0]["c"];
   const html = await withCoreStylesheet(() =>

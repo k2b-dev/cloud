@@ -445,3 +445,18 @@ export const GuestBody = (props: GuestBodyProps): JSX.Element => {
     </div>
   );
 };
+
+/**
+ * The page that reveals nothing (mockup motif 23): a quiet sign, the title, one sentence and the way to Venues across
+ * the column (the page passes the @k2b/ui button).
+ */
+export const GuestGone = (props: { title: string; text: string; action: JSX.Element }): JSX.Element => (
+  <div class="venue-guest vg-gone">
+    <span class="vg-gone-mark" aria-hidden="true">
+      <i class="ti ti-building-store" />
+    </span>
+    <h1>{props.title}</h1>
+    <p class="vg-lede">{props.text}</p>
+    <div class="vg-wide">{props.action}</div>
+  </div>
+);
