@@ -25,10 +25,12 @@ Details and a starting file: [mockups](references/mockups.md).
 1. **Brief.** Write the screen brief: who uses it for what, the three most
    important things ranked, the hero, what 390, 1024, 1440 and 1920 px show
    ([the look](references/look.md#1-write-the-screen-brief)).
-2. **Mockup.** Plain HTML and CSS on the real v2 tokens (`v2.css`,
-   `class="k2-ui"`), frames at 390, 1024, 1440 and 1920 px with real, dense
-   data and every state, inside the app's frame. Mark each block that will
-   be a primitive with `data-v2="<Part>"`. Publish it for review.
+2. **Mockup.** Plain HTML and CSS on the real v2 tokens and fonts
+   (`v2.css`, `fonts/plex.css`, `icons/tabler.css`, `class="k2-ui"`;
+   screenshots after `document.fonts.ready`), frames at 390, 1024, 1440 and
+   1920 px with real, dense data and every state, inside the app's frame.
+   Mark each block that will be a primitive with `data-v2="<Part>"`.
+   Publish it for review.
 3. **The approved mockup is the specification.** Port it 1:1: structure,
    density, values. Nothing is reinterpreted or "improved" on the way; a
    better idea goes back into the mockup first.
@@ -55,8 +57,9 @@ place; the main action stands at the top of the sidebar.
 
 A small change to an existing screen (a field, a column, a state) needs no
 mockup of its own: build it in the screen's way (in a port as markup in its
-look, elsewhere from primitives). A first draft, an app outside Cloud or a
-screen nobody reviews starts from primitives:
+look, elsewhere from primitives). Anything else built without a mockup is a
+**draft**: it can show an idea or serve as the base for the mockup, but a new
+or rebuilt screen does not go ready from it. A draft starts from primitives:
 
 1. Find the job in the table below, open its recipe in `recipes/` (code)
    and `images/` (1440 and 390 px), and read [recipes](references/recipes.md).

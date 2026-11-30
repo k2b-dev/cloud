@@ -47,6 +47,11 @@ A mockup ports mechanically when it already speaks the library's language.
 - **Real, dense data.** Neutral example names (`example.org`), the states
   the screen has: empty, loading in the shape of what comes, failed, and the
   worst case (long names, unbreakable addresses, huge counts).
+- **The real fonts.** Load the font faces (`@k2b/ui/fonts/plex.css`) and
+  the symbols (`@k2b/ui/icons/tabler.css`) beside `v2.css`, as in the
+  starting point below. Take every screenshot only after
+  `await document.fonts.ready`: a mockup in a fallback font measures
+  differently, and its side-by-side proves nothing.
 - **Every width, inside the frame.** Frames at 390, 1024, 1440 and 1920 px,
   light; dark only where it differs. The screen stands in the app's real
   frame (its sidebar, its head), never on a bare page.
@@ -62,6 +67,8 @@ A starting point:
 <html lang="de">
 <head>
   <meta charset="utf-8" />
+  <link rel="stylesheet" href="node_modules/@k2b/ui/dist/plex.css" />
+  <link rel="stylesheet" href="node_modules/@k2b/ui/dist/tabler.css" />
   <link rel="stylesheet" href="node_modules/@k2b/ui/dist/v2.css" />
   <style>
     /* Mockup <app> · <screen>, v1. Values without a token: side column 340 px (holds a 40-char name). */
@@ -130,7 +137,7 @@ screenshots before and after that are equal to the pixel or explained.
 - A small change to an existing screen (a field, a column, a state) needs
   no mockup of its own: build it in the screen's own way, as markup in its
   look in a port, from primitives elsewhere.
-- A new screen without an approved mockup gets one first. For a first
-  draft, an app outside Cloud or a screen nobody reviews, start from the
-  closest [recipe](recipes.md) and [the look](look.md); the recipe is also a
-  good base for the mockup.
+- A new screen without an approved mockup gets one first. Until then,
+  anything built is a draft: start it from the closest
+  [recipe](recipes.md) and [the look](look.md). A draft can show an idea or
+  serve as the base for the mockup; it does not go ready.
