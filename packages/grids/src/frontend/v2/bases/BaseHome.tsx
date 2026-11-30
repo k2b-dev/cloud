@@ -1,6 +1,6 @@
 import { dates } from "@k2b/stdlib";
 import { Avatar, Button, Canvas, Icon, Menu, Pane, type Person, useLocale } from "@k2b/ui/v2";
-import { createSignal, For, type JSX, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 import GridsV2Frame from "../_frame/GridsV2Frame";
 import { v2Paths } from "../paths";
 import type { BaseLink, BaseView } from "./api";
@@ -46,25 +46,13 @@ export default function BaseHome(props: BaseHomeProps) {
   const t = () => basesMessages.resolve([locale()]).t;
   const [creating, setCreating] = createSignal(props.create === true && props.base.permission === "admin");
   const number = (value: number) => value.toLocaleString(locale());
-  const relative = (at: string) => dates.formatDateTimeRelative(at, { locale: locale(), timeZone: props.timeZone, base: props.now });
+  const relative = (at: string) =>
+    dates.formatDateTimeRelative(at, { locale: locale(), timeZone: props.timeZone, base: props.now, style: "short" });
   const labelOf = (name: string) => props.base.tables.find((table) => table.name === name)?.label ?? name;
   const manages = () => props.base.permission === "admin";
 
-  /** Who it was: a face, or the sign of a Code or machine account. */
-  const sign = (doer: Doer, small: boolean): JSX.Element =>
-    doer.kind === "user" ? (
-      small ? (
-        <span class="gp-av18">
-          <Avatar {...faceOf(doer)} decorative />
-        </span>
-      ) : (
-        <Avatar {...faceOf(doer)} decorative />
-      )
-    ) : (
-      <span class={small ? "gp-sys gp-s18" : "gp-sys"} role="img" aria-label={doer.kind === "code" ? t().codeAccount : t().machine}>
-        <Icon name={doer.kind === "code" ? "code" : "robot"} />
-      </span>
-    );
+  const signLabel = (doer: Doer) => (doer.kind === "code" ? t().codeAccount : t().machine);
+  const signIcon = (doer: Doer) => (doer.kind === "code" ? "code" : "robot");
 
   return (
     <GridsV2Frame base={frameBase(props.base, t().tables)} bases={props.bases}>
@@ -165,7 +153,19 @@ export default function BaseHome(props: BaseHomeProps) {
                                         <Show when={table.changedBy}>
                                           {(doer) => (
                                             <>
-                                              {sign(doer(), true)}
+                                              {/* a face, or the sign of a Code or machine account */}
+                                              <Show
+                                                when={doer().kind === "user"}
+                                                fallback={
+                                                  <span class="gp-sys gp-s18" role="img" aria-label={signLabel(doer())}>
+                                                    <Icon name={signIcon(doer())} />
+                                                  </span>
+                                                }
+                                              >
+                                                <span class="gp-av18">
+                                                  <Avatar {...faceOf(doer())} decorative />
+                                                </span>
+                                              </Show>
                                               <span class="gp-who">{doer().name}</span>
                                             </>
                                           )}
@@ -193,7 +193,16 @@ export default function BaseHome(props: BaseHomeProps) {
                       <For each={props.base.activity}>
                         {(change) => (
                           <li class="gp-tli">
-                            {sign(change.by, false)}
+                            <Show
+                              when={change.by.kind === "user"}
+                              fallback={
+                                <span class="gp-sys" role="img" aria-label={signLabel(change.by)}>
+                                  <Icon name={signIcon(change.by)} />
+                                </span>
+                              }
+                            >
+                              <Avatar {...faceOf(change.by)} decorative />
+                            </Show>
                             <div>
                               <p>
                                 <b>{change.by.name}</b> {t().beforeRecord({ op: change.op })}{" "}

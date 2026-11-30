@@ -47,7 +47,7 @@ describe("Grids v2 › bases on the server", () => {
   test("an empty base renders its empty state", () => {
     const html = render(() => createComponent(BaseHome, { base: EMPTY_BASE, ...home }));
     expect(html).toContain("Noch keine Tabelle");
-    expect(html).toContain(">Tabelle</button>");
+    expect(html).toMatch(/<button[^>]*>(?:(?!<\/button>)[\s\S])*>Tabelle<(?:(?!<\/button>)[\s\S])*<\/button>/);
     expect(html).not.toContain("gp-tbl");
   });
 
