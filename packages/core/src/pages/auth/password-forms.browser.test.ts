@@ -302,7 +302,8 @@ describe("setting a password on the sign-in page", () => {
       const { context, tab } = await open("login", phone, lang, api);
       try {
         await submit(tab, "login");
-        await tab.locator("[data-k2-part=Notice]").filter({ hasText: t.signedOutWhileSigningIn }).waitFor();
+        // said at the password, where a failed sign-in is said
+        await tab.locator("[data-k2-part=Field]").filter({ hasText: t.signedOutWhileSigningIn }).waitFor();
         await tab.locator("button[type='submit']").click();
         await tab.waitForURL(continueUrl);
         expect({ lang, calls: api.calls }).toEqual({ lang, calls: ["change", "change"] });

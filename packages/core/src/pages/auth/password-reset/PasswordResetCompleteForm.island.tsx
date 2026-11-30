@@ -1,10 +1,10 @@
 import { apiClient } from "@k2b/cloud/clients/core";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Band, Button, Notice, Text } from "@k2b/ui/v2";
+import { Button, Notice } from "@k2b/ui/v2";
 import { createSignal, createUniqueId, Show } from "solid-js";
 import { signInAgainHref, signOutOthersRetryPath } from "../../sign-out-others";
-import { FormActions } from "../FormActions";
+import { VisitAction, VisitGap, VisitQuiet } from "../../visitor.port";
 import { afterSignInHref, confirmationRequestOptions } from "../login-redirect";
 import { authMessages } from "../messages";
 import { PasswordChangedSignInAgain } from "../PasswordChangedSignInAgain";
@@ -84,7 +84,7 @@ export default function PasswordResetCompleteForm(props: PasswordResetCompleteFo
               mutation.mutate({});
             }}
           />
-          <Band>
+          <VisitGap>
             <PasswordSetupFieldsV2
               form={formId}
               newPassword={newPassword}
@@ -93,26 +93,29 @@ export default function PasswordResetCompleteForm(props: PasswordResetCompleteFo
               onConfirmPasswordChange={setConfirmPassword}
               autofocus
             />
-            <Text href={signInAgainHref(props.redirectTo)}>{t().backToSignIn}</Text>
-          </Band>
+          </VisitGap>
           <Show when={mutation.error()}>
             {(error) => (
               // Every attempt uses up the link, so a failure offers a new one right where it is reported.
-              <Notice
-                tone="bad"
-                actions={[{ label: t().requestNewResetLink, icon: "mail-forward", href: newResetLinkHref(props.redirectTo) }]}
-              >
-                <span role="alert">{error().message}</span>
-              </Notice>
+              <VisitGap small>
+                <Notice
+                  tone="bad"
+                  inset
+                  actions={[{ label: t().requestNewResetLink, icon: "mail-forward", href: newResetLinkHref(props.redirectTo) }]}
+                >
+                  <span role="alert">{error().message}</span>
+                </Notice>
+              </VisitGap>
             )}
           </Show>
-          <FormActions
-            end={
-              <Button variant="primary" type="submit" form={formId} icon="lock-check" busy={mutation.loading()}>
-                {mutation.loading() ? t().resettingPassword : t().setPassword}
-              </Button>
-            }
-          />
+          <VisitAction>
+            <Button variant="primary" type="submit" form={formId} icon="lock-check" busy={mutation.loading()}>
+              {t().setPassword}
+            </Button>
+          </VisitAction>
+          <VisitQuiet href={signInAgainHref(props.redirectTo)} back>
+            {t().backToSignInLink}
+          </VisitQuiet>
         </>
       </Show>
     </Show>

@@ -1,10 +1,10 @@
 import { apiClient } from "@k2b/cloud/clients/core";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Band, Button, Field, Input, Notice, Text } from "@k2b/ui/v2";
+import { Button, Field, Input, Notice } from "@k2b/ui/v2";
 import { createSignal, createUniqueId, Show } from "solid-js";
 import { signInAgainHref, signOutOthersRetryPath } from "../../sign-out-others";
-import { FormActions } from "../FormActions";
+import { VisitAction, VisitFields, VisitGap, VisitQuiet } from "../../visitor.port";
 import { afterSignInHref, confirmationRequestOptions } from "../login-redirect";
 import { authMessages } from "../messages";
 import { PasswordChangedSignInAgain } from "../PasswordChangedSignInAgain";
@@ -84,34 +84,36 @@ export default function NewPasswordForm(props: NewPasswordFormProps) {
               mutation.mutate({});
             }}
           />
-          <Band>
-            {/* the name from the link is only a suggestion: it stays in the field, where a wrong one can be corrected */}
-            <Field label={t().username} hint={t().organizationUsernameDescription}>
-              <Input
-                form={formId}
-                icon="user"
-                value={username()}
-                onInput={setUsername}
-                placeholder={t().usernameShortPlaceholder}
-                autocomplete="username"
-                autocapitalize="off"
-                spellcheck={false}
-                autofocus={!props.defaultUsername}
-              />
-            </Field>
-            <Field label={t().currentPassword} hint={t().currentPasswordDescription}>
-              <Input
-                form={formId}
-                icon="lock"
-                type="password"
-                value={currentPassword()}
-                onInput={setCurrentPassword}
-                autocomplete="current-password"
-                autofocus={!!props.defaultUsername}
-              />
-            </Field>
-          </Band>
-          <Band>
+          <VisitGap>
+            <VisitFields>
+              {/* the name from the link is only a suggestion: it stays in the field, where a wrong one can be corrected */}
+              <Field label={t().username} hint={t().organizationUsernameDescription}>
+                <Input
+                  form={formId}
+                  icon="user"
+                  value={username()}
+                  onInput={setUsername}
+                  placeholder={t().usernameShortPlaceholder}
+                  autocomplete="username"
+                  autocapitalize="off"
+                  spellcheck={false}
+                  autofocus={!props.defaultUsername}
+                />
+              </Field>
+              <Field label={t().currentPassword} hint={t().currentPasswordDescription}>
+                <Input
+                  form={formId}
+                  icon="lock"
+                  type="password"
+                  value={currentPassword()}
+                  onInput={setCurrentPassword}
+                  autocomplete="current-password"
+                  autofocus={!!props.defaultUsername}
+                />
+              </Field>
+            </VisitFields>
+          </VisitGap>
+          <VisitGap>
             <PasswordSetupFieldsV2
               form={formId}
               newPassword={newPassword}
@@ -119,16 +121,24 @@ export default function NewPasswordForm(props: NewPasswordFormProps) {
               onNewPasswordChange={setNewPassword}
               onConfirmPasswordChange={setConfirmPassword}
             />
-            <Text href={signInAgainHref(props.redirectTo)}>{t().backToSignIn}</Text>
-          </Band>
-          <Show when={mutation.error()}>{(error) => <Notice tone="bad">{error().message}</Notice>}</Show>
-          <FormActions
-            end={
-              <Button variant="primary" type="submit" form={formId} icon="lock-check" busy={mutation.loading()}>
-                {mutation.loading() ? t().updatingPassword : t().setPassword}
-              </Button>
-            }
-          />
+          </VisitGap>
+          <Show when={mutation.error()}>
+            {(error) => (
+              <VisitGap small>
+                <Notice tone="bad" inset>
+                  {error().message}
+                </Notice>
+              </VisitGap>
+            )}
+          </Show>
+          <VisitAction>
+            <Button variant="primary" type="submit" form={formId} icon="lock-check" busy={mutation.loading()}>
+              {t().setPassword}
+            </Button>
+          </VisitAction>
+          <VisitQuiet href={signInAgainHref(props.redirectTo)} back>
+            {t().backToSignInLink}
+          </VisitQuiet>
         </>
       </Show>
     </Show>

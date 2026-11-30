@@ -106,7 +106,7 @@ test("a browser that last signed in to FreeIPA with the app opens FreeIPA with t
     expect(login.alternative).toEqual(["/auth/login?method=login&credential=legacy", "Use an email link instead"]);
     const guest = await page("?method=guest", cookie);
     expect(guest.form).toBe("GuestLoginForm");
-    expect(guest.alternative).toEqual(["/auth/login?method=guest&credential=app", "Use the app instead"]);
+    expect(guest.alternative).toEqual(["/auth/login?method=guest&credential=app", "With the app"]);
   }
 });
 
@@ -158,6 +158,6 @@ test("after an idle sign-out the page says why and finishes the sign-out", async
 });
 
 test("both directions are labelled in German", async () => {
-  expect((await page("?method=ipa", "cloud.locale=de")).alternative?.[1]).toBe("Stattdessen die App nutzen");
+  expect((await page("?method=ipa", "cloud.locale=de")).alternative?.[1]).toBe("Mit der App");
   expect((await page("?method=ipa&credential=app", "cloud.locale=de")).alternative?.[1]).toBe("Stattdessen FreeIPA-Passwort nutzen");
 });

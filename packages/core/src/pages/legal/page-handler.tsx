@@ -10,10 +10,11 @@
 
 import { getLocale } from "@k2b/cloud/server";
 import { coreSettings } from "@k2b/cloud/services";
-import { Band, Empty, Prose } from "@k2b/ui/v2";
+import { MinimalLayout } from "@k2b/cloud/ssr";
+import { Empty, Prose } from "@k2b/ui/v2";
 import { ssr } from "../../config";
 import { corePageMessages } from "../messages";
-import { VisitorPage } from "../VisitorPage";
+import { VisitGap, VisitTask } from "../visitor.port";
 
 type LegalKind = "terms" | "privacy" | "imprint";
 
@@ -36,24 +37,26 @@ export const makeLegalPage = (kind: LegalKind) =>
     }
 
     const trimmedContent = (content ?? "").trim();
-    const appName = (await coreSettings.get<string>("app.name")) || "My App";
     c.get("page").title = title;
 
-    // A visitor page on v2 in one measure. The text is Markdown in `Prose`: raw HTML in it shows as text.
+    // A visitor page in the Empfang frame, a document's width. The text is Markdown in `Prose`: raw HTML in it shows
+    // as text.
     return () => (
-      <VisitorPage c={c} appName={appName} title={title}>
-        {trimmedContent ? (
-          // the text alone prints, without the page around it
-          <Band label={title} print>
-            <Prose markdown={trimmedContent} />
-          </Band>
-        ) : (
-          <Empty
-            icon="file-off"
-            text={t.legalNotConfigured({ title })}
-            action={kind === "imprint" ? undefined : { label: t.imprint, icon: "building", href: "/impressum" }}
-          />
-        )}
-      </VisitorPage>
+      <MinimalLayout c={c} ui="v2" reception={{ width: "document" }}>
+        <VisitTask title={title}>
+          {/* the text alone prints, without the page around it */}
+          <VisitGap print={!!trimmedContent}>
+            {trimmedContent ? (
+              <Prose markdown={trimmedContent} />
+            ) : (
+              <Empty
+                icon="file-off"
+                text={t.legalNotConfigured({ title })}
+                action={kind === "imprint" ? undefined : { label: t.imprint, icon: "building", href: "/impressum" }}
+              />
+            )}
+          </VisitGap>
+        </VisitTask>
+      </MinimalLayout>
     );
   });

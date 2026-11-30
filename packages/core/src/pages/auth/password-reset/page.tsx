@@ -1,9 +1,9 @@
 import { getLocale } from "@k2b/cloud/server";
-import { coreSettings } from "@k2b/cloud/services";
 import { normalizeRedirectTo } from "@k2b/cloud/shared";
+import { MinimalLayout } from "@k2b/cloud/ssr";
 import { ssr } from "../../../config";
 import { isSignOutOthersRetry } from "../../sign-out-others";
-import { VisitorPage } from "../../VisitorPage";
+import { VisitTask } from "../../visitor.port";
 import { authMessages } from "../messages";
 import PasswordResetCompleteForm from "./PasswordResetCompleteForm.island";
 import PasswordResetRequestForm from "./PasswordResetRequestForm.island";
@@ -12,8 +12,6 @@ import PasswordResetRequestForm from "./PasswordResetRequestForm.island";
 export default ssr(async (c) => {
   const locale = getLocale(c);
   const t = authMessages.resolve([locale]).t;
-  const rawAppName = await coreSettings.get<string>("app.name");
-  const appName = rawAppName || "My App";
   const params = new URL(c.req.url).searchParams;
   const token = params.get("token") ?? undefined;
   // After the password was set, the address keeps only the sign-out retry, without the used token.
@@ -21,17 +19,20 @@ export default ssr(async (c) => {
   const completing = !!token || retry;
   const redirectTo = normalizeRedirectTo(params.get("redirectTo"));
 
-  const formTitle = completing ? t.setNewPassword : t.resetPassword;
+  const formTitle = completing ? t.setNewPassword : t.resetYourPassword;
   const formSubtitle = completing ? t.resetLinkDescription : t.resetRequestDescription;
 
   c.get("page").title = formTitle;
   return () => (
-    <VisitorPage c={c} appName={appName} title={formTitle} description={formSubtitle}>
+    <MinimalLayout c={c} ui="v2" reception={{ width: "form" }}>
       {completing ? (
-        <PasswordResetCompleteForm token={token ?? ""} redirectTo={redirectTo} signOutFailed={retry} />
+        <VisitTask title={formTitle} lede={formSubtitle}>
+          <PasswordResetCompleteForm token={token ?? ""} redirectTo={redirectTo} signOutFailed={retry} />
+        </VisitTask>
       ) : (
-        <PasswordResetRequestForm redirectTo={redirectTo} />
+        // the request's heading changes once the link is sent, so its island holds it
+        <PasswordResetRequestForm title={formTitle} lede={formSubtitle} redirectTo={redirectTo} />
       )}
-    </VisitorPage>
+    </MinimalLayout>
   );
 });

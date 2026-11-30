@@ -92,7 +92,7 @@ export function createProfileActions(initialTheme: CloudThemePreference, appHref
     }
     try {
       await loaded.signOutBrowserSession(userId, preferences.messages().signOutFailed);
-      window.location.href = "/auth/login";
+      window.location.href = "/auth/login?signedOut=1";
     } catch {
       toast.error(preferences.messages().signOutFailed);
       setSigningOut(false);

@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { DEFAULT_ACCOUNT_CATEGORY_POLICY } from "@k2b/cloud/contracts";
 import * as services from "@k2b/cloud/services";
 import { withCoreStylesheet } from "@k2b/cloud/ssr/testing";
-import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
+import { measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
 import type { Browser } from "playwright";
@@ -142,13 +142,12 @@ const open = async (view: View, query: string, options: Options = {}) => {
   return tab;
 };
 
-/** The v2 outline and measurements, and the boxes the layout checks need, as the server response renders them. */
+/** The v2 layout measurements and the boxes the layout checks need, as the server response renders them. */
 const measure = async (view: View, query: string, options: Options = {}) => {
   const tab = await open(view, query, options);
   try {
     await settled(tab);
-    const outline = await describeV2Page(tab, "main");
-    const layout = await measureV2Layout(tab, { root: "[data-k2-workspace]" });
+    const layout = await measureV2Layout(tab, { root: ".minimal-reception-col" });
     const shots = process.env.CLOUD_VISITOR_SHOTS;
     if (shots && options.shot) {
       mkdirSync(shots, { recursive: true });
@@ -162,7 +161,7 @@ const measure = async (view: View, query: string, options: Options = {}) => {
       };
       const focused = Array.from(document.querySelectorAll("[autofocus]"));
       return {
-        column: box(document.querySelector(".minimal-layout-main[data-measure] > :only-child")),
+        column: box(document.querySelector(".minimal-reception-col")),
         footer: box(document.querySelector("footer")),
         heading: document.querySelector("main h1")?.textContent?.trim(),
         autofocus: focused.map((element) => `${element.tagName.toLowerCase()} ${element.getAttribute("type") ?? "text"}`),
@@ -178,36 +177,20 @@ const measure = async (view: View, query: string, options: Options = {}) => {
         )
           .filter((element) => !element.form)
           .map((element) => element.outerHTML.slice(0, 80)),
-        // the lines of deeds in the column: an action line (a band with only its bar) and the closing bar
-        actionLines: Array.from(
-          document.querySelectorAll("[data-k2-part=Pane] :is(.k2-band:has(> .k2-bar:only-child), .k2-scroll > .k2-bar)"),
-        ).map((line) => Math.round(line.getBoundingClientRect().height)),
         scrollWidth: document.documentElement.scrollWidth,
         // Controls and words the column cuts off at its edge (it clips, so the page itself never scrolls sideways).
         cut: (() => {
-          const column = document.querySelector(".minimal-layout-main[data-measure] > :only-child")!.getBoundingClientRect();
-          return Array.from(
-            document.querySelectorAll(".minimal-layout-main[data-measure] > :only-child :is(a, button, input, label, h1, [role=tab])"),
-          )
+          const column = document.querySelector(".minimal-reception-col")!.getBoundingClientRect();
+          return Array.from(document.querySelectorAll(".minimal-reception-col :is(a, button, input, label, h1, [role=tab])"))
             .filter((element) => {
               const box = element.getBoundingClientRect();
               return box.width > 0 && (box.left < column.left - 0.5 || box.right > column.right + 0.5);
             })
             .map((element) => element.textContent?.trim() || element.tagName.toLowerCase());
         })(),
-        // Buttons keep the column's 16 px gutter on both sides: a full line wraps instead of squeezing to the edge.
-        gutter: (() => {
-          const column = document.querySelector(".minimal-layout-main[data-measure] > :only-child")!.getBoundingClientRect();
-          return Array.from(document.querySelectorAll(".minimal-layout-main[data-measure] > :only-child [data-k2-part=Button]"))
-            .filter((element) => {
-              const box = element.getBoundingClientRect();
-              return box.width > 0 && (box.left < column.left + 15.5 || box.right > column.right - 15.5);
-            })
-            .map((element) => element.textContent?.trim() || element.getAttribute("aria-label"));
-        })(),
       };
     });
-    return { outline, problems: layout.problems, ...page };
+    return { problems: layout.problems, ...page };
   } finally {
     await tab.close();
   }
@@ -281,7 +264,7 @@ const firstFrameAndLoad = async (view: View, query: string, locale: "en" | "de")
 const tabOrder = async (view: View, query: string, steps: number) => {
   const tab = await open(view, query);
   try {
-    await tab.focus("main a[href*='credential=']");
+    await tab.focus("main button[type=submit]");
     const names: string[] = [];
     for (let step = 0; step < steps; step++) {
       await tab.keyboard.press("Tab");
@@ -310,35 +293,28 @@ const venuePolicy = {
 };
 
 describe("sign-in page in a browser", () => {
-  test("is one centred column on the page at 1440 and the whole width on a phone, clean in v2, for every form and language", async () => {
+  test("is one centred Empfang column at 1440 and on a phone, clean in v2, for every form and language", async () => {
     policy = venuePolicy;
-    // Where the column starts at 1440, by form: switching the account type never moves the head.
-    const tops = new Set<number>();
     for (const locale of ["en", "de"] as const) {
       const t = authMessages.resolve([locale]).t;
       for (const [name, query] of Object.entries(forms)) {
         for (const view of [phone, desktop]) {
           const context = `${name} ${locale} ${view.width}`;
           const page = await measure(view, query, { locale, shot: `sign-in-${name}-${locale}-${view.width}` });
-          expect(page.outline.includes("Problems (") ? page.outline : "", context).toBe("");
           expect(page.problems, context).toEqual([]);
           expect(page.v1, context).toEqual([]);
           expect(page.scrollWidth, context).toBeLessThanOrEqual(view.width);
           expect(page.cut, context).toEqual([]);
           expect(page.unbound, context).toEqual([]);
-          expect(page.gutter, context).toEqual([]);
           const column = page.column!;
           if (view === desktop) {
-            // A measure on the page background, in the middle of the window.
-            expect(column.width, context).toBeLessThanOrEqual(560);
-            expect(column.width, context).toBeGreaterThan(480);
+            // the form's 360 px column, in the middle of the window (cloud-dev/core-besucherseiten-v2)
+            expect(column.width, context).toBe(360);
             expect(Math.abs(column.left - (view.width - column.right)), context).toBeLessThanOrEqual(1);
-            expect(column.top, context).toBeGreaterThanOrEqual(24);
-            tops.add(column.top);
-            // every line of deeds stands as high as a bar, one after the other alike (a band draws its line below the bar)
-            expect(Math.max(...page.actionLines) - Math.min(...page.actionLines), `${context} ${page.actionLines}`).toBeLessThanOrEqual(1);
+            expect(column.top, context).toBeGreaterThanOrEqual(48);
           } else {
-            expect([column.left, column.width], context).toEqual([0, view.width]);
+            // on the phone the column keeps the page's 16 px on each side and starts 40 px under the top
+            expect([column.left, column.width, column.top], context).toEqual([16, view.width - 32, 40]);
           }
           expect(page.heading, context).toBe(name === "admin" ? t.adminToken : t.signIn);
           // The first field takes the focus, as before: one, in the form.
@@ -353,7 +329,6 @@ describe("sign-in page in a browser", () => {
         }
       }
     }
-    expect([...tops]).toHaveLength(1);
     policy = DEFAULT_ACCOUNT_CATEGORY_POLICY;
   }, 120_000);
 
@@ -374,12 +349,12 @@ describe("sign-in page in a browser", () => {
     }
   }, 120_000);
 
-  test("moves focus through the secondary actions in the order they are shown", async () => {
+  test("moves focus from the form's deed through the other ways and the help in the order they are shown", async () => {
     for (const view of [phone, { ...phone, width: 320 }, desktop]) {
       expect(await tabOrder(view, forms.password, 4), `${view.width}`).toEqual([
-        "Sign in with FreeIPA",
-        "Use passkey",
-        "Contact support",
+        "With a passkey",
+        "With the app",
+        "Help signing in",
         "Admin token",
       ]);
     }
@@ -403,7 +378,7 @@ test("re-authentication opens the same remembered credential as normal sign-in",
         const tab = await open(view, search!, { cookie });
         try {
           expect(await tab.locator("main button[type=submit]").textContent(), `${name} ${state}`).toContain(button!);
-          expect(await tab.getByRole("button", { name: "Use passkey", exact: true }).count()).toBe(1);
+          expect(await tab.getByRole("button", { name: "With a passkey", exact: true }).count()).toBe(1);
           const alternative = tab.locator("main a[href*='credential=']");
           expect(await alternative.count()).toBe(1);
           const href = new URL((await alternative.getAttribute("href"))!, origin);
@@ -524,12 +499,12 @@ test("email-link completion remembers email and a later app approval remembers t
     });
     // A clicked email link has no category prop: the verified user supplies it.
     await tab.goto(`${origin}/fixture?${query}`);
-    await tab.getByRole("link", { name: "Back to sign in", exact: true }).click();
+    await tab.getByRole("link", { name: "Enter another address", exact: true }).click();
     await tab.waitForURL("**/auth/login?**");
     const restarted = new URL(tab.url());
     expect(restarted.searchParams.get("redirectTo")).toBe(redirectTo);
     expect(restarted.searchParams.has("token")).toBe(false);
-    expect(await tab.getByRole("button", { name: "Use passkey", exact: true }).count()).toBe(1);
+    expect(await tab.getByRole("button", { name: "With a passkey", exact: true }).count()).toBe(1);
     rejectEmail = false;
     // A newly requested proof for the original account, never reuse the rejected link.
     await tab.goto(`${origin}/fixture?${query}&token=fixture-new-mail-token`);

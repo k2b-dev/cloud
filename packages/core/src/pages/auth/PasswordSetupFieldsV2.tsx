@@ -1,11 +1,12 @@
 import { password } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Button, Dialog, Facts, Field, Input, Progress, Text } from "@k2b/ui/v2";
+import { Button, Dialog, Facts, Field, Input, Text } from "@k2b/ui/v2";
 import { type Accessor, createMemo, createSignal } from "solid-js";
+import { VisitFields, VisitStrength } from "../visitor.port";
 import { passwordSetupMessages } from "./password-setup-messages";
 
 /** How strong a password is, in the meter's tone beside its word: never a colour alone. */
-const strengthStatus = (score: number) => (score <= 1 ? ("bad" as const) : score === 2 ? ("warn" as const) : undefined);
+const strengthTone = (score: number) => (score <= 1 ? ("bad" as const) : score === 2 ? ("warn" as const) : ("ok" as const));
 
 /**
  * The new-password fields on a v2 page (reset and expired password): a new password with "Generate" at its end, its
@@ -48,48 +49,46 @@ export function PasswordSetupFieldsV2(props: {
 
   return (
     <>
-      <Field label={t().newPassword} hint={t().newPasswordDescription}>
-        <Input
-          form={props.form}
-          icon="lock-open"
-          type="password"
-          value={props.newPassword()}
-          onInput={(value) => {
-            props.onNewPasswordChange(value);
-            setFilled(false);
-          }}
-          autocomplete="new-password"
-          autofocus={props.autofocus}
-          end={<Button variant="ghost" icon="dice" label={t().generate} onClick={generate} />}
-        />
-      </Field>
-      <Facts
-        items={[
-          {
-            label: t().strength,
-            value: (
-              // one meter from the start, so nothing moves when typing begins: its fill, its tone and its word say the same
-              <Progress
-                value={props.newPassword().length > 0 ? strength().score + 1 : 0}
-                of={5}
-                label={props.newPassword().length > 0 ? words()[strength().score] : t().noPassword}
-                status={props.newPassword().length > 0 ? strengthStatus(strength().score) : undefined}
-              />
-            ),
-            hint: advice(),
-          },
-        ]}
-      />
-      <Field label={t().confirmPassword} hint={t().confirmPasswordDescription}>
-        <Input
-          form={props.form}
-          icon="lock-check"
-          type="password"
-          value={props.confirmPassword()}
-          onInput={props.onConfirmPasswordChange}
-          autocomplete="new-password"
-        />
-      </Field>
+      <VisitFields>
+        <div>
+          <Field label={t().newPassword}>
+            <Input
+              form={props.form}
+              icon="lock"
+              type="password"
+              value={props.newPassword()}
+              onInput={(value) => {
+                props.onNewPasswordChange(value);
+                setFilled(false);
+              }}
+              autocomplete="new-password"
+              autofocus={props.autofocus}
+              end={
+                <Button variant="ghost" icon="dice-5" onClick={generate}>
+                  {t().generate}
+                </Button>
+              }
+            />
+          </Field>
+          {/* one meter from the start, so nothing moves when typing begins: its fill, its tone and its word say the same */}
+          <VisitStrength
+            steps={props.newPassword().length > 0 ? strength().score + 1 : 0}
+            tone={props.newPassword().length > 0 ? strengthTone(strength().score) : "none"}
+            word={props.newPassword().length > 0 ? words()[strength().score] : undefined}
+            advice={advice()}
+          />
+        </div>
+        <Field label={t().confirmPassword} hint={t().confirmPasswordDescription}>
+          <Input
+            form={props.form}
+            icon="lock"
+            type="password"
+            value={props.confirmPassword()}
+            onInput={props.onConfirmPasswordChange}
+            autocomplete="new-password"
+          />
+        </Field>
+      </VisitFields>
       <Dialog
         title={t().passwordGenerated}
         open={generated() !== undefined}

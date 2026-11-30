@@ -1,9 +1,9 @@
 import { getLocale } from "@k2b/cloud/server";
-import { coreSettings } from "@k2b/cloud/services";
 import { normalizeRedirectTo } from "@k2b/cloud/shared";
+import { MinimalLayout } from "@k2b/cloud/ssr";
 import { ssr } from "../../../config";
 import { isSignOutOthersRetry } from "../../sign-out-others";
-import { VisitorPage } from "../../VisitorPage";
+import { VisitTask } from "../../visitor.port";
 import { authMessages } from "../messages";
 import NewPasswordForm from "./NewPasswordForm.island";
 
@@ -14,8 +14,6 @@ const USERNAME_MAX = 255;
 export default ssr(async (c) => {
   const locale = getLocale(c);
   const t = authMessages.resolve([locale]).t;
-  const rawAppName = await coreSettings.get<string>("app.name");
-  const appName = rawAppName || "My App";
   const params = new URL(c.req.url).searchParams;
   // only a suggestion for the editable name field, bounded like a FreeIPA user name
   const user = (params.get("ipa-uid") ?? "").slice(0, USERNAME_MAX);
@@ -23,8 +21,10 @@ export default ssr(async (c) => {
 
   c.get("page").title = t.setNewPassword;
   return () => (
-    <VisitorPage c={c} appName={appName} title={t.setNewPassword} description={t.expiredPasswordDescription}>
-      <NewPasswordForm defaultUsername={user} redirectTo={redirectTo} signOutFailed={isSignOutOthersRetry(params)} />
-    </VisitorPage>
+    <MinimalLayout c={c} ui="v2" reception={{ width: "form" }}>
+      <VisitTask title={t.setNewPassword} lede={t.expiredPasswordDescription}>
+        <NewPasswordForm defaultUsername={user} redirectTo={redirectTo} signOutFailed={isSignOutOthersRetry(params)} />
+      </VisitTask>
+    </MinimalLayout>
   );
 });

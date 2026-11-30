@@ -1,14 +1,16 @@
 import { apiClient } from "@k2b/cloud/clients/core";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Band, Button, Check, Field, Input, Notice, Text } from "@k2b/ui/v2";
+import { Button, Check, Field, Input, Notice } from "@k2b/ui/v2";
 import { createSignal, createUniqueId, Show } from "solid-js";
 import { signInAgainHref } from "../sign-out-others";
-import { FormActions } from "./FormActions";
+import { VisitAction, VisitGap, VisitQuiet } from "../visitor.port";
 import { afterSignInHref, confirmationRequestOptions } from "./login-redirect";
 import { authMessages } from "./messages";
+import { type SignInFrame, SignInTask } from "./SignInTask";
 
-export default function AdminLoginForm(props: { redirectTo?: string; requiresRecovery?: boolean }) {
+/** Sign-in with the emergency admin token of the installation, also to win back a disabled Login. */
+export default function AdminLoginForm(props: { frame: SignInFrame; redirectTo?: string; requiresRecovery?: boolean }) {
   const locale = useLocale();
   const t = () => authMessages.resolve([locale()]).t;
   const [token, setToken] = createSignal("");
@@ -37,7 +39,7 @@ export default function AdminLoginForm(props: { redirectTo?: string; requiresRec
   // the form stands apart and hidden; its fields and buttons name it, so no form box stands in the column
   const formId = createUniqueId();
   return (
-    <>
+    <SignInTask frame={props.frame} alone>
       <form
         id={formId}
         hidden
@@ -46,8 +48,8 @@ export default function AdminLoginForm(props: { redirectTo?: string; requiresRec
           mutation.mutate({});
         }}
       />
-      <Band>
-        <Field label={t().token}>
+      <VisitGap>
+        <Field label={t().token} hint={t().adminTokenHint} error={mutation.error()?.message}>
           <Input
             form={formId}
             icon="shield"
@@ -59,28 +61,29 @@ export default function AdminLoginForm(props: { redirectTo?: string; requiresRec
             autofocus
           />
         </Field>
-        <Text href={signInAgainHref(props.redirectTo)}>{t().backToSignIn}</Text>
-      </Band>
+      </VisitGap>
       <Show when={requiresRecovery()}>
-        <Notice tone="warn" title={t().restoreLoginTitle}>
-          <Check label={t().restoreLoginConfirmation} checked={restoreLocalLogin()} onChange={setRestoreLocalLogin} />
-        </Notice>
+        <VisitGap>
+          <Notice tone="warn" title={t().restoreLoginTitle} inset>
+            <Check label={t().restoreLoginConfirmation} checked={restoreLocalLogin()} onChange={setRestoreLocalLogin} />
+          </Notice>
+        </VisitGap>
       </Show>
-      <Show when={mutation.error()}>{(error) => <Notice tone="bad">{error().message}</Notice>}</Show>
-      <FormActions
-        end={
-          <Button
-            variant="primary"
-            type="submit"
-            form={formId}
-            icon="shield"
-            disabled={requiresRecovery() && !restoreLocalLogin()}
-            busy={mutation.loading()}
-          >
-            {mutation.loading() ? t().signingIn : t().signIn}
-          </Button>
-        }
-      />
-    </>
+      <VisitAction>
+        <Button
+          variant="primary"
+          type="submit"
+          form={formId}
+          icon="shield"
+          disabled={requiresRecovery() && !restoreLocalLogin()}
+          busy={mutation.loading()}
+        >
+          {t().signIn}
+        </Button>
+      </VisitAction>
+      <VisitQuiet href={signInAgainHref(props.redirectTo)} back>
+        {t().backToSignInLink}
+      </VisitQuiet>
+    </SignInTask>
   );
 }

@@ -2,11 +2,12 @@ import { type AccountCategory, resolveAccountCategoryLogin } from "@k2b/cloud/co
 import { auth, getLocale } from "@k2b/cloud/server";
 import { appApproval, coreSettings, readAccountCategoryPolicy } from "@k2b/cloud/services";
 import { normalizeRedirectTo, readLoginMethodFromCookieHeader } from "@k2b/cloud/shared";
-import { Band, Bar, Button, Inline, Notice, Tabs, Text } from "@k2b/ui/v2";
+import { MinimalLayout } from "@k2b/cloud/ssr";
+import { Notice } from "@k2b/ui/v2";
 import { ssr } from "../../config";
 import { useAppSignIn } from "../app-approval/availability";
 import { appApprovalMessages } from "../app-approval/messages";
-import { VisitorPage } from "../VisitorPage";
+import { VisitGap, VisitHelp, VisitTask } from "../visitor.port";
 import AdminLoginForm from "./AdminLoginForm.island";
 import AppLoginForm from "./AppLoginForm.island";
 import GuestLoginForm from "./GuestLoginForm.island";
@@ -14,7 +15,7 @@ import IdleSignOutFinish from "./IdleSignOutFinish.island";
 import LoginForm from "./LoginForm.island";
 import { isReauthenticationRequest } from "./login-redirect";
 import { authMessages } from "./messages";
-import PasskeyLoginButton from "./PasskeyLoginButton.island";
+import type { SignInFrame } from "./SignInTask";
 
 /** Login page. */
 export default ssr(async (c) => {
@@ -105,38 +106,48 @@ export default ssr(async (c) => {
             : null;
 
   c.get("page").title = t.signIn;
-  const title = confirmation?.reauthenticate ?? formTitle;
-  const description = confirmation?.recent ?? formSubtitle;
-  // Where app sign-in is set up, the password and email forms offer it as a link among their own.
-  const appAlternative =
-    approvalEnabled && !useApproval && !token && !isAdminLogin && activeMethod && activeMethod !== "email"
-      ? { href: credentialHref, label: t.useAppInstead }
-      : undefined;
-  // The account types as tabs: each is its own address, so reload and back show the same.
-  const categoryTabs =
-    !isAdminLogin && visibleCategories.length > 1 && !token
-      ? visibleCategories.map((category) => ({
-          label: categoryLabel(category),
-          href: buildMethodUrl(category),
-          current: category === activeMethod,
-        }))
-      : [];
+  // After a sign-out the page says so in place of its sentence: a shared workstation also says why.
+  const signedOut = signedOutIdle ? t.signedOutIdle : params.get("signedOut") === "1" ? t.signedOut : undefined;
+  const frame: SignInFrame = {
+    title: confirmation?.reauthenticate ?? formTitle,
+    lede: confirmation?.recent ?? formSubtitle ?? undefined,
+    ok: confirmation ? undefined : signedOut,
+    // The account types are values of one choice, each its own address: reload and back show the same.
+    kinds:
+      !isAdminLogin && visibleCategories.length > 1 && !token && activeMethod
+        ? {
+            label: t.accountKind,
+            value: activeMethod,
+            options: visibleCategories.map((category) => ({
+              value: category,
+              label: categoryLabel(category),
+              href: buildMethodUrl(category),
+            })),
+          }
+        : undefined,
+    passkey: showPasskey ? { redirectTo, forget: sharedWorkstation } : undefined,
+    // Where app sign-in is set up, the password and email forms offer it among the other ways.
+    app:
+      approvalEnabled && !useApproval && !token && !isAdminLogin && activeMethod && activeMethod !== "email"
+        ? { href: credentialHref, label: t.withApp }
+        : undefined,
+    note: sharedWorkstation && !signedOutIdle ? t.sharedWorkstationHint : undefined,
+    help: isAdminLogin
+      ? []
+      : [
+          { label: t.signInHelp, href: supportHref },
+          { label: t.adminToken, href: adminHref },
+        ],
+  };
 
   return () => (
-    <VisitorPage c={c} appName={appName} title={title} description={description}>
-      {categoryTabs.length > 0 && <Bar start={<Tabs label={t.fallbackMethod} items={categoryTabs} />} />}
-      {signedOutIdle && (
-        <>
-          <IdleSignOutFinish />
-          <Notice tone="note" icon="clock">
-            {t.signedOutIdle}
-          </Notice>
-        </>
-      )}
+    <MinimalLayout c={c} ui="v2" reception={{ width: "form" }}>
+      {signedOutIdle && <IdleSignOutFinish />}
       {isAdminLogin ? (
-        <AdminLoginForm redirectTo={redirectTo} requiresRecovery={!policy.login.enabled} />
+        <AdminLoginForm frame={frame} redirectTo={redirectTo} requiresRecovery={!policy.login.enabled} />
       ) : useApproval && activeMethod ? (
         <AppLoginForm
+          frame={frame}
           category={activeMethod}
           redirectTo={redirectTo}
           fallback={{ href: credentialHref, label: activeMethod === "freeipa" ? t.usePasswordInstead : t.useEmailInstead }}
@@ -144,49 +155,32 @@ export default ssr(async (c) => {
         />
       ) : isEmailLogin ? (
         <GuestLoginForm
+          frame={frame}
           redirectTo={redirectTo}
           token={token}
           category={activeMethod === "guest" || activeMethod === "login" ? activeMethod : undefined}
           allowSelfRegistration={allowSelfRegistration && policy.guest.enabled && activeMethod !== "login"}
           forget={sharedWorkstation}
-          alternative={token ? undefined : appAlternative}
         />
       ) : activeMethod === "freeipa" ? (
         <LoginForm
+          frame={frame}
           redirectTo={redirectTo}
           showBanner={hasBanner === "true"}
           defaultUsername={ipaUid}
           appName={appName}
           forget={sharedWorkstation}
-          alternative={appAlternative}
         />
       ) : (
-        <Notice tone="warn">{t.noLoginAvailable}</Notice>
+        <VisitTask title={frame.title}>
+          <VisitGap>
+            <Notice tone="warn" inset>
+              {t.noLoginAvailable}
+            </Notice>
+          </VisitGap>
+          <VisitHelp links={frame.help} />
+        </VisitTask>
       )}
-      {sharedWorkstation && !signedOutIdle && (
-        <Band>
-          <Text type="meta" muted>
-            {t.sharedWorkstationHint}
-          </Text>
-        </Band>
-      )}
-      {!isAdminLogin && !token && (
-        // One line in the flow of the column, from the text edge, in the size of the bar above; it wraps on a narrow
-        // phone, never a staircase.
-        <Bar
-          start={
-            <Inline>
-              {showPasskey && <PasskeyLoginButton redirectTo={redirectTo} forget={sharedWorkstation} />}
-              <Button variant="ghost" icon="lifebuoy" href={supportHref}>
-                {t.contactSupport}
-              </Button>
-              <Button variant="ghost" icon="shield" href={adminHref}>
-                {t.adminToken}
-              </Button>
-            </Inline>
-          }
-        />
-      )}
-    </VisitorPage>
+    </MinimalLayout>
   );
 });

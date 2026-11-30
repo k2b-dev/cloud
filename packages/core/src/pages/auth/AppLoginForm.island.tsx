@@ -1,17 +1,23 @@
 import { type AccountCategory, AppLoginStartResultSchema, AppLoginStatusSchema } from "@k2b/cloud/contracts";
 import { cookies } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
-import { Band, Button, CodeFigure, Field, Input, Notice, Text } from "@k2b/ui/v2";
+import { Button, Field, Input, Notice } from "@k2b/ui/v2";
 import { createSignal, createUniqueId, onCleanup, onMount, Show } from "solid-js";
 import type { z } from "zod";
 import { FREEIPA_APP_SIGN_IN_COOKIE, LOGIN_EMAIL_SIGN_IN_COOKIE } from "../app-approval/availability";
 import { ApprovalError, approvalApi, approvalRequestOptions, checked, parsed, pollApproval } from "../app-approval/client";
 import ApprovalFeedbackV2 from "../app-approval/FeedbackV2";
 import { appApprovalMessages } from "../app-approval/messages";
-import { FormActions } from "./FormActions";
+import { VisitAction, VisitCode, VisitGap, VisitQuiet, VisitWaiting } from "../visitor.port";
 import { afterSignInHref, confirmationRequestOptions } from "./login-redirect";
+import { type SignInFrame, SignInTask } from "./SignInTask";
 
+/**
+ * Sign-in by the paired app: the account, then the code to compare while the app asks; the password or email link of
+ * the same account stays one quiet link away.
+ */
 export default function AppLoginForm(props: {
+  frame: SignInFrame;
   category: AccountCategory;
   redirectTo?: string;
   fallback?: { href: string; label: string };
@@ -143,35 +149,37 @@ export default function AppLoginForm(props: {
       if (!disposed) setBusy(false);
     }
   };
-  // The password or email form for the same account, beside the form's own action; not while a request starts.
+  // The password or email form for the same account, under the form's own action; not while a request starts.
   // a link like every other way out of a visitor form; following it drops the pending request
-  const fallbackButton = () => (!busy() && props.fallback ? <Text href={props.fallback.href}>{props.fallback.label}</Text> : undefined);
-  onMount(() => {
-    const leave = (event: MouseEvent) => {
-      const link = event.target instanceof Element ? event.target.closest("a") : null;
-      if (link && props.fallback && link.getAttribute("href") === props.fallback.href) clear();
-    };
-    document.addEventListener("click", leave, true);
-    onCleanup(() => document.removeEventListener("click", leave, true));
-  });
+  const fallbackLink = () =>
+    !busy() && props.fallback ? (
+      <VisitQuiet href={props.fallback.href} onClick={clear}>
+        {props.fallback.label}
+      </VisitQuiet>
+    ) : undefined;
   // the form stands apart and hidden; its fields and buttons name it, so no form box stands in the column
   const formId = createUniqueId();
   return (
-    <>
+    // while the app asks, the task waits for it alone: no kinds and no other ways
+    <SignInTask frame={props.frame} alone={pending() !== undefined || signedIn()}>
       <ApprovalFeedbackV2 error={error()} />
       <Show when={message()}>
         {(key) => (
-          <Notice tone="warn">
-            <span role="status">{t()[key()]}</span>
-          </Notice>
+          <VisitGap>
+            <Notice tone="warn" inset>
+              <span role="status">{t()[key()]}</span>
+            </Notice>
+          </VisitGap>
         )}
       </Show>
       <Show
         when={!signedIn()}
         fallback={
-          <Notice tone="note" icon="circle-check">
-            <span role="status">{t().signedIn}</span>
-          </Notice>
+          <VisitGap>
+            <Notice tone="note" icon="circle-check" inset>
+              <span role="status">{t().signedIn}</span>
+            </Notice>
+          </VisitGap>
         }
       >
         <Show
@@ -186,7 +194,7 @@ export default function AppLoginForm(props: {
                   void start();
                 }}
               />
-              <Band>
+              <VisitGap>
                 <Field label={t().identifier} required>
                   <Input
                     form={formId}
@@ -201,45 +209,37 @@ export default function AppLoginForm(props: {
                     autofocus
                   />
                 </Field>
-                {fallbackButton()}
-              </Band>
-              <FormActions
-                end={
-                  <Button variant="primary" type="submit" form={formId} busy={busy()} disabled={!identifier().trim()}>
-                    {t().signIn}
-                  </Button>
-                }
-              />
+              </VisitGap>
+              <VisitAction>
+                <Button variant="primary" type="submit" form={formId} busy={busy()} disabled={!identifier().trim()}>
+                  {t().signIn}
+                </Button>
+              </VisitAction>
+              {fallbackLink()}
             </>
           }
         >
           {(request) => (
             <>
-              <Band>
-                {/* the same code as on the phone, grouped by three like Cloud Login shows it; read out when it comes */}
-                <div role="status" aria-live="polite">
-                  <Text muted>{t().waiting}</Text>
-                  <CodeFigure value={request().comparison} label={t().comparison} />
-                </div>
-                {fallbackButton()}
-              </Band>
-              <FormActions
-                end={
-                  <Button
-                    disabled={busy()}
-                    onClick={() => {
-                      clear();
-                      setMessage(undefined);
-                    }}
-                  >
-                    {t().cancelWait}
-                  </Button>
-                }
-              />
+              {/* the same code as on the phone, grouped by three like Cloud Login shows it; read out when it comes */}
+              <VisitCode label={t().comparison} code={request().comparison} hint={t().waiting} />
+              <VisitWaiting>{identifier().trim() ? `${t().waitingForApp} · ${identifier().trim()}` : t().waitingForApp}</VisitWaiting>
+              <VisitAction>
+                <Button
+                  disabled={busy()}
+                  onClick={() => {
+                    clear();
+                    setMessage(undefined);
+                  }}
+                >
+                  {t().cancelWait}
+                </Button>
+              </VisitAction>
+              {fallbackLink()}
             </>
           )}
         </Show>
       </Show>
-    </>
+    </SignInTask>
   );
 }

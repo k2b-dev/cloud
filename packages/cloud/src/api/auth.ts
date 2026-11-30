@@ -66,7 +66,8 @@ export const createAuthRoutes = (notificationSender: AuthNotificationSender) =>
       describeRoute({
         tags: ["Auth"],
         summary: "Login via FreeIPA",
-        description: "Authenticate with FreeIPA username and password. Returns a session token and sets a session cookie.",
+        description:
+          "Authenticate with FreeIPA username and password. Returns a session token and sets a session cookie. A failure carries its stable reason as `code` (such as `invalid_credentials`, `account_locked` or `sync_unavailable`) beside an English `message`.",
         responses: {
           200: jsonResponse(AuthResponseSchema, "Login successful"),
           401: jsonResponse(ErrorResponseSchema, "Invalid username or password"),
@@ -91,7 +92,8 @@ export const createAuthRoutes = (notificationSender: AuthNotificationSender) =>
             uid: username,
             reason: loginResult.reason,
           });
-          return c.json({ message: loginResult.message }, loginResult.status);
+          // `code` is the stable reason (such as `invalid_credentials`): the page says it in its own language.
+          return c.json({ message: loginResult.message, code: loginResult.reason }, loginResult.status);
         }
 
         // Issue through the configured migration gate (legacy opaque or JWT family).

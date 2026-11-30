@@ -2,6 +2,7 @@ import { useLocale } from "@k2b/ui";
 import { Notice } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import { retrySignOutOthers, signOutOthersRetryPath } from "../sign-out-others";
+import { VisitGap } from "../visitor.port";
 import { afterSignInHref } from "./login-redirect";
 import { authMessages } from "./messages";
 
@@ -21,15 +22,18 @@ export function SignOutOthersRecovery(props: { redirectTo?: string }) {
   };
 
   return (
-    <Notice
-      tone="bad"
-      title={t().passwordChangedSignOutFailed}
-      actions={[
-        { label: retrying() ? t().signingOutOthers : t().tryAgain, icon: "refresh", disabled: retrying(), onClick: () => void retry() },
-        { label: t().continueWithoutSignOut, href: afterSignInHref(props.redirectTo) },
-      ]}
-    >
-      <span role="alert">{t().signOutOthersRetryHint}</span>
-    </Notice>
+    <VisitGap>
+      <Notice
+        tone="bad"
+        inset
+        title={t().passwordChangedSignOutFailed}
+        actions={[
+          { label: retrying() ? t().signingOutOthers : t().tryAgain, icon: "refresh", disabled: retrying(), onClick: () => void retry() },
+          { label: t().continueWithoutSignOut, href: afterSignInHref(props.redirectTo) },
+        ]}
+      >
+        <span role="alert">{t().signOutOthersRetryHint}</span>
+      </Notice>
+    </VisitGap>
   );
 }

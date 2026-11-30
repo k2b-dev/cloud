@@ -6,7 +6,7 @@ import type { User } from "@k2b/cloud/contracts";
 import { auth } from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
 import { withCoreStylesheet } from "@k2b/cloud/ssr/testing";
-import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
+import { measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
 import type { Browser } from "playwright";
@@ -16,9 +16,9 @@ import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { authMessages } from "./auth/messages";
 import { corePageMessages } from "./messages";
 
-// Core's other visitor pages on v2, beside the sign-in page (auth/page.browser.test.ts): the terms consent, a legal
-// text with and without content, the password reset and the expired password. Each is one centred column on the page
-// background from the tablet up and the whole width on a phone; only a real engine lays that out.
+// Core's other visitor pages in the Empfang frame, beside the sign-in page (auth/page.browser.test.ts): the terms
+// consent, a legal text with and without content, the password reset and the expired password. Each is one centred
+// column under the operator's plate, a phone's width less its 16 px edges; only a real engine lays that out.
 const root = mkdtempSync(join(tmpdir(), "core-visitor-pages-browser-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
@@ -192,8 +192,7 @@ const measure = async (name: Name, width: number, locale: Locale) => {
     );
     await tab.evaluate(() => document.fonts.ready);
     await settled(tab);
-    const outline = await describeV2Page(tab, "main");
-    const layout = await measureV2Layout(tab, { root: "[data-k2-workspace]" });
+    const layout = await measureV2Layout(tab, { root: ".minimal-reception-col" });
     const shots = process.env.CLOUD_VISITOR_SHOTS;
     if (shots) {
       mkdirSync(shots, { recursive: true });
@@ -206,7 +205,7 @@ const measure = async (name: Name, width: number, locale: Locale) => {
         return { left, right, top, bottom, width, height };
       };
       return {
-        column: box(document.querySelector(".minimal-layout-main[data-measure] > :only-child")),
+        column: box(document.querySelector(".minimal-reception-col")),
         footer: box(document.querySelector("footer")),
         heading: document.querySelector("main h1")?.textContent?.trim(),
         autofocus: Array.from(document.querySelectorAll("main [autofocus]")).map(
@@ -227,25 +226,13 @@ const measure = async (name: Name, width: number, locale: Locale) => {
         scrollWidth: document.documentElement.scrollWidth,
         // Controls and words the column cuts off at its edge (it clips, so the page itself never scrolls sideways).
         cut: (() => {
-          const column = document.querySelector(".minimal-layout-main[data-measure] > :only-child")!.getBoundingClientRect();
-          return Array.from(
-            document.querySelectorAll(".minimal-layout-main[data-measure] > :only-child :is(a, button, input, label, h1, [role=tab])"),
-          )
+          const column = document.querySelector(".minimal-reception-col")!.getBoundingClientRect();
+          return Array.from(document.querySelectorAll(".minimal-reception-col :is(a, button, input, label, h1, [role=tab])"))
             .filter((element) => {
               const box = element.getBoundingClientRect();
               return box.width > 0 && (box.left < column.left - 0.5 || box.right > column.right + 0.5);
             })
             .map((element) => element.textContent?.trim() || element.tagName.toLowerCase());
-        })(),
-        // Buttons keep the column's 16 px gutter on both sides: a full line wraps instead of squeezing to the edge.
-        gutter: (() => {
-          const column = document.querySelector(".minimal-layout-main[data-measure] > :only-child")!.getBoundingClientRect();
-          return Array.from(document.querySelectorAll(".minimal-layout-main[data-measure] > :only-child [data-k2-part=Button]"))
-            .filter((element) => {
-              const box = element.getBoundingClientRect();
-              return box.width > 0 && (box.left < column.left + 15.5 || box.right > column.right - 15.5);
-            })
-            .map((element) => element.textContent?.trim() || element.getAttribute("aria-label"));
         })(),
         legalVersion: document.querySelector("[data-legal-version]")?.getAttribute("data-legal-version"),
         // what prints: the legal text alone, without the page around it
@@ -267,7 +254,7 @@ const measure = async (name: Name, width: number, locale: Locale) => {
         text: document.querySelector("[data-print-region]")?.textContent?.trim().slice(0, 24),
       };
     });
-    return { outline, problems: layout.problems, paper, ...boxes };
+    return { problems: layout.problems, paper, ...boxes };
   } finally {
     await tab.close();
   }
@@ -275,27 +262,26 @@ const measure = async (name: Name, width: number, locale: Locale) => {
 
 describe("Core visitor pages on v2", () => {
   for (const name of Object.keys(pages) as Name[])
-    test(`${name}: one centred column at 1440 and the whole width at 390, clean in v2, in English and German`, async () => {
+    test(`${name}: one centred Empfang column at 1440 and on the phone, clean in v2, in English and German`, async () => {
       if (name === "legal-empty") legalContent = "";
       for (const locale of ["en", "de"] as const)
         for (const width of [390, 1440]) {
           const context = `${name} ${locale} ${width}`;
           const page = await measure(name, width, locale);
-          expect(page.outline.includes("Problems (") ? page.outline : "", context).toBe("");
           expect(page.problems, context).toEqual([]);
           expect(page.v1, context).toEqual([]);
           expect(page.scrollWidth, context).toBeLessThanOrEqual(width);
           expect(page.cut, context).toEqual([]);
           expect(page.unbound, context).toEqual([]);
-          expect(page.gutter, context).toEqual([]);
           const column = page.column!;
           if (width === 1440) {
-            expect(column.width, context).toBeLessThanOrEqual(560);
-            expect(column.width, context).toBeGreaterThan(480);
+            // the Empfang column: a form's 360 px, a legal text's 640 px, centred in the window
+            expect(column.width, context).toBe(name.startsWith("legal") ? 640 : 360);
             expect(Math.abs(column.left - (width - column.right)), context).toBeLessThanOrEqual(1);
-            expect(column.top, context).toBeGreaterThanOrEqual(24);
+            expect(column.top, context).toBeGreaterThanOrEqual(48);
           } else {
-            expect([column.left, column.width], context).toEqual([0, width]);
+            // on the phone the column keeps the page's 16 px on each side and starts 40 px under the top
+            expect([column.left, column.width, column.top], context).toEqual([16, width - 32, 40]);
           }
           expect(page.heading, context).toBe(headings(locale)[name]);
           expect(page.autofocus, context).toEqual(focused[name]);

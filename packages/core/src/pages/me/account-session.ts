@@ -8,5 +8,6 @@ export const signOutCurrentSession = async (
 ): Promise<void> => {
   await signOutBrowserSession(userId, errorMessage);
   const redirectTo = normalizeRedirectTo(returnTo);
-  window.location.href = redirectTo ? `/auth/login?${new URLSearchParams({ redirectTo })}` : "/auth/login";
+  // the sign-in page says "signed out" in place of its sentence
+  window.location.href = `/auth/login?${new URLSearchParams(redirectTo ? { signedOut: "1", redirectTo } : { signedOut: "1" })}`;
 };
