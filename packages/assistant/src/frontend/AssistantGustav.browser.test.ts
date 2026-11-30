@@ -824,8 +824,8 @@ describe("Gustav", () => {
         await until(async () => (await appRows(h.page)).some((row) => row.includes(LONG.title)));
         await settled(h.page);
         if (view === desktop) {
-          // The name leads its row's link (mockup screen 2: mark, name, then its schedule and last run on the same line).
-          const title = appsPane(h.page).locator(`a.ga-cellnm b:text-is("${LONG.title}")`);
+          // The name is its row's link and stays on one line (mockup code-projekte v21: name, its schedule below it).
+          const title = appsPane(h.page).locator(`table a.cp-ttl:text-is("${LONG.title}")`);
           const lines = await title.evaluate((element) =>
             Math.round(element.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(element).lineHeight)),
           );

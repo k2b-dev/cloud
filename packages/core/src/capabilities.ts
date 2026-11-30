@@ -859,6 +859,8 @@ export const aiCapabilities = defineCapabilities({
       description: "Count succeeded and failed runs of one readable Code per local day, at most 30 days up to today.",
       ...codeQueryContracts.runDays,
       openWorld: false,
+      // The chart of a Code page; Code itself never needs it, so it stays out of the Code SDK and its tool budget.
+      code: false,
       run: (input, context) => runCodeQuery(context, (ctx) => countCodeRunDays(input, ctx)),
     },
     "code.run.count": {

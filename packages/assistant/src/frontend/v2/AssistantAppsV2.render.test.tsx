@@ -50,8 +50,8 @@ describe("Code list on v2", () => {
     const html = list("normal");
     const text = visible(html);
     expect(text).toContain("4 Code-Projekte");
-    // Gustav's own deed is plum in every app: it stands in an ai scope.
-    expect(html).toMatch(/data-k2b-primary="ai"[\s\S]*?Mit Gustav anlegen/);
+    // Gustav's own deed is the list's primary; the page's ai scope makes it plum (the browser test reads its colour).
+    expect(html).toMatch(/data-variant="primary"[^>]*>[\s\S]*?Mit Gustav anlegen/);
     // The table's columns as the mockup names them, and the group "Dein Code" with its count.
     for (const head of ["Projekt", "Zustand", "Letzter Lauf", "Seiten"]) expect(html).toContain(`>${head}</th>`);
     expect(text).toContain("Dein Code 4");
