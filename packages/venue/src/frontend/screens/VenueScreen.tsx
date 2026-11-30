@@ -130,7 +130,7 @@ export default function VenueScreen(props: VenueWorkspaceProps) {
       if (success) toast(success, { status: "ok" });
       return true;
     } catch {
-      toast(t().savedRefreshFailed, { status: "bad" });
+      toast(t().savedNotRefreshed, { status: "bad" });
       return false;
     }
   };

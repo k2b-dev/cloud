@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { launchBrowser } from "../../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../ui/test/browser";
 
 type Browser = Awaited<ReturnType<typeof launchBrowser>>;
 type Page = Awaited<ReturnType<Browser["newPage"]>>;
@@ -112,6 +112,7 @@ test("the rating line names the day, the rating and the count on keyboard", asyn
 
     expect(text).toContain("Bewertungen: 2");
     // Inspection draws over the plot; the charts keep their place and size.
+    await settled(page);
     expect(await boxes(page)).toEqual(before);
   } finally {
     await page.close();

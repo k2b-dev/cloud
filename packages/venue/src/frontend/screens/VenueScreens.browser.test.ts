@@ -222,12 +222,12 @@ describe("Venue on v2", () => {
   test("the overview lists the next shifts by day and the venues with how they stand; a shift opens in its schedule", async () => {
     const { context, tab, errors } = await open(desktop, "/app/venue");
     try {
-      expect(await tab.getByText("5 Schichten in den nächsten 14 Tagen").isVisible()).toBe(true);
+      await tab.getByText("5 Schichten in den nächsten 14 Tagen").waitFor({ state: "visible" });
       expect((await tab.locator('[data-k2-part="StatusRow"]').innerText()).replace(/\s+/g, " ")).toContain("an 4 Standorten");
       // Wednesday 25 Nov is today: tonight's bar, tomorrow's lunch, then the days by name with their date
       const day = (name: string) => tab.getByRole("region", { name, exact: true });
       expect(await day("Heute").innerText()).toContain("Mi., 25. Nov.");
-      expect(await day("Heute").getByRole("link", { name: "Theke" }).isVisible()).toBe(true);
+      await day("Heute").getByRole("link", { name: "Theke" }).waitFor({ state: "visible" });
       expect(await day("Heute").innerText()).toContain("20:00–00:00 · Kellerbar");
       expect(await day("Morgen").innerText()).toContain("Mittagstheke");
       expect(await day("Mittwoch").innerText()).toContain("2. Dez.");
@@ -279,7 +279,7 @@ describe("Venue on v2", () => {
       await tab.keyboard.press("Enter");
       await tab.waitForURL(`${origin}/app/venue?q=nichts`);
       await tab.waitForSelector('body[data-ready="true"]');
-      expect(await tab.getByText("Keine passenden Standorte").isVisible()).toBe(true);
+      await tab.getByText("Keine passenden Standorte").waitFor({ state: "visible" });
       expect(await tab.getByRole("link", { name: "Suche löschen" }).getAttribute("href")).toBe("/app/venue");
       expect(errors).toEqual([]);
     } finally {
@@ -287,7 +287,7 @@ describe("Venue on v2", () => {
     }
     const quiet = await open(desktop, "/app/venue", { variant: "noshifts" });
     try {
-      expect(await quiet.tab.getByText("Keine Schicht in den nächsten 14 Tagen").isVisible()).toBe(true);
+      await quiet.tab.getByText("Keine Schicht in den nächsten 14 Tagen").waitFor({ state: "visible" });
       expect(await quiet.tab.getByRole("link", { name: "Zum Schichtplan" }).getAttribute("href")).toBe("/app/venue/Cafe01/shifts");
       expect(quiet.errors).toEqual([]);
     } finally {
@@ -295,9 +295,9 @@ describe("Venue on v2", () => {
     }
     const first = await open(desktop, "/app/venue", { variant: "empty" });
     try {
-      expect(await first.tab.getByText("Noch keine Standorte").isVisible()).toBe(true);
+      await first.tab.getByText("Noch keine Standorte").waitFor({ state: "visible" });
       await first.tab.getByRole("button", { name: "Neuer Standort" }).click();
-      expect(await first.tab.getByRole("dialog").isVisible()).toBe(true);
+      await first.tab.getByRole("dialog").waitFor({ state: "visible" });
       expect(first.errors).toEqual([]);
     } finally {
       await first.context.close();
@@ -373,7 +373,7 @@ describe("Venue on v2", () => {
       await settled(tab);
       expect(await tab.locator(':text-is("Mittagstheke"):visible').count()).toBeGreaterThan(0);
       const back = tab.getByRole("link", { name: "Schichtplan" }).first();
-      expect(await back.isVisible()).toBe(true);
+      await back.waitFor({ state: "visible" });
       expect((await measureV2Layout(tab, { root: "#root" })).problems).toEqual([]);
       // the way back is a tap too, and closes the shift
       await back.tap();
@@ -438,7 +438,7 @@ describe("Venue on v2", () => {
   test("access that nobody has yet says so once, and lists people with faces and groups with their symbol", async () => {
     const alone = await open(desktop, "/app/venue/Cafe01/settings/access", { variant: "alone" });
     try {
-      expect(await alone.tab.getByText("Noch niemand hat Zugriff.").isVisible()).toBe(true);
+      await alone.tab.getByText("Noch niemand hat Zugriff.").waitFor({ state: "visible" });
       expect(alone.errors).toEqual([]);
     } finally {
       await alone.context.close();

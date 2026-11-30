@@ -107,6 +107,7 @@ export const venueMessages = i18n.define({
       noFeedbackWithComment: ({ count }: { count: number }) => `No rating with a comment in the last ${count} days.`,
       ratingsPerDay: "Ratings per day",
       signupFailed: "Could not take the shift.",
+      savedNotRefreshed: "Saved, but the venue could not be refreshed.",
       savedRefreshFailed:
         "The change was saved, but the venue could not be refreshed. Use Retry in the workspace before making another change.",
       addSectionFailed: "Failed to add public section.",
@@ -706,6 +707,7 @@ export const venueMessages = i18n.define({
       noFeedbackWithComment: ({ count }) => `Keine Bewertung mit Kommentar in den letzten ${count} Tagen.`,
       ratingsPerDay: "Bewertungen pro Tag",
       signupFailed: "Die Schicht konnte nicht übernommen werden.",
+      savedNotRefreshed: "Gespeichert, aber der Standort konnte nicht aktualisiert werden.",
       savedRefreshFailed:
         "Die Änderung wurde gespeichert, aber der Standort konnte nicht aktualisiert werden. Verwende im Arbeitsbereich „Erneut versuchen“, bevor du weitere Änderungen vornimmst.",
       addSectionFailed: "Der öffentliche Abschnitt konnte nicht hinzugefügt werden.",
