@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { toJSON } from "seroval";
@@ -18,15 +18,21 @@ let root: string;
 let origin: string;
 let railId: string;
 let pageId: string;
-/** Every page request the server saw: path and whether it was a prefetch. */
+/** Every page request the server saw: path and whether it was an early request. */
 let seen: { path: string; prefetch: boolean }[] = [];
 /** Bumped by POST /api/write: pages show it, so a stale page is visible. */
 let revision = 0;
+/** Early requests the test holds; each answers with the revision it saw when it arrived. */
+const held = new Set<() => void>();
+const releaseHeld = () => {
+  for (const release of held) release();
+  held.clear();
+};
 const wrapper = (id: string, props: unknown, body: string) =>
   `<solid-island data-id="${id}"><!--ssr-props:${JSON.stringify(toJSON(props))}-->${body}</solid-island>`;
-const html = (label: string) => `<!doctype html><html lang="en"><head><title>${label}</title></head><body>
+const html = (label: string, seenRevision: number) => `<!doctype html><html lang="en"><head><title>${label}</title></head><body>
   <div data-nav-shell="sig" data-nav-scope="/app">${wrapper(railId, {}, "")}
-  <main data-nav-root><h1>${label}</h1>${wrapper(pageId, { label, revision }, "")}</main></div>
+  <main data-nav-root><h1>${label}</h1>${wrapper(pageId, { label, revision: seenRevision }, "")}</main></div>
   <script type="module" data-ssr-assets="/_ssr">document.querySelectorAll('solid-island').forEach(e=>import('/_ssr/'+e.dataset.id+'.js'));</script>
   </body></html>`;
 beforeAll(async () => {
@@ -36,7 +42,7 @@ beforeAll(async () => {
   writeFileSync(
     rail,
     `import { onMount, onCleanup } from "solid-js";
-    import { installPageSwap, Link } from ${JSON.stringify(resolve(import.meta.dir, "../../src/nav.ts"))};
+    import { announceSessionChange, installPageSwap, Link } from ${JSON.stringify(resolve(import.meta.dir, "../../src/nav.ts"))};
     export default function Rail() {
       onMount(() => { onCleanup(installPageSwap({ prefetch: true })); document.documentElement.dataset.ready = "yes"; });
       return <nav>
@@ -50,7 +56,7 @@ beforeAll(async () => {
         <a id="outside" href="/outside">outside</a>
         <a id="self" href="/app/a">self</a>
         <Link id="owned" href="/app/owned" onNavigate={(nav) => nav.push()}>owned</Link>
-        <button id="write" onClick={() => void fetch("/api/write", { method: "POST" })}>write</button>
+        <button id="session" onClick={() => announceSessionChange()}>session</button>
       </nav>;
     }`,
   );
@@ -72,8 +78,16 @@ beforeAll(async () => {
         return Response.json({ revision });
       }
       if (url.pathname === "/favicon.ico") return new Response(null, { status: 404 });
-      seen.push({ path: url.pathname, prefetch: request.headers.get("purpose") === "prefetch" });
-      return new Response(html(url.pathname.split("/").at(-1)!), { headers: { "content-type": "text/html" } });
+      const prefetch = request.headers.get("purpose") === "prefetch";
+      seen.push({ path: url.pathname, prefetch });
+      const seenRevision = revision;
+      const label = url.pathname.split("/").at(-1)!;
+      if (prefetch && url.searchParams.has("hold")) {
+        const { promise, resolve } = Promise.withResolvers<void>();
+        held.add(resolve);
+        await promise;
+      }
+      return new Response(html(label, seenRevision), { headers: { "content-type": "text/html" } });
     },
   });
   origin = `http://127.0.0.1:${server.port}`;
@@ -83,10 +97,12 @@ beforeEach(() => {
   seen = [];
   revision = 0;
 });
+afterEach(releaseHeld);
 afterAll(async () => {
   try {
     await browser?.close();
   } finally {
+    releaseHeld();
     try {
       await server?.stop(true);
     } finally {
@@ -109,23 +125,33 @@ const documents = (page: Page) => {
 };
 const shows = (page: Page, text: string) =>
   page.waitForFunction((expected) => document.querySelector("main [data-mounted]")?.textContent === expected, text);
-/** Waits until the server answered the prefetch of `path`. */
-const prefetched = (page: Page, path: string) =>
+const early = (page: Page, path: string) =>
+  page.waitForRequest((request) => new URL(request.url()).pathname === path && request.headers().purpose === "prefetch");
+/** The server answered the early request of `path`, so it also recorded it. */
+const answered = (page: Page, path: string) =>
   page.waitForResponse((response) => new URL(response.url()).pathname === path && response.request().headers().purpose === "prefetch");
 
-test(`${browserName}: resting on a link prefetches it once, and the click swaps without another request`, async () => {
+test(`${browserName}: resting on a link fetches nothing; its press starts the click's request, and the click uses it`, async () => {
   const context = await browser.newContext();
   try {
     const page = await context.newPage();
     await open(page);
     const loads = documents(page);
-    const answered = prefetched(page, "/app/b");
     await page.hover("#b");
-    await answered;
-    expect(seen).toEqual([{ path: "/app/b", prefetch: true }]);
-    await page.click("#b");
+    // A probe the prefetcher does take shows that the hover's time passed without a request.
+    const probe = early(page, "/app/c");
+    await page.dispatchEvent("#c", "pointerdown", { button: 0, isPrimary: true, pointerType: "mouse" });
+    await probe;
+    await page.hover("#b");
+    const pressed = early(page, "/app/b");
+    await page.mouse.down();
+    await pressed;
+    await page.mouse.up();
     await shows(page, "b r0");
-    expect(seen).toEqual([{ path: "/app/b", prefetch: true }]);
+    expect(seen).toEqual([
+      { path: "/app/c", prefetch: true },
+      { path: "/app/b", prefetch: true },
+    ]);
     expect(loads).toEqual([]);
     expect(await page.evaluate(() => location.pathname)).toBe("/app/b");
   } finally {
@@ -133,7 +159,7 @@ test(`${browserName}: resting on a link prefetches it once, and the click swaps 
   }
 });
 
-test(`${browserName}: a touch prefetches at once, before the tap ends`, async () => {
+test(`${browserName}: a tap starts the request at the touch`, async () => {
   const context = await browser.newContext({ hasTouch: true });
   try {
     const page = await context.newPage();
@@ -146,38 +172,63 @@ test(`${browserName}: a touch prefetches at once, before the tap ends`, async ()
   }
 });
 
-test(`${browserName}: a write after the prefetch makes the click load the page fresh`, async () => {
+test(`${browserName}: a write while the taken early answer still loads makes the swap fetch the page again`, async () => {
   const context = await browser.newContext();
   try {
     const page = await context.newPage();
     await open(page);
-    const answered = prefetched(page, "/app/b");
+    await page.evaluate(() => document.querySelector("#b")!.setAttribute("href", "/app/b?hold"));
     await page.hover("#b");
-    await answered;
+    const pressed = early(page, "/app/b");
+    await page.mouse.down();
+    await pressed;
+    await page.mouse.up();
+    // The click took the early request; the server holds it with revision 0 while a write lands.
     await page.evaluate(() => fetch("/api/write", { method: "POST" }).then((response) => response.json()));
-    await page.click("#b");
+    releaseHeld();
     await shows(page, "b r1");
-    // The press prefetches again after the write; the swap takes that answer.
-    expect(seen.map((request) => request.path)).toEqual(["/app/b", "/app/b"]);
+    expect(seen).toEqual([
+      { path: "/app/b", prefetch: true },
+      { path: "/app/b", prefetch: false },
+    ]);
   } finally {
     await context.close();
   }
 });
 
-test(`${browserName}: links marked or unfit for a swap, and the shown page, are never prefetched`, async () => {
+test(`${browserName}: a session change announced in another tab makes the click fetch the page again`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    const other = await context.newPage();
+    await open(other);
+    await open(page);
+    await page.evaluate(() => document.querySelector("#b")!.setAttribute("href", "/app/b?hold"));
+    await page.hover("#b");
+    const pressed = early(page, "/app/b");
+    await page.mouse.down();
+    await pressed;
+    await other.click("#session");
+    await page.mouse.up();
+    releaseHeld();
+    await shows(page, "b r0");
+    expect(seen.map((request) => request.prefetch)).toEqual([true, false]);
+  } finally {
+    await context.close();
+  }
+});
+
+test(`${browserName}: links marked or unfit for a swap, and the shown page, are never fetched early`, async () => {
   const context = await browser.newContext();
   try {
     const page = await context.newPage();
     await open(page);
-    for (const id of ["off", "region", "document", "download", "external", "blank", "outside", "self", "owned"]) {
-      await page.hover(`#${id}`);
-      await page.focus(`#${id}`);
-      await page.dispatchEvent(`#${id}`, "pointerdown", { button: 0, pointerType: "mouse", isPrimary: true });
-    }
-    // A probe the prefetcher does take: once the server saw it, any earlier prefetch would have arrived too.
-    const answered = prefetched(page, "/app/c");
-    await page.hover("#c");
-    await answered;
+    for (const id of ["off", "region", "document", "download", "external", "blank", "outside", "self", "owned"])
+      await page.dispatchEvent(`#${id}`, "pointerdown", { button: 0, isPrimary: true, pointerType: "mouse" });
+    // A probe the prefetcher does take: once the server saw it, any earlier request would have arrived too.
+    const probe = answered(page, "/app/c");
+    await page.dispatchEvent("#c", "pointerdown", { button: 0, isPrimary: true, pointerType: "mouse" });
+    await probe;
     expect(seen).toEqual([{ path: "/app/c", prefetch: true }]);
   } finally {
     await context.close();

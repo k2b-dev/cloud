@@ -203,6 +203,7 @@ export function Link(props: LinkProps) {
   );
 }
 
+export { announceSessionChange } from "./nav-prefetch";
 export {
   installPageSwap,
   type PageSwapOptions,
