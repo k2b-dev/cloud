@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors } from "../../../../../ui/test/browser";
+import { paneStartsAtTop } from "../head-rule.test-fixture";
 import {
   MAINTENANCE_FIXTURE_BYPASS_COOKIE,
   MAINTENANCE_FIXTURE_NOW,
@@ -195,6 +196,8 @@ test("ending asks first: cancel changes nothing, the v2 layout holds in both sta
           width,
           problems: [],
         });
+        // head rule: the state leads the first line of the content, so no head stands above it
+        expect({ state, width, top: await paneStartsAtTop(page) }).toEqual({ state, width, top: true });
       } finally {
         await page.close();
       }

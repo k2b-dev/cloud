@@ -62,7 +62,7 @@ describe("pretty table rendering", () => {
     );
 
     expect(html).toContain(
-      '<a href="https://example.test" class="k2b-text-link" data-link="web" target="_blank" rel="noopener noreferrer">Site',
+      '<a href="https://example.test" class="k2b-text-link" data-link="web" aria-label="Site (example.test)" target="_blank" rel="noopener noreferrer">Site<span class="k2b-text-link__host" aria-hidden="true">example.test</span>',
     );
     expect(html).toContain(
       '<a href="mailto:a@b.test" class="k2b-text-link" data-link="mail" target="_blank" rel="noopener noreferrer">Mail</a>',
