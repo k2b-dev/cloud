@@ -12,8 +12,6 @@ export default function CodePageHost(props: {
   document: string;
   title: string;
   codeId: string;
-  /** Whether the page may ask for input (`codePageTakesInput`). */
-  takesInput: boolean;
   locale: string;
   provenance: CodePageProvenanceSeed;
 }) {
@@ -29,7 +27,7 @@ export default function CodePageHost(props: {
         srcdoc={props.document}
       />
       <div class="code-page-provenance" data-code-provenance="">
-        <PageProvenance provenance={props.provenance} codeId={props.codeId} form={props.takesInput} locale={props.locale} />
+        <PageProvenance provenance={props.provenance} codeId={props.codeId} locale={props.locale} />
       </div>
     </div>
   );

@@ -14,8 +14,6 @@ type Props = {
   /** Hosting's seed: the label for this viewer, the delivered version value, the page path, the Cloud's name. */
   provenance: CodePageProvenanceSeed;
   codeId: string;
-  /** Whether the page may ask for input (`codePageTakesInput`): the label warns about passwords from the first paint. */
-  form: boolean;
   locale: string;
 };
 
@@ -175,9 +173,9 @@ function ProvenanceLabel(props: Props) {
         </>
       }
     >
-      {/* Shown without a press while the page may ask for input. The server decides it from the page's HTML
-          (`data-form`); the frame cannot change it, so a page cannot hide the warning. */}
-      <span class="code-page-provenance__password" data-code-provenance-warning="" data-form={props.form ? "" : undefined}>
+      {/* Shown on every Code page without a press: any page's script can draw a field at any time, and the frame cannot
+          reach this label to hide it. */}
+      <span class="code-page-provenance__password" data-code-provenance-warning="">
         <span class="code-page-provenance__segment">
           <i class="ti ti-lock" aria-hidden="true" />
           <span class="code-page-provenance__long">{t().noPasswords}</span>

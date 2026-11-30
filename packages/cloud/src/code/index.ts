@@ -79,12 +79,11 @@ export { appendCodeOutput, applyCodeOutputEvent, emptyCodeOutput, isCodeOutputLo
 export {
   CODE_FRAME_POLICY,
   CODE_FRAME_SANDBOX,
-  CODE_PAGE_HOST_POLICY,
   CODE_PAGE_HTML_BYTES,
   type CodeChartDescription,
   CodeChartDescriptionSchema,
   codeFrameDocument,
-  codePageTakesInput,
+  codePageHostPolicy,
   codePageTitle,
 } from "./page-contract";
 export { nameCodeGrantTargets } from "./read-model-targets";

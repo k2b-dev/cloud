@@ -10,7 +10,6 @@ export type HostedCodePage = {
   document: string;
   /** The page's own `<title>`, or the Cloud's name when it has none. */
   title: string;
-  takesInput: boolean;
   codeId: string;
   /** The label beside the frame, already reduced to this viewer. */
   provenance: CodePageProvenanceSeed;

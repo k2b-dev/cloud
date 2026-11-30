@@ -402,8 +402,10 @@ manifest-src 'none'; base-uri 'none'
 ```
 
 The page reaches no network. Images are `data:` URLs or inline SVG. The Cloud
-page around the frame sends `frame-src 'self'`, so the frame cannot navigate
-itself to another site either. Data enters and leaves only through the `cloud`
+page around the frame sends a `frame-src` that names only the routes of its
+side panel's apps, never a Code route, or `'none'`. So the frame cannot
+navigate itself anywhere else either, and a blocked navigation sends no
+request. Data enters and leaves only through the `cloud`
 bridge, which calls this Code's own routes as the viewer.
 
 ### Where a page appears
@@ -421,8 +423,8 @@ the bottom edge. Cloud draws it outside the page, so a page cannot hide, move,
 restyle or word it. It says whose page it is, decided per viewer on the server:
 members of the Cloud see the owner, a person by name, an app by its name, and a
 mailbox or place only by its type; visitors without an account and guests see
-that someone built the page. While a page has fields or scripts, the same label says not
-to enter passwords there, without a press. A press opens a card: what Cloud
+that someone built the page. On every Code page the same label says not to
+enter passwords there, without a press: any page can draw a field at any time. A press opens a card: what Cloud
 checks, the automation and its running version for people who may see the
 Code, what Cloud passes to the page about the account (nothing on a public
 route), and for members **Report page**, which reaches the Cloud's
