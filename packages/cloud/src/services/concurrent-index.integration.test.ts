@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { databaseSuite, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { migrateAiModelClasses, migrateCloudAi } from "../ai/migrate";
-import { migrateAiQuotas } from "../ai/quotas-migrate";
+import { AI_INFERENCE_TURN_INDEX, migrateAiQuotas } from "../ai/quotas-migrate";
 import { sql } from "../runtime/clients";
-import { ensureConcurrentIndexes, settleBackgroundIndexBuilds } from "./concurrent-index";
+import { buildConcurrentIndexesInBackground, ensureConcurrentIndexes, settleBackgroundIndexBuilds } from "./concurrent-index";
 import { logger } from "./logging";
 
 databaseSuite()("index builds next to live writes", () => {
@@ -52,6 +52,30 @@ databaseSuite()("index builds next to live writes", () => {
     await settleBackgroundIndexBuilds();
     expect(await turnIndex()).toBe(true);
   }, 120_000);
+
+  test("a second request for an index this process still builds joins that build, so the process settles with it", async () => {
+    await sql`DROP INDEX IF EXISTS ai.inference_calls_all_turn`.simple();
+    const log = logger("concurrent-index-test");
+    const dump = await sql.reserve();
+    let first: ReturnType<typeof buildConcurrentIndexesInBackground> | undefined;
+    try {
+      await dump`BEGIN ISOLATION LEVEL REPEATABLE READ`.simple();
+      await dump`SELECT 1`.simple();
+      first = buildConcurrentIndexesInBackground([AI_INFERENCE_TURN_INDEX], { log, purpose: "first start" });
+      await buildWaiting();
+      // A second migration in this process (#4871). A build of its own would find the first one running, count as busy
+      // and try again 30 s later, under whatever DDL runs then.
+      const second = buildConcurrentIndexesInBackground([AI_INFERENCE_TURN_INDEX], { log, purpose: "second start" });
+      expect(second).toBe(first);
+      await dump`COMMIT`.simple();
+    } finally {
+      await dump`ROLLBACK`.simple();
+      dump.release();
+    }
+    expect(await settleBackgroundIndexBuilds(10_000)).toBe(true);
+    expect(await first).toBe("built");
+    expect(await turnIndex()).toBe(true);
+  }, 60_000);
 
   test("a migration next to a running build does not wait for it", async () => {
     // A concurrent build holds this lock for as long as it runs, as another replica's build would.

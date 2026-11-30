@@ -19,8 +19,8 @@ import { previewCodePolicy, readCodePolicy, requireCodePolicyAdmin, updateCodePo
 import { codePolicyContracts } from "../code/policy-contracts";
 import { createCodeReviewComment, deleteCodeReviewComment, listCodeReviewComments } from "../code/review-comments";
 import { CodeReviewDecisionSchema, codeReviewCommentContracts } from "../code/review-contracts";
-import { CodeVersionBindingSchema } from "../code/version-contracts";
-import { CodeVersionDecisionError, CodeVersionError, decideCodeVersion, setCodePaused } from "../code/versions";
+import { CodeVersionBindingSchema, codeVersionContracts } from "../code/version-contracts";
+import { CodeVersionDecisionError, CodeVersionError, decideCodeVersion, revokeCodeVersion, setCodePaused } from "../code/versions";
 
 /** Browser routes for Administration › Code. They call the same C7/C8 services as the `core.code.*` capabilities. */
 export const codeAdminContracts = {
@@ -44,6 +44,7 @@ export const codeAdminContracts = {
   read: { input: z.object({}).strict() },
   explain: { input: z.object({ versionId: z.uuid() }).strict(), data: z.object({ text: z.string() }).strict() },
   pause: { input: z.object({ codeId: CodeIdSchema, paused: z.boolean() }).strict() },
+  revoke: codeVersionContracts.revoke,
   preview: { input: codePolicyContracts.preview.input },
   reportList: codePageReportContracts.list,
   reportResolve: codePageReportContracts.resolve,
@@ -134,6 +135,14 @@ export const createCodeAdminRoutes = () => {
           setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS);
         }
       },
+    )
+    .post(
+      "/revoke",
+      auth.requireOAuthScope("write", "admin"),
+      middleware.openapi({ tags: ["Code"], summary: "Take back the approval of one approved Code version as a Cloud administrator" }),
+      v("json", codeAdminContracts.revoke.input),
+      // The same Core function as the Action core.code.version.revoke: it checks the administrator again under locks.
+      (c) => run(() => revokeCodeVersion(c.req.valid("json"), context(c))),
     )
     .post(
       "/pause",

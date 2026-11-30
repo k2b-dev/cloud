@@ -371,6 +371,20 @@ test("filtering all automations writes the address with the old parameter names 
   expect(await main().getByText("Anfragen sortieren").count()).toBe(0);
 });
 
+test("an approved version's approval is taken back after asking, for exactly that version", async () => {
+  await goto(`${review}&state=approved`);
+  await button("Zurücknehmen …").click();
+  const dialog = page.getByRole("alertdialog").or(page.getByRole("dialog"));
+  await dialog.getByText("Freigabe von Version 3 zurücknehmen?").waitFor();
+  // Cancelling sends nothing.
+  await dialog.getByRole("button", { name: "Abbrechen" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  expect(fixture.requests).toEqual([]);
+  await button("Zurücknehmen …").click();
+  await Promise.all([page.waitForEvent("load"), dialog.getByRole("button", { name: "Freigabe zurücknehmen" }).click()]);
+  expect(fixture.requests).toEqual([{ path: "revoke", body: { codeId: "c_rueck", versionId: FIXTURE_VERSIONS.rueckruf3 } }]);
+});
+
 test("a Cloud admin pauses any automation from its detail, and a refused resume says why", async () => {
   await goto("sec=code&id=c_rechn");
   await button("Pausieren").click();

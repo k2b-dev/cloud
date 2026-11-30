@@ -7,6 +7,7 @@ import {
   Button,
   Canvas,
   Choice,
+  confirm,
   Dialog,
   Field,
   Input,
@@ -265,6 +266,29 @@ export function createCodeReview(props: CodeReviewProps) {
     }
   };
 
+  /**
+   * Takes back the approval of this approved version (Core's revocation, #4847): it loses its approval for good, a
+   * running version stops and pauses its Code. Asks first; the reloaded page shows the revoked state.
+   */
+  const mayRevoke = () => props.status === "approved" && !unknown();
+  const revoke = async () => {
+    if (busy() || !mayRevoke()) return;
+    const sure = await confirm({
+      title: t().revokeTitle({ n: props.number }),
+      description: t().revokeText({ title: props.title, n: props.number }),
+      confirm: t().revokeConfirm,
+    });
+    if (!sure) return;
+    setBusy(true);
+    try {
+      await postCodeAdmin("revoke", { codeId: props.codeId, versionId: props.versionId }, codeVersionContracts.revoke.data);
+      reloadCodeArea();
+    } catch {
+      setBusy(false);
+      toast(t().revokeFailed, { status: "bad", retry: () => revoke() });
+    }
+  };
+
   const approve = async () => {
     if (busy() || unknown() || !mayDecide()) return;
     setFailure(null);
@@ -455,6 +479,8 @@ export function createCodeReview(props: CodeReviewProps) {
     signInHref,
     signInAdmin,
     approve,
+    mayRevoke,
+    revoke,
     ask,
     send,
     dialog,

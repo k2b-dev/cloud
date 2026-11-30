@@ -27,6 +27,8 @@ export function ReviewQuestion(props: { review: CodeReview; codeHref: string }) 
   const sentence = (): string => {
     if (!review.closed()) return t().question({ n: p.number, title: p.title });
     if (review.unknown()) return t().unknownSentence({ n: p.number });
+    // A revoked approval overrides its historical decision (#4847).
+    if (p.status === "revoked") return t().revokedSentence({ n: p.number });
     const done = decision();
     if (done) {
       const who = done.by;
@@ -41,6 +43,7 @@ export function ReviewQuestion(props: { review: CodeReview; codeHref: string }) 
   const sub = (): string => {
     if (!review.closed()) return p.byline;
     if (review.unknown()) return t().unknownWhy;
+    if (p.status === "revoked") return t().afterRevoked;
     const done = decision();
     if (done?.outcome === "approved") return p.own ? t().afterApprovedSelf : t().afterApproved({ who: p.recipient });
     if (done?.outcome === "changes_requested")
@@ -136,6 +139,20 @@ export function ReviewSections(props: { review: CodeReview }) {
             )}
           </For>
         </section>
+        <Show when={review.mayRevoke()}>
+          {/* Mockup `#decided`: taking back an approval; Core keeps no reason with it (#4884). */}
+          <section class="ca-sec">
+            <div class="ca-danger">
+              <div class="ca-sp">
+                <p class="ca-dt">{t().revokeSection}</p>
+                <p class="ca-dx">{t().revokeSectionText({ n: p.number })}</p>
+              </div>
+              <button type="button" class="ca-btn" data-danger="" disabled={review.busy()} onClick={() => void review.revoke()}>
+                {t().revokeAction}
+              </button>
+            </div>
+          </section>
+        </Show>
         <ReviewChanges review={review} />
         <Show when={model()}>
           {(readModel) => (

@@ -177,6 +177,7 @@ capabilities and `cld code`:
 | --- | --- |
 | `POST /api/code/admin/decide` | `{ binding, approved }`; `binding` is the unchanged `CodeVersionBinding` |
 | `POST /api/code/admin/pause` | `{ codeId, paused }`; pause or resume any Code |
+| `POST /api/code/admin/revoke` | `{ codeId, versionId }`; take back an administrator's approval of one version, as `core.code.version.revoke` does; a repeated call returns the current state |
 | `POST /api/code/admin/policy/read` | The current policy with its revision |
 | `POST /api/code/admin/policy/preview` | Paused Code for a complete replacement table, with owner names |
 | `POST /api/code/admin/policy/update` | Replace the table at the read revision |

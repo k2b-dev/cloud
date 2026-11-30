@@ -300,6 +300,27 @@ a.ca-lrow:hover {
 .ca-aibtn {
   margin-top: 8px;
 }
+/* mockup `.danger`: the one place that takes something back, a quiet frame with the red action */
+.ca-danger {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--k2-line);
+  border-radius: var(--k2-r-control);
+}
+.ca-danger .ca-dt {
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.ca-danger .ca-dx {
+  color: var(--ca-n700);
+  margin-top: 2px;
+}
+.ca-btn[data-danger] {
+  color: var(--k2-bad);
+  border-color: color-mix(in srgb, var(--k2-bad) 35%, var(--k2-surface));
+}
 .ca-deck {
   display: flex;
   gap: 8px;
