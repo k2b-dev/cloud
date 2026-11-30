@@ -567,8 +567,9 @@ function measureInPage(options: InPage): DomResult {
       if (line.boxed || line.round) continue;
       const owner = line.element.parentElement?.closest(options.unbroken);
       if (!owner || !root.contains(owner)) continue;
-      // A table in it (and its phone form) and cells keep the lines between their rows: they are theirs, not lines between the parts of the owner.
-      const table = line.element.closest("table, [data-k2-part='Table'], .k2-table-phone, .k2-cells");
+      // A table in it (and its phone form), cells and a danger zone (a framed list of deeds) keep the lines between their
+      // rows: they are theirs, not lines between the parts of the owner.
+      const table = line.element.closest("table, [data-k2-part='Table'], .k2-table-phone, .k2-cells, [data-k2-part='DangerZone']");
       if (table && owner.contains(table)) continue;
       // Inside the owner's own border: a line on its edge lies on the owner's line, which the double rule reports.
       const box = owner.getBoundingClientRect();
@@ -779,6 +780,8 @@ function measureInPage(options: InPage): DomResult {
       // the head is a bar or a pane's tabs; a pane without a head starts with its status row
       const bar = pane.querySelector(':scope > [data-slot="head"] > *') ?? pane.querySelector(':scope > [data-slot="status"] > *');
       if (!bar || !visible(bar)) return null;
+      // a record's own head (a tinted block with its facts) is no bar: it stands taller than its neighbours on purpose
+      if (bar.matches("[data-k2-part='RecordHead']")) return null;
       const box = bar.getBoundingClientRect();
       const least = Number.parseFloat(getComputedStyle(bar).minHeight);
       return least > 0 && box.height > least + 0.5 ? null : box.bottom;
