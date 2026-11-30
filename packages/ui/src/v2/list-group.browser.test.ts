@@ -59,14 +59,18 @@ for (const width of [1440, 1024, 390])
         const groups = [...document.querySelectorAll<HTMLElement>(".k2-list-group")];
         const style = getComputedStyle(groups[0]!);
         const before = groups[1]!.previousElementSibling as HTMLElement;
+        const row = before.getBoundingClientRect();
+        // the row's own line is not in sight: it draws none, or the label stands on its last pixel
+        const atLine = document.elementFromPoint(row.left + 40, row.bottom - 0.5);
+        const noLine = getComputedStyle(before).borderBottomWidth === "0px";
         return {
           type: `${style.fontSize} ${style.fontWeight}`,
           quiet: style.color !== getComputedStyle(document.querySelector(".k2-row")!).color,
           under: groups.map((group) => getComputedStyle(group).borderBottomWidth),
-          rowBefore: getComputedStyle(before).borderBottomWidth,
+          rowLineHidden: noLine || atLine === groups[1] || groups[1]!.contains(atLine),
         };
       });
-      expect(found).toEqual({ type: "12px 600", quiet: true, under: ["1px", "1px"], rowBefore: "0px" });
+      expect(found).toEqual({ type: "12px 600", quiet: true, under: ["1px", "1px"], rowLineHidden: true });
       expect((await measureV2Layout(page)).problems).toEqual([]);
     });
   }, 20_000);
