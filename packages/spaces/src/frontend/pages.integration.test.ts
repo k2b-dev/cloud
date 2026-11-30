@@ -235,7 +235,8 @@ const STATEMENTS = {
   // +1 for the reader who may delete the Space: one statement counts what deleting takes away (open, done, tags, templates)
   settings: 28,
   calendar: 19,
-  admin: 16,
+  // main's v2 administration (#4839): the page, its summary and its Spaces' activity, also at the worst scale
+  admin: 17,
 };
 
 /**
@@ -265,7 +266,7 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     "list with item": 73_275,
     settings: 7_413,
     calendar: 46_148,
-    admin: 4_241,
+    admin: 6_681,
   },
   worst: {
     home: 60_779,
@@ -283,7 +284,7 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     "list with item": 137_265,
     settings: 31_571,
     calendar: 143_769,
-    admin: 39_085,
+    admin: 73_787,
   },
 };
 
