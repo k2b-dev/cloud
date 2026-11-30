@@ -4,15 +4,17 @@ import type { AccessEntry, PermissionLevel, Principal } from "@k2b/cloud/contrac
 import V2WorkspaceNavigation from "@k2b/cloud/ssr/V2WorkspaceNavigation";
 import { navigateTo } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
-import { ColorInput, DEFAULT_ICON_OPTIONS, dialogCore, ImageInput, panelDialogOptions, useLocale } from "@k2b/ui";
+import { DEFAULT_ICON_OPTIONS, useLocale } from "@k2b/ui";
 import {
   Bar,
   Button,
   Canvas,
   Check,
+  ColorInput,
   Dialog,
   Empty,
   Field,
+  ImageInput,
   Input,
   List,
   Menu,
@@ -64,6 +66,12 @@ export type VenueSettingsProps = {
   tab: VenueSettingsTab;
   /** The page's clock: the server's now, so the first picture and the island say the same about now. */
   now: string;
+};
+
+/** A schedule dialog: what it shows (closed with `true` after a confirmed save) and the toast after that save. */
+type SavingDialog = {
+  render: (close: (saved: boolean) => void, open: () => boolean) => JSX.Element;
+  success: () => string;
 };
 
 /** What the typed API client answers: enough to tell success and read the error. */
@@ -137,17 +145,22 @@ export default function VenueSettingsScreen(props: VenueSettingsProps) {
       if (!owner.signal.aborted) toast(error instanceof Error ? error.message : String(error), { status: "bad" });
     }
   };
-  // k2b-ui gap (lane K): v2 has no field for a time of day (the time input of #4224 lives inside DatePicker only); the opening, exception and shift dialogs keep their v1 time pickers.
-  const openSaving = async (
-    render: (close: (saved: boolean) => void, guard: (handler: () => void) => void) => JSX.Element,
-    success: () => string,
-  ) => {
+  // The one schedule dialog at a time: it stays mounted after it closed, so it closes as a dialog does (focus back to
+  // what opened it), and the next one opens fresh.
+  const [dialog, setDialog] = createSignal<SavingDialog | null>(null);
+  const [dialogOpen, setDialogOpen] = createSignal(false);
+  const openSaving = (render: SavingDialog["render"], success: () => string) => {
     if (blocked()) {
       toast(t().waitForSettings, { status: "bad" });
       return;
     }
-    const saved = await dialogCore.open<boolean>((close, context) => render(close, context.setDismissHandler), panelDialogOptions);
-    if (saved) await reread(success());
+    setDialog({ render, success });
+    setDialogOpen(true);
+  };
+  const closeSaving = async (saved: boolean) => {
+    const current = dialog();
+    setDialogOpen(false);
+    if (saved && current) await reread(current.success());
   };
   const submitter =
     <V,>(request: (value: V) => Promise<Answer>, failure: string) =>
@@ -251,6 +264,9 @@ export default function VenueSettingsScreen(props: VenueSettingsProps) {
         </Pane>
       </Workspace>
       <PublicLinkDialog open={linking()} venueId={venue().id} publicEnabled={venue().publicEnabled} close={() => setLinking(false)} />
+      <Show when={dialog()} keyed>
+        {(current) => current.render((saved) => void closeSaving(saved), dialogOpen)}
+      </Show>
     </>
   );
 }
@@ -399,36 +415,14 @@ function GeneralForm(props: { venue: Venue; blocked: boolean; onSaved: (success:
             onChange={(value) => set("icon", value)}
           />
         </Setting>
-        {/* k2b-ui gap (#4191): no colour or image input in v2; the v1 inputs keep their behaviour in a canvas. */}
-        {/* each v1 input stands in the value column of its own setting row, so the page keeps one grid */}
         <Setting name="accentColor" label={t().themeColor} hint={words().accentHint} was={was("accentColor", (value) => value)}>
-          <Canvas label={t().themeColor}>
-            <ColorInput
-              aria-label={t().themeColor}
-              value={() => draft().accentColor}
-              onValueChange={(value) => set("accentColor", value)}
-            />
-          </Canvas>
+          <ColorInput value={draft().accentColor} onChange={(value) => set("accentColor", value)} />
         </Setting>
         <Setting name="logo" label={t().logo} was={was("logoBase64", (value) => (value ? words().otherImage : words().noImage))}>
-          <Canvas label={t().logo}>
-            <ImageInput
-              aria-label={t().logo}
-              value={() => draft().logoBase64}
-              onValueChange={(value) => set("logoBase64", value)}
-              variant="small"
-            />
-          </Canvas>
+          <ImageInput value={draft().logoBase64} onChange={(value) => set("logoBase64", value)} />
         </Setting>
         <Setting name="banner" label={t().bannerImage} was={was("bannerBase64", (value) => (value ? words().otherImage : words().noImage))}>
-          <Canvas label={t().bannerImage}>
-            <ImageInput
-              aria-label={t().bannerImage}
-              value={() => draft().bannerBase64}
-              onValueChange={(value) => set("bannerBase64", value)}
-              transform={bannerTransform}
-            />
-          </Canvas>
+          <ImageInput value={draft().bannerBase64} onChange={(value) => set("bannerBase64", value)} transform={bannerTransform} />
         </Setting>
       </Section>
       <Bar
@@ -559,10 +553,7 @@ function ScheduleArea(props: {
   settings: VenueSettingsContext;
   busy: string | null;
   locale: string;
-  openSaving: (
-    render: (close: (saved: boolean) => void, guard: (handler: () => void) => void) => JSX.Element,
-    success: () => string,
-  ) => Promise<unknown>;
+  openSaving: (render: SavingDialog["render"], success: () => string) => void;
   submitter: <V>(request: (value: V) => Promise<Answer>, failure: string) => (value: V) => Promise<string | null>;
   write: (key: string, run: () => Promise<void>, success: string) => Promise<void>;
 }) {
@@ -593,10 +584,10 @@ function ScheduleArea(props: {
 
   const addOpening = () =>
     props.openSaving(
-      (close, guard) => (
+      (close, open) => (
         <OpeningRuleDialog
           close={close}
-          guardDismiss={guard}
+          open={open()}
           submit={props.submitter(
             (json) => apiClient.venues[":id"]["opening-rules"].$post({ param: { id: id() }, json }),
             t().addOpeningFailed,
@@ -607,10 +598,10 @@ function ScheduleArea(props: {
     );
   const editOpening = (rule: OpeningRule) =>
     props.openSaving(
-      (close, guard) => (
+      (close, open) => (
         <OpeningRuleDialog
           close={close}
-          guardDismiss={guard}
+          open={open()}
           initial={{ ...rule }}
           submit={props.submitter(
             (json) => apiClient.venues[":id"]["opening-rules"][":resourceId"].$patch({ param: { id: id(), resourceId: rule.id }, json }),
@@ -622,10 +613,10 @@ function ScheduleArea(props: {
     );
   const addException = () =>
     props.openSaving(
-      (close, guard) => (
+      (close, open) => (
         <ExceptionDialog
           close={close}
-          guardDismiss={guard}
+          open={open()}
           timeZone={venue().timezone}
           today={today()}
           takenDates={props.settings.overrides.map((entry) => entry.date)}
@@ -636,10 +627,10 @@ function ScheduleArea(props: {
     );
   const editException = (entry: DateOverride) =>
     props.openSaving(
-      (close, guard) => (
+      (close, open) => (
         <ExceptionDialog
           close={close}
-          guardDismiss={guard}
+          open={open()}
           timeZone={venue().timezone}
           initial={{ ...entry }}
           takenDates={props.settings.overrides.filter((other) => other.id !== entry.id).map((other) => other.date)}
@@ -658,10 +649,10 @@ function ScheduleArea(props: {
   const addShift = () => {
     let count = 1;
     return props.openSaving(
-      (close, guard) => (
+      (close, open) => (
         <ShiftTemplateDialog
           close={close}
-          guardDismiss={guard}
+          open={open()}
           timeZone={venue().timezone}
           today={today()}
           submit={(templates) => {
@@ -680,10 +671,10 @@ function ScheduleArea(props: {
   };
   const editShift = (shift: ShiftTemplate) =>
     props.openSaving(
-      (close, guard) => (
+      (close, open) => (
         <ShiftTemplateDialog
           close={close}
-          guardDismiss={guard}
+          open={open()}
           timeZone={venue().timezone}
           today={today()}
           initial={{ ...shift }}
