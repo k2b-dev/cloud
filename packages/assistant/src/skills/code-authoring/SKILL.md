@@ -40,7 +40,7 @@ in your reply.
    `code_sdk({codeId, apps:["mail"], descriptions:true})` on demand;
    `descriptions:true` requires `apps`. Then `code_sdk({codeId, apps:["mail"]})`
    (at most two per call) returns their `sdk.d.ts` declarations together with
-   `app`, page, `db`, `http` and event types. The complete SDK is too large for
+   `app`, page, `kv`, `db`, `http` and event types. The complete SDK is too large for
    one result. Use only operations, inputs, results and events that the
    declarations show. Never
    guess a capability, field or resource ID; read IDs through queries or ask.
@@ -123,11 +123,14 @@ Automatic replies remain reference evidence and are not rebuilt as sending Code.
 
 ## Code-owned database
 
-Every lasting Code has its own lazy SQLite database through `db` from `@sdk`.
-It survives versions and is deleted with the Code or owner. Always bind SQL
-parameters; use atomic `db.batch` for related writes. The checker records DB
-use. `code_run` has no lasting owner and cannot use `db`. Read [Data](references/data.md)
-and start with the [database template](references/template-database.md).
+Data that people should see or edit belongs in Grids. What only the Code
+remembers for itself (sync positions, processed IDs, small caches, counters)
+belongs in `kv`, or in `db` when it needs SQL. Import either from `@sdk`;
+both use the same lazy SQLite database, which survives versions and is deleted
+with the Code or owner. Bind SQL parameters and use atomic `db.batch` for
+related SQL writes. The checker records database use for both helpers.
+`code_run` has no lasting owner and cannot use either. Read [Data](references/data.md)
+and start with the [remembered-state template](references/template-database.md).
 
 ## Choose the building block
 
@@ -149,7 +152,7 @@ and start with the [database template](references/template-database.md).
 | A page with key figures, charts and tables | `app.get` with `c.page(<Page>…)`: `Stats`/`Stat`, `Chart.*`, `Table`/`Column` | [Pages](references/pages.md), [dashboard](references/template-dashboard-page.md) |
 | A form that changes something | `Form` with `Field.*`, handled by `app.post` | [Pages](references/pages.md), [form app](references/template-form-app.md) |
 | Show one record | `Detail` with `Item` | [Pages](references/pages.md) |
-| Keep Code-owned data between runs | `db.query`, `db.exec`, atomic `db.batch` | [Data](references/data.md) |
+| Remember small state between runs | `kv.get`, `kv.set`, `kv.delete`, bounded `kv.list`; `db` for SQL | [Data](references/data.md) |
 | Call an external HTTPS service, with a secret | `http.fetch` with `secrets.NAME` | [Access and secrets](references/access.md) |
 | Decide who sees a page | `c.user` (`id`, `username`, `groupIds`, `groupNames`, `kind`, `name`), `{ public: true }` | [Access and secrets](references/access.md) |
 | A page without the Cloud layout, such as a public survey | `{ public: true, layout: "plain" }` | [Pages](references/pages.md), [survey](references/template-survey.md) |

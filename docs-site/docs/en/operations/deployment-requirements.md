@@ -1986,6 +1986,26 @@ browser asks for it again. Count that second call when an application's widget
 is slow. A Core without `POST /api/widgets/v1` answers with an error, and
 every widget then loads in the browser.
 
+### Show the start page's new widget kinds
+
+The start page runs on UI v2, and widgets gain block kinds for a day bar, a
+figure with a range, a history in slots, and rows with a time, a colour,
+people, filled places and a deed, plus a headline for the line under the
+greeting. See [Choose a block](/en/docs/platform/dashboard-widgets#choose-a-block).
+It needs no configuration change.
+
+Deploy Core and the Dashboard before Spaces, Venue, Weather, Gateway Ops, and
+Accounts. An older Core rejects the new block kinds, so a widget of a newer app
+shows as failed until Core is updated. Older applications keep working with
+the new Core and Dashboard.
+
+The Gateway Ops platform widget now reads the last 24 hours of traffic from the
+minute rollups in one bounded statement per call. The Weather widget for one
+place reads the cached full forecast instead of the current weather alone, so a
+cache miss makes two provider requests instead of one. The Accounts widget
+reads the first few pending requests in one more bounded statement when there
+are any.
+
 ### Hold back browser notifications during quiet time
 
 Deploy the updated platform package and Core together to enable
