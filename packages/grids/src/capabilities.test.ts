@@ -142,6 +142,7 @@ const resourceReaders: Record<string, string> = {
   record: "record.read",
   document: "document.read",
   "workflow-run": "workflow.run.read",
+  v2_base: "v2.base.read",
 };
 
 test("container targets stay out of Grids input and flat tools use the fixed type", () => {
@@ -459,7 +460,15 @@ describe("Grids capabilities", () => {
   });
   test("declares the curated v1 surface", () => {
     expect(gridsCapabilities.protocolVersion).toBe(2);
-    expect(Object.keys(gridsCapabilities.types ?? {}).sort()).toEqual(["base", "document", "record", "table", "view", "workflow-run"]);
+    expect(Object.keys(gridsCapabilities.types ?? {}).sort()).toEqual([
+      "base",
+      "document",
+      "record",
+      "table",
+      "v2_base",
+      "view",
+      "workflow-run",
+    ]);
     expect(Object.keys(gridsCapabilities.queries ?? {}).sort()).toEqual([
       "base.containers",
       "base.list",
@@ -476,6 +485,7 @@ describe("Grids capabilities", () => {
       "record.finalization.read",
       "record.read",
       "table.read",
+      "v2.base.read",
       "view.read",
       "workflow.record-actions",
       "workflow.run.read",

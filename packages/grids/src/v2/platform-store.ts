@@ -10,6 +10,12 @@ export const GRIDS_RSQL_BUDGETS = { statementMs: 30_000, resultBytes: 1_048_576,
 
 type Database = Awaited<ReturnType<ReturnType<typeof connectRsql>["database"]>>;
 
+/**
+ * A base keeps one backup: the state before its latest destructive schema change. A new backup replaces the
+ * old one, so a base never holds more than twice its own size.
+ */
+const backupOf = (id: string) => `${id}:backup`;
+
 /** Transport failures (unreachable, timeout, response over budget) become one Grids code; nothing hangs or leaks. */
 const transport = async <T>(work: () => Promise<T>): Promise<T> => {
   try {
@@ -25,6 +31,7 @@ class PlatformBase implements BaseStore {
   constructor(
     readonly name: string,
     private readonly db: Database,
+    private readonly host: PlatformHost,
   ) {}
   transaction(statements: Statement[]): Promise<Result[]> {
     return transport(async () => unwrap(await this.db.query.transaction(statements), "unavailable").results as Result[]);
@@ -37,10 +44,20 @@ class PlatformBase implements BaseStore {
   exportFile() {
     return transport(async () => new Uint8Array(await unwrap(await this.db.export(), "export").arrayBuffer()));
   }
-  /** Backups before a destructive schema change need a platform duplicate; slice 5b adds it to the platform API. */
+  /** The backup before a destructive schema change, in the base's one backup slot (the name is not used). */
   async duplicate(): Promise<BaseStore> {
-    throw new GridsDbError("backups are not available yet", "unavailable");
+    const id = backupOf(this.name);
+    await this.host.remove(id, { backup: false });
+    await transport(async () => unwrap(await this.db.duplicate(id), "unavailable"));
+    return this.host.open(id);
   }
+}
+
+/** The bytes a base holds in rsql, as its namespace overview reports them (SQL cannot read the page count). */
+export async function baseBytes(id: string): Promise<number> {
+  const db = await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).database(id));
+  const overview = await transport(async () => unwrap(await db.overview.get(), "unavailable"));
+  return overview.storage.used_bytes;
 }
 
 /** Bases of this app in the installation's shared rsql. `bytes` is a base's storage budget. */
@@ -51,20 +68,21 @@ export class PlatformHost implements Host {
     return transport(() => connectRsql(GRIDS_RSQL_BUDGETS).database(id));
   }
   async open(id: string): Promise<BaseStore> {
-    return new PlatformBase(id, await this.database(id));
+    return new PlatformBase(id, await this.database(id), this);
   }
   async create(id: string): Promise<BaseStore> {
     const db = await this.database(id);
     const bytes = await this.bytes();
     await transport(async () => unwrap(await db.create(bytes, GRIDS_RSQL_BUDGETS.statementMs), "unavailable"));
-    return new PlatformBase(id, db);
+    return new PlatformBase(id, db, this);
   }
   /** Import arrives with slice 9; the platform API has no import yet. */
   async importFile(): Promise<BaseStore> {
     throw new GridsDbError("import is not available yet", "unavailable");
   }
-  /** Removes the namespace; a namespace that is already gone counts as removed. */
-  async remove(id: string): Promise<void> {
+  /** Removes the namespace and the base's backup; a namespace that is already gone counts as removed. */
+  async remove(id: string, opts = { backup: true }): Promise<void> {
+    if (opts.backup) await this.remove(backupOf(id), { backup: false });
     const db = await this.database(id);
     const result = await transport(() => db.remove());
     if (!result.ok && result.status !== 404) unwrap(result, "unavailable");

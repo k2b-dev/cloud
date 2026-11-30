@@ -9,6 +9,7 @@ import {
   ensureManagerRemains,
   getEffectivePermission,
   getMemberPermission,
+  listAccessRecipientUserIds,
   lockAccessMutationAuthority,
   type PermissionLevel,
   type Principal,
@@ -234,3 +235,28 @@ export const updateBaseAccess = (params: {
 }) => mutate(params);
 
 export const revokeBaseAccess = (params: { baseId: string; accessId: string; caller: BaseCaller }) => mutate(params);
+
+/**
+ * People who manage a base, one bounded page after `afterId`: candidates from the base's grants (groups expanded by
+ * the platform), kept when their effective permission is Manage. Core asks for them to resolve who may grant access.
+ */
+export async function listV2BaseManagers(input: { id: string; afterId?: string; userId?: string; limit: number }, signal: AbortSignal) {
+  if (!/^[0-9a-f-]{36}$/.test(input.id)) return [];
+  const ids = await accessIds(input.id, sql);
+  const result: string[] = [];
+  let afterId = input.afterId ?? "00000000-0000-0000-0000-000000000000";
+  while (ids.length && result.length < input.limit) {
+    signal.throwIfAborted();
+    const candidates = await listAccessRecipientUserIds({
+      accessIds: ids,
+      afterId,
+      userId: input.userId,
+      limit: input.limit - result.length,
+    });
+    if (!candidates.length) break;
+    for (const userId of candidates)
+      if ((await getEffectivePermission({ accessIds: ids, subject: { type: "user", userId } })) === "admin") result.push(userId);
+    afterId = candidates.at(-1)!;
+  }
+  return result;
+}
