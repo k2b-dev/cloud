@@ -112,7 +112,6 @@ const renderEmptyNotebook = async (mode: "write" | "book" | "graph" | "graph&fro
   return response.text();
 };
 
-/** Attributes and text of every element that matches a selector in the server-rendered page. */
 /** The props comments inside the wrappers `selector` matches; a wrapper's own one comes first. */
 const propsComments = async (html: string, selector: string) => {
   const found: string[] = [];
@@ -127,6 +126,7 @@ const propsComments = async (html: string, selector: string) => {
   return found;
 };
 
+/** Attributes and text of every element that matches a selector in the server-rendered page. */
 const select = async (html: string, selector: string) => {
   const found: { attributes: Record<string, string>; text: string }[] = [];
   await new HTMLRewriter()
@@ -294,6 +294,19 @@ test.each(["write", "book"] as const)(
     expect(await islandProps(html, 'solid-island[data-file="RememberNotebook.island.tsx"]')).toEqual({ notebookId: "book01" });
   },
 );
+
+test.each(["write", "book"] as const)("a notebook shown in %s mode owns the new-note command once", async (mode) => {
+  // Notebooks opens the notebook used last, so "New note" from another app arrives on whatever this notebook shows
+  const html = await renderEmptyNotebook(mode);
+  const owners = [
+    ...(await select(html, 'solid-island[data-file="NotebookCommands.island.tsx"]')),
+    ...(await select(html, 'solid-island[data-file="NoteComposeCommand.island.tsx"]')),
+  ];
+  expect(owners).toHaveLength(1);
+  // reading asks which notebook too, with this one first when it may be written
+  const owner = `solid-island[data-file="${owners[0]?.attributes["data-file"]}"]`;
+  expect(await islandProps(html, owner)).toMatchObject({ notebookId: "book01", canWrite: true });
+});
 
 test.each([
   ["attachments", "/app/notebooks/:id/attachments", "/app/notebooks/book01/attachments?search=x&page=2", attachmentsHandler, false],

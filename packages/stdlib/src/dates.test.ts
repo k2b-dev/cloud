@@ -295,6 +295,48 @@ describe("formatDateTime", () => {
 // Relative formatters (need fake time)
 // =============================================================================
 
+describe("formatDateTimeRelative short", () => {
+  // Monday, 30 November 2026, 10:40 in Berlin (09:40 UTC), as the My work mockup's activity reads it.
+  const base = new Date("2026-11-30T09:40:00Z");
+  const berlin = { base, timeZone: "Europe/Berlin", style: "short" } as const;
+
+  it("reads minutes and hours of today in the locale's short words", () => {
+    expect(formatDateTimeRelative("2026-11-30T09:32:00Z", berlin)).toBe("8 min. ago");
+    expect(formatDateTimeRelative("2026-11-30T08:40:00Z", berlin)).toBe("1 hr. ago");
+    expect(formatDateTimeRelative("2026-11-30T07:40:00Z", { ...berlin, locale: "de" })).toBe("Vor 2 Std.");
+    expect(formatDateTimeRelative("2026-11-30T09:15:00Z", { ...berlin, locale: "de" })).toBe("Vor 25 Min.");
+  });
+
+  it("says now within the minute, starting with a capital as it leads a line", () => {
+    expect(formatDateTimeRelative("2026-11-30T09:39:30Z", berlin)).toBe("Now");
+    expect(formatDateTimeRelative("2026-11-30T09:39:30Z", { ...berlin, locale: "de" })).toBe("Jetzt");
+  });
+
+  it("names yesterday by the calendar day of the time zone, with its time", () => {
+    // 18 hours ago, but yesterday in Berlin
+    expect(formatDateTimeRelative("2026-11-29T15:20:00Z", berlin)).toBe("Yesterday, 16:20");
+    expect(formatDateTimeRelative("2026-11-29T15:20:00Z", { ...berlin, locale: "de" })).toBe("Gestern, 16:20");
+    // 00:30 in Berlin today is still today, though it is yesterday in UTC
+    expect(formatDateTimeRelative("2026-11-29T23:30:00Z", berlin)).toBe("10 hr. ago");
+  });
+
+  it("names a day of the last week by its weekday with its time, and an older one by its date", () => {
+    // Thursday, 26 November, 11:05 in Berlin
+    expect(formatDateTimeRelative("2026-11-26T10:05:00Z", berlin)).toBe("Thu, 11:05");
+    expect(formatDateTimeRelative("2026-11-26T10:05:00Z", { ...berlin, locale: "de" })).toBe("Do, 11:05");
+    expect(formatDateTimeRelative("2026-11-20T10:05:00Z", berlin)).toBe("Nov 20, 2026");
+  });
+
+  it("gives a time to come as its date, as the long form does", () => {
+    expect(formatDateTimeRelative("2026-12-01T09:00:00Z", berlin)).toBe("Dec 1, 2026");
+  });
+
+  it("leaves the long form as it was", () => {
+    expect(formatDateTimeRelative("2026-11-30T09:32:00Z", { base })).toBe("8 minutes ago");
+    expect(formatDateTimeRelative("2026-11-30T09:32:00Z", { base, style: "long" })).toBe("8 minutes ago");
+  });
+});
+
 describe("formatDateTimeRelative", () => {
   const NOW = new Date("2025-03-05T12:00:00Z");
 
