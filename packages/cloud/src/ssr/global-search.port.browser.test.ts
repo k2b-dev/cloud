@@ -6,7 +6,7 @@ import type { Browser, Page } from "playwright";
 import { measureV2Layout } from "../../../ui/src/v2/testing";
 import { launchBrowser, settled, storedCookie } from "../../../ui/test/browser";
 import type { SearchItem, SearchStreamLine } from "../api/search/schemas";
-import { fixtureApps, invoiceRows, notesRows, previewViews } from "./global-search.mockup-fixture";
+import { fixtureApps, invoiceRows, notesRows, paymentReview, previewViews } from "./global-search.mockup-fixture";
 
 // The v2 global search, ported from the approved mockup cloud-dev/v2-global-search v9: its keys, the scope chip, the
 // type chips, the resizable split with its cookie and the phone's two steps depend on real layout and focus, so they
@@ -46,6 +46,9 @@ const buildHarness = async (): Promise<string> => {
 };
 
 const searches: URL[] = [];
+/** Every Action call the dialog made: its path, its body and whether it carried an idempotency key. */
+const actionCalls: { path: string; body: unknown; keyed: boolean }[] = [];
+const previews: string[] = [];
 /** What the apps answer for a search URL: the mockup's scenarios by query and scope. */
 const answers = (url: URL): Record<string, SearchItem[]> => {
   const query = (url.searchParams.get("q") ?? "").toLowerCase();
@@ -75,7 +78,18 @@ beforeAll(async () => {
       // @k2b/ui's IBM Plex and Tabler presets, as Core serves its fonts and icons
       if (url.pathname.startsWith("/ui/") && /^[\w./-]+\.(css|woff2)$/.test(url.pathname.slice(4)) && !url.pathname.includes(".."))
         return new Response(Bun.file(resolve(ui, "dist", url.pathname.slice(4))));
+      if (url.pathname.startsWith("/api/capabilities/v1/actions/")) {
+        return request.json().then((body) => {
+          actionCalls.push({
+            path: url.pathname.slice("/api/capabilities/v1/actions/".length),
+            body,
+            keyed: request.headers.has("idempotency-key"),
+          });
+          return Response.json(url.pathname.endsWith("/review") ? paymentReview : { data: {} });
+        });
+      }
       if (url.pathname === "/api/search/preview") {
+        previews.push(url.searchParams.get("id") ?? "");
         const blocks = previewViews[url.searchParams.get("id") ?? ""];
         return blocks ? Response.json({ view: { version: 1, blocks } }) : Response.json({ view: null });
       }
@@ -256,6 +270,61 @@ describe("global search v2 (mockup port)", () => {
       await port(page).waitFor();
       await page.keyboard.press("Escape");
       await page.locator('[data-k2-part="SearchDialog"]').waitFor({ state: "detached" });
+    } finally {
+      await close();
+    }
+  }, 30_000);
+
+  test("a hit's Actions run as the person; one whose policy asks shows Cloud's approval, which only a click answers", async () => {
+    const { page, close } = await open(desktop, "q=rechnung%202026-118");
+    try {
+      await waitForRows(page, 6);
+      actionCalls.length = 0;
+      const bar = page.locator('[data-k2-part="ActionBar"]');
+      // a silent Action runs at once and says so
+      await bar.getByRole("button", { name: "Erledigt" }).click();
+      await page.locator("[data-k2b-toast]", { hasText: "Ausgeführt" }).filter({ hasText: "Erledigt" }).waitFor();
+      expect(actionCalls).toEqual([
+        { path: "mail/conversation.done", body: { input: {}, target: { type: "mail.message", id: "message1" } }, keyed: true },
+      ]);
+      // the record's main Action leads the bar, its key stands in the footer, the others follow
+      await rows(page).nth(4).click();
+      await port(page).locator(".gs-pvb").getByText("Kunde").waitFor();
+      expect(await bar.locator(".k2-actionbar-words").allInnerTexts()).toEqual([
+        "Zahlung erfassen",
+        "Mahnung erstellen",
+        "In Grids öffnen",
+      ]);
+      expect(await port(page).locator(".gs-ft").textContent()).toContain("Zahlung erfassen");
+      // Mod+Enter asks Grids for its review and shows Cloud's approval; a second Mod+Enter does not approve it
+      actionCalls.length = 0;
+      const before = previews.filter((id) => id === "record1").length;
+      await page.keyboard.press("ControlOrMeta+Enter");
+      const approve = port(page).getByRole("button", { name: "Erfassen", exact: true });
+      await approve.waitFor();
+      await page.keyboard.press("ControlOrMeta+Enter");
+      expect(actionCalls.map((call) => call.path)).toEqual(["grids/record.pay/review"]);
+      // declining changes nothing
+      await port(page).getByRole("button", { name: "Ablehnen" }).click();
+      await page.locator("[data-k2b-toast]", { hasText: "Abgelehnt" }).filter({ hasText: "Nichts wurde geändert." }).waitFor();
+      expect(await approve.count()).toBe(0);
+      expect(actionCalls.map((call) => call.path)).toEqual(["grids/record.pay/review"]);
+      // approving runs the Action once and reads the record again
+      await page.keyboard.press("ControlOrMeta+Enter");
+      await approve.waitFor();
+      await shoot(page, "scenario-7-ask-1440");
+      await approve.click();
+      await port(page).getByText("Zahlung erfasst").first().waitFor();
+      expect(actionCalls.at(-1)).toEqual({
+        path: "grids/record.pay",
+        body: { input: { amount: 8493.2 }, target: { type: "grids.record", id: "record1" } },
+        keyed: true,
+      });
+      // the server saw the record's reader asked again
+      await port(page).locator(".gs-pvb").getByText("Kunde").waitFor();
+      expect(previews.filter((id) => id === "record1").length).toBeGreaterThan(before);
+      expect(await axe(page)).toEqual([]);
+      await shoot(page, "scenario-7-approval-1440");
     } finally {
       await close();
     }

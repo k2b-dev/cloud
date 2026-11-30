@@ -1676,7 +1676,9 @@ const assertUsableOperation = (operation: CapabilityQueryManifest | CapabilityAc
 let searchDataHashes: string[] | undefined;
 const universalSearchDataHashes = () => {
   if (searchDataHashes) return searchDataHashes;
-  const withoutGroup = CloudResourceViewSchema.omit({ group: true });
+  // the shapes before result Actions (`actions`) came
+  const withoutActions = CloudResourceViewSchema.omit({ actions: true });
+  const withoutGroup = withoutActions.omit({ group: true });
   const untypedMetadata = withoutGroup.extend({
     metadata: z
       .array(z.object({ label: z.string().min(1).max(120), value: z.string().max(1000) }).strict())
@@ -1686,6 +1688,7 @@ const universalSearchDataHashes = () => {
   });
   searchDataHashes = [
     UniversalSearchDataSchema,
+    z.array(withoutActions).max(100),
     z.array(withoutGroup).max(100),
     z.array(untypedMetadata).max(100),
     z.array(untypedMetadata.omit({ context: true, status: true })).max(100),

@@ -640,6 +640,30 @@ export const CloudResourceMetadataSchema = z
 
 export type CloudResourceMetadata = z.infer<typeof CloudResourceMetadataSchema>;
 
+/** At most this many Actions stand beside one search result. */
+export const CLOUD_RESOURCE_ACTIONS_MAX = 3;
+
+/**
+ * One of the app's own Actions on a resource it lists, such as "Antworten" on a message: the resource is the Action's
+ * target, `input` its input without the target. A search shows it beside the result's preview and runs it as the person
+ * through the normal Action pipeline; its policy decides whether Cloud asks first.
+ */
+export const CloudResourceActionSchema = z
+  .object({
+    action: CapabilityLocalIdSchema.describe("The local id of an Action of this app whose target is the resource's type."),
+    input: z.record(z.string(), z.unknown()).describe("The Action's input; the resource is its target and not part of it."),
+    label: z.string().trim().min(1).max(40).optional().describe("Short words in the caller's locale; the Action's title by default."),
+    icon: z
+      .string()
+      .regex(/^ti ti-[a-z0-9-]+$/)
+      .optional()
+      .describe("A Tabler icon class."),
+    primary: z.literal(true).optional().describe("The result's main Action, which Mod+Enter runs; at most one."),
+  })
+  .strict();
+
+export type CloudResourceAction = z.infer<typeof CloudResourceActionSchema>;
+
 export const CloudResourceViewSchema = z
   .object({
     ref: CloudResourceRefSchema.describe("Stable identity of the result."),
@@ -652,6 +676,12 @@ export const CloudResourceViewSchema = z
     priority: z.number().int().min(0).max(9).optional().describe("App-local relevance hint from zero to nine."),
     metadata: z.array(CloudResourceMetadataSchema).max(20).optional().describe("Small structured metadata shown with the result."),
     links: z.array(CapabilitySemanticLinkSchema).min(1).max(10).describe("Semantic links for the resource."),
+    actions: z
+      .array(CloudResourceActionSchema)
+      .max(CLOUD_RESOURCE_ACTIONS_MAX)
+      .refine((actions) => actions.filter((action) => action.primary).length <= 1, "At most one Action is primary")
+      .optional()
+      .describe("Up to three of the app's own Actions on the resource, shown beside its search preview."),
   })
   .strict();
 

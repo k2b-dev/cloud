@@ -26,9 +26,13 @@ const previewView = (body: unknown): BoundBlockView | null => {
  * cancelling the previous request, and kept for as long as the dialog is open. Without a reader, on an error, a
  * timeout or without access the column keeps the search facts, so a missing view never blanks it.
  */
-export function createSearchPreview(ref: Accessor<CloudResourceRef | undefined>): Accessor<SearchPreviewState> {
+export function createSearchPreview(
+  ref: Accessor<CloudResourceRef | undefined>,
+): Accessor<SearchPreviewState> & { reload: (ref: CloudResourceRef) => void } {
   const cache = new Map<string, BoundBlockView | null>();
   const [state, setState] = createSignal<SearchPreviewState>({ state: "idle" });
+  // a changed resource asks its reader again, such as after an Action ran on it
+  const [version, setVersion] = createSignal(0);
   let request: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const stop = () => {
@@ -39,6 +43,7 @@ export function createSearchPreview(ref: Accessor<CloudResourceRef | undefined>)
   };
   createEffect(() => {
     const current = ref();
+    version();
     stop();
     if (!current) return setState({ state: "idle" });
     const cached = cache.get(key(current));
@@ -60,5 +65,10 @@ export function createSearchPreview(ref: Accessor<CloudResourceRef | undefined>)
     }, SEARCH_PREVIEW_DELAY_MS);
   });
   onCleanup(stop);
-  return state;
+  return Object.assign(state, {
+    reload: (changed: CloudResourceRef) => {
+      cache.delete(key(changed));
+      setVersion((value) => value + 1);
+    },
+  });
 }

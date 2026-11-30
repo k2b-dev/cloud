@@ -40,6 +40,10 @@ export const searchDialogMessages = i18n.define({
       keyNewTab: "New tab",
       keyRemoveScope: "Remove scope",
       keyClose: "Close",
+      doneTitle: "Done",
+      notRunTitle: "Not run",
+      declinedTitle: "Declined",
+      nothingChanged: "Nothing was changed.",
     },
     de: {
       dialog: "Suche",
@@ -77,6 +81,10 @@ export const searchDialogMessages = i18n.define({
       keyNewTab: "Neuer Tab",
       keyRemoveScope: "Bereich entfernen",
       keyClose: "Schließen",
+      doneTitle: "Ausgeführt",
+      notRunTitle: "Nicht ausgeführt",
+      declinedTitle: "Abgelehnt",
+      nothingChanged: "Nichts wurde geändert.",
     },
   },
 });

@@ -3,14 +3,18 @@
    One change from the mockup: the footer has no "n Apps haben geantwortet". @k2b/ui gives the frame and behaviour
    (SearchDialog, Seam with useGrip, ActionBar, Menu); the search itself is `createResourceSearch`. */
 import { dates } from "@k2b/stdlib";
-import { formatShortcut } from "@k2b/ui";
+import { formatShortcut, toast } from "@k2b/ui";
 import { ActionBar, type ActionBarAction, Seam } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, For, type JSX, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { SEARCH_LIST_MIN_PX } from "../_internal/app-workspace-state";
 import { SEARCH_APP_RESULT_LIMIT, type SearchItem } from "../api/search/schemas";
+import { importOnDemand } from "../browser/reload";
 import { localTimeZone, MAX_QUERY_LENGTH, type ResourceSearch, rowDate, validDate, zoneFor } from "../browser/resource-search-state";
 import { searchDialogMessages } from "../browser/search-dialog-messages";
+import { invokeCapability, reviewCapabilityAction } from "../capabilities/client";
+import type { CapabilityActionReviewData } from "../contracts/capabilities";
+import type { ResultActionPhase } from "./global-search-approval";
 
 /** The list's default width beside the preview, and on a window up to 1180 px (the mockup's two frames). */
 const LIST_DEFAULT_PX = 432;
@@ -57,6 +61,20 @@ const MarkSquare = (props: { icon: string; accent?: string; size?: "group" | "ro
   </span>
 );
 
+type ResultAction = NonNullable<SearchItem["actions"]>[number];
+/** An Action whose policy asks, waiting for the person's click on Cloud's approval in the preview. */
+type Asking = {
+  key: string;
+  item: SearchItem;
+  action: ResultAction;
+  review: CapabilityActionReviewData;
+  phase: ResultActionPhase;
+  error?: string;
+};
+const resultKey = (item: SearchItem) => `${item.ref.type}\u0000${item.ref.id}`;
+/** The Tabler name of `ti ti-name`, as the v2 buttons take it. */
+const iconName = (icon: string | undefined) => icon?.replace(/^ti ti-/, "");
+
 type Section = {
   key: string;
   appId?: string;
@@ -76,6 +94,8 @@ export type GlobalSearchPortProps = {
   /** Opens the hit (Enter, a double click, "Open"). */
   onOpen: (item: SearchItem) => void;
   onClose: () => void;
+  /** Where Mod+Enter of the search goes: the port puts the hit's main Action there (see `GlobalSearchDialog`). */
+  primary: { run: (item: SearchItem) => void };
   /** The commands are still loading (command mode). */
   commandsLoading?: boolean;
   commandsError?: boolean;
@@ -172,7 +192,8 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
       return;
     }
     s.selectIndex(index);
-    if (!phone()) return;
+    // the keys go on from the input, also after a click on the preview's actions
+    if (!phone()) return s.focusInput();
     s.setMobileDetails(true);
     // the input leaves with the list: the focus goes to the way back, so Escape and the keys stay in the dialog
     // quietly, as a tap gives it: no ring until the next key
@@ -204,17 +225,113 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
       ? new Intl.DateTimeFormat(s.locale(), { day: "2-digit", month: "2-digit", timeZone: context.timeZone }).format(new Date(entry.value))
       : dates.formatDate(entry.value, { ...context, style: "numeric" });
   };
-  const actions = (item: SearchItem): ActionBarAction[] => [
-    {
-      label: tt().openInApp({ app: item.appName }),
-      short: tt().open,
-      icon: "arrow-up-right",
-      primary: true,
-      keys: "↵",
-      disabled: !s.selectable(item),
-      onClick: (event) => (event && (event.metaKey || event.ctrlKey) ? s.openNewTab(item) : props.onOpen(item)),
-    },
-  ];
+
+  // ── the hit's Actions: run as the person through the normal Action pipeline; a policy that asks shows Cloud's
+  // approval in the preview first, answered only by a click ──
+  const [running, setRunning] = createSignal<string>();
+  const [asking, setAsking] = createSignal<Asking>();
+  const [Approval, setApproval] = createSignal<typeof import("./global-search-approval").default>();
+  createEffect(
+    on(
+      () => previewIsHit() && resultKey(previewIsHit()!),
+      () => setAsking(undefined),
+      { defer: true },
+    ),
+  );
+  const invoke = async (item: SearchItem, action: ResultAction) =>
+    invokeCapability({
+      appId: item.appId,
+      capabilityId: action.action,
+      kind: "action",
+      input: action.input,
+      target: item.ref,
+      idempotencyKey: crypto.randomUUID(),
+    });
+  const runAction = async (item: SearchItem, action: ResultAction) => {
+    if (running() || !s.selectable(item)) return;
+    setRunning(action.action);
+    try {
+      if (action.ask) {
+        const [review, module] = await Promise.all([
+          reviewCapabilityAction({ appId: item.appId, capabilityId: action.action, input: action.input, target: item.ref }),
+          importOnDemand(() => import("./global-search-approval")),
+        ]);
+        if (!module) return;
+        if (!review.ok) return void toast.error(review.error.message, { title: tt().notRunTitle });
+        setApproval(() => module.default);
+        setAsking({ key: resultKey(item), item, action, review: review.data, phase: "open" });
+        return;
+      }
+      const result = await invoke(item, action);
+      if (!result.ok) return void toast.error(result.error.message, { title: tt().notRunTitle });
+      toast.success(action.label, { title: tt().doneTitle });
+      s.preview.reload(item.ref);
+      if (!phone()) s.focusInput();
+    } finally {
+      setRunning(undefined);
+    }
+  };
+  const confirmAsked = async () => {
+    const current = asking();
+    if (!current || current.phase === "running" || current.phase === "done") return;
+    setAsking({ ...current, phase: "running", error: undefined });
+    const result = await invoke(current.item, current.action);
+    if (asking()?.key !== current.key) return;
+    if (!result.ok) return setAsking({ ...current, phase: "failed", error: result.error.message });
+    setAsking({ ...current, phase: "done" });
+    s.preview.reload(current.item.ref);
+  };
+  const declineAsked = () => {
+    setAsking(undefined);
+    toast(tt().nothingChanged, { title: tt().declinedTitle });
+    s.focusInput();
+  };
+  const primaryOf = (item: SearchItem) => item.actions?.find((action) => action.primary);
+  // Mod+Enter: the hit's main Action, else opening it; an approval waits for a click, never for a key
+  props.primary.run = (item) => {
+    if (asking()?.key === resultKey(item)) return;
+    const action = primaryOf(item);
+    if (action) void runAction(item, action);
+    else props.onOpen(item);
+  };
+  const actions = (item: SearchItem): ActionBarAction[] => {
+    const primary = primaryOf(item);
+    const busy = (action: ResultAction) => running() === action.action;
+    return [
+      ...(primary
+        ? [
+            {
+              label: primary.label,
+              icon: iconName(primary.icon),
+              primary: true,
+              keys: shortcut("mod+enter"),
+              busy: busy(primary),
+              disabled: !s.selectable(item),
+              onClick: () => void runAction(item, primary),
+            },
+          ]
+        : []),
+      ...(item.actions ?? [])
+        .filter((action) => !action.primary)
+        .map((action) => ({
+          label: action.label,
+          icon: iconName(action.icon),
+          folds: true,
+          busy: busy(action),
+          disabled: !s.selectable(item),
+          onClick: () => void runAction(item, action),
+        })),
+      {
+        label: tt().openInApp({ app: item.appName }),
+        short: tt().open,
+        icon: "arrow-up-right",
+        primary: !primary,
+        keys: "↵",
+        disabled: !s.selectable(item),
+        onClick: (event) => (event && (event.metaKey || event.ctrlKey) ? s.openNewTab(item) : props.onOpen(item)),
+      },
+    ];
+  };
 
   // ── keys ──
   const shortcut = (keys: string) => formatShortcut(keys, { locale: s.locale() }).label;
@@ -678,6 +795,22 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
                   </div>
                 </div>
                 <div class="gs-pvb">
+                  <Show when={asking()?.key === resultKey(item()) && Approval() ? asking() : undefined}>
+                    {(current) => (
+                      <Dynamic
+                        component={Approval()!}
+                        item={current().item}
+                        label={current().action.label}
+                        review={current().review}
+                        locale={s.locale()}
+                        timeZone={localTimeZone()}
+                        phase={current().phase}
+                        error={current().error}
+                        onConfirm={() => void confirmAsked()}
+                        onDecline={declineAsked}
+                      />
+                    )}
+                  </Show>
                   <Switch>
                     <Match when={s.preview().state === "loading" || (s.previewView() && !s.blockTree())}>
                       <div class="gs-pskel" aria-busy="true">
@@ -747,6 +880,14 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
           <kbd>↵</kbd>
           {tt().keyOpen}
         </span>
+        <Show when={previewIsHit() && primaryOf(previewIsHit()!)}>
+          {(action) => (
+            <span>
+              <kbd>{shortcut("mod+enter")}</kbd>
+              {action().label}
+            </span>
+          )}
+        </Show>
         <span>
           <kbd>{shortcut("shift+mod+enter")}</kbd>
           {tt().keyNewTab}

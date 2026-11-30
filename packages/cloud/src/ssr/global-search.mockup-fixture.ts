@@ -77,6 +77,7 @@ export const invoiceRows: Record<string, SearchItem[]> = {
       context: "Sabine Berger",
       preview: "die Rechnung 2026-118 haben wir erhalten, vielen Dank. Die Restzahlung von 8.493,20 € überweisen wir bis Freitag",
       metadata: at("2026-11-29T09:14:00+01:00"),
+      actions: [{ action: "conversation.done", input: {}, label: "Erledigt", icon: "ti ti-check" }],
     }),
     row("mail", "message2", {
       title: "Rechnung 2026-118 für Ihre neue Küche",
@@ -111,6 +112,17 @@ export const invoiceRows: Record<string, SearchItem[]> = {
       context: "Rechnungen 2026",
       preview: "Überfällig · offen 8.493,20 €",
       metadata: at("2026-11-26T00:00:00+01:00"),
+      actions: [
+        {
+          action: "record.pay",
+          input: { amount: 8493.2 },
+          label: "Zahlung erfassen",
+          icon: "ti ti-cash",
+          primary: true,
+          ask: "cannot_undo",
+        },
+        { action: "record.remind", input: {}, label: "Mahnung erstellen", icon: "ti ti-file-alert" },
+      ],
     }),
   ],
   assistant: [
@@ -197,4 +209,18 @@ export const previewViews: Record<string, Block[]> = {
       ],
     },
   ],
+};
+
+/** The review Grids answers before a payment runs: Cloud's approval shows it. */
+export const paymentReview = {
+  locale: "de",
+  sentence: {
+    action: "Zahlung von 8.493,20 € zu Rechnung 2026-118 erfassen",
+    running: "Erfasst die Zahlung",
+    done: "Zahlung erfasst",
+    confirm: "Erfassen",
+    decline: "Ablehnen",
+  },
+  slots: {},
+  ask: "cannot_undo",
 };

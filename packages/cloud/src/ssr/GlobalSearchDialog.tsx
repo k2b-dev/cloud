@@ -152,8 +152,9 @@ export default function GlobalSearchDialog(props: GlobalSearchDialogProps) {
     onSelect: (item) => void openItem(item),
     onOpenInNewTab: openInNewTab,
   };
-  // Until hits carry actions of their own, a hit's main action is to open it.
-  const search = createResourceSearch(searchProps, { keys: "v2", onPrimary: (item) => void openItem(item) });
+  // Mod+Enter runs the hit's main Action; the port sets it, and a hit without one opens.
+  const primary = { run: (item: SearchItem) => void openItem(item) };
+  const search = createResourceSearch(searchProps, { keys: "v2", onPrimary: (item) => primary.run(item) });
   return (
     <GlobalSearchPort
       search={search}
@@ -161,6 +162,7 @@ export default function GlobalSearchDialog(props: GlobalSearchDialogProps) {
       onListWidth={(px) => props.onListWidth?.(px)}
       onOpen={(item) => void openItem(item)}
       onClose={() => props.close()}
+      primary={primary}
       commandsLoading={commandsQuery.loading()}
       commandsError={Boolean(commandsQuery.error())}
       navigationError={navigationError() ? messages().navigationFailed : undefined}

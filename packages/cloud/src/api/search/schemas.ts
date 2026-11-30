@@ -1,6 +1,12 @@
 import { z } from "zod";
 import { CloudResourceRefSchema } from "../../contracts";
-import { CapabilitySearchTagManifestSchema, CloudResourceReferenceSchema } from "../../contracts/capabilities";
+import {
+  CAPABILITY_ASK_REASONS,
+  CapabilitySearchTagManifestSchema,
+  CLOUD_RESOURCE_ACTIONS_MAX,
+  CloudResourceActionSchema,
+  CloudResourceReferenceSchema,
+} from "../../contracts/capabilities";
 
 const TAG_PATTERN = /^[^\s#]+$/;
 const SEARCH_BASE_URL = "https://cloud.invalid";
@@ -94,6 +100,19 @@ export const SearchItemSchema = z.object({
   icon: z.string().optional(),
   priority: z.number().int().min(0).max(9).optional(),
   metadata: z.array(z.object({ label: z.string(), value: z.string(), format: z.enum(["date", "date-time"]).optional() })).optional(),
+  /**
+   * The app's own Actions on the result, checked against its manifest: the words (its label, else the Action's title)
+   * and `ask`, the reason Cloud asks before it runs one for the person.
+   */
+  actions: z
+    .array(
+      CloudResourceActionSchema.extend({
+        label: z.string().min(1).max(120),
+        ask: z.enum(CAPABILITY_ASK_REASONS).optional(),
+      }),
+    )
+    .max(CLOUD_RESOURCE_ACTIONS_MAX)
+    .optional(),
   previewUrl: SameOriginPathSchema.optional(),
 });
 

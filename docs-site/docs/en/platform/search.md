@@ -237,6 +237,39 @@ directly from the live capability manifest; apps do not register a separate
 search wrapper. Merged results are capped per app, so multiple focused Queries
 do not give one app a larger share of the global result set.
 
+## Offer Actions on a result
+
+A result may name up to three of its app's own Actions in `actions`, such as
+**Reply** on a message or **Record payment** on an invoice. The global search
+shows them in the floating bar of the result's preview and runs them as the
+person through the normal Action pipeline, with the result as the Action's
+`target`:
+
+```ts
+{
+  ref: { type: "grids.record", id: record.id },
+  title: record.title,
+  links: [{ rel: "open", href }],
+  actions: [
+    { action: "record.pay", input: { amount: record.open }, label: "Zahlung erfassen", icon: "ti ti-cash", primary: true },
+    { action: "record.remind", input: {} },
+  ],
+}
+```
+
+- `action` is the local id of an Action of the same app whose `target` is the
+  result's Type; `input` is its input without the target. Cloud leaves out any
+  other entry and logs a warning.
+- `label` is short words in the caller's locale; without it the Action's
+  title shows. `primary` marks the one main Action, which Cmd/Ctrl+Enter runs.
+- The Action's policy decides whether Cloud asks first. A `silent` Action
+  runs at once. An Action whose policy asks, and one without a policy that is
+  `destructive` or `openWorld`, first shows Cloud's `ApprovalCard` with the
+  Action's review in the preview; only a click approves it, never a key. A
+  click on a button is no consent of its own; a form the person sends is
+  ([#4784](https://github.com/k2b-dev/cloud/issues/4784)).
+- After the Action ran, the preview reads the result again.
+
 ## Authorize every result
 
 The shared `/api/search` route requires a user-backed actor. The provider still
@@ -353,16 +386,17 @@ fills the screen.
   150 ms after the person rests on a result, cancels the request before, keeps
   answers while the dialog is open, and holds the room while it loads. Without
   a reader view, on an error or without access, the preview shows the search
-  facts. A floating bar at the end of the preview opens the result in its
-  application.
+  facts. A floating bar at the end of the preview shows the result's
+  [Actions](#offer-actions-on-a-result), its main one first, and opens the
+  result in its application.
 - **Split.** The seam between results and preview can be dragged between
   280 px and 55 % of the dialog; the arrow keys move it by 8 px (Shift 64),
   Home and End go to the limits, Enter or a double click resets it. The width
   is kept in the cookie `k2b-search-layout`, so the page renders the next
   search at that width from its first frame.
 - **Keys.** ↑ and ↓ select, Enter opens the result in the current tab,
-  Cmd+Enter (macOS) or Ctrl+Enter runs its main action (until a result offers
-  actions of its own, that is opening it), Shift+Cmd/Ctrl+Enter and a modified
+  Cmd+Enter (macOS) or Ctrl+Enter runs its main Action (opening it when it has
+  none; an approval waits for a click), Shift+Cmd/Ctrl+Enter and a modified
   click open it in a new tab, and Escape closes the dialog. A click selects a
   result and shows its preview; a double click opens it. Actions and pages run
   or open on a click. The input keeps the focus throughout.
