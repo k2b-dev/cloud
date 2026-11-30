@@ -15,15 +15,18 @@ type Leaf<K extends Block["kind"]> = Extract<Block, { kind: K }>;
 type Stat = Leaf<"Stats">["items"][number];
 type DetailRow = Leaf<"Detail">["items"][number];
 
-/** The colour of a figure's state: its value, and its symbol if it has one. A negative figure reads red. */
-const figureState = (stat: Stat): "ok" | "warn" | "bad" | undefined =>
-  stat.tone === "red" || (typeof stat.value === "number" ? stat.value < 0 : /^\s*[-−]\s*\d/.test(stat.value ?? ""))
+/**
+ * The colour of a figure's state: the chip of its sign, or without a sign its value (as the search mockup's open
+ * amount). A negative figure's value reads red.
+ */
+const figureTone = (stat: Stat): "blue" | "ok" | "warn" | "bad" | "zinc" | undefined =>
+  stat.tone === "red" ? "bad" : stat.tone === "amber" ? "warn" : stat.tone === "emerald" ? "ok" : stat.tone;
+const valueState = (stat: Stat) =>
+  (typeof stat.value === "number" ? stat.value < 0 : /^\s*[-−]\s*\d/.test(stat.value ?? ""))
     ? "bad"
-    : stat.tone === "amber"
-      ? "warn"
-      : stat.tone === "emerald"
-        ? "ok"
-        : undefined;
+    : stat.icon
+      ? undefined
+      : figureTone(stat);
 
 /** The change as shown: one decimal of a percent or of a percentage point, signed with a true minus sign. */
 const changeText = (delta: NonNullable<Stat["delta"]>, locale: string): string => {
@@ -57,10 +60,16 @@ export function StatsPanel(props: { block: Leaf<"Stats">; locale: string }): JSX
         {(stat) => (
           <div class="cb-stat">
             <dt class="l">
-              <Show when={stat.icon}>{(icon) => <i class={icon()} data-state={figureState(stat)} aria-hidden="true" />}</Show>
+              <Show when={stat.icon}>
+                {(icon) => (
+                  <span class="chip" data-tone={figureTone(stat) ?? "zinc"} aria-hidden="true">
+                    <i class={icon()} />
+                  </span>
+                )}
+              </Show>
               {stat.label}
             </dt>
-            <dd class="v" data-state={figureState(stat)}>
+            <dd class="v" data-state={valueState(stat)}>
               {shown(stat)}
             </dd>
             <Show when={stat.delta}>
@@ -106,7 +115,7 @@ const STATES: Record<string, State> = {
 };
 
 /** Details in a framed panel: its title, then one row per field with the label in its column and the value beside it. */
-export function DetailPanel(props: { block: Leaf<"Detail">; locale: string }): JSX.Element {
+export function DetailPanel(props: { block: Leaf<"Detail">; locale: string; host: string }): JSX.Element {
   const words = () => blockWords(props.locale);
   // A number with a format reads as key figures and tables show it; without one it stays as the app wrote it.
   const value = (value: unknown, format: DetailRow["format"]) =>
@@ -125,22 +134,33 @@ export function DetailPanel(props: { block: Leaf<"Detail">; locale: string }): J
       ? formatDescriptionChange(row.before, row.value, row.format, props.locale)
       : [value(row.before, row.format), value(row.value, row.format)];
   return (
-    <section class="cb-panels cb-pn" aria-label={props.block.title}>
+    // The search preview (v9) lines its rows and strikes an earlier value through; a conversation (v24) keeps its rows
+    // apart by their height and names an earlier value quietly after the new one.
+    <section class="cb-panels cb-pn" data-host={props.host} aria-label={props.block.title}>
       <h4 class="ph">{props.block.title}</h4>
       <dl class="cb-det">
         <For each={props.block.items}>
           {(row) => {
             const state = () => (row.type === "status" && typeof row.value === "string" ? row.states?.[row.value] : undefined);
+            const changed = () => row.before !== undefined && row.before !== null;
+            // a state that changed names its earlier state by its label too
+            const before = () =>
+              row.type === "status" && typeof row.before === "string" ? (row.states?.[row.before]?.label ?? row.before) : shown(row)[0];
             return (
               <div>
                 <dt>{row.label}</dt>
                 <dd data-number={typeof row.value === "number" ? "" : undefined}>
-                  <Show when={row.before !== undefined && row.before !== null}>
+                  <Show when={changed() && props.host === "preview"}>
                     <span class="cb-sr">{words().before}:</span>
                     <s>{shown(row)[0]}</s>
                   </Show>
                   <Show when={state()} fallback={shown(row)[1]}>
                     {(found) => <Chip status={STATES[found().tone] ?? "neutral"}>{found().label}</Chip>}
+                  </Show>
+                  <Show when={changed() && props.host !== "preview"}>
+                    <small>
+                      {words().before} {before()}
+                    </small>
                   </Show>
                 </dd>
               </div>

@@ -1,9 +1,11 @@
-/* PORT of the approved mockup cloud-dev/v2-global-search v9 (the preview's `.stats`, `.pn` and `dl.det`): key figures in
-   one framed strip and details in a framed panel, for every capability view (result, search preview, widget). Values
-   map to @k2b/ui v2 tokens and the four type roles; the mockup's own numbers stay where v2 has none: 10 px panel
-   corners, 12/14 px cell padding, 7/14 px row padding, a 132 px label column (104 px in a narrow place); unlike the
-   mockup, a row's line runs from frame to frame, as v2 lines reach the edges of their column. It only reads
-   tokens and never names a v2 class. Scope: `.cb-panels`. */
+/* PORT of two approved mockups: the capability UI catalogue of cloud-dev/v2-assistant-panel-tabs v24 (katalog.html:
+   `.stats`/`.st1` and `.b`/`.dl2`, for a conversation and an approval) and the search preview of
+   cloud-dev/v2-global-search v9 (`.stats`, `.pn`, `dl.det`). Key figures stand in one framed strip everywhere; a
+   `Detail` is a framed panel, lined in the search preview and spaced by its rows in a conversation. Values map to
+   @k2b/ui v2 tokens and the type roles (the card radius, as v24 maps it); the mockups' own numbers stay where v2 has
+   none: 12/14 px cell padding, a 20 px sign chip with 6 px corners, 7/14 px lined rows with a 132 px label column
+   (104 px in a narrow place). Unlike v9, a row's line runs from frame to frame, as v2 lines reach the edges of their
+   column. It only reads tokens and never names a v2 class. Scope: `.cb-panels`. */
 
 .cb-panels {
   min-width: 0;
@@ -17,9 +19,10 @@
 /* Key figures: one frame, a hairline between the figures, as many columns as fit at 140 px each */
 .cb-stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   border: var(--k2-hairline);
-  border-radius: 10px;
+  border-radius: var(--k2-r-card);
+  overflow: hidden;
   background: var(--k2-surface);
 }
 .cb-stat {
@@ -37,11 +40,36 @@
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
-.cb-stat .l i {
-  font-size: 14px;
+/* a figure's sign on a chip tinted in the colour of its state */
+.cb-stat .chip {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--k2-n500);
+  background: var(--k2-n100);
+}
+.cb-stat .chip[data-tone="blue"] {
+  color: var(--k2-blue-ink);
+  background: var(--k2-blue-tint);
+}
+.cb-stat .chip[data-tone="ok"] {
+  color: var(--k2-ok);
+  background: var(--k2-ok-tint);
+}
+.cb-stat .chip[data-tone="warn"] {
+  color: var(--k2-warn-ink);
+  background: var(--k2-warn-tint);
+}
+.cb-stat .chip[data-tone="bad"] {
+  color: var(--k2-bad);
+  background: var(--k2-bad-tint);
 }
 .cb-stat .v {
-  margin-top: 2px;
+  margin-top: 4px;
   font: var(--k2-t-lead);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
@@ -68,7 +96,8 @@
 .cb-pn {
   container-type: inline-size;
   border: var(--k2-hairline);
-  border-radius: 10px;
+  border-radius: var(--k2-r-card);
+  overflow: hidden;
   background: var(--k2-surface);
 }
 .cb-pn .ph {
@@ -122,4 +151,27 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* A conversation and an approval (v24): the title in the body role, rows spaced by their 32 px height without lines, a
+   label column of 80 to 160 px, and an earlier value named quietly after the new one */
+.cb-pn:not([data-host="preview"]) .ph {
+  font: var(--k2-t-body);
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.cb-pn:not([data-host="preview"]) .cb-det > div {
+  grid-template-columns: minmax(80px, 160px) minmax(0, 1fr);
+  min-height: 32px;
+  padding: 6px 14px;
+  border-top: 0;
+}
+.cb-pn:not([data-host="preview"]) .cb-det dt {
+  padding-top: 2px;
+  font: var(--k2-t-meta);
+}
+.cb-det small {
+  margin-left: 6px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
 }

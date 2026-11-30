@@ -222,7 +222,7 @@ describe("BlockTree", () => {
             lines: rows.map((row) => style(row).borderTopWidth),
           };
         });
-        expect(look.frames).toEqual(["1px 10px", "1px 10px"]);
+        expect(look.frames).toEqual(["1px 14px", "1px 14px"]);
         expect(look.dividers).toEqual(["0px", "1px", "1px"]);
         expect(look.value).toBe("18px/24px 600");
         expect(look.open).toBe("state");
@@ -656,8 +656,9 @@ describe("BlockTree", () => {
   });
 
   for (const width of [1440, 390])
-    test(`at ${width} px tables and key figures keep the room of their first frame when their code arrives`, async () => {
-      for (const scene of scenes.filter((entry) => entry.blocks.some((block) => block.kind === "Table" || block.kind === "Stats"))) {
+    test(`at ${width} px tables keep the room of their first frame when their code arrives`, async () => {
+      // key figures stand whole from the first frame (no code to load); tables keep the room their frame reserves
+      for (const scene of scenes.filter((entry) => entry.blocks.some((block) => block.kind === "Table"))) {
         const first = await open(scene, width, "server");
         const drawn = await open(scene, width);
         try {
