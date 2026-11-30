@@ -57,7 +57,10 @@ The working surface of an app: one per screen.
 - Tablet: where the sidebar at its default does not fit beside every column
   at its minimum, it becomes a drawer with a button at the start of the head.
 - Phone (< 768 px): the sidebar leaves, every head action stays; only the
-  `floats` twin of `primary` leaves the head.
+  `floats` twin of `primary` leaves the head. In a head narrower than
+  600 px, an action with a symbol and words keeps only its symbol (its
+  words stay its name), a worded `Menu` with a symbol too, without its
+  chevron.
   A search in the head (`Input type="search"`) stays as its symbol; a tap
   goes into the field, which opens over the head while it has the focus
   and folds back, its words kept, on blur or Escape. A host that offers the
@@ -409,7 +412,12 @@ content, a list and its detail, one section and the next. A `Row`:
   `aria-level`. Nothing folds: places that open and close are a `Nav`
   group's `tree` or a `Table tree`.
 
-Rows may also stand directly in a `Section` or `Band`.
+Rows may also stand directly in a `Section` or `Band`. In a screen ported
+from its mockup (its own markup in a `Canvas`, the root marked
+`data-port`), a `Row` placed directly in the port's own column starts at
+that column's edge, text and line, as the mockups draw rows in a column; in
+a v2 `List`, `Section`, `Band` or `Group` inside the port it keeps that
+primitive's edge.
 
 A row with an amount, a state and a deed in a narrow column (an invoice in
 a 400 px panel): two lines `[customer, "1.280,00 € · fällig 12. Nov."]`,
@@ -685,6 +693,12 @@ name wraps in a small table and ends with "…" in one with column widths.
   `custom={false}`: the colour is one of `swatches` (a space's colour):
   only the row of swatches, named by its field, one Tab stop, the arrows
   move and Enter or Space picks, the chosen one carries its ring.
+- `DangerZone`: `label`, `items: { title, text, action }[]`; the deeds of a
+  settings page that cannot be taken back, framed at its end with a thin
+  edge in the colour of wrong, a row per deed, its button in that colour at
+  the end (the words wrap beside it on the phone); its frame ends its
+  section, which draws no line under it. Ask with
+  `Dialog.confirm` before the deed acts.
 - `CodeInput`: a one-time or pairing code, a box per character: `value`,
   `onInput`, `onComplete` (the last box filled), `length` (6),
   `characters` (`digits` or `alphanumeric`), `autocomplete`
@@ -863,8 +877,16 @@ name wraps in a small table and ends with "…" in one with column widths.
   filter (the bar opens it) or in a form. An item may carry its `face`
   (`{ avatar }` or `{ mark }`), then it is a row of two lines; with
   `unavailable` it stays in the list, dimmed, with the reason as its line.
-- `RecordHead`: `name`, `avatar` or `mark`, `kinds`, `ids: { label?, value,
-  icon?, copy? }[]`, `wrap`. Put it in the head `Bar start`. A person leads
+- `RecordHead` as a pane's `head` is the record's own head (the default for a
+  record's page): on the app's tint, the sign of 40 px, `name` in 18/600 and
+  `meta` (one quiet line), `actions` at the end, `facts: { label, value,
+  hint?, status? }[]` (at most four, label over value, 36 px apart, no box;
+  two by two on the phone), `problem` (one line in the waiting tone) and
+  `tabs` (a `Tabs`, or a `Bar` of tabs and an end) as the head's last line
+  on its bottom edge. Put no strip of figures under it.
+- `RecordHead` in a head `Bar start` (a record in a list's detail, a run):
+  `name`, `avatar` or `mark`, `kinds`, `ids: { label?, value,
+  icon?, copy? }[]`, `wrap`, `meta`, the identity in the bar's line. A person leads
   with `avatar` (round); a place or thing with `mark` (a `Mark` without
   `label`: its symbol on its colour, or its picture such as a logo, square
   with rounded corners), never both. When the head has no room, the ids give

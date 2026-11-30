@@ -212,22 +212,19 @@ jobs:
       # longest first; unknown suites use the median. Choose the smallest count
       # with a predicted slowest shard <= 15 min for unit/integration;
       # WebKit reserves more headroom as described below.
-      # Unit timings are maxima from the merge-group runs 45984038239 (stopped
-      # in @k2b/ui rest) and 45984035848 and from this split's own run
-      # 45955041359 (#4386, #4404). Split by file times: @k2b/ui v2 out of
-      # @k2b/ui rest, @k2b/ui layout and content out of layout-content,
-      # @k2b/cloud access-browser-approvals out of @k2b/cloud rest, and
-      # @k2b/cloud-app-notebooks frontend-lib out of the package. The two rests
-      # keep the larger of their measured time (531.7 s, 450.3 s) and their file
-      # times (632.1 s, 566.0 s); the main runs measured them before the split.
-      # Fourteen shards need at most 13.90 min; thirteen need 14.96 min and
-      # leave no room under the 15-min target.
+      # Unit timings are maxima from the twelve runs 46211307791 to 46214033922
+      # of 29 November 2026 (#4684). Split by file times from those runs and from
+      # 46 runs of unit shard 1: @k2b/cloud-app-mail shell (mail-shell-*) and
+      # code-v2 (MailboxCode, mail-v2*) out of Mail rest, which alone took up to
+      # 959 s, and @k2b/ui v2-islands-recipes out of @k2b/ui v2 (up to 879 s).
+      # Their weights are the maxima of their file times. Fifteen shards need at
+      # most 14.63 min; fourteen need 15.78 min, above the 15-min target.
       # --max-minutes 20 fails above 2/3 of the job limit. The last third covers
       # setup and GitHub finalization, which counts against timeout-minutes and
       # took up to about 5 min during the Actions incident of 19 October 2026.
       # strategy.job-total keeps the --shard divisor in sync with the matrix.
       matrix:
-        # The full set's 14 shards are fullShards.unit in scripts/affected-workspaces.ts.
+        # The full set's 15 shards (#4689) are fullShards.unit in scripts/affected-workspaces.ts.
         shard: ${{ fromJSON(needs.changes.outputs.unitshards) }}
     # API-level unit tests go through the rate limiter, whose Bun redis client
     # waits for a server; a throwaway Valkey keeps them honest and fast.
