@@ -5,6 +5,7 @@ import type { AuthContext } from "@k2b/cloud/server";
 import { type Context, Hono } from "hono";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import { SHORT_ID_REGEX } from "../lib/short-id";
 import { loadVenueOverview, loadVenueSettings, loadVenueWorkspace } from "./page-data";
 import type { VenueOverviewProps } from "./screens/VenueOverviewScreen";
@@ -19,10 +20,7 @@ suiteFor("database", "valkey")("Venue page loads", () => {
   let busy: User,
     busyVenueIds: string[] = [],
     busyAccessId: string;
-  // A counter makes every fixture ID distinct, without relying on random hash prefixes.
-  let shortIdCounter = 0;
-  const fixtureShortId = () => (++shortIdCounter).toString(36).padStart(6, "0");
-  const venue = fixtureShortId();
+  const venue = testShortId();
   beforeAll(async () => {
     const suffix = crypto.randomUUID();
     const [row] = await sql<{ id: string }[]>`
@@ -57,12 +55,12 @@ suiteFor("database", "valkey")("Venue page loads", () => {
     // a week with two shifts on Wednesday, the person in one of them, three ratings and one public section
     const templates = await sql<{ id: string }[]>`
       INSERT INTO venue.shift_templates (short_id, venue_id, weekday, title, start_time, end_time, min_people)
-      VALUES (${fixtureShortId()}, ${venueId}::uuid, 3, 'Früh', '08:00', '12:00', 2),
-             (${fixtureShortId()}, ${venueId}::uuid, 3, 'Spät', '14:00', '18:00', 1)
+      VALUES (${testShortId()}, ${venueId}::uuid, 3, 'Früh', '08:00', '12:00', 2),
+             (${testShortId()}, ${venueId}::uuid, 3, 'Spät', '14:00', '18:00', 1)
       RETURNING id`;
     await sql`
       INSERT INTO venue.shift_assignments (short_id, venue_id, template_id, user_id, starts_at, ends_at)
-      VALUES (${fixtureShortId()}, ${venueId}::uuid, ${templates[0]!.id}::uuid, ${user.id}::uuid,
+      VALUES (${testShortId()}, ${venueId}::uuid, ${templates[0]!.id}::uuid, ${user.id}::uuid,
         '2026-11-25T07:00:00Z'::timestamptz, '2026-11-25T11:00:00Z'::timestamptz)`;
     for (const [rating, comment] of [
       [5, "Sehr gemütlich"],
@@ -72,7 +70,7 @@ suiteFor("database", "valkey")("Venue page loads", () => {
       await sql`INSERT INTO venue.feedback_entries (venue_id, rating, comment, created_at)
         VALUES (${venueId}::uuid, ${rating}, ${comment}, '2026-11-24T15:00:00Z'::timestamptz)`;
     await sql`INSERT INTO venue.public_sections (short_id, venue_id, kind, title, content, position)
-      VALUES (${fixtureShortId()}, ${venueId}::uuid, 'markdown', 'Willkommen', '{"markdown":"Schön, dass du da bist."}'::jsonb, 0)`;
+      VALUES (${testShortId()}, ${venueId}::uuid, 'markdown', 'Willkommen', '{"markdown":"Schön, dass du da bist."}'::jsonb, 0)`;
 
     const [busyRow] = await sql<{ id: string }[]>`
       INSERT INTO auth.users (uid, provider, profile, display_name)
@@ -85,7 +83,7 @@ suiteFor("database", "valkey")("Venue page loads", () => {
     const busyVenues = await sql<{ id: string }[]>`
       INSERT INTO venue.venues ${sql(
         Array.from({ length: 105 }, (_, index) => ({
-          short_id: fixtureShortId(),
+          short_id: testShortId(),
           slug: `page-busy-${suffix}-${index + 1}`,
           name: `Ort ${String(index + 1).padStart(3, "0")}`,
         })),
@@ -96,7 +94,7 @@ suiteFor("database", "valkey")("Venue page loads", () => {
       SELECT unnest(${sql.array(busyVenueIds, "UUID")}::uuid[]), ${busyAccessId}::uuid`;
     const openingRules = busyVenueIds.flatMap((venueId) =>
       [1, 2, 3, 4, 5].map((weekday) => ({
-        short_id: fixtureShortId(),
+        short_id: testShortId(),
         venue_id: venueId,
         weekday,
         start_time: "08:00",
@@ -113,7 +111,7 @@ suiteFor("database", "valkey")("Venue page loads", () => {
       SELECT short_id, venue_id, CURRENT_DATE, 'closed'
       FROM unnest(
         ${sql.array(
-          closedVenues.map(() => fixtureShortId()),
+          closedVenues.map(() => testShortId()),
           "TEXT",
         )}::text[],
         ${sql.array(closedVenues, "UUID")}::uuid[]
@@ -123,7 +121,7 @@ suiteFor("database", "valkey")("Venue page loads", () => {
       for (const who of [busy.id, user.id])
         await sql`
           INSERT INTO venue.shift_assignments (short_id, venue_id, user_id, starts_at, ends_at)
-          VALUES (${fixtureShortId()}, ${busyVenueIds[venueIndex]!}::uuid, ${who}::uuid,
+          VALUES (${testShortId()}, ${busyVenueIds[venueIndex]!}::uuid, ${who}::uuid,
             now() + ${`${index + 1} days`}::interval, now() + ${`${index + 1} days 3 hours`}::interval)`;
   });
   afterAll(async () => {
