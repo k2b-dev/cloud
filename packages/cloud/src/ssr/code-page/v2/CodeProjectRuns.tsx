@@ -18,6 +18,7 @@ import {
 import { withQuery } from "../page-kit";
 import { codeOperationText } from "../targets";
 import type { CodeProjectText } from "./CodeProject";
+import { CodeRunChart } from "./CodeRunChart";
 import { Empty, RunRow, runDuration, runStateWord, runTone, runWhen, triggerWord } from "./parts";
 
 /** Each "Load older runs" asks Core for this many more. */
@@ -94,6 +95,7 @@ export function CodeProjectRuns(props: { data: CodePageData; state: CodePageRead
   return (
     <Show when={props.state.runs} fallback={<Empty icon="alert-triangle" tone="bad" title={t().runsLoadFailed} text={t().loadKeeps} />}>
       <Show when={all().length > 0} fallback={<Empty icon="clock-play" title={t().runsEmptyTitle} text={t().runsEmptyManual} />}>
+        <Show when={props.state.runDays}>{(days) => <CodeRunChart days={days()} text={props.text} />}</Show>
         <div class="cp-runs">
           <div class="cp-rleft">
             <div class="cp-lhead" role="group" aria-label={v().filterLabel}>

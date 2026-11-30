@@ -90,6 +90,15 @@ export const codeProjectMessages = i18n.define({
       localHint: "Fetches the Code as a folder onto your computer. Change it there and submit it as a new version with",
       localHintEnd: "It runs once someone switches it on.",
       runsOfDays: "Runs",
+      chartTitle: "Runs per day",
+      chartWindow: ({ days }: { days: number }) => `last ${days} days`,
+      chartSucceeded: ({ count }: Count) => `${count} succeeded`,
+      chartFailed: ({ count }: Count) => `${count} failed`,
+      chartToday: "today",
+      chartLabel: ({ total, failed }: { total: number; failed: number }) =>
+        `Runs per day of the last 30 days: ${total} runs, ${failed} of them failed. The list below shows every run.`,
+      chartDay: ({ day, succeeded, failed }: { day: string; succeeded: number; failed: number }) =>
+        `${day}: ${succeeded} succeeded, ${failed} failed`,
       filterAll: "All",
       filterFailed: "Only failures",
       filterLabel: "Show runs",
@@ -213,6 +222,15 @@ export const codeProjectMessages = i18n.define({
       localHint: "Holt den Code als Ordner auf deinen Rechner. Danach dort ändern und mit",
       localHintEnd: "als neue Version einreichen. Sie läuft erst, wenn jemand sie einschaltet.",
       runsOfDays: "Läufe",
+      chartTitle: "Läufe je Tag",
+      chartWindow: ({ days }: { days: number }) => `letzte ${days} Tage`,
+      chartSucceeded: ({ count }: Count) => `${count} erfolgreich`,
+      chartFailed: ({ count }: Count) => `${count} fehlgeschlagen`,
+      chartToday: "heute",
+      chartLabel: ({ total, failed }: { total: number; failed: number }) =>
+        `Läufe je Tag der letzten 30 Tage: ${total} Läufe, davon ${failed} fehlgeschlagen. Die Liste darunter zeigt jeden Lauf.`,
+      chartDay: ({ day, succeeded, failed }: { day: string; succeeded: number; failed: number }) =>
+        `${day}: ${succeeded} erfolgreich, ${failed} fehlgeschlagen`,
       filterAll: "Alle",
       filterFailed: "Nur Fehler",
       filterLabel: "Läufe zeigen",

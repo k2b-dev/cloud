@@ -434,6 +434,175 @@
   border-radius: 4px;
 }
 
+/* ── runs: the chart (mockup `.chartsec`, v18 broad bars): a bar fills its column but for 3 px, a hairline baseline,
+   0 and the maximum only, colour only for failures (#8a8a94 ≈ the mix of n400 and n500; failure is the bad dot) ── */
+.cp-chartsec {
+  --cp-bar-ok: color-mix(in srgb, var(--k2-n400) 50%, var(--k2-n500));
+  --cp-bar-bad: var(--k2-bad-dot);
+  padding: 14px 24px 10px;
+  border-bottom: 1px solid var(--k2-line);
+  flex: none;
+}
+.cp-chead {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.cp-chead .cp-ct {
+  font: var(--k2-t-row);
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.cp-chead .cp-cm {
+  color: var(--k2-n500);
+  font: var(--k2-t-meta);
+}
+.cp-legend {
+  display: flex;
+  gap: 12px;
+  font: var(--k2-t-meta);
+  color: var(--k2-n600);
+  margin-left: auto;
+}
+.cp-legend > span,
+.cp-ctip > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.cp-sw {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  display: inline-block;
+  background: var(--cp-bar-ok);
+}
+.cp-sw[data-tone="bad"] {
+  background: var(--cp-bar-bad);
+}
+.cp-chartwrap {
+  display: flex;
+  gap: 8px;
+}
+.cp-ylab {
+  position: relative;
+  width: 14px;
+  height: 72px;
+  flex: none;
+}
+.cp-axy {
+  position: absolute;
+  right: 0;
+  font-size: 11px;
+  color: var(--k2-n400);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.cp-axy[data-at="top"] {
+  top: 0;
+}
+.cp-axy[data-at="bottom"] {
+  bottom: 0;
+}
+.cp-chart {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.cp-bars {
+  display: flex;
+  height: 72px;
+  border-bottom: 1px solid var(--k2-n200);
+  align-items: flex-end;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.cp-day {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 1px;
+  outline: none;
+  border-radius: 3px 3px 0 0;
+}
+.cp-day:hover,
+.cp-day:focus-visible {
+  background: color-mix(in srgb, var(--k2-n50) 50%, var(--k2-n100));
+}
+.cp-day:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
+.cp-day i {
+  display: block;
+  width: calc(100% - 3px);
+  flex: none;
+  background: var(--cp-bar-ok);
+}
+.cp-day i[data-tone="bad"] {
+  background: var(--cp-bar-bad);
+}
+.cp-day i:first-child {
+  border-radius: 2px 2px 0 0;
+}
+.cp-day[data-today]::after {
+  content: "";
+  width: calc(100% - 3px);
+  height: 2px;
+  background: var(--k2-n300);
+  border-radius: 1px;
+  margin-bottom: -4px;
+}
+.cp-xlab {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--k2-n400);
+  padding-top: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.cp-ctip {
+  display: none;
+  position: absolute;
+  bottom: calc(100% - 64px);
+  left: 50%;
+  transform: translate(10px, 0);
+  flex-direction: column;
+  background: var(--k2-surface);
+  border: 1px solid var(--k2-line);
+  border-radius: var(--k2-r-control);
+  box-shadow: var(--k2-float);
+  padding: 6px 9px;
+  font: var(--k2-t-meta);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 4;
+}
+.cp-day[data-side="end"] .cp-ctip {
+  transform: translate(calc(-100% - 14px), 0);
+}
+.cp-day:hover .cp-ctip,
+.cp-day:focus-visible .cp-ctip {
+  display: flex;
+}
+.cp-ctip > span {
+  margin-top: 2px;
+  color: var(--cp-n700);
+}
+.cp-ctip > span b {
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--k2-n950);
+  font-variant-numeric: tabular-nums;
+}
+
 /* ── runs: the filter, the list of 32 px rows and the chosen run ── */
 .cp-runs {
   flex: 1;
@@ -961,7 +1130,14 @@ a.cp-rrow:hover {
     text-align: left;
   }
   /* A chosen run is the second step: the head and the list step aside, a way back leads to them. */
+  .cp-chartsec {
+    padding: 14px 16px 10px;
+  }
+  .cp-legend {
+    gap: 10px;
+  }
   .cp[data-step="run"] .cp-head,
+  .cp[data-step="run"] .cp-chartsec,
   .cp[data-step="run"] .cp-rleft {
     display: none;
   }

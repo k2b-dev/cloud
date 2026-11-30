@@ -883,6 +883,11 @@ describe("Assistant on v2", () => {
             const scrolls = await pane.locator(".cp").evaluate((root) => root.scrollHeight <= root.clientHeight + 1);
             expect(scrolls).toBe(true);
             expect(await pane.locator(".cp-rrow:visible").count()).toBeGreaterThan(0);
+            // The chart above the list: one bar per day of the last 30 days; a day says its numbers on keyboard focus.
+            expect(await pane.locator(".cp-day").count()).toBe(30);
+            await pane.locator(".cp-day").last().focus();
+            await pane.locator(".cp-day").last().locator(".cp-ctip").waitFor({ state: "visible" });
+            expect(await pane.locator(".cp-day").last().getAttribute("aria-label")).toBe("heute: 2 erfolgreich, 0 fehlgeschlagen");
           }
           if (tab === "code") {
             await pane.locator('[data-code-source-region="code-tab"]').waitFor();

@@ -47,6 +47,7 @@ import {
   type CodeRunFilter,
   coreQuery,
   ManifestSchema,
+  RunDaysSchema,
   RunListSchema,
   RunReadSchema,
   SecretListSchema,
@@ -61,6 +62,8 @@ import { type CodeOperationLabel, codeActivationRows, codeTargetsOf, permissionR
 const PAGE = 20;
 /** The run strip shows the last 30 runs; the runs tab lists the same page. */
 const RUN_STRIP = 30;
+/** The runs tab charts the last 30 days, today included. */
+const RUN_DAYS = 30;
 /** Core's default manifest budget is 1 MiB: 64 chunks of 16 Ki code units. A larger manifest shows as unreadable. */
 const MANIFEST_CHUNKS = 64;
 /** Pages of 20 secrets read for one page view; Core bounds each page by items and bytes. */
@@ -701,7 +704,7 @@ const loadReady = async (
     ...(tab === "overview" && lastRun ? [lastRun.id] : []),
   ]);
   const dates = getDateConfig(c);
-  const [currentWords, proposalWords, selectedWords, activity, runWords, sourceTab] = await Promise.all([
+  const [currentWords, proposalWords, selectedWords, activity, runWords, sourceTab, runDays] = await Promise.all([
     versionWords(currentId),
     proposalReceipt && proposalReceipt.version.id !== currentId ? versionWords(proposalReceipt.version.id) : Promise.resolve(null),
     tab === "versions" && selectedVersionId && selectedVersionId !== currentId && selectedVersionId !== proposalReceipt?.version.id
@@ -726,6 +729,12 @@ const loadReady = async (
       }),
     ),
     tab === "code" && code.permission === "editor" ? loadSourceTabInitial(invoke, code.id, url).catch(() => null) : Promise.resolve(null),
+    // The runs tab's chart: one grouped count per local day, with the same rights as the run list. Null: not readable now.
+    tab === "runs"
+      ? invoke(coreQuery("code.run.days", { codeId: code.id, days: RUN_DAYS, timeZone: dates.timeZone ?? "UTC" }), RunDaysSchema)
+          .then((result) => (result.ok ? result.data.data.days : null))
+          .catch(() => null)
+      : Promise.resolve(null),
   ]);
   // Readers of every type in the apps this Code acts in, from the registry catalog the page already reads.
   const readerApps = new Set(
@@ -821,6 +830,7 @@ const loadReady = async (
     runSelected: tab === "runs" && Boolean(runParam && uuid.safeParse(runParam).success),
     versionSelected: tab === "versions" && Boolean(versionParam && uuid.safeParse(versionParam).success),
     sourceTab: tab === "code" ? sourceTab : null,
+    runDays: tab === "runs" ? runDays : undefined,
     recentReaders,
     ...(chatBinding === undefined ? {} : { chatBinding }),
   };
