@@ -52,11 +52,17 @@ export default function BaseHome(props: BaseHomeProps) {
   const labelOf = (name: string) => props.base.tables.find((table) => table.name === name)?.label ?? name;
   const manages = () => props.base.permission === "admin";
 
+  const shortName = (doer: Doer) => (doer.kind === "user" ? (doer.name.split(/\s+/)[0] ?? doer.name) : doer.name);
   const signLabel = (doer: Doer) => (doer.kind === "code" ? t().codeAccount : t().machine);
   const signIcon = (doer: Doer) => (doer.kind === "code" ? "code" : "robot");
 
   return (
-    <GridsV2Frame base={frameBase(props.base, t().tables)} bases={props.bases}>
+    <GridsV2Frame
+      base={frameBase(props.base, t().tables)}
+      bases={props.bases}
+      // on the phone the way to a new table floats, as the mockup's "Neu"; on a wide screen it is the sidebar's "Neu"
+      primary={manages() ? { label: t().newAction, icon: "plus", onClick: () => setCreating(true) } : undefined}
+    >
       <Pane label={props.base.name} scrollKey={`grids-v2-home-${props.base.id}`}>
         <Canvas label={props.base.name} height="fill">
           <div class="gp-home">
@@ -167,11 +173,13 @@ export default function BaseHome(props: BaseHomeProps) {
                                                   <Avatar {...faceOf(doer())} decorative />
                                                 </span>
                                               </Show>
-                                              <span class="gp-who">{doer().name}</span>
                                             </>
                                           )}
                                         </Show>
-                                        <span>{relative(at())}</span>
+                                        {/* "Jonas · vor 12 Min.": a person by the first name, an account by its name */}
+                                        <span>
+                                          {table.changedBy ? `${shortName(table.changedBy)} · ${inLine(relative(at()))}` : relative(at())}
+                                        </span>
                                       </span>
                                     )}
                                   </Show>
