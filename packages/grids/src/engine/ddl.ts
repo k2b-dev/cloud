@@ -17,6 +17,9 @@ export const metaTables: string[] = [
   `CREATE TABLE grids_views (id INTEGER PRIMARY KEY, table_name TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('table','tiles','calendar')), config TEXT NOT NULL CHECK (json_valid(config)), UNIQUE (table_name, name)) STRICT`,
   `CREATE TABLE grids_audit (id INTEGER PRIMARY KEY, at TEXT NOT NULL, actor TEXT NOT NULL, table_name TEXT NOT NULL, row_id INTEGER NOT NULL, op TEXT NOT NULL CHECK (op IN ('insert','update','delete')), before TEXT, after TEXT) STRICT`,
   `CREATE INDEX grids_audit_row ON grids_audit (table_name, row_id, id)`,
+  // A schema change writes its record first, with a recount taken inside the same transaction.
+  `CREATE TRIGGER grids_migrations_recheck BEFORE INSERT ON grids_migrations WHEN json_extract(NEW.report, '$.recheck.blocked') > 0 BEGIN SELECT RAISE(ABORT, 'grids:blocked'); END`,
+  `CREATE TRIGGER grids_migrations_values BEFORE INSERT ON grids_migrations WHEN json_extract(NEW.report, '$.recheck.failed') > 0 BEGIN SELECT RAISE(ABORT, 'grids:conversion'); END`,
   `CREATE TRIGGER grids_audit_no_update BEFORE UPDATE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
   `CREATE TRIGGER grids_audit_no_delete BEFORE DELETE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
 ];
@@ -64,12 +67,12 @@ function column(f: Field, table: Table): string | null {
 }
 
 /** One JSON-list element check per declared sub-field, evaluated over json_each. */
-function listElementChecks(list: { name: string; fields: ListField[] }): string[] {
+function listElementChecks(list: { name: string; fields: ListField[] }, row = "NEW"): string[] {
   const at = (name: string) => `json_extract(j.value, ${lit(`$.${name}`)})`;
   // List-row formulas compiled to integer SQL: a wrong or overflowing value is refused.
   const formulas = list.fields.flatMap((f) => {
     const expr = formulaSql(f, list.fields, at);
-    return expr ? [`EXISTS (SELECT 1 FROM json_each(NEW.${q(list.name)}) j WHERE ${at(f.name)} IS NOT ${expr})`] : [];
+    return expr ? [`EXISTS (SELECT 1 FROM json_each(${row}.${q(list.name)}) j WHERE ${at(f.name)} IS NOT ${expr})`] : [];
   });
   return [
     ...formulas,
@@ -83,9 +86,54 @@ function listElementChecks(list: { name: string; fields: ListField[] }): string[
           : f.type === "select"
             ? `${v} NOT IN (${f.options.map(lit).join(", ")})`
             : `${t} IS NOT 'integer'`;
-      return `EXISTS (SELECT 1 FROM json_each(NEW.${q(list.name)}) j WHERE json_type(j.value) IS NOT 'object' OR ${req}(${typed}))`;
+      return `EXISTS (SELECT 1 FROM json_each(${row}.${q(list.name)}) j WHERE json_type(j.value) IS NOT 'object' OR ${req}(${typed}))`;
     }),
   ];
+}
+
+const personListBad = (name: string, row: string) =>
+  `EXISTS (SELECT 1 FROM json_each(${row}.${q(name)}) j WHERE j.type IS NOT 'text' OR NOT (j.value GLOB 'account:?*' OR j.value GLOB 'group:?*'))`;
+
+/** A reversal must point at a finalised original that is not itself a reversal, and negate its declared totals. */
+function reversalBad(t: Table, row: string): string {
+  const T = q(t.name);
+  const negated = t.rules
+    .reversal!.negate.map((f) => `${row}.${q(f)} IS NOT -(SELECT ${q(f)} FROM ${T} WHERE id = ${row}.reverses_id)`)
+    .join(" OR ");
+  return `${row}.reverses_id IS NOT NULL AND ((SELECT state FROM ${T} WHERE id = ${row}.reverses_id) IS NOT 'final' OR (SELECT reverses_id FROM ${T} WHERE id = ${row}.reverses_id) IS NOT NULL OR ${negated})`;
+}
+
+/**
+ * Rows of an imported file never pass through the insert and finalise triggers, so import
+ * re-checks what those triggers enforce, with the same expressions. Each query counts violations.
+ */
+export function importChecks(t: Table): { name: string; sql: string }[] {
+  const T = q(t.name);
+  const count = (name: string, where: string) => ({ name, sql: `SELECT count(*) AS n FROM ${T} r WHERE ${where}` });
+  const out: { name: string; sql: string }[] = [];
+  for (const f of t.fields) {
+    if (f.type === "person" && f.multiple) out.push(count(`${t.name}.${f.name}`, personListBad(f.name, "r")));
+    if (f.type === "list") out.push(count(`${t.name}.${f.name}`, listElementChecks(f, "r").join(" OR ")));
+  }
+  const fin = t.rules.finalise;
+  if (fin) {
+    const seq = q(fin.sequenceField);
+    out.push(
+      count(
+        `${t.name} finalised`,
+        `r.state = 'final' AND (r.finalised_at IS NULL${(fin.requires ?? []).map((x) => ` OR r.${q(x)} IS NULL`).join("")})`,
+      ),
+    );
+    // Gapless: the finalised numbers are exactly prefix + 1 … next - 1, each once.
+    const name = lit(`${t.name}.${fin.sequenceField}`);
+    const s = `(SELECT prefix, width, next FROM grids_sequences WHERE name = ${name})`;
+    out.push({
+      name: `${t.name} numbers`,
+      sql: `SELECT (SELECT count(*) FROM ${T} WHERE state = 'final') IS NOT (SELECT next - 1 FROM ${s}) OR EXISTS (SELECT 1 FROM ${T} r, ${s} g WHERE r.state = 'final' AND r.${seq} IS NOT g.prefix || printf('%0' || g.width || 'd', CAST(substr(r.${seq}, length(g.prefix) + 1) AS INTEGER)) OR CAST(substr(r.${seq}, length(g.prefix) + 1) AS INTEGER) NOT BETWEEN 1 AND g.next - 1) AS n`,
+    });
+  }
+  if (t.rules.reversal) out.push(count(`${t.name} reversals`, reversalBad(t, "r")));
+  return out;
 }
 
 export function tableDdl(t: Table): string {
@@ -139,7 +187,7 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
   // Person (several): every entry is a plain user or group id.
   for (const f of t.fields)
     if (f.type === "person" && f.multiple) {
-      const bad = `EXISTS (SELECT 1 FROM json_each(NEW.${q(f.name)}) j WHERE j.type IS NOT 'text' OR NOT (j.value GLOB 'account:?*' OR j.value GLOB 'group:?*'))`;
+      const bad = personListBad(f.name, "NEW");
       add(`${f.name}_ins`, `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN ${bad} BEGIN SELECT RAISE(ABORT, 'grids:person_${f.name}'); END`);
       add(
         `${f.name}_upd`,
@@ -224,10 +272,9 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
 
   const rev = t.rules.reversal;
   if (rev) {
-    const negated = rev.negate.map((f) => `NEW.${q(f)} IS NOT -(SELECT ${q(f)} FROM ${T} WHERE id = NEW.reverses_id)`).join(" OR ");
     add(
       "reversal",
-      `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN NEW.reverses_id IS NOT NULL AND ((SELECT state FROM ${T} WHERE id = NEW.reverses_id) IS NOT 'final' OR (SELECT reverses_id FROM ${T} WHERE id = NEW.reverses_id) IS NOT NULL OR ${negated}) BEGIN SELECT RAISE(ABORT, 'grids:reversal'); END`,
+      `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN ${reversalBad(t, "NEW")} BEGIN SELECT RAISE(ABORT, 'grids:reversal'); END`,
     );
     add(
       "reversal_upd",

@@ -1,4 +1,5 @@
 import { automationSuite } from "./automation.suite";
+import { integritySuite } from "./integrity.suite";
 import { MemoryHost } from "./memory-store";
 import { propertySuite } from "./property.suite";
 import { recipeSuite } from "./recipe.suite";
@@ -12,3 +13,4 @@ sumsSuite(host);
 propertySuite(host);
 recipeSuite(host);
 automationSuite(host);
+integritySuite(host);

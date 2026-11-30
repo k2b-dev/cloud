@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { bootstrap, metaTables, searchDdl, storedColumns, tableDdl, tableSupport, tableTriggers } from "./ddl";
+import { bootstrap, importChecks, metaTables, searchDdl, storedColumns, tableDdl, tableSupport, tableTriggers } from "./ddl";
 import { compute, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, readTime, stored, type Table } from "./model";
 import { parseSchema } from "./schema";
@@ -240,13 +240,16 @@ export type DryRun = {
   sql: string[];
 };
 
-/** text -> scaled integer as one SQL expression, so dry run and apply cannot disagree. */
+/**
+ * text -> scaled integer as one SQL expression, so dry run and apply cannot disagree.
+ * A value whose digits do not fit 15 places after scaling is invalid, never clamped.
+ */
 function textToScaled(col: string, scale: number): { valid: string; value: string } {
   const n = `replace(trim(${col}), ',', '.')`;
   const m = `ltrim(${n}, '-')`;
   const dot = `instr(${m}, '.')`;
   const zeros = "0".repeat(scale);
-  const valid = `(${col} IS NULL OR trim(${col}) = '' OR (${m} GLOB '[0-9]*' AND ${m} NOT GLOB '*[^0-9.]*' AND length(${m}) <= 15 AND length(${n}) - length(${m}) <= 1 AND (${dot} = 0 OR (length(${m}) - ${dot} BETWEEN 1 AND ${scale} AND instr(substr(${m}, ${dot} + 1), '.') = 0))))`;
+  const valid = `(${col} IS NULL OR trim(${col}) = '' OR (${m} GLOB '[0-9]*' AND ${m} NOT GLOB '*[^0-9.]*' AND (CASE WHEN ${dot} = 0 THEN length(${m}) ELSE ${dot} - 1 END) + ${scale} <= 15 AND length(${n}) - length(${m}) <= 1 AND (${dot} = 0 OR (length(${m}) - ${dot} BETWEEN 1 AND ${scale} AND instr(substr(${m}, ${dot} + 1), '.') = 0))))`;
   const digits = `CASE WHEN ${dot} = 0 THEN ${m} || '${zeros}' ELSE substr(${m}, 1, ${dot} - 1) || substr(substr(${m}, ${dot} + 1) || '${zeros}', 1, ${scale}) END`;
   const value = `CASE WHEN ${col} IS NULL OR trim(${col}) = '' THEN NULL ELSE (CASE WHEN substr(${n}, 1, 1) = '-' THEN -1 ELSE 1 END) * CAST(${digits} AS INTEGER) END`;
   return { valid, value };
@@ -322,14 +325,18 @@ export async function applyChange(base: GridsBase, actor: Actor, step: ChangeTyp
         : x,
     ),
   };
-  const { value } = textToScaled(q(step.field), step.to.type === "decimal" ? step.to.scale : 0);
+  const col = q(step.field);
+  const { valid, value } = textToScaled(col, step.to.type === "decimal" ? step.to.scale : 0);
+  // The preview ran outside this transaction. Recount under the writer lock: a record finalised
+  // or a value changed since then aborts the change (trigger grids_migrations_recheck) before any row moves.
+  const finalised = t.rules.finalise ? `(SELECT count(*) FROM ${q(step.table)} WHERE state = 'final' AND ${col} IS NOT NULL)` : "0";
   await base.tx(actor, [
-    ...changeStatements(base, step, value),
-    { sql: `UPDATE grids_meta SET value = ? WHERE key = 'schema'`, params: [JSON.stringify(nextSchema)] },
     {
-      sql: `INSERT INTO grids_migrations (version, at, actor, steps, report) VALUES (?, (SELECT now FROM grids_context), ?, ?, ?)`,
+      sql: `INSERT INTO grids_migrations (version, at, actor, steps, report) VALUES (?, (SELECT now FROM grids_context), ?, ?, json_set(?, '$.recheck', json_object('blocked', ${finalised}, 'failed', (SELECT count(*) FROM ${q(step.table)} WHERE NOT ${valid}))))`,
       params: [nextSchema.version, actor.id, JSON.stringify([step]), JSON.stringify({ ...report, sql: undefined, backup: backup.name })],
     },
+    ...changeStatements(base, step, value),
+    { sql: `UPDATE grids_meta SET value = ? WHERE key = 'schema'`, params: [JSON.stringify(nextSchema)] },
   ]);
   base.schema = nextSchema;
   return { report, backup };
@@ -372,6 +379,10 @@ export async function importBase(host: Host, name: string, file: Uint8Array, clo
     copy("grids_views", ["id", "table_name", "name", "kind", "config"]);
     copy("grids_audit", ["id", "at", "actor", "table_name", "row_id", "op", "before", "after"]);
     for (const t of schema.tables) copy(t.name, storedColumns(t));
+    // The copied rows bypassed the insert and finalise triggers: check what those triggers enforce.
+    for (const t of schema.tables)
+      for (const c of importChecks(t))
+        if ((out.query(c.sql).get() as { n: number }).n) throw new GridsDbError(`imported rows break ${c.name}`, "import");
     // Derived data is rebuilt, never copied: Summe über Verweis from the child rows.
     for (const t of schema.tables) {
       const refsums = t.fields.filter((f): f is Extract<Field, { type: "refsum" }> => f.type === "refsum");

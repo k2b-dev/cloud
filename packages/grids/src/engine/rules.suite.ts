@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { applyChange, dryRun, GridsBase, importBase, personLabel } from "./base";
-import { tableTriggers } from "./ddl";
+import { metaTables, tableTriggers } from "./ddl";
 import { anna, ben, cents, dec, frozenClock, invoicesSchema, type Line, sampleLines, stdlibTotals } from "./engine.test-fixture";
 import { GridsDbError, type Host } from "./store";
 
@@ -301,8 +301,7 @@ export function rulesSuite(host: Host) {
       const clean = await importBase(host, `imp${n++}`, new Uint8Array(hostile.serialize()), frozenClock());
       const triggers = (await clean.store.query("SELECT name FROM sqlite_schema WHERE type = 'trigger' ORDER BY name")).map((r) => r.name);
       const expected = [
-        "grids_audit_no_delete",
-        "grids_audit_no_update",
+        ...metaTables.flatMap((sql) => /^CREATE TRIGGER (\w+)/.exec(sql)?.[1] ?? []),
         ...invoicesSchema.tables.flatMap((t) => tableTriggers(t, invoicesSchema).map((x) => x.name)),
       ].sort();
       expect(triggers).toEqual(expected);
