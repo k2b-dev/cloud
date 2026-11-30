@@ -26,6 +26,7 @@ const BaseSchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
   permission: Level,
+  schemaVersion: z.number(),
   createdAt: z.string(),
   updatedAt: z.string(),
   tables: z.array(
