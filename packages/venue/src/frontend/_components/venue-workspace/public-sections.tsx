@@ -1,5 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import { Button, Check, Choice, DateInput, Field, ImageInput, Input, Section, Text } from "@k2b/ui/v2";
+import { Button, Check, DateInput, Field, ImageInput, Input, Section, SegmentedControl, Text } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
 import { createStore } from "solid-js/store";
 import {
@@ -249,9 +249,13 @@ export function PublicSectionDialog(
     >
       <Show when={!props.initial}>
         <Field name="kind" label={t().sectionKindLabel}>
-          <Choice
+          <SegmentedControl
             name="kind"
-            options={(["markdown", "menu", "notice", "links"] as const).map((value) => ({ value, label: sectionKindLabel(value, t()) }))}
+            options={(["markdown", "menu", "notice", "links"] as const).map((value) => ({
+              value,
+              label: sectionKindLabel(value, t()),
+              icon: sectionKindIcon(value).replace("ti ti-", ""),
+            }))}
             value={kind()}
             onChange={(value) => setKind(value === "menu" || value === "notice" || value === "links" ? value : "markdown")}
           />
