@@ -260,21 +260,16 @@ export const apiRoutes = new Hono<AuthContext>()
   .post("/health/webhooks/:id/test", v("param", HealthWebhookIdParamSchema), async (c) => {
     const { id } = c.req.valid("param");
     const { t } = gatewayOpsMessages.resolve([getLocale(c)]);
-    if (!(await getHealthWebhook(id))) return respond(c, fail(err.notFound(t.healthWebhookNotFound)));
-    const jobId = await testHealthWebhook(id);
+    const webhook = await getHealthWebhook(id);
+    if (!webhook) return respond(c, fail(err.notFound(t.healthWebhookNotFound)));
+    const jobId = await testHealthWebhook(webhook);
     return respond(c, ok({ message: t.webhookTestSubmitted, jobId }));
   })
   // The new signing secret is in this answer only; the previous one keeps signing for the overlap it names.
   .post("/health/webhooks/:id/secret", v("param", HealthWebhookIdParamSchema), async (c) => {
     const { id } = c.req.valid("param");
-    const rotated = await rotateHealthWebhookSecret(id);
+    const rotated = await rotateHealthWebhookSecret(id, { userId: expectUserBackedActor(c).id });
     if (!rotated) return respond(c, fail(err.notFound(gatewayOpsMessages.resolve([getLocale(c)]).t.healthWebhookNotFound)));
-    await audit.record({
-      action: "gateway.webhook.secret_rotate",
-      outcome: "allowed",
-      actor: { userId: expectUserBackedActor(c).id },
-      target: { type: "health_webhook", id },
-    });
     return respond(c, ok(rotated));
   });
 

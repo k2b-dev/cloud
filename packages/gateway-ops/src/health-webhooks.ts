@@ -1,5 +1,5 @@
 import { lazySync, sql } from "@k2b/cloud";
-import { createAllowedNetworkFetch, logger, secrets, trace } from "@k2b/cloud/services";
+import { audit, createAllowedNetworkFetch, logger, secrets, trace } from "@k2b/cloud/services";
 import { NetworkTargetBlockedError } from "@k2b/cloud/services/network-security";
 import { parseNetworkAllowlistEnv } from "@k2b/cloud/shared";
 import type { Worker } from "@k2b/sync";
@@ -184,26 +184,32 @@ export const createHealthWebhook = async (raw: HealthWebhookInput): Promise<Heal
 
 /**
  * Replaces the signing secret and returns the new one this once. The secret it replaces keeps signing beside it for
- * {@link PREVIOUS_SECRET_OVERLAP_HOURS} hours; a renewal during that time drops the oldest one.
+ * {@link PREVIOUS_SECRET_OVERLAP_HOURS} hours; a renewal during that time drops the oldest one. The renewal and its
+ * audit entry commit together: without the entry nothing changes, so a secret is never replaced without being returned.
  */
-export const rotateHealthWebhookSecret = async (id: string): Promise<HealthWebhookSecret | null> => {
+export const rotateHealthWebhookSecret = async (id: string, actor: { userId: string }): Promise<HealthWebhookSecret | null> => {
   if (!isHealthWebhookId(id)) return null;
   const secret = generateWebhookSecret();
-  // Every right-hand side reads the row as it was before this update.
-  const [row] = await sql<{ previous_signing_secret_expires_at: Date | string | null }[]>`
-    UPDATE gateway.health_webhooks
-    SET
-      previous_signing_secret_encrypted = signing_secret_encrypted,
-      previous_signing_secret_expires_at = CASE
-        WHEN signing_secret_encrypted IS NULL THEN NULL
-        ELSE now() + make_interval(hours => ${PREVIOUS_SECRET_OVERLAP_HOURS})
-      END,
-      signing_secret_encrypted = ${await secrets.encrypt(secret)},
-      updated_at = now()
-    WHERE id = ${id}::uuid
-    RETURNING previous_signing_secret_expires_at
-  `;
-  return row ? { secret, previousSecretValidUntil: asIso(row.previous_signing_secret_expires_at) } : null;
+  const encrypted = await secrets.encrypt(secret);
+  return sql.begin(async (tx) => {
+    // Every right-hand side reads the row as it was before this update.
+    const [row] = await tx<{ previous_signing_secret_expires_at: Date | string | null }[]>`
+      UPDATE gateway.health_webhooks
+      SET
+        previous_signing_secret_encrypted = signing_secret_encrypted,
+        previous_signing_secret_expires_at = CASE
+          WHEN signing_secret_encrypted IS NULL THEN NULL
+          ELSE now() + make_interval(hours => ${PREVIOUS_SECRET_OVERLAP_HOURS})
+        END,
+        signing_secret_encrypted = ${encrypted},
+        updated_at = now()
+      WHERE id = ${id}::uuid
+      RETURNING previous_signing_secret_expires_at
+    `;
+    if (!row) return null;
+    await audit.record({ action: "gateway.webhook.secret_rotate", outcome: "allowed", actor, target: { type: "health_webhook", id } }, tx);
+    return { secret, previousSecretValidUntil: asIso(row.previous_signing_secret_expires_at) };
+  });
 };
 
 /** The signing secret could not be decrypted, typically after an `APP_SECRET` change; a renewal replaces it. */
@@ -385,8 +391,14 @@ export const deliverHealthWebhook = async (
   }
 };
 
+/**
+ * One message to one alert. `health` is the snapshot the message reports, taken when it was submitted: every attempt
+ * sends this same body under the same `webhook-id`, so a receiver that drops repeats never drops a different report.
+ */
+type HealthWebhookDelivery = { webhookId: string; mode?: "scheduled" | "test"; health?: GatewayHealth };
+
 export const healthWebhookDeliveryJob = lazySync((sync) => {
-  const job = sync.job<{ webhookId: string; mode?: "scheduled" | "test" }>({
+  const job = sync.job<HealthWebhookDelivery>({
     id: "gateway:health-webhook-delivery",
     delivery: { ackWaitMs: 60_000, maxAttempts: 3, backoffMs: [1_000, 2_000] },
   });
@@ -400,7 +412,10 @@ export const webhookMessageId = (jobId: string): string => `msg_${jobId}`;
 let deliveryWorker: Worker | undefined;
 export const startHealthWebhookDelivery = async (): Promise<void> => {
   deliveryWorker ??= await healthWebhookDeliveryJob().process({}, async (context) => {
-    const messageId = webhookMessageId(context.jobId);
+    const snapshot = context.input.health;
+    // A job submitted before snapshots travelled with it reads the health anew on each attempt, so each attempt is its
+    // own message.
+    const messageId = snapshot ? webhookMessageId(context.jobId) : `${webhookMessageId(context.jobId)}_${context.attempt}`;
     await trace
       .withSpan(
         {
@@ -417,7 +432,7 @@ export const startHealthWebhookDelivery = async (): Promise<void> => {
         async () => {
           const webhook = await getHealthWebhook(context.input.webhookId);
           if (!webhook) return;
-          await deliverHealthWebhook(webhook, await scopedHealth(webhook), context.input.mode ?? "scheduled", messageId);
+          await deliverHealthWebhook(webhook, snapshot ?? (await scopedHealth(webhook)), context.input.mode ?? "scheduled", messageId);
         },
       )
       .catch((error: unknown) => {
@@ -444,7 +459,7 @@ export const runHealthWebhookCheck = async (): Promise<{ checked: number; submit
     if (!shouldSend(webhook, health.status, now)) continue;
     await healthWebhookDeliveryJob().submit({
       key: `${webhook.id}:${health.status}:${Math.floor(now / 60_000)}`,
-      input: { webhookId: webhook.id },
+      input: { webhookId: webhook.id, health },
     });
     submitted += 1;
   }
@@ -452,5 +467,10 @@ export const runHealthWebhookCheck = async (): Promise<{ checked: number; submit
   return { checked: webhooks.length, submitted };
 };
 
-export const testHealthWebhook = async (id: string): Promise<string> =>
-  (await healthWebhookDeliveryJob().submit({ key: `test:${id}:${Date.now()}`, input: { webhookId: id, mode: "test" } })).jobId;
+export const testHealthWebhook = async (webhook: HealthWebhook): Promise<string> =>
+  (
+    await healthWebhookDeliveryJob().submit({
+      key: `test:${webhook.id}:${Date.now()}`,
+      input: { webhookId: webhook.id, mode: "test", health: await scopedHealth(webhook) },
+    })
+  ).jobId;

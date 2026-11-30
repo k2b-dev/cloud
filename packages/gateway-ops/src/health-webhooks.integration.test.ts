@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, spyOn } from "bun:test";
 import * as settingsStore from "@k2b/cloud/services/settings/store";
-import { testFor } from "../../../scripts/fixtures/test-infra";
+import { connectTestNats, testFor, testSyncNamespace } from "../../../scripts/fixtures/test-infra";
 import type { GatewayHealth } from "./health";
 
 let targets: string[];
@@ -109,6 +109,9 @@ dbTest("internal health webhook refusal is recorded and an operator allowlist en
 
 type Received = { method: string; id: string | null; timestamp: string | null; signature: string | null; body: string };
 
+/** The administrator a renewal is audited for. */
+const admin = { userId: crypto.randomUUID() };
+
 /** A receiver on 127.0.0.1 that keeps every request's Standard Webhooks headers and raw body. */
 const receiver = () => {
   const received: Received[] = [];
@@ -178,7 +181,7 @@ dbTest("a renewal signs with the new and the previous secret until the overlap e
   const { received, server, url } = receiver();
   const webhook = await createHealthWebhook(input(url));
   try {
-    const renewed = await rotateHealthWebhookSecret(webhook.id);
+    const renewed = await rotateHealthWebhookSecret(webhook.id, admin);
     if (!renewed) throw new Error("renewal found no alert");
     expect(renewed.secret).not.toBe(webhook.secret);
     const overlap = new Date(renewed.previousSecretValidUntil ?? 0).getTime() - Date.now();
@@ -203,7 +206,7 @@ dbTest("a renewal signs with the new and the previous secret until the overlap e
     expect(after.signature?.split(" ")).toHaveLength(1);
     expect(await accepts(renewed.secret, after)).toBe(true);
     expect(await accepts(webhook.secret, after)).toBe(false);
-    expect(await rotateHealthWebhookSecret("00000000-0000-4000-8000-000000000000")).toBeNull();
+    expect(await rotateHealthWebhookSecret("00000000-0000-4000-8000-000000000000", admin)).toBeNull();
   } finally {
     await deleteHealthWebhook(webhook.id);
     await server.stop(true);
@@ -258,7 +261,7 @@ dbTest("a signing secret leaves the server only in the answer that creates or re
   try {
     const created = await createHealthWebhook(input(url));
     id = created.id;
-    const renewed = await rotateHealthWebhookSecret(created.id);
+    const renewed = await rotateHealthWebhookSecret(created.id, admin);
     await deliverHealthWebhook(created, health, "test", "msg_quiet");
     const [row] = await sql<{ current: string; previous: string }[]>`
       SELECT signing_secret_encrypted AS current, previous_signing_secret_encrypted AS previous
@@ -283,3 +286,110 @@ dbTest("a signing secret leaves the server only in the answer that creates or re
     await server.stop(true);
   }
 });
+
+dbTest("a renewal whose audit entry fails changes nothing and returns no secret", async () => {
+  const { sql } = await import("@k2b/cloud");
+  const { audit } = await import("@k2b/cloud/services");
+  const { createHealthWebhook, deleteHealthWebhook, rotateHealthWebhookSecret } = await import("./health-webhooks");
+  const webhook = await createHealthWebhook(input("https://alerts.example.test/hook"));
+  const stored = async () =>
+    (
+      await sql<{ current: string | null; previous: string | null; until: Date | null }[]>`
+        SELECT signing_secret_encrypted AS current, previous_signing_secret_encrypted AS previous,
+          previous_signing_secret_expires_at AS until
+        FROM gateway.health_webhooks WHERE id = ${webhook.id}::uuid
+      `
+    )[0];
+  const record = spyOn(audit, "record");
+  try {
+    const before = await stored();
+    record.mockRejectedValueOnce(new Error("audit store unavailable"));
+    await expect(rotateHealthWebhookSecret(webhook.id, admin)).rejects.toThrow("audit store unavailable");
+    expect(await stored()).toEqual(before);
+    // The retry that follows still finds the original secret and moves it into the overlap.
+    const renewed = await rotateHealthWebhookSecret(webhook.id, admin);
+    const after = await stored();
+    expect(renewed?.secret).toMatch(/^whsec_/);
+    expect(after?.previous).toBe(before?.current ?? "missing");
+    expect(record).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        action: "gateway.webhook.secret_rotate",
+        actor: admin,
+        target: { type: "health_webhook", id: webhook.id },
+      }),
+      expect.anything(),
+    );
+  } finally {
+    record.mockRestore();
+    await deleteHealthWebhook(webhook.id);
+  }
+});
+
+const natsTest = testFor("database", "nats");
+
+natsTest(
+  "a redelivered job sends the snapshot it was submitted with, under the same webhook-id",
+  async () => {
+    const { bindProcessSync, unbindProcessSync } = await import("@k2b/cloud");
+    const { trace } = await import("@k2b/cloud/services");
+    const { createSync } = await import("@k2b/sync");
+    const { createHealthWebhook, deleteHealthWebhook, healthWebhookDeliveryJob, startHealthWebhookDelivery, stopHealthWebhookDelivery } =
+      await import("./health-webhooks");
+    const received: Received[] = [];
+    const both = Promise.withResolvers<void>();
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: async (request) => {
+        received.push({
+          method: request.method,
+          id: request.headers.get("webhook-id"),
+          timestamp: request.headers.get("webhook-timestamp"),
+          signature: request.headers.get("webhook-signature"),
+          body: await request.text(),
+        });
+        if (received.length === 2) both.resolve();
+        return new Response(null, { status: 204 });
+      },
+    });
+    const connection = await connectTestNats();
+    const sync = createSync({
+      connection,
+      namespace: testSyncNamespace("alert-webhooks"),
+      application: "gateway-ops",
+      defaults: { replicas: 1 },
+    });
+    bindProcessSync(sync, connection);
+    const webhook = await createHealthWebhook(input(`http://127.0.0.1:${server.port}/hook`));
+    // The first attempt delivers and then fails inside Cloud, so the job is redelivered.
+    const withSpan = trace.withSpan;
+    const span = spyOn(trace, "withSpan").mockImplementationOnce(async (params, run) => {
+      await withSpan(params, run);
+      throw new Error("worker lost after delivery");
+    });
+    try {
+      await startHealthWebhookDelivery();
+      await healthWebhookDeliveryJob().submit({ key: `redelivery:${webhook.id}`, input: { webhookId: webhook.id, health } });
+      const timer = setTimeout(() => both.reject(new Error("the job was not delivered twice")), 15_000);
+      await both.promise.finally(() => clearTimeout(timer));
+      const [first, second] = received;
+      expect(first?.id).toMatch(/^msg_/);
+      expect(second?.id).toBe(first?.id ?? "missing");
+      // The health of this Cloud differs from the fixture, so a snapshot taken anew would change the body.
+      expect([first?.body, second?.body]).toEqual([
+        JSON.stringify({ mode: "scheduled", health }),
+        JSON.stringify({ mode: "scheduled", health }),
+      ]);
+      for (const request of received) expect(await accepts(webhook.secret, request)).toBe(true);
+    } finally {
+      span.mockRestore();
+      await stopHealthWebhookDelivery();
+      unbindProcessSync();
+      await sync.drain({ timeoutMs: 5_000 });
+      await connection.drain();
+      await deleteHealthWebhook(webhook.id);
+      await server.stop(true);
+    }
+  },
+  30_000,
+);

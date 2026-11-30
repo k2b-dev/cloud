@@ -111,8 +111,9 @@ export function verifyCloudAlert(secret: string, headers: Headers, body: string)
 ## Retries and repeats
 
 A delivery attempt that fails inside Cloud, for example because the database
-was briefly unavailable, is retried with the same `webhook-id`, a new
-timestamp, and new signatures. A target that rejects or does not answer is
+was briefly unavailable, is retried with the same `webhook-id` and the same
+body: the health report from when the message was created. Only the timestamp
+and the signatures are new. A target that rejects or does not answer is
 recorded on the alert; the next health check that meets the alert's rules
 sends a new message with a new `webhook-id`.
 
