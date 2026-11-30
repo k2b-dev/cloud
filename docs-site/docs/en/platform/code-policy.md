@@ -121,10 +121,13 @@ stays `never`, Open becomes `automatic`, and Admin or a custom table becomes
 ## Pages with their own scripts
 
 A route with `{ scripts: true }` lets its pages run their own JavaScript in
-the sealed frame. A version with such a route carries `page_scripts`. The row
-decides only whether the scripts run: what they reach is the same with or
-without it, the Code's own routes as the viewer and nothing else. The
-Admin preset requires approval, Open runs it automatically and Off forbids it.
+the sealed frame. A version with such a route carries `page_scripts`.
+Approved scripts can send data out: browsers do not yet enforce the frame's
+`webrtc 'block'`, so a script may reach another server through a peer
+connection, even though Cloud removes peer connections and nested frames before
+the page's scripts run. Requests through Cloud still reach only the Code's own
+routes, as the viewer. The Admin preset requires approval, Open runs it
+automatically and Off forbids it.
 Without the row, the page is HTML and CSS: links and forms work, its scripts and
 event handlers do not run. Existing installations receive `page_scripts` from
 their stored preset as for `owner_data`. A page with approved scripts says

@@ -91,11 +91,13 @@ Startup adds the `page_scripts` policy row once, with a new policy revision,
 and gives it the value of the stored preset as for `owner_data`. A version
 with a `{ scripts: true }` route needs this row. Without it, the frame's policy
 lets only Cloud's own script run, named by its hash; with it, the page's inline
-scripts run too, still without network access of their own and without a
-nested frame. What remains is what any script in a browser tab can do to that
-tab: it can use the viewer's processor and memory until they close the page,
-and it can act on this Code's own routes as the viewer. Approve the row for
-authors whose pages you would let do that.
+scripts run too. Approved scripts can send data out. The frame's policy carries
+`webrtc 'block'`, but browsers do not enforce it yet, and peer connections do not
+go through `connect-src`. Cloud's script removes peer connections and nested
+frames before the page's scripts run. That is a guard inside the page, not a
+browser boundary. An approved script can also use the viewer's processor and
+memory until they close the page, and it can act on this Code's own routes as
+the viewer. Approve the row only for authors you trust with that.
 
 ## Set execution budgets
 
