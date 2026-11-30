@@ -393,12 +393,13 @@ form-action 'none'; frame-src 'none'; worker-src 'none'; object-src 'none';
 manifest-src 'none'; base-uri 'none'
 ```
 
-The page reaches no network. Images are `data:` URLs or inline SVG. The frame
+The page reaches no network of its own. Images are `data:` URLs or inline SVG. The frame
 sits in a wrapper document of the Cloud without scripts, whose policy is
 `frame-src 'none'`. So the frame cannot navigate itself anywhere either, and a
 blocked navigation sends no request. The gateway's `frame-ancestors 'self'`
-keeps every Cloud page out of the frame. Data enters and leaves only through
-the `cloud` bridge, which calls this Code's own routes as the viewer.
+keeps every Cloud page out of the frame. The page's links, forms and `fetch`
+calls reach this Code's own routes as the viewer, through Cloud; nothing else
+leaves the frame.
 
 ### Plain web code in the frame
 
@@ -407,6 +408,12 @@ There is no Cloud API to learn. Cloud's own script in the frame, which the page
 never calls, takes the page's requests to the Cloud page around the frame,
 which sends them to this Code's own routes as the viewer, with the session's
 CSRF token:
+
+Addresses are relative to the page, as on any website: from `/code/<code-id>/`,
+`./orders` is this Code's `/orders`, and from `/code/<code-id>/orders/A100`,
+`../` leads back to its root. An address that starts with `/` names the
+Cloud's root, outside this Code. The Code's root without its slash moves to
+`/code/<code-id>/`.
 
 - `fetch("./api/items")`, `fetch("./save", { method: "POST", body })`: a real
   `Response` with its status, `content-type`, `url` and `redirected`. A route's
@@ -1097,11 +1104,13 @@ app.post("/save", async c => {
 `get`, `post`, `put`, `delete` and `all` accept a handler and optional
 `{ public: true | false, layout: "plain" }`; `layout` is described in
 [Where a page appears](#where-a-page-appears). Paths contain literal segments and named parameters
-such as `:id`; declarations match in order. `HEAD` uses the GET handler.
-Handlers return `c.json(value, status?)`, `c.text(text, status?)` or
+such as `:id`; declarations match in order. A literal segment may hold dots,
+such as `/export.csv`, but is never `.` or `..`. `HEAD` uses the GET handler.
+Handlers return a page (`` html`…` ``), `c.json(value, status?)`,
+`c.text(text, status?)`, `c.file(body, { name, type? })` or
 `c.redirect(path, status?)`. Redirects stay inside this Code's namespace;
-`/next` resolves to `/code/<code-id>/next`. Code cannot return arbitrary headers,
-cookies or HTML. Routes support `app.get(path, options, handler)` (and the same
+`/next` resolves to `/code/<code-id>/next`. Code cannot return arbitrary headers
+or cookies. Routes support `app.get(path, options, handler)` (and the same
 order for `post`, `put`, `delete` and `all`) so the handler stays last.
 `app.get(path, handler, options)` remains a compatibility overload.
 `c.req` provides `path`, `method`, `raw`, `param(name)`, `query(name)`, `json()`,
