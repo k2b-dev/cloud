@@ -20,11 +20,12 @@ export type Crumb = { title: string; href?: string };
  */
 export async function renderMailCodeShell() {
   registerSsrTestPlugin({ dev: true, rootDir: mkdtempSync(resolve(tmpdir(), "mail-code-shell-")) });
-  const [{ defineApp }, { Layout }, settings, help] = await Promise.all([
+  const [{ defineApp }, { Layout }, settings, help, { app: mail }] = await Promise.all([
     import("@k2b/cloud"),
     import("@k2b/cloud/ssr"),
     import("@k2b/cloud/server/middleware/settings"),
     import("@k2b/cloud/ssr/help"),
+    import("../config"),
   ]);
   const spies = [
     stubRailSnapshot(),
@@ -61,7 +62,8 @@ export async function renderMailCodeShell() {
   const apps = [
     entry("venue", "Standorte", "coffee"),
     entry("files", "Dateien", "folder"),
-    entry("mail", "Mail", "mail"),
+    // Mail with its real appearance, so the page wears its colour and gradient as in Cloud
+    { ...entry("mail", "Mail", "mail"), appearance: mail.meta.appearance },
     entry("spaces", "Spaces", "layout-kanban"),
     entry("grids", "Grids", "table"),
   ];

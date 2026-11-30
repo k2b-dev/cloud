@@ -46,7 +46,11 @@ export default function MailCodeHistoryV2(props: { data: MailCodeHistoryData }):
   // Days and times in UTC, as the step says beside the day
   const heading = () => dates.formatDate(new Date(`${props.data.day}T00:00:00Z`), { locale: locale(), timeZone: "UTC" });
   const time = (iso: string) => dates.formatTime(new Date(iso), { locale: locale(), timeZone: "UTC" });
-  const moment = (iso: string) => dates.formatDateTime(new Date(iso), { locale: locale(), timeZone: "UTC" });
+  // a run's moment without its year, as the mockup's "26. Okt., 08:41": the runs are the recent ones
+  const moment = (iso: string) =>
+    new Intl.DateTimeFormat(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }).format(
+      new Date(iso),
+    );
   const openRun = () => {
     const run = props.data.run;
     return run && !("failed" in run) ? run : null;
