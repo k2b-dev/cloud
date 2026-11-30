@@ -109,6 +109,10 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   `back` it gives way on the phone, so the detail has one way back. A long name (a search) is cut with "…" on
   one line; the whole name stays its accessible name and its hint. A detail
   that closes in place returns the focus to the row that opened it.
+- `ownHead`: the content brings the pane's identity head itself (a
+  ported head with the item's name and facts), so the way back carries
+  itself alone ("‹ Planning") and the name stands once, in that head.
+  Without it a pane with no `head` names itself after the way back.
 - `wideBack`: the way back shows on a wide screen too, for a page that
   stands in the place of another one, not beside a list (a discussion in
   the place of its room's stream: "‹ Frühlingsausstellung").
@@ -159,7 +163,10 @@ pane; `Workspace primary` never confirms a dialog.
 ### Bar
 
 A bar of fixed height with one line below: `start`, `end`. Height comes
-from the place: 56 as a head, 52 as a status row, 40 inside a pane. Put
+from the place: 56 as a head, 52 as a status row, 40 inside a pane. Its
+controls take their size from it too: 28 px inside a pane (also a bar in
+markup ported from a mockup, such as a head's edge row with "‹ ›"), with
+a hit area of 44 px on a touch screen; there is no size prop. Put
 `Text`, `Tabs`, `RecordHead`, `Inline`, `Button`s, `Avatar` in it. Text in
 a bar is cut to one line. Inside a pane a bar stands at the top (a line of
 state under the head, as in `mail.tsx`) or directly after the fields it
@@ -656,6 +663,15 @@ name wraps in a small table and ends with "…" in one with column widths.
   one shared tip shows day and count on hover and focus. As a
   `detailEmpty` `hero`, made once in the component.
 
+### PaneName
+
+`PaneName name="…"` in the head `Bar`'s `start` of a `Pane detail`, with
+what the place shows meanwhile as children ("4 von 12", or nothing): once
+the first part of the pane's content (the object's own head) scrolled away,
+the name of the object stands in that place, cut with "…", so a long
+detail keeps saying what is open. Both share one place: the head keeps its
+height and line. Only the shown words are there for assistive technology.
+
 ## Controls
 
 - `Button`: `variant` `primary` (one per page), default (framed), `ghost`,
@@ -707,6 +723,11 @@ name wraps in a small table and ends with "…" in one with column widths.
   a save that throws keeps the bar with the reason and "Erneut versuchen".
   Escape discards (it asks first when more than one change would go), and
   leaving the page with changes asks first. No footer save `Bar` beside it.
+  Changes that are not fields of one form (a list of grants saved as a
+  whole) pass `changes={{ count, discard, save }}` instead of `draft` and
+  `onSave`; a `save` that throws keeps the bar with the reason. In a
+  `Dialog`'s `foot` the bar is docked as the foot's own line, without its
+  card; the dialog shows its other foot buttons while nothing changed.
 - `Input`: `value`, `placeholder`, `type`, `icon`, `multiline` (shows
   `rows` lines at least, 3 by default, or the lines of its value from the
   server's page on, and grows with its words up to ten lines, then scrolls), `min`, `max`, `onInput`; `label` when it stands without a `Field` (a search).
@@ -820,6 +841,9 @@ name wraps in a small table and ends with "…" in one with column widths.
   A group's `action` is one quiet icon button, or `{ label, items }`: a "…"
   with the group's deeds ("Neues Postfach", "Gelöschte Postfächer").
   An item: `label`, `icon`, `href` or `onClick`, `count`, `current`,
+  `spokenLabel` (its whole name for a screen reader where its words alone
+  do not say what it shows: "988 weitere Tabellen" for "988 weitere" at the
+  end of a long group; it starts with the entry's words),
   `menu` (its deeds, such as pin and hide: a "…" over its count that shows
   under the pointer and with the focus; Tab always reaches it),
   `nested`, `dot` (`"ok"` for something new, `"warn"`/`"bad"` for a
@@ -1026,12 +1050,18 @@ For a button whose only deed is its menu, use `Menu` with words or an
 - `Dialog`: `title`, `open` and `onOpenChange` (the screen keeps the open
   state), `foot` (the buttons, the main one last: the dialog's own one
   primary), children (fields, a notice, text; they scroll). 480 px in the
-  middle; below 768 px a sheet from the bottom that a swipe down closes.
+  middle; `wide` makes it 720 px for a list, a table or settings in
+  sections (all chats of a project). Below 768 px a sheet from the bottom
+  that a swipe down closes, `wide` or not.
   The first field takes the focus (on the sheet the first control that is
   no text field), else the first action of the foot; focus stays inside,
   Escape and the close button close it, focus returns to what opened it.
   `dismissible={false}`: a press outside, a swipe and the back gesture do
   not close it; Escape, the close button and the foot still do.
+  A dialog about one thing (a base to export, a field to change) carries
+  its sign with `mark` (`icon`, `color`: a 32 px `Mark` before the title)
+  and one quiet line of facts under the title with `meta`
+  ("werkstatt.sqlite · 24 MB"); the head grows with them.
 - `Dialog.confirm({ title, confirm, description?, cancel? })`: resolves
   `true` when the person agrees. An alert dialog without a close button,
   never a sheet; focus starts on the other button, Escape answers no, a
@@ -1048,7 +1078,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `disabled`, `color` (the data colour of what it stands for, such as an
   area of a notebook: a dot in the symbol's place, or the symbol in that
   colour; a hex colour is kept at 3:1, `oklch()` and `var()` stand as
-  given, anything else leaves the entry neutral), `meta` (a quiet hint at the end, such as a key), `checked`
+  given, anything else leaves the entry neutral), `meta` (a quiet hint at the end, such as a key), `description`
+  (one quiet sentence under the words, such as what a level of access allows or
+  why a disabled entry cannot be chosen; the entry grows to two lines), `checked`
   (an entry that toggles; `onClick` flips it, the tick stands at the end),
   `items` (a submenu to the side), or `panel` (`menuPanel((close) => …)`,
   which brings the panel's code along, so a menu without a panel loads none
@@ -1103,6 +1135,10 @@ For a button whose only deed is its menu, use `Menu` with words or an
 Each stands where the data will stand, without a box, so the head and the
 status row above it never move.
 
+- `ErrorScreen`: `code`, `title`, `text`, `actions` (the primary `Button`, then
+  one secondary), `foot` (a quiet invitation such as the waiting game). A page
+  that could not open: the code large as an outline, alone, centred, no head;
+  stand it alone in a `Pane`.
 - `Empty`: `icon`, `text` (one sentence that says what is the matter: "Noch
   keine Einlieferung." is not "Keine Treffer mit diesem Filter."), `action`
   (the way out), `secondary` (a second, quieter way out after it, as a

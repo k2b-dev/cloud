@@ -487,7 +487,9 @@ describe("measureV2Layout", () => {
         `<div class="k2-row" data-lines="3"><span class="k2-row-l1">Holzwerk Brandt</span><span class="k2-row-l2">Angebot</span>` +
         `<span class="k2-row-l3" data-probe="preview" style="max-width:120px;${line}">Guten Tag Frau Solberg, die Platten können wir liefern</span></div>` +
         // The title of a two-line row may wrap: it is what the row is about.
-        `<div class="k2-row" data-lines="2"><span class="k2-row-l1" style="max-width:120px">Quittung Q-2611-00021 wartet auf Unterschrift</span><span class="k2-row-l2">seit 18. Nov.</span></div>`,
+        `<div class="k2-row" data-lines="2"><span class="k2-row-l1" style="max-width:120px">Quittung Q-2611-00021 wartet auf Unterschrift</span><span class="k2-row-l2">seit 18. Nov.</span></div>` +
+        // A long name a part of the button shortens on purpose with "…", as a base switcher does: the part's own clip.
+        `<div class="row"><button type="button" class="k2-btn" data-k2-part="Button" aria-label="Base wechseln, aktuell Ersatzteilverwaltung" style="width:140px"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Ersatzteilverwaltung-und-Reparaturdokumentation</span></button></div>`,
     );
 
   test(
@@ -1074,12 +1076,15 @@ describe("measureV2Layout", () => {
       const page = await open(
         columns(
           tail('<span class="k2-fbar-gap" style="display:block; position:absolute; left:0; top:0; width:80px; height:20px"></span>') +
-            tail('<button class="k2-btn" data-probe="over" style="position:absolute; left:0; top:0">Ansicht</button>'),
+            tail('<button class="k2-btn" data-probe="over" style="position:absolute; left:0; top:0">Ansicht</button>') +
+            // a tab wrapped under its line, where the line's box cuts it away, over a button of the row below: nothing
+            // shows over the button (#4671 gate: Accounts at 390)
+            '<div style="position:relative; height:80px"><nav style="height:32px; overflow:hidden; display:flex; flex-wrap:wrap; width:120px"><a class="k2-tab" href="#a" style="width:110px; height:32px">Alle</a><a class="k2-tab" href="#b" style="width:110px; height:32px">Agenten</a></nav><button class="k2-btn" style="position:absolute; left:0; top:34px">Name</button></div>',
         ),
       );
       try {
         const over = (await measureV2Layout(page)).problems.filter((line) => line.includes("lie over each other"));
-        // the button only; the empty spacer over the first count says nothing
+        // the button only; the empty spacer over the first count and the tab cut away below its line say nothing
         expect(over).toEqual([
           expect.stringMatching(
             /^span\.k2-fbar-results\S* "41 offen" and \[data-probe="over"\] "Ansicht" lie over each other by [\d.]+ px$/,

@@ -274,13 +274,14 @@ describe("@k2b/ui content previews apply their own styles", () => {
     expect(styles.fenced).toEqual([styles.text, "rgba(0, 0, 0, 0)"]);
   });
 
-  test("MarkdownView sets a quote off by a rule at its start edge, not a box", async () => {
+  test("MarkdownView sets a quote off by a thin neutral rule at its start edge, not a box, with its text 16 px in", async () => {
     const quote = await page.evaluate(() => {
       const style = getComputedStyle(document.querySelector("article blockquote")!);
-      return [style.backgroundColor, style.borderTopWidth, style.borderLeftWidth, style.borderLeftColor];
+      return [style.backgroundColor, style.borderTopWidth, style.borderLeftWidth, style.borderLeftColor, style.paddingLeft];
     });
     const strong = await page.evaluate(() => getComputedStyle(document.querySelector("#strong")!).borderLeftColor);
-    expect(quote).toEqual(["rgba(0, 0, 0, 0)", "0px", "3px", strong]);
+    // Every quote in Cloud draws the same 2 px neutral rule (UI-31); the padding gives the text its 16 px.
+    expect(quote).toEqual(["rgba(0, 0, 0, 0)", "0px", "2px", strong, "14px"]);
   });
 
   test("MarkdownView tables are hairlines without a frame, fill or zebra, with their outer text flush with the prose", async () => {

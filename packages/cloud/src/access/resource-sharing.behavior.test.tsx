@@ -51,7 +51,7 @@ const entries = [
   ["Mail", "mail/src/frontend/_components/MailboxSettings.tsx", "mail.mailbox", { context: { mailbox: { id: "Targ01" } } }],
   ["Mail admin", "mail/src/frontend/_components/MailAdminMailboxActions.island.tsx", "mail.mailbox", { mailboxId: "Targ01" }],
   ["Notebooks", "notebooks/src/frontend/[id]/_components/settings/AccessSection.tsx", "notebooks.notebook", { notebook: { id: "Targ01" } }],
-  ["Notebooks admin", "notebooks/src/frontend/_components/AdminNotebookActions.island.tsx", "notebooks.notebook", { notebookId: "Targ01" }],
+  ["Notebooks admin", "notebooks/src/frontend/_components/admin-notebook-actions.ts", "notebooks.notebook", { notebookId: "Targ01" }],
   ["Grids", "grids/src/frontend/_components/permissions/ScopedAccessSection.tsx", "grids.base", { scope: { type: "base", id: "Targ01" } }],
   [
     "Grids App",
@@ -62,7 +62,7 @@ const entries = [
   ["Grids admin", "grids/src/frontend/_components/AdminGridsActions.island.tsx", "grids.base", { baseId: "Targ01" }],
   ["Contacts", "contacts/src/frontend/_components/BookSettingsForm.tsx", "contacts.book", {}],
   ["Contacts admin", "contacts/src/frontend/_components/AdminBookActions.island.tsx", "contacts.book", { bookId: "Targ01" }],
-  ["Pulse", "pulse/src/frontend/workspace/base-settings-dialog.tsx", "pulse.base", {}],
+  ["Pulse", "pulse/src/frontend/screens/SettingsScreen.tsx", "pulse.base", { base: { id: "Targ01" } }],
   ["Venue", "venue/src/frontend/_components/venue-workspace/settings.tsx", "venue.venue", {}],
   ["Files", "filesv2/src/frontend/Templates.tsx", "filesv2.template", {}],
   ["AI skill", "core/src/pages/admin/ai/content-access.tsx", "core.ai.skill", { skill: { shortId: "Targ01" } }],

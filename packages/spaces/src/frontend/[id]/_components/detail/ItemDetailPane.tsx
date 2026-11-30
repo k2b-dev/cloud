@@ -2,7 +2,7 @@ import { accessMemberEntries } from "@k2b/cloud/access/ui";
 import { cloudIdMessages, useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import { type DateContext, dates } from "@k2b/stdlib";
-import { mutation as mutations } from "@k2b/stdlib/solid";
+import { mutation as mutations, optimistic } from "@k2b/stdlib/solid";
 import { announce, useLocale } from "@k2b/ui";
 import {
   Avatar,
@@ -223,8 +223,16 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     void invalidateSpacesData().catch(() => retryToast(t.itemRefreshFailed, t.retry, reconcileAfterWrite));
   const failed = (error: Error) => toast(error.message, { status: "bad" });
 
+  /**
+   * Done and reopen show at once; the server's answer replaces the shown time, and a refusal puts the state back
+   * with its reason and a retry (#4817).
+   */
+  const completion = optimistic.create<SpaceItem>({
+    key: (shown) => shown.id,
+    onError: (error, failure) => retryToast(error.message, t.retry, () => void failure.retry()),
+  });
   const isEvent = () => Boolean(item().startsAt && item().endsAt);
-  const isCompleted = () => !!item().completedAt;
+  const isCompleted = () => !!completion.item(item()).completedAt;
   const isGeneratedOccurrence = () => Boolean(recurring() && !recurring()!.isOverride);
   const canEditItem = createMemo(() => props.canWrite && !isGeneratedOccurrence());
   // One count everywhere: the server's, as the list row reads it; it also counts blockers this reader cannot open.
@@ -377,26 +385,20 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     return { items: (await response.json()).slice(0, context.limit).map((user) => ({ value: user.id, label: user.displayName })) };
   };
 
-  type CompleteIntent = { itemId: string; completed: boolean } & ClaimFields;
-  const completeMutation = mutations.create<boolean, CompleteIntent, { intent: CompleteIntent }>({
-    onBefore: (intent) => ({ intent }),
-    mutation: async (intent) => {
-      await setItemCompleted({ spaceId, ...intent }, t.updateItemFailed);
-      return intent.completed;
-    },
-    // A shortcut never focused the button, so a screen reader is told.
-    onSuccess: (completed) => {
-      announce(completed ? t.itemCompleted : t.itemReopened);
-      reconcileAfterWrite();
-    },
-    onError: (err, context) => retryToast(err.message, t.retry, () => context && completeMutation.mutate(context.intent)),
-  });
   /** Someone else's claim is taken over after one question; the answer belongs to the item it named. */
   const toggleCompleted = async () => {
     const itemId = item().id;
     const completed = !isCompleted();
     const claim = await resolveCompletionClaim(item().claim, props.currentUserId, completed, t);
-    if (claim && item().id === itemId) await completeMutation.mutate({ itemId, completed, ...claim });
+    if (!claim || item().id !== itemId) return;
+    // A shortcut never focuses the button, so a screen reader is told what changed.
+    announce(completed ? t.itemCompleted : t.itemReopened);
+    // The success path lives in the action, so a retry from the error toast reconciles like the first try.
+    completion.change(itemId, { completedAt: completed ? new Date().toISOString() : null }, async () => {
+      const saved = await setItemCompleted({ spaceId, itemId, completed, ...claim }, t.updateItemFailed);
+      reconcileAfterWrite();
+      return { completedAt: saved.completedAt };
+    });
   };
 
   const claimMutation = mutations.create<string | null, "claim" | "release" | "take-over">({
@@ -604,7 +606,6 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
 
   const busy = () =>
     updateMutation.loading() ||
-    completeMutation.loading() ||
     duplicateMutation.loading() ||
     deleteMutation.loading() ||
     transferMutation.loading() ||
@@ -1131,7 +1132,6 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
               <Show when={canEditItem()}>
                 <Button
                   icon={isCompleted() ? "arrow-back-up" : completionBlocked() ? "lock" : "circle-check"}
-                  busy={completeMutation.loading()}
                   disabled={busy() || completionBlocked()}
                   floats
                   onClick={() => void toggleCompleted()}
@@ -1513,7 +1513,6 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
               {/* not the primary variant: the foot is hidden on wide screens, and a hidden primary reads as a lost main action */}
               <Button
                 icon={isCompleted() ? "arrow-back-up" : completionBlocked() ? "lock" : "check"}
-                busy={completeMutation.loading()}
                 disabled={busy() || completionBlocked()}
                 onClick={() => void toggleCompleted()}
               >

@@ -494,6 +494,11 @@ export type PaneProps = {
    */
   back?: Action;
   /**
+   * The content brings the pane's identity head itself, such as a ported screen's head with the item's name and facts:
+   * the way back then carries itself alone ("‹ Planning"), so the name stands once on the page, in that head.
+   */
+  ownHead?: boolean;
+  /**
    * The way back shows on a wide screen too: for a page that stands in the place of another one, not beside a list,
    * such as a discussion in the place of its room's stream ("‹ Frühlingsausstellung").
    */
@@ -673,7 +678,7 @@ export const Pane = (props: PaneProps) => {
             {/* a long name is cut with "…"; the whole name is the hint under the pointer */}
             <ActionButton action={{ icon: "chevron-left", ...back() }} variant="text" titled />
             {/* the workspace's head gives way here: a pane without a head of its own names what stands open */}
-            <Show when={!head() && props.label}>
+            <Show when={!head() && !props.ownHead && props.label}>
               {(label) => (
                 // the page's name for assistive technology too: it heads the pane as its title would
                 <span class="k2-pane-back-name" role="heading" aria-level={2}>

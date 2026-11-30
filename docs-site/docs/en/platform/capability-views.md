@@ -5,7 +5,7 @@ section: Platform services
 order: 553
 description: Show a capability result, an approval's details, and a search preview with the same declarative blocks as Code pages.
 tags: [capabilities, views, blocks, approvals, search]
-updated: 2026-11-20
+updated: 2026-11-29
 ---
 
 # Capability views
@@ -91,7 +91,7 @@ locale.
 | --- | --- | --- | --- | --- |
 | `Section`, `Text`, `Heading`, `Notice` | yes | yes | yes | yes |
 | `Stats`, `Table`, `Detail`, `Chart` | yes | yes | yes | yes |
-| `Cards`, `Image` | no | yes | yes | yes |
+| `Cards`, `Image`, `Explorer` | no | yes | yes | yes |
 | `Link` | own Code paths | Cloud paths of the app, resource links, `https:` | Cloud paths | Cloud paths |
 | `Form`, `Button` | yes | no | no | no |
 | `Choice` | no | yes | no | no |
@@ -105,15 +105,61 @@ New and changed blocks:
 | `Cards` | `title`, `items`, `card: { id, title, subtitle?, image?, imageAlt?, badges?, facts?, rating?, price?, href? }`, `choose?` (the `id` of the tree's `Choice`), `empty?`, `width?` |
 | `Image` | `src`, `alt`, `ratio?`, `caption?` |
 | `Detail` | Each item may add `before` (the old value, shown struck through), `type: "status"` with `states` as in `Table`, and a number `format` as in `Stats`, which formats `value` and `before`; `unit: "B"` reads as a size (`2.4 MB`, `-1.2 GB`, `0.5 B`; `decimals` fixes its digits). When `before` and `value` differ but would read alike, both show more digits. A number without `format` shows as given. Terminals and MCP read the same text |
-| `Table` | Outside Code pages a column names a `path` instead of a `key`; optional `rowId` and `rowHref` |
+| `Table` | Outside Code pages a column names a `path` instead of a `key`; optional `rowId` and `rowHref`; `footer`, one more row under the rows such as their sum, read with the same paths and with cells only where a column reads one; a column `type: "ref"` holds Cloud objects (see [References](#references)) |
+| `Explorer` | `title`, `subtitle?`, `columns` (`{ id, label?, type: "text" \| "number" \| "date" \| "datetime" \| "ref", format? }`), `rows` (objects keyed by column id, at most 3,840), `views` (1 to 6 charts of the rows: `bar`, `line`, `scatter`, `heatmap`), `controls?: { filter?, step?, compare? }`; see [Explorers](#explorers) |
 | `Choice` | `id`, `title`, `description?`, `mode: "one" \| "many"`, `options`, `option: { id, title, subtitle? }`, `submit`, `then?` |
 | `Draft` | `context?` (read-only rows, text or people) and `fields` (`text`, `textarea`, or `select` from the Code page form fields) |
+
+Key figures (`Stats`) stand in one framed strip with a line between them, in
+every place: the figure in the lead type role, its sign on a chip tinted by
+`tone`, and one quiet line under it. Without a sign, `tone` colours the figure
+itself; a negative figure reads red. In a conversation a `Detail` is a framed
+panel with its title and a label column, its rows spaced by their height, and
+an earlier value named quietly after the new one.
 
 The renderer, never the app, decides depth. A frame with a chart or table and a
 card with an image are islands; key figures, text lists, and the options of a
 choice stay flat. A view in the conversation has no hull of its own. Blocks
 take `width` (`third`, `half`, `twoThirds`, `full`) as a share of the row; a
 narrow place stacks them.
+
+## References
+
+A table column with `type: "ref"` holds Cloud objects as
+`{ type, id, title? }`, such as the customer of an invoice. A titled object
+reads as its title and opens through Cloud (`/open/<type>/~<id>`), which checks
+the reader's access. An object without a title reads as "Not available",
+without its id and without a link: it is one this person may not read, or one
+that is gone. The title is a name, never access.
+
+An app names only its own objects, whose type starts with its app ID
+(`finance.customer` for the app `finance`). When a result or an Action's
+review arrives, Cloud drops every title the app wrote for another app's
+object, before it is stored or shown, and drops them again when it reads a
+stored result. Those objects get their names from their own apps, for the
+person who reads the view:
+
+- The search preview asks the owning apps' readers for the names this person
+  may see.
+- In a conversation and on the dashboard such objects read as "Not available"
+  until their hosts name them the same way.
+
+A host or a stored view names its objects with `untitledBlockReferences`, the
+owning apps' readers, and `nameBlockReferences`, never with the titles a writer
+supplied.
+
+## Explorers
+
+An `Explorer` shows one dataset as several charts and the table of the rows
+shown. `controls.filter` names a column whose values the reader shows or
+hides, `controls.step` a column the reader steps through, such as the year,
+starting at its last value, and `controls.compare` adds a second step to line
+and scatter charts. It follows the rules of Gustav's explorer views: every
+column a chart, filter or step names exists and is not a reference, a filter
+has at most 8 values and a step at most 480, and a chart draws at most 480
+points of one series in one step. A broken rule fails with `blocks_explorer`;
+its `cause` lists each rule with its place, such as
+`{ path: ["views", 0, "y"], message: "Unknown column id; …" }`.
 
 ## Limits
 
@@ -123,6 +169,7 @@ narrow place stacks them.
 | Depth | 12 |
 | Rows, cards, and options per block | 200 |
 | Table columns | 20 |
+| Chart series, values per series, marks | 8, 480, 3,840 |
 | Key figures | 6 |
 | Detail rows | 100 |
 | Draft fields | 40 |
@@ -229,8 +276,9 @@ binds its view for the `preview` place, which allows no `Choice` and no
 `Draft`. Without a reader view, on an error, a timeout, or without access, the
 column shows the search facts (`metadata`, `preview`, `previewUrl`) as before.
 
-The hits keep a 360 px column; the preview takes the rest of the dialog, and
-detail blocks stand flat in it. A button left of **Close** maximizes the search
+The hits keep a 360 px column; the preview takes the rest of the dialog. In
+it, a `Detail` is a framed panel with its title, a label column and a line
+between its rows, and an earlier value is struck through. A button left of **Close** maximizes the search
 to nearly the whole window, with 440 px for the hits; the browser remembers the
 choice. On a phone the search already fills the screen and the preview opens as
 its own page. Files' `entry.read` puts the picture of an image file before its details. The
@@ -257,6 +305,6 @@ messages.
   person sees (`blocksSummary`), not the view itself. Gustav does not repeat
   the view as text.
 
-`bindView`, `validateBlocks`, `blocksText`, and `blocksSummary` come from
+`bindView`, `validateBlocks`, `blocksText`, `blocksSummary`, `untitledBlockReferences`, and `nameBlockReferences` come from
 `@k2b/cloud/blocks`; the renderer `BlockTree` comes from
 `@k2b/cloud/blocks/ui`.
