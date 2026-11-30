@@ -6,9 +6,6 @@ export type LegalDocument = { kind: LegalDocumentKind; mode: "local" | "external
 
 const KINDS: readonly LegalDocumentKind[] = ["terms", "privacy"];
 
-/** The settings the agreed documents are made of, sorted: what an acceptance locks and reads again. */
-export const LEGAL_DOCUMENT_KEYS = KINDS.flatMap((kind) => [`legal.${kind}.content`, `legal.${kind}.mode`, `legal.${kind}.url`]).sort();
-
 /**
  * The documents a person agrees to and their version, a hash of both. Any change to what a document says or where it
  * lives gives a new version, so the next browser sign-in asks again. `read` resolves a setting; by default the cached

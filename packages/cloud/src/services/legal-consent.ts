@@ -6,12 +6,13 @@ import { isAccountExpired } from "./account-model";
 import { audit } from "./audit";
 import { verifySessionToken } from "./identity";
 import { getIdentityRuntimeConfig } from "./identity/runtime-config";
-import { LEGAL_DOCUMENT_KEYS, type LegalDocument, legalDocuments } from "./legal-documents";
+import { type LegalDocument, legalDocuments } from "./legal-documents";
 import { toPgTextArray } from "./postgres";
 import { session } from "./session";
 import { sharedWorkstationIdleSeconds, withinIdleLimit } from "./session/shared-workstation";
 import { loadJwtSessionUser } from "./session/user";
 import * as settings from "./settings";
+import { LEGAL_DOCUMENT_KEYS, lockLegalDocuments } from "./settings/legal-lock";
 
 /** A document as the consent page shows it: when it last changed, whether it changed since the person agreed, and what
  * the operator says is new. */
@@ -106,11 +107,10 @@ export const legalConsent = {
       if (!user || !(await isAccountAllowed(user, tx))) throw new HTTPException(401, { message: "Sign in again to continue." });
       // an acceptance of this account that came first (another tab, a double submit) already let this sign-in go on
       if (!user.pending) return;
-      // The documents as stored now, held until this acceptance commits: the administration's save of a document
-      // takes the same advisory locks, and every write locks its row. A version published meanwhile is refused here,
-      // so no sign-in that waits for newer documents is let through by an acceptance of older ones.
-      for (const key of LEGAL_DOCUMENT_KEYS) await tx`SELECT pg_advisory_xact_lock(hashtext(${`settings:${key}`}))`;
-      await tx`SELECT key FROM settings.entries WHERE key = ANY(${toPgTextArray(LEGAL_DOCUMENT_KEYS)}::text[]) FOR SHARE`;
+      // The documents as stored now, held until this acceptance commits: every change of a document takes the same
+      // locks first, also the first write of its key. A version published meanwhile is refused here, so no sign-in
+      // that waits for newer documents is let through by an acceptance of older ones.
+      await lockLegalDocuments(tx);
       const stored = await settings.readStates(LEGAL_DOCUMENT_KEYS, tx);
       const current = await legalDocuments(async (key) => stored.get(key)?.value);
       if (current.version !== version) throw stale();

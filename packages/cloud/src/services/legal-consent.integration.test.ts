@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
 import "../../../../scripts/fixtures/authorization-preload";
+import adminSettings from "../api/admin-core-settings";
 import { createAppApprovalRoutes } from "../api/app-approval";
 import { createAuthRoutes } from "../api/auth";
 import { type AuthContext, auth } from "../server";
@@ -11,7 +12,7 @@ import { authFlows } from "./auth-flows";
 import { createIdentityPublicRoutes } from "./identity";
 import { legalConsent } from "./legal-consent";
 import { session } from "./session";
-import { loadCurrentUser } from "./session/user";
+import { buildProjectedUser, loadCurrentUser } from "./session/user";
 import * as settings from "./settings";
 import { webauthn } from "./webauthn";
 
@@ -214,54 +215,111 @@ suite("first-login legal acceptance (isolated Postgres and Valkey)", () => {
     expect(await session.authenticate(waiting)).toBeNull();
   });
 
-  test("an acceptance of documents that change while it waits for the lock is refused and lets nothing through", async () => {
-    userId = crypto.randomUUID();
-    await sql`INSERT INTO auth.users (id, uid, provider, profile) VALUES (${userId}::uuid, ${`race-${userId}`}, 'local', 'user')`;
-    const token = await issue();
-    const { version } = await legalConsent.documents();
-    // the operator's save holds the document's row, not yet committed, when the person confirms the version they saw
-    const saving = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
-    const save = sql.begin(async (tx) => {
-      await settings.set("legal.terms.content", "Fixture terms, changed while confirming", tx);
-      saving.resolve();
-      await release.promise;
+  // An operator's change of a document that is not yet committed when a person confirms the version they saw: through
+  // the administration's save (a stored document, and the first write of one that has no row yet) and through a plain
+  // write. The confirmation waits for the change, then is refused, and lets no sign-in through.
+  for (const writer of ["admin save", "admin first write", "plain first write"] as const)
+    test(`a confirmation during an uncommitted document change (${writer}) waits, is refused and lets nothing through`, async () => {
+      const key = writer === "admin save" ? "legal.terms.content" : "legal.privacy.content";
+      if (writer !== "admin save") await settings.remove(key);
+      userId = crypto.randomUUID();
+      await sql`INSERT INTO auth.users (id, uid, provider, profile) VALUES (${userId}::uuid, ${`race-${userId}`}, 'local', 'user')`;
+      const token = await issue();
+      const { version } = await legalConsent.documents();
+      const reached = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const restores: Array<{ mockRestore(): void }> = [];
+      let change: Promise<unknown> = Promise.resolve();
+      try {
+        if (writer === "plain first write") {
+          change = sql.begin(async (tx) => {
+            await settings.set(key, "Changed while confirming", tx);
+            reached.resolve();
+            await release.promise;
+          });
+        } else {
+          // the real save, held after it wrote the document and before it commits
+          const adminId = crypto.randomUUID();
+          await sql`INSERT INTO auth.users (id, uid, provider, profile) VALUES (${adminId}::uuid, ${`admin-${adminId}`}, 'local', 'user')`;
+          const admin = buildProjectedUser({ id: adminId, provider: "local", profile: "user", effective_admin: true });
+          const authenticate = session.authenticateRequest;
+          const write = settings.set;
+          restores.push(
+            spyOn(session, "authenticateRequest").mockImplementation(async (c, presented) =>
+              presented === "admin-fixture"
+                ? { user: admin, data: { userId: adminId, sid: "admin", authEpoch: 0, kind: "web", expiresAt: "2099-01-01T00:00:00.000Z" } }
+                : authenticate(c, presented),
+            ),
+            spyOn(settings, "set").mockImplementation(async (...args) => {
+              await write(...args);
+              if (args[0] !== key) return;
+              reached.resolve();
+              await release.promise;
+            }),
+          );
+          const [row] = await sql<{ updated_at: Date }[]>`SELECT updated_at FROM settings.entries WHERE key = ${key}`;
+          change = Promise.resolve(
+            adminSettings.request("/", {
+              method: "PUT",
+              headers: { "Content-Type": "application/json", Cookie: "session_token=admin-fixture" },
+              body: JSON.stringify({
+                updates: { [key]: "Changed while confirming" },
+                expectedUpdatedAt: { [key]: row?.updated_at.toISOString() ?? null },
+              }),
+            }),
+          ).then((response) => expect(response.status).toBe(204));
+        }
+        await reached.promise;
+        let settled = false;
+        const confirming = accept(token, { accepted: true, version }).then((response) => {
+          settled = true;
+          return response;
+        });
+        await Bun.sleep(300);
+        expect(settled).toBe(false);
+        release.resolve();
+        await change;
+        await settings.invalidateSettingsCache([key]);
+        expect((await confirming).status).toBe(409);
+        expect(await session.authenticate(token)).toBeNull();
+        expect(await sql`SELECT 1 FROM auth.legal_acceptances WHERE user_id = ${userId}::uuid`).toHaveLength(0);
+        // the page shows the new version; confirming it goes on
+        expect((await accept(token, { accepted: true, version: (await legalConsent.documents()).version })).status).toBe(204);
+      } finally {
+        release.resolve();
+        await change.catch(() => {});
+        for (const spy of restores.splice(0)) spy.mockRestore();
+        await settings.set("legal.terms.content", "Fixture terms");
+        await settings.set("legal.privacy.content", "Fixture privacy");
+      }
     });
-    await saving.promise;
-    try {
-      let settled = false;
-      const confirming = accept(token, { accepted: true, version }).then((response) => {
-        settled = true;
-        return response;
-      });
-      await Bun.sleep(300);
-      expect(settled).toBe(false);
-      release.resolve();
-      await save;
-      await settings.invalidateSettingsCache(["legal.terms.content"]);
-      expect((await confirming).status).toBe(409);
-      expect(await session.authenticate(token)).toBeNull();
-      expect(await sql`SELECT 1 FROM auth.legal_acceptances WHERE user_id = ${userId}::uuid`).toHaveLength(0);
-      // the page shows the new version; confirming it goes on
-      expect((await accept(token, { accepted: true, version: (await legalConsent.documents()).version })).status).toBe(204);
-    } finally {
-      release.resolve();
-      await save.catch(() => {});
-      await settings.set("legal.terms.content", "Fixture terms");
-    }
-  });
 
-  test("two confirmations at once record one acceptance", async () => {
+  test("two confirmations that both reach the lock record one acceptance, and both are answered as done", async () => {
     userId = crypto.randomUUID();
     await sql`INSERT INTO auth.users (id, uid, provider, profile) VALUES (${userId}::uuid, ${`twice-${userId}`}, 'local', 'user')`;
     const token = await issue();
     const { version } = await legalConsent.documents();
-    const answers = await Promise.all([accept(token, { accepted: true, version }), accept(token, { accepted: true, version })]);
-    // the second one may find the sign-in already released before it starts (401) or under the lock (204)
-    expect(answers.map((answer) => answer.status).sort()).toContain(204);
-    expect(answers.every((answer) => answer.status === 204 || answer.status === 401)).toBe(true);
+    // both have found the sign-in waiting before either goes on to the lock
+    const pending = legalConsent.pending;
+    const both = Promise.withResolvers<void>();
+    let arrived = 0;
+    const barrier = spyOn(legalConsent, "pending").mockImplementation(async (c) => {
+      const found = await pending(c);
+      arrived += 1;
+      if (arrived === 2) both.resolve();
+      await both.promise;
+      return found;
+    });
+    try {
+      const answers = await Promise.all([accept(token, { accepted: true, version }), accept(token, { accepted: true, version })]);
+      expect(arrived).toBe(2);
+      expect(answers.map((answer) => answer.status)).toEqual([204, 204]);
+    } finally {
+      barrier.mockRestore();
+    }
     expect((await session.authenticate(token))?.user.id).toBe(userId);
     expect(await sql`SELECT 1 FROM audit.events WHERE action = 'auth.legal.accept' AND target_id = ${userId}`).toHaveLength(1);
+    expect(await sql`SELECT 1 FROM auth.legal_acceptances WHERE user_id = ${userId}::uuid`).toHaveLength(1);
   });
 
   test("existing unflagged sessions survive the additive upgrade without fabricated acceptance", async () => {
