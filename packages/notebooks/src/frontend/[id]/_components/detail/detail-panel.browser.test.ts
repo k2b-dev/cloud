@@ -142,6 +142,24 @@ afterAll(async () => {
   server?.stop(true);
 });
 
+/** The fixture's "now": the harness dates its comments, edits and versions from it. */
+const FIXTURE_NOW = Date.parse("2026-10-16T19:30:00.000Z");
+/** Pins only the page's Date to the fixture's instant and lets it flow from there; timers and frames stay real. */
+const pinPageClock = (at: number) => {
+  const RealDate = Date;
+  const offset = at - RealDate.now(); // real clock: the page's distance to the pinned instant
+  class PinnedDate extends RealDate {
+    constructor(...args: ConstructorParameters<DateConstructor> | []) {
+      if (args.length === 0)
+        super(RealDate.now() + offset); // real clock: flows from the pinned instant
+      else super(...(args as ConstructorParameters<DateConstructor>));
+    }
+    static override now() {
+      return RealDate.now() + offset; // real clock: flows from the pinned instant
+    }
+  }
+  globalThis.Date = PinnedDate as DateConstructor;
+};
 const settle = async (page: Page) => {
   await page.evaluate(async () => {
     await document.fonts.ready;
@@ -163,7 +181,7 @@ const open = async (width: number, delayActivity = false, state = "many", activi
     requested = resolve;
   });
   try {
-    await page.clock.setFixedTime(new Date("2026-10-16T19:30:00.000Z"));
+    await page.addInitScript(pinPageClock, FIXTURE_NOW);
     if (delayActivity || activityState)
       await page.route("**/api/notebooks/overview/activity?*", async (route) => {
         if (delayActivity) {
@@ -410,7 +428,7 @@ test("the outline carries the panel: rings, faces and dots arrive in place, and 
   });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   try {
-    await page.clock.setFixedTime(new Date("2026-10-16T19:30:00.000Z"));
+    await page.addInitScript(pinPageClock, FIXTURE_NOW);
     const reads = await serveYesterday(page, gate);
     await page.goto(`${server.url}?state=mockup`);
     await page.waitForFunction(() => Boolean(window.harness));
@@ -430,7 +448,9 @@ test("the outline carries the panel: rings, faces and dots arrive in place, and 
     // the text of a day ago arrives after the first picture, read once for the day before now
     release();
     await page.locator(".nb-tree .nb-chg").first().waitFor();
-    expect(reads).toEqual(["2026-10-15T19:30:00.000Z"]);
+    // the page's clock flows from the fixture's instant: one read, for a day before it
+    expect(reads).toHaveLength(1);
+    expect(Math.abs(FIXTURE_NOW - 24 * 60 * 60 * 1000 - Date.parse(reads[0]!))).toBeLessThan(60_000);
     await page.evaluate(() => window.harness.presence(2));
     await page.locator(".nb-tree .nb-av").first().waitFor();
     const after = await mapRows(page);
