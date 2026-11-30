@@ -157,7 +157,11 @@ for (const width of [1440, 390])
         expect(list.unit).toBe(list.subtle);
         expect(list.value).toBe(list.text);
         // the theme's own ink: light on dark, dark on light
-        const lightness = (colour: string) => colour.match(/\d+/g)!.slice(0, 3).reduce((sum, part) => sum + Number(part), 0);
+        const lightness = (colour: string) =>
+          colour
+            .match(/\d+/g)!
+            .slice(0, 3)
+            .reduce((sum, part) => sum + Number(part), 0);
         if (theme === "dark") expect(lightness(list.value)).toBeGreaterThan(500);
         else expect(lightness(list.value)).toBeLessThan(200);
       });

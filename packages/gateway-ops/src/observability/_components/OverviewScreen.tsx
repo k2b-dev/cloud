@@ -191,7 +191,14 @@ export default function OverviewScreen(props: OverviewScreenProps) {
                   </div>
                 </Show>
                 <div class="gw-ov-kfig">
-                  <Figures.List figures={props.figures.map((figure) => ({ label: figure.label, value: figure.value, unit: figure.note, wide: figure.wide }))} />
+                  <Figures.List
+                    figures={props.figures.map((figure) => ({
+                      label: figure.label,
+                      value: figure.value,
+                      unit: figure.note,
+                      wide: figure.wide,
+                    }))}
+                  />
                 </div>
               </div>
               {/* the exceptions: one flow line, each "● N word · who ›" leading to where it is looked at */}

@@ -129,7 +129,14 @@ export default function RoutesScreen(props: RoutesScreenProps) {
                   </div>
                 </Show>
                 <div class="gw-ro-kfig">
-                  <Figures.List figures={props.figures.map((figure) => ({ label: figure.label, value: figure.value, unit: figure.note, wide: figure.wide }))} />
+                  <Figures.List
+                    figures={props.figures.map((figure) => ({
+                      label: figure.label,
+                      value: figure.value,
+                      unit: figure.note,
+                      wide: figure.wide,
+                    }))}
+                  />
                 </div>
               </div>
               {/* the exceptions: the router's notices and the failing prefixes, one line, each with whom it concerns */}
