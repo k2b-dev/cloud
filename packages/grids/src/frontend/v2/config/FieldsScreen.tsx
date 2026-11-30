@@ -120,7 +120,7 @@ export default function FieldsScreen(props: FieldsScreenProps) {
   const restoreTo = async (made: number) => {
     const restored = await store.restore?.(made);
     if (!restored) return;
-    if (!restored.ok) return void toast(restored.reason, { status: "error" });
+    if (!restored.ok) return void toast(restored.reason, { status: "bad" });
     draft.saved(draftOf(restored.config.fields), draft.value());
     show(restored.config);
   };
@@ -130,7 +130,7 @@ export default function FieldsScreen(props: FieldsScreenProps) {
     if (changes.length === 0) return value;
     const checked = await store.check(version(), fieldsOf(value), changes);
     if (!checked.ok) {
-      toast(checked.reason, { status: "error" });
+      toast(checked.reason, { status: "bad" });
       return false;
     }
     return new Promise<FieldsDraft | false>((resolve) => setPending({ changes, dryRun: checked.dryRun, resolve }));
@@ -148,7 +148,7 @@ export default function FieldsScreen(props: FieldsScreenProps) {
     const saved = await store.save(version(), fieldsOf(draft.value()), state.changes, { clearFailing });
     saving = false;
     if (!saved.ok) {
-      toast(saved.reason, { status: "error" });
+      toast(saved.reason, { status: "bad" });
       settle(false);
       return;
     }

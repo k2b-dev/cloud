@@ -89,7 +89,7 @@ const client = hc<typeof v2BasesApi>("/api/grids/v2/bases");
 
 /** The fields screen against the base's API; every refusal is worded from its code. */
 export const apiFieldsStore = (base: string, table: string, t: () => V2Words, locale: () => string): FieldsStore => {
-  const refusal = async (response: Response) => {
+  const refusal = (response: { status: number }) => {
     if (response.status === 403) return t().fieldsNeedManage;
     if (response.status === 409) return t().changedMeanwhile;
     return t().changeFailed;
@@ -102,7 +102,7 @@ export const apiFieldsStore = (base: string, table: string, t: () => V2Words, lo
           param: { id: base, table },
           json: { version, fields },
         });
-        if (!response.ok) return { ok: false, reason: await refusal(response) };
+        if (!response.ok) return { ok: false, reason: refusal(response) };
         const { issues, preview } = await response.json();
         const issue = issues[0];
         if (issue) {
@@ -128,7 +128,7 @@ export const apiFieldsStore = (base: string, table: string, t: () => V2Words, lo
           param: { id: base, table },
           json: { version, fields, ...(opts.clearFailing ? { clearFailing: true } : {}) },
         });
-        if (!response.ok) return { ok: false, reason: await refusal(response) };
+        if (!response.ok) return { ok: false, reason: refusal(response) };
         return { ok: true, config: tableConfigOf(await response.json(), t(), locale()) };
       } catch {
         return { ok: false, reason: t().changeFailed };
