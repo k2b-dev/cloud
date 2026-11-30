@@ -47,7 +47,6 @@ packages/core/src/pages/admin/maintenance/Maintenance.browser.test.ts | 1
 packages/core/src/pages/admin/places-and-maps/PlacesAndMaps.browser.test.ts | 1
 packages/core/src/pages/admin/storage/StorageArea.browser.test.ts | 5
 packages/core/src/pages/me/account-flows.browser.test.ts | 1
-packages/dashboard/src/frontend/dashboard-home.browser.test.ts | 2
 packages/filesv2/src/frontend/History.browser.test.ts | 8
 packages/filesv2/src/frontend/Search.browser.test.ts | 9
 packages/gateway-ops/src/observability/logs/_components/LogsScreen.browser.test.ts | 10

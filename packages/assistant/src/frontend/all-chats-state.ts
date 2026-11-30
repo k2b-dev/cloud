@@ -10,7 +10,8 @@ import { useAssistantText } from "./ui-copy";
 
 // "All chats" on v1 and v2: one search, one filter, one page of the person's history. The dialogs only draw it.
 
-export type ChatView = "done" | "all" | "running" | "needs_attention" | "failed" | "unread" | "archived";
+/** `open`: not done and not archived, v2's first tab (v1's menu does not offer it). */
+export type ChatView = "open" | "done" | "all" | "running" | "needs_attention" | "failed" | "unread" | "archived";
 
 const PER_PAGE = 20;
 
@@ -47,20 +48,25 @@ export const createAllChats = (props: {
   const [view, setView] = createSignal<ChatView>(props.initialView ?? "all");
   const [page, setPage] = createSignal(1);
   const [requestQuery, setRequestQuery] = createSignal("");
+  /** One Project's chats, or every chat (null). */
+  const [project, setProjectFilter] = createSignal<string | null>(null);
   let latestOpenRequestId = 0;
-  const source = createMemo(() => JSON.stringify({ query: requestQuery(), view: view(), page: page() }));
+  const source = createMemo(() => JSON.stringify({ query: requestQuery(), view: view(), page: page(), project: project() }));
   const result = solidQuery.create<string, AiConversationPage, AssistantLiveInvalidation>({
     source,
     load: async (serialized, { abortSignal }) => {
-      const input = JSON.parse(serialized) as { query: string; view: ChatView; page: number };
+      const input = JSON.parse(serialized) as { query: string; view: ChatView; page: number; project: string | null };
       const status =
-        input.view !== "all" && input.view !== "archived" && input.view !== "done" ? (input.view as AiConversationStatusFilter) : undefined;
+        input.view !== "all" && input.view !== "archived" && input.view !== "done" && input.view !== "open"
+          ? (input.view as AiConversationStatusFilter)
+          : undefined;
       return assistantApi.listConversationsPage({
         q: input.query || undefined,
         page: input.page,
         perPage: PER_PAGE,
         archived: input.view === "archived",
-        done: input.view === "done" ? true : undefined,
+        done: input.view === "done" ? true : input.view === "open" ? false : undefined,
+        projectId: input.project ?? undefined,
         status,
         signal: abortSignal,
       });
@@ -106,5 +112,9 @@ export const createAllChats = (props: {
     latestOpenRequestId += 1;
   });
 
-  return { chatViews, query, search, view, selectView, page, setPage, result, totalPages, openConversation };
+  const selectProject = (next: string | null) => {
+    setPage(1);
+    setProjectFilter(next);
+  };
+  return { chatViews, query, search, view, selectView, project, selectProject, page, setPage, result, totalPages, openConversation };
 };

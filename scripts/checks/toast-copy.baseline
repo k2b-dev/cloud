@@ -111,9 +111,6 @@ packages/core/src/pages/admin/settings/_components/CoreSettingsForm.island.tsx |
 packages/core/src/pages/admin/settings/_components/CoreSettingsForm.island.tsx | untitled | summary ? t().enrichmentSummary(summary) : t().enrichmentDone
 packages/core/src/pages/admin/settings/_components/CoreSettingsForm.island.tsx | untitled | t().freeIpaReachable
 packages/core/src/pages/admin/settings/_components/LegacySettingsSection.tsx | untitled | t().legacyDeleted({ count: result.deleted.length })
-packages/dashboard/src/frontend/dashboard-home.tsx | untitled | t().boardFull({ max: DASHBOARD_MAX_ITEMS })
-packages/dashboard/src/frontend/dashboard-home.tsx | untitled | t().saveFailed
-packages/dashboard/src/frontend/dashboard-home.tsx | untitled | t().shortcutsFull({ max: DASHBOARD_MAX_SHORTCUTS })
 packages/editor/src/markdown/mermaid-viewport.tsx | untitled | t().exportFailed
 packages/editor/src/markdown/notebook-charts.tsx | untitled | t().copyFailed
 packages/filesv2/src/frontend/AdminShares.tsx | untitled | error instanceof Error ? error.message : a().actionFailed

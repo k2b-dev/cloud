@@ -301,3 +301,31 @@ export const listTelemetryEvents = async (filter: TelemetryEventFilter = {}): Pr
     })),
   };
 };
+
+/** How one hour of traffic went: in order, slow (warn), failing (bad), quiet (none). */
+export type GatewayHour = "ok" | "warn" | "bad" | "none";
+
+/**
+ * The last 24 hours of all apps' traffic, oldest first, one state per hour from the minute rollups: `bad` when at least
+ * 5 % of the hour's requests failed, `warn` when 1 % failed or 10 % were slow, `none` without requests. One bounded
+ * statement (24 groups) on the rollups' bucket index.
+ */
+export const gatewayLastDay = async (now = new Date()): Promise<GatewayHour[]> => {
+  const end = new Date(Math.floor(now.getTime() / 3_600_000) * 3_600_000 + 3_600_000);
+  const start = new Date(end.getTime() - 24 * 3_600_000);
+  const rows = await sql<{ hour: Date; requests: string; errors: string; slow: string }[]>`
+    SELECT date_trunc('hour', bucket) AS hour, sum(request_count) AS requests, sum(error_count) AS errors, sum(slow_count) AS slow
+    FROM gateway.telemetry_rollups_minute
+    WHERE bucket >= ${start} AND bucket < ${end}
+    GROUP BY 1
+  `;
+  const byHour = new Map(rows.map((row) => [new Date(row.hour).getTime(), row]));
+  return Array.from({ length: 24 }, (_, index) => {
+    const row = byHour.get(start.getTime() + index * 3_600_000);
+    const requests = Number(row?.requests ?? 0);
+    if (!row || requests === 0) return "none";
+    const errors = Number(row.errors) / requests;
+    const slow = Number(row.slow) / requests;
+    return errors >= 0.05 ? "bad" : errors >= 0.01 || slow >= 0.1 ? "warn" : "ok";
+  });
+};

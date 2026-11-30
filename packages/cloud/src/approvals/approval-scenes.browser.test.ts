@@ -339,11 +339,11 @@ describe("Approval scenes", () => {
     });
 
   for (const width of [1440, 390])
-    test(`Gustav's key figures at ${width} px stand flat in one row under one head, his chart as an island`, async () => {
+    test(`Gustav's key figures at ${width} px stand in one framed strip under one head, his chart as an island`, async () => {
       const page = await open("konten", width);
       try {
         expect(await noOverflow(page)).toBe(0);
-        await page.locator(".k2b-stat-cell:not([data-status='loading'])").first().waitFor();
+        await page.locator(".cb-stat").first().waitFor();
         await settled(page);
         const look = await page.evaluate(() => ({
           heads: document.querySelectorAll(".cloud-capability-view__head").length,
@@ -351,20 +351,29 @@ describe("Approval scenes", () => {
             button.getAttribute("aria-label"),
           ),
           stats: document.querySelectorAll('.cloud-blocks__cell[data-kind="Stats"]').length,
-          negative: getComputedStyle(document.querySelectorAll(".k2b-stat-cell__value")[3]!).color,
-          positive: getComputedStyle(document.querySelectorAll(".k2b-stat-cell__value")[0]!).color,
-          cells: [...document.querySelectorAll(".k2b-stat-cell")].map((cell) => [
+          negative: getComputedStyle(document.querySelectorAll(".cb-stat .v")[3]!).color,
+          positive: getComputedStyle(document.querySelectorAll(".cb-stat .v")[0]!).color,
+          strip: ((strip) => [getComputedStyle(strip).borderTopWidth, getComputedStyle(strip).borderTopLeftRadius])(
+            document.querySelector(".cb-stats")!,
+          ),
+          cells: [...document.querySelectorAll(".cb-stat")].map((cell) => [
             cell.textContent?.replace(/\s+/g, " ").trim(),
             getComputedStyle(cell).boxShadow,
-            getComputedStyle(cell).borderTopWidth,
+            getComputedStyle(cell).borderLeftWidth,
           ]),
-          // Every key figure has its small sign before its name (v12, "Kennzahlen flach"): a plain glyph, no chip.
-          signs: [...document.querySelectorAll(".k2b-stat-cell__head")].map((head) => {
-            const sign = head.querySelector<HTMLElement>(":scope > .k2b-stat-cell__icon");
-            const label = head.querySelector(".k2b-stat-cell__label")!.getBoundingClientRect();
+          // Every key figure Gustav sends has its sign before its name, on a chip tinted in its colour (v24).
+          signs: [...document.querySelectorAll(".cb-stat .l")].map((label) => {
+            const sign = label.querySelector<HTMLElement>(":scope > .chip");
             if (!sign) return null;
             const box = sign.getBoundingClientRect();
-            return { before: box.right <= label.left, fill: getComputedStyle(sign).backgroundColor, size: Math.round(box.height) };
+            const words = label.lastChild!;
+            const range = document.createRange();
+            range.selectNodeContents(words);
+            return {
+              before: box.right <= range.getBoundingClientRect().left,
+              fill: getComputedStyle(sign).backgroundColor,
+              size: Math.round(box.height),
+            };
           }),
         }));
         await shot(page, `06-gustav-konten-light-${width}`);
@@ -379,37 +388,40 @@ describe("Approval scenes", () => {
           expect.stringContaining("−312,45 €"),
         ]);
         expect(look.signs).toHaveLength(4);
-        for (const sign of look.signs) expect(sign).toMatchObject({ before: true, fill: "rgba(0, 0, 0, 0)" });
+        for (const sign of look.signs) {
+          expect(sign).toMatchObject({ before: true, size: 20 });
+          expect(sign?.fill).not.toBe("rgba(0, 0, 0, 0)");
+        }
         // A negative figure reads red, given as text with its minus sign.
         expect(look.negative).not.toBe(look.positive);
-        // Flat: no tile shadow and no frame around a key figure.
-        for (const [, shadow, border] of look.cells) {
-          expect(["none", "rgba(0, 0, 0, 0) 0px 0px 0px 0px"]).toContain(shadow ?? "");
-          expect(border).toBe("0px");
-        }
+        // One framed strip (v24, which replaces the flat row of v12): a frame with the card's corners, a hairline between
+        // the figures, no tile shadow.
+        expect(look.strip).toEqual(["1px", "14px"]);
+        expect(look.cells.map(([, , divider]) => divider)).toEqual(["0px", "1px", "1px", "1px"]);
+        for (const [, shadow] of look.cells) expect(["none", "rgba(0, 0, 0, 0) 0px 0px 0px 0px"]).toContain(shadow ?? "");
       } finally {
         await page.close();
       }
     });
 
   for (const width of [1440, 390])
-    test(`key figures Gustav drew as stat charts or as cards stand as one flat row under his head at ${width} px`, async () => {
+    test(`key figures Gustav drew as stat charts or as cards stand as one framed strip under his head at ${width} px`, async () => {
       const page = await open("kennzahlen", width);
       try {
         expect(await noOverflow(page)).toBe(0);
-        await page.locator(".k2b-stat-cell:not([data-status='loading'])").first().waitFor();
+        await page.locator(".cb-stat").first().waitFor();
         await settled(page);
         const look = await page.evaluate(() => ({
           heads: document.querySelectorAll(".cloud-capability-view__head").length,
           rows: document.querySelectorAll('.cloud-blocks__cell[data-kind="Stats"]').length,
           charts: document.querySelectorAll('.cloud-blocks__cell[data-kind="Chart"]').length,
-          cells: document.querySelectorAll(".k2b-stat-cell").length,
-          signs: document.querySelectorAll(".k2b-stat-cell__head > .k2b-stat-cell__icon").length,
-          neutral: document.querySelectorAll(".k2b-stat-cell__head > .k2b-stat-cell__icon .ti-hash").length,
+          cells: document.querySelectorAll(".cb-stat").length,
+          signs: document.querySelectorAll(".cb-stat .l > .chip").length,
+          neutral: document.querySelectorAll(".cb-stat .l > .chip .ti-hash").length,
         }));
         await shot(page, `78-kennzahlen-light-${width}`);
         expect(look.heads).toBe(0);
-        // Both rows carry the sign before each name (v12), the stat charts through their icon like the cards.
+        // Both rows carry the sign before each name, the stat charts through their icon like the cards.
         // A figure that names no icon has the neutral sign: every key figure has one.
         expect(look).toMatchObject({ rows: 2, charts: 0, cells: 6, signs: 6, neutral: 1 });
       } finally {
@@ -420,7 +432,7 @@ describe("Approval scenes", () => {
   // "Open large" shows the same view in the Lightbox from the data the chat holds; closing returns to the button.
   for (const [scene, content] of [
     ["gustav", ".k2b-chart svg path"],
-    ["kennzahlen", ".k2b-stat-cell"],
+    ["kennzahlen", ".cb-stat"],
   ] as const)
     test(`"Open large" shows the ${scene} view itself in the Lightbox, and closing gives the focus back`, async () => {
       const page = await open(scene, 1440);

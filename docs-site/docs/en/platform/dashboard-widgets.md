@@ -237,7 +237,10 @@ return c.json(body);
 ```
 
 The top-level response requires `title` and `blocks`. It also accepts `icon`,
-`href`, and `meta`. The complete serialized response is limited to 128 KiB.
+`href`, `meta`, and `headline`: what matters today in a few words, at most 80
+characters, such as "4 appointments today". The start page joins the headlines
+of its widgets into the line under its greeting, so write a phrase that reads
+well after a comma and leave it out when nothing needs attention. The complete serialized response is limited to 128 KiB.
 Cloud validates and reserializes it before the dashboard sees it. Unknown
 fields are stripped for compatibility; oversized strings or collections,
 malformed JSON, and non-finite numbers are rejected.
@@ -255,11 +258,45 @@ contract.
 | `pills` | `pills` | `grow` |
 | `placeholder` | `title` | `description`, `icon` |
 | `hero` | `title` | `subtitle`, `icon`, `tone` |
+| `timeline` | `label`, `from`, `to`, `spans` | `now` |
+| `figure` | `value` | `icon`, `text`, `range`, `foot` |
+| `slots` | `label`, `slots` | `foot` |
 
 A stat `accent` requires `tone` and `icon`; it can also contain `text`.
 
 Each list item requires `label`. It can contain `icon`, `iconTone`, `sub`,
-`meta`, and `href`.
+`meta`, and `href`, and these fields that show the shape of the entry:
+
+- `time`: when it starts, such as `"08:30"`. The row shows it with the entry.
+- `color`: the entry's own data colour as `#rrggbb`, such as its calendar's.
+- `state`: `past` makes the row quieter, `current` (running now) tints it.
+- `person`: `{ name }` of the person the entry is about; the row leads with
+  their face, such as who asks for an account.
+- `people`: up to 8 `{ name }` as a stack of faces, such as who takes part.
+- `units`: `{ filled, total }` whole places, up to 24, such as the staff of a
+  shift; the row shows a tick per place, the open ones outlined, and
+  `filled/total`.
+- `action`: `{ label, href }`, the one deed of the entry, such as "Review".
+
+A `timeline` draws a day as a bar over the whole hours `from` to `to`. Each
+span has `start`, `end` (hours with a fraction, 9.5 is 09:30), `label`, and an
+optional `color`; up to 48. `now` places a line; compute it on the server in the
+person's time zone, so the first picture and the browser agree. `label` says
+the whole picture in one sentence for assistive technology. Put the list of the
+same entries after it.
+
+A `figure` is the one value that answers the widget's question, such as the
+temperature now, in large type with an optional `icon`, a line of `text`, and a
+quiet `foot`. Its `range` places `low` to `high` on the scale `min` to `max`,
+such as today's low and high temperature, with a `label` and optional colour
+`stops` (`{ at, color }`, up to 8) along the scale.
+
+`slots` show a history in equal parts, such as the last 24 hours of a service:
+one tick per slot, 1 to 96, each `ok`, `warn` (slow or waiting), `bad`
+(failing), or `none` (no data). `label` says what the ticks show in words.
+
+Every colour is `#rrggbb`; other forms are rejected. Use these kinds only with
+data the application has; never invent a series to fill one.
 
 Each pill requires `label` and `value`. It can contain `tone` and `href`.
 

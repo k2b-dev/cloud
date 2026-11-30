@@ -3,6 +3,8 @@
    other's source. */
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "./overview.port.css";
+/* Betrieb · Einstellungen · Prüfung und Aufbewahrung: mockup port */
+@import "./general.port.css";
 @import "./routes.port.css";
 @source "../**/*.{ts,tsx}";
 @custom-variant dark (&:where(.dark, .dark *));

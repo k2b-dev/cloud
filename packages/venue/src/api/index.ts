@@ -210,7 +210,23 @@ export const venueTodayWidgetHandler = async (c: Context<AuthContext>) => {
       grow: size === "small",
     },
   ];
-  if (size !== "small")
+  // today's shifts with their staff, where the venue plans people for them: the question "is every shift covered?"
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: venue.timezone }).format(new Date());
+  const hour = (iso: string) =>
+    new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: venue.timezone }).format(new Date(iso));
+  const todaySlots = dashboard.slots.filter((slot) => slot.date === today && slot.minPeople > 0);
+  const short = todaySlots.find((slot) => slot.missingPeople > 0);
+  if (size !== "small" && todaySlots.length > 0)
+    blocks.splice(0, blocks.length, {
+      kind: "list",
+      items: todaySlots.slice(0, size === "large" ? 6 : 3).map((slot) => ({
+        label: slot.template.title,
+        meta: `${hour(slot.startsAt)}–${hour(slot.endsAt)}`,
+        units: { filled: Math.min(slot.assignedCount, slot.minPeople, 24), total: Math.min(slot.minPeople, 24) },
+        href: `/app/venue/${publicVenue!.id}`,
+      })),
+    });
+  else if (size !== "small")
     blocks.push({
       kind: "stat",
       label: t.widgetOpenRegistrations,
@@ -236,6 +252,7 @@ export const venueTodayWidgetHandler = async (c: Context<AuthContext>) => {
     );
   const response: WidgetResponse = {
     title: venue.name,
+    ...(short ? { headline: t.widgetShiftShort({ shift: short.template.title, count: short.missingPeople }) } : {}),
     icon: venue.icon || "ti ti-building-carousel",
     href: `/app/venue/${publicVenue!.id}`,
     meta: status?.statusLabel ?? t.widgetVenue,

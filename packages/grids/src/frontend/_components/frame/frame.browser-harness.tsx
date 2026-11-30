@@ -13,7 +13,8 @@ import { homeTab, resourcesQuery } from "./resources-query";
 /**
  * The bases overview and a base home for a browser test, rendered as the server renders them for the page's
  * address: the address is parsed with the same declarations, the data comes from the invented fixtures. `…/query`
- * renders the bare frame of another screen of the base, as the query screen passes it its main action.
+ * renders the bare frame of another screen of the base, as the query screen passes it its main action (with `?open=`
+ * a table's page).
  */
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
@@ -26,9 +27,12 @@ const QueryFrame = () => {
     ...baseHomeFixture(variant, { edit: params.get("edit") === "true", groups: params.has("groups") }),
     route: { kind: "query" },
   } as PublicOkWorkspaceState;
+  // `?open=<table>`: the frame as a table's page holds it, with that table as the open place of the sidebar
+  const open = params.get("open");
+  const nav = navigationState(state);
   return (
     <GridsFrame
-      state={navigationState(state)}
+      state={open ? { ...nav, route: { kind: "records", activeKey: `table:${open}`, activeTableId: open } } : nav}
       activeKeys={[]}
       primary={() => ({ label: "Neue Abfrage", icon: "plus", href: "/app/grids/Bas001/query" })}
     >

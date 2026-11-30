@@ -1,0 +1,105 @@
+/* MOCKUP PORT: cloud-dev/v2-gwops-rest v7, screen 05-general (source: the mockup's v3 HTML, which the v7 images show
+   unchanged). The mockup's CSS (`.sec`, `.shead`, `.set` rows) ported nearly 1:1. Values map to @k2b/ui v2 tokens where
+   one exists; numbers without a token keep the mockup's value (the 240 px section column, the 280 px control column,
+   gaps). It reads tokens only and never names a v2 class. Scope: `.gw-gs`, inside the general settings' Canvas.
+
+   Token map: n950/n900 → --k2-text, n600 → --k2-n600, n500 → --k2-n500, hair → --k2-line-subtle, line → --k2-line,
+   bad-ink → --k2-bad. */
+
+.gw-gs {
+  container: gw-gs / inline-size;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+  padding: 12px 32px 32px;
+  max-width: 1104px;
+}
+.gw-gs :where(h2, p) {
+  margin: 0;
+  padding: 0;
+}
+
+/* a section: its name and purpose on the left, its settings as rows on the right */
+.gw-gs-sec {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 40px;
+  padding: 24px 0;
+  border-top: 1px solid var(--k2-line);
+}
+.gw-gs-sec:first-of-type {
+  border-top: 0;
+}
+.gw-gs-shead h2 {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.gw-gs-shead p {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--k2-n600);
+}
+.gw-gs-set {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 24px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.gw-gs-rows > .gw-gs-set:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.gw-gs-sl b {
+  font-weight: 500;
+  color: var(--k2-text);
+  display: block;
+}
+.gw-gs-sl span {
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+.gw-gs-ctl {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+/* the unit stands at the end of the number, as the mockup shows "30 Tage" */
+.gw-gs-unit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gw-gs-num {
+  flex: 1;
+  min-width: 0;
+}
+.gw-gs-unit > span + span {
+  font-size: 12px;
+  color: var(--k2-n500);
+  flex: none;
+}
+.gw-gs-err {
+  font-size: 12px;
+  color: var(--k2-bad);
+}
+
+@container gw-gs (max-width: 860px) {
+  .gw-gs-sec {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+}
+@container gw-gs (max-width: 600px) {
+  .gw-gs {
+    padding: 8px 16px 24px;
+  }
+  .gw-gs-set {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}
