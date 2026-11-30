@@ -511,8 +511,8 @@ for (const width of [1440, 390])
       expect(colors.shown).toBe(true);
       expect(colors.signs[0]).not.toBe(colors.signs[1]);
       expect(colors.signs).not.toContain(colors.ink);
-      // the worst case without a week: one quiet line in its section, no empty state's hole
-      await page.goto(`${server.url.href}?screen=worst`);
+      // a place without a week: one quiet line in its section, no empty state's hole
+      await page.goto(`${server.url.href}?screen=weekless`);
       const week = page.getByRole("region", { name: "7-Tage-Vorhersage" });
       await week.getByText("Keine Vorhersage").waitFor();
       // its head and one line (93 px); the empty state with its sign stood about 180 px high (v3)

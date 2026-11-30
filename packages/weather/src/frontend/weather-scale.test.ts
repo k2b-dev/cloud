@@ -26,11 +26,23 @@ describe("the colours of weather", () => {
 
   test("the scale runs from cold to warm and holds beyond its ends", () => {
     expect(temperatureHex(-40, "light")).toBe(TEMPERATURE_STOPS[0]!.color.light);
-    expect(temperatureHex(0, "dark")).toBe(TEMPERATURE_STOPS[2]!.color.dark);
+    expect(temperatureHex(0, "dark")).toBe(TEMPERATURE_STOPS[1]!.color.dark);
     expect(temperatureHex(50, "light")).toBe(TEMPERATURE_STOPS.at(-1)!.color.light);
     // halfway between two stops lies between their colours
     expect(temperatureHex(5, "light")).not.toBe(temperatureHex(0, "light"));
     expect(temperatureHex(5, "light")).not.toBe(temperatureHex(10, "light"));
+  });
+
+  test("the scale is quiet: every stop has about the same lightness, so no step shouts (not a rainbow)", () => {
+    for (const theme of ["light", "dark"] as const) {
+      const ratios = TEMPERATURE_STOPS.map((stop) => contrast(stop.color[theme], WEATHER_SURFACES[theme]));
+      expect({ theme, spread: Math.max(...ratios) / Math.min(...ratios) < 1.4 }).toEqual({ theme, spread: true });
+    }
+    // cold is blue-teal, warm is orange: blue leads the coldest stop, red the warmest
+    const channels = (hex: string) => [1, 3, 5].map((start) => Number.parseInt(hex.slice(start, start + 2), 16));
+    const [coldR, , coldB] = channels(TEMPERATURE_STOPS[0]!.color.light);
+    const [warmR, , warmB] = channels(TEMPERATURE_STOPS.at(-1)!.color.light);
+    expect(coldB! > coldR! && warmR! > warmB!).toBe(true);
   });
 
   test("each weather sign and the phone's soft rain keep 3:1 against the surface, light and dark", () => {

@@ -1,4 +1,5 @@
 import { For, Show } from "solid-js";
+import { formatDegrees } from "../degrees";
 import { cssColor, RAIN_SOFT, TONE_COLORS, temperatureColor } from "../weather-scale";
 import type { WeatherHour } from "../weather-view";
 
@@ -116,7 +117,6 @@ export default function DayChart(props: { hours: readonly WeatherHour[]; rain: s
   const slot = () => WIDTH / Math.max(1, count() - 1);
   /** A place across the plot as CSS: the labels and the dot stand where the drawing puts the hour. */
   const across = (part: number) => `calc(${g().left}px + (100% - ${g().left}px - ${RIGHT}) * ${part})`;
-  const degreesText = (value: number) => `${new Intl.NumberFormat(props.locale, { maximumFractionDigits: 0 }).format(value)}°`;
   // the degrees written at the left: the highest, the middle and the lowest whole degree; on the phone only the ends
   const ticks = () => {
     const [low, high] = range();
@@ -251,7 +251,9 @@ export default function DayChart(props: { hours: readonly WeatherHour[]; rain: s
       <div aria-hidden="true">
         {/* the degrees, at the left text edge */}
         <For each={ticks()}>
-          {(tick) => <span style={{ ...label, left: "var(--k2-edge)", top: `${yOf(tick) - 8}px` }}>{degreesText(tick)}</span>}
+          {(tick) => (
+            <span style={{ ...label, left: "var(--k2-edge)", top: `${yOf(tick) - 8}px` }}>{formatDegrees(props.locale, tick, 0)}</span>
+          )}
         </For>
         {/* the rain's scale: its words at the left, beside its bars (on the phone the soft blue bars speak for themselves) */}
         <Show when={!props.compact}>

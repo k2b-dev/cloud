@@ -11,17 +11,18 @@ export type ThemeColor = { light: string; dark: string };
 /** The page surfaces the colours stand on (`--k2-surface` light and dark). */
 export const WEATHER_SURFACES = { light: "#ffffff", dark: "#11151b" } as const;
 
-/** Cold to warm, a stop every 5°: an ordinary day already spans two colours; between two stops the colour runs over. */
+/**
+ * Cold to warm in a quiet scale, a stop every 10°: blue-teal for frost, teal around zero, a neutral slate for a mild
+ * day, a muted orange for warmth (the maintainer's warm–cold line, 27.11.). The stops share one lightness (OKLCH L
+ * 0.50–0.58 light, 0.76–0.80 dark), so the scale tells cold from warm without the loud steps of a rainbow; between two
+ * stops the colour runs over.
+ */
 export const TEMPERATURE_STOPS: readonly { at: number; color: ThemeColor }[] = [
-  { at: -10, color: { light: "#4338ca", dark: "#a5b4fc" } },
-  { at: -5, color: { light: "#1d4ed8", dark: "#93c5fd" } },
-  { at: 0, color: { light: "#0369a1", dark: "#38bdf8" } },
-  { at: 5, color: { light: "#0f766e", dark: "#2dd4bf" } },
-  { at: 10, color: { light: "#15803d", dark: "#4ade80" } },
-  { at: 15, color: { light: "#a16207", dark: "#facc15" } },
-  { at: 20, color: { light: "#c2410c", dark: "#fb923c" } },
-  { at: 25, color: { light: "#dc2626", dark: "#f87171" } },
-  { at: 30, color: { light: "#9f1239", dark: "#fb7185" } },
+  { at: -10, color: { light: "#296898", dark: "#86beee" } },
+  { at: 0, color: { light: "#097689", dark: "#7dccda" } },
+  { at: 10, color: { light: "#5d6f78", dark: "#b1c0c8" } },
+  { at: 20, color: { light: "#ac6734", dark: "#eeae7b" } },
+  { at: 30, color: { light: "#ab5637", dark: "#eb9a75" } },
 ];
 
 /** What a weather sign shows, by the provider's condition: sun amber, rain blue, snow ice-blue, thunder violet. */

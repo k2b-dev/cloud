@@ -155,9 +155,13 @@ export default function WeatherScreen(props: WeatherScreenProps) {
                     <div class="wxp-hero">
                       <div class="wxp-place">
                         <div>
-                          <h1 class="wxp-name">{open().name}</h1>
+                          <h1 class="wxp-name" title={open().name}>
+                            {open().name}
+                          </h1>
                           <Show when={meta(open())}>
-                            <p class="wxp-meta">{meta(open())}</p>
+                            <p class="wxp-meta" title={meta(open())}>
+                              {meta(open())}
+                            </p>
                           </Show>
                         </div>
                         <Menu label={t().locationOptions} items={menu(open())} />

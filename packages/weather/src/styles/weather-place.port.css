@@ -1,4 +1,4 @@
-/* MOCKUP PORT: cloud-dev/wetter-ort-v2 v5 (weather-place.css of the mockup, ported nearly 1:1 under the MOCKUP-PORT
+/* MOCKUP PORT: cloud-dev/wetter-ort-v2 v6 (weather-place.css of the mockup, ported nearly 1:1 under the MOCKUP-PORT
    standard of 29.11.). Values are @k2b/ui v2 tokens; the mockup's own numbers stay where no token exists: the 360 px
    side column (400 px from 1360 px of room), the label column of at least 116 px, the week's columns (84 / 120–168 / 48 / 48 / 64 /
    60 px), the hours' columns (64 / 140–220 / 72 / 72 px), the 30 px sign of now, the 96 px air above a statement, and
@@ -25,23 +25,32 @@
   gap: 8px;
   min-height: 32px;
 }
+/* the name and its meta stand on one line at every width: the name takes what it needs, at most 65 % of the line, and
+   ends with an ellipsis beyond; the meta takes the rest and ends with one too (both keep their whole words as title) */
 .wxp-place > div {
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: baseline;
-  flex-wrap: wrap;
   column-gap: 10px;
 }
+.wxp-name,
+.wxp-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .wxp-name {
+  flex: 0 1 auto;
+  max-width: 65%;
   font: var(--k2-t-lead);
   color: var(--k2-text);
-  overflow-wrap: anywhere;
 }
 .wxp-meta {
+  flex: 1 1 0;
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
-  overflow-wrap: anywhere;
 }
 .wxp-now {
   display: flex;

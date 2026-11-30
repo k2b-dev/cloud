@@ -2,6 +2,7 @@ import type { GeoProvenance } from "@k2b/cloud/contracts";
 import { weatherUiService } from "@k2b/cloud/services/weather/ui";
 import type { WeatherDataPayload } from "../contracts";
 import { type WeatherMessages, weatherConditionLabel } from "../messages";
+import { formatDegrees } from "./degrees";
 import { isNight } from "./sun";
 import { type WeatherTone, weatherTone } from "./weather-scale";
 
@@ -99,7 +100,7 @@ const nextDate = (date: string): string => {
 export const weatherFormat = (locale: string, t: WeatherMessages, now: Date) => {
   const number = (value: number, digits = 0) => new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(value);
   const percent = (value: number) => new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(value / 100);
-  const degrees = (value: number) => `${number(value, 1)}°`;
+  const degrees = (value: number) => formatDegrees(locale, value);
   const missing = "–";
   const today = calendarDate(now);
   const day = (date: string) =>
