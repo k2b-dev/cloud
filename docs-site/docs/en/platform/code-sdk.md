@@ -356,7 +356,7 @@ app.get("/", () => html`
         <tbody>${items.map(row => html`<tr><td>${row.item}</td><td>${row.status}</td><td class="num">${row.count}</td></tr>`)}</tbody>
       </table>
     </section>
-    <form method="post" action="/find" class="section row">
+    <form method="post" action="./find" class="section row">
       <label class="field"><span>Barcode</span><input name="barcode" required></label>
       <button class="btn primary">Find</button>
     </form>
@@ -518,7 +518,7 @@ const page = (body: CodeHtml) => html`
 `;
 const survey = (token: string, answer: Answer, errors: Partial<Answer> = {}) => page(html`
   <p class="muted">Two questions, no sign-in needed</p>
-  <form method="post" action="/answer/${token}" class="section">
+  <form method="post" action="./answer/${token}" class="section">
     <label class="field"><span>How useful was it? (5 = very)</span>
       <select name="rating" required aria-invalid="${errors.rating ? "true" : "false"}">
         <option value="">Choose</option>

@@ -1,10 +1,10 @@
 # Pages
 
 A Code page is a route that returns HTML made with the `html` tag from `@sdk`:
-`` app.get("/", () => html`<h1>Hello</h1>`) ``. Write plain HTML with the kit's
-classes and your own `<style>` and `<script>`. There is no build step, no
-framework and no Tailwind. Cloud shows the page in a sandboxed frame, with the
-kit and the `cloud` browser bridge already loaded.
+`` app.get("/", () => html`<h1>Hello</h1>`) ``. Write plain HTML, CSS and
+JavaScript, as for any web page, with the kit's classes where they fit. There
+is no build step, no framework and no Tailwind. Cloud shows the page in a
+sandboxed frame, with the kit already loaded.
 
 Core hosts the active version at `/code/<code-id>/…`. Routes need a signed-in
 member unless they declare `{ public: true }`; guests are refused ([Access](access.md)).
@@ -23,7 +23,9 @@ routes always get `null`, including for signed-in visitors.
 - Put data the browser needs into the page with `inlineJson`, never by building JavaScript from strings.
 - Read data on the server and check `c.user` there. The browser is for interaction: filtering what is shown,
   charts, downloads, asking before an action.
-- Plain links and forms need no script. Reach for `cloud.fetch` only when the page updates part of itself.
+- Plain links and forms need no script. Reach for `fetch("./…")` only when the page updates part of itself.
+- Write own addresses relative to the page: `./orders`, `../`. An address that starts with `/` names the Cloud's
+  root, outside this Code, and leads nowhere.
 - Add a GET test case for every page, and fix every `error` in its `page.findings` before you submit
   ([Testing](testing.md#page-findings)).
 
@@ -96,10 +98,11 @@ Code; each route decides.
 ## What the frame allows
 
 The page runs in its own opaque origin. It has no Cloud cookie, storage or
-DOM, and it reaches no network: no `fetch`, no image, font, script or style
-from a URL. Images are `data:` URLs or inline SVG. Everything that needs data
-goes through the `cloud` bridge to this Code's own routes, which read with the
-Code's rights on the server. A link or a form cannot leave the page.
+DOM. Its links, forms and `fetch` calls reach this Code's own routes as the
+viewer, through Cloud; the routes read with the Code's rights on the server.
+Other sites, other Codes and the rest of the Cloud are out of reach, and so are
+images, fonts, scripts and styles from a URL. Images are `data:` URLs or inline
+SVG.
 
 ## The kit
 
@@ -128,14 +131,16 @@ so your colours follow the theme.
 
 ## Links and forms
 
-A link to an own path, such as `<a href="/orders/A100">`, opens that page of
-this Code; Back returns. A `<form method="post" action="/orders">` sends its
-fields to an own route through Cloud, with the session's CSRF token. The route
-answers with a page, which replaces the current one, a redirect to another own
-page, or `c.json`/`c.text`, after which Cloud loads the current page again.
-`data-confirm="Delete this order?"` on a form asks first. Submitted values are
-strings; parse and validate every field on the server. To report invalid
-input, return the form again with the values and an error beside each field.
+Addresses are relative to the page, as on any website. From the page at `/`,
+`<a href="./orders/A100">` opens that page of this Code, and from there
+`<a href="../">` leads back; Back returns too. A
+`<form method="post" action="./orders">` sends its fields to an own route
+through Cloud, with the session's CSRF token. The route answers with a page,
+which replaces the current one, a redirect to another own page, or
+`c.json`/`c.text`, which the frame shows as text. A redirect's path, such as
+`c.redirect("/orders/A100")`, is this Code's own. Submitted values are strings;
+parse and validate every field on the server. To report invalid input, return
+the form again with the values and an error beside each field.
 
 <!-- check: personal -->
 ```ts
@@ -148,7 +153,7 @@ const form = (values: Quote, errors: Errors = {}, total?: number) => html`
   <title>Quote</title>
   <main class="page narrow">
     <h1>Quote</h1>
-    <form method="post" action="/quote" class="section">
+    <form method="post" action="./quote" class="section">
       <label class="field"><span>Hours</span>
         <input name="hours" type="number" step="0.25" value="${values.hours}" aria-invalid="${errors.hours ? "true" : "false"}" required>
         ${errors.hours && html`<small class="error">${errors.hours}</small>`}
@@ -284,14 +289,14 @@ app.get("/orders/:id", c => {
       <dt>Total</dt><dd>${order.total} EUR</dd>
       <dt>Paid</dt><dd>${order.paid ? "Yes" : "No"}</dd>
     </dl>
-    <form method="post" action="/orders/${id}/paid" data-confirm="Mark order ${id} as paid?">
+    <form method="post" action="./${id}/paid">
       <button class="btn primary">Mark as paid</button>
     </form>
-    <p><a href="/">All orders</a></p>
+    <p><a href="../">All orders</a></p>
   `);
 });
 app.post("/orders/:id/paid", c => c.redirect(`/orders/${c.req.param("id")}?saved=1`));
-app.get("/", () => page("Orders", html`<h1>Orders</h1><p><a href="/orders/A100">Order A100</a></p>`));
+app.get("/", () => page("Orders", html`<h1>Orders</h1><p><a href="./orders/A100">Order A100</a></p>`));
 export default app;
 ```
 

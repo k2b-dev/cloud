@@ -146,10 +146,10 @@ and start with the [database template](references/template-database.md).
 | Rebuild an Assistant routine as Code | Personal Code: the routine's schedule and time zone, then `send` with fixed instructions and changing data in `context` | [Rebuild](references/rebuild.md), [Schedules](references/schedules.md), [AI](references/ai.md) |
 | Post into a team chat conversation | `_chat.message.post` | [Capabilities](references/capabilities.md), [event to chat](references/template-event-to-chat.md) |
 | Create or update a task in a Space | `spaces.space(id).task.create`, `spaces.space(id).task.update` | [Capabilities](references/capabilities.md), [form app](references/template-form-app.md) |
-| A page with key figures, charts and tables | `app.get` returning `` html`…` `` with the kit's `stats`, `table` and `cloud.chart` | [Pages](references/pages.md), [dashboard](references/template-dashboard-page.md) |
+| A page with key figures, charts and tables | `app.get` returning `` html`…` `` with the kit's `stats` and `table`, charts as inline SVG | [Pages](references/pages.md), [dashboard](references/template-dashboard-page.md) |
 | A form that changes something | A `<form method="post">` to an own route, handled by `app.post` | [Pages](references/pages.md), [form app](references/template-form-app.md) |
-| A table with a search or filters | A GET form whose values land in the address, `inlineJson` rows for a quick filter, `cloud.download` | [table with filters](references/template-table-filters.md) |
-| A report with a chart | `cloud.chart(element, spec)` with an `inlineJson` spec from the same rows as the table | [report with chart](references/template-chart-report.md) |
+| A table with a search or filters | A GET form whose values land in the address, a few lines of JavaScript for a quick filter, a `c.file` export route | [table with filters](references/template-table-filters.md) |
+| A report with a chart | Inline SVG bars drawn on the server from the same rows as the table | [report with chart](references/template-chart-report.md) |
 | Keep Code-owned data between runs | `db.query`, `db.exec`, atomic `db.batch` | [Data](references/data.md) |
 | Call an external HTTPS service, with a secret | `http.fetch` with `secrets.NAME` | [Access and secrets](references/access.md) |
 | Decide who sees a page | `c.user` (`id`, `username`, `groupIds`, `groupNames`, `kind`, `name`), `{ public: true }` | [Access and secrets](references/access.md) |
@@ -221,8 +221,8 @@ the real checker. Adapt names, IDs and texts; keep the structure.
 | [Dashboard page](references/template-dashboard-page.md) | mailbox | Key figures, a chart and a table from live Mail data; reloads after new mail |
 | [Form app](references/template-form-app.md) | personal | Form with validation that creates a Space task, confirmation page |
 | [Survey](references/template-survey.md) | personal | Public form without the Cloud layout that files each answer as a Space task |
-| [Table with filters](references/template-table-filters.md) | personal | A table with a search in the address, a quick filter in the browser and a CSV download |
-| [Report with chart](references/template-chart-report.md) | personal | Key figures, a bar chart from `cloud.chart` and the table behind it, with a download |
+| [Table with filters](references/template-table-filters.md) | personal | A table with a search in the address, a quick filter in the browser and a CSV export |
+| [Report with chart](references/template-chart-report.md) | personal | Key figures, an inline SVG bar chart and the table behind it, with a CSV export |
 | [Mail automation](references/template-mail-automation.md) | mailbox | Categorise with AI, tag, assign, set status, summarise, draft a reply |
 | [Morning briefing](references/template-briefing.md) | personal | One Send lets Gustav read authorized sources and prepare a short briefing |
 | [Weekly report](references/template-weekly-report.md) | personal | Weekly local schedule, AI summary, delivery to a Gustav chat |

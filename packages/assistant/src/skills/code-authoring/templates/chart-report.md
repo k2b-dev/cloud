@@ -1,16 +1,16 @@
 # Template: report with chart
 
 A report page in personal Code: how many tasks of one Space were created per week, as key figures, a bar chart and
-the table behind it, with the numbers as a download. The page reads live data on each request and changes nothing.
+the table behind it, with the numbers as a CSV export. The page reads live data on each request and changes nothing.
 
 Owner: personal Code. Copy it into `code.ts`, replace the fictional IDs, then check, test and submit as usual.
 
-The server shapes the data; the page draws it with `cloud.chart`, from the same rows as the table, so the chart and
-the table never disagree.
+The server draws the chart as inline SVG from the same rows as the table, so the chart and the table never disagree
+and the page needs no script.
 
 <!-- check: personal -->
 ```ts
-import { app, html, inlineJson, spaces, type CodeChartDescription } from "@sdk";
+import { app, html, spaces } from "@sdk";
 
 // Fictional Space ID; read the real one with spaces.space.list and keep it as a constant.
 const SPACE_ID = "Spc001";
@@ -29,24 +29,37 @@ app.use(async (c, next) => {
   return next();
 });
 
-app.get("/", async () => {
+/** Open tasks counted by the week they were created, oldest week first. */
+const perWeek = async () => {
   const { data: tasks, page } = await spaces.task.list({ spaceId: SPACE_ID, status: "active", sort: "created", sortDesc: true, limit: 100 });
   const counts = new Map<string, number>();
   for (const task of tasks) counts.set(week(task.createdAt), (counts.get(week(task.createdAt)) ?? 0) + 1);
   const rows = [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([weekStart, created]) => ({ week: weekStart, created }));
+  return { rows, total: tasks.length, more: page?.hasMore ?? false };
+};
+
+/** A bar per week, as SVG the page shows without a script; the colours follow the theme through the kit's tokens. */
+const bars = (rows: { week: string; created: number }[]) => {
+  const top = Math.max(1, ...rows.map(row => row.created));
+  const width = 40;
+  return html`<svg viewBox="0 0 ${rows.length * width} 120" role="img" aria-label="Tasks created per week" style="width:100%;height:auto">
+    ${rows.map((row, index) => {
+      const height = Math.round((row.created / top) * 100);
+      return html`<rect x="${index * width + 6}" y="${110 - height}" width="${width - 12}" height="${height}" rx="3" fill="var(--k2-blue)"><title>${row.week}: ${row.created}</title></rect>`;
+    })}
+  </svg>`;
+};
+
+app.get("/", async () => {
+  const { rows, total, more } = await perWeek();
   const busiest = rows.reduce((top, row) => (row.created > (top?.created ?? 0) ? row : top), rows[0]);
-  const chart: CodeChartDescription = {
-    kind: "bar",
-    title: "Tasks created per week",
-    data: rows.map(row => ({ label: row.week, value: row.created })),
-  };
   return html`
     <title>Task report</title>
     <main class="page">
       <h1>Task report</h1>
-      <p class="muted">Open tasks by the week they were created${page?.hasMore ? html` (the latest 100)` : ""}</p>
+      <p class="muted">Open tasks by the week they were created${more ? " (the latest 100)" : ""}</p>
       <div class="stats">
-        <div class="stat"><span>Open tasks</span><strong>${tasks.length}${page?.hasMore ? "+" : ""}</strong></div>
+        <div class="stat"><span>Open tasks</span><strong>${total}${more ? "+" : ""}</strong></div>
         <div class="stat"><span>Weeks</span><strong>${rows.length}</strong></div>
         <div class="stat"><span>Busiest week</span><strong>${busiest?.created ?? 0}</strong><small>${busiest?.week ?? "none yet"}</small></div>
       </div>
@@ -54,25 +67,23 @@ app.get("/", async () => {
         ? html`<p class="notice" data-tone="info">No open task yet.</p>`
         : html`
           <div class="grid">
-            <section class="section"><div id="chart"></div></section>
+            <section class="section"><h2>Created per week</h2>${bars(rows)}</section>
             <section class="section">
               <h2>Per week</h2>
               <table class="table">
                 <thead><tr><th>Week of</th><th class="num">Created</th></tr></thead>
                 <tbody>${rows.map(row => html`<tr><td>${row.week}</td><td class="num">${row.created}</td></tr>`)}</tbody>
               </table>
-              <div class="row"><button class="btn" id="download" type="button">Download CSV</button></div>
+              <p><a class="btn" href="./per-week">Export CSV</a></p>
             </section>
           </div>`}
     </main>
-    <script type="module">
-      const element = document.getElementById("chart");
-      if (element) {
-        await cloud.chart(element, ${inlineJson(chart)});
-        document.getElementById("download").addEventListener("click", () => cloud.download(${inlineJson(rows)}, "csv", "tasks-per-week"));
-      }
-    </script>
   `;
+});
+
+app.get("/per-week", async c => {
+  const { rows } = await perWeek();
+  return c.file(["Week of,Created", ...rows.map(row => `${row.week},${row.created}`)].join("\r\n"), { name: "tasks-per-week.csv", type: "text/csv" });
 });
 
 export default app;

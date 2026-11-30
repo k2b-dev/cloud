@@ -32,7 +32,7 @@ const page = async (values: Values, errors: Errors = {}, created?: string) => {
       <p class="muted">Creates a task in the team Space</p>
       ${created && html`<p class="notice" data-tone="ok">Task “${created}” was created.</p>`}
       <div class="grid">
-        <form method="post" action="/request" class="section">
+        <form method="post" action="./request" class="section">
           <h2>New request</h2>
           ${field("What do you need?", html`<input name="title" value="${values.title}" aria-invalid="${invalid(errors.title)}" required>`, errors.title)}
           ${field("Details", html`<textarea name="details" rows="4" aria-invalid="${invalid(errors.details)}">${values.details}</textarea>`, errors.details)}
