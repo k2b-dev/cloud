@@ -1422,7 +1422,11 @@ suiteFor(
     await drainQueuedMessages(async () => {}, chat.id, validateQueuedChatStart);
     expect(await aiConversations.getLatestTurn({ conversationId: chat.id })).not.toBeNull();
   });
-  test.each(["path", "schedule"])("manual pause: %s chat send, queue and turn admission use the persisted trigger", async (trigger) => {
+  test.each([
+    ["manual", "path"],
+    ["manual", "schedule"],
+    ["policy_changed", "path"],
+  ] as const)("%s pause: %s chat send, queue and turn admission use the persisted trigger", async (reason, trigger) => {
     await setup();
     await sql`UPDATE code.runs SET trigger=${trigger} WHERE id=${runId}::uuid`;
     const hashes = { source: codeSourceHash({}, "code.ts"), bundle: codeBundleHash("fixture"), sdk: "c".repeat(64) };
@@ -1445,18 +1449,19 @@ suiteFor(
     const context = ctx();
     if (context.actor.kind !== "user" || !context.actor.delegation) throw new Error("Expected Code context");
     context.actor.delegation.workloadId = pageVersion;
-    if (trigger === "path") await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${codeId}`;
+    if (trigger === "path" && reason === "manual")
+      await sql`UPDATE code.codes SET state='paused',pause_reason=${reason} WHERE id=${codeId}`;
     const sent = await invoke(chat.shortId, context);
     expect(sent.ok).toBeTrue();
     if (!sent.ok) throw new Error(sent.error.message);
     const id = dataSchema.parse(sent.data.data).id;
-    await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${codeId}`;
+    await sql`UPDATE code.codes SET state='paused',pause_reason=${reason} WHERE id=${codeId}`;
     await drainQueuedMessages(async () => {}, chat.id, validateQueuedChatStart);
     const turn = await aiConversations.getLatestTurn({ conversationId: chat.id });
-    if (trigger === "schedule") {
+    if (trigger === "schedule" || reason !== "manual") {
       expect(turn).toBeNull();
       expect(await read(id)).toMatchObject({ ok: true, data: { data: { message: { status: "failed", reason: "code_inactive" } } } });
-      expect((await invoke(chat.shortId, { ...context, idempotencyKey: "paused-schedule" })).ok).toBeFalse();
+      expect((await invoke(chat.shortId, { ...context, idempotencyKey: "paused-run" })).ok).toBeFalse();
       return;
     }
     expect(turn).not.toBeNull();
@@ -1474,6 +1479,9 @@ suiteFor(
       signal: new AbortController().signal,
     };
     await admitCodeChatTurn(admission);
+    await sql`UPDATE code.codes SET pause_reason='policy_changed' WHERE id=${codeId}`;
+    await expect(admitCodeChatTurn(admission)).rejects.toMatchObject({ code: "not_allowed" });
+    await sql`UPDATE code.codes SET pause_reason='manual' WHERE id=${codeId}`;
     await sql`UPDATE code.runs SET trigger='schedule' WHERE id=${runId}::uuid`;
     await expect(admitCodeChatTurn(admission)).rejects.toMatchObject({ code: "not_allowed" });
   });

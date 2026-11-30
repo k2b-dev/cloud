@@ -528,27 +528,46 @@ suiteFor(
     expect(claimed.map((run) => run.id)).toEqual([routes]);
     expect(await codeRunnerLease(claimed[0]!, sign)).not.toBeNull();
   });
-  test("manual pause wakes a queued page when owner capacity frees, across repeated migrations", async () => {
+  test.each(["manual", "policy_changed"])("%s pause wakes only eligible queued runs when owner capacity frees", async (reason) => {
     await migrateScheduling();
     await migrateScheduling();
     const code = await fixture(owner, false, true);
     const running = await insertCodeRun({ ...code, trigger: "path", input: null });
     await sql`UPDATE code.runs SET state='running' WHERE id=${running}::uuid`;
+    const schedule = await insertCodeRun({ ...code, trigger: "schedule", input: null });
     const waiting = await insertCodeRun({ ...code, trigger: "path", input: null });
-    await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${code.codeId}`;
+    await sql`UPDATE code.codes SET state='paused',pause_reason=${reason} WHERE id=${code.codeId}`;
     await sql`DELETE FROM code.run_outbox`;
     await sql`UPDATE code.runs SET state='succeeded',ended_at=clock_timestamp() WHERE id=${running}::uuid`;
-    expect(await sql<{ run_id: string }[]>`SELECT run_id FROM code.run_outbox`).toEqual([{ run_id: waiting }]);
+    const tickets = await sql<{ run_id: string }[]>`SELECT run_id FROM code.run_outbox`;
+    expect(tickets).toEqual(reason === "manual" ? [{ run_id: waiting }] : []);
+    expect(tickets.some((ticket) => ticket.run_id === schedule)).toBeFalse();
   });
   test("manual pause refuses schedule ticks and resume picks them up again", async () => {
     const code = await fixture();
-    await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${code.codeId}`;
+    const sync = createSync({
+      connection,
+      namespace: testSyncNamespace("c13-pause-resume"),
+      application: "core",
+      defaults: { replicas: 1 },
+    });
+    syncs.push(sync);
+    const scheduler = sync.scheduler({ id: "code" });
+    const reconcile = createCodeScheduleReconciler(scheduler);
+    const scheduleId = codeScheduleId(code.codeId, code.entrypoint);
+    await reconcile();
+    expect((await scheduler.list()).map((schedule) => schedule.id)).toEqual([scheduleId]);
+    await setCodePaused(code.codeId, true, context());
+    await reconcile();
+    expect(await scheduler.list()).toEqual([]);
     expect(await processCodeScheduleTick({ ...code, slot })).toBeNull();
     expect(
       await processCurrentCodeScheduleTick({ codeId: code.codeId, entrypoint: code.entrypoint, slot, cron: distantCron, timeZone: "UTC" }),
     ).toBeNull();
     expect(await sql`SELECT id FROM code.runs WHERE code_id=${code.codeId}`).toHaveLength(0);
     await setCodePaused(code.codeId, false, context());
+    await reconcile();
+    expect((await scheduler.list()).map((schedule) => schedule.id)).toEqual([scheduleId]);
     expect(await processCodeScheduleTick({ ...code, slot })).toMatchObject({ duplicate: false });
   });
   test("a cached paused route owner check never authorizes automation and stays within its SQL budget", async () => {
