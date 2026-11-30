@@ -1,6 +1,6 @@
 import { AccessSummary, openAccessDialog } from "@k2b/cloud/access/v2";
 import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
-import { DEFAULT_ICON_OPTIONS } from "@k2b/ui";
+import { icons as iconCatalogue } from "@k2b/cloud/shared";
 import { Canvas, createDraft, DangerZone, Dialog, Field, Input, Pane, Section, Select, UnsavedBar, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import GridsV2Frame from "../_frame/GridsV2Frame";
@@ -36,8 +36,8 @@ export default function BaseSettings(props: BaseSettingsProps) {
   const [entries, setEntries] = createSignal(props.entries);
   const draft = createDraft(identity());
   const base = () => ({ ...props.base, ...identity() });
-  /** The curated icons by name; the server keeps a Tabler name without "ti ti-". */
-  const icons = DEFAULT_ICON_OPTIONS.map((option) => ({ value: option.value.replace(/^ti ti-/, ""), label: option.label }));
+  /** Cloud's icon catalogue, the set the server accepts; it keeps the Tabler name without "ti ti-". */
+  const icons = iconCatalogue.ICON_OPTIONS.map((option) => ({ value: option.id.replace(/^ti ti-/, ""), label: option.label }));
 
   const remove = async () => {
     const yes = await Dialog.confirm({ title: t().deleteQuestion({ base: name() }), description: t().deleteDetail, confirm: t().delete });
