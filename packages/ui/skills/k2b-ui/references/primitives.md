@@ -155,8 +155,13 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   scrolls, and on the phone it always starts at the top. Only for a page
   with little on it and nothing beside it, such as the first start of an
   app without data: one `Text type="lead"` line and `Tiles perRow={4}` with
-  the ways to start, without a sidebar. The line stands centred over the
-  cards, on the phone at the start. No line or box of its own; CSS
+  the ways to start, without a sidebar. An app with one way to start puts
+  its primary `Button` in an `Inline` under the line instead of cards. The
+  line and the buttons stand centred, on the phone at the start. A
+  `Section` under them (a few entries, such as what is still being
+  deleted) keeps the start block's measure: its content 920 px across,
+  centred. No line or
+  box of its own; CSS
   alone, so the server's first render already stands there.
 - children: bands, sections, groups, lists, tables, notices, `Text`.
 
@@ -345,7 +350,9 @@ words on their text edge, never at the right: "All deliveries ›"; its
 `meta` shows only in a
 `Pane side`, where the link becomes a row), `id` (an anchor for a link
 such as `/me#screen`), children. No line under
-the head or between entries, one line at the end: the section owns it, so a
+the head or between entries, one line at the end that separates it from
+what follows; the last section of a pane has nothing below it and draws
+none. The section owns that line, so a
 `Bar`, a `Notice`, `Cells` or a `Table` in it draw none of their own, and a
 `Notice` that ends it meets its line. A long title (a
 question, a name) wraps onto more lines and the head grows with it; no word

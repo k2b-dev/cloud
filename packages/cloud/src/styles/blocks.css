@@ -224,6 +224,16 @@
   text-underline-offset: 2px;
 }
 
+/* Where a link leaves Cloud: its host and an arrow after the label, quieter and not underlined. */
+.k2b-ui .cloud-blocks__link-host {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  margin-inline-start: 0.375rem;
+  color: var(--k2b-text-muted);
+  text-decoration: none;
+}
+
 .k2b-ui .cloud-blocks__value {
   display: inline-flex;
   flex-wrap: wrap;

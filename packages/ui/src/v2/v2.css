@@ -898,9 +898,18 @@
 .k2-ui .k2-pane[data-center] > .k2-scroll > :last-child {
   margin-bottom: auto;
 }
-/* its lines of text stand centred over what follows, as a title over the cards; on the phone at the start */
+/* its lines of text stand centred over what follows, as a title over the cards, and so does a line of buttons, the
+   way to begin where there is only one; on the phone both at the start */
 .k2-ui .k2-pane[data-center] > .k2-scroll > .k2-text {
   text-align: center;
+}
+.k2-ui .k2-pane[data-center] > .k2-scroll > .k2-inline {
+  justify-content: center;
+}
+/* a section under them (a start's few entries, such as what is still being deleted) stands in the start block of the
+   first-start mockup (empty-start-tiles v4): its content 920 px across, centred, never as wide as four cards */
+.k2-ui .k2-pane[data-center] > .k2-scroll > .k2-sec {
+  width: min(100%, calc(920px + 2 * var(--k2-edge)));
 }
 @media not all and (min-width: 768px) {
   .k2-ui .k2-pane[data-center] > .k2-scroll > :first-child {
@@ -908,6 +917,9 @@
   }
   .k2-ui .k2-pane[data-center] > .k2-scroll > .k2-text {
     text-align: start;
+  }
+  .k2-ui .k2-pane[data-center] > .k2-scroll > .k2-inline {
+    justify-content: flex-start;
   }
 }
 /* panes side by side inside content: the list beside its reader, the main column beside its info column */
@@ -1925,6 +1937,10 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+}
+/* the line separates a section from what follows: the last section of a pane has nothing below it, so it draws none */
+.k2-ui .k2-pane > .k2-scroll > .k2-sec:last-child {
+  border-bottom: 0;
 }
 /* a section with `measure` keeps its head, its sentence and its rows to the reading measure, as Prose: in a wide pane
    a short list stays together; the section itself, and so its line, still reaches the edges of its column */
