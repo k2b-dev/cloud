@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CAPABILITY_QUALIFIED_ID_MAX_LENGTH, CLOUD_RESOURCE_ID_MAX_LENGTH, type CloudResourceRef } from "./capabilities";
+import { CAPABILITY_QUALIFIED_ID_MAX_LENGTH, CLOUD_RESOURCE_ID_MAX_LENGTH, type CloudResourceRef } from "./resource-reference";
 
 /**
  * Widget JSON contract — what an app's widget endpoint must return when the

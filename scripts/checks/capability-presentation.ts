@@ -1,7 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { compileCapabilities } from "../../packages/cloud/src/_internal/capabilities";
-import type { CapabilityDefinitions } from "../../packages/cloud/src/contracts/capabilities";
+import type {
+  CapabilityDefinitions,
+  CapabilityManifest,
+  CapabilityPresentationTranslation,
+} from "../../packages/cloud/src/contracts/capabilities";
 import { packageIds } from "../workspace";
 import type { Finding, Rule } from "./rule";
 
@@ -10,6 +14,24 @@ const REQUIRED_LOCALES = ["de"] as const;
 
 type Copy = { title?: string; description?: string } | undefined;
 const complete = (copy: Copy): boolean => Boolean(copy?.title && copy.description);
+
+/** Every widget setting and choice label must have copy in each shipped locale. */
+export const missingWidgetSettingLabels = (
+  manifest: CapabilityManifest,
+  translation: CapabilityPresentationTranslation | undefined,
+): string[] =>
+  manifest.queries.flatMap((query) =>
+    (query.widget?.settings ?? []).flatMap((setting) => {
+      const copy = translation?.queries?.[query.localId]?.widget?.settings?.[setting.name];
+      const path = `queries.${query.localId}.widget.settings.${setting.name}`;
+      return [
+        ...(copy?.label ? [] : [`${path}.label`]),
+        ...(setting.kind === "choice"
+          ? setting.options.filter((option) => !copy?.options?.[option.value]).map((option) => `${path}.options.${option.value}`)
+          : []),
+      ];
+    }),
+  );
 
 /**
  * The capability declaration an app passes to `app.start()`, read from `capabilities: <name>` in
@@ -75,6 +97,12 @@ export const rule: Rule = {
             message: `presentation.translations.${locale} needs a title and description for: ${missing.join(", ")}`,
           });
         }
+        const widgetLabels = missingWidgetSettingLabels(manifest, translation);
+        if (widgetLabels.length > 0)
+          findings.push({
+            file: declaration.file,
+            message: `presentation.translations.${locale} needs widget setting and option labels for: ${widgetLabels.join(", ")}`,
+          });
         // An Action that words itself does so in every shipped locale, with the same sentences, so a receipt never mixes languages.
         const unworded = Object.entries(presentation?.sentences ?? {})
           .filter(([localId, base]) => {

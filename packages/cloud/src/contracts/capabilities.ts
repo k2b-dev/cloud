@@ -39,6 +39,7 @@ import { CommandPathSchema } from "./commands";
 import { type PlatformPermission, PlatformPermissionSchema } from "./outgoing-mail";
 import type { AccessSubject, RequestActor, User } from "./shared";
 import { AuthenticatedPrincipalSchema } from "./shared";
+import { DASHBOARD_WIDGET_SIZES, type DashboardWidgetSize, WIDGET_SETTING_TEXT_MAX_LENGTH, WIDGET_SETTINGS_MAX_FIELDS } from "./widgets";
 
 export const CAPABILITY_PROTOCOL_VERSION = 2 as const;
 export const CAPABILITY_MAX_REQUEST_BYTES = 256 * 1024;
@@ -837,6 +838,21 @@ export type CapabilityOperationPresentationTranslation = {
   data?: CapabilitySchemaPresentation;
   /** Search-tag presentation keyed by the stable tag token. */
   searchTags?: Readonly<Record<string, { title?: string; description?: string }>>;
+  /** Widget setting copy keyed by input field and stable enum value. */
+  widget?: {
+    /** Translated labels and text hints; values and resource types stay unchanged. */
+    settings?: Record<
+      string,
+      {
+        /** Setting label in this locale. */
+        label?: string;
+        /** Choice labels keyed by the declared enum values. */
+        options?: Record<string, string>;
+        /** Text hint in this locale. */
+        placeholder?: string;
+      }
+    >;
+  };
   /** Queries only: what the Query did, in this locale; see `CapabilityPresentationCatalog.doneTitles`. */
   doneTitle?: string;
   /** @deprecated removed with the next major; return per-call review forms. */
@@ -908,6 +924,31 @@ export type CapabilityAppHandler<Input extends z.ZodType, Data extends z.ZodType
   ) => CapabilityInvocationResult<z.output<Data>> | Promise<CapabilityInvocationResult<z.output<Data>>>;
 };
 
+/** Dashboard presentation for an app-wide Query whose input supplies its tile settings. */
+export type CapabilityWidgetDefinition = {
+  /** Offered tile sizes; at least one, without duplicates. */
+  sizes: readonly DashboardWidgetSize[];
+  /** Initial tile size; defaults to the largest offered size. */
+  defaultSize?: DashboardWidgetSize;
+  /** Offer first in the gallery; defaults to false. */
+  suggest?: boolean;
+  /**
+   * One base-locale label per input field; at most four optional or defaulted fields.
+   * Only widget Queries allow optional or defaulted inputRefs; ordinary Queries require them without defaults.
+   */
+  settings?: Record<
+    string,
+    {
+      /** Human label in the application's base locale. */
+      label: string;
+      /** Choice labels keyed by every enum value, with no extra keys. */
+      options?: Record<string, string>;
+      /** Optional hint for a text setting. */
+      placeholder?: string;
+    }
+  >;
+};
+
 export type CapabilityQueryDefinition<
   Input extends z.ZodType = z.ZodType<any>,
   Data extends z.ZodType = z.ZodType<any>,
@@ -930,6 +971,7 @@ export type CapabilityQueryDefinition<
    * Top-level string input fields that name a resource this Query reads, as `{ field: "localType" }`, for an app-wide
    * Query that takes the resource in its input rather than as a target. Code page hosting checks each named resource
    * for the visitor like a target (G1). It grants and checks nothing by itself; the Query still authorizes the caller.
+   * Fields are required without defaults, except widget settings, which must be optional or have a default.
    */
   inputRefs?: Readonly<Record<string, string>>;
   appOnly?: never;
@@ -941,6 +983,8 @@ export type CapabilityQueryDefinition<
   openWorld: boolean;
   stream?: CapabilityStreamDefinition;
   universalSearch?: CapabilityUniversalSearchDefinition;
+  /** Expose this app-wide Query as a dashboard widget; settings come from its input schema. */
+  widget?: CapabilityWidgetDefinition;
   run: (
     input: z.output<Input>,
     context: CapabilityExecutionContext,
@@ -1103,11 +1147,106 @@ const CapabilityOperationManifestBaseSchema = z
   })
   .strict();
 
+/** Normalized widget fields retain input order and never contain executable application code. */
+const CapabilityWidgetSettingManifestSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      /** Top-level input field name. */
+      name: z.string().min(1),
+      /** A string enum rendered as a choice. */
+      kind: z.literal("choice"),
+      /** Base-locale setting label. */
+      label: z.string().trim().min(1).max(80),
+      /** Labeled choices in input enum order. */
+      options: z
+        .array(
+          z
+            .object({
+              /** Stable enum value sent to the Query. */
+              value: z.string(),
+              /** Base-locale option label. */
+              label: z.string().trim().min(1).max(80),
+            })
+            .strict(),
+        )
+        .min(1),
+      /** Input schema default, when declared. */
+      default: z.string().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      /** Top-level input field name. */
+      name: z.string().min(1),
+      /** A boolean rendered as a toggle. */
+      kind: z.literal("toggle"),
+      /** Base-locale setting label. */
+      label: z.string().trim().min(1).max(80),
+      /** Input schema default, when declared. */
+      default: z.boolean().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      /** Top-level input field name. */
+      name: z.string().min(1),
+      /** A bounded string rendered as text input. */
+      kind: z.literal("text"),
+      /** Base-locale setting label. */
+      label: z.string().trim().min(1).max(80),
+      /** Maximum text length from the input schema. */
+      maxLength: z.number().int().nonnegative().max(WIDGET_SETTING_TEXT_MAX_LENGTH),
+      /** Optional base-locale input hint. */
+      placeholder: z.string().trim().min(1).max(80).optional(),
+      /** Input schema default, when declared. */
+      default: z.string().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      /** Top-level input field name. */
+      name: z.string().min(1),
+      /** A resource ID string declared through inputRefs. */
+      kind: z.literal("resource"),
+      /** Base-locale setting label. */
+      label: z.string().trim().min(1).max(80),
+      /** Qualified resource type ID, including the owning application. */
+      type: CapabilityQualifiedIdSchema,
+      /** Input schema default, when declared. */
+      default: z.string().optional(),
+    })
+    .strict(),
+]);
+
+/** Normalized dashboard declaration carried by Query manifests and the capability catalog. */
+export const CapabilityWidgetManifestSchema = z
+  .object({
+    /** Offered tile sizes, without duplicates. */
+    sizes: z
+      .array(z.enum(DASHBOARD_WIDGET_SIZES))
+      .min(1)
+      .max(DASHBOARD_WIDGET_SIZES.length)
+      .refine((sizes) => new Set(sizes).size === sizes.length, "Widget sizes must be unique"),
+    /** Initial tile size, always supplied by the compiler. */
+    defaultSize: z.enum(DASHBOARD_WIDGET_SIZES),
+    /** Whether the gallery offers this widget first. */
+    suggest: z.boolean(),
+    /** Settings in input field order, with resolved kinds and base-locale copy. */
+    settings: z.array(CapabilityWidgetSettingManifestSchema).max(WIDGET_SETTINGS_MAX_FIELDS),
+  })
+  .strict()
+  .refine((widget) => widget.sizes.includes(widget.defaultSize), "Widget defaultSize must be one of sizes");
+
+/** Serialized dashboard metadata shared by registries and catalog consumers. */
+export type CapabilityWidgetManifest = z.infer<typeof CapabilityWidgetManifestSchema>;
+
 export const CapabilityQueryManifestSchema = CapabilityOperationManifestBaseSchema.extend({
   code: z.literal(false).optional(),
   inputRefs: z.record(z.string().min(1).max(100), CapabilityLocalIdSchema).optional(),
   appOnly: z.literal(true).optional(),
   openWorld: z.boolean(),
+  /** Dashboard metadata for this Query; absent for ordinary Queries. */
+  widget: CapabilityWidgetManifestSchema.optional(),
   universalSearch: z
     .object({ tags: z.array(CapabilitySearchTagManifestSchema).max(100), scopeTypes: z.array(CapabilityLocalIdSchema).max(100).optional() })
     .strict()
