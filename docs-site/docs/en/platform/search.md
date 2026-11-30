@@ -470,6 +470,26 @@ On public pages, signed-out users can search the navigation links visible to
 them, such as Tools. The layout does not call the authenticated resource-search
 API for these users.
 
+A scope may name `filters`: other places of the same kind the person may
+switch to, at most `SEARCH_SCOPE_FILTERS` (12), each `{ ref, label }`. The
+search shows them as one row of chips; the chip whose `ref` is the scope's own
+starts selected, and a chip searches inside its `ref` like a `scope.ref`. Mail
+passes the person's mailboxes this way when it opens the search in a mailbox,
+the open one among them. Like the label, a filter is display metadata: the
+provider still checks every search. A search that shows no chips ignores
+`filters`.
+
+```ts
+openGlobalSearch({
+  scope: {
+    ref: { type: "mail.mailbox", id: open.id },
+    label: open.name,
+    icon: "ti ti-inbox",
+    filters: mailboxes.map((mailbox) => ({ ref: { type: "mail.mailbox", id: mailbox.id }, label: mailbox.name })),
+  },
+});
+```
+
 ### Choose the right context
 
 - Use `scope.ref` for the contents of a particular notebook, project, chat or mailbox.
