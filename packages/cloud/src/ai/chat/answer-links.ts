@@ -46,7 +46,7 @@ const linkAttributes = (attributes: string) => attributes.replace(/\s(?:class|da
  * What the markdown renderer adds after a link's words: a web link's host and its arrow. A chip keeps only its number;
  * the sources under the answer name the host.
  */
-const AFTER_NUMBER = String.raw`(?:<span class="k2b-text-link__host">[^<]*<\/span>)?(?:<i\b[^>]*><\/i>)?`;
+const AFTER_NUMBER = String.raw`(?:<span class="k2b-text-link__host"[^>]*>[^<]*<\/span>)?(?:<i\b[^>]*><\/i>)?`;
 
 /**
  * Some models add their own list of sources at the end ("Sources: [1] Note [Inbox](…) · [2] …") instead of only citing

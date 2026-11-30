@@ -198,7 +198,8 @@ export const renderMarkdownLink = (input: MarkdownLinkInput): string => {
     const label = named
       ? ` aria-label="${input.text === undefined ? textAttribute(text) : escapeHtml(text)}${escapeHtml(` (${named})`)}"`
       : "";
-    const shown = named ? `<span class="k2b-text-link__host">${escapeHtml(named)}</span>` : "";
+    // seen, not read: the link's name already ends with the host
+    const shown = named ? `<span class="k2b-text-link__host" aria-hidden="true">${escapeHtml(named)}</span>` : "";
     return `<a href="${href}" class="k2b-text-link" data-link="${mail ? "mail" : "web"}"${label}${titleAttribute}${targetAttributes}>${input.html}${shown}${arrow}</a>`;
   }
   const text = (input.text ?? htmlText(input.html)).trim();
