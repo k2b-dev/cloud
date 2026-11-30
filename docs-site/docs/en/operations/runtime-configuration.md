@@ -27,8 +27,7 @@ Applications and Code now use one installation-wide RSQL connection:
 Application database connection**. The same fields are also available under
 **Code → Limits**, or with `cld admin settings set`. For the token, use
 `--from <file|->`; never put credentials in command arguments. No Cloud
-environment variable is introduced. The current image and client pin remains
-RSQL 1.1.0; the Grids engine upgrade separately raises it to 1.2.0.
+environment variable is introduced. The image and platform client use RSQL 1.2.0.
 
 Upgrade all Core replicas and the platform together before deploying apps that
 consume the [application database API](/en/docs/platform/application-databases).

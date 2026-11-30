@@ -1,0 +1,247 @@
+/* PORT (29.11., mockup-port standard): the open chat's context column, from the approved mockup
+   cloud-dev/v2-assistant-mockup v2 (gustav.css `.ctx`, taste.css `.secA`, `.shead`, `.rows`, `.r`, `.mark`, `.btn.sm`).
+   Values map to @k2b/ui v2 tokens where one exists; the rest keep the mockup's number:
+   the column's 320 px, the section's 18/14 px padding, the row's 40 px and its 5 px padding, the 28 px mark.
+   Scope: `.gv-ctx`, and the chat layout around it only where it holds that column (v2 page). The timeline, its
+   messages and cards keep main's look: nothing here names them. */
+
+/* The column stands beside the timeline at the chat's full height, its own scrollport behind a line; the timeline
+   keeps its column, so nothing passes under the column. */
+@container assistant-chat (min-width: 56rem) {
+  .k2b-ui .assistant-chat-layout:not([data-tabs="open"]):has(> .assistant-context-boxcol:not([data-empty]) > .gv-ctx) {
+    --assistant-chat-context-width: 320px;
+  }
+  .k2b-ui .assistant-chat-layout:not([data-tabs="open"]):has(> .assistant-context-boxcol:not([data-empty]) > .gv-ctx) .assistant-chat-messages {
+    grid-column: 1;
+  }
+  .k2b-ui .assistant-chat-layout:not([data-tabs="open"]):has(> .assistant-context-boxcol:not([data-empty]) > .gv-ctx) .k2b-chat-timeline__viewport {
+    padding-inline-end: 0;
+  }
+  .k2b-ui .assistant-chat-layout:not([data-tabs="open"]):has(> .assistant-context-boxcol:not([data-empty]) > .gv-ctx) .k2b-chat-timeline__latest {
+    left: 50%;
+  }
+  .k2b-ui .assistant-chat-layout:not([data-tabs="open"]) > .assistant-context-boxcol:not([data-empty]):has(> .gv-ctx) {
+    padding: 0;
+    pointer-events: auto;
+    min-height: 0;
+    overflow: auto;
+    border-left: 1px solid var(--k2-line);
+  }
+}
+
+.gv-ctx {
+  position: relative;
+  padding: 0 20px;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.gv-ctx :where(h2, p, ul) {
+  margin: 0;
+  padding: 0;
+}
+.gv-ctx :where(ul) {
+  list-style: none;
+}
+.gv-ctx :where(button, a) {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-decoration: none;
+  cursor: pointer;
+}
+.gv-ctx :focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+
+/* ── sections (taste.css .secA, in the column: gustav.css .ctx .secA) ── */
+.gv-ctx .gv-sec {
+  display: block;
+  padding: 18px 0 14px;
+  border-top: 1px solid var(--k2-line);
+}
+.gv-ctx .gv-sec:first-of-type {
+  border-top: 0;
+}
+.gv-ctx .gv-shead {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+.gv-ctx .gv-shead h2 {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--k2-n950);
+}
+.gv-ctx .gv-shead h2 em {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--k2-n500);
+  margin-left: 6px;
+}
+.gv-ctx .gv-act {
+  margin-left: auto;
+}
+
+/* ── rows (taste.css .rows/.r; the column's two-line rows: gustav.css .ctx .r) ── */
+.gv-ctx .gv-rows {
+  display: flex;
+  flex-direction: column;
+}
+.gv-ctx .gv-r {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.gv-ctx .gv-rows > .gv-r:first-child {
+  border-top: 0;
+}
+.gv-ctx .gv-r__main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 5px 0;
+  text-align: start;
+}
+.gv-ctx .gv-r__main:disabled {
+  cursor: default;
+}
+.gv-ctx .gv-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  flex: 1;
+}
+.gv-ctx .gv-nm {
+  max-width: 100%;
+  font-weight: 500;
+  color: var(--k2-n950);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gv-ctx .gv-meta {
+  max-width: 100%;
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gv-ctx .gv-meta[data-tone="warn"] {
+  color: var(--k2-warn-ink);
+}
+.gv-ctx .gv-meta[data-tone="danger"] {
+  color: var(--k2-bad);
+}
+.gv-ctx .gv-r[data-attention] .gv-mark {
+  box-shadow: 0 0 0 2px var(--k2-warn-dot);
+}
+/* The row's one action shows while the pointer rests on it, or while it has focus. */
+.gv-ctx .gv-r__act {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: var(--k2-r-control);
+  color: var(--k2-n500);
+  font-size: 15px;
+  opacity: 0;
+}
+.gv-ctx .gv-r:hover .gv-r__act,
+.gv-ctx .gv-r__act:focus-visible {
+  opacity: 1;
+}
+.gv-ctx .gv-r__act:hover {
+  background: var(--k2-n100);
+  color: var(--k2-n950);
+}
+@media (hover: none) {
+  .gv-ctx .gv-r__act {
+    opacity: 1;
+  }
+}
+
+/* ── mark (taste.css .mark.m28): the thing's sign on its colour, Gustav's tone by default ── */
+.gv-ctx .gv-mark {
+  --gv-tone: var(--gv-c, var(--k2-app, var(--k2-blue)));
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 8px;
+  font-size: 16px;
+  color: color-mix(in srgb, var(--gv-tone) 88%, var(--k2-ink-mix));
+  background: color-mix(in srgb, var(--gv-tone) 13%, var(--k2-surface));
+}
+
+/* ── small button (taste.css .btn.sm) ── */
+.gv-ctx .gv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  flex: none;
+  border: 1px solid var(--k2-line-control);
+  border-radius: 7px;
+  background: var(--k2-surface);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--k2-n950);
+  white-space: nowrap;
+}
+.gv-ctx .gv-btn > .ti {
+  font-size: 15px;
+  color: var(--k2-n600);
+}
+.gv-ctx .gv-btn:hover {
+  background: var(--k2-n50);
+}
+
+/* ── news while the person reads: "New · n" at the column's top end; always there, so nothing moves ── */
+.gv-ctx .gv-ctx__new {
+  position: absolute;
+  top: 18px;
+  right: 20px;
+  z-index: 1;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--k2-r-round);
+  background: var(--k2-app, var(--k2-blue));
+  color: var(--k2-white);
+  font: var(--k2-t-meta);
+  font-weight: 600;
+  visibility: hidden;
+}
+.gv-ctx .gv-ctx__new[data-pending] {
+  visibility: visible;
+}
+
+/* ── loading and failure ── */
+.gv-ctx .gv-ctx__loading {
+  display: grid;
+  gap: 12px;
+}
+.gv-ctx .gv-ctx__skeleton {
+  height: 28px;
+}
+.gv-ctx .gv-ctx__failed {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}

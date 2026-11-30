@@ -7,6 +7,7 @@ import LayoutBreadcrumbs from "./LayoutBreadcrumbs";
 import LayoutHelpTrigger from "./LayoutHelpTrigger";
 import LayoutPreferences from "./LayoutPreferences";
 import type { LayoutBreadcrumb } from "./layout-runtime";
+import PageMenuButton from "./PageMenuButton";
 import PanelTrigger from "./PanelTrigger";
 import PrivacyCountdown from "./PrivacyCountdown";
 import ProfilePreferences from "./ProfilePreferences";
@@ -131,6 +132,8 @@ function HeaderControls(props: {
       <div class="flex shrink-0 items-center gap-1">
         <div class="flex items-center gap-1">
           {props.authenticated && <GlobalSearchTrigger variant="header" page={props.pageSearch} />}
+          {/* the page's menu "…", shown where the page has one (`data-k2-host-menu`, from the server's first frame on) */}
+          {props.authenticated && <PageMenuButton />}
           <LayoutHelpTrigger
             variant="header"
             panel={data.panel?.providers.some((provider) => provider.id === "core")}

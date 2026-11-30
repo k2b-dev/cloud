@@ -16,6 +16,7 @@ const parts: PageSwapParts = {
   kind: "app",
   user: "person",
   appSession: false,
+  session: "sid-1",
   locale: "en",
   theme: undefined,
   build: "1:release",
@@ -29,6 +30,9 @@ test("every persistent document boundary changes the opaque signature", () => {
     { user: null },
     { user: "other" },
     { appSession: true },
+    // A page fetched under another browser session never commits into this one.
+    { session: "sid-2" },
+    { session: null },
     { locale: "de" },
     { theme: "dark" },
     { build: "2:release" },
