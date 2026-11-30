@@ -49,10 +49,21 @@ export const CODE_FRAME_POLICY = codeFramePolicy(null);
 
 /**
  * The policy of the Cloud page that hosts the frame. `frame-src` also governs where the frame may navigate itself,
- * which no policy inside the frame can stop: the frame stays on its own document. Cloud's own frames, such as the
- * side panel, stay same-origin; the gateway's `frame-ancestors 'self'` keeps Cloud pages out of an opaque frame.
+ * which no policy inside the frame can stop, and a blocked navigation never sends its request. So it names only the
+ * route prefixes of Cloud's own frames on that page, the side panel's apps, below the public origin, and never a Code
+ * route: the frame can neither reach another site nor carry data to another Code. Without such frames it is `'none'`;
+ * the `srcdoc` frame itself loads under any `frame-src`.
  */
-export const CODE_PAGE_HOST_POLICY = "frame-src 'self'";
+export function codePageHostPolicy(origin: string, framePrefixes: readonly string[]): string {
+  const sources = [
+    ...new Set(
+      framePrefixes
+        .filter((prefix) => /^(?:\/[A-Za-z0-9_.~-]+)+\/?$/.test(prefix) && prefix !== "/code" && !prefix.startsWith("/code/"))
+        .map((prefix) => `${origin}${prefix.replace(/\/+$/, "")}/`),
+    ),
+  ];
+  return `frame-src ${sources.length ? sources.join(" ") : "'none'"}`;
+}
 
 const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 const decode = (text: string) =>
@@ -68,12 +79,6 @@ export function codePageTitle(body: string): string | null {
   const title = match ? decode(match[1]!).replace(/\s+/g, " ").trim() : "";
   return title ? [...title].slice(0, TITLE_MAX).join("") : null;
 }
-
-/**
- * Whether the page may ask for input, so the Cloud shows "no passwords" outside the frame from the first paint. A
- * script can draw a field at any time, so a script counts as well as a field.
- */
-export const codePageTakesInput = (body: string): boolean => /<(?:form|input|textarea|select|script)\b|contenteditable/i.test(body);
 
 const attribute = (value: string) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
 /** A kit only with URLs below its origin's kit path: a wrong setting loads nothing rather than something else. */

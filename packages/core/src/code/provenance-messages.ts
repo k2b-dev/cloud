@@ -196,3 +196,11 @@ export const provenanceMessages = i18n.define({
 });
 
 export type ProvenanceMessages = ReturnType<typeof provenanceMessages.resolve>["t"];
+
+/** Whose page it is, as the pill says it: a person or an app by name, a resource by its type, or nobody. */
+export const pillLabel = (t: ProvenanceMessages, label: import("./page-provenance-contracts").CodePageLabel) =>
+  label.kind === "anonymous"
+    ? t.selfBuilt
+    : label.kind === "resource"
+      ? t.pageOfResource({ type: label.type })
+      : t.pageOf({ name: label.name });

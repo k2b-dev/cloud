@@ -177,6 +177,7 @@ databaseSuite()("Code page label card and page reports", () => {
             "/",
             createCodeHostingRoutes({
               kit: async () => null,
+              origin: async () => "https://cloud.test",
               version: codeRequestVersion,
               request: async () => ({ kind: "html", status: 200, body, reads: [] }),
             }),

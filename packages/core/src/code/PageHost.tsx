@@ -15,8 +15,6 @@ export default function CodePageHost(props: {
   codeId: string;
   /** The session-bound token the bridge sends with the page's requests; null on public pages. */
   csrf: string | null;
-  /** Whether the page may ask for input (`codePageTakesInput`). */
-  takesInput: boolean;
   locale: string;
   provenance: CodePageProvenanceSeed;
 }) {
@@ -31,9 +29,9 @@ export default function CodePageHost(props: {
         referrerpolicy="no-referrer"
         srcdoc={props.document}
       />
-      <CodePageFrame codeId={props.codeId} csrf={props.csrf} locale={props.locale} title={props.title} />
+      <CodePageFrame codeId={props.codeId} csrf={props.csrf} locale={props.locale} title={props.title} owner={props.provenance.label} />
       <div class="code-page-provenance" data-code-provenance="">
-        <PageProvenance provenance={props.provenance} codeId={props.codeId} form={props.takesInput} locale={props.locale} />
+        <PageProvenance provenance={props.provenance} codeId={props.codeId} locale={props.locale} />
       </div>
     </div>
   );

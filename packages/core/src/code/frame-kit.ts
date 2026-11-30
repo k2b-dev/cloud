@@ -1,7 +1,6 @@
 import { resolve } from "node:path";
 import type { CodeFrameKit } from "@k2b/cloud/code";
-import { coreSettings, logger } from "@k2b/cloud/services";
-import { publicCloudOrigin } from "@k2b/cloud/shared";
+import { logger } from "@k2b/cloud/services";
 import { z } from "zod";
 
 const ManifestSchema = z.strictObject({ css: z.string(), stdlib: z.string(), finance: z.string(), chart: z.string() });
@@ -28,10 +27,9 @@ const readManifest = () =>
     }));
 
 /** The kit for a page's frame, as absolute URLs of the public Cloud origin (`app.url`). */
-export async function codeFrameKit(): Promise<CodeFrameKit | null> {
+export async function codeFrameKit(origin: string): Promise<CodeFrameKit | null> {
   const files = await readManifest();
   if (!files) return null;
-  const origin = publicCloudOrigin(await coreSettings.get<string>("app.url"));
   const url = (file: string) => `${origin}/public/code-kit/${encodeURIComponent(file)}`;
   return { origin, css: url(files.css), stdlib: url(files.stdlib), finance: url(files.finance), chart: url(files.chart) };
 }

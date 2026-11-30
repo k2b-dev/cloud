@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { type CodeFrameKit, codeFrameDocument } from "@k2b/cloud/code";
+import { type CodeFrameKit, codeFrameDocument, codePageHostPolicy } from "@k2b/cloud/code";
 import type { Browser, Frame, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
@@ -26,7 +26,7 @@ const state = { pages: new Map<string, string>(), seen: [] as Seen[], leaks: [] 
 let kit: CodeFrameKit;
 const frameAnswer = (body: string) =>
   Response.json(
-    { document: codeFrameDocument({ body, locale: "en", theme: "light", kit }), title: titleOf(body), takesInput: true, csrf },
+    { document: codeFrameDocument({ body, locale: "en", theme: "light", kit }), title: titleOf(body), csrf },
     { headers: { "X-Code-Page": "frame" } },
   );
 
@@ -42,14 +42,13 @@ const hostDocument = (body: string) => {
     createComponent(CodePageHost, {
       document: codeFrameDocument({ body, locale: "en", theme: "light", kit }),
       title,
-      takesInput: true,
       codeId,
       csrf,
       locale: "en",
       provenance: { label: { kind: "anonymous" }, version: "v".repeat(32), path: "/", cloudName: "Probe Cloud" },
     }),
   );
-  const props = JSON.stringify({ codeId, csrf, locale: "en", title }).replaceAll("<", "\\u003c");
+  const props = JSON.stringify({ codeId, csrf, locale: "en", title, owner: { kind: "anonymous" } }).replaceAll("<", "\\u003c");
   return (
     `<!doctype html><html lang="en" class="light"><head><meta charset="utf-8"><title>${title} · Cloud</title></head>` +
     `<body><main>${html}</main><script type="application/json" id="frame-props">${props}</script>` +
@@ -131,7 +130,9 @@ render(() => createComponent(Bridge, JSON.parse(document.getElementById("frame-p
       const page = state.pages.get(request.method === "POST" ? "POST" : path);
       if (!page) return Response.json({ code: "code_route_not_found" }, { status: 404 });
       if (request.headers.get("X-Code-Page") === "frame") return frameAnswer(page);
-      return new Response(hostDocument(page), { headers: { "Content-Type": "text/html", "Content-Security-Policy": "frame-src 'self'" } });
+      // The host page's policy as hosting sends it on a Cloud without side-panel apps.
+      const policy = codePageHostPolicy(`http://127.0.0.1:${server.port}`, []);
+      return new Response(hostDocument(page), { headers: { "Content-Type": "text/html", "Content-Security-Policy": policy } });
     },
   });
   const origin = `http://127.0.0.1:${server.port}`;
@@ -299,8 +300,10 @@ test("notices and questions are Cloud's, outside the frame, named after the page
   try {
     const dialog = page.getByRole("dialog");
     await dialog.waitFor();
-    expect(await dialog.textContent()).toContain("“Asks” asks");
+    // Cloud's own words say it is a Code page, which page and whose; the page's words come after.
+    expect(await dialog.textContent()).toContain("A Code page asks");
     expect(await dialog.textContent()).toContain("Delete the order?");
+    expect(await dialog.textContent()).toContain("From the Code page “Asks” · Self-built page");
     await dialog.getByRole("button", { name: "Delete" }).click();
     await frame().waitForFunction(() => document.getElementById("answer")?.textContent === "true");
     // A page that floods notices reaches the limit, not the viewer's screen.
