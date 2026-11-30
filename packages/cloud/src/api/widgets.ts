@@ -149,6 +149,7 @@ const callProvider = async (options: {
       }
       phase = "response";
       const body = await readBoundedJson(response, CAPABILITY_MAX_RESULT_BYTES, signal);
+      signal.throwIfAborted();
       if (!body.ok) return { status: "error", phase, reason: body.reason };
       const result = capabilityResultSchema(z.unknown(), { consumer: true }).safeParse(body.data);
       if (!result.success) return { status: "error", phase, reason: "invalid_schema" };

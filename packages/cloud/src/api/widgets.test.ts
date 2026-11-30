@@ -622,6 +622,22 @@ describe("capability widgets", () => {
     expect((await routes.request("/widgets/v1/weather/current")).status).toBe(404);
     expect(calls).toBe(0);
   });
+  test("keeps timeout classification when the response body rejects on cancellation", async () => {
+    const routes = createWidgetRoutes({
+      authenticate,
+      timeoutMs: 10,
+      listWidgets: async () => [queryWidget],
+      dispatch: async ({ request }) =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              request.signal.addEventListener("abort", () => controller.error(request.signal.reason), { once: true });
+            },
+          }),
+        ),
+    });
+    expect((await readLines(await routes.request("/widgets/v1")))[1]).toMatchObject({ status: "timeout" });
+  });
 });
 
 describe("Core widget stream", () => {
