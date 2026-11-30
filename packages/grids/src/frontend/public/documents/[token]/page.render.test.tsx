@@ -13,7 +13,6 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 
 const { PublicDocumentShare } = await import("./PublicDocumentShare");
 
-const org = { name: "Werkstatt Kern", logo: "/branding/logo" };
 const file = {
   filename: "RE-2026-0182.pdf",
   kind: "PDF",
@@ -27,27 +26,30 @@ const file = {
 };
 
 describe("public document share page", () => {
-  test("uses the shared minimal Cloud root on v2 instead of fixing the page to light mode", async () => {
+  test("stands in the Empfang frame's document column on v2, the found file and the dead link alike", async () => {
     const source = await Bun.file(new URL("./page.tsx", import.meta.url)).text();
 
-    expect(source).toContain('<MinimalLayout c={c} ui="v2">');
+    expect(source.match(/<MinimalLayout c=\{c\} ui="v2" reception=\{\{ width: "document" \}\}>/g)).toHaveLength(2);
+    // the frame's plate names the installation: the page reads no name of its own for it
+    expect(source).not.toContain("publicOrg");
     expect(source).not.toContain('c.get("page").theme = "light"');
     expect(source).not.toContain("<LocaleProvider");
   });
 
-  test("says who shares at the top, then the file with its sentence, three facts, its first page and the download", () => {
-    const html = renderToString(() => createComponent(PublicDocumentShare, { org, document: file }));
-    expect(html).toContain('data-k2-part="Workspace"');
-    // who shares: the installation's name, no app bar
-    expect(html).toContain("Werkstatt Kern");
-    expect(html).toContain("· shared through Cloud");
+  test("is the column's content: the file with its sentence, three facts, its first page and the download", () => {
+    const html = renderToString(() => createComponent(PublicDocumentShare, { document: file }));
+    // no frame, head or footer of its own: the plate, the column and the footer are MinimalLayout's
+    expect(html).not.toContain('data-k2-part="Workspace"');
+    expect(html).not.toContain('data-k2-part="Pane"');
+    expect(html).not.toContain("<main");
+    expect(html).toContain('<article class="gp-pubdoc"');
     expect(html).toContain(">RE-2026-0182.pdf</h1>");
     expect(html).toContain("Rechnung · shared by Jonas Kern");
     expect(html).toContain("ti-file-type-pdf");
     expect(html).toContain("gp-pub-a4");
     for (const fact of ["Size", "84 kB", "Issued", "Fri, 11/27/2026", "Link valid until", "Wed, 12/02", " · 4 days left"])
       expect(html).toContain(fact);
-    // one task: the head's download from 768 px and the phone's under the preview, both saving the file
+    // one task: the head's download on a wide column and the phone's under the head, both saving the file
     expect(html.match(/href="\/share\/grids\/documents\/gdl_test\/download"/g)).toHaveLength(2);
     expect(html).toContain("download");
     expect(html).toContain("Download");
@@ -59,24 +61,23 @@ describe("public document share page", () => {
 
   test("a link on its last day says until when, in amber", () => {
     const html = renderToString(() =>
-      createComponent(PublicDocumentShare, { org, document: { ...file, left: "until 18:00 today", endsToday: true } }),
+      createComponent(PublicDocumentShare, { document: { ...file, left: "until 18:00 today", endsToday: true } }),
     );
     expect(html).toContain("data-ends-today");
     expect(html).toContain(" · until 18:00 today");
   });
 
   test("an expired or revoked link says so in one sentence with the way forward, without a download", () => {
-    const html = renderToString(() => createComponent(PublicDocumentShare, { org }));
+    const html = renderToString(() => createComponent(PublicDocumentShare, {}));
     expect(html).toContain(">This link no longer works</h1>");
     expect(html).toContain("Ask the person who sent you the link for a new one.");
     expect(html).toContain("ti-link-off");
-    expect(html).toContain("Werkstatt Kern");
     expect(html).not.toContain("/download");
   });
 
   test("a non-PDF share shows its format in its sign and no page", () => {
     const html = renderToString(() =>
-      createComponent(PublicDocumentShare, { org, document: { ...file, filename: "payments.csv", kind: "CSV" } }),
+      createComponent(PublicDocumentShare, { document: { ...file, filename: "payments.csv", kind: "CSV" } }),
     );
     expect(html).toContain("payments.csv");
     expect(html).toContain("ti-file-type-csv");

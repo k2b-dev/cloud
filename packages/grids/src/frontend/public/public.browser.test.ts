@@ -4,14 +4,33 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
+import { receptionStylesheet, renderReceptionFrame } from "../../../../../tests/fixtures/reception-frame";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
 
 // The public document share and the public form on v2, in a real browser: the v2 rules hold at 1440, 1024 and 390 px
 // for the plain and the worst case, and a link that no longer works says so without its task. The test stands in for
-// the server: the pages answer from invented data.
+// the server: the pages answer from invented data. The shared document stands in the real Empfang frame
+// (`MinimalLayout ui="v2" reception={{ width: "document" }}`), drawn here on the server as the page draws it.
 const ui = resolve(import.meta.dir, "../../../../ui");
 const origin = "https://cloud.example.test";
 const shots = process.env.GRIDS_PUBLIC_SHOTS;
+
+const frame = await renderReceptionFrame();
+// Grids' colour on the page's body, as the page sets it from the app's accent (#008f4c)
+const appAccent = frame.bodyStyle("#008f4c");
+
+/** The Empfang frame of the shared document as the server sends it, with `#root` as the column's content. */
+const reception = (address: string) =>
+  frame.html({
+    url: new URL(address, origin).href,
+    operator: address.includes("?worst") ? "Fahrradwerkstatt Kern & Solberg – Reparatur, Verleih und Ersatzteile" : "Werkstatt Kern",
+    reception: { width: "document" },
+    legalLinks: [
+      { label: "Impressum", href: "/impressum" },
+      { label: "Datenschutz", href: "/datenschutz" },
+      { label: "Nutzungsbedingungen", href: "/nutzungsbedingungen" },
+    ],
+  });
 
 /** The harness as the page loads it: an ES module and its chunks by address, split as an app's islands ship. */
 const buildHarness = async (): Promise<{ entry: string; scripts: Map<string, string> }> => {
@@ -60,6 +79,8 @@ const buildCss = async (entry: string): Promise<string> => {
 
 let browser: Browser;
 let css: string;
+// Core's v2.css (`MinimalLayout ui="v2"` links it alone, the Empfang frame included) and Grids' sheet
+let receptionCss: string;
 let harness: Awaited<ReturnType<typeof buildHarness>>;
 let icons: { css: string; font: string };
 // the real type of Cloud (IBM Plex) instead of the system fallback, so the pictures count as evidence
@@ -79,11 +100,17 @@ beforeAll(async () => {
     await buildCss(resolve(import.meta.dir, "../../styles/app.css")),
     readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css")), "utf8"),
   ].join("\n");
+  receptionCss = [
+    "@layer properties, theme, base, components, utilities;",
+    await buildCss(receptionStylesheet),
+    await buildCss(resolve(import.meta.dir, "../../styles/app.css")),
+  ].join("\n");
   if (shots) mkdirSync(shots, { recursive: true });
   browser = await launchBrowser();
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
+  frame.restore();
 });
 
 type View = { width: number; height: number; touch: boolean; name: string };
@@ -93,12 +120,23 @@ const views: View[] = [
   { width: 390, height: 844, touch: true, name: "390" },
 ];
 
-const page = () =>
-  // the title the server sets from the file or the form (page.title)
-  `<!doctype html><html lang="de" class="light"><head><meta charset="utf-8"><title>RE-2026-0182.pdf</title>` +
-  `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${origin}/plex.css"><link rel="stylesheet" href="${origin}/tabler-icons.css">` +
-  `<style>${css}</style><style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
-  `<body class="k2b-ui"><div id="root"></div><script type="module" src="${harness.entry}"></script></body></html>`;
+const page = (address: string) => {
+  const head =
+    // the title the server sets from the file or the form (page.title)
+    `<!doctype html><html lang="de" class="light"><head><meta charset="utf-8"><title>RE-2026-0182.pdf</title>` +
+    `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${origin}/plex.css"><link rel="stylesheet" href="${origin}/tabler-icons.css">`;
+  const script = `<script type="module" src="${harness.entry}"></script>`;
+  // the shared document: Core's v2.css and Grids' sheet, the body a v2 scope in Grids' colour, as the page sends it
+  if (address.includes("/documents/"))
+    return (
+      `${head}<style>${receptionCss}</style></head>` +
+      `<body class="k2b-ui k2-ui app-accent-scope" style="${appAccent}">${reception(address)}${script}</body></html>`
+    );
+  return (
+    `${head}<style>${css}</style><style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
+    `<body class="k2b-ui"><div id="root"></div>${script}</body></html>`
+  );
+};
 
 const open = async (view: View, address: string) => {
   const context = await browser.newContext({
@@ -114,7 +152,8 @@ const open = async (view: View, address: string) => {
   const errors = pageErrors(tab);
   await tab.route(`${origin}/**`, async (route) => {
     const url = new URL(route.request().url());
-    if (url.pathname.startsWith("/share/")) return route.fulfill({ contentType: "text/html; charset=utf-8", body: page() });
+    if (url.pathname.startsWith("/share/"))
+      return route.fulfill({ contentType: "text/html; charset=utf-8", body: page(url.pathname + url.search) });
     const script = harness.scripts.get(url.pathname);
     if (script !== undefined) return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: script });
     if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
@@ -157,9 +196,18 @@ describe("the public pages of Grids on v2", () => {
         try {
           await shoot(tab, `grids-public-${name}-light-${view.name}`);
           await tab.mouse.move(0, 0);
-          const outline = await describeV2Page(tab, "#root");
-          expect(outline.includes("Problems (") ? outline : "").toBe("");
-          expect((await measureV2Layout(tab, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+          // the form stands in its workspace and is outlined as v2 parts; the shared document is the Empfang frame's
+          // column content, without v2 structure to outline: the frame is measured, the ported content (like a
+          // Canvas) is free
+          if (name.startsWith("document")) {
+            const frame = await measureV2Layout(tab, { root: ".minimal-layout", skip: "[data-k2-canvas], .gp-pubdoc" });
+            expect(frame.problems).toEqual([]);
+          } else {
+            const outline = await describeV2Page(tab, "#root");
+            expect(outline.includes("Problems (") ? outline : "").toBe("");
+            expect((await measureV2Layout(tab, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+          }
+          expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(view.width);
           // a link that no longer works offers no download and no form
           if (name.endsWith("-gone")) expect(await tab.locator("a[href*='/download'], form").count()).toBe(0);
           expect(errors).toEqual([]);
@@ -169,7 +217,36 @@ describe("the public pages of Grids on v2", () => {
       }
     }, 90_000);
 
-  test("the pages stand in a reading column of 680 px with the one action, across the column on the phone", async () => {
+  test("the document stands in the Empfang frame: the operator's plate, a column of 640 px, the wash and the footer", async () => {
+    for (const view of views) {
+      const { context, tab, errors } = await open(view, "/share/grids/documents/gdl_test");
+      try {
+        const found = await tab.evaluate(() => {
+          const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
+          return {
+            column: box(".minimal-reception-col")?.width,
+            content: box(".gp-pubdoc")?.width,
+            house: document.querySelector(".minimal-reception-house")?.textContent,
+            wash: getComputedStyle(document.querySelector("main[data-reception='document']")!).backgroundImage,
+            footer: document.querySelectorAll("footer[data-reception] nav a").length,
+          };
+        });
+        expect(found.column).toBe(Math.min(640, view.width - 32));
+        // the content fills the column, with no width or edge of its own
+        expect(found.content).toBe(found.column);
+        expect(found.house).toBe("Werkstatt Kern");
+        expect(found.wash).toContain("linear-gradient");
+        expect(found.footer).toBe(3);
+        // one page title: the file's name (the plate names the house, not a heading)
+        expect(await tab.locator("h1").allTextContents()).toEqual(["RE-2026-0182.pdf"]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("the pages stand in their column with the one action, across the column on the phone", async () => {
     for (const [address, action] of [
       ["/share/grids/documents/gdl_test", "Herunterladen"],
       ["/share/grids/forms/frm_test", "Absenden"],
@@ -177,8 +254,10 @@ describe("the public pages of Grids on v2", () => {
       for (const view of [views[0]!, views[2]!]) {
         const { context, tab, errors } = await open(view, address);
         try {
-          const column = await tab.locator(".gp-pub-col").boundingBox();
-          expect(column?.width).toBe(view.width >= 768 ? 680 : view.width);
+          // the form's reading column of 680 px; the document's the Empfang frame's of 640 px
+          const column = await tab.locator(address.includes("/documents/") ? ".gp-pubdoc" : ".gp-pub-col").boundingBox();
+          if (address.includes("/documents/")) expect(column?.width).toBe(view.width >= 768 ? 640 : view.width - 32);
+          else expect(column?.width).toBe(view.width >= 768 ? 680 : view.width);
           const visible = tab.getByRole("link", { name: action }).or(tab.getByRole("button", { name: action }));
           const box = await visible.locator("visible=true").boundingBox();
           // from 768 px the action stands at the end of its line; on the phone it spans the column inside its edge
@@ -286,7 +365,7 @@ describe("the public pages of Grids on v2", () => {
       }
   }, 120_000);
 
-  test("the keyboard reaches the download, on the phone the one under the preview", async () => {
+  test("the keyboard reaches the download first, past the plate, on the phone the one across the column under the head", async () => {
     for (const view of [views[0]!, views[2]!]) {
       const { context, tab } = await open(view, "/share/grids/documents/gdl_test");
       try {
@@ -295,11 +374,12 @@ describe("the public pages of Grids on v2", () => {
         expect(await focused.getAttribute("href")).toBe("/share/grids/documents/gdl_test/download");
         expect(await focused.textContent()).toContain("Herunterladen");
         await settled(tab);
-        // the one visible download, inside the column (the head's from 768 px, the one under the preview below)
+        // the one visible download, inside the column above the first page (the head's on a wide column, the one under the
+        // head on the phone, across the column)
         const box = await focused.boundingBox();
         const preview = await tab.locator(".gp-pub-prev").boundingBox();
-        if (view.width < 768) expect(box!.y).toBeGreaterThan(preview!.y + preview!.height);
-        else expect(box!.y).toBeLessThan(preview!.y);
+        expect(box!.y).toBeLessThan(preview!.y);
+        if (view.width < 768) expect(box!.width).toBe(view.width - 32);
       } finally {
         await context.close();
       }

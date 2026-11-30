@@ -5,7 +5,6 @@ export const publicMessages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
-      sharedThroughCloud: "· shared through Cloud",
       sharedBy: ({ name }: { name: string }) => `shared by ${name}`,
       sharedByAlone: ({ name }: { name: string }) => `Shared by ${name}`,
       sizeLabel: "Size",
@@ -28,7 +27,6 @@ export const publicMessages = i18n.define({
       datePlaceholder: "MM/DD/YYYY",
     },
     de: {
-      sharedThroughCloud: "· geteilt über Cloud",
       sharedBy: ({ name }) => `geteilt von ${name}`,
       sharedByAlone: ({ name }) => `Geteilt von ${name}`,
       sizeLabel: "Größe",

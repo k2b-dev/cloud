@@ -2,7 +2,8 @@
    its thank-you, its dead link): the mockup's CSS nearly 1:1, both pages share the frame (reading column, head, mark).
    Every value maps to an @k2b/ui v2 token where one exists; the rest keep the mockup's number. It only reads tokens
    and never names a v2 class. Scope: `.gp-pub`, inside each page's Canvas; the phone version follows the mockup's
-   390 frame below a column of 768 px. */
+   390 frame below a column of 768 px. The shared document has moved into the Empfang frame
+   (cloud-dev/core-besucherseiten-v2 v3, motif 29): its own scope `.gp-pubdoc` at the end reuses the parts above. */
 
 .gp-pub {
   container: gp-pub / inline-size;
@@ -421,5 +422,81 @@
   }
   .gp-pub-foot [data-wide-only] {
     display: none;
+  }
+}
+
+/* ── PORT of cloud-dev/core-besucherseiten-v2 v3, motif 29: the shared document in the Empfang column. The frame (the
+   operator's plate, the column of 640 px, the wash, the footer) is MinimalLayout reception's; this is its content:
+   the head of the file, its facts in one strip with a line between them, its first page across the column. Its own
+   container, as the column is 640 px from a 672 px window and the window less 32 px below: the phone version starts
+   below 560 px of column (the reading column's 768 px would turn every desktop into the phone). ── */
+.gp-pubdoc {
+  container: gp-pubdoc / inline-size;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.gp-pubdoc :where(h1, p, dl, dd) {
+  margin: 0;
+}
+/* Core's v2.css brings no reset: the sizes below are the boxes' outer sizes */
+:where(.gp-pubdoc, .gp-pubdoc *) {
+  box-sizing: border-box;
+}
+.gp-pubdoc .gp-pub-head {
+  gap: 16px;
+}
+/* the sign's ground is a lighter tint of its colour in the Empfang frame */
+.gp-pubdoc .gp-pub-mark {
+  background: color-mix(in srgb, var(--gp-c) 8%, var(--k2-surface));
+}
+.gp-pubdoc .gp-pub-head h1 {
+  font-size: 18px;
+  line-height: 24px;
+}
+.gp-pubdoc .gp-pub-facts {
+  gap: 12px 0;
+  margin: 22px 0 0;
+}
+.gp-pubdoc .gp-pub-facts > div + div {
+  margin-left: 20px;
+  padding-left: 20px;
+  border-left: 1px solid var(--k2-line);
+}
+.gp-pubdoc .gp-pub-prev {
+  margin-top: 20px;
+  padding: 28px;
+  border-radius: 12px;
+  background: var(--k2-n100);
+}
+/* the first page as an A4 sheet: 420 px wide on the desktop, the stage's width on the phone */
+.gp-pubdoc .gp-pub-a4 {
+  width: 420px;
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 210 / 297;
+  padding: 52px;
+}
+@container gp-pubdoc (width < 560px) {
+  .gp-pubdoc .gp-pub-acts {
+    display: none;
+  }
+  .gp-pubdoc .gp-pub-down {
+    display: grid;
+    margin-top: 14px;
+  }
+  .gp-pubdoc .gp-pub-facts {
+    margin-top: 20px;
+  }
+  .gp-pubdoc .gp-pub-facts > div + div {
+    margin-left: 14px;
+    padding-left: 14px;
+  }
+  .gp-pubdoc .gp-pub-prev {
+    margin-top: 24px;
+    padding: 16px;
+  }
+  .gp-pubdoc .gp-pub-a4 {
+    width: 100%;
+    padding: 28px;
   }
 }

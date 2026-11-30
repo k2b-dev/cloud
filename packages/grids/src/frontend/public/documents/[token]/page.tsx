@@ -4,7 +4,6 @@ import { ssr } from "../../../../config";
 import { gridsService } from "../../../../service";
 import { resolveGridsMessages } from "../../../messages";
 import { resolvePublicMessages } from "../../messages";
-import { publicOrg } from "../../public-org";
 import { sharedDocumentFacts } from "./document-facts";
 import { PublicDocumentShare } from "./PublicDocumentShare";
 
@@ -13,15 +12,14 @@ export default ssr<AuthContext>(async (c) => {
   // the page carries the link's download address, so no cache keeps it (found or not), like a missing form
   c.header("Cache-Control", "private, no-store");
   const locale = getLocale(c);
-  const org = publicOrg(c.get("settings"));
   const resolved = await gridsService.document.resolveDocumentLinkDownload(token);
   if (!resolved.ok) {
     c.status(404);
     c.get("page").title = resolveGridsMessages(locale).t.linkUnavailable;
     c.get("page").description = resolvePublicMessages(locale).t.documentGoneText;
     return () => (
-      <MinimalLayout c={c} ui="v2">
-        <PublicDocumentShare org={org} />
+      <MinimalLayout c={c} ui="v2" reception={{ width: "document" }}>
+        <PublicDocumentShare />
       </MinimalLayout>
     );
   }
@@ -39,8 +37,8 @@ export default ssr<AuthContext>(async (c) => {
   c.get("page").description = facts.sentence ?? resolveGridsMessages(locale).t.sharedDocumentDescription;
 
   return () => (
-    <MinimalLayout c={c} ui="v2">
-      <PublicDocumentShare org={org} document={facts} />
+    <MinimalLayout c={c} ui="v2" reception={{ width: "document" }}>
+      <PublicDocumentShare document={facts} />
     </MinimalLayout>
   );
 });

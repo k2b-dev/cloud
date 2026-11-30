@@ -5,7 +5,8 @@ import { PublicDocumentShare } from "./documents/[token]/PublicDocumentShare";
 import { PublicFormScreen, PublicFormUnavailable } from "./forms/[token]/PublicFormScreen";
 
 /**
- * The public document share and the public form for a browser test, inside the v2 scope MinimalLayout gives them
+ * The public document share and the public form for a browser test: the document inside the Empfang column the test
+ * drew on the server with the real `MinimalLayout reception`, the form inside the v2 scope MinimalLayout gives it
  * (`main.k2-ui`). The data is invented in the mockup's world (Werkstatt Kern); `?worst` asks for long and unbreakable
  * names, `?today` for a link on its last day.
  */
@@ -67,52 +68,55 @@ const entries = [
 render(
   () => (
     <LocaleProvider locale="de">
-      {/* the app's colour, as the layout sets it for Grids (accent #008f4c) */}
-      <main class="k2-ui minimal-layout-main" style={`--app-accent:#008f4c;${appColorStyle("#008f4c")}`}>
-        {location.pathname.includes("/documents/gone") ? (
-          <PublicDocumentShare org={org} />
-        ) : location.pathname.includes("/documents/") ? (
-          <PublicDocumentShare
-            org={org}
-            document={{
-              filename: worst ? "Rechnung-2026-11-0042-Werkstatt-Nordhausen-Ersatzteile-Druckluftanlage-final-v3.pdf" : "RE-2026-0182.pdf",
-              kind: "PDF",
-              sentence: worst
-                ? "Rechnung mit Leistungsnachweis und Ersatzteilliste · geteilt von Mira-Charlotte Solberg-Lindqvist"
-                : "Rechnung · geteilt von Jonas Kern",
-              size: "84 KB",
-              issued: "Fr., 27.11.2026",
-              validUntil: today ? "Sa., 28.11." : "Mi., 02.12.",
-              left: today ? "noch bis 18:00" : "noch 4 Tage",
-              endsToday: today,
-              downloadHref: "/share/grids/documents/gdl_test/download",
-            }}
-          />
-        ) : location.pathname.includes("/forms/gone") ? (
-          <PublicFormUnavailable
-            org={org}
-            title="Dieses Formular nimmt keine Antworten mehr an"
-            text="Frag die Person, die dir den Link geschickt hat, ob es ein neues gibt."
-          />
-        ) : (
-          <PublicFormScreen
-            org={org}
-            publicToken="frm_test"
-            form={{
-              id: "FORM01",
-              name: "Auftrag annehmen",
-              config: {
-                title: worst ? "Auftrag-für-Reparatur-Wartung-und-Inspektion-von-Lastenrädern-der-Werkstatt-Nord" : "Auftrag annehmen",
-                description: "Sag uns, was am Rad zu tun ist. Wir melden uns innerhalb eines Werktags.",
-                successMessage: "Wir melden uns innerhalb eines Werktags unter der E-Mail-Adresse, die du angegeben hast.",
-                fields: entries,
-              },
-            }}
-            fields={fields}
-            dateConfig={{ locale: "de", timeZone: "Europe/Berlin" }}
-          />
-        )}
-      </main>
+      {location.pathname.includes("/documents/gone") ? (
+        // the shared document is the content of the Empfang column the test's server drew around `#root`
+        // (`MinimalLayout reception`, with the plate, the wash and the footer)
+        <PublicDocumentShare />
+      ) : location.pathname.includes("/documents/") ? (
+        <PublicDocumentShare
+          document={{
+            filename: worst ? "Rechnung-2026-11-0042-Werkstatt-Nordhausen-Ersatzteile-Druckluftanlage-final-v3.pdf" : "RE-2026-0182.pdf",
+            kind: "PDF",
+            sentence: worst
+              ? "Rechnung mit Leistungsnachweis und Ersatzteilliste · geteilt von Mira-Charlotte Solberg-Lindqvist"
+              : "Rechnung · geteilt von Jonas Kern",
+            size: "84 KB",
+            issued: "Fr., 27.11.2026",
+            validUntil: today ? "Sa., 28.11." : "Mi., 02.12.",
+            left: today ? "noch bis 18:00" : "noch 4 Tage",
+            endsToday: today,
+            downloadHref: "/share/grids/documents/gdl_test/download",
+          }}
+        />
+      ) : (
+        /* the app's colour, as the layout sets it for Grids (accent #008f4c) */
+        <main class="k2-ui minimal-layout-main" style={`--app-accent:#008f4c;${appColorStyle("#008f4c")}`}>
+          {location.pathname.includes("/forms/gone") ? (
+            <PublicFormUnavailable
+              org={org}
+              title="Dieses Formular nimmt keine Antworten mehr an"
+              text="Frag die Person, die dir den Link geschickt hat, ob es ein neues gibt."
+            />
+          ) : (
+            <PublicFormScreen
+              org={org}
+              publicToken="frm_test"
+              form={{
+                id: "FORM01",
+                name: "Auftrag annehmen",
+                config: {
+                  title: worst ? "Auftrag-für-Reparatur-Wartung-und-Inspektion-von-Lastenrädern-der-Werkstatt-Nord" : "Auftrag annehmen",
+                  description: "Sag uns, was am Rad zu tun ist. Wir melden uns innerhalb eines Werktags.",
+                  successMessage: "Wir melden uns innerhalb eines Werktags unter der E-Mail-Adresse, die du angegeben hast.",
+                  fields: entries,
+                },
+              }}
+              fields={fields}
+              dateConfig={{ locale: "de", timeZone: "Europe/Berlin" }}
+            />
+          )}
+        </main>
+      )}
     </LocaleProvider>
   ),
   host,
