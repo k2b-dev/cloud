@@ -65,6 +65,9 @@ const activeCell = (page: Page) =>
     const active = document.activeElement;
     return active instanceof HTMLElement && active.matches(".k2b-ste-cell") ? `${active.dataset.r},${active.dataset.c}` : null;
   });
+/** A closing sheet can detach before the dialog's next-frame focus return. Wait for the cell, not the sheet's picture. */
+const waitForCellFocus = (page: Page, row: number, column: number) =>
+  cell(page, row, column).and(page.locator(":focus")).waitFor({ state: "attached" });
 const notice = (page: Page) => page.locator(".k2b-ste-notice");
 const checkAlignmentGlyphs = async (page: Page) => {
   const glyphs = await page.locator(".k2b-ste-align-choice:visible > i:not(.k2b-dropdown__check)").evaluateAll((icons) =>
@@ -919,6 +922,7 @@ describe("Notebook on the shared text editor", () => {
       expect(await title.getAttribute("title")).toContain(name);
       await done.tap();
       await heading.waitFor({ state: "detached" });
+      await waitForCellFocus(page, 1, 0);
       expect(await activeCell(page)).toBe("1,0");
       expect(await text(page)).toBe(doc);
     } finally {
@@ -966,6 +970,7 @@ describe("Notebook on the shared text editor", () => {
       expect((await done.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await done.tap();
       await frame.waitFor({ state: "detached" });
+      await waitForCellFocus(page, 1, 0);
       expect(await text(page)).toBe(doc);
       expect(await activeCell(page)).toBe("1,0");
     } finally {
