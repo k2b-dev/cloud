@@ -1,4 +1,4 @@
-import { Bar, Canvas, Inline, Mark, Pane, Workspace } from "@k2b/ui/v2";
+import { Bar, Canvas, Mark, Pane, Text, Workspace } from "@k2b/ui/v2";
 import { For, type JSX, Show } from "solid-js";
 import type { PublicFact } from "./public-facts";
 
@@ -20,11 +20,11 @@ export function PublicFrame(props: { org: string; via: string; label: string; ch
       head={
         <Bar
           start={
-            <Inline>
+            <>
               <Mark icon="cloud" image="/branding/logo" />
-              <span class="fp-pub-org">{props.org}</span>
-              <span class="fp-pub-via">{props.via}</span>
-            </Inline>
+              <Text weight="medium">{props.org}</Text>
+              <Text muted>{props.via}</Text>
+            </>
           }
         />
       }

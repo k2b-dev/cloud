@@ -4,34 +4,7 @@
    download link, an upload inbox, the password of a protected one, a dead link), each as one task in
    `MinimalLayout measure="task"`: below 480 px of its own width the column is the mockup's 390 frame. Every value maps
    to an @k2b/ui v2 token where one exists; the rest keep the mockup's number. It only reads tokens and never names a
-   v2 class. Scope: `.fp-pub` in the page's Canvas, `.fp-pub-org` and `.fp-pub-via` in the Workspace's head. */
-
-/* ── the top: the installation's name, and how the link reached the visitor; a long name ends in an ellipsis ── */
-.fp-pub-org,
-.fp-pub-via {
-  min-width: 0;
-  font: var(--k2-t-row);
-  white-space: nowrap;
-}
-/* the name gives way, as the head's own title does (the Inline keeps its parts at their size otherwise) */
-[data-k2-part="Bar"] [data-k2-part="Inline"] > .fp-pub-org {
-  flex: 0 1 auto;
-}
-.fp-pub-org {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-weight: 500;
-  color: var(--k2-text);
-}
-.fp-pub-via {
-  color: var(--k2-muted);
-}
-/* the top stands in the Workspace's head, outside the column's container: the phone keeps the name alone */
-@media (width < 480px) {
-  .fp-pub-via {
-    display: none;
-  }
-}
+   v2 class. Scope: `.fp-pub` in the page's Canvas; the top is the Workspace head's own Bar. */
 
 .fp-pub {
   container: fp-pub / inline-size;
