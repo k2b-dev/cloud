@@ -253,17 +253,17 @@ export const gatewayOpsMessages = i18n.define({
       serverErrorCount: ({ count }: { count: number }) => `${enNumber(count)} server ${count === 1 ? "error" : "errors"}`,
       http5xxInRange: ({ range }: { range: string }) => `HTTP 5xx responses in the last ${range}`,
       stuckRunsTitle: ({ count }: { count: number }) => `${enNumber(count)} ${count === 1 ? "run" : "runs"} stuck`,
-      stuckRunsDetail: "Open beyond the abandonment threshold",
+      stuckRunsDetail: "open past the abandonment limit",
       appHealthUnavailable: "App health unavailable",
       trafficSignalsUnavailable: "Traffic signals unavailable",
       runSignalsUnavailable: "Run signals unavailable",
       logSignalsUnavailable: "Log signals unavailable",
       failedRunsTitle: ({ count }: { count: number }) => `${enNumber(count)} ${count === 1 ? "run" : "runs"} failed`,
-      failedRunsDetail: ({ window }: { window: string }) => `Completed with an error in the last ${window}`,
+      failedRunsDetail: ({ window }: { window: string }) => `in the last ${window}`,
       rateLimitedTitle: ({ count }: { count: number }) => `${enNumber(count)} ${count === 1 ? "request" : "requests"} rate limited`,
-      http429InRange: ({ range }: { range: string }) => `HTTP 429 responses in the last ${range}`,
+      http429InRange: ({ range }: { range: string }) => `HTTP 429 in the last ${range}`,
       loggedErrorsTitle: ({ count }: { count: number }) => `${enNumber(count)} ${count === 1 ? "error" : "errors"} logged`,
-      loggedErrorsDetail: "Across retained structured logs in the last 24h",
+      loggedErrorsDetail: "in the logs of the last 24 h",
       needsAttention: "Needs attention",
       criticalSignalsDetected: ({ critical, unavailable }: { critical: number; unavailable: number }) =>
         `${enNumber(critical)} critical ${critical === 1 ? "signal" : "signals"} detected${unavailable > 0 ? ` · ${enNumber(unavailable)} ${unavailable === 1 ? "source" : "sources"} unavailable` : ""}.`,
@@ -946,6 +946,34 @@ export const gatewayOpsMessages = i18n.define({
       openBackend: ({ name }: { name: string }) => `Open ${name}`,
       expiryNever: "Never",
       expiryDays: ({ days }: { days: number }) => (days === 365 ? "1 year" : `${enNumber(days)} days`),
+      windowShort: ({ range }: { range: string }) =>
+        ({ "1h": "1 h", "6h": "6 h", "24h": "24 h", "7d": "7 days", "30d": "30 days" })[range] ?? range,
+      readAt: ({ time }: { time: string }) => `As of ${time}`,
+      serverErrorsIn: ({ window }: { window: string }) => `Server errors in ${window}`,
+      serverErrorsPer: ({ per }: { per: string }) => `Server errors per ${per}`,
+      logSeverityPer: ({ per }: { per: string }) => `Warnings and errors per ${per}`,
+      perInterval: ({ minutes }: { minutes: number }) =>
+        minutes === 60
+          ? "hour"
+          : minutes === 1440
+            ? "day"
+            : minutes < 60
+              ? `${enNumber(minutes)} min`
+              : minutes % 1440 === 0
+                ? `${enNumber(minutes / 1440)} days`
+                : `${enNumber(minutes / 60)} h`,
+      now: "now",
+      yesterday: "yesterday",
+      countOf: ({ count, total }: { count: string; total: string }) => `${count} of ${total}`,
+      ofTotal: ({ total }: { total: string }) => `of ${total}`,
+      offlineSince: ({ name, time }: { name: string; time: string }) => `${name} since ${time}`,
+      stuckFor: ({ name, duration }: { name: string; duration: string }) => `${name} for ${duration}`,
+      logEntries: "Log entries",
+      stateCheck: "Check",
+      stateDown: "Down",
+      logSeverity: "Log severity",
+      logSeverityLabel: ({ warnings, errors }: { warnings: string; errors: string }) =>
+        `Warnings and errors over the window: ${warnings} warnings, ${errors} errors`,
     },
     de: {
       unreadableTitle: "Gespeicherte Einstellungen sind nicht lesbar",
@@ -1182,17 +1210,17 @@ export const gatewayOpsMessages = i18n.define({
       serverErrorCount: ({ count }) => `${deNumber(count)} ${count === 1 ? "Serverfehler" : "Serverfehler"}`,
       http5xxInRange: ({ range }) => `HTTP-5xx-Antworten in den letzten ${range}`,
       stuckRunsTitle: ({ count }) => `${deNumber(count)} ${count === 1 ? "Lauf hängt" : "Läufe hängen"}`,
-      stuckRunsDetail: "Länger geöffnet als der Grenzwert für abgebrochene Läufe",
+      stuckRunsDetail: "länger offen als der Grenzwert",
       appHealthUnavailable: "App-Zustand nicht verfügbar",
       trafficSignalsUnavailable: "Datenverkehrssignale nicht verfügbar",
       runSignalsUnavailable: "Laufsignale nicht verfügbar",
       logSignalsUnavailable: "Protokollsignale nicht verfügbar",
       failedRunsTitle: ({ count }) => `${deNumber(count)} fehlgeschlagene ${count === 1 ? "Ausführung" : "Ausführungen"}`,
-      failedRunsDetail: ({ window }) => `In den letzten ${window} mit einem Fehler abgeschlossen`,
+      failedRunsDetail: ({ window }) => `in den letzten ${window}`,
       rateLimitedTitle: ({ count }) => `${deNumber(count)} ${count === 1 ? "Anfrage wurde" : "Anfragen wurden"} begrenzt`,
-      http429InRange: ({ range }) => `HTTP-429-Antworten in den letzten ${range}`,
+      http429InRange: ({ range }) => `HTTP 429 in den letzten ${range}`,
       loggedErrorsTitle: ({ count }) => `${deNumber(count)} protokollierte ${count === 1 ? "Fehlermeldung" : "Fehlermeldungen"}`,
-      loggedErrorsDetail: "In den aufbewahrten strukturierten Protokollen der letzten 24 Stunden",
+      loggedErrorsDetail: "in den Protokollen der letzten 24 Std",
       needsAttention: "Eingriff erforderlich",
       criticalSignalsDetected: ({ critical, unavailable }) =>
         `${deNumber(critical)} kritische ${critical === 1 ? "Meldung erkannt" : "Meldungen erkannt"}${unavailable > 0 ? ` · ${deNumber(unavailable)} ${unavailable === 1 ? "Quelle" : "Quellen"} nicht verfügbar` : ""}.`,
@@ -1873,6 +1901,32 @@ export const gatewayOpsMessages = i18n.define({
       openBackend: ({ name }) => `${name} öffnen`,
       expiryNever: "Nie",
       expiryDays: ({ days }) => (days === 365 ? "1 Jahr" : `${deNumber(days)} Tage`),
+      windowShort: ({ range }) => ({ "1h": "1 Std", "6h": "6 Std", "24h": "24 Std", "7d": "7 Tage", "30d": "30 Tage" })[range] ?? range,
+      readAt: ({ time }) => `Stand ${time}`,
+      serverErrorsIn: ({ window }) => `Serverfehler in ${window}`,
+      serverErrorsPer: ({ per }) => `Serverfehler je ${per}`,
+      logSeverityPer: ({ per }) => `Warnungen und Fehler je ${per}`,
+      perInterval: ({ minutes }) =>
+        minutes === 60
+          ? "Stunde"
+          : minutes === 1440
+            ? "Tag"
+            : minutes < 60
+              ? `${deNumber(minutes)} Min`
+              : minutes % 1440 === 0
+                ? `${deNumber(minutes / 1440)} Tage`
+                : `${deNumber(minutes / 60)} Std`,
+      now: "jetzt",
+      yesterday: "gestern",
+      countOf: ({ count, total }) => `${count} von ${total}`,
+      ofTotal: ({ total }) => `von ${total}`,
+      offlineSince: ({ name, time }) => `${name} seit ${time}`,
+      stuckFor: ({ name, duration }) => `${name} seit ${duration}`,
+      logEntries: "Logeinträge",
+      stateCheck: "Prüfen",
+      stateDown: "Gestört",
+      logSeverity: "Log-Schwere",
+      logSeverityLabel: ({ warnings, errors }) => `Warnungen und Fehler im Zeitraum: ${warnings} Warnungen, ${errors} Fehler`,
     },
   },
 });

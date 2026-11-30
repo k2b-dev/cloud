@@ -93,7 +93,10 @@ export const projectPublicAiStoredMessages = (
         ? message.message.content.flatMap((block) => (block.type === "tool_call" ? [[block.id, block.name] as const] : []))
         : [],
     );
-    const view = message.message.role === "tool_result" && !message.message.isError ? capabilityResultView(message.message.result) : null;
+    const view =
+      message.message.role === "tool_result" && !message.message.isError
+        ? capabilityResultView(message.message.result, message.message.name)
+        : null;
     const { writerOrigin, ...meta } = message.meta ?? {};
     // A message the person did not type shows its instruction; the data it brought stands apart (Send, `context`).
     const sourced =
