@@ -418,7 +418,7 @@ export default function MailReaderV2(props: {
                   {(first) => (
                     <Button
                       variant="ghost"
-                      avatar={{ name: first().displayName }}
+                      avatar={<Avatar name={first().displayName} decorative />}
                       label={props.text.assignedTo({ name: first().displayName })}
                       onClick={() => void c().assignOpenConversation()}
                     />

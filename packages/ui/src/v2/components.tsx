@@ -15,12 +15,14 @@ import {
   children as resolveChildren,
   Show,
   untrack,
+  useContext,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
-import { watchFold } from "./bar-fold";
+import { InBarStart, watchFold } from "./bar-fold";
 import { ActionButton } from "./button";
+import { SidebarAwayContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
 import { linkOr } from "./link";
@@ -32,6 +34,7 @@ import type { NavTreeGroup } from "./nav-tree";
 import { useOverlayMessages } from "./overlay-messages";
 import { useStatusToolbar } from "./status-toolbar";
 import type { Action, OnNavigate, Person, Status, TwoActions } from "./types";
+import { useWorkspaceMessages } from "./workspace-messages";
 
 // Layer 2: components made only of the primitives. They exist where a form must be the same everywhere.
 
@@ -302,6 +305,12 @@ const groupDeed = (action: NavGroup["action"]) => (action && !action.items ? act
 export const Nav = (props: NavProps) => {
   // A part passed as JSX is made once, here, and read from here (as `Workspace` does with its parts).
   const list = resolveChildren(() => props.list);
+  // in a sidebar the person may put away, the button that puts it away ends the title row (`attachWorkspace` binds it)
+  const away = useContext(SidebarAwayContext);
+  const release = away?.claim();
+  if (release) onCleanup(release);
+  const awayHere = () => release !== undefined && away?.collapsible() === true;
+  const words = useWorkspaceMessages();
   return (
     <nav class="k2-nav" data-k2-part="Nav" aria-label={props.title}>
       <div class="k2-nav-title">
@@ -312,6 +321,20 @@ export const Nav = (props: NavProps) => {
             <For each={props.actions ?? []}>{(action) => <ActionButton action={action} variant="ghost" iconOnly />}</For>
             <Show when={props.primary}>{(primary) => <ActionButton action={primary()} variant="ghost" iconOnly />}</Show>
           </span>
+        </Show>
+        <Show when={awayHere()}>
+          <button
+            type="button"
+            class="k2-btn k2-nav-away"
+            data-variant="ghost"
+            data-icon-only=""
+            aria-controls={away?.controls}
+            aria-keyshortcuts="Control+Alt+S Meta+Alt+S"
+            aria-label={words().hideSidebar}
+            title={words().hideSidebar}
+          >
+            <Icon name="layout-sidebar-left-collapse" />
+          </button>
         </Show>
       </div>
       <Show when={props.search}>
@@ -472,10 +495,10 @@ export const Tabs = (props: TabsProps) => {
   onMount(() => {
     if (!row) return;
     const measure = () => {
-      // A row that is not laid out yet (in a dialog or a sheet before it opens) has no room to measure: it keeps every
-      // tab until it has. Folded from nothing, a row's room would be the folded row's own width, which WebKit then
-      // never widens again.
-      if (!row || row.getBoundingClientRect().width === 0) return;
+      // A row without a box yet (in a dialog or a sheet before it opens) has no room to measure: it keeps every tab
+      // until it has one. Folded from nothing, a row's room would be the folded row's own width, which WebKit then
+      // never widens again. A row that is laid out but squeezed to nothing (tabs that gave way to a title) measures.
+      if (!row || row.getClientRects().length === 0) return;
       const tabs = [...row.children].filter((child): child is HTMLElement => child instanceof HTMLElement);
       const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
       const widths = tabs.map((tab) => tab.getBoundingClientRect().width);
@@ -943,14 +966,23 @@ export const StatusRow = (props: StatusRowProps) => {
 type NoticeBase = {
   /** What it is: a note of a person, a summary by AI, something wrong, something waiting. */
   tone: "note" | "ai" | "bad" | "warn";
-  /** A symbol other than the one of the tone, such as a pin for a pinned note. */
-  icon?: string;
+  /**
+   * A symbol other than the one of the tone, such as a pin for a pinned note; `false` for none, such as an internal note
+   * as a card (`inset`) whose title says what it is: its words then start at the notice's inner edge.
+   */
+  icon?: string | false;
   /** A short title; the text then runs under it across the full width. */
   title?: string;
   /** Quiet words after the title: who and when. */
   meta?: string;
   /** The sentence and its consequence: what is the matter, and what follows from it. */
   children: JSX.Element;
+  /**
+   * A card in a reading column, such as the summary by AI or an internal note above a conversation: on the text edges
+   * of its column, framed all round by a thin edge in its tone over its tint, rounded like a control. Without it the
+   * notice is a band from edge to edge with a line under it.
+   */
+  inset?: boolean;
 };
 
 /** At most two deeds in all: two quiet text buttons, or the one thing to do and one quiet deed beside it. */
@@ -981,9 +1013,13 @@ export const Notice = (props: NoticeProps) => (
     data-k2-part="Notice"
     data-tone={props.tone}
     data-title={props.title ? "" : undefined}
+    data-inset={props.inset ? "" : undefined}
+    data-bare={props.icon === false ? "" : undefined}
     role={props.tone === "bad" ? "alert" : "note"}
   >
-    <Icon name={props.icon ?? toneIcon[props.tone]} />
+    <Show when={props.icon !== false}>
+      <Icon name={props.icon || toneIcon[props.tone]} />
+    </Show>
     <Show when={props.title}>
       <span class="k2-notice-title">
         {props.title}
@@ -1210,9 +1246,37 @@ export type RecordId = {
   copy?: boolean;
 };
 
+/** A fact in a record's own head: its quiet label over its value, and a quiet word after the value. */
+export type RecordFact = {
+  label: string;
+  /** The value, 13/500, such as a date, a count, a state's word or faces. */
+  value: JSX.Element;
+  /** The value is a state: its dot in the state's colour stands before it. */
+  status?: Status;
+  /** A quiet word after the value, such as "vor 8 Tagen" after a date. */
+  hint?: string;
+};
+
 export type RecordHeadProps = {
   /** The name of the record, the page's heading. One line, cut with "…" where the head has no room. */
   name: string;
+  /**
+   * As a pane's `head` (the record's own page): its deeds at the end of the name's line. Buttons with a symbol keep
+   * only the symbol on the phone. In the start of a `Bar` the bar's `end` holds them instead.
+   */
+  actions?: JSX.Element;
+  /**
+   * As a pane's `head`: at most four facts under the name, each its label over its value, side by side without boxes
+   * or lines (two by two on the phone). What sums the record up; the rest stands in the page's `Facts`.
+   */
+  facts?: readonly RecordFact[];
+  /** As a pane's `head`: the record's one problem, a line in the waiting tone under the facts. */
+  problem?: JSX.Element;
+  /**
+   * As a pane's `head`: the record's views as the last line of its head, standing on its bottom edge: a `Tabs`, or a
+   * `Bar` with `Tabs` in its start and the views' own controls at its end.
+   */
+  tabs?: JSX.Element;
   /**
    * On the phone a long name takes a second line before it is cut with "…", as a column's `wrap` lets its text take
    * more lines: the head grows from 57 to 73 px, so a rename from one line to two moves the content below by 16 px.
@@ -1252,8 +1316,63 @@ export type RecordHeadProps = {
     }
 );
 
-/** The identity of a record in its head: avatar or mark, name, kinds, identifiers. Put it in the start of the head `Bar`. */
-export const RecordHead = (props: RecordHeadProps) => (
+/**
+ * The identity of a record. As a pane's `head` it is the record's own head (look rule 5, the tinted head of the open
+ * object): on a tint of the app, its sign of 40 px, the name in 18/600 with one quiet line under it, the deeds at the
+ * end, up to four facts (label over value), its one problem, and its tabs as the last line on the head's bottom edge.
+ * In the start of a head `Bar` it is the identity in the bar's line: avatar or mark, name, kinds, identifiers.
+ */
+export const RecordHead = (props: RecordHeadProps) => (useContext(InBarStart) ? <RecordLine {...props} /> : <RecordBlock {...props} />);
+
+/** A record's own head: the tinted block of a pane's head. */
+const RecordBlock = (props: RecordHeadProps) => (
+  <header class="k2-ohead" data-k2-part="RecordHead" data-sign={props.avatar || props.mark ? "" : undefined}>
+    <div class="k2-ohead-top">
+      <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
+      <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
+      <div class="k2-ohead-name">
+        <h1 class="k2-record-title">{props.name}</h1>
+        <Show when={props.meta}>
+          <span class="k2-ohead-meta">{props.meta}</span>
+        </Show>
+      </div>
+      <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
+      <Show when={props.actions}>
+        <div class="k2-ohead-end">{props.actions}</div>
+      </Show>
+    </div>
+    <Show when={props.facts?.length}>
+      <dl class="k2-ohead-facts">
+        <For each={props.facts?.slice(0, 4)}>
+          {(fact) => (
+            <div class="k2-ohead-fact">
+              <dt>{fact.label}</dt>
+              <dd>
+                <Show when={fact.status}>{(status) => <Dot status={status()} />}</Show>
+                {fact.value}
+                <Show when={fact.hint}>
+                  <span class="k2-ohead-hint">{fact.hint}</span>
+                </Show>
+              </dd>
+            </div>
+          )}
+        </For>
+      </dl>
+    </Show>
+    <Show when={props.problem}>
+      <p class="k2-ohead-problem">
+        <Icon name="alert-triangle" />
+        <span>{props.problem}</span>
+      </p>
+    </Show>
+    <Show when={props.tabs}>
+      <div class="k2-ohead-tabs">{props.tabs}</div>
+    </Show>
+  </header>
+);
+
+/** A record's identity in the start of a head `Bar`. */
+const RecordLine = (props: RecordHeadProps) => (
   <>
     {/* a name of two lines on the phone: the row keeps the avatar's height, also without one (see v2.css) */}
     <Show when={props.wrap}>

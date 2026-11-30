@@ -27,6 +27,12 @@
     pointer-events: auto;
     min-height: 0;
   }
+  /* The panel names the chat's alarms (Now · "Als Nächstes", the tab Wecker), so the alarm row or chip above the field
+     gives way while the panel stands beside the chat: said once, as the mockup has no alarm row there (QA 29). Folded
+     away or on the phone the panel shows nothing, and the row stays. */
+  .k2b-ui .assistant-chat-layout:not([data-tabs="open"]):has(> .assistant-context-boxcol:not([data-empty]) > .gv-pnl) .assistant-wakeups {
+    display: none;
+  }
   /* Folded away: the timeline keeps the whole width; the button stands at its top end (`.edgebtn`). */
   .k2b-ui .assistant-chat-layout:not([data-tabs="open"]) > .assistant-context-boxcol:not([data-empty]):has(> .gv-edgebtn) {
     position: static;
@@ -248,7 +254,6 @@
   min-height: 0;
   overflow: auto;
   padding: 0 20px 20px;
-  scrollbar-width: thin;
 }
 :is(.gv-pnl, .gv-sheet) .gv-feedgrp {
   display: flex;

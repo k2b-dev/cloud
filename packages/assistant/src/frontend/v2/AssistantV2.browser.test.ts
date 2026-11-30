@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { appAccentStyle, appV2InkStyle } from "@k2b/cloud/ssr/app-appearance";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page, Route } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import { launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../../../ui/test/browser";
 import { FIXTURE_NOW as APPS_NOW, myAppsFixture } from "../code-overview.fixture";
 import {
   type AssistantV2FixtureState,
@@ -848,6 +848,9 @@ describe("Assistant on v2", () => {
           expect(frame.width).toBeLessThanOrEqual(420);
           expect(await panel.locator(".k2-tab[data-overflow], .k2-tab[data-k2-more]").count()).toBe(0);
           expect(frame.height).toBe(frame.layout);
+          // The alarm stands once: under "Als Nächstes" in the panel, not again in a row above the field (QA 29).
+          await page.locator(".assistant-wakeups").waitFor({ state: "attached" });
+          await page.locator(".assistant-wakeups").waitFor({ state: "hidden" });
           expect(frame.timelineEnd).toBeLessThanOrEqual(frame.start);
           // Files shows the chat's files as pages, its way to add more, and Gustav's working files with the room used.
           await tab(panel, "Dateien").click();
@@ -869,12 +872,15 @@ describe("Assistant on v2", () => {
           ]);
           await shoot(page, `${view.name}-chat-panel-sources`);
           // A click leaves no focus ring on the tab: v2's ring shows on keyboard focus only.
+          await settled(page);
           expect(await tab(panel, "Quellen").evaluate((element) => getComputedStyle(element).outlineStyle)).toBe("none");
         } else {
           // The chat's way back leads to its Project and stands alone: the chat's own row names the chat, once.
           expect(await page.locator('[data-k2-part="Back"]').textContent()).toContain("Buchhaltung 2026");
           expect(await page.getByText("Rechnung 2026-118 prüfen", { exact: true }).filter({ visible: true }).count()).toBe(1);
           // No room beside the chat: its row names it and opens the same tabs as a sheet.
+          // On the phone no panel names the alarm, so its row above the field stays.
+          await page.locator(".assistant-wakeups").waitFor({ state: "visible" });
           const open = page.getByRole("button", { name: "Inhalte dieses Chats" });
           expect(await open.textContent()).toBe("4");
           await open.click();
@@ -925,11 +931,15 @@ describe("Assistant on v2", () => {
       await panel.getByRole("button", { name: "Seitenpanel ausblenden (Strg+Alt+B)" }).click();
       const show = page.getByRole("button", { name: "Seitenpanel einblenden (Strg+Alt+B)" });
       expect(await show.textContent()).toBe("4");
-      const cookie = async () => (await context.cookies()).find((entry) => entry.name === "assistant_chat_panel")?.value;
+      // Folded away, the panel names no alarm: the row above the field says it again.
+      await page.locator(".assistant-wakeups").waitFor({ state: "visible" });
+      const cookie = async () => (await storedCookie(page, "assistant_chat_panel"))?.value;
       expect(await cookie()).toBe("384.c");
       await page.keyboard.press("Control+Alt+KeyB");
       await panel.waitFor();
       expect(await cookie()).toBe("384");
+      // Beside the chat the panel names the alarm under "Als Nächstes": the row above the field gives way (QA 29).
+      await page.locator(".assistant-wakeups").waitFor({ state: "hidden" });
       expect(errors).toEqual([]);
       expect(unanswered).toEqual([]);
     } finally {

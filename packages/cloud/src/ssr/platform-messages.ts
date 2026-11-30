@@ -80,6 +80,8 @@ export const platformMessages = i18n.define({
       firstName: "first name",
       lastName: "last name",
       profileIncomplete: ({ fields }: { fields: string }) => `Your profile is incomplete. Missing: ${fields}.`,
+      /** The landmark around the notices above a page: announcements, an incomplete profile, an account that runs out. */
+      shellNotices: "Notices",
       accountExpired: "Your account has expired.",
       accountExpires: ({ date }: { date: string }) => `Your account expires on ${date}.`,
       guestAccountExpires: ({ date }: { date: string }) => `Your guest account expires on ${date}.`,
@@ -189,6 +191,7 @@ export const platformMessages = i18n.define({
       firstName: "Vorname",
       lastName: "Nachname",
       profileIncomplete: ({ fields }) => `Dein Profil ist unvollständig. Es fehlen: ${fields}.`,
+      shellNotices: "Hinweise",
       accountExpired: "Dein Konto ist abgelaufen.",
       accountExpires: ({ date }) => `Dein Konto läuft am ${date} ab.`,
       guestAccountExpires: ({ date }) => `Dein Gastkonto läuft am ${date} ab.`,

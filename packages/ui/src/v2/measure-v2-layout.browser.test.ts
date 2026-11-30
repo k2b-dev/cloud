@@ -68,7 +68,7 @@ describe("v2.css in a browser", () => {
     [390, textEdge.phone],
   ] as const)
     test(
-      `${width} px: four type roles, text edge ${edge} px and ${edge + textEdge.afterIcon} px after an icon, one 1 px hairline`,
+      `${width} px: the type roles, text edge ${edge} px and ${edge + textEdge.afterIcon} px after an icon, one 1 px hairline`,
       async () => {
         const page = await open(
           `${Object.keys(typeRoles)
@@ -445,6 +445,35 @@ describe("measureV2Layout", () => {
         expect(result.problems).toEqual([...result.edge, ...result.inside]);
       } finally {
         await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "green: a danger zone in a section keeps the line between its deeds; red: the same line on a plain part of the section",
+    async () => {
+      const zone = (part: string) =>
+        columns(
+          `<section class="k2-sec" data-k2-part="Section"><div class="k2-sh"><h3>Gefahrenzone</h3></div>` +
+            `<div ${part} style="margin:0 var(--k2-edge);border:1px solid var(--k2-line);border-radius:var(--k2-r-control)">` +
+            '<div class="row" style="border-bottom:0">Space löschen</div>' +
+            '<div class="row" style="border-top:var(--k2-hairline);border-bottom:0">Archivieren</div>' +
+            "</div></section>",
+        );
+      const kept = await open(zone('data-k2-part="DangerZone"'));
+      try {
+        expect((await measureV2Layout(kept)).inside).toEqual([]);
+      } finally {
+        await kept.close();
+      }
+      const loose = await open(zone('data-probe="loose"'));
+      try {
+        expect((await measureV2Layout(loose)).inside).toEqual([
+          expect.stringMatching(/^line inside section\.k2-sec: div\.row border-top at y \d+ separates parts of one thing/),
+        ]);
+      } finally {
+        await loose.close();
       }
     },
     TEST_TIMEOUT,
