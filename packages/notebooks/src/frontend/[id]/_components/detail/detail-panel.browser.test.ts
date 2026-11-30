@@ -317,7 +317,8 @@ test("a backlink that moves between pages while reading neither repeats nor stop
     const more = await moreBacklinks(page);
     await more.click();
     await page.waitForFunction(() => document.body.textContent?.includes("199 von 250"));
-    await more.click();
+    // the end of the list coming into view asks for the next page
+    await more.scrollIntoViewIfNeeded();
     // the next page is page 3, not page 2 again, and the server's has_next ends the loading
     await more.waitFor({ state: "detached" });
     expect(asked).toEqual([2, 3]);

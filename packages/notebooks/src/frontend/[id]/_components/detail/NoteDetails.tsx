@@ -307,7 +307,11 @@ export default function NoteDetails(props: NoteDetailsProps) {
       if (backlinksRequest === request) setBacklinksLoading(false);
     }
   };
-  const loadMoreBacklinks = () => loadBacklinks(backlinksQuery(), backlinksNextPage());
+  // The end of the list coming into view and a press of its button ask for the same page once.
+  const loadMoreBacklinks = () =>
+    backlinksLoading() && backlinksAsked.query === backlinksQuery() && backlinksAsked.page === backlinksNextPage()
+      ? undefined
+      : loadBacklinks(backlinksQuery(), backlinksNextPage());
   const retryBacklinks = () => loadBacklinks(backlinksAsked.query, backlinksAsked.page);
   // The search asks the server after a pause in typing, never on every key.
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1403,9 +1407,11 @@ export default function NoteDetails(props: NoteDetailsProps) {
                       {t().retry}
                     </Button>
                   </Show>
-                  <Button variant="text" icon="link" onClick={copyNoteLink}>
-                    {t().copyNoteLink}
-                  </Button>
+                  <span class="nb-plink">
+                    <Button variant="text" icon="link" onClick={copyNoteLink}>
+                      {t().copyNoteLink}
+                    </Button>
+                  </span>
                 </div>
               </div>
             </Show>

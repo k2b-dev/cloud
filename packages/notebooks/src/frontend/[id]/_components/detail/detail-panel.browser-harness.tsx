@@ -193,7 +193,7 @@ const mockupComments = [
 ];
 const comments = empty ? [] : many ? manyComments : mockup ? mockupComments : fewComments;
 const jana = { kind: "user" as const, id: JANA, displayName: "Jana Berger", avatarHash: "h1" };
-const ada = { kind: "user" as const, id: ME, displayName: "Ada Renz", avatarHash: null };
+const ada = { kind: "user" as const, id: "00000000-0000-4000-8000-00000000000a", displayName: "Ada Renz", avatarHash: null };
 const authors: NoteAuthors = empty
   ? {
       createdBy: { kind: "user", id: ME, displayName: "Anna Becker", avatarHash: "h1" },
