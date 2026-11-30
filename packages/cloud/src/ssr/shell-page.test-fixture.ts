@@ -20,6 +20,8 @@ export const SHELL_ORIGIN = "https://cloud.example.test";
 const LOGO =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#2563eb"/><path d="M9 20a5 5 0 0 1 1-9.9A7 7 0 0 1 23 12a4 4 0 0 1 0 8z" fill="#fff"/></svg>';
 
+const HOUSE_LOGO = fileURLToPath(new URL("../../public/logo.svg", import.meta.url));
+
 export type ShellAssets = {
   /** Answers a request for one of the shell's assets; false when the path is none of them. */
   serve: (route: Route, url: URL) => Promise<boolean>;
@@ -52,6 +54,8 @@ export const loadShellAssets = async (sheets: Record<string, string>): Promise<S
         if (!path.startsWith(`${fonts}/`)) return route.fulfill({ status: 404, body: "" }).then(() => true);
         return route.fulfill({ path }).then(() => true);
       }
+      // the house's logo as Cloud ships it, which an Empfang page's plate carries (not the invented mark of an app)
+      if (url.pathname === "/branding/logo") return route.fulfill({ path: HOUSE_LOGO }).then(() => true);
       if (route.request().resourceType() === "image") return route.fulfill({ contentType: "image/svg+xml", body: LOGO }).then(() => true);
       return false;
     },

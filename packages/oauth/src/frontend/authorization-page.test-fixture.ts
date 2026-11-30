@@ -105,6 +105,8 @@ const legalApp = {
 const signedIn: MiddlewareHandler<AuthContext> = async (c, next) => {
   // middleware.runtime() would read the live registry; the footer only needs the legal links.
   c.set("runtime" as never, { apps: [legalApp] } as never);
+  // the installation, as the settings middleware leaves it: its name stands on the Empfang plate
+  c.set("settings" as never, { app: { name: "Werkstatt Cloud" } } as never);
   c.set("credentialKind", "session" as never);
   c.set("sessionKind", "web" as never);
   // a visitor who is not signed in (the error page is open to anyone)
