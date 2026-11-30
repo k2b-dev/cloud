@@ -718,7 +718,9 @@ height and line. Only the shown words are there for assistive technology.
   (a field changed while the save ran keeps its change). `UnsavedBar draft
   onSave`, last in the form's `Pane`, shows "• **1 Änderung** nicht gespeichert ·
   Verwerfen · Speichern" on a light card floating at the bottom of the pane (across it on the phone)
-  only while something changed; it covers no last row and moves nothing.
+  only while something changed. While it shows, the pane keeps a room of its
+  own at its bottom and the column ends above it, so it covers no field,
+  scrolled or not, also over a form a `Canvas` draws; it moves nothing.
   `onSave(value)` stores and resolves with what is stored now, or nothing;
   a save that throws keeps the bar with the reason and "Erneut versuchen".
   Escape discards (it asks first when more than one change would go), and

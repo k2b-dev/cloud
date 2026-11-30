@@ -47,7 +47,7 @@ const waitFor = async (condition: () => boolean) => {
 const entries = [
   ["Third-party app without Code declarations", "", "inventory.item", {}],
   ["Spaces", "spaces/src/frontend/[id]/_components/edit/AccessSection.tsx", "spaces.space", { spaceId: "Targ01" }],
-  ["Spaces admin", "spaces/src/frontend/_components/AdminSpaces.tsx", "spaces.space", { space: { id: "Targ01" } }],
+  ["Spaces admin", "spaces/src/frontend/_components/admin-space-actions.ts", "spaces.space", { spaceId: "Targ01" }],
   ["Mail", "mail/src/frontend/_components/MailboxSettings.tsx", "mail.mailbox", { context: { mailbox: { id: "Targ01" } } }],
   ["Mail admin", "mail/src/frontend/_components/MailAdminMailboxActions.island.tsx", "mail.mailbox", { mailboxId: "Targ01" }],
   ["Notebooks", "notebooks/src/frontend/[id]/_components/settings/AccessSection.tsx", "notebooks.notebook", { notebook: { id: "Targ01" } }],
@@ -121,7 +121,7 @@ const appTarget = (file: string, type: string, props: object): CloudResourceRef 
   const expression = ts.transpileModule(`return (${target.getText(tree)});`, {
     compilerOptions: { target: ts.ScriptTarget.ESNext },
   }).outputText;
-  return new Function("props", "options", "currentVenue", "bookId", "item", "skill", "project", "space", expression)(
+  return new Function("props", "options", "currentVenue", "bookId", "item", "skill", "project", expression)(
     props,
     { base: { id: "Targ01" }, artifactId: "Targ01" },
     () => ({ id: "Targ01" }),
@@ -130,8 +130,6 @@ const appTarget = (file: string, type: string, props: object): CloudResourceRef 
     // a share entry that takes the skill or project as its argument gets the one of the table's row
     "skill" in props ? props.skill : { id: "Targ01" },
     "project" in props ? props.project : { id: "Targ01" },
-    // the administration's share entry takes the Space of its table's row
-    "space" in props ? props.space : { id: "Targ01" },
   );
 };
 
