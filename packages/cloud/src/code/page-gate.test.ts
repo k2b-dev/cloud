@@ -66,3 +66,12 @@ test("the gate stops at its deadline and when its caller gives up", async () => 
     { code: "page_gate_failed", severity: "warning", message: "The gate did not get to this page in time; run the test again." },
   ]);
 });
+
+test("depth is counted in the text before any DOM, template contents included, raw text and void elements not", async () => {
+  const { codePageDepth } = await import("./page-gate-analysis");
+  expect(codePageDepth("<div><p>a<br>b<img src=x></p></div>")).toBe(2);
+  expect(codePageDepth(`<template>${"<div>".repeat(70)}</template>`)).toBe(71);
+  expect(codePageDepth(`<script>${"<div>".repeat(70)}</script><p>x</p>`)).toBe(1);
+  expect(codePageDepth(`<!-- ${"<div>".repeat(70)} --><p/>`)).toBe(0);
+  expect(await codes(`<title>T</title><h1>T</h1><template>${"<div>".repeat(80)}</template>`)).toContain("warning:page_too_deep_to_check");
+});

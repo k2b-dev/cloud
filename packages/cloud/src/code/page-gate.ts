@@ -52,7 +52,13 @@ export async function checkCodePage(body: string, signal: AbortSignal = new Abor
       typeof __CLOUD_CODE_PAGE_GATE_WORKER__ === "string"
         ? new URL(__CLOUD_CODE_PAGE_GATE_WORKER__, import.meta.url)
         : new URL("./page-gate-worker.ts", import.meta.url);
-    const child = spawnCanvasWorker(worker, "code-page-gate", body, CODE_PAGE_GATE_RUN_LIMITS.cpuSeconds);
+    let child: ReturnType<typeof spawnCanvasWorker>;
+    try {
+      child = spawnCanvasWorker(worker, "code-page-gate", body, CODE_PAGE_GATE_RUN_LIMITS.cpuSeconds);
+    } catch {
+      // A process that cannot start (no file descriptors, no memory) is a gate that did not run, said as a finding.
+      return unchecked("The gate could not start for this page; run the test again.");
+    }
     const stop = () => child.kill("SIGKILL");
     deadline.addEventListener("abort", stop, { once: true });
     try {
