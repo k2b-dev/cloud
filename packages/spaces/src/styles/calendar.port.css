@@ -348,6 +348,22 @@
 .sp-cal[data-view] .k2b-calendar-event[data-overdue="true"] .sp-cal-rg {
   border-color: var(--k2-bad-dot);
 }
+/* a done task (mockup v7 `.rg.on`, `.ce.tk.done .t`): the ring filled green with a white check, the title struck */
+.sp-cal-rg[data-on] {
+  display: grid;
+  place-items: center;
+  border-color: var(--k2-ok-dot);
+  color: var(--k2-white);
+  background: var(--k2-ok-dot);
+  font-size: 8px;
+  line-height: 1;
+}
+.sp-cal-t[data-done] {
+  color: var(--k2-n500);
+  font-weight: 400;
+  text-decoration: line-through;
+  text-decoration-color: var(--k2-n300);
+}
 .sp-cal[data-view] .k2b-calendar-event[data-display="marker"][data-overdue="true"] {
   color: var(--k2-bad);
 }

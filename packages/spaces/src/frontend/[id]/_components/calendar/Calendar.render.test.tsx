@@ -250,6 +250,44 @@ describe("Spaces calendar colors", () => {
   // Before the items' day, so the open tasks are not overdue yet; one test reads them past it.
   beforeEach(() => setSystemTime(new Date("2026-08-01T12:00:00Z")));
 
+  // The month frame (mockup v7) keeps what was done on its day: the ring filled with a check, the title struck through.
+  test("a task done on its day stays in the month and the week, struck through, and never turns red", () => {
+    setSystemTime(new Date("2026-10-24T12:00:00Z"));
+    const done = base({
+      id: "Task03",
+      title: "Order the welcome packs",
+      deadline: "2026-08-12T16:00:00.000Z",
+      completedAt: "2026-08-12T15:00:00.000Z",
+    });
+    const render = (view: CalendarView) =>
+      renderToString(() =>
+        createComponent(LocaleProvider, {
+          locale: "en",
+          get children() {
+            return createComponent(Calendar, {
+              spaceId: "Space1",
+              items: [done],
+              columns,
+              tags: [fair, press],
+              filter: defaultCalendarFilter,
+              view,
+              date: new Date("2026-08-12T00:00:00.000Z"),
+              baseUrl: "/app/spaces/Space1",
+              dateConfig: { locale: "en", timeZone: "UTC", weekStartsOn: 1 },
+              canWrite: true,
+            });
+          },
+        }),
+      );
+    const month = chip(render("month"), "Order the welcome packs");
+    expect(month).toMatch(/class="sp-cal-rg" data-on=""[^>]*><i class="ti ti-check"/);
+    expect(month).toMatch(/class="sp-cal-t" data-done=""/);
+    expect(month).not.toContain('data-overdue="true"');
+    const week = render("week");
+    expect(week).toMatch(/data-checked="true"[^>]*>(?:(?!<\/a>).)*Order the welcome packs/s);
+    expect(week).not.toMatch(/data-overdue="true"[^>]*>(?:(?!<\/a>).)*Order the welcome packs/s);
+  });
+
   test("an open task past its deadline turns red and says so", () => {
     setSystemTime(new Date("2026-10-24T12:00:00Z"));
     const urgent = chip(renderView("month", "en"), "Send the press kit");
