@@ -8,11 +8,8 @@ import {
   MarkdownView,
   NoticeCard,
   ReferenceChip,
-  StatCell,
-  StatGrid,
   StatusBadge,
   TextInput,
-  useLocale,
 } from "@k2b/ui";
 import {
   type Accessor,
@@ -31,8 +28,9 @@ import {
 } from "solid-js";
 import { CloudChartBlock, CloudExplorerView } from "#chat-charts";
 import { importOnDemand } from "../browser/reload";
-import { type DescriptionObject, descriptionObject, descriptionTable } from "../descriptions/description-table";
+import { type DescriptionObject, descriptionTable } from "../descriptions/description-table";
 import { formatDescriptionChange, formatDescriptionNumber } from "../descriptions/format";
+import { DetailPanel, StatsPanel } from "./BlockPanels";
 import { BlockActions, useBlockFrame } from "./block-actions";
 import { blockFileName, figuresCopy, saveBlob, tableCopy, tableCsv, wholeTable } from "./block-copy";
 import { BLOCK_PANEL_HEIGHTS, blockChartHeight, blockDescription, blockJson } from "./description";
@@ -91,7 +89,6 @@ const text = (value: unknown): string =>
         : "";
 const at = (item: unknown, path: readonly string[] | undefined): unknown => (path ? blockDataAtPath(item, path) : undefined);
 const items = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
-const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
 /** A key-figure or table description as the shared description blocks read it. */
 const descriptionSpec = (description: unknown): DescriptionObject => {
   const json = blockJson(description);
@@ -194,11 +191,10 @@ function DetailBlock(props: { block: Leaf<"Detail">; host: Host; locale: string 
       }
     >
       <Match when={props.host === "review"}>{list()}</Match>
-      <Match when={props.host === "preview"}>
-        <section class="cloud-blocks__flat">
-          <h4 class="cloud-blocks__flat-title">{props.block.title}</h4>
-          {list()}
-        </section>
+      <Match when={props.host === "preview" || props.host === "result"}>
+        <div class="k2-ui">
+          <DetailPanel block={props.block} locale={props.locale} host={props.host} />
+        </div>
       </Match>
     </Switch>
   );
@@ -541,73 +537,29 @@ const onDemand = <T,>(importer: () => Promise<T>) => {
   };
 };
 const useTableCode = onDemand(() => import("../descriptions/description-blocks"));
-const useStatsCode = onDemand(() => import("../descriptions/description-stats"));
-
-/**
- * Key figures stand flat side by side, without tiles (capability views, Gustav v12). Their formatting loads on demand. Until then each tile waits in its own place at its own size, the
- * tile's loading state, so the figures arrive without moving anything.
- */
-function StatsLeaf(props: { spec: DescriptionObject }) {
-  const [code, load] = useStatsCode();
-  const tiles = () => (Array.isArray(props.spec.items) ? props.spec.items : []).filter(descriptionObject);
-  return (
-    <Show
-      when={code()}
-      fallback={
-        <StatGrid columns={Math.min(6, Math.max(1, tiles().length)) as 1 | 2 | 3 | 4 | 5 | 6} surface="flat">
-          <For each={tiles()}>
-            {(item) => (
-              <StatCell
-                label={text(item.label)}
-                icon={typeof item.icon === "string" ? item.icon : undefined}
-                value={text(item.value)}
-                sub={isObject(item.compare) ? undefined : text(item.note) || undefined}
-                delta={isObject(item.delta) && typeof item.delta.value === "number" ? { value: item.delta.value } : undefined}
-                compare={isObject(item.compare) ? { label: text(item.compare.label), value: text(item.compare.value) } : undefined}
-                trend={(Array.isArray(item.trend) ? item.trend : []).filter((value): value is number => typeof value === "number")}
-                status={code() === null ? "error" : "loading"}
-                onRetry={code() === null ? load : undefined}
-              />
-            )}
-          </For>
-        </StatGrid>
-      }
-    >
-      {(loaded) => {
-        const Stats = loaded().StatsBlock;
-        return <Stats spec={props.spec} state="ready" surface="flat" />;
-      }}
-    </Show>
-  );
-}
-
-/**
- * Key figures stay flat, without a frame or a head (v12). In a chat answer Copy and Maximize stand at the end of their
- * row, quiet until pointed at or focused on a computer, always on touch; their room is always kept.
- */
-function FiguresRow(props: { spec: DescriptionObject }) {
+/** Key figures as one framed strip, with Copy beside them in a chat answer as the tiles had. */
+function FiguresPanel(props: { block: Leaf<"Stats">; locale: string }) {
   const frame = useBlockFrame();
-  const locale = useLocale();
-  let row: HTMLDivElement | undefined;
+  let strip: HTMLDivElement | undefined;
   // What the reader sees: each figure's name and its shown value.
   const figures = () =>
-    Array.from(row?.querySelectorAll(".k2b-stat-cell") ?? []).map((cell) => ({
-      label: cell.querySelector(".k2b-stat-cell__label")?.textContent?.trim() ?? "",
-      value: cell.querySelector(".k2b-stat-cell__value")?.textContent?.trim() ?? "",
+    Array.from(strip?.querySelectorAll(".cb-stat") ?? []).map((cell) => ({
+      label: cell.querySelector(".l")?.textContent?.trim() ?? "",
+      value: cell.querySelector(".v")?.textContent?.trim() ?? "",
     }));
   return (
-    <Show when={frame} fallback={<StatsLeaf spec={props.spec} />}>
-      <div ref={row} class="cloud-block-figures">
-        <StatsLeaf spec={props.spec} />
+    <div ref={strip} class="k2-ui cloud-block-figures">
+      <StatsPanel block={props.block} locale={props.locale} />
+      <Show when={frame}>
         <BlockActions
           kind="figures"
           quiet
-          name={blockWords(locale()).kindFigures}
+          name={blockWords(props.locale).kindFigures}
           copy={() => figuresCopy(figures())}
-          content={() => <FiguresRow spec={props.spec} />}
+          content={() => <FiguresPanel {...props} />}
         />
-      </div>
-    </Show>
+      </Show>
+    </div>
   );
 }
 
@@ -802,7 +754,11 @@ function Leaf(props: { block: Block; host: Host; locale: string; timeZone: strin
           headingScale="compact"
         />
       ) : (
-        <p class="cloud-blocks__text">{block.text}</p>
+        // Paragraphs part at a blank line and stand a little apart, as in the approved search preview; a single line
+        // break stays in its paragraph.
+        <div class="cloud-blocks__paragraphs">
+          <For each={block.text.split(/\n\s*\n/)}>{(paragraph) => <p class="cloud-blocks__text">{paragraph}</p>}</For>
+        </div>
       );
     case "Heading":
       return <h4 class="cloud-blocks__title">{block.text}</h4>;
@@ -842,7 +798,9 @@ function Leaf(props: { block: Block; host: Host; locale: string; timeZone: strin
     case "Draft":
       return <DraftBlock block={block} draft={props.draft} />;
     case "Stats":
-      return <FiguresRow spec={descriptionSpec(blockDescription(block, words(), props.timeZone))} />;
+      // One framed strip in every place: the conversation and approvals (cloud-dev/v2-assistant-panel-tabs v24, which
+      // replaces the flat row of v12) and the search preview (cloud-dev/v2-global-search v9).
+      return <FiguresPanel block={block} locale={props.locale} />;
     case "Table":
       return <TableLeaf block={block} spec={descriptionSpec(blockDescription(block, words(), props.timeZone))} locale={props.locale} />;
     case "Explorer":
