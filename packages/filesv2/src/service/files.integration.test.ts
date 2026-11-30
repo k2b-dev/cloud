@@ -2497,6 +2497,7 @@ suite("Files service and durable bindings", () => {
     directory("freeipa", "users/alice");
     directory("freeipa", "users/alice/Fotos");
     directory("freeipa", "users/alice/Fotos/vase.jpg", 1001, 2001, "0640", false);
+    directory("freeipa", "users/alice/Fotos/plan.pdf", 1001, 2001, "0640", false);
     directory("freeipa", "users/alice/Fotos/notes.txt", 1001, 2001, "0640", false);
     directory("freeipa", "users/alice/Fotos/Sub");
     directory("freeipa", "users/alice/offer.pdf", 1001, 2001, "0640", false);
@@ -2504,14 +2505,17 @@ suite("Files service and durable bindings", () => {
     const open = await service.createShare(testCall(actor), { baseId, kind: "download", paths: ["Fotos"], title: "Fotos" });
     const password = "separate secret 123";
     const guarded = await service.createShare(testCall(actor), { baseId, kind: "download", paths: ["Fotos"], title: "Fotos", password });
+    const other = await service.createShare(testCall(actor), { baseId, kind: "download", paths: ["Fotos"], title: "Other", password });
     const token = open.url!.split("/").at(-1)!;
     const guardedToken = guarded.url!.split("/").at(-1)!;
-    const read = spyOn(previews, "read").mockImplementation(async () => ({
+    const otherToken = other.url!.split("/").at(-1)!;
+    let answer: () => Promise<Awaited<ReturnType<typeof previews.read>>> = async () => ({
       state: "ready",
       body: new Blob(["webp"]),
       type: "image/webp",
       bytes: 4,
-    }));
+    });
+    const read = spyOn(previews, "read").mockImplementation(async () => answer());
     const signal = new AbortController().signal;
     const refusal = async (attempt: Promise<unknown>) => {
       const error = await attempt.then(
@@ -2523,30 +2527,55 @@ suite("Files service and durable bindings", () => {
       return { name, code, status, message };
     };
     const missing = { name: "FilesError", code: "not_found", status: 404 as const, message: "not_found" };
+    const sizes = ["large", "small"] as const;
     try {
-      // the shared image: its large preview, read under the link's checks, never kept as unchanging
-      expect(await service.publicSharePreview(token, "Fotos/vase.jpg", undefined, signal)).toMatchObject({
-        result: { state: "ready", type: "image/webp" },
-        immutable: false,
-      });
+      // the shared image: its large preview for a single file and its small one for its row, from the preview
+      // pipeline under the link's checks, never kept as unchanging
+      for (const size of sizes)
+        expect(await service.publicSharePreview(token, "Fotos/vase.jpg", size, undefined, signal)).toMatchObject({
+          result: { state: "ready", type: "image/webp" },
+          immutable: false,
+        });
+      expect(read.mock.calls.map((call) => call[1])).toEqual(["large", "small"]);
       expect(read.mock.calls[0]?.[0]).toMatchObject({ locator: JSON.stringify({ baseId, path: "Fotos/vase.jpg" }) });
-      expect(read.mock.calls[0]?.[1]).toBe("large");
-      // outside the link, a text file, a folder, a missing file: all read like a missing picture, for both pictures
-      for (const path of ["offer.pdf", "Fotos/notes.txt", "Fotos/Sub", "Fotos/absent.jpg", "../users/bob/vase.jpg"]) {
-        expect(await refusal(service.publicSharePreview(token, path, undefined, signal))).toEqual(missing);
-        expect(await refusal(service.publicShareThumbnail(token, path, undefined))).toEqual(missing);
+      // a document has its first page as its large picture, but no small one: rows of documents show their sign
+      expect((await service.publicSharePreview(token, "Fotos/plan.pdf", "large", undefined, signal)).result.state).toBe("ready");
+      expect(await refusal(service.publicSharePreview(token, "Fotos/plan.pdf", "small", undefined, signal))).toEqual(missing);
+      // outside the link, a text file, a folder, a missing file, a way out of the link: all read like a missing picture
+      for (const path of ["offer.pdf", "Fotos/notes.txt", "Fotos/Sub", "Fotos/absent.jpg", "../users/bob/vase.jpg", "Fotos/../offer.pdf"])
+        for (const size of sizes) expect(await refusal(service.publicSharePreview(token, path, size, undefined, signal))).toEqual(missing);
+      // the preview's content limits (too large, a format Filegate refuses) read like a missing picture too
+      for (const [status, code] of [
+        [413, "too_large"],
+        [415, "unsupported_media_type"],
+        [422, "unprocessable"],
+      ] as const) {
+        answer = async () => {
+          throw new FilegateError(status, code, code);
+        };
+        for (const size of sizes)
+          expect(await refusal(service.publicSharePreview(token, "Fotos/vase.jpg", size, undefined, signal))).toEqual(missing);
       }
-      // a protected link shows nothing before its password, and its pictures after it
-      expect(await refusal(service.publicSharePreview(guardedToken, "Fotos/vase.jpg", undefined, signal))).toEqual(missing);
-      expect(await refusal(service.publicShareThumbnail(guardedToken, "Fotos/vase.jpg", undefined))).toEqual(missing);
+      answer = async () => ({ state: "ready", body: new Blob(["webp"]), type: "image/webp", bytes: 4 });
+      // a protected link shows nothing before its password, nor with the access of another link; its pictures after it
+      const otherAccess = await service.unlockShare(otherToken, "download", password);
+      for (const size of sizes) {
+        expect(await refusal(service.publicSharePreview(guardedToken, "Fotos/vase.jpg", size, undefined, signal))).toEqual(missing);
+        expect(await refusal(service.publicSharePreview(guardedToken, "Fotos/vase.jpg", size, otherAccess, signal))).toEqual(missing);
+        expect(await refusal(service.publicSharePreview(guardedToken, "Fotos/vase.jpg", size, "forged", signal))).toEqual(missing);
+      }
       const access = await service.unlockShare(guardedToken, "download", password);
-      expect((await service.publicSharePreview(guardedToken, "Fotos/vase.jpg", access, signal)).result.state).toBe("ready");
-      // a link revoked or expired ends its pictures on the next request
+      for (const size of sizes)
+        expect((await service.publicSharePreview(guardedToken, "Fotos/vase.jpg", size, access, signal)).result.state).toBe("ready");
+      const reads = read.mock.calls.length;
+      // a link revoked or expired ends both of its pictures on the next request, before the pipeline is asked
       await service.revokeShare(testCall(actor), { id: open.id });
-      expect(await refusal(service.publicSharePreview(token, "Fotos/vase.jpg", undefined, signal))).toEqual(missing);
       await sql`UPDATE filesv2.shares SET expires_at=now()-interval '1 minute' WHERE id=${guarded.id}::uuid`;
-      expect(await refusal(service.publicSharePreview(guardedToken, "Fotos/vase.jpg", access, signal))).toEqual(missing);
-      expect(read).toHaveBeenCalledTimes(2);
+      for (const size of sizes) {
+        expect(await refusal(service.publicSharePreview(token, "Fotos/vase.jpg", size, undefined, signal))).toEqual(missing);
+        expect(await refusal(service.publicSharePreview(guardedToken, "Fotos/vase.jpg", size, access, signal))).toEqual(missing);
+      }
+      expect(read.mock.calls.length).toBe(reads);
     } finally {
       read.mockRestore();
     }

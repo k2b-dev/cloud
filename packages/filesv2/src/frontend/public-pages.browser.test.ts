@@ -257,8 +257,9 @@ const open = async (view: View, state: State) => {
     if (url.pathname.startsWith("/ui/")) return route.fulfill({ path: resolve(ui, "dist", url.pathname.slice(4)) });
     // Core serves the installation's logo, Cloud's own without one
     if (url.pathname === "/branding/logo") return route.fulfill({ path: resolve(ui, "../cloud/public/logo.svg") });
-    if (url.pathname.endsWith("/api/preview")) return route.fulfill({ contentType: "image/svg+xml", body: POSTER });
-    if (url.pathname.endsWith("/api/thumbnail")) return route.fulfill({ contentType: "image/svg+xml", body: PHOTO });
+    // the picture route: a single file's large preview, an image's small one for its row
+    if (url.pathname.endsWith("/api/preview"))
+      return route.fulfill({ contentType: "image/svg+xml", body: url.searchParams.get("size") === "small" ? PHOTO : POSTER });
     if (url.pathname.startsWith("/share/"))
       return route.fulfill({
         contentType: "text/html; charset=utf-8",
@@ -280,7 +281,7 @@ const POSTER =
   '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="594" viewBox="0 0 420 594"><rect width="420" height="594" fill="#1e293b"/>' +
   '<circle cx="110" cy="120" r="190" fill="#f97316"/><circle cx="400" cy="420" r="150" fill="#38bdf8"/>' +
   '<text x="42" y="520" font-family="sans-serif" font-size="30" font-weight="600" fill="#fff">Lesenacht</text></svg>';
-/** A photo's thumbnail. */
+/** A photo's small preview. */
 const PHOTO =
   '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
   '<stop offset="0" stop-color="#fdba74"/><stop offset="1" stop-color="#f472b6"/></linearGradient></defs><rect width="64" height="64" fill="url(#g)"/></svg>';
@@ -342,7 +343,7 @@ describe("filesv2 share pages on v2", () => {
             expect(await tab.getByRole("button", { name: "Herunterladen" }).count()).toBe(1);
           }
           if (state === "download" || state === "download-worst") {
-            // each file downloads from its own row; a folder opens from its row; a photo shows its thumbnail
+            // each file downloads from its own row; a folder opens from its row; a photo shows its small preview
             const share = shares[state] as PublicShare;
             expect(await tab.locator(".fp-rows > .fp-row").count()).toBe(share.items.length);
             const name = share.items.find((item) => !item.directory)!.name;
@@ -352,6 +353,10 @@ describe("filesv2 share pages on v2", () => {
           if (state === "download") {
             expect(await tab.locator(".fp-meta").textContent()).toBe("1 Ordner, 6 Dateien · verfügbar bis 14. Dezember 2026, 18:00");
             expect(await tab.locator(".fp-row .fp-mark > img").count()).toBe(4);
+            // a row's picture is the small preview from the link's own picture route, never a direct file address
+            expect(await tab.locator(".fp-row .fp-mark > img").first().getAttribute("src")).toBe(
+              "/share/filesv2/s/tok_Example01/api/preview?size=small&path=B%C3%BChne-Totale-01.jpg",
+            );
           }
           if (state === "uploads") {
             // the failed file keeps its reason and its own way to try again; the batch's action is Cancel while it runs

@@ -17,6 +17,10 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { publicErrorMessage } from "./api/messages";
 import { EntryQuerySchema, PublicBrowseQuerySchema, PublicUploadInputSchema, UploadIdSchema } from "./contracts";
+
+/** The picture a visitor asks for: the large one of a single file, or an image's small one for its row. */
+const PublicPreviewQuerySchema = EntryQuerySchema.extend({ size: z.enum(["small", "large"]).default("large") });
+
 import { publicUploadPath, publicUploadRateLimit } from "./public-upload-rate-limit";
 import { FilesError, filesService } from "./service";
 import { shareAccessContext } from "./service/share-access-context";
@@ -107,12 +111,15 @@ export const publicApi = new Hono<AuthContext>()
       ),
     ),
   )
-  // A visitor's picture of one shared file: its large preview (a document's first page, an image as itself), with the
-  // checks of the link's download on every request. Pending answers 202 with Retry-After; anything else is a 404.
-  .get("/s/:token/api/preview", v("query", EntryQuerySchema), async (c) => {
+  // A visitor's picture of one shared file, from Files' preview pipeline under the link's checks on every request: its
+  // large preview (a document's first page, an image as itself) or an image's small one for its row. Pending answers
+  // 202 with Retry-After; anything else that is not a picture answers as the API's 404, like a missing file.
+  .get("/s/:token/api/preview", v("query", PublicPreviewQuerySchema), async (c) => {
+    const query = c.req.valid("query");
     const read = await filesService.publicSharePreview(
       c.req.param("token") ?? "",
-      c.req.valid("query").path,
+      query.path,
+      query.size,
       shareAccessCookie(c),
       c.req.raw.signal,
     );
@@ -139,13 +146,6 @@ export const publicApi = new Hono<AuthContext>()
       },
     });
   })
-  // the small picture of a shared image in the visitor's list: a short direct lease, followed by the browser
-  .get("/s/:token/api/thumbnail", v("query", EntryQuerySchema), async (c) =>
-    c.redirect(
-      (await filesService.publicShareThumbnail(c.req.param("token") ?? "", c.req.valid("query").path, shareAccessCookie(c))).url,
-      302,
-    ),
-  )
   .post("/s/:token/api/archive", async (c) =>
     respond(c, ok(await filesService.publicShareArchive(c.req.param("token") ?? "", shareAccessCookie(c), shareAccessContext(c)))),
   )

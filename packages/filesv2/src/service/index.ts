@@ -2953,31 +2953,21 @@ export function createFilesService(
       }
     },
     /**
-     * The picture of one file of a download link for its visitor: the large preview Files' details panel shows (a
-     * document's first page, an image as itself), with the checks of the link's download. A file without a picture,
-     * outside the link, or no longer readable answers like a missing one.
+     * The picture of one file of a download link for its visitor, from Files' preview pipeline (queued, bounded by its
+     * deadline, kept once drawn): `large` for a single file (a document's first page, an image as itself), `small` for an
+     * image's row. It checks the link as its download does on every request. A file without a picture, outside the link,
+     * no longer readable, or beyond the preview's limits answers like a missing one.
      */
-    async publicSharePreview(token: string, path: string, access: string | undefined, signal: AbortSignal) {
+    async publicSharePreview(token: string, path: string, size: "small" | "large", access: string | undefined, signal: AbortSignal) {
       try {
         const current = await sharing.publicShareFile(token, path, access);
         const source = filePreviewSource(current.inspection.summary, current.relative, current.node);
         if (!entryPictureKind(source.name)) throw new FilesError("not_found", 404);
-        return { result: await previews.read(source, "large", { signal }), immutable: false };
+        if (size === "small" && entryPictureKind(source.name) !== "image") throw new FilesError("not_found", 404);
+        return { result: await previews.read(source, size, { signal }), immutable: false };
       } catch (error) {
-        if ((error instanceof FilesError || error instanceof FilegateError) && [400, 403, 404].includes(error.status))
-          throw new FilesError("not_found", 404);
-        throw error;
-      }
-    },
-    /** The small picture of one image of a download link for its visitor's list, by a short direct lease. */
-    async publicShareThumbnail(token: string, path: string, access: string | undefined): Promise<DownloadLease> {
-      try {
-        const current = await sharing.publicShareFile(token, path, access);
-        if (entryPictureKind(current.relative) !== "image") throw new FilesError("not_found", 404);
-        const lease = await current.root.directThumbnail(current.target, { width: 320, height: 320, expiresIn: 60 });
-        return { url: lease.url, method: "GET", expires: lease.expires };
-      } catch (error) {
-        if ((error instanceof FilesError || error instanceof FilegateError) && [400, 403, 404].includes(error.status))
+        // the content limits (too large, a format Filegate refuses) read like a missing picture too
+        if ((error instanceof FilesError || error instanceof FilegateError) && [400, 403, 404, 413, 415, 422].includes(error.status))
           throw new FilesError("not_found", 404);
         throw error;
       }

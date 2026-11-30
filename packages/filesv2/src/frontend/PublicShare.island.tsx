@@ -119,8 +119,8 @@ export default function PublicShareList(props: { token: string; share: PublicSha
       setBusy(null);
     }
   };
-  const address = (route: "preview" | "thumbnail", path: string) =>
-    `/share/filesv2/s/${encodeURIComponent(props.token)}/api/${route}?path=${encodeURIComponent(path)}`;
+  const picture = (size: "small" | "large", path: string) =>
+    `/share/filesv2/s/${encodeURIComponent(props.token)}/api/preview?size=${size}&path=${encodeURIComponent(path)}`;
   const file = singleFile(props.share);
   // a preview still being drawn answers 202: the picture tries again a few times, then the stage goes
   const [previewTry, setPreviewTry] = createSignal(0);
@@ -195,7 +195,7 @@ export default function PublicShareList(props: { token: string; share: PublicSha
                   ) : (
                     <PublicRow
                       sign={markOf(item)}
-                      picture={entryPictureKind(item.name) === "image" ? address("thumbnail", item.path) : undefined}
+                      picture={entryPictureKind(item.name) === "image" ? picture("small", item.path) : undefined}
                       name={item.name}
                       meta={bytes(item.size)}
                       end={
@@ -229,7 +229,7 @@ export default function PublicShareList(props: { token: string; share: PublicSha
               label={p().preview}
               picture={
                 <img
-                  src={`${address("preview", one().path)}${previewTry() ? `&try=${previewTry()}` : ""}`}
+                  src={`${picture("large", one().path)}${previewTry() ? `&try=${previewTry()}` : ""}`}
                   alt=""
                   decoding="async"
                   onError={previewFailed}
