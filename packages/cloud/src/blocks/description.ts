@@ -42,7 +42,11 @@ const scalar = (value: unknown) =>
  * The portable description of a data block, the same JSON Chat, Pulse, Notebooks and Code pages draw: blocks add no
  * drawing of their own. Yes and No are words of the reader's language; dates read in the reader's zone.
  */
-export function blockDescription(item: Chart | Stats | Table | PageDetail, words: { yes: string; no: string }, timeZone: string) {
+export function blockDescription(
+  item: Chart | Stats | Table | PageDetail,
+  words: { yes: string; no: string; unavailable?: string },
+  timeZone: string,
+) {
   switch (item.kind) {
     case "Chart":
       // Without values a chart keeps its frame and title and says why: the description's empty form.
@@ -51,15 +55,35 @@ export function blockDescription(item: Chart | Stats | Table | PageDetail, words
       return { block: "stats", items: item.items.map(({ value, ...stat }) => ({ ...stat, value: value ?? "—" })) };
     case "Table": {
       const columns = item.columns.map((column, index) => ({ ...column, id: "key" in column && column.key ? column.key : `c${index}` }));
-      const rows = (item.rows as readonly unknown[]).map((row) =>
-        Object.fromEntries(columns.map((column) => [column.id, scalar(cell(row, column))])),
-      );
+      // A reference reads as the title it carries for the reader and opens through Cloud; without a title it is one
+      // the reader may not see or one that is gone, and stays the neutral word without a link.
+      const refs: Record<string, Record<string, { type: string; id: string }>> = {};
+      const cellsOf = (row: unknown, key: string) =>
+        Object.fromEntries(
+          columns.map((column) => {
+            const value = cell(row, column);
+            if (column.type !== "ref") return [column.id, scalar(value)];
+            const type = blockDataAtPath(value, ["type"]);
+            const id = blockDataAtPath(value, ["id"]);
+            const title = blockDataAtPath(value, ["title"]);
+            if (typeof type !== "string" || typeof id !== "string") return [column.id, null];
+            if (typeof title !== "string" || !title.trim()) return [column.id, words.unavailable ?? "—"];
+            refs[key] = { ...refs[key], [column.id]: { type, id } };
+            return [column.id, title];
+          }),
+        );
+      const rows = (item.rows as readonly unknown[]).map((row, index) => cellsOf(row, String(index)));
+      const footer = "footer" in item && item.footer ? cellsOf(item.footer, "footer") : undefined;
       return {
         block: "table",
         title: item.title,
         ...(item.subtitle ? { subtitle: item.subtitle } : {}),
         ...(item.search ? { search: true } : {}),
         columns: columns.map(({ key: _key, path: _path, ...column }: (typeof columns)[number] & { path?: unknown }) => {
+          if (column.type === "ref") {
+            const { type: _type, ...plain } = column;
+            return plain;
+          }
           // A column without a type that holds only numbers reads as numbers: right-aligned, in the reader's language.
           const values = rows.map((row) => row[column.id]).filter((value) => value !== null && value !== undefined);
           const numeric = column.format !== undefined || (values.length > 0 && values.every((value) => typeof value === "number"));
@@ -67,6 +91,8 @@ export function blockDescription(item: Chart | Stats | Table | PageDetail, words
           return { ...column, ...(type ? { type } : {}), ...(type === "date" ? { timeZone } : {}) };
         }),
         rows,
+        ...(footer ? { footer } : {}),
+        ...(Object.keys(refs).length ? { refs } : {}),
       };
     }
     case "Detail":

@@ -198,6 +198,20 @@ notice closes. Treat Undo as its own mutation: reconcile with the server after
 it, and if the reversal is refused or fails, show the state the server kept
 and an error with the reason.
 
+`optimistic.create()` from `@k2b/stdlib/solid` implements these rules for
+changes to fields of server items. Read the server snapshot through
+`overlay.apply(items)` or `overlay.item(item)`, and start each change with
+`overlay.change(key, patch, action)`. The overlay works as follows:
+
+- Each field belongs to the newest change that set it.
+- It sends the changes to one item one after another.
+- A saved change stays until a snapshot confirms it, at most 30 seconds.
+- A failed change rolls back at once and then calls the required `onError`,
+  where the toast names the reason and offers `failure.retry()`.
+- `cancel()` takes a change back before the server answers.
+
+Spaces completes and reopens a task in the detail panel this way.
+
 The server remains authoritative. Reconcile the returned resource or reload
 the affected server-backed view after success. If that refresh fails, keep
 the optimistic result; the write already succeeded.

@@ -32,6 +32,8 @@ export {
   type NavGroup,
   type NavItem,
   type NavProps,
+  NavQuota,
+  type NavQuotaProps,
   type NavSearch,
   Notice,
   type NoticeProps,
@@ -98,6 +100,8 @@ export {
   Select,
   type SelectOption,
   type SelectProps,
+  Setting,
+  type SettingProps,
   Slider,
   type SliderProps,
   TagsInput,
@@ -156,6 +160,8 @@ export {
   type IconProps,
   Mark,
   type MarkProps,
+  Preview,
+  type PreviewProps,
   Progress,
   type ProgressProps,
   RangeBar,
@@ -185,6 +191,8 @@ export { type NavTree, type NavTreeGroup, type NavTreeNode, navTree } from "./na
 export { NowLine, type NowLineProps, nowIndex } from "./now-line";
 // The overlays: v2 shapes on the behaviour layer.
 export { type ConfirmOptions, confirm, Dialog, type DialogProps } from "./overlays";
+// The name of an open object in its pane's head, once its own head scrolled away.
+export { PaneName, type PaneNameProps } from "./pane-name";
 export { Popover, type PopoverPanelProps, type PopoverProps, type PopoverTipProps } from "./popover";
 // A main action with a menu of its other ways beside it.
 export { SplitButton, type SplitButtonProps } from "./split-button";
@@ -193,4 +201,4 @@ export { Disclosure, type DisclosureProps, Group, type GroupProps, Section, type
 export { type ShowToast, type ToastOptions, useToast } from "./toast";
 export { fontWeights, gripTolerance, hairline, heights, radii, type TypeRole, textEdge, typeRoles } from "./tokens";
 export type { Action, OnNavigate, Person, State, Status, TwoActions, Width } from "./types";
-export { UnsavedBar, type UnsavedBarProps } from "./unsaved-bar";
+export { UnsavedBar, type UnsavedBarProps, type UnsavedChanges } from "./unsaved-bar";
