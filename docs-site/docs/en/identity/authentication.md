@@ -211,6 +211,19 @@ The cookie is:
 - secure outside development;
 - valid for the configured `user.session.expiry_hours`.
 
+Next to it, the `cloud_sg` cookie holds the browser's session generation: a
+random value that Cloud replaces whenever it sets or clears this browser's
+session cookie. That covers sign-in, renewal, rotation after a password change
+or a sign-out of other browsers, sign-out (also the OAuth sign-out), and
+account deletion. The cookie holds no secret and grants nothing, so it is
+readable by scripts and not bound to `Secure` (`SameSite=Lax`): a forged value
+only makes page swaps load documents. Pages
+compare it with the generation that an early-fetched page was rendered under
+(`Nav-Generation` header), so a page fetched under an earlier session is never
+shown. Every change of the session cookie goes through the two helpers of the
+session service that start a new generation; a test fails when code sets or
+clears `session_token` elsewhere.
+
 On a browser marked as a [shared workstation](/en/docs/operations/shared-workstations),
 the cookie has no expiry and the session also ends after the configured idle
 minutes without real input. `AuthenticatedSession.data.idle` and the request

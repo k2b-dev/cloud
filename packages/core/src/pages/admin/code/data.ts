@@ -85,8 +85,10 @@ export function approvalReason(r: CodeReviewMessages, detail: CodeAdminApprovalD
 }
 
 export const statusText = (t: CodeAdminMessages, code: Pick<CodeAdminCode, "status" | "pauseReason">) =>
-  code.status === "paused" && code.pauseReason === "policy_changed"
-    ? t.pausedPolicy
-    : code.status === "paused" && code.pauseReason === "owner_not_found"
-      ? t.pausedOwner
-      : t.statusLabel({ s: code.status });
+  code.status === "paused" && code.pauseReason === "revoked"
+    ? t.pausedRevoked
+    : code.status === "paused" && code.pauseReason === "policy_changed"
+      ? t.pausedPolicy
+      : code.status === "paused" && code.pauseReason === "owner_not_found"
+        ? t.pausedOwner
+        : t.statusLabel({ s: code.status });
