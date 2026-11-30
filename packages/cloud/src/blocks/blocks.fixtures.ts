@@ -341,6 +341,10 @@ const dayView: Block[] = [
     items: [
       { label: "Wochenplan", href: "/spaces/plan", icon: "ti ti-notebook", color: "#7c3aed" },
       { label: "Lieferanten", href: "https://example.org/lieferanten", icon: "ti ti-truck" },
+    ],
+  },
+];
+
 /** The Grids record of the approved search mockup (cloud-dev/v2-global-search v9): its figures and its fields. */
 const recordView: Block[] = [
   {
