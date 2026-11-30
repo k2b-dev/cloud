@@ -1,6 +1,6 @@
-### Wait for a cleared search before choosing the archive
+### Wait for a history query, not one page of DOM rows
 
-- **What happened:** The Assistant history test repeatedly failed to select the archived view in WebKit. Current main has replaced the reported filter-menu choice with an archive tab.
-- **Root cause:** Suspected: the historical interaction overlapped the debounced search reset. The old test and its replacement selected the archived view immediately after clearing search, without observing the reset result. The historical menu failure has not been reproduced on the replacement interface. The first reset guard also assumed a native `dialog[open]` element, which v2 dialogs do not use, so it always timed out.
-- **Error class:** Browser assertions synchronized to an intermediate or unrelated state.
-- **Guard:** The All chats browser test scopes its row and selected-tab waits to the dialog and navigation role locators. It waits for all 20 fixture rows to return and layout to settle after clearing search, then checks the archive tab's selected state before restoring a chat. Existing test budgets remain unchanged.
+- **What happened:** The search-reset guard in #4921 made merge groups fail in both wide Assistant history cases: it expected 20 rows but WebKit rendered 21 or 25.
+- **Root cause:** The guard equated the API page size with the rendered row count. The virtual feed can load another page automatically and render a viewport-dependent window. A cleared query can therefore be ready with more than 20 rows. The historical menu-selection failure from #4911 remains unconfirmed on the replacement interface.
+- **Error class:** A virtualized list’s DOM size mistaken for query completion.
+- **Guard:** `waitForHistoryResults()` waits for the query-specific result total and the feed’s `aria-busy=false` state. The browser test uses it for the search and its reset, then observes the selected archive tab and restore action. The existing thousand-chat case separately guards bounded rendering. No production behavior, deadlines, sleeps, or retries change.
