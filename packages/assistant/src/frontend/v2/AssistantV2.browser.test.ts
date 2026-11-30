@@ -926,6 +926,9 @@ describe("Assistant on v2", () => {
           await settled(page);
           expect(await tab(panel, "Quellen").evaluate((element) => getComputedStyle(element).outlineStyle)).toBe("none");
         } else {
+          // The chat's way back leads to its Project and stands alone: the chat's own row names the chat, once.
+          expect(await page.locator('[data-k2-part="Back"]').textContent()).toContain("Buchhaltung 2026");
+          expect(await page.getByText("Rechnung 2026-118 prüfen", { exact: true }).filter({ visible: true }).count()).toBe(1);
           // No room beside the chat: its row names it and opens the same tabs as a sheet.
           // On the phone no panel names the alarm, so its row above the field stays.
           await page.locator(".assistant-wakeups").waitFor({ state: "visible" });
