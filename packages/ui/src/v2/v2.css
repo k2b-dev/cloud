@@ -573,23 +573,23 @@
    middle, and the line moves its content past them, as a head does. A column that starts with its content keeps
    the row of the buttons, so they never cover a word. */
 .k2-ui
-  .k2-ws-main:has(> .k2-pane > .k2-slot:first-child, > .k2-split > .k2-pane:first-child > .k2-slot:first-child):not(:has(> [data-slot="top"]))
+  .k2-ws-main:has(> .k2-pane > .k2-slot:first-child, > .k2-split > .k2-pane:first-child > .k2-slot:first-child):not(:has(> .k2-slot:where([data-slot="top"])))
   > [data-slot="head"][data-toggle-only]
   > :is(.k2-ws-toggle, .k2-ws-collapse) {
   position: absolute;
   margin: 0;
   top: calc((var(--k2-ws-line, var(--k2-h-head)) - var(--k2-h-control)) / 2);
 }
-.k2-ui .k2-ws-main:has(> .k2-pane > [data-slot="status"]:first-child, > .k2-split > .k2-pane:first-child > [data-slot="status"]:first-child) {
+.k2-ui .k2-ws-main:has(> .k2-pane > .k2-slot:where([data-slot="status"]):first-child, > .k2-split > .k2-pane:first-child > .k2-slot:where([data-slot="status"]):first-child) {
   --k2-ws-line: var(--k2-h-status);
 }
-.k2-ui .k2-ws-main:has(> [data-slot="head"][data-toggle-only]):not(:has(> [data-slot="top"])) > .k2-pane > .k2-slot:first-child > :is(.k2-bar, .k2-fbar),
-.k2-ui .k2-ws-main:has(> [data-slot="head"][data-toggle-only]):not(:has(> [data-slot="top"])) > .k2-split > .k2-pane:first-child > .k2-slot:first-child > :is(.k2-bar, .k2-fbar) {
+.k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="head"])[data-toggle-only]):not(:has(> .k2-slot:where([data-slot="top"]))) > .k2-pane > .k2-slot:first-child > :is(.k2-bar, .k2-fbar),
+.k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="head"])[data-toggle-only]):not(:has(> .k2-slot:where([data-slot="top"]))) > .k2-split > .k2-pane:first-child > .k2-slot:first-child > :is(.k2-bar, .k2-fbar) {
   padding-left: calc(var(--k2-edge) + var(--k2-ws-drawer, 0) * (var(--k2-h-control) + 8px - 10px));
 }
 /* A workspace without a head but with a `top`: the buttons stand at the start of the top, on its first line, and the
    top moves its content past them while they show (the sidebar a drawer, or put away): no row only for them. */
-.k2-ui .k2-ws-main:has(> [data-slot="top"]) > [data-slot="head"][data-toggle-only] > :is(.k2-ws-toggle, .k2-ws-collapse) {
+.k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="top"])) > [data-slot="head"][data-toggle-only] > :is(.k2-ws-toggle, .k2-ws-collapse) {
   position: absolute;
   margin: 0;
   top: calc((var(--k2-h-head) - var(--k2-h-control)) / 2);
@@ -1183,7 +1183,7 @@
    info) the detail keeps the head's 56 px, so the two lines meet, and alone it keeps them too, so nothing moves when
    its context opens. */
 .k2-ui
-  .k2-split:has(> .k2-pane > :is([data-slot="status"], [data-slot="head"][data-block="row"]):first-child)
+  .k2-split:has(> .k2-pane > .k2-slot:is(:where([data-slot="status"]), :where([data-slot="head"])[data-block="row"]):first-child)
   > .k2-pane[data-detail]
   > [data-slot="head"]
   > .k2-bar {
@@ -6141,7 +6141,7 @@
 /* beside a pane that starts with its status row (a list), the tabs take the status row's 52 px, so their line meets
    the list's (K1), as a detail's head does; on the phone the panes stand one at a time, and the tabs keep 44 px (in
    the phone's query below) */
-.k2-ui .k2-split:has(> .k2-pane > [data-slot="status"]:first-child) > .k2-pane > [data-slot="head"] > .k2-tabs-nav {
+.k2-ui .k2-split:has(> .k2-pane > .k2-slot:where([data-slot="status"]):first-child) > .k2-pane > [data-slot="head"] > .k2-tabs-nav {
   height: var(--k2-h-status);
 }
 .k2-ui .k2-tabs {
@@ -6238,11 +6238,11 @@
   font-size: 14px;
   color: var(--k2-n400);
 }
-/* A folded place and the chevron before it keep no room and make no overflow; their scrollWidth still says how wide
-   they would be. "…" is laid out the same way while it holds nothing (`data-fold="0"`), and while it holds every place
+/* one primitive: Path draws each chevron, place and "…" itself, so no island stands between them. A folded place and
+   the chevron before it keep no room and make no overflow; their scrollWidth still says how wide they would be. "…" is laid out the same way while it holds nothing (`data-fold="0"`), and while it holds every place
    (`data-fold="2"`) the chevron before it, after the first place, leaves too. */
 .k2-ui .k2-path > [data-folded],
-.k2-ui .k2-path > .k2-icon:has(+ [data-folded]),
+.k2-ui .k2-path > .k2-icon:has(+ .k2-path-step:where([data-folded])),
 .k2-ui .k2-path[data-fold="0"] > .k2-path-fold,
 .k2-ui .k2-path:is([data-fold="0"], [data-fold="2"]) > .k2-icon:has(+ .k2-path-fold) {
   position: absolute;
@@ -6275,6 +6275,7 @@
   width: max-content;
   max-width: var(--k2-start-least);
 }
+/* one primitive: Path draws its "…" and the chevron before it */
 .k2-ui .k2-bar[data-k2-measuring] > .k2-bar-start > .k2-path > :is(.k2-path-fold, .k2-icon:has(+ .k2-path-fold)) {
   display: none;
 }
@@ -7190,7 +7191,7 @@
 }
 /* A dialog about one thing carries its sign (32 px, as leading a row of two lines) and one quiet line of facts under
    the title; the head then grows with them and starts at their top, never cut to the bar's height. */
-.k2-ui .k2-dialog > [data-slot="head"] > .k2-bar:has(> [data-sign]) {
+.k2-ui .k2-dialog > [data-slot="head"] > .k2-bar:has(> .k2-bar-start:where([data-sign])) {
   height: auto;
   min-height: var(--k2-h-head);
   align-items: flex-start;
@@ -7204,7 +7205,7 @@
   min-width: 0;
 }
 /* the close button keeps its room at the top right, beside the first line of the name */
-.k2-ui .k2-dialog > [data-slot="head"] > .k2-bar:has(> [data-sign]) > .k2-bar-end {
+.k2-ui .k2-dialog > [data-slot="head"] > .k2-bar:has(> .k2-bar-start:where([data-sign])) > .k2-bar-end {
   flex: none;
   align-self: flex-start;
 }
@@ -8032,12 +8033,12 @@
   border-start-end-radius: 0;
   border-end-end-radius: 0;
 }
-.k2-ui .k2-split-btn > .k2-btn[aria-haspopup]:not(:has(> [data-name="dots"])) {
+.k2-ui .k2-split-btn > .k2-btn[aria-haspopup]:not(:has(> .k2-icon:where([data-name="dots"]))) {
   width: 28px;
   border-start-start-radius: 0;
   border-end-start-radius: 0;
 }
-.k2-ui .k2-split-btn > .k2-btn:has(> [data-name="dots"]) {
+.k2-ui .k2-split-btn > .k2-btn:has(> .k2-icon:where([data-name="dots"])) {
   display: none;
 }
 
@@ -8149,15 +8150,15 @@
   }
   /* With a `top`, the main column is the page's scroll instead, so the top scrolls away with the list above it; the
      split under it grows with its panes. While a detail is the page, the top gives way, as the list does. */
-  .k2-ui .k2-ws-main:has(> [data-slot="top"]) {
+  .k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="top"])) {
     overflow: hidden auto;
     overscroll-behavior: contain;
     scrollbar-width: none;
   }
-  .k2-ui .k2-ws-main:has(> [data-slot="top"])::-webkit-scrollbar {
+  .k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="top"]))::-webkit-scrollbar {
     display: none;
   }
-  .k2-ui .k2-ws-main:has(> [data-slot="top"]) > .k2-split {
+  .k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="top"])) > .k2-split {
     flex: none;
     overflow: visible;
   }
@@ -8181,7 +8182,7 @@
   /* the place of a detail that is not open: the list is the page (with no line after it) */
   /* one primitive: Pane.Split puts a seam after every pane */
   .k2-ui .k2-split > [data-detail-empty],
-  .k2-ui .k2-split > .k2-seam:has(+ [data-detail-empty]) {
+  .k2-ui .k2-split > .k2-seam:has(+ .k2-pane:where([data-detail-empty])) {
     display: none;
   }
   .k2-ui .k2-split:not(:has(> .k2-pane[data-detail])) > .k2-pane > .k2-scroll {
@@ -8221,12 +8222,12 @@
     display: flex;
   }
   /* a detail with its way back has one way back: its head's close x (`Button closes`) leaves the head here */
-  .k2-ui .k2-pane[data-detail]:has(> [data-k2-part="Back"]) > [data-slot="head"] > .k2-bar > .k2-bar-end > [data-closes] {
+  .k2-ui .k2-pane[data-detail]:has(> .k2-pane-back) > [data-slot="head"] > .k2-bar > .k2-bar-end > [data-closes] {
     display: none;
   }
   /* while a detail with its way back is the page, the head of the workspace (its views) gives way: the way back is
      the one thing above the detail, and the platform may show it in its own bar ([data-k2-part="Back"]) */
-  .k2-ui .k2-ws-main:has(.k2-pane[data-detail] > [data-k2-part="Back"]) > [data-slot="head"] {
+  .k2-ui .k2-ws-main:has(.k2-pane[data-detail] > .k2-pane-back) > [data-slot="head"] {
     display: none;
   }
   /* the open entry is a page of its own here: its head is 52 px for one line of title, as everywhere on the phone */
@@ -8235,7 +8236,7 @@
     min-height: var(--k2-h-status);
   }
   /* one pane at a time: a pane's tabs keep their own 44 px, with no list beside them to meet */
-  .k2-ui .k2-split:has(> .k2-pane > [data-slot="status"]:first-child) > .k2-pane > [data-slot="head"] > .k2-tabs-nav {
+  .k2-ui .k2-split:has(> .k2-pane > .k2-slot:where([data-slot="status"]):first-child) > .k2-pane > [data-slot="head"] > .k2-tabs-nav {
     height: var(--k2-h-tabs);
   }
   /* panes stand one under the other: the seam is the line between them, so the last line inside a pane gives way */
@@ -8341,25 +8342,25 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .k2-ui[data-k2-host-search] [data-slot="head"]:not([data-block]) > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > :not(.k2-input[data-search], [data-floats]))) {
+  .k2-ui[data-k2-host-search] [data-slot="head"]:not([data-block]) > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))) {
     height: 0;
     padding-block: 0;
     border-bottom: 0;
   }
-  .k2-ui[data-k2-host-search] [data-slot="head"]:not([data-block]) > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > :not(.k2-input[data-search], [data-floats]))):not(:focus-within) {
+  .k2-ui[data-k2-host-search] [data-slot="head"]:not([data-block]) > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):not(:focus-within) {
     overflow: hidden;
   }
-  .k2-ui[data-k2-host-search] [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > :not(.k2-input[data-search], [data-floats]))) {
+  .k2-ui[data-k2-host-search] [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))) {
     grid-template-rows: 0 auto;
   }
-  .k2-ui[data-k2-host-search] [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > :not(.k2-input[data-search], [data-floats]))):not(:focus-within) > :is(.k2-bar-start, .k2-bar-end) {
+  .k2-ui[data-k2-host-search] [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):not(:focus-within) > :is(.k2-bar-start, .k2-bar-end) {
     min-height: 0;
     overflow: hidden;
   }
-  .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > :not(.k2-input[data-search], [data-floats]))):has(> .k2-bar-end > .k2-input[data-search])::after {
+  .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):has(> .k2-bar-end > .k2-input[data-search])::after {
     content: none;
   }
-  .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > :not(.k2-input[data-search], [data-floats]))) > .k2-bar-end > .k2-input[data-search]:is(:focus-within, [data-filled], [data-held]) {
+  .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))) > .k2-bar-end > .k2-input[data-search]:is(:focus-within, [data-filled], [data-held]) {
     top: calc((var(--k2-h-status) - var(--k2-h-control)) / 2);
   }
   /* a head block keeps its own height: its toolbar stands under the tabs (#4537) */
@@ -8431,8 +8432,10 @@
     display: none;
   }
   /* a head that only shows where the page stands gives way to the phone bar of the shell; with a search or any other
-     control it keeps its bar and lets only the path go (the main action the floating button repeats does not count) */
-  .k2-ui [data-slot="head"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > :not([data-floats]))) {
+     control it keeps its bar and lets only the path go (the main action the floating button repeats does not count).
+     A control is a v2 part (`[data-k2-part]`): a question about any child would make WebKit ask it again for every
+     node any page inserts (island-css cost, #4860). */
+  .k2-ui [data-slot="head"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not([data-floats]))) {
     display: none;
   }
   .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-start:has(> .k2-path) {
@@ -10141,10 +10144,10 @@
 /* A split button that floats on the phone: the floating button stands for its main way, so the head keeps the other
    ways behind their own "…" (no way is lost). */
 @media not all and (min-width: 768px) {
-  .k2-ui .k2-split-btn[data-split-floats] > .k2-btn:not(:has(> [data-name="dots"])) {
+  .k2-ui .k2-split-btn[data-split-floats] > .k2-btn:not(:has(> .k2-icon:where([data-name="dots"]))) {
     display: none;
   }
-  .k2-ui .k2-split-btn[data-split-floats] > .k2-btn:has(> [data-name="dots"]) {
+  .k2-ui .k2-split-btn[data-split-floats] > .k2-btn:has(> .k2-icon:where([data-name="dots"])) {
     display: inline-flex;
   }
 }
