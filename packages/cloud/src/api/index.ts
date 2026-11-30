@@ -46,7 +46,6 @@ import { appDiscoveryRoutes } from "./apps";
 import { createAuthRoutes } from "./auth";
 import { createCapabilityRoutes } from "./capabilities";
 import geoRoutes from "./geo";
-import { createHelpRoutes } from "./help";
 import { createIpCountryRoutes } from "./ip-country";
 import { createMcpRoutes } from "./mcp";
 import meRoutes from "./me";
@@ -80,7 +79,6 @@ const buildCoreApi = (options: CoreApiOptions) => {
   const searchRoutes = createSearchRoutes();
   const capabilityRoutes = createCapabilityRoutes();
   const mcpRoutes = createMcpRoutes();
-  const helpRoutes = createHelpRoutes();
   const approvalPreferenceRoutes = createAiApprovalPreferenceRoutes();
   const widgetRoutes = createWidgetRoutes();
   return new Hono()
@@ -124,7 +122,6 @@ const buildCoreApi = (options: CoreApiOptions) => {
     .route("/ai/skills", aiSkillsRoutes)
     .route("/_internal/ai/code", createCodeCapabilityRoutes({ runner: options.codeChatRunner }))
     .route("/ai", aiRoutes)
-    .route("/", helpRoutes)
     .route("/", capabilityRoutes)
     .route("/", mcpRoutes)
     .route("/", widgetRoutes)

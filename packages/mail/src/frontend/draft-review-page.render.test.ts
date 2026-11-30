@@ -5,7 +5,6 @@ import { join } from "node:path";
 import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
-import * as layoutHelp from "@k2b/cloud/ssr/help";
 import { err, fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { stubRailSnapshot } from "../../../../tests/fixtures/rail-snapshot";
@@ -65,7 +64,6 @@ let canWrite: boolean;
 beforeEach(() => {
   canWrite = false;
   spies.push(stubRailSnapshot());
-  spies.push(spyOn(layoutHelp, "preloadLayoutHelp").mockResolvedValue(null));
   spies.push(spyOn(services.coreSettings, "get").mockResolvedValue("https://cloud.example.test"));
   spies.push(spyOn(services, "get").mockResolvedValue("https://cloud.example.test"));
   spies.push(

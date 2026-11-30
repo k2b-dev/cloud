@@ -5,7 +5,6 @@ import apiRoutes from "./api";
 import { gridsCapabilities } from "./capabilities";
 import { app, ssr } from "./config";
 import pageRoutes, { adminRoutes, customAppRoutes, publicRoutes } from "./frontend";
-import { gridsHelp } from "./help";
 import { migrate } from "./migrate";
 import { gridsRuntime } from "./runtime";
 import { gridsService } from "./service";
@@ -27,7 +26,6 @@ router.get("/apps/*", auth.requireRole("*"), (c) => ssr.error(c, 404, { layout: 
 const result = await app.start({
   capabilities: gridsCapabilities,
   fetch: router.fetch,
-  help: gridsHelp,
   openapi: apiRoutes,
   lifecycle: {
     setup: async () => {

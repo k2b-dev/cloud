@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { httpAppIds } from "../../../../scripts/workspace";
 import type { AppAppearance, RuntimeAppMeta } from "../contracts/app";
-import { appAccentStyle, appAppearanceStyle, appBarGrounds, appBarIconStyle, appV2InkStyle, resolveCurrentApp } from "./app-appearance";
+import { appAccentStyle, appAppearanceStyle, appBarGrounds, appBarIconStyle, appV2InkStyle } from "./app-appearance";
 import { appV2Ink, contrastRatio, mixHex } from "./app-color";
 import { appIconTone, appTileStyle, declaredIconColor } from "./app-icon-style";
 
@@ -80,17 +80,6 @@ test("appearance helpers reject invalid accents before emitting any CSS", () => 
     // @ts-expect-error Exercise unvalidated runtime input at the CSS emission boundary.
     expect(appAppearanceStyle(accent === undefined ? undefined : { accent })).toBeUndefined();
   }
-});
-
-test("only Core's exact full-page Help routes belong to the app named in the URL", () => {
-  for (const id of ["spaces", "timetrack"]) {
-    expect(resolveCurrentApp(apps, `/help/apps/${id}`)?.id).toBe(id);
-    expect(resolveCurrentApp(apps, `/help/apps/${id}/start/`)?.id).toBe(id);
-  }
-  for (const path of ["/help", "/help/apps", "/help/apps/spaces/a/b", "/helpx/apps/spaces", "/help/apps/missing"])
-    expect(resolveCurrentApp(apps, path)?.id).toBe("core");
-  expect(resolveCurrentApp(apps, "/app/timetrack")?.id).toBe("timetrack");
-  expect(resolveCurrentApp(apps, "/app/spaces/help/start")?.id).toBe("spaces");
 });
 
 test("built-in appearances are read from every app that declares one, Notebooks' yellow among them", () => {

@@ -3,7 +3,6 @@ import { appAccessAuthority } from "@k2b/cloud/services";
 import { Layout } from "@k2b/cloud/ssr";
 import { ssr } from "../../config";
 import { ResourceShortIdSchema } from "../../contracts";
-import { spacesPageHelp } from "../../help";
 import { spacesService } from "../../service";
 import { isEstimateSuggestionAvailable } from "../../service/estimate-suggestion";
 import { isMailInvitationIntegrationAvailable } from "../../service/mail-integration";
@@ -55,13 +54,7 @@ export default ssr<AuthContext>(async (c) => {
     });
 
   return () => (
-    <Layout
-      context={{ scope: { type: "spaces.space", id: state.space.id } }}
-      c={c}
-      help={spacesPageHelp.workspace}
-      fullWidth
-      title={state.title}
-    >
+    <Layout context={{ scope: { type: "spaces.space", id: state.space.id } }} c={c} fullWidth title={state.title}>
       <SpacesWorkspace
         userId={user.id}
         state={state}

@@ -1048,7 +1048,7 @@ export const migrateCloudAi = async (): Promise<void> => {
     ON ai.memories USING GIN(search_document)
   `.simple();
   // Prompt relevance matches word stems. A memory's language is unknown, so it holds English and German
-  // stems (Cloud's UI languages, as in help search); search_document stays for explicit memory search.
+  // stems (Cloud's UI languages); search_document stays for explicit memory search.
   // No GIN index: relevance is ranked within one user's memories, which idx_ai_memories_user_active
   // bounds, while a global index would scan every user's matches for common words.
   await sql`

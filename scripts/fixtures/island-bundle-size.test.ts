@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
 import { basename, resolve } from "node:path";
-import { panelIslandEntries } from "./help-panel";
 import { islandBundleSize } from "./island-bundle-size";
 import { buildIslandClosure } from "./island-closure";
 
-// The /panel islands reach @k2b/ssr's mount runtime through @k2b/ui's Button and @k2b/ssr/nav, but use none of its
+const panelIslandEntries = [resolve(import.meta.dir, "../../packages/cloud/src/ssr/GlobalSearchTrigger.tsx")];
+
+// The search island reaches @k2b/ssr's mount runtime through @k2b/ui's Button and @k2b/ssr/nav, but use none of its
 // code: a change there is dead code for this closure, the case that moved the measured size by tens of bytes (#2875).
 const mount = resolve(import.meta.dir, "../../packages/ssr/src/mount.ts");
 const source = await Bun.file(mount).text();

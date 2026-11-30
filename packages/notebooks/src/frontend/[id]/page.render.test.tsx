@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import * as cloudServices from "@k2b/cloud/services";
-import * as layoutHelp from "@k2b/cloud/ssr/help";
 import { Hono } from "hono";
 import { fromJSON } from "seroval";
 import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
@@ -68,7 +67,6 @@ afterEach(() => {
 let railSnapshot: ReturnType<typeof stubRailSnapshot>;
 beforeEach(() => {
   railSnapshot = stubRailSnapshot();
-  spies.push(spyOn(layoutHelp, "preloadLayoutHelp").mockResolvedValue(null));
 });
 afterEach(() => railSnapshot.mockRestore());
 

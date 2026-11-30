@@ -318,7 +318,7 @@ let server: ReturnType<typeof Bun.serve>;
 const geometryScript = `window.headGeometry = () => Array.from(document.querySelectorAll('.k2b-app-workspace__head-views,.k2b-app-workspace__head-filters,.k2b-app-workspace__head-actions,[data-workspace-primary],.spaces-sidebar-list .k2b-app-workspace__sidebar-item:not([data-sidebar-mode=collapsed])')).map(e => {const r=e.getBoundingClientRect(); return {class:e.className.trim().split(/\\s+/).sort().join(" "),x:r.x,y:r.y,width:r.width,height:r.height}});`;
 /**
  * `?shell=1` lays the page out like Cloud's signed-in shell from 1024 px: a 56 px rail, the card spacing, and the
- * window as the app host. `&panel=416` adds Cloud's panel column (Help or Assistant), which makes the app area beside
+ * window as the app host. `&panel=416` adds Cloud's panel column (Assistant), which makes the app area beside
  * it the host. Without `shell`, the window is the app area.
  */
 const shell = (url: URL, html: string) => {

@@ -13,17 +13,6 @@ test("document metadata requires explicit resolver opt-in", () => {
   expect(resolveDslQueryToQueryPlan(parseOk("from table Orders\nselect documentCount() as docs"), defaultContext()).ok).toBe(false);
 });
 
-test("published GQL help examples parse without a formula wrapper in filters", async () => {
-  for (const locale of ["en", "de"]) {
-    const source = await Bun.file(`${import.meta.dir}/../help/documents/${locale}/grids-gql.help.md`).text();
-    const blocks = [...source.matchAll(/```gql\n([\s\S]*?)```/g)]
-      .map((match) => match[1]!)
-      .filter((block) => block.includes("documentCount("));
-    expect(blocks.length).toBeGreaterThan(0);
-    for (const block of blocks) parseOk(block);
-  }
-});
-
 test("document metadata selects and predicates compile as indexed record membership subqueries", () => {
   const ast = parseOk(
     "from table Orders\nselect documentCount('sepa-xml') as exports, latestDocumentAt('sepa-xml') as latest\nwhere documentCount('sepa-xml') = 0",

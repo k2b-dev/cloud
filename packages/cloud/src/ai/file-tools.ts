@@ -189,7 +189,7 @@ export const createCloudAiReadFileTool = () => {
     const skillFile = skillPath !== null && skillPath.length > 0 && ctx.skillFiles ? await ctx.skillFiles.read(skillPath) : null;
     if (skillPath !== null && !skillFile)
       throw new Error(
-        `Skill file unavailable in this turn: ${path}. Call load_skill for the Skill again, then read a returned file path. If loading is denied or the file is still absent, use available Help instead.`,
+        `Skill file unavailable in this turn: ${path}. Call load_skill for the Skill again, then read a returned file path. If loading is denied or the file is still absent, explain the missing reference instead of guessing.`,
       );
     const mountedFile = projectFile ?? skillFile;
     const snapshotRequired = projectPath === null && skillPath === null && (ctx.attachedFilePaths?.has(path) ?? false);

@@ -5,7 +5,6 @@ import { ipaSyncWidgetHandler } from "./api/widgets";
 import { ipaHosts } from "./backend";
 import { app, ssr } from "./config";
 import adminPageRoutes from "./frontend";
-import { ipaHostsHelp } from "./help";
 import { migrate } from "./migrate";
 import { ipaHostsService } from "./service";
 
@@ -19,7 +18,6 @@ router.get("/admin/ipa-hosts/*", auth.requireRole("*"), (c) => ssr.error(c, 404)
 
 export default await app.start({
   fetch: router.fetch,
-  help: ipaHostsHelp,
   openapi: apiRoutes,
   widgets: { sync: ipaSyncWidgetHandler },
   lifecycle: {

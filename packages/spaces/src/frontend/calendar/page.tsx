@@ -3,7 +3,6 @@ import { logger } from "@k2b/cloud/services";
 import { Layout } from "@k2b/cloud/ssr";
 import { dates } from "@k2b/stdlib";
 import { ssr } from "../../config";
-import { spacesPageHelp } from "../../help";
 import { loadCalendarEvents, loadCalendarSources } from "../../service/calendar-view";
 import { loadSpacesSidebar } from "../../service/overview";
 import { spaceMessages } from "../[id]/messages";
@@ -82,7 +81,6 @@ export default ssr<AuthContext>(async (c) => {
   return () => (
     <Layout
       c={c}
-      help={spacesPageHelp.calendar}
       fullWidth
       title={[
         { title: spaceMessages.resolve([locale]).t.start, href: "/" },

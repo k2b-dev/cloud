@@ -78,7 +78,7 @@ describe("OAuth authorization pages", () => {
     expect(body).toContain(sample.cli.clientId);
     for (const scope of [
       "Identify your Cloud account",
-      "Read data and Help available to your account",
+      "Read data available to your account",
       "Perform changes available to your account",
       "Stay connected until you revoke access",
     ])

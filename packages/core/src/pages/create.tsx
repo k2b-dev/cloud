@@ -40,8 +40,7 @@ import { afterSignInHref, isReauthenticationRequest, resolveAuthenticatedLoginRe
 import newPasswordPage from "./auth/new-password/page";
 import loginPage from "./auth/page";
 import passwordResetPage from "./auth/password-reset/page";
-import helpPanelPage from "./help/panel.page";
-import registeredHelpPage from "./help/registered.page";
+import { redirectFormerHelp } from "./former-help";
 import { makeLegalPage } from "./legal/page-handler";
 import activityPage from "./me/activity.page";
 import notificationsPage from "./me/notifications.page";
@@ -88,9 +87,8 @@ export const createPagesRouter = (options?: { brandingPublicDir?: string }): Hon
       const configured = await coreSettings.get<string>("app.home_path");
       return c.redirect(resolveHomePath(configured), 302);
     })
-    .get("/panel", auth.requireRole("authenticated", ssr.access), ...helpPanelPage)
-    .get("/help/apps/:appId", auth.requireRole("authenticated", ssr.access), ...registeredHelpPage)
-    .get("/help/apps/:appId/:topic", auth.requireRole("authenticated", ssr.access), ...registeredHelpPage)
+    .get("/help/apps/:appId", auth.requireRole("authenticated", ssr.access), redirectFormerHelp)
+    .get("/help/apps/:appId/:topic", auth.requireRole("authenticated", ssr.access), redirectFormerHelp)
     // Serve the installer from the currently deployed Core bundle, rather than
     // piping a mutable branch artifact into a user's shell.
     .get("/cli", (c) => c.body(cliInstaller, 200, { "Content-Type": "text/x-shellscript; charset=utf-8" }))

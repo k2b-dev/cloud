@@ -1,5 +1,5 @@
 import type { DateContext } from "@k2b/stdlib";
-import { Button, ButtonLink, toast, useLocale } from "@k2b/ui";
+import { Button, toast, useLocale } from "@k2b/ui";
 import { createSignal, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { errorMessage, useChatMessages } from "./chat-dialog";
 import { untilLabel } from "./chat-format";
@@ -7,8 +7,6 @@ import { type DeviceNotice, deviceNoticeCookie } from "./device-notice";
 
 /** Remembers "Not now" on this device only; another device asks again. */
 export const NOTIFICATION_ASK_KEY = "chat:notifications-ask-dismissed";
-/** The Help topic that explains notifications, including the Home Screen on iPhone. */
-export const NOTIFICATION_HELP_HREF = "/help/apps/chat/chat-notifications";
 /** Quiet time can end on its own; the line checks again at least this often while the list is open. */
 const RECHECK_MS = 5 * 60_000;
 
@@ -156,11 +154,6 @@ export default function ChatDeviceNotice(props: ChatDeviceNoticeProps): JSX.Elem
           <i class="ti ti-device-mobile" aria-hidden="true" />
           <div class="chat-device-notice__body">
             <span class="chat-device-notice__text">{t().iphoneHint}</span>
-            <div class="chat-device-notice__actions">
-              <ButtonLink href={NOTIFICATION_HELP_HREF} variant="text" size="xs">
-                {t().howItWorks}
-              </ButtonLink>
-            </div>
           </div>
         </div>
       </Match>

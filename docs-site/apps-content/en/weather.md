@@ -47,13 +47,12 @@ data according to the configured cache duration.
 ## How Weather fits Cloud
 
 Weather owns location and forecast behavior. It uses Cloud for user identity,
-application settings, dashboard widgets, API publication, capability
-registration, and the shared in-product Help surface.
+application settings, dashboard widgets, API publication, and capability
+registration.
 
-## Find detailed product help
+## Related developer documentation
 
-Open **Help** inside Weather for saved locations, forecast views, displays, and
-troubleshooting. Developers can read [App capabilities](/en/docs/platform/capabilities),
+Developers can read [App capabilities](/en/docs/platform/capabilities),
 [Application settings](/en/docs/platform/settings), and
 [Dashboard widgets](/en/docs/platform/dashboard-widgets) for the shared
 contracts Weather adopts.

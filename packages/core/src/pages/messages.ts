@@ -4,18 +4,12 @@ export const corePageMessages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
-      help: "Help",
-      helpUnavailable: "Help is not currently available.",
-      helpTitle: ({ appName }: { appName: string }) => `${appName} help`,
       terms: "Terms of Service",
       privacy: "Privacy Policy",
       imprint: "Imprint",
       legalNotConfigured: ({ title }: { title: string }) => `${title} is not configured. An administrator can add it in`,
     },
     de: {
-      help: "Hilfe",
-      helpUnavailable: "Die Hilfe ist derzeit nicht verfügbar.",
-      helpTitle: ({ appName }) => `${appName}-Hilfe`,
       terms: "Nutzungsbedingungen",
       privacy: "Datenschutzerklärung",
       imprint: "Impressum",

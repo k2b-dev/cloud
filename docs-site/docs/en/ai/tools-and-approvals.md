@@ -476,19 +476,6 @@ Clients that collect surveys or drafts can validate their results with
 `CloudAiSurveyOutputSchema` and `CloudAiTextEditorOutputSchema` from
 `@k2b/cloud/ai/browser` before submitting them.
 
-## Search product Help
-
-A user-backed personal chat on a tool-capable model resolves `search_help` and
-`read_help` dynamically from app-owned Help registration. They do not require
-Capability discovery because static product guidance is separate from
-executable operations. The tools query the shared PostgreSQL Help service when called. A Help failure
-stays local to that call and may be retried. Use concise search terms in the
-request language; optional BM25 improves ranking without adding tools. The
-tools search and read as the chat's user, so they never return Help of an
-application that user may not see. See
-[In-product Help](/en/docs/platform/help) for the owning declaration and
-[who can read Help](/en/docs/platform/help#who-can-read-help).
-
 ## Discover and load tools
 
 A personal chat uses the live capability catalog through its default tool

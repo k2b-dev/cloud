@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import type { Browser } from "playwright";
-import { panelEndState } from "../../../../scripts/perf-baseline/panel-probe";
 import { browserName, launchBrowser } from "../../../ui/test/browser";
 import { recordPageChangeNetwork } from "./page-change-network";
 import { installPageChangeProbe, pageChangeKey } from "./page-change-probe";
@@ -242,7 +241,7 @@ test("an error document containing matching markup is never a successful destina
 const errorSetup = async () => {
   const state = await setup();
   await state.page.addInitScript({
-    content: `(${installPageChangeProbe.toString()})({key:${JSON.stringify(pageChangeKey)},panel:${panelEndState.toString()}})`,
+    content: `(${installPageChangeProbe.toString()})({key:${JSON.stringify(pageChangeKey)}})`,
   });
   await state.page.goto(new URL("/isolated", server.url).href);
   return state;

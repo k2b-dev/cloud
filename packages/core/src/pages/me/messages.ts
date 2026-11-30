@@ -142,7 +142,7 @@ export const accountMessages = i18n.define({
       pwaRemoveTitle: "Remove device",
       pwaRemoveConfirm: ({ name }: { name: string }) => `Remove ${name}? The app on that device is signed out at once.`,
       pwaRemoved: "Device removed",
-      cloudMcpDescription: "Connect agents to the live Capabilities and registered Help of this Cloud instance.",
+      cloudMcpDescription: "Connect agents to the live Capabilities of this Cloud instance.",
       mcpOauthNotice:
         "Browser login registers a public OAuth client automatically. Review the client name, requested scopes, callback host, and this Cloud resource before allowing access.",
       mcpApiKeyBefore: "If your MCP client does not support browser login, create an API key below and set it as",
@@ -669,7 +669,7 @@ export const accountMessages = i18n.define({
       pwaRemoveTitle: "Gerät entfernen",
       pwaRemoveConfirm: ({ name }: { name: string }) => `${name} entfernen? Die App auf diesem Gerät wird sofort abgemeldet.`,
       pwaRemoved: "Gerät entfernt",
-      cloudMcpDescription: "Verbinde Agenten mit den aktuellen Capabilities und der registrierten Hilfe dieser Cloud-Instanz.",
+      cloudMcpDescription: "Verbinde Agenten mit den aktuellen Capabilities dieser Cloud-Instanz.",
       mcpOauthNotice:
         "Bei der Browser-Anmeldung wird automatisch ein öffentlicher OAuth-Client registriert. Prüfe vor der Freigabe den Clientnamen, die angeforderten Berechtigungen, den Callback-Host und diese Cloud-Ressource.",
       mcpApiKeyBefore:

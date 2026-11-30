@@ -774,8 +774,7 @@ confidential event data never appears, and it needs read access. Results are
 cached for five minutes; a read of one kind that is not cached counts against
 the hourly SQL quota.
 
-Run `cld pulse --help` for current commands and open **Help** inside Pulse for
-source setup, data types, and recovery.
+Run `cld pulse --help` for current commands.
 
 ### Base settings
 

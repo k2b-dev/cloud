@@ -726,7 +726,7 @@ Use the application's normal locale catalog for these labels.
 
 Set `scope: "selection"` for actions on the currently selected object. Page-level
 actions, such as creating a note or searching a notebook, omit it (the default
-is `"page"`). Selection actions appear first in the palette and Layout Help.
+is `"page"`). Selection actions appear first in the palette.
 Within each scope, registration order is preserved: register the most useful
 actions first. This affects presentation only; it never resolves a shortcut
 conflict or grants permission. Remove selection actions when the object closes.
@@ -799,7 +799,7 @@ elsewhere. Commands in the server capability catalog do not declare shortcuts.
 Cloud's layout owns keyboard dispatch; applications must not add a separate
 shortcut listener or registry.
 
-The search palette and Layout Help display the same currently registered
+The search palette displays the same currently registered
 shortcuts. Duplicate command IDs are unavailable until ownership is unique.
 Conflicting key combinations remain clickable commands but have no active
 shortcut or shortcut label until the conflict disappears. Remove registrations
@@ -870,7 +870,7 @@ application island:
 
 - `collectContextAwareCommands()` returns the currently registered actions.
 - `contextCommandsWithShortcuts()` applies the same shortcut conflict rules as
-  the palette and Help.
+  the palette.
 - `registerGlobalSearchHost(handler)` captures search requests; call its returned
   cleanup function after the test.
 - `readWorkspaceNavigation()` reads the active application's mobile navigation.

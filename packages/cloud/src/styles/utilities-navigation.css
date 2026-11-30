@@ -1081,7 +1081,7 @@
   display: inline-flex;
 }
 
-/* The wrapper makes the menu button its first child; its touch area still stops at the help button beside it, as
+/* The wrapper makes the menu button its first child; its touch area still stops at the button beside it, as
    for every button that follows another. */
 .k2b-ui .cloud-launchpad-news:not(:first-child) > .k2b-button::after {
   inset-inline-start: 0;
@@ -1143,7 +1143,7 @@
   background: var(--app-selected-nav-dark);
 }
 
-/* The panel button is neutral like search and help; an open panel keeps a blue fill. */
+/* The panel button is neutral like search; an open panel keeps a blue fill. */
 .rail-item-panel[aria-expanded="true"],
 .rail-item-panel[aria-expanded="true"]:hover {
   color: var(--color-blue-600);

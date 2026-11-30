@@ -92,11 +92,8 @@ export const app = defineApp({
       "/api/ai/skills",
       "/api/ai/skills/*",
       "/cli/plugins",
-      "/api/help/v1/:appId/search",
-      "/api/help/v1/:appId/documents/:documentId",
       "/help/apps/:appId",
       "/help/apps/:appId/:topic",
-      "/panel",
       "/api/search",
       "/api/widgets/v1",
       "/api/widgets/v1/:appId/:widgetId",
@@ -126,7 +123,6 @@ export const app = defineApp({
     events: { module: "src/cli/events.ts", references: "src/cli-references/events" },
     capabilities: { module: "src/cli/capabilities.ts", references: "src/cli-references/capabilities" },
   },
-  panel: { href: "/panel", label: "Help", icon: "ti ti-help-circle" },
   name: "Cloud",
   icon: "ti ti-cloud",
   description: "Auth, search, admin, and platform services.",
@@ -134,7 +130,6 @@ export const app = defineApp({
     baseLocale: "en",
     translations: {
       de: {
-        panelLabel: "Hilfe",
         name: "Cloud",
         description: "Anmeldung, Suche, Administration und Plattformdienste.",
         legalLinks: {

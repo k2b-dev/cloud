@@ -3,11 +3,11 @@ import type { AppRegistryEntry } from "../contracts/registry";
 import { sql } from "../runtime/clients";
 import { logger } from "./logging";
 
-export type AppCatalogTable = "help.corpora" | "ai.app_skill_catalogs";
+export type AppCatalogTable = "ai.app_skill_catalogs";
 
 export const APP_CATALOG_RETENTION_MS = 24 * 60 * 60 * 1_000;
 
-export type AppCatalogRegistration = Pick<AppRegistryEntry, "id" | "help" | "skills">;
+export type AppCatalogRegistration = Pick<AppRegistryEntry, "id" | "skills">;
 
 const legacyCatalogTables = new Set<AppCatalogTable>();
 export const usesLegacyCatalogRenewal = (table: AppCatalogTable): boolean => legacyCatalogTables.has(table);
@@ -60,7 +60,7 @@ export const cleanupAppCatalogs = async (
   apps: readonly AppCatalogRegistration[],
   db: SQL = sql,
   now = new Date(),
-  tables: readonly AppCatalogTable[] = ["help.corpora", "ai.app_skill_catalogs"],
+  tables: readonly AppCatalogTable[] = ["ai.app_skill_catalogs"],
 ): Promise<number | null> => {
   return db.begin(async (tx) => {
     await tx`SET LOCAL statement_timeout = '10s'`.simple();
@@ -68,7 +68,7 @@ export const cleanupAppCatalogs = async (
     for (const table of tables) {
       const active = JSON.stringify(
         apps.flatMap((app) => {
-          const manifestHash = (table === "help.corpora" ? app.help : app.skills)?.manifestHash;
+          const manifestHash = app.skills?.manifestHash;
           return manifestHash ? [{ app_id: app.id, manifest_hash: manifestHash }] : [];
         }),
       );
