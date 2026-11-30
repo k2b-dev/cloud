@@ -19,7 +19,9 @@ const hasBinding = (value: unknown, depth = 0): boolean => {
   return Object.values(value).some((entry) => hasBinding(entry, depth + 1));
 };
 
-const isBoundBlock = (block: Block | BlockInput): block is Block => !hasBinding(block);
+// Forms have no binding positions; a fixed input object named `from` is literal application data.
+const isBoundBlock = (block: Block | BlockInput): block is Block =>
+  block.kind === "Section" ? block.children.every(isBoundBlock) : block.kind === "Form" || !hasBinding(block);
 
 /** The blocks of a view Cloud bound, or nothing when a value still points into data. */
 export const boundBlocks = (blocks: readonly (Block | BlockInput)[]): Block[] | undefined => {
