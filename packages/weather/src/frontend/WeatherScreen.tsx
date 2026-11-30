@@ -29,7 +29,7 @@ import DayChart from "./_components/DayChart";
 import RadarCard from "./_components/RadarCard";
 import { buildDisplayUrl } from "./params";
 import { temperatureColor, temperatureStops, toneColor, type WeatherTone } from "./weather-scale";
-import type { GeoResult, WeatherOpen, WeatherNow, WeatherPlace } from "./weather-view";
+import type { GeoResult, WeatherNow, WeatherOpen, WeatherPlace } from "./weather-view";
 
 export type WeatherScreenProps = {
   places: readonly WeatherPlace[];
