@@ -244,7 +244,9 @@ function meaningIssue(schema: BaseSchema): string | null {
   const objects = schema.tables.flatMap((t) => [
     t.name,
     ...tableTriggers(t, schema).map((x) => x.name),
-    ...[...tableSupport(t), searchDdl(t) ?? ""].flatMap((sql) => /^CREATE (?:VIRTUAL )?(?:TABLE|INDEX) "([^"]+)"/.exec(sql)?.[1] ?? []),
+    ...[...tableSupport(t), searchDdl(t) ?? ""].flatMap(
+      (sql) => /^CREATE (?:VIRTUAL |UNIQUE )?(?:TABLE|INDEX) "([^"]+)"/.exec(sql)?.[1] ?? [],
+    ),
   ]);
   const clash = duplicate(objects);
   return clash ? `${clash} is generated twice` : null;
