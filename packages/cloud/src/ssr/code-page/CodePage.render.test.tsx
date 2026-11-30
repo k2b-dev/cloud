@@ -1875,3 +1875,24 @@ test("the run strip caption counts in the singular and never repeats its number"
   expect(en.stripCaption({ count: 30, today: 30, failed: 1 })).toBe("Last 30 runs · all today, 1 failed");
   expect(en.stripLabel({ count: 1, failed: 1 })).toBe("Last run, failed");
 });
+
+for (const locale of ["en", "de"])
+  test(`${locale}: revoked approval offers a new version instead of resume`, () => {
+    const data = codePageFixture("paused", locale);
+    if (data.state.kind !== "ready") throw new Error("Expected ready fixture");
+    data.state.code.pauseReason = "revoked";
+    data.state.active!.status = "revoked";
+    const page = visibleText(
+      renderMarkup(() =>
+        createComponent(LocaleProvider, {
+          locale,
+          get children() {
+            return createComponent(CodePage, { data });
+          },
+        }),
+      ),
+    );
+    expect(page).toContain(locale === "en" ? "Approval revoked" : "Freigabe widerrufen");
+    expect(page).toContain(locale === "en" ? "Submit a new version" : "Neue Version einreichen");
+    expect(page).not.toContain(locale === "en" ? "Resume" : "Fortsetzen");
+  });

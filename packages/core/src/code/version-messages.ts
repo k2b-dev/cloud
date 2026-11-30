@@ -15,8 +15,15 @@ export const codeVersionMessages = i18n.define({
       revokeRunning: "Revoking approval of version {version} of {code}",
       revokeDone: "Revoked approval of version {version} of {code}",
       revokeConfirm: "Revoke approval",
+      revokeVersionLabel: "Version",
+      revokeUsageLabel: "Use",
+      revokeApprovalLabel: "Approval",
+      revokeActive: "Active version",
+      revokeInactive: "Inactive version",
+      revokeAlreadyRevoked: "Already revoked",
+      revokeApproved: "Approved by an administrator",
       revokeEffect:
-        "Code is paused, its pages stop being served and runs of this version are cancelled. This version cannot run again. Submit a new version for approval.",
+        "Runs, tests and activations of this version are cancelled. If it is active, Code is paused and its event subscriptions are cancelled. Its pages become unavailable. This version cannot run again. Submit a new version for approval.",
       submitEffect:
         "The active version keeps running. A successful submission cancels older pending version requests and asks for any required admin approval.",
       pauseAction: "Pause future execution of {code}",
@@ -79,8 +86,15 @@ export const codeVersionMessages = i18n.define({
       revokeRunning: "Freigabe von Version {version} von {code} wird widerrufen",
       revokeDone: "Freigabe von Version {version} von {code} widerrufen",
       revokeConfirm: "Freigabe widerrufen",
+      revokeVersionLabel: "Version",
+      revokeUsageLabel: "Verwendung",
+      revokeApprovalLabel: "Freigabe",
+      revokeActive: "Aktive Version",
+      revokeInactive: "Inaktive Version",
+      revokeAlreadyRevoked: "Bereits widerrufen",
+      revokeApproved: "Von einem Administrator freigegeben",
       revokeEffect:
-        "Code wird pausiert, seine Seiten sind nicht mehr erreichbar und Ausführungen dieser Version werden abgebrochen. Diese Version kann nicht erneut laufen. Reiche eine neue Version zur Freigabe ein.",
+        "Ausführungen, Tests und Aktivierungen dieser Version werden abgebrochen. Ist sie aktiv, wird Code pausiert und seine Ereignisabonnements werden beendet. Ihre Seiten sind nicht mehr erreichbar. Diese Version kann nicht erneut laufen. Reiche eine neue Version zur Freigabe ein.",
       submitEffect:
         "Die aktive Version läuft weiter. Eine erfolgreiche Einreichung beendet ältere offene Versionsanfragen und fragt nötige Admin-Freigaben an.",
       pauseAction: "Weitere Ausführung von {code} pausieren",

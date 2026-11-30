@@ -622,8 +622,8 @@ export const coreCapabilityPresentation: CapabilityPresentationCatalog = {
         "code.version.revoke": {
           title: "Freigabe einer Code-Version widerrufen",
           description:
-            "Widerruft die Freigabe endgültig, bricht Ausführungen der Version ab und pausiert Code einschließlich seiner Seiten.",
-          input: { versionId: "UUID der freigegebenen Version, deren Freigabe endgültig widerrufen wird." },
+            "Widerruft die Admin-Freigabe endgültig und bricht die Arbeit dieser Version ab. Ist sie aktiv, wird Code pausiert und ihre Seiten sind nicht mehr erreichbar.",
+          input: { versionId: "UUID der von einem Admin freigegebenen Version." },
         },
         "code.version.request_changes": {
           title: "Änderungen an Code-Version anfordern",

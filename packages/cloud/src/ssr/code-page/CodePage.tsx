@@ -178,6 +178,8 @@ const bigState = (
   t: CodePageMessages,
   last: { state: string } | null | undefined = lastFinishedRun(state),
 ): { tone: Tone; icon: string; label: string } => {
+  if (state.code.pauseReason === "revoked" || state.active?.status === "revoked")
+    return { tone: "danger", icon: "ti ti-shield-x", label: t.approvalRevoked };
   if (state.code.state === "paused") return { tone: "warn", icon: "ti ti-player-pause", label: t.statePaused };
   if (state.code.state === "deleting") return { tone: "muted", icon: "ti ti-trash", label: t.stateDeleting };
   if (state.code.state !== "active" || !state.active) return { tone: "muted", icon: "ti ti-circle-dashed", label: t.stateOff };
@@ -353,6 +355,7 @@ function ReadyPage(props: {
     void openActivationDialog({ data: props.data, state: pageState(), version, text: props.text });
   };
   const paused = () => pageState().code.state === "paused";
+  const revoked = () => pageState().code.pauseReason === "revoked" || pageState().active?.status === "revoked";
   const tabs = () => [
     { id: "overview", label: t().tabOverview, href: props.data.href },
     { id: "runs", label: t().tabRuns, href: withQuery(props.data.href, { tab: "runs" }) },
@@ -379,7 +382,7 @@ function ReadyPage(props: {
     ...(editor() && pageState().code.state === "active"
       ? [{ label: t().pause, icon: "ti ti-player-pause", action: () => void setPaused(true), disabled: busy() !== null }]
       : []),
-    ...(editor() && paused()
+    ...(editor() && paused() && !revoked()
       ? [{ label: t().resume, icon: "ti ti-player-play", action: () => void setPaused(false), disabled: busy() !== null }]
       : []),
     ...(pageState().code.serviceAccountHandle
@@ -398,6 +401,7 @@ function ReadyPage(props: {
   const meta = () => {
     const active = pageState().active;
     const code = pageState().code;
+    if (revoked()) return t().revokedDescription;
     if (paused())
       return code.pausedBy?.name &&
         code.pausedAt &&
@@ -420,7 +424,7 @@ function ReadyPage(props: {
     pageState().automations !== null &&
     !!pageState().active &&
     (launchPages(pageState()).length > 0 || runnable(pageState()).length > 0);
-  const changeFilled = () => !paused() && !waitingAction() && (needsYou() || !hasLaunch());
+  const changeFilled = () => revoked() || (!paused() && !waitingAction() && (needsYou() || !hasLaunch()));
   return (
     <>
       <header class="cloud-code__head">
@@ -448,7 +452,7 @@ function ReadyPage(props: {
         </div>
         <div class="cloud-code__head-actions">
           <CodeLaunch state={pageState()} text={props.text} run={run} secondary={needsYou() || waitingAction()} />
-          <Show when={editor() && paused()}>
+          <Show when={editor() && paused() && !revoked()}>
             <Button
               type="button"
               variant="primary"
@@ -465,9 +469,9 @@ function ReadyPage(props: {
               const content = () => (
                 <>
                   <i class={panel().icon} aria-hidden="true" />
-                  <span class="cloud-code__change-full">{t().changeWith({ name: panel().label })}</span>
+                  <span class="cloud-code__change-full">{revoked() ? t().submitNewVersion : t().changeWith({ name: panel().label })}</span>
                   <span class="cloud-code__change-short" aria-hidden="true">
-                    {t().changeShort}
+                    {revoked() ? t().submitNewVersion : t().changeShort}
                   </span>
                 </>
               );
@@ -477,13 +481,18 @@ function ReadyPage(props: {
                   type="button"
                   variant={changeFilled() ? "primary" : "secondary"}
                   class={`cloud-code__change${!hasLaunch() && !paused() ? " cloud-code__change--alone" : ""}`}
-                  aria-label={t().changeWith({ name: panel().label })}
+                  aria-label={revoked() ? t().submitNewVersion : t().changeWith({ name: panel().label })}
                   onClick={() => openPanel(panel().provider)}
                 >
                   {content()}
                 </Button>
               );
             }}
+          </Show>
+          <Show when={editor() && revoked() && !props.data.editor}>
+            <Button type="button" variant="primary" onClick={() => openPull(props.data, t())}>
+              {t().submitNewVersion}
+            </Button>
           </Show>
           <Dropdown.Root items={menu()} label={t().more} position="bottom-right" phone="sheet">
             <Dropdown.Trigger iconOnly type="button" variant="ghost" label={t().more} aria-busy={busy() ? "true" : undefined}>

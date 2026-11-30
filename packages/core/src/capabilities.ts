@@ -1520,7 +1520,7 @@ export const aiCapabilities = defineCapabilities({
     "code.version.revoke": {
       title: "Revoke Code version approval",
       description:
-        "Permanently revoke an approved version, cancel its runs and pause Code including its pages. Cloud administration required.",
+        "Permanently revoke a version's administrator approval and cancel its work. If active, pause Code and stop its pages. Cloud administration required.",
       ...codeVersionContracts.revoke,
       target: "code",
       input: codeVersionContracts.revoke.input.omit({ codeId: true }),

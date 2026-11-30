@@ -18,12 +18,15 @@ service account View or Edit by its exact handle.
 
 ## Revoke a version's approval
 
-Deploy Core's additive migrations before exposing `core.code.version.revoke`.
-They preserve revocation evidence and link saved-version preview jobs to the
+Upgrade **all Core replicas** to the new version and apply its additive
+migrations before invoking `core.code.version.revoke`.
+The migrations preserve revocation evidence and link saved-version preview jobs to the
 version they execute. No new service, credential or setting is required.
 
-Revocation pauses the Code with `pause_reason='revoked'`, cancels its event
-subscriptions and fences the revoked version's runs and preview jobs. Pages
+Revoking the active version pauses the Code with `pause_reason='revoked'` and
+cancels its event subscriptions. Revoking an inactive version preserves the
+Code's current state and subscriptions. Both fence the revoked version's runs
+and preview jobs and request cancellation of its unfinished activations. Pages
 refuse a revoked version independently of pause state. Cancellation reaches
 runners through their existing heartbeat and lease mechanism; completed
 external effects are not undone. Draft tests on unsaved source use fake data

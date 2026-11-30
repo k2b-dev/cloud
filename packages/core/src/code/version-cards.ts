@@ -271,16 +271,18 @@ export async function readCodeVersionCards(
         readiness,
       },
       review: {
-        status: row.withdrawn
-          ? "withdrawn"
-          : (row.outcome ??
-            (!row.approval_id
-              ? "not_required"
-              : row.approval_status === "pending" && row.unexpired
-                ? "pending"
-                : row.approval_status === "cancelled"
-                  ? "superseded"
-                  : "expired")),
+        status: row.revoked
+          ? "revoked"
+          : row.withdrawn
+            ? "withdrawn"
+            : (row.outcome ??
+              (!row.approval_id
+                ? "not_required"
+                : row.approval_status === "pending" && row.unexpired
+                  ? "pending"
+                  : row.approval_status === "cancelled"
+                    ? "superseded"
+                    : "expired")),
         origin: cardOrigin(canManage ? row.origin : null),
         decidedBy: canManage && row.outcome ? { id: row.decided_by, name: row.name, avatarHash: row.avatar_hash } : null,
         message: canManage ? row.comment : null,

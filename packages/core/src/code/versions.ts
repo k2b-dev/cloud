@@ -728,7 +728,11 @@ async function revocableCodeVersion(input: z.infer<typeof codeVersionContracts.r
       EXISTS(SELECT 1 FROM code.version_revocations r WHERE r.version_id=d.version_id) AS revoked
     FROM code.version_decisions d JOIN code.version_submissions s ON s.version_id=d.version_id
     JOIN code.versions v ON v.id=d.version_id WHERE v.code_id=${code.id} AND v.id=${input.versionId}::uuid`;
-  if (!decision?.approved) throw new CodeDataError("CONFLICT", "Only an approved version can be revoked.");
+  if (!decision?.approved)
+    throw new CodeDataError(
+      "CONFLICT",
+      "Only a version explicitly approved by an administrator can be revoked. Versions approved automatically by policy cannot be revoked.",
+    );
   return { person, code, decision };
 }
 
@@ -744,14 +748,22 @@ export async function reviewCodeVersionRevocation(
     const { t, locale } = messages(context);
     return {
       locale,
-      slots: { code: codeReviewSlot(code), version: { kind: "text", value: input.versionId } },
+      slots: { code: codeReviewSlot(code), version: { kind: "text", value: String(decision.number) } },
       sentence: { action: t.revokeAction, running: t.revokeRunning, done: t.revokeDone, confirm: t.revokeConfirm, decline: t.cancel },
       ask: "changes_access",
       consequences: [{ text: t.revokeEffect }],
       view: {
         version: 1,
         blocks: [
-          { kind: "Text", text: JSON.stringify({ ...decision.binding, activeVersionId: code.activeVersionId, revoked: decision.revoked }) },
+          {
+            kind: "Detail",
+            title: code.title,
+            items: [
+              { label: t.revokeVersionLabel, value: String(decision.number) },
+              { label: t.revokeUsageLabel, value: code.activeVersionId === input.versionId ? t.revokeActive : t.revokeInactive },
+              { label: t.revokeApprovalLabel, value: decision.revoked ? t.revokeAlreadyRevoked : t.revokeApproved },
+            ],
+          },
         ],
       },
     };
@@ -767,11 +779,17 @@ export async function revokeCodeVersion(raw: z.infer<typeof codeVersionContracts
     await tx`SELECT id FROM code.codes WHERE id=${input.codeId} FOR UPDATE`;
     const { person, code, decision } = await revocableCodeVersion(input, context, tx);
     // Repeating a completed revoke must not pause a replacement that was subsequently activated.
-    if (decision.revoked) return { state: "paused" as const, versionId: input.versionId };
+    if (decision.revoked) return { state: code.state, versionId: input.versionId };
     await tx`INSERT INTO code.version_revocations(version_id,revoked_by) VALUES(${input.versionId}::uuid,${person.id}::uuid)`;
     await replaceCodePolicyCoverage(input.versionId, [], tx);
-    await cancelResourceEventSubscriptions(tx, CODE_EVENT_CONSUMER, code.id);
-    await tx`UPDATE code.codes SET state='paused',pause_reason='revoked',pause_rows='{}',pause_policy_revision=NULL WHERE id=${code.id}`;
+    const active = code.activeVersionId === input.versionId;
+    if (active) {
+      await cancelResourceEventSubscriptions(tx, CODE_EVENT_CONSUMER, code.id);
+      await tx`UPDATE code.codes SET state='paused',pause_reason='revoked',pause_rows='{}',pause_policy_revision=NULL WHERE id=${code.id}`;
+    }
+    await tx`UPDATE code.activations SET cancel_requested=TRUE,state='rolling_back',
+      failure=${JSON.stringify({ target: null, code: "cancelled", reason: "Activation cancelled because this version's approval was revoked." })}::text::jsonb,updated_at=now()
+      WHERE code_id=${code.id} AND version_id=${input.versionId}::uuid AND state NOT IN ('active','failed','cancelled')`;
     await tx`UPDATE auth.mandates SET state='revoked',revision=revision+1,updated_at=now(),revoked_at=now(),
       revoked_by_user_id=${person.id}::uuid,revoked_by_app_id='core',revoke_reason='Code version approval revoked'
       WHERE owner_app_id IN ('core','runner') AND workload_type='code.version' AND workload_id=${input.versionId} AND state<>'revoked'`;
@@ -797,7 +815,7 @@ export async function revokeCodeVersion(raw: z.infer<typeof codeVersionContracts
       place: code.id,
       data: { codeId: code.id, versionId: input.versionId, number: decision.number },
     });
-    return { state: "paused" as const, versionId: input.versionId };
+    return { state: active ? ("paused" as const) : code.state, versionId: input.versionId };
   });
 }
 

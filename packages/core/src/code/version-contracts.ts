@@ -140,8 +140,10 @@ export const codeVersionContracts = {
   },
   decide: { input: CodeVersionBindingSchema, data: submission },
   revoke: {
-    input: z.object({ codeId: CodeIdSchema, versionId: z.uuid().describe("Approved version UUID to revoke permanently.") }).strict(),
-    data: z.object({ state: z.literal("paused"), versionId: z.uuid() }).strict(),
+    input: z
+      .object({ codeId: CodeIdSchema, versionId: z.uuid().describe("UUID of the version explicitly approved by an administrator.") })
+      .strict(),
+    data: z.object({ state: z.enum(["draft", "active", "paused"]), versionId: z.uuid() }).strict(),
   },
   pause: { input: z.object({ codeId: CodeIdSchema }).strict(), data: z.object({ state: z.literal("paused") }).strict() },
   resume: { input: z.object({ codeId: CodeIdSchema }).strict(), data: z.object({ state: z.literal("active") }).strict() },
