@@ -358,11 +358,13 @@
   font-size: 8px;
   line-height: 1;
 }
-.sp-cal-t[data-done] {
+/* inside the calendar, over the library's strike of a checked entry (1.5 px in the text's colour) */
+.sp-cal[data-view] .k2b-calendar-event .sp-cal-t[data-done] {
   color: var(--k2-n500);
   font-weight: 400;
   text-decoration: line-through;
   text-decoration-color: var(--k2-n300);
+  text-decoration-thickness: auto;
 }
 .sp-cal[data-view] .k2b-calendar-event[data-display="marker"][data-overdue="true"] {
   color: var(--k2-bad);
