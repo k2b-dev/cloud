@@ -93,7 +93,8 @@ locale.
 | `Stats`, `Table`, `Detail`, `Chart` | yes | yes | yes | yes |
 | `Cards`, `Image`, `Explorer` | no | yes | yes | yes |
 | `Link` | own Code paths | Cloud paths of the app, resource links, `https:` | Cloud paths | Cloud paths |
-| `Form`, `Button` | yes | no | no | no |
+| `Form` | own Code form | yes | no | yes |
+| `Button` | yes | no | no | no |
 | `Choice` | no | yes | no | no |
 | `Draft` | no | no | yes | no |
 
@@ -108,6 +109,7 @@ New and changed blocks:
 | `Table` | Outside Code pages a column names a `path` instead of a `key`; optional `rowId` and `rowHref`; `footer`, one more row under the rows such as their sum, read with the same paths and with cells only where a column reads one; a column `type: "ref"` holds Cloud objects (see [References](#references)) |
 | `Explorer` | `title`, `subtitle?`, `columns` (`{ id, label?, type: "text" \| "number" \| "date" \| "datetime" \| "ref", format? }`), `rows` (objects keyed by column id, at most 3,840), `views` (1 to 6 charts of the rows: `bar`, `line`, `scatter`, `heatmap`), `controls?: { filter?, step?, compare? }`; see [Explorers](#explorers) |
 | `Choice` | `id`, `title`, `description?`, `mode: "one" \| "many"`, `options`, `option: { id, title, subtitle? }`, `submit`, `then?` |
+| `Form` | `id`, `title`, `description?`, `fields`, `submit`, `then: { query } \| { action }`, `input?` (fixed capability input); Code pages keep their own `action` and Code field types |
 | `Draft` | `context?` (read-only rows, text or people) and `fields` (`text`, `textarea`, or `select` from the Code page form fields) |
 
 The renderer, never the app, decides depth. A frame with a chart or table and a
@@ -165,8 +167,9 @@ its `cause` lists each rule with its place, such as
 | Chart series, values per series, marks | 8, 480, 3,840 |
 | Key figures | 6 |
 | Detail rows | 100 |
-| Draft fields | 40 |
+| Draft or form fields | 40 |
 | Open choices per view | 1 |
+| Forms per view | 1 |
 | Drafts per view | 1 |
 | Result with its view | 256 KiB of UTF-8 JSON (the result limit) |
 | Review without its view | 32 KiB |
@@ -237,6 +240,57 @@ when trying to answer a choice.
 Set `choose` on `Cards` to draw the choice's options as those cards. Card `id`s
 must match the choice's option ids.
 
+## Forms
+
+A view can carry one `Form` in a result or search preview. Approvals use
+`Draft`; Code pages keep their own form contract. A view form names its next
+capability with `then: { query: "catalog.query.search" }` or
+`then: { action: "catalog.action.save" }`, always in the answering app.
+Field names are unique and cannot overlap keys in fixed `input`.
+
+Every field has `kind`, `name`, `label`, optional `hint`, and optional
+`required` (false by default). Its optional `value` is an initial value,
+checked against the same rules as a submission.
+
+| Kind | Options |
+| --- | --- |
+| `text` | `pattern?`, `minLength?`, `maxLength?` (at most 200), `placeholder?`; string value |
+| `multiline`, `markdown` | `maxLength?` (at most 10,000); string value |
+| `number` | `min?`, `max?`, positive `step?`, short `unit?`; JSON number value. Steps start at `min`, or zero when omitted |
+| `choice` | `mode: "one" \| "many"`, 1–200 `options: { value, label }` with unique values; a string value for one, a list of distinct strings for many |
+
+Text defaults to a maximum of 200 characters; multiline and Markdown default
+to 10,000. Patterns contain at most 200 characters and always match the whole
+value, case-sensitively, by Unicode code point. Do not add `^` or `$` anchors.
+
+Patterns support literals, escaped metacharacters, `.`, `\d \D \w \W \s \S`,
+character classes with ranges and negation, groups `(…)` and `(?:…)`,
+alternation `|`, and `? * + {n} {n,} {n,m}` repetition. `\d` and `\w` use
+ASCII digits and word characters; `\s` uses ECMAScript whitespace. A dot
+excludes line terminators. For example, `[A-Z]{2}-\d{4}` matches `AB-1234`.
+Backreferences, lookarounds, named groups, flags, lazy or possessive
+quantifiers, Unicode property escapes, and word boundary escapes are rejected
+with a schema reason.
+
+Cloud uses a bounded matcher without backtracking, including for nested
+repetition. Counted repetition bounds cannot exceed 100; patterns compiling to
+more than 2,000 states fail as "Pattern too complex". Matching visits the
+active states once per input code point, keeping submission work bounded.
+
+Cloud keeps the issued view and checks a submission against it. The pure
+`checkFormValues` helper rejects unknown fields and checks required values,
+types, lengths, patterns, number bounds and steps, and choice membership.
+Missing or null optional values become `null`; submitted strings stay
+unchanged, with whitespace ignored only when checking required emptiness.
+An invalid submission returns stable field error codes: `required`, `type`,
+`pattern`, `too_short`, `too_long`, `too_small`, `too_large`, `step`, `option`,
+or `unknown_field`. An invalid payload object reports `type` under the form's
+`id`. `formInput` merges checked values with fixed `input`.
+
+Submitting runs `then` as the person; an Action goes through its approval
+policy. This change defines the contract and pure checks. Submission handling
+and the chat and preview flows arrive in a following change.
+
 ## Approvals
 
 An Action review returns `review.view` for the thing it changes. Cloud draws
@@ -293,10 +347,12 @@ messages.
   a signed-in browser session can answer a choice.
 - MCP keeps the whole result as `structuredContent` and puts the summary and
   the view text before the JSON text.
+- Forms read as their title, field labels with kinds and initial values, and
+  submit label. The model's description adds `open form "Title" (n fields)`.
 - The model receives `data` as before plus a short description of what the
   person sees (`blocksSummary`), not the view itself. Gustav does not repeat
   the view as text.
 
-`bindView`, `validateBlocks`, `blocksText`, `blocksSummary`, `untitledBlockReferences`, and `nameBlockReferences` come from
+`bindView`, `validateBlocks`, `checkFormValues`, `formInput`, `blocksText`, `blocksSummary`, `untitledBlockReferences`, and `nameBlockReferences` come from
 `@k2b/cloud/blocks`; the renderer `BlockTree` comes from
 `@k2b/cloud/blocks/ui`.

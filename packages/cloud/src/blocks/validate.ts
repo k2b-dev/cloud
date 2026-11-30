@@ -102,6 +102,7 @@ export function validateBlocks(value: unknown, host: BlockHost, ctx: BlockContex
   assertNoDroppedBlockKeys(value, blocks);
   let nodes = 0,
     choices = 0,
+    forms = 0,
     drafts = 0;
   const ids = new Set<string>();
   const selectors: string[] = [];
@@ -113,7 +114,12 @@ export function validateBlocks(value: unknown, host: BlockHost, ctx: BlockContex
       if (host === "page") throw new Error("blocks_host");
       checkExplorerBlock(node);
     }
-    if (node.kind === "Form" || node.kind === "Button") {
+    if (node.kind === "Form" && "then" in node) {
+      if ((host !== "result" && host !== "preview") || ++forms > 1) throw new Error("blocks_host");
+      const kind = "query" in node.then ? "query" : "action";
+      const identity = "query" in node.then ? node.then.query : node.then.action;
+      if (!identity.startsWith(`${ctx.appId}.${kind}.`)) throw new Error("blocks_then_capability");
+    } else if (node.kind === "Form" || node.kind === "Button") {
       if (host !== "page") throw new Error("blocks_host");
       codeOwnPath(ctx.codeId ?? ctx.appId, node.action);
       if (node.kind === "Form") uniqueFields(node.fields);
