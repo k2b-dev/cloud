@@ -2492,6 +2492,65 @@ suite("Files service and durable bindings", () => {
     await sql`UPDATE filesv2.shares SET expires_at=now()-interval '1 minute' WHERE id=${inbox.id}::uuid`;
     await expect(service.publicShare(inboxToken, "inbox", {}, inboxAccess)).rejects.toMatchObject({ code: "not_found" });
   });
+  test("a download link's picture of a shared file rechecks the link on every request and answers every refusal alike", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    directory("freeipa", "users/alice/Fotos");
+    directory("freeipa", "users/alice/Fotos/vase.jpg", 1001, 2001, "0640", false);
+    directory("freeipa", "users/alice/Fotos/notes.txt", 1001, 2001, "0640", false);
+    directory("freeipa", "users/alice/Fotos/Sub");
+    directory("freeipa", "users/alice/offer.pdf", 1001, 2001, "0640", false);
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    const open = await service.createShare(testCall(actor), { baseId, kind: "download", paths: ["Fotos"], title: "Fotos" });
+    const password = "separate secret 123";
+    const guarded = await service.createShare(testCall(actor), { baseId, kind: "download", paths: ["Fotos"], title: "Fotos", password });
+    const token = open.url!.split("/").at(-1)!;
+    const guardedToken = guarded.url!.split("/").at(-1)!;
+    const read = spyOn(previews, "read").mockImplementation(async () => ({
+      state: "ready",
+      body: new Blob(["webp"]),
+      type: "image/webp",
+      bytes: 4,
+    }));
+    const signal = new AbortController().signal;
+    const refusal = async (attempt: Promise<unknown>) => {
+      const error = await attempt.then(
+        () => null,
+        (failure: unknown) => failure,
+      );
+      expect(error).toBeInstanceOf(FilesError);
+      const { name, code, status, message } = error as FilesError;
+      return { name, code, status, message };
+    };
+    const missing = { name: "FilesError", code: "not_found", status: 404, message: "not_found" };
+    try {
+      // the shared image: its large preview, read under the link's checks, never kept as unchanging
+      expect(await service.publicSharePreview(token, "Fotos/vase.jpg", undefined, signal)).toMatchObject({
+        result: { state: "ready", type: "image/webp" },
+        immutable: false,
+      });
+      expect(read.mock.calls[0]?.[0]).toMatchObject({ locator: JSON.stringify({ baseId, path: "Fotos/vase.jpg" }) });
+      expect(read.mock.calls[0]?.[1]).toBe("large");
+      // outside the link, a text file, a folder, a missing file: all read like a missing picture, for both pictures
+      for (const path of ["offer.pdf", "Fotos/notes.txt", "Fotos/Sub", "Fotos/absent.jpg", "../users/bob/vase.jpg"]) {
+        expect(await refusal(service.publicSharePreview(token, path, undefined, signal))).toEqual(missing);
+        expect(await refusal(service.publicShareThumbnail(token, path, undefined))).toEqual(missing);
+      }
+      // a protected link shows nothing before its password, and its pictures after it
+      expect(await refusal(service.publicSharePreview(guardedToken, "Fotos/vase.jpg", undefined, signal))).toEqual(missing);
+      expect(await refusal(service.publicShareThumbnail(guardedToken, "Fotos/vase.jpg", undefined))).toEqual(missing);
+      const access = await service.unlockShare(guardedToken, "download", password);
+      expect((await service.publicSharePreview(guardedToken, "Fotos/vase.jpg", access, signal)).result.state).toBe("ready");
+      // a link revoked or expired ends its pictures on the next request
+      await service.revokeShare(testCall(actor), { id: open.id });
+      expect(await refusal(service.publicSharePreview(token, "Fotos/vase.jpg", undefined, signal))).toEqual(missing);
+      await sql`UPDATE filesv2.shares SET expires_at=now()-interval '1 minute' WHERE id=${guarded.id}::uuid`;
+      expect(await refusal(service.publicSharePreview(guardedToken, "Fotos/vase.jpg", access, signal))).toEqual(missing);
+      expect(read).toHaveBeenCalledTimes(2);
+    } finally {
+      read.mockRestore();
+    }
+  });
   test("shares stay inside one base, are private to their owner, and serve leases only while active", async () => {
     const actor = await user("alice", "ipa");
     directory("freeipa", "users/alice");

@@ -11,9 +11,11 @@ export const installationName = (settings: unknown): string => {
 /**
  * The frame of a share's visitor page (ported from the visitor frame of cloud-dev/w4-grids-home v3, `p-pubdoc`): the
  * installation's sign and name at the top, no app bar and no navigation, then the page's one column in a `Canvas`,
- * which holds the ported markup of `public.port.tsx`: a white page with the mockup's reading column of 680 px.
+ * which holds the ported markup of `public.port.tsx` in the mockup's column: 640 px for a file or a list, 360 px for
+ * a password or a dead link. It is the interim frame until the shared Empfang frame of @k2b/cloud lands; the task inside
+ * stays as it is.
  */
-export function PublicFrame(props: { org: string; via: string; label: string; children: JSX.Element }) {
+export function PublicFrame(props: { org: string; via: string; label: string; width: "wide" | "narrow"; children: JSX.Element }) {
   return (
     <Workspace
       head={
@@ -30,8 +32,10 @@ export function PublicFrame(props: { org: string; via: string; label: string; ch
     >
       <Pane label={props.label}>
         <Canvas label={props.label}>
-          <div class="fp-pub">
-            <div class="fp-pub-col">{props.children}</div>
+          <div class="fp-stage">
+            <div class="fp-col" data-width={props.width}>
+              {props.children}
+            </div>
           </div>
         </Canvas>
       </Pane>

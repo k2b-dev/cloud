@@ -107,6 +107,45 @@ export const publicApi = new Hono<AuthContext>()
       ),
     ),
   )
+  // A visitor's picture of one shared file: its large preview (a document's first page, an image as itself), with the
+  // checks of the link's download on every request. Pending answers 202 with Retry-After; anything else is a 404.
+  .get("/s/:token/api/preview", v("query", EntryQuerySchema), async (c) => {
+    const read = await filesService.publicSharePreview(
+      c.req.param("token") ?? "",
+      c.req.valid("query").path,
+      shareAccessCookie(c),
+      c.req.raw.signal,
+    );
+    const result = read.result;
+    if (result.state === "pending") {
+      c.header("Retry-After", String(result.retryAfter));
+      return c.body(null, 202);
+    }
+    if (result.state !== "ready") throw new FilesError("not_found", 404);
+    return new Response(result.body, {
+      headers: {
+        "Content-Type": result.type,
+        "Content-Length": String(result.bytes),
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+        "Cross-Origin-Resource-Policy": "same-origin",
+        ...(result.type === "application/pdf"
+          ? {
+              "Content-Disposition": "inline",
+              "Content-Security-Policy": "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+            }
+          : {}),
+      },
+    });
+  })
+  // the small picture of a shared image in the visitor's list: a short direct lease, followed by the browser
+  .get("/s/:token/api/thumbnail", v("query", EntryQuerySchema), async (c) =>
+    c.redirect(
+      (await filesService.publicShareThumbnail(c.req.param("token") ?? "", c.req.valid("query").path, shareAccessCookie(c))).url,
+      302,
+    ),
+  )
   .post("/s/:token/api/archive", async (c) =>
     respond(c, ok(await filesService.publicShareArchive(c.req.param("token") ?? "", shareAccessCookie(c), shareAccessContext(c)))),
   )

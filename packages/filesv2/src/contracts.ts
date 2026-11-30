@@ -238,6 +238,8 @@ export const PublicUploadInputSchema = z.object({
 export type PublicShare = {
   kind: "download" | "inbox";
   title: string;
+  /** The display name of the person who shared the link, for the visitor's "Notiz von …"; null when unknown. */
+  sharedBy: string | null;
   expiresAt: string | null;
   items: { path: string; name: string; directory: boolean; size: number }[];
   note: string | null;

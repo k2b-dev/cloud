@@ -2952,6 +2952,36 @@ export function createFilesService(
         throw error;
       }
     },
+    /**
+     * The picture of one file of a download link for its visitor: the large preview Files' details panel shows (a
+     * document's first page, an image as itself), with the checks of the link's download. A file without a picture,
+     * outside the link, or no longer readable answers like a missing one.
+     */
+    async publicSharePreview(token: string, path: string, access: string | undefined, signal: AbortSignal) {
+      try {
+        const current = await sharing.publicShareFile(token, path, access);
+        const source = filePreviewSource(current.inspection.summary, current.relative, current.node);
+        if (!entryPictureKind(source.name)) throw new FilesError("not_found", 404);
+        return { result: await previews.read(source, "large", { signal }), immutable: false };
+      } catch (error) {
+        if ((error instanceof FilesError || error instanceof FilegateError) && [400, 403, 404].includes(error.status))
+          throw new FilesError("not_found", 404);
+        throw error;
+      }
+    },
+    /** The small picture of one image of a download link for its visitor's list, by a short direct lease. */
+    async publicShareThumbnail(token: string, path: string, access: string | undefined): Promise<DownloadLease> {
+      try {
+        const current = await sharing.publicShareFile(token, path, access);
+        if (entryPictureKind(current.relative) !== "image") throw new FilesError("not_found", 404);
+        const lease = await current.root.directThumbnail(current.target, { width: 320, height: 320, expiresIn: 60 });
+        return { url: lease.url, method: "GET", expires: lease.expires };
+      } catch (error) {
+        if ((error instanceof FilesError || error instanceof FilegateError) && [400, 403, 404].includes(error.status))
+          throw new FilesError("not_found", 404);
+        throw error;
+      }
+    },
     async retryPreview(call: UserFilesCall, input: { baseId: string; path: string }) {
       const current = await authorized(call.actor, input.baseId, input.path, false);
       await previews.retry(filePreviewSource(current.inspection.summary, current.relative, current.node));

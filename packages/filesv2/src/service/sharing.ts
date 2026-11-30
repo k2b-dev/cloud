@@ -549,9 +549,11 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
       const active = await activeShare(token, kind, access);
       const { row, actor, binding } = active;
       const path = userPath(input.path ?? "");
+      const [creator] = await deps.displayNames([{ principal: { type: "user" as const, userId: row.created_by } }]);
       const result: PublicShare = {
         kind,
         title: row.title,
+        sharedBy: creator?.displayName ?? null,
         note: row.public_note,
         expiresAt: row.expires_at?.toISOString() ?? null,
         items: [],
@@ -613,6 +615,18 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
       await recordShareAccess(row.id, "page", context);
       await shares.touch(row.id);
       return result;
+    },
+    /**
+     * One file of a download link for a visitor's picture of it (its preview or thumbnail): the link must be active and
+     * unlocked, and the file inside what it shares and readable for the person who shared it, exactly as for its download.
+     * It records no access; the download does.
+     */
+    async publicShareFile(token: string, path: string, access?: string): Promise<T> {
+      const { row, actor, binding } = await activeShare(token, "download", access);
+      const relative = userPath(path);
+      if (!contains(row, relative)) throw new FilesError("not_found", 404);
+      const current = await deps.authorized(actor, baseId(binding), relative, false);
+      return deps.guardShare(current, actor, row.id);
     },
     async publicShareDownload(token: string, path: string, access?: string, context?: ShareAccessContext): Promise<DownloadLease> {
       const { row, actor, binding } = await activeShare(token, "download", access);
