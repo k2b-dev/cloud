@@ -126,7 +126,8 @@ export default function MinimalLayout(props: MinimalLayoutProps) {
               {plate.mark.image ? <img src={plate.mark.image} alt="" /> : <Icon name={plate.mark.icon ?? "building"} />}
             </span>
           ) : (
-            <img class="minimal-reception-logo" src="/branding/logo" alt="" />
+            // a square box of its own from the first paint: the logo's load moves nothing
+            <img class="minimal-reception-logo" src="/branding/logo" alt="" width="44" height="44" />
           )}
           <div class="minimal-reception-who">
             <p class="minimal-reception-house">{plate?.name ?? operator}</p>
@@ -212,7 +213,7 @@ export default function MinimalLayout(props: MinimalLayoutProps) {
             {/* a place's own plate stands on top; the house that runs the door is named here, quietly */}
             {v2Sheet && plate ? (
               <span class="minimal-reception-operator">
-                <img src="/branding/logo" alt="" />
+                <img src="/branding/logo" alt="" width="14" height="14" />
                 {operator}
               </span>
             ) : null}
