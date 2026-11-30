@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { addColumns } from "@k2b/cloud/services/migration-ddl";
 import { migrateAppBootstrap } from "./app-bootstrap";
 import { migrateAppKeys } from "./app-keys";
 import { migrateAppMigration } from "./app-migration";
@@ -312,7 +313,7 @@ export const migrate = async (): Promise<void> => {
   `.simple();
   // The documents version a browser sign-in requires, written by every sign-in since re-consent; null for a sign-in
   // from before, and for an app device's renewal, which needs a first acceptance only.
-  await sql`ALTER TABLE auth.session_families ADD COLUMN IF NOT EXISTS legal_version TEXT`.simple();
+  await addColumns(sql, "auth.session_families", { legal_version: "TEXT" });
   // Acceptance now releases the waiting sign-ins itself, and the request gate reads only the flag. A waiting sign-in
   // without a required version was let through by any acceptance of its account under the earlier gate; release
   // those, as that gate did. A sign-in with a required version is never touched here, so a repeated run changes
