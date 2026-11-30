@@ -29,7 +29,9 @@ for (const locale of ["en", "de"] as const) {
     const dom = createDomTestHarness();
     dom.document.documentElement.lang = locale;
     try {
-      const [{ openPermissionDialog }, { dialogCore }] = await Promise.all([import("./AdminGridsActions.island"), import("@k2b/ui")]);
+      const { openPermissionDialog } = await import("./AdminGridsActions.island");
+      // the v2 dialog closes with the signal of what opened it
+      const owner = new AbortController();
       void openPermissionDialog(
         { baseId: id(90), baseName: "Projects" },
         [
@@ -41,12 +43,13 @@ for (const locale of ["en", "de"] as const) {
           appEntry(9, { type: "user", userId: id(10) }, "Quentin Dorn"),
         ],
         locale,
+        owner.signal,
       );
       try {
-        const ready = () => dom.document.querySelector("dialog")?.textContent?.includes("Board 9") ?? false;
+        const ready = () => dom.document.querySelector('[data-k2-part="Dialog"]')?.textContent?.includes("Board 9") ?? false;
         await until(ready);
         expect(ready()).toBe(true);
-        const dialog = dom.document.querySelector("dialog")!;
+        const dialog = dom.document.querySelector('[data-k2-part="Dialog"]')!;
         expect(dialog.textContent).not.toMatch(uuid);
         for (const element of dialog.querySelectorAll("[aria-label], [title]"))
           for (const attribute of ["aria-label", "title"]) expect(element.getAttribute(attribute) ?? "").not.toMatch(uuid);
@@ -64,7 +67,7 @@ for (const locale of ["en", "de"] as const) {
         for (const label of expected) expect(dialog.textContent).toContain(label);
         if (locale === "de") expect(dialog.textContent).not.toContain("All users (incl. guests)");
       } finally {
-        dialogCore.close();
+        owner.abort();
         await Bun.sleep(20);
       }
     } finally {

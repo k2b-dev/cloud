@@ -1,8 +1,10 @@
-import { openAccessDialog, principalLabel } from "@k2b/cloud/access/ui";
+import { principalLabel } from "@k2b/cloud/access/ui";
+import { openAccessDialog } from "@k2b/cloud/access/v2";
 import type { AccessEntry } from "@k2b/cloud/contracts/shared";
 import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Dropdown, IconButton, prompts, toast, useLocale } from "@k2b/ui";
+import { Dropdown, prompts, toast, useLocale } from "@k2b/ui";
+import { Button, Row, Section, Text } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { unshadowedGrants } from "@/access-precedence";
 import { apiClient } from "@/api/client";
@@ -64,37 +66,27 @@ const AppAccessList = (props: { baseId: string; entries: ScopedAccessEntry[]; si
     },
   });
   props.signal?.addEventListener("abort", () => revoke.abort(), { once: true });
+  // A section of the v2 access dialog: each app's own grant, revoked at once (it is not part of the dialog's draft).
   return (
-    <div class="flex flex-col gap-2">
-      <div>
-        <h3 class="text-xs font-semibold text-secondary">{t().appAccess}</h3>
-        <p class="text-xs text-dimmed">{t().appAccessDescription}</p>
-      </div>
-      <div class="flex flex-col">
-        <For each={entries()}>
-          {(entry) => (
-            <div class="grid grid-cols-[1fr_auto] items-center gap-3 px-1 py-2">
-              <div class="min-w-0">
-                <div class="truncate text-sm font-medium text-default">{entry.resourceName}</div>
-                <div class="truncate text-xs text-dimmed">
-                  {label(entry)} · {permissionLabel(entry.permission)}
-                </div>
-              </div>
-              <IconButton
+    <Section icon="apps" title={t().appAccess} count={entries().length} summary={t().appAccessDescription}>
+      <For each={entries()}>
+        {(entry) => (
+          <Row
+            icon="app-window"
+            lines={[entry.resourceName, `${label(entry)} · ${permissionLabel(entry.permission)}`]}
+            end={
+              <Button
                 variant="ghost"
-                size="xs"
-                class="text-dimmed hover:text-default"
+                icon="x"
                 label={t().revokeAppFor({ name: label(entry) })}
                 disabled={revoke.loading()}
                 onClick={() => revoke.mutate(entry)}
-              >
-                <i class="ti ti-x text-sm" />
-              </IconButton>
-            </div>
-          )}
-        </For>
-      </div>
-    </div>
+              />
+            }
+          />
+        )}
+      </For>
+    </Section>
   );
 };
 
@@ -140,12 +132,12 @@ export const openPermissionDialog = async (
       if (!response.ok) throw new Error(await readErrorMessage(response, t.revokeFailed));
     },
     extraSections: (
-      <div class="flex flex-col gap-4">
-        <p class="text-xs text-dimmed">{t.baseGrantDescription}</p>
+      <>
+        <Text muted>{t.baseGrantDescription}</Text>
         <Show when={appEntries.length > 0}>
           <AppAccessList baseId={props.baseId} entries={appEntries} signal={signal} />
         </Show>
-      </div>
+      </>
     ),
   });
 };
