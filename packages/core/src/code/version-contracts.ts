@@ -62,6 +62,7 @@ const submission = z
       "submitted",
       "pending",
       "approved",
+      "revoked",
       "rejected",
       "changes_requested",
       "withdrawn",
@@ -138,6 +139,10 @@ export const codeVersionContracts = {
     data: z.object({ items: z.array(submission), nextBefore: z.number().int().positive().nullable() }).strict(),
   },
   decide: { input: CodeVersionBindingSchema, data: submission },
+  revoke: {
+    input: z.object({ codeId: CodeIdSchema, versionId: z.uuid().describe("Approved version UUID to revoke permanently.") }).strict(),
+    data: z.object({ state: z.literal("paused"), versionId: z.uuid() }).strict(),
+  },
   pause: { input: z.object({ codeId: CodeIdSchema }).strict(), data: z.object({ state: z.literal("paused") }).strict() },
   resume: { input: z.object({ codeId: CodeIdSchema }).strict(), data: z.object({ state: z.literal("active") }).strict() },
 } as const;

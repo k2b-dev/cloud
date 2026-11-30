@@ -30,6 +30,7 @@ import { createCodeCheckRequest, verifyCodeSubmission } from "./authoring-check"
 import { CODE_INLINE_JSON_BYTES, type Code, type CodeSourceFiles, type CodeVersion, CodeVersionSchema } from "./contracts";
 import { requireCodeEventAccess } from "./event-access";
 import { CODE_EVENT_CONSUMER, syncCodeEventSubscriptions } from "./event-subscriptions";
+import { persistCodeOutput } from "./output";
 import { readCodePolicyGroups, readCodePolicySnapshot, replaceCodePolicyCoverage, requireCodePolicyAdmin } from "./policy";
 import { type CodePolicy, type CodePolicyRow, codeOperationPolicyRow } from "./policy-contracts";
 import { type CodePolicyGroups, effective } from "./policy-effective";
@@ -539,7 +540,8 @@ export async function readCodeVersionDiff(input: z.infer<typeof codeVersionContr
 async function submissionFor(codeId: string, versionId: string, context: CodeContext, db: SQL = sql): Promise<CodeVersionSubmission> {
   const { version } = await readCodeVersion({ codeId, versionId, offset: 0, length: 1 }, context);
   const [row] = await db<SubmissionRow[]>`
-    SELECT s.*,EXISTS(SELECT 1 FROM code.version_withdrawals w WHERE w.version_id=s.version_id) AS withdrawn,r.status,(r.expires_at>statement_timestamp()) AS unexpired,d.approved,d.outcome,d.comment,d.sole_admin,d.decided_by,d.decided_at FROM code.version_submissions s
+    SELECT s.*,EXISTS(SELECT 1 FROM code.version_withdrawals w WHERE w.version_id=s.version_id) AS withdrawn,
+      EXISTS(SELECT 1 FROM code.version_revocations rev WHERE rev.version_id=s.version_id) AS revoked,r.status,(r.expires_at>statement_timestamp()) AS unexpired,d.approved,d.outcome,d.comment,d.sole_admin,d.decided_by,d.decided_at FROM code.version_submissions s
       LEFT JOIN approvals.requests r ON r.id=s.approval_id LEFT JOIN code.version_decisions d ON d.version_id=s.version_id
       WHERE s.code_id=${codeId} AND s.version_id=${versionId}::uuid`;
   if (!row) throw new CodeDataError("NOT_FOUND", "Code submission not found.");
@@ -548,6 +550,7 @@ async function submissionFor(codeId: string, versionId: string, context: CodeCon
 type SubmissionRow = {
   binding: CodeVersionBinding;
   withdrawn: boolean;
+  revoked: boolean;
   origin: CodeSubmissionOrigin;
   approval_id: string | null;
   status: string | null;
@@ -566,19 +569,21 @@ function submissionReceipt(version: CodeVersion, row: SubmissionRow, context: Co
     binding: CodeVersionBindingSchema.parse(row.binding),
     approvalId: row.approval_id,
     origin: row.origin,
-    status: row.withdrawn
-      ? "withdrawn"
-      : row.approved === true
-        ? "approved"
-        : row.approved === false
-          ? (row.outcome ?? "rejected")
-          : row.approval_id === null
-            ? "submitted"
-            : row.status === "pending" && row.unexpired
-              ? "pending"
-              : row.status === "cancelled"
-                ? "superseded"
-                : "expired",
+    status: row.revoked
+      ? "revoked"
+      : row.withdrawn
+        ? "withdrawn"
+        : row.approved === true
+          ? "approved"
+          : row.approved === false
+            ? (row.outcome ?? "rejected")
+            : row.approval_id === null
+              ? "submitted"
+              : row.status === "pending" && row.unexpired
+                ? "pending"
+                : row.status === "cancelled"
+                  ? "superseded"
+                  : "expired",
     decision: row.decided_at
       ? {
           approved: row.approved === true,
@@ -602,7 +607,8 @@ function submissionReceipt(version: CodeVersion, row: SubmissionRow, context: Co
 export async function listCodeVersions(input: z.infer<typeof codeVersionContracts.list.input>, context: CodeContext) {
   await readCode(input.codeId, context);
   const rows = await sql<(SubmissionRow & { version: unknown; number: number })[]>`
-    SELECT v.number,s.*,EXISTS(SELECT 1 FROM code.version_withdrawals w WHERE w.version_id=s.version_id) AS withdrawn,r.status,(r.expires_at>statement_timestamp()) AS unexpired,d.approved,d.outcome,d.comment,d.sole_admin,d.decided_by,d.decided_at,
+    SELECT v.number,s.*,EXISTS(SELECT 1 FROM code.version_withdrawals w WHERE w.version_id=s.version_id) AS withdrawn,
+      EXISTS(SELECT 1 FROM code.version_revocations rev WHERE rev.version_id=s.version_id) AS revoked,r.status,(r.expires_at>statement_timestamp()) AS unexpired,d.approved,d.outcome,d.comment,d.sole_admin,d.decided_by,d.decided_at,
       jsonb_build_object('id',v.id,'codeId',v.code_id,'number',v.number,
         'files',ARRAY(SELECT path FROM jsonb_object_keys(v.source_files) path ORDER BY path COLLATE "C"),
         'sourceHash',v.source_hash,'bundleHash',v.bundle_hash,'sourceBytes',v.source_bytes,'bundleBytes',v.bundle_bytes,
@@ -705,6 +711,96 @@ export async function applyCodeVersionDecision(
 /** Install once per Core replica during lifecycle start; dispose at stop. Decisions fail closed without this owner. */
 export const startCodeVersionApprovals = () => registerApprovalDecisionHandler("code_version", applyCodeVersionDecision);
 
+async function revocableCodeVersion(input: z.infer<typeof codeVersionContracts.revoke.input>, context: CodeContext, db: SQL) {
+  const person = requireCodePolicyAdmin(context, true);
+  const code = await findCode(input.codeId, db);
+  if (!code || code.state === "deleting") throw new CodeDataError("NOT_FOUND", "Code not found.");
+  await versionSnapshot(code.id, input.versionId, db);
+  const [decision] = await db<
+    {
+      binding: CodeVersionBinding;
+      approved: boolean;
+      approval_id: string | null;
+      number: number;
+      revoked: boolean;
+    }[]
+  >`SELECT d.binding,d.approved,s.approval_id,v.number,
+      EXISTS(SELECT 1 FROM code.version_revocations r WHERE r.version_id=d.version_id) AS revoked
+    FROM code.version_decisions d JOIN code.version_submissions s ON s.version_id=d.version_id
+    JOIN code.versions v ON v.id=d.version_id WHERE v.code_id=${code.id} AND v.id=${input.versionId}::uuid`;
+  if (!decision?.approved) throw new CodeDataError("CONFLICT", "Only an approved version can be revoked.");
+  return { person, code, decision };
+}
+
+/** Revocation is permanent for this immutable version; pausing alone retains its approval. */
+export async function reviewCodeVersionRevocation(
+  raw: z.infer<typeof codeVersionContracts.revoke.input>,
+  context: CodeContext,
+): Promise<CapabilityActionCallReview> {
+  const input = codeVersionContracts.revoke.input.parse(raw);
+  return sql.begin(async (tx) => {
+    await tx`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
+    const { code, decision } = await revocableCodeVersion(input, context, tx);
+    const { t, locale } = messages(context);
+    return {
+      locale,
+      slots: { code: codeReviewSlot(code), version: { kind: "text", value: input.versionId } },
+      sentence: { action: t.revokeAction, running: t.revokeRunning, done: t.revokeDone, confirm: t.revokeConfirm, decline: t.cancel },
+      ask: "changes_access",
+      consequences: [{ text: t.revokeEffect }],
+      view: {
+        version: 1,
+        blocks: [
+          { kind: "Text", text: JSON.stringify({ ...decision.binding, activeVersionId: code.activeVersionId, revoked: decision.revoked }) },
+        ],
+      },
+    };
+  });
+}
+
+/** Share the policy → Code → mandate → run lock order with activation and runner fencing. */
+export async function revokeCodeVersion(raw: z.infer<typeof codeVersionContracts.revoke.input>, context: CodeContext) {
+  const input = codeVersionContracts.revoke.input.parse(raw);
+  requireCodePolicyAdmin(context, true);
+  return sql.begin(async (tx) => {
+    await tx`SELECT singleton FROM code.policy WHERE singleton FOR SHARE`;
+    await tx`SELECT id FROM code.codes WHERE id=${input.codeId} FOR UPDATE`;
+    const { person, code, decision } = await revocableCodeVersion(input, context, tx);
+    // Repeating a completed revoke must not pause a replacement that was subsequently activated.
+    if (decision.revoked) return { state: "paused" as const, versionId: input.versionId };
+    await tx`INSERT INTO code.version_revocations(version_id,revoked_by) VALUES(${input.versionId}::uuid,${person.id}::uuid)`;
+    await replaceCodePolicyCoverage(input.versionId, [], tx);
+    await cancelResourceEventSubscriptions(tx, CODE_EVENT_CONSUMER, code.id);
+    await tx`UPDATE code.codes SET state='paused',pause_reason='revoked',pause_rows='{}',pause_policy_revision=NULL WHERE id=${code.id}`;
+    await tx`UPDATE auth.mandates SET state='revoked',revision=revision+1,updated_at=now(),revoked_at=now(),
+      revoked_by_user_id=${person.id}::uuid,revoked_by_app_id='core',revoke_reason='Code version approval revoked'
+      WHERE owner_app_id IN ('core','runner') AND workload_type='code.version' AND workload_id=${input.versionId} AND state<>'revoked'`;
+    const stopped = await tx<{ id: string; generation: number }[]>`UPDATE code.runs
+      SET state='cancelled',outcome='code_approval_revoked',generation=generation+1,lease_expires_at=NULL,ended_at=clock_timestamp()
+      WHERE code_id=${code.id} AND version_id=${input.versionId}::uuid AND state IN ('queued','running') RETURNING id,generation-1 AS generation`;
+    for (const run of stopped) await persistCodeOutput(run.id, tx, run.generation);
+    await tx`UPDATE code.jobs SET state='cancelled',generation=generation+1,input=NULL,lease_key_hash=NULL,lease_expires_at=NULL
+      WHERE version_id=${input.versionId}::uuid AND state IN ('queued','running')`;
+    await audit.record(
+      {
+        action: "core.code.version.revoked",
+        outcome: "allowed",
+        actor: { userId: person.id },
+        target: { type: "code", id: code.id },
+        requestId: context.requestId,
+        metadata: { ...decision.binding, event: "version.revoked", approvalId: decision.approval_id },
+      },
+      tx,
+    );
+    await codeReviewEventPublisher.publish(tx, "code.version.revoked", {
+      subject: code.id,
+      place: code.id,
+      data: { codeId: code.id, versionId: input.versionId, number: decision.number },
+    });
+    return { state: "paused" as const, versionId: input.versionId };
+  });
+}
+
 /** Withdrawal and decision acquire request then Code, like superseding submission. Neither can overtake the other. */
 export async function withdrawCodeVersion(input: { codeId: string; versionId: string }, context: CodeContext) {
   const person = codePerson(context, true);
@@ -804,6 +900,7 @@ export type CodeVersionApprovalEvidence = {
   submitted: boolean;
   withdrawn: boolean;
   decision: { approved: boolean; binding: CodeVersionBinding; valid: boolean } | null;
+  revoked: boolean;
 };
 /** Read-only approval classification. Execution separately verifies source and bundle bytes before using this. */
 export function assertCodeVersionApprovalEvidence(
@@ -822,6 +919,8 @@ export function assertCodeVersionApprovalEvidence(
     throw new CodeVersionError("code_unattended_forbidden", "In diesem Release läuft das nicht unbeaufsichtigt.");
   if (!evidence.submitted) throw new CodeVersionError("code_approval_required", "The version must be submitted first.");
   if (evidence.withdrawn) throw new CodeVersionError("code_approval_revoked", "This version was withdrawn.");
+  if (evidence.revoked)
+    throw new CodeVersionError("code_approval_revoked", "This version approval was permanently revoked. Submit a new version.");
   const rows = [...new Set([...manifest.policyRows, ...actualRows])].map((row) =>
     effective(row, code.owner, policy.definition, membership),
   );
@@ -855,10 +954,14 @@ export async function requireCodeVersionApproval(
   if (manifest.policyRows.some((row) => row.startsWith("ask_")))
     throw new CodeVersionError("code_unattended_forbidden", "In diesem Release läuft das nicht unbeaufsichtigt.");
   const [submission] = await db<
-    { withdrawn: boolean }[]
-  >`SELECT EXISTS(SELECT 1 FROM code.version_withdrawals w WHERE w.version_id=s.version_id) AS withdrawn FROM code.version_submissions s WHERE s.version_id=${versionId}::uuid`;
+    { withdrawn: boolean; revoked: boolean }[]
+  >`SELECT EXISTS(SELECT 1 FROM code.version_withdrawals w WHERE w.version_id=s.version_id) AS withdrawn,
+    EXISTS(SELECT 1 FROM code.version_revocations r WHERE r.version_id=s.version_id) AS revoked
+    FROM code.version_submissions s WHERE s.version_id=${versionId}::uuid`;
   if (!submission) throw new CodeVersionError("code_approval_required", "The version must be submitted first.");
   if (submission.withdrawn) throw new CodeVersionError("code_approval_revoked", "This version was withdrawn.");
+  if (submission.revoked)
+    throw new CodeVersionError("code_approval_revoked", "This version approval was permanently revoked. Submit a new version.");
   const policy = await readCodePolicySnapshot(db);
   const membership = await readCodePolicyGroups(code.owner.kind === "person" ? code.owner.userId : version.created_by, db);
   const [decision] = await db<{ approved: boolean; binding: CodeVersionBinding; valid: boolean }[]>`
@@ -867,7 +970,7 @@ export async function requireCodeVersionApproval(
     FROM code.version_decisions d LEFT JOIN auth.users u ON u.id=d.decided_by WHERE d.version_id=${versionId}::uuid`;
   assertCodeVersionApprovalEvidence(
     code,
-    { version, manifest, submitted: true, withdrawn: false, decision: decision ?? null },
+    { version, manifest, submitted: true, withdrawn: false, revoked: submission.revoked, decision: decision ?? null },
     policy,
     membership,
     actualRows,

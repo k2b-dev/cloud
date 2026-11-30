@@ -11,6 +11,12 @@ export const codeVersionMessages = i18n.define({
       submitDone: "Saved a checked version of {code}",
       submitConfirm: "Save version",
       cancel: "Cancel",
+      revokeAction: "Revoke approval of version {version} of {code}",
+      revokeRunning: "Revoking approval of version {version} of {code}",
+      revokeDone: "Revoked approval of version {version} of {code}",
+      revokeConfirm: "Revoke approval",
+      revokeEffect:
+        "Code is paused, its pages stop being served and runs of this version are cancelled. This version cannot run again. Submit a new version for approval.",
       submitEffect:
         "The active version keeps running. A successful submission cancels older pending version requests and asks for any required admin approval.",
       pauseAction: "Pause future execution of {code}",
@@ -69,6 +75,12 @@ export const codeVersionMessages = i18n.define({
       submitDone: "Geprüfte Version von {code} gespeichert",
       submitConfirm: "Version speichern",
       cancel: "Abbrechen",
+      revokeAction: "Freigabe von Version {version} von {code} widerrufen",
+      revokeRunning: "Freigabe von Version {version} von {code} wird widerrufen",
+      revokeDone: "Freigabe von Version {version} von {code} widerrufen",
+      revokeConfirm: "Freigabe widerrufen",
+      revokeEffect:
+        "Code wird pausiert, seine Seiten sind nicht mehr erreichbar und Ausführungen dieser Version werden abgebrochen. Diese Version kann nicht erneut laufen. Reiche eine neue Version zur Freigabe ein.",
       submitEffect:
         "Die aktive Version läuft weiter. Eine erfolgreiche Einreichung beendet ältere offene Versionsanfragen und fragt nötige Admin-Freigaben an.",
       pauseAction: "Weitere Ausführung von {code} pausieren",

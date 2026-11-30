@@ -12,6 +12,9 @@ export async function migrate(db: SQL = sql) {
       lease_expires_at TIMESTAMPTZ)`;
     await tx`CREATE INDEX IF NOT EXISTS jobs_pending ON code.jobs(created_at,id) WHERE state='queued'`;
     await tx`CREATE INDEX IF NOT EXISTS jobs_owner ON code.jobs(owner_id) WHERE state IN('queued','running')`;
+    // Only jobs executing a saved version carry this identity; draft checks/tests remain independent.
+    await tx`ALTER TABLE code.jobs ADD COLUMN IF NOT EXISTS version_id UUID REFERENCES code.versions(id) ON DELETE CASCADE`;
+    await tx`CREATE INDEX IF NOT EXISTS jobs_version_pending ON code.jobs(version_id) WHERE state IN('queued','running') AND version_id IS NOT NULL`;
     await tx`ALTER TABLE code.jobs DROP CONSTRAINT IF EXISTS jobs_kind_check`;
     await tx`ALTER TABLE code.jobs ADD CONSTRAINT jobs_kind_check CHECK(kind IN('check','test','simulate','chat'))`;
     await tx`ALTER TABLE code.jobs ADD COLUMN IF NOT EXISTS conversation_id UUID, ADD COLUMN IF NOT EXISTS turn_id UUID,

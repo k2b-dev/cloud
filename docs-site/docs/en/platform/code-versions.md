@@ -5,7 +5,7 @@ section: Platform services
 order: 962
 description: Submit checked Code, compare complete source versions and decide hash-bound Cloud-admin approvals.
 tags: [code, approvals, versions]
-updated: 2026-11-15
+updated: 2026-11-30
 ---
 
 # Code versions and approval
@@ -23,7 +23,7 @@ metadata input. Write streams without that input remain unavailable.
 ## Submit a version
 
 Resource Actions (`code.version.submit`, `code.version.approve`,
-`code.version.reject`, `code.version.request_changes`, `code.pause`, `code.resume`) require
+`code.version.reject`, `code.version.request_changes`, `code.version.revoke`, `code.pause`, `code.resume`) require
 `target: { type: "core.code", id: codeId }` beside domain `input`. Flat chat and
 MCP tools use `code`. Remove `codeId` from their inputs; Queries and exported
 service schemas keep it.
@@ -260,6 +260,32 @@ metadata. German version receipts label a self-approval
 **selbst freigegeben (einziger Admin)**. Approvals remain bound to the exact
 source, bundle and manifest. A revoked deciding device or a changed sign-out
 epoch prevents subsequent use of that approval.
+
+## Revoke an approved version
+
+A Cloud administrator can call `core.code.version.revoke` with the Code as
+`target: { type: "core.code", id: codeId }` and `input: { versionId }`.
+The Action permanently withdraws the specified version's approval. It pauses
+the Code with `pause_reason: "revoked"`, cancels event subscriptions, revokes
+that version's execution mandate and clears its policy coverage. Queued and
+running executions of that version are cancelled, including schedules, events,
+manual runs and HTTP requests. Version-bound event preview jobs are cancelled
+too. Runners stop through their existing lease fencing and heartbeat mechanism.
+Draft tests use unsaved source and fake data; they do not hold a version's approval.
+
+Pages of a revoked version are unavailable even if the Code's state changes
+back to active. Approval checks return `code_approval_revoked`, including after
+a policy change that would otherwise make approval unnecessary. Resume and
+activation cannot restore this immutable version. Submit a new version and
+obtain any approval required by the current policy before activating it.
+
+The result is `{ state: "paused", versionId }`. Repeating the revocation
+returns its receipt without pausing a replacement activated in the meantime.
+Version lists show `status: "revoked"` and retain the original decision as
+historical evidence. Revocation records `core.code.version.revoked` in the
+audit trail and publishes the resource event of the same name, version 1,
+with data `{codeId,versionId,number}`. Its subject and place are the Code;
+delivery checks the recipient's current access, as for `code.version.decided`.
 
 ## Read review feedback
 

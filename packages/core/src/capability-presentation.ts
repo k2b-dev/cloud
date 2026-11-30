@@ -619,6 +619,12 @@ export const coreCapabilityPresentation: CapabilityPresentationCatalog = {
           description: "Lehnt die genaue Version und ihren Vergleich über dieselbe Plattform-Anfrage ab.",
           input: codeVersionDecisionInput,
         },
+        "code.version.revoke": {
+          title: "Freigabe einer Code-Version widerrufen",
+          description:
+            "Widerruft die Freigabe endgültig, bricht Ausführungen der Version ab und pausiert Code einschließlich seiner Seiten.",
+          input: { versionId: "UUID der freigegebenen Version, deren Freigabe endgültig widerrufen wird." },
+        },
         "code.version.request_changes": {
           title: "Änderungen an Code-Version anfordern",
           description: "Fordert mit einer Nachricht Änderungen an genau dieser Version an. Sie bleibt ausgeschaltet.",

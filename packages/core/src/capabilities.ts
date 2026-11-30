@@ -84,7 +84,9 @@ import {
   readCodeVersionDiff,
   reviewCodeExecutionChange,
   reviewCodeVersionDecision,
+  reviewCodeVersionRevocation,
   reviewCodeVersionSubmission,
+  revokeCodeVersion,
   setCodePaused,
   submitCodeVersion,
 } from "./code/versions";
@@ -1514,6 +1516,24 @@ export const aiCapabilities = defineCapabilities({
             ctx,
           ),
         ),
+    },
+    "code.version.revoke": {
+      title: "Revoke Code version approval",
+      description:
+        "Permanently revoke an approved version, cancel its runs and pause Code including its pages. Cloud administration required.",
+      ...codeVersionContracts.revoke,
+      target: "code",
+      input: codeVersionContracts.revoke.input.omit({ codeId: true }),
+      code: false,
+      destructive: true,
+      openWorld: false,
+      idempotency: "required",
+      policy: { ask: "changes_access" },
+      async review(input, context) {
+        const result = await runCodeQuery(context, (ctx) => reviewCodeVersionRevocation({ ...input, codeId: codeTargetId(context) }, ctx));
+        return result.ok ? ok(result.data.data) : result;
+      },
+      run: (input, context) => runCodeQuery(context, (ctx) => revokeCodeVersion({ ...input, codeId: codeTargetId(context) }, ctx)),
     },
     "code.pause": {
       title: "Pause Code",
