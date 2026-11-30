@@ -259,6 +259,7 @@ databaseSuite()("Administration › Code: statements per first view and the inde
   test("each section's first view costs a fixed number of statements", async () => {
     const meter = await meterSql();
     const report: Record<string, string[]> = {};
+    const views: Partial<Record<"policy" | "history", CodeAreaData["history"]>> = {};
     try {
       const sections: [string, Record<string, string>][] = [
         ["approvals", {}],
@@ -281,6 +282,7 @@ databaseSuite()("Administration › Code: statements per first view and the inde
       for (const [name, query] of sections) {
         const measured = await measure(meter, query);
         report[name] = measured.statements;
+        if (name === "policy" || name === "history") views[name] = measured.data.history;
         if (name === "limits") {
           expect(measured.data.limits).toEqual(
             expect.arrayContaining([
@@ -305,8 +307,8 @@ databaseSuite()("Administration › Code: statements per first view and the inde
       "decided open": 13,
       automations: 3,
       "automation open": 18,
-      // the policy also names its three newest changes beside it: one audit page with its count, group and people names
-      policy: 12,
+      // the policy also names its three newest changes beside it, in one statement (`readCodeAdminRecentPolicyChanges`)
+      policy: 9,
       groups: 8,
       effective: 5,
       history: 5,
@@ -316,6 +318,14 @@ databaseSuite()("Administration › Code: statements per first view and the inde
       runners: 5,
     });
     const starts = (name: string) => report[name]!.map((statement) => statement.slice(0, 48));
+    // "Zuletzt geändert" beside the policy: one statement for the newest changes with their people and group names, and
+    // they read as the first entries of Verlauf, names resolved alike.
+    expect(starts("policy").at(-1)).toBe("SELECT e.created_at,e.metadata,COALESCE(NULLIF(u");
+    const recent = ok(views.policy) ? views.policy : null;
+    const firstPage = ok(views.history) ? views.history : null;
+    expect(recent?.items.length).toBe(3);
+    expect(recent?.items).toEqual(firstPage?.items.slice(0, 3));
+    expect(recent?.items.flatMap((item) => item.changes.map((change) => change.group))).toContain("Buchhaltung");
     const area = "SELECT (SELECT count(*)::int FROM code.codes) AS";
     // A list reads its page, then one statement per kind of name, never one per row.
     expect(starts("approvals")).toEqual([
@@ -360,6 +370,7 @@ databaseSuite()("Administration › Code: statements per first view and the inde
         approvals: (await measure(meter, {})).statements,
         decided: (await measure(meter, { sec: "approvals", tab: "decided" })).statements,
         history: (await measure(meter, { sec: "history" })).statements,
+        policy: (await measure(meter, { sec: "policy" })).statements,
         databases: (await measure(meter, { sec: "databases" })).statements,
       };
       // Two more people's Code, one decided by the second admin, another policy change and another unused database.
@@ -386,6 +397,7 @@ databaseSuite()("Administration › Code: statements per first view and the inde
         approvals: await measure(meter, {}),
         decided: await measure(meter, { sec: "approvals", tab: "decided" }),
         history: await measure(meter, { sec: "history" }),
+        policy: await measure(meter, { sec: "policy" }),
         databases: await measure(meter, { sec: "databases" }),
       };
       const listed = after.approvals.data.approvals;
@@ -403,7 +415,7 @@ databaseSuite()("Administration › Code: statements per first view and the inde
           after: Object.fromEntries(Object.entries(after).map(([name, read]) => [name, read.statements.length])),
         }),
       );
-      for (const name of ["approvals", "decided", "history", "databases"] as const)
+      for (const name of ["approvals", "decided", "history", "policy", "databases"] as const)
         expect({ name, statements: after[name].statements.length }).toEqual({ name, statements: before[name].length });
       // The page's one deadline statement gives each database the deadline the single-row refresh gives: 40 days unused
       // under a 30-day retention gets the seven days' advance notice, 3 days unused the end of its retention.
@@ -501,6 +513,14 @@ databaseSuite()("Administration › Code: statements per first view and the inde
         ORDER BY lower(x.title),x.id LIMIT 21`),
       "automation runs": explain(sql`EXPLAIN (ANALYZE, FORMAT JSON) SELECT id,state FROM code.runs WHERE code_id='c_bulk00007'
         ORDER BY created_at DESC,id DESC LIMIT 11`),
+      "recent changes": explain(sql`EXPLAIN (ANALYZE, FORMAT JSON) SELECT e.created_at,e.metadata,
+          COALESCE(NULLIF(u.display_name,''),u.uid,e.actor_uid) AS by_name,
+          (SELECT jsonb_object_agg(g.id::text,g.name) FROM auth.groups g
+            WHERE g.id IN (SELECT k::uuid FROM jsonb_object_keys(CASE WHEN jsonb_typeof(e.metadata->'changes')='object'
+                THEN e.metadata->'changes' ELSE '{}'::jsonb END) k
+              WHERE k ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')) AS group_names
+        FROM audit.events e LEFT JOIN auth.users u ON u.id=e.actor_user_id
+        WHERE e.action='core.code.policy.updated' ORDER BY e.created_at DESC,e.id DESC LIMIT 3`),
       history: explain(sql`EXPLAIN (ANALYZE, FORMAT JSON) SELECT * FROM audit.events WHERE TRUE AND action='core.code.policy.updated'
         ORDER BY created_at DESC,id DESC LIMIT 10 OFFSET 0`),
       cleanup: explain(sql`EXPLAIN (ANALYZE, FORMAT JSON) SELECT j.*,COALESCE(c.title,j.code_id) AS title
@@ -534,6 +554,7 @@ databaseSuite()("Administration › Code: statements per first view and the inde
       ["automations", "codes_title_order"],
       ["automation runs", "runs_code_history"],
       ["history", "idx_audit_events_action"],
+      ["recent changes", "idx_audit_events_action"],
       ["cleanup", "cleanup_jobs_pkey"],
       ["databases", "databases_unused_code"],
     ] as const)

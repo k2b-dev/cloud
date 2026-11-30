@@ -1020,34 +1020,77 @@ export async function readCodeAdminPolicyHistoryPage(
   );
   const names = await groupNames([...new Set(groupIds)].filter((id) => /^[0-9a-f-]{36}$/i.test(id)));
   const people = await userNames(parsed.flatMap(({ event }) => event.actor.userId ?? []));
-  const items = parsed.map(({ event, metadata }) => {
-    const data = metadata.success ? metadata.data : {};
-    return {
+  const items = parsed.map(({ event, metadata }) =>
+    policyChange({
       at: event.createdAt,
       by: (event.actor.userId ? people.get(event.actor.userId) : null) ?? event.actor.uid,
-      revision: data.revision ?? null,
-      preset:
-        data.preset && data.previousPreset && data.preset !== data.previousPreset
-          ? { before: data.previousPreset, after: data.preset }
-          : null,
-      changes: Object.entries(data.changes ?? {}).flatMap(([group, rows]) =>
-        Object.entries(rows).flatMap(([row, change]) => {
-          const parsedRow = CodePolicyRowSchema.safeParse(row);
-          return parsedRow.success
-            ? [
-                {
-                  group: group === "default" ? null : (names.get(group) ?? group),
-                  row: parsedRow.data,
-                  before: change.before,
-                  after: change.after,
-                },
-              ]
-            : [];
-        }),
-      ),
-    };
-  });
+      metadata,
+      groupName: (id) => names.get(id),
+    }),
+  );
   return { items, nextPage: page.hasNext ? pageNumber + 1 : null };
+}
+
+/** One audit entry of a policy change as the area reads it: who, when, the preset and each changed row. */
+function policyChange(entry: {
+  at: string;
+  by: string | null;
+  metadata: ReturnType<typeof PolicyAuditSchema.safeParse>;
+  groupName: (id: string) => string | undefined;
+}): CodeAdminPolicyChange {
+  const data = entry.metadata.success ? entry.metadata.data : {};
+  return {
+    at: entry.at,
+    by: entry.by,
+    revision: data.revision ?? null,
+    preset:
+      data.preset && data.previousPreset && data.preset !== data.previousPreset
+        ? { before: data.previousPreset, after: data.preset }
+        : null,
+    changes: Object.entries(data.changes ?? {}).flatMap(([group, rows]) =>
+      Object.entries(rows).flatMap(([row, change]) => {
+        const parsedRow = CodePolicyRowSchema.safeParse(row);
+        return parsedRow.success
+          ? [
+              {
+                group: group === "default" ? null : (entry.groupName(group) ?? group),
+                row: parsedRow.data,
+                before: change.before,
+                after: change.after,
+              },
+            ]
+          : [];
+      }),
+    ),
+  };
+}
+
+/**
+ * The newest policy changes beside the policy ("Zuletzt geändert"), in one statement: the entries walk
+ * `idx_audit_events_action (action, created_at DESC)`, the actor's name comes from a join and the names of the groups
+ * an entry changed from one subquery per entry over at most a handful of keys. No count, no paging: the page links
+ * to Verlauf for more.
+ */
+export async function readCodeAdminRecentPolicyChanges(context: CodeContext, limit = 3): Promise<CodeAdminPolicyChange[]> {
+  requireCodePolicyAdmin(context);
+  const rows = await sql<
+    { created_at: Date | string; metadata: unknown; by_name: string | null; group_names: Record<string, string> | null }[]
+  >`SELECT e.created_at,e.metadata,COALESCE(NULLIF(u.display_name,''),u.uid,e.actor_uid) AS by_name,
+      (SELECT jsonb_object_agg(g.id::text,g.name) FROM auth.groups g
+        WHERE g.id IN (SELECT k::uuid FROM jsonb_object_keys(CASE WHEN jsonb_typeof(e.metadata->'changes')='object'
+            THEN e.metadata->'changes' ELSE '{}'::jsonb END) k
+          WHERE k ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')) AS group_names
+    FROM audit.events e LEFT JOIN auth.users u ON u.id=e.actor_user_id
+    WHERE e.action='core.code.policy.updated'
+    ORDER BY e.created_at DESC,e.id DESC LIMIT ${Math.max(1, Math.min(limit, 10))}`;
+  return rows.map((row) =>
+    policyChange({
+      at: iso(row.created_at),
+      by: row.by_name,
+      metadata: PolicyAuditSchema.safeParse(row.metadata),
+      groupName: (id) => row.group_names?.[id],
+    }),
+  );
 }
 
 /** An unavailable owner must not hide the Code review; omit its name until its authorized reader answers. */

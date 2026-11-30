@@ -11,6 +11,7 @@ import {
   readCodeAdminEffective,
   readCodeAdminPolicy,
   readCodeAdminPolicyHistoryPage,
+  readCodeAdminRecentPolicyChanges,
   readCodeAdminRunners,
   readCodeAdminSummary,
 } from "../../../code/admin";
@@ -71,7 +72,7 @@ export async function loadCodeArea(input: {
         ? await attempt(() => readCodeAdminPolicyHistoryPage(context, { page: Number(query.after ?? 1) }))
         : // the policy names its three most recent changes beside it (mockup "Zuletzt geändert")
           sec === "policy"
-          ? await attempt(() => readCodeAdminPolicyHistoryPage(context, { limit: 3 }))
+          ? await attempt(async () => ({ items: await readCodeAdminRecentPolicyChanges(context), nextPage: null }))
           : null,
     databases: sec === "databases" ? await attempt(() => listUnusedCodeDatabases(context, query.after)) : null,
     cleanup: sec === "cleanup" ? await attempt(() => listCodeAdminCleanup(context, { cursor: query.after })) : null,
