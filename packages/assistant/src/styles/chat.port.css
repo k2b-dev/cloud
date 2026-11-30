@@ -193,48 +193,15 @@
   padding: 0 8px 0 20px;
   border-bottom: 1px solid var(--k2-line);
 }
-:is(.gv-pnl, .gv-sheet) .gv-tl {
-  display: flex;
-  gap: 20px;
-  min-width: 0;
-  height: 100%;
-  align-items: flex-end;
-  overflow: hidden;
+/* the tabs themselves are v2's `Tabs` (look, focus ring, the fold into "Mehr"); the row only places them */
+:is(.gv-pnl, .gv-sheet) .gv-ptabs > nav {
+  flex: 0 1 auto;
 }
-:is(.gv-pnl, .gv-sheet) [role="tab"] {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 0 13px;
-  border-bottom: 2px solid transparent;
-  font: 500 13px/1 var(--k2-font);
-  color: var(--k2-n600);
-  white-space: nowrap;
-}
-:is(.gv-pnl, .gv-sheet) [role="tab"]:hover {
-  color: var(--k2-n950);
-}
-:is(.gv-pnl, .gv-sheet) [role="tab"][aria-selected="true"] {
-  color: var(--k2-n950);
-  border-bottom-color: var(--k2-app, var(--k2-blue));
-}
-:is(.gv-pnl, .gv-sheet) [role="tab"]:focus-visible {
-  outline-offset: -2px;
-}
-:is(.gv-pnl, .gv-sheet) [role="tab"] em,
 :is(.gv-pnl, .gv-sheet) .gv-working h3 em {
   font-style: normal;
   font-weight: 400;
   color: var(--k2-n500);
   font-variant-numeric: tabular-nums;
-}
-:is(.gv-pnl, .gv-sheet) .gv-nw {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--k2-app, var(--k2-blue));
 }
 :is(.gv-pnl, .gv-sheet) .gv-x {
   display: grid;
@@ -252,13 +219,18 @@
   background: var(--k2-n100);
   color: var(--k2-n950);
 }
-/* "New · n" while the person reads: at the tab row's end, always there, so nothing moves */
+/* "New · n" while the person reads: over the body's top end, always there, so nothing moves */
+.gv-pnl .gv-col,
+.gv-sheet {
+  position: relative;
+}
 :is(.gv-pnl, .gv-sheet) .gv-new {
-  align-self: center;
+  position: absolute;
+  top: 56px;
+  right: 20px;
+  z-index: 2;
   height: 22px;
-  margin-left: auto;
   padding: 0 8px;
-  flex: none;
   border-radius: var(--k2-r-round);
   background: var(--k2-app, var(--k2-blue));
   color: var(--k2-white);
@@ -268,9 +240,6 @@
 }
 :is(.gv-pnl, .gv-sheet) .gv-new[data-pending] {
   visibility: visible;
-}
-:is(.gv-pnl, .gv-sheet) .gv-new + .gv-x {
-  margin-left: 0;
 }
 
 /* the open tab's body (.pbody) */
@@ -322,6 +291,10 @@
   min-height: 44px;
   margin: 0 -20px;
   padding: 0 20px;
+}
+/* rows of one group stand apart by a hairline (taste.css `.r`); the first has none */
+:is(.gv-pnl, .gv-sheet) .gv-rows > .gv-r + .gv-r {
+  border-top: 1px solid var(--k2-line-subtle);
 }
 :is(.gv-pnl, .gv-sheet) .gv-r:hover {
   background: var(--k2-n50);
@@ -537,6 +510,7 @@
 /* Gustav's working files, folded (details.wk), and the chat folder's room (.meter) */
 :is(.gv-pnl, .gv-sheet) .gv-working {
   padding: 16px 0 12px;
+  border-top: 1px solid var(--k2-line);
 }
 :is(.gv-pnl, .gv-sheet) .gv-working summary {
   display: flex;
@@ -654,12 +628,10 @@
   flex: none;
   height: calc(86dvh - 32px);
 }
+/* the phone has no room to grow: Close keeps to the row's end with no gap of its own, so the four tabs keep theirs */
 .gv-sheet .gv-ptabs {
-  gap: 16px;
-  padding: 0 8px 0 16px;
-}
-.gv-sheet .gv-tl {
-  gap: 16px;
+  gap: 0;
+  padding: 0 4px 0 16px;
 }
 .gv-sheet .gv-pbody {
   padding: 0 16px 24px;

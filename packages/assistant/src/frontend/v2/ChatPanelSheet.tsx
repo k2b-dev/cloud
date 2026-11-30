@@ -16,6 +16,7 @@ export const openChatPanelSheet = async (props: {
   actions: ChatPanelActions;
   project?: AiProject | null;
   onAddFiles?: () => void;
+  turnLabel?: (turnId: string) => string | null;
   wrap?: (children: () => JSX.Element) => JSX.Element;
 }) => {
   let after: (() => void) | undefined;
@@ -39,7 +40,7 @@ export const openChatPanelSheet = async (props: {
       const Sheet = () => {
         const locale = useLocale();
         const t = () => chatPanelMessages.resolve([locale()]).t;
-        const panel = createChatPanel({ state: props.state, project: () => props.project, frozen: () => true });
+        const panel = createChatPanel({ state: props.state, project: () => props.project, frozen: () => true, turnLabel: props.turnLabel });
         return (
           <BottomSheet onDismiss={dismiss}>
             <BottomSheet.Body>

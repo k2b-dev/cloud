@@ -100,6 +100,11 @@ export type ChatPanelInput = {
   /** The chat's Project, or the line for its context (Skills, memories, secrets) when it has none. */
   project: { name: string; icon: string; meta: string } | null;
   context: { meta: string } | null;
+  /**
+   * What a turn did, in the words of its work line ("1 Datei abgelegt, Dateien gelesen"), for the head of its results
+   * under Now; null where the chat's loaded messages do not hold that turn, which leaves its time alone.
+   */
+  turnLabel?: (turnId: string) => string | null;
 };
 
 const fileRow = (file: AiFileStat, input: ChatPanelInput, meta: string): ChatPanelRow => {
@@ -206,7 +211,11 @@ export const buildChatPanel = (snapshot: AssistantChatContextSnapshot, input: Ch
     };
     const group = turns.find((entry) => entry.key === `turn:${turn}`);
     if (group) group.rows.push(panelRow);
-    else turns.push({ key: `turn:${turn}`, label: when(result.deliveredAt), rows: [panelRow] });
+    else {
+      // The mockup's "09:41 · Rechnung geprüft": the delivery's time and what the turn did.
+      const did = result.turnId ? input.turnLabel?.(result.turnId) : null;
+      turns.push({ key: `turn:${turn}`, label: did ? `${when(result.deliveredAt)} · ${did}` : when(result.deliveredAt), rows: [panelRow] });
+    }
   }
   const shared = files.filter((file) => file.origin === "user").slice(0, SHARED_ROWS);
   const attention = alarms.filter((row) => row.end?.kind === "catch-up");

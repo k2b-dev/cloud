@@ -10,7 +10,7 @@ import type {
   AiSettingsError,
   AiStoredMessage,
 } from "@k2b/cloud/ai";
-import { aiQuotesWith, createLiveDictationSource, parseAiTodoPlan } from "@k2b/cloud/ai/browser";
+import { aiQuotesWith, aiWorkSummary, buildAiMessageTimeline, createLiveDictationSource, parseAiTodoPlan } from "@k2b/cloud/ai/browser";
 import { createAiChatController } from "@k2b/cloud/ai/solid";
 import {
   AI_COMPOSER_TEXT_MAX_CHARS,
@@ -1985,6 +1985,18 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const [tabsBackToChat, setTabsBackToChat] = createSignal(true);
   // The v2 page's tabs: the pane's head leaves the title to the tab chip, and "Kontext" shows v2's rows.
   const [v2Tabs, setV2Tabs] = createSignal(false);
+  // What each loaded turn did, in the words of its work line, for the heads of its results in the v2 panel. A memo:
+  // read only while the panel draws, built again when the chat's stored messages change, not on every streamed word.
+  const turnLabels = createMemo(() => {
+    const labels = new Map<string, string>();
+    for (const item of buildAiMessageTimeline(chat.messages())) {
+      if (item.type !== "assistant" || !item.loopId) continue;
+      const did = aiWorkSummary(item.blocks, locale(), props.timeZone);
+      if (did) labels.set(item.loopId, did);
+    }
+    return labels;
+  });
+  const turnLabel = (turnId: string) => turnLabels().get(turnId) ?? null;
   // The v2 page's side panel: its rows' actions, and the composer that takes files added or dropped there.
   const chatPanelActions = (): ChatPanelActions => ({
     ...contextBoxActions(),
@@ -2009,6 +2021,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
               actions: chatPanelActions(),
               project: activeConversationProject(),
               onAddFiles: addPanelFiles,
+              turnLabel,
               wrap: (content) => (
                 <LocaleProvider locale={locale()}>
                   <AssistantLiveProvider value={liveHub}>{content()}</AssistantLiveProvider>
@@ -3750,6 +3763,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                               initial={props.initialChatPanel ?? DEFAULT_CHAT_PANEL}
                               cookiePath={basePath}
                               onAddFiles={addPanelFiles}
+                              turnLabel={turnLabel}
                               onDropFiles={dropPanelFiles}
                             />
                           )

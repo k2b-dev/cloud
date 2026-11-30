@@ -124,6 +124,23 @@ describe("the chat's side panel (mockup v2-assistant-panel-tabs, variant B)", ()
     expect(model.live.groups[2]!.rows[0]!.act?.kind).toBe("download");
   });
 
+  test("a turn's head says what it did, in its work line's words, where the chat's messages hold it", () => {
+    const model = buildChatPanel(
+      { ...empty, results: [result("a", "t1", "2026-11-26T08:40:00.000Z"), result("b", "t2", "2026-11-26T09:28:00.000Z")] },
+      {
+        locale: "de",
+        formatSize: (bytes) => `${bytes} B`,
+        t: chatPanelMessages.resolve(["de"]).t,
+        fromYou: "von dir",
+        fromGustav: "von Gustav",
+        project: null,
+        context: null,
+        turnLabel: (turnId) => (turnId === "t2" ? "1 Datei abgelegt, Dateien gelesen" : null),
+      },
+    );
+    expect(model.live.groups.map((group) => group.label)).toEqual(["10:28 · 1 Datei abgelegt, Dateien gelesen", "09:40"]);
+  });
+
   test("a missed alarm needs the person first, with the one way out; a chat without a Project names its context", () => {
     const model = build(
       {

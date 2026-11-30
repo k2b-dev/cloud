@@ -7,6 +7,7 @@ import { type ChatSidebarState, createReadingFreeze } from "../AssistantChatSide
 import { chatSidebarMessages } from "../chat-sidebar-messages";
 import { iconName } from "./assistant-nav";
 import { assistantV2Messages } from "./assistant-v2-messages";
+import { ChatPanelTabs } from "./ChatPanelTabs";
 import { useChatPanelGrip } from "./chat-panel-grip";
 import { chatPanelMessages } from "./chat-panel-messages";
 import { buildChatPanel, type ChatPanelModel, type ChatPanelRow, type ChatPanelTabId } from "./chat-panel-model";
@@ -26,6 +27,8 @@ export const createChatPanel = (props: {
   state: ChatSidebarState;
   project: Accessor<AiProject | null | undefined>;
   frozen: Accessor<boolean>;
+  /** What a turn did, in the words of its work line, for the heads under Now. */
+  turnLabel?: (turnId: string) => string | null;
 }) => {
   const locale = useLocale();
   const t = () => chatPanelMessages.resolve([locale()]).t;
@@ -49,16 +52,16 @@ export const createChatPanel = (props: {
       fromGustav: v2().fromGustav,
       project: project ? { name: project.name, icon: `ti ti-${iconName(project.icon, "folder")}`, meta } : null,
       context: project ? null : { meta },
+      turnLabel: props.turnLabel,
     });
   });
   const fileSource = createMemo(() => {
     const chatId = held.shown()?.chatId;
     return chatId ? conversationFileSource("/api/ai", chatId) : null;
   });
-  // Rows and tabs that came while the panel shows this chat glow once; a new chat starts without any.
+  // Rows that came while the panel shows this chat glow once; a new chat starts without any.
   const [fresh, setFresh] = createSignal<ReadonlySet<string>>(new Set());
-  const [news, setNews] = createSignal<ReadonlySet<ChatPanelTabId>>(new Set());
-  let seen: { chatId: string; rows: Set<string>; counts: Map<ChatPanelTabId, number> } | null = null;
+  let seen: { chatId: string; rows: Set<string> } | null = null;
   const keysOf = (shown: ChatPanelModel) =>
     new Set([
       ...shown.live.groups.flatMap((group) => group.rows.map((row) => row.key)),
@@ -70,7 +73,6 @@ export const createChatPanel = (props: {
       const chatId = held.shown()?.chatId;
       if (!shown || !chatId) return;
       const rows = keysOf(shown);
-      const counts = new Map(shown.tabs.map((tab) => [tab.id, tab.count ?? 0] as const));
       if (seen && seen.chatId === chatId) {
         const before = seen;
         const added = [...rows].filter((key) => !before.rows.has(key));
@@ -79,21 +81,14 @@ export const createChatPanel = (props: {
           const timer = setTimeout(() => setFresh((now) => new Set([...now].filter((key) => !added.includes(key)))), FRESH_MS);
           onCleanup(() => clearTimeout(timer));
         }
-        const grew = shown.tabs.filter((tab) => (tab.count ?? 0) > (before.counts.get(tab.id) ?? 0) || !before.counts.has(tab.id));
-        if (grew.length) setNews(new Set([...news(), ...grew.map((tab) => tab.id)]));
-      } else {
-        setFresh(new Set<string>());
-        setNews(new Set<ChatPanelTabId>());
-      }
-      seen = { chatId, rows, counts };
+      } else setFresh(new Set<string>());
+      seen = { chatId, rows };
     }),
   );
   return {
     model,
     held,
     fresh,
-    news,
-    seenTab: (id: ChatPanelTabId) => setNews((now) => new Set([...now].filter((tab) => tab !== id))),
     downloadHref: (path: string) => fileSource()?.downloadHref?.(path) ?? undefined,
   };
 };
@@ -101,8 +96,8 @@ export const createChatPanel = (props: {
 export type ChatPanelHandle = ReturnType<typeof createChatPanel>;
 
 /**
- * The panel's tabs and the open tab's body: the desktop column draws it beside the chat, the phone in a sheet. Tabs
- * follow the WAI-ARIA tabs pattern: one stop in the Tab order, the arrows, Home and End move between them.
+ * The panel's tabs and the open tab's body: the desktop column draws it beside the chat, the phone in a sheet. The tab
+ * row is v2's `Tabs` (`ChatPanelTabs`), so its look and focus ring are the shared ones.
  */
 export function ChatPanelContent(props: {
   panel: ChatPanelHandle;
@@ -121,20 +116,6 @@ export function ChatPanelContent(props: {
   const current = () => {
     const pick = chosen();
     return tabs().some((tab) => tab.id === pick) ? pick! : (tabs()[0]?.id ?? null);
-  };
-  const tabId = (id: ChatPanelTabId) => `gv-${props.place}-tab-${id}`;
-  const choose = (id: ChatPanelTabId, focus = false) => {
-    setChosen(id);
-    props.panel.seenTab(id);
-    if (focus) queueMicrotask(() => document.getElementById(tabId(id))?.focus());
-  };
-  const keydown = (event: KeyboardEvent) => {
-    const list = tabs();
-    const at = list.findIndex((tab) => tab.id === current());
-    const next = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: list.length - 1 }[event.key];
-    if (next === undefined || !list.length) return;
-    event.preventDefault();
-    choose(list[(next + list.length) % list.length]!.id, true);
   };
 
   const Row = (row: { row: ChatPanelRow; onActivate?: () => void }) => {
@@ -361,41 +342,23 @@ export function ChatPanelContent(props: {
       {(shown) => (
         <>
           <div class="gv-ptabs">
-            <div class="gv-tl" role="tablist" aria-label={t().tabs} onKeyDown={keydown}>
-              <For each={shown().tabs}>
-                {(tab) => (
-                  <button
-                    type="button"
-                    role="tab"
-                    id={tabId(tab.id)}
-                    aria-selected={tab.id === current()}
-                    aria-controls={`gv-${props.place}-body`}
-                    tabIndex={tab.id === current() ? 0 : -1}
-                    onClick={() => choose(tab.id)}
-                  >
-                    {tab.label}
-                    <Show when={tab.count}>{(count) => <em>{count()}</em>}</Show>
-                    <Show when={props.panel.news().has(tab.id) && tab.id !== current()}>
-                      <span class="gv-nw" role="img" aria-label={t().fresh} />
-                    </Show>
-                  </button>
-                )}
-              </For>
-            </div>
-            <button
-              type="button"
-              class="gv-new"
-              data-pending={pending() ? "" : undefined}
-              aria-hidden={pending() ? undefined : "true"}
-              tabIndex={pending() ? 0 : -1}
-              aria-label={box().boxShowNew}
-              onClick={props.panel.held.apply}
-            >
-              {box().boxNew({ count: props.panel.held.pending() })}
-            </button>
+            <ChatPanelTabs label={t().tabs} tabs={shown().tabs} current={current()} onChoose={setChosen} />
             {props.end}
           </div>
-          <div class="gv-pbody" id={`gv-${props.place}-body`} role="tabpanel" aria-labelledby={current() ? tabId(current()!) : undefined}>
+          {/* "New · n" while the person reads: over the body's top end, always there, so nothing moves and the tabs
+              keep their room. */}
+          <button
+            type="button"
+            class="gv-new"
+            data-pending={pending() ? "" : undefined}
+            aria-hidden={pending() ? undefined : "true"}
+            tabIndex={pending() ? 0 : -1}
+            aria-label={box().boxShowNew}
+            onClick={props.panel.held.apply}
+          >
+            {box().boxNew({ count: props.panel.held.pending() })}
+          </button>
+          <div class="gv-pbody" role="region" aria-label={shown().tabs.find((tab) => tab.id === current())?.label}>
             <Show when={current() === "live"}>
               <Live shown={shown()} />
             </Show>
@@ -434,13 +397,20 @@ export function ChatPanelV2(props: {
   cookiePath: string;
   /** "Add" in Files: the composer's own file choice, so the files go with the next message. */
   onAddFiles?: () => void;
+  /** What a turn did, in the words of its work line, for the heads under Now. */
+  turnLabel?: (turnId: string) => string | null;
   /** Files dropped on the panel go with the next message, as a drop on the composer does. */
   onDropFiles?: (files: File[]) => void;
 }) {
   const locale = useLocale();
   const t = () => chatPanelMessages.resolve([locale()]).t;
   const freeze = createReadingFreeze();
-  const panel = createChatPanel({ state: props.state, project: () => props.project, frozen: freeze.frozen });
+  const panel = createChatPanel({
+    state: props.state,
+    project: () => props.project,
+    frozen: freeze.frozen,
+    turnLabel: (turnId) => props.turnLabel?.(turnId) ?? null,
+  });
   const [width, setWidth] = createSignal(props.initial.width);
   const [collapsed, setCollapsed] = createSignal(props.initial.collapsed);
   const keep = () => writeChatPanelCookie({ width: width(), collapsed: collapsed() }, props.cookiePath);
@@ -461,14 +431,55 @@ export function ChatPanelV2(props: {
     if (chatId) shownFor = { chatId, has: now };
   });
   let aside: HTMLElement | undefined;
+  // Every tab's name fits: the panel grows to its tab row's natural width (mockup v24, review #3 of v12), up to its
+  // most. Measured in the browser once the tabs are drawn, whenever they change; the person's own width stays kept.
+  const [need, setNeed] = createSignal(0);
+  const measureTabs = () => {
+    const row = aside?.querySelector<HTMLElement>(".gv-ptabs");
+    const nav = row?.querySelector<HTMLElement>(":scope > nav");
+    const tabs = nav?.firstElementChild;
+    if (!row || !nav || !(tabs instanceof HTMLElement)) return;
+    const named = [...tabs.children].filter((child): child is HTMLElement => child instanceof HTMLElement);
+    const gap = Number.parseFloat(getComputedStyle(tabs).columnGap) || 0;
+    const natural = named.reduce((sum, each) => sum + each.getBoundingClientRect().width, 0) + gap * Math.max(0, named.length - 1);
+    const style = getComputedStyle(row);
+    const others = [...row.children].filter((child) => child !== nav);
+    const chrome =
+      Number.parseFloat(style.paddingLeft) +
+      Number.parseFloat(style.paddingRight) +
+      others.reduce((sum, each) => sum + each.getBoundingClientRect().width, 0) +
+      (Number.parseFloat(style.columnGap) || 0) * others.length +
+      // the panel's line on its inner edge
+      1;
+    setNeed(Math.ceil(natural + chrome));
+  };
+  createEffect(
+    on(
+      () =>
+        [
+          panel
+            .model()
+            ?.tabs.map((tab) => `${tab.label}${tab.count ?? ""}`)
+            .join("\0"),
+          collapsed(),
+        ] as const,
+      () => {
+        if (typeof requestAnimationFrame === "undefined") return;
+        const frame = requestAnimationFrame(measureTabs);
+        onCleanup(() => cancelAnimationFrame(frame));
+      },
+    ),
+  );
+  onMount(() => void document.fonts?.ready.then(measureTabs));
+  const shownWidth = () => Math.min(CHAT_PANEL_WIDTH.max, Math.max(width(), need()));
   const grip = useChatPanelGrip({
     label: () => t().width,
-    value: width,
+    value: shownWidth,
     onChange: (px) => {
       setWidth(clampChatPanelWidth(px));
       keep();
     },
-    min: () => CHAT_PANEL_WIDTH.min,
+    min: () => Math.min(CHAT_PANEL_WIDTH.max, Math.max(CHAT_PANEL_WIDTH.min, need())),
     reset: () => CHAT_PANEL_WIDTH.default,
     direction: () => -1,
     measure: () => {
@@ -538,7 +549,7 @@ export function ChatPanelV2(props: {
           data-k2b-primary="ai"
           data-arrive={arrive() ? "" : undefined}
           aria-label={t().panel}
-          style={{ width: `${width()}px` }}
+          style={{ width: `${shownWidth()}px` }}
           onAnimationEnd={() => setArrive(false)}
           {...freeze.handlers}
           {...drop}
