@@ -233,7 +233,7 @@ export default app;
 ```
 
 Public forms and other public requests need no CSRF token. On non-public
-routes, forms and `cloud.fetch` send the session-bound token for you.
+routes, forms and `fetch` from the page send the session-bound token for you.
 
 ## Internet requests and secrets
 

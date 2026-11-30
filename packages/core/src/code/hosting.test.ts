@@ -512,10 +512,39 @@ test("the frame's host receives Cloud's document only from hosting, never Code J
   // Cloud's policy stands in front of the page's first byte.
   expect(frame.document.indexOf("Content-Security-Policy")).toBeLessThan(frame.document.indexOf("<body>"));
   expect(frame.document).toContain("connect-src 'none'");
-  const spoof = hosting(false, true, { kind: "json", status: 200, body: JSON.stringify({ document: "<script>", csrf: "x" }) });
+  // Code JSON shaped like an answer is data: a link or form that gets it shows it as text in Cloud's own document.
+  const spoof = hosting(false, true, {
+    kind: "json",
+    status: 200,
+    body: JSON.stringify({ document: "<script>alert(1)</script>", csrf: "x" }),
+  });
   const data = await spoof.router.request(`/code/${codeId}/`, { headers: { "X-Code-Page": "frame" } });
-  expect(data.headers.get("X-Code-Page")).toBeNull();
-  expect(data.headers.get("Content-Type")).toContain("application/json");
+  const shown: { document: string } = await data.json();
+  expect(shown.document).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+  expect(shown.document).not.toContain("<script>alert(1)");
+  // A page's own fetch reads its HTML as text, never as a document of the Cloud origin.
+  const raw = await page.router.request(`/code/${codeId}/`, { headers: { "X-Code-Page": "raw" } });
+  expect(raw.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+  expect(raw.headers.get("X-Code-Answer")).toBe("html");
+  expect(await raw.text()).toBe(body);
+});
+
+test("a file a route answers with is always a sandboxed download, whoever asks for it", async () => {
+  const file = hosting(false, true, {
+    kind: "file",
+    status: 200,
+    name: "Bestellungen März.csv",
+    type: "text/html",
+    body: Buffer.from("<script>alert(1)</script>").toString("base64"),
+  });
+  for (const headers of [{}, { Accept: "text/html" }, { "X-Code-Page": "frame" }, { "X-Code-Page": "raw" }] as Record<string, string>[]) {
+    const response = await file.router.request(`/code/${codeId}/`, { headers });
+    expect(response.headers.get("Content-Disposition")).toBe(`attachment; filename*=UTF-8''${encodeURIComponent("Bestellungen März.csv")}`);
+    expect(response.headers.get("Content-Security-Policy")).toBe("sandbox; default-src 'none'");
+    expect(await response.text()).toBe("<script>alert(1)</script>");
+  }
+  const odd = hosting(false, true, { kind: "file", status: 200, name: "x", type: "not a type", body: "" });
+  expect((await odd.router.request(`/code/${codeId}/`)).headers.get("Content-Type")).toBe("application/octet-stream");
 });
 
 test("a submit through the frame's host still needs the CSRF field of this session and Code", async () => {

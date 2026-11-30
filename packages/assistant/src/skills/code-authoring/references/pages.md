@@ -167,27 +167,27 @@ repeats a POST. Make POST handlers safe to repeat: use idempotency keys
 derived from the input for Actions. Requests have 8 seconds including queueing,
 bodies up to 8 KiB (4 KiB for public routes), responses up to 128 KiB.
 
-## The `cloud` bridge
+## Plain web code
 
-Scripts in the page use the global `cloud`:
+Write the page as any web page. Scripts need the route option
+`{ scripts: true }`, which an administrator approves like other policy rows.
 
-| Call | What it does |
-| --- | --- |
-| `await cloud.fetch(path, init?)` | Calls an own route as the viewer; returns `{ ok, status, json(), text() }`. Only paths of this Code |
-| `cloud.reload()` | Loads the current page again |
-| `cloud.open(path)` | Opens another page of this Code |
-| `cloud.toast(text, { tone? })` | A short notice that Cloud draws outside the page |
-| `await cloud.confirm(text, { confirm?, tone? })` | Asks in a Cloud dialog; `true` when the viewer agrees |
-| `cloud.download(rows, "csv" \| "json", name)` | Saves rows as a file |
-| `cloud.chart(element, spec)` | Draws a chart from a `CodeChartDescription` |
-| `cloud.on(eventType, callback)` | Calls back after a platform event, such as `mail.message.received`; returns a function that stops it |
-| `cloud.locale`, `cloud.theme` | The viewer's language and `"light"` or `"dark"` |
-
-The frame grows with its content, so do not give the page a fixed height.
-Pure functions of `@k2b/stdlib`, such as money, dates and text helpers, are
-available as a module: `<script type="module">import { … } from "@k2b/stdlib";</script>`.
-Anything that needs the network or a secret stays on the server, behind an own
-route.
+- `fetch("./api/items")` and `fetch("./save", { method: "POST", body })` call
+  this Code's own routes as the viewer. Bodies are text, JSON or form fields,
+  up to 8 KiB.
+- Links and `<form method="get|post">` to own routes work without a script; the
+  browser validates `required`, `pattern`, `min`, `maxlength`.
+- A route answers a download with `c.file(body, { name: "orders.csv", type: "text/csv" })`;
+  link to it with `<a href="./orders.csv">`.
+- `<meta http-equiv="refresh" content="5">` reloads the page, for an export that
+  is still being prepared.
+- `confirm()`, `alert()`, `prompt()` work. A message after an action belongs in
+  the page the route returns (`.notice`).
+- Other sites, other Codes and the rest of the Cloud are not reachable from the
+  page. Do that on the server, in a route. `location.href`/`location.reload()`
+  do not navigate; use links, forms or the refresh tag.
+- Libraries are files in the Code project, served from its own routes, never
+  from a CDN.
 
 ## Build a page from live data
 
@@ -232,7 +232,7 @@ app.get("/", async () => {
             </table></div>`}
       </section>
     </main>
-    <script>cloud.on("mail.message.received", () => cloud.reload());</script>
+    <meta http-equiv="refresh" content="60">
   `;
 });
 export default app;
@@ -280,7 +280,7 @@ export default app;
 ```
 
 Signed-in page requests share a limit of 20 requests per minute per visitor,
-across Code pages, also through `cloud.fetch`. Public routes retain their
+across Code pages, also through `fetch`. Public routes retain their
 per-IP and per-Code limits.
 
 ## Middleware and request variables

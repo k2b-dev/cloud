@@ -336,7 +336,7 @@ sandboxed frame.
 
 <!-- code-page-example -->
 ```ts
-import { app, html, inlineJson } from "@sdk";
+import { app, html } from "@sdk";
 
 const items = [{ item: "Chair", status: "In repair", count: 2 }, { item: "Lamp", status: "Ready", count: 5 }];
 
@@ -355,20 +355,12 @@ app.get("/", () => html`
         <thead><tr><th>Item</th><th>Status</th><th class="num">Count</th></tr></thead>
         <tbody>${items.map(row => html`<tr><td>${row.item}</td><td>${row.status}</td><td class="num">${row.count}</td></tr>`)}</tbody>
       </table>
-      <div id="per-status"></div>
     </section>
     <form method="post" action="/find" class="section row">
       <label class="field"><span>Barcode</span><input name="barcode" required></label>
       <button class="btn primary">Find</button>
     </form>
   </main>
-  <script type="module">
-    cloud.chart(document.getElementById("per-status"), ${inlineJson({
-      kind: "bar",
-      title: "Items per status",
-      data: items.map(row => ({ label: row.status, value: row.count })),
-    })});
-  </script>
 `);
 app.post("/find", async c => {
   const form = await c.req.formData();
@@ -408,39 +400,40 @@ blocked navigation sends no request. The gateway's `frame-ancestors 'self'`
 keeps every Cloud page out of the frame. Data enters and leaves only through
 the `cloud` bridge, which calls this Code's own routes as the viewer.
 
-### The cloud bridge
+### Plain web code in the frame
 
-Cloud puts the `cloud` bridge into the frame's head, so the page's scripts find
-it ready. It talks only to the Cloud page around the frame, over a private
-port that Cloud hands the frame for each document. Cloud checks every message:
-its kind, its fields and their sizes. It ignores anything else and stops
-listening to a frame that keeps sending invalid messages.
+A page is a plain web page: HTML, CSS and, with a script grant, JavaScript.
+There is no Cloud API to learn. Cloud's own script in the frame, which the page
+never calls, takes the page's requests to the Cloud page around the frame,
+which sends them to this Code's own routes as the viewer, with the session's
+CSRF token:
 
-| Call | What Cloud does |
-| --- | --- |
-| `await cloud.fetch(path, init?)` | Calls a route of this Code as the viewer, with the session's CSRF token. A path outside this Code is refused with `code_foreign_path`. A page answer replaces the current page and resolves with `page: true`. Any other answer resolves with `{ ok, status, text(), json() }` |
-| `cloud.reload()` | Loads the current page again |
-| `cloud.open(target)` | Opens another page of this Code. An `https:` address opens in a new tab after the viewer agrees in a Cloud dialog that names the page. Other schemes lead nowhere |
-| `cloud.toast(text, { tone })` | Draws a notice outside the frame, titled "Code page" and naming the page and whose it is. Tones are `info`, `ok`, `warn` and `bad`; any other is `info` |
-| `await cloud.confirm(text, { confirm, tone })` | Asks in a Cloud dialog titled "A Code page asks", naming the page and whose it is. There is one question at a time |
-| `cloud.download(rows, "csv" \| "json", name)` | Builds the file outside the frame. In a CSV file, a cell that a spreadsheet would read as a formula starts with `'` |
-| `cloud.on(eventType, callback)` | Calls back after the event types the page follows. Until the event service delivers events to open pages, the callback runs when the tab becomes visible again |
-| `cloud.locale`, `cloud.theme` | The viewer's language and theme. The theme follows the Cloud while the page is open |
+- `fetch("./api/items")`, `fetch("./save", { method: "POST", body })`: a real
+  `Response` with its status, `content-type`, `url` and `redirected`. A route's
+  page answers as HTML text. Bodies are text, JSON, URL-encoded forms or a
+  `FormData`'s text fields, up to 8 KiB; answers up to 512 KiB, read whole, not
+  streamed. `AbortSignal` cancels.
+- `<a href="./orders">` and `<form method="get|post" action="./save">`, also
+  `form.submit()`: the browser validates the fields (`required`, `pattern`,
+  `min`, `maxlength` …); the answer becomes the next page, a redirect opens its
+  page, and Back returns. A data answer shows as text.
+- `<a href="./export.csv">` to a route that answers with
+  `c.file(body, { name, type })`: the file is saved under its name.
+- `<meta http-equiv="refresh" content="5">` loads the page again after five
+  seconds, for example while an export is prepared.
+- `alert()`, `confirm()` and `prompt()` work as everywhere.
+- A link to another `https:` site opens in a new tab after the viewer agrees in
+  a Cloud dialog that names the page.
 
-The frame is as tall as its content. Links to own paths and
-`<form method="post">` go through the bridge without a script of the page's
-own. A form's answer becomes the next page. After a data answer, the current
-page loads again. A refused form says so in a Cloud notice.
-`data-confirm="…"` on a form asks first. A POST is never repeated: when its
-answer is lost, Cloud says that the step may have run. Back and Forward return
-to the pages the frame showed.
+Every other address fails as a network error does: other sites, other Codes,
+other pages of the Cloud. A page's own calls to other services belong in its
+routes on the server. `location.href = …`, `location.assign()` and
+`location.reload()` do not navigate in the frame; use a link, a form or the
+refresh tag. `XMLHttpRequest`, `WebSocket` and `EventSource` stay closed.
+The frame is as tall as its content and follows the Cloud's theme.
 
-Bridge limits: 4 requests at a time, page loads included, and 60 per minute,
-plus hosting's own per-visitor limit. 10 notices per minute, the page's own
-and the ones Cloud draws about its requests. A request that breaks the
-contract is answered with `cloud_message_refused`. Downloads: 6 per minute, up to
-10,000 rows, 100 columns and 2 MiB. 8 followed event types. Request bodies
-follow hosting's limits.
+Limits: 4 requests at a time and 60 per minute, plus hosting's own
+per-visitor limit; 10 Cloud notices per minute about failed navigations.
 
 ### Where a page appears
 
