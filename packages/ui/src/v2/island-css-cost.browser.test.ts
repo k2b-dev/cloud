@@ -17,13 +17,17 @@ import { browserName, launchBrowser, launchHookMs } from "../../test/browser";
 //
 // The thresholds come from these ratios on the test VM, the Playwright container at --cpus 0.5 / 1 / 2 and three runs
 // at once at --cpus 1:
-//   WebKit    inner parts without a wrapper's way (#4339, 26.11.2026)  2.9 / 2.6 / 2.6, at once 1.6–2.9
+//   WebKit    :has() questions WebKit can key (#4860, 30.11.2026)       3.1–3.4 (main before: 4.6–4.9 in the same image)
+//             inner parts without a wrapper's way (#4339, 26.11.2026)  2.9 / 2.6 / 2.6, at once 1.6–2.9
 //             one selector list per rule (#4329, 26.11.2026)           1.9 / 3.0–3.4 / 3.2, at once 2.0–3.4
 //             one :is() per rule (#4193)                               14.9 / 20.4–22.4 / 22.1, at once 13.2–14.0
 //   Chromium  #4339 1.6 / 1.6 / 1.6, at once 1.2 (and once 3.9, a busy moment that hit only the plain sheet)
 //             #4329 1.3 / 1.6 / 1.6, at once 1.2–1.8   #4193 2.9 / 2.7 / 2.6, at once 2.1–4.0
 // WebKit fails above 5: above the highest ratio of today's sheet with room for a busy machine, below half the lowest
-// of #4193's. In Chromium #4193's sheet and today's overlap under load, so it fails only above 3, a sheet clearly
+// of #4193's. What WebKit pays most for is a `:has()` it cannot key: an argument whose subject is no class (an attribute
+// alone, `:not(…)`, `*`) or one that steps over empty islands (`:empty`), which it asks again for every node any page
+// inserts. Give such a subject its class (`.k2-slot:where([data-slot="status"])` keeps the specificity of the attribute)
+// or mark parts of one primitive `/* one primitive: … */` (#4860). In Chromium #4193's sheet and today's overlap under load, so it fails only above 3, a sheet clearly
 // costlier than today's. WebKit still pays two to three times the plain sheet's time; most of it is the ways through
 // a wrapper that an app's content needs (`A > W > B`).
 const limit = browserName === "webkit" ? 5 : 3;

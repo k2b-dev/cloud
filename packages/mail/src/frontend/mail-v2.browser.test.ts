@@ -1104,6 +1104,46 @@ describe("Mail on the v2 pilot", () => {
       await page.close();
     }
   }, 60_000);
+
+  // An unsaved new message in its own window (compose/local/[seedId]): on v2 it is saved as a draft (once, by the seed's
+  // id) and opens in the draft's window over the mailbox, as "In own window" does on v2; one that is gone says so with
+  // the way back.
+  test("an unsaved message's own window saves it and opens its draft's window, or says it is gone and leads back", async () => {
+    const { MAIL_V2_SEED_ID, mailV2SeedStorage } = await import("./mail-v2.browser-fixture");
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const errors = pageErrors(page);
+    try {
+      await page.addInitScript((entries) => {
+        // only the window itself, and only before the message is saved: a frame or the mailbox page writes nothing
+        if (window !== window.top || !location.pathname.includes("/compose/local/")) return;
+        for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value);
+      }, mailV2SeedStorage(MAIL_V2_NOW));
+      await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+      const api = await answerReplyApi(page);
+      const saved = page.waitForRequest((request) => request.url().endsWith("/draft-seeds/materialize"));
+      await page.goto(`${server.url}/app/mail/Box001/compose/local/${MAIL_V2_SEED_ID}?window=1&seedPage=1`);
+      const body = (await saved).postDataJSON();
+      expect(body).toMatchObject({ idempotencyKey: MAIL_V2_SEED_ID, draft: { subject: "Termin Küche" } });
+      // the draft's window over the mailbox, named by its subject, as everywhere in Mail
+      await page.waitForURL(/\/app\/mail\/Box001\?draft=DrfNew$/);
+      await page.locator(".mail-compose-window").getByText("Termin Küche").first().waitFor();
+      expect(api.calls.filter((call) => call === "POST /draft-seeds/materialize")).toHaveLength(1);
+      // the browser no longer holds the message: it is a draft now
+      expect(await page.evaluate((id) => Object.keys(localStorage).some((key) => key.includes(id)), MAIL_V2_SEED_ID)).toBe(false);
+      expect(errors).toEqual([]);
+
+      const gone = await browser.newPage({ viewport: { width: 1024, height: 768 } });
+      try {
+        await gone.goto(`${server.url}/app/mail/Box001/compose/local/${MAIL_V2_SEED_ID}?window=1&seedPage=1`);
+        await gone.locator('[data-k2-part="Empty"]', { hasText: "Diese Nachricht ist nicht mehr verfügbar" }).waitFor();
+        expect(await gone.getByRole("link", { name: "Zurück zum Postfach" }).getAttribute("href")).toBe("/app/mail/Box001");
+      } finally {
+        await gone.close();
+      }
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
 });
 
 // The live states the mockup has no picture of: each measured on its own, so a double line, a line inside one thing

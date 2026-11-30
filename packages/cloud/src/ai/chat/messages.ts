@@ -324,8 +324,16 @@ const messages = /* @__PURE__ */ i18n.define({
       textEditorSubmitted: "submitted",
       cardFallback: "Card",
       keyFigures: "Key figures",
-      viewKind: ({ view }: { view: "chart" | "table" | "group" | "stats" | "details" | "explorer" }) =>
-        ({ chart: "Chart", table: "Table", group: "Charts", stats: "Key figures", details: "Details", explorer: "Analysis" })[view],
+      viewKind: ({ view }: { view: "chart" | "table" | "group" | "stats" | "details" | "explorer" | "blocks" }) =>
+        ({
+          chart: "Chart",
+          table: "Table",
+          group: "Charts",
+          stats: "Key figures",
+          details: "Details",
+          explorer: "Analysis",
+          blocks: "View",
+        })[view],
       preparingTextEditor: "Preparing text editor",
       memory: "Memory",
       usingMemory: "Using memory",
@@ -778,9 +786,15 @@ const messages = /* @__PURE__ */ i18n.define({
       cardFallback: "Karte",
       keyFigures: "Kennzahlen",
       viewKind: ({ view }) =>
-        ({ chart: "Diagramm", table: "Tabelle", group: "Diagramme", stats: "Kennzahlen", details: "Details", explorer: "Auswertung" })[
-          view
-        ],
+        ({
+          chart: "Diagramm",
+          table: "Tabelle",
+          group: "Diagramme",
+          stats: "Kennzahlen",
+          details: "Details",
+          explorer: "Auswertung",
+          blocks: "Ansicht",
+        })[view],
       preparingTextEditor: "Texteditor wird vorbereitet",
       memory: "Personalisierung",
       usingMemory: "Personalisierung wird verwendet",

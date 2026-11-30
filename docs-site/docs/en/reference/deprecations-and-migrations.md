@@ -5,7 +5,7 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-11-28
+updated: 2026-11-30
 ---
 
 # Deprecations and migrations
@@ -25,6 +25,18 @@ an app-owned connection. See [the upgrade note](/en/docs/operations/runtime-conf
 
 Studio entries below describe older releases. Studio apps, their APIs and app data
 are now retired without transfer; follow [Studio retirement](/en/docs/operations/studio-retirement).
+
+## Pulse opens a base instead of its base list
+
+`/app/pulse` no longer lists bases. It opens the base used last, else the
+readable base that changed most recently. Only before the first base does it
+show a page of its own, with **New base**.
+
+- Old `/app/pulse?q=` links open a base the same way. The sidebar lists the
+  first 50 bases; to find another one by name, use `GET /api/pulse/bases?q=`.
+- A base in deletion stays in its administrators' sidebar under **Being
+  deleted**. Its page shows the deletion's state and **Retry**.
+- Scripts that read all bases keep using `GET /api/pulse/bases`.
 
 ## The Pulse base list returns one page
 
