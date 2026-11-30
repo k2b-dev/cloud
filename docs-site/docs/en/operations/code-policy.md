@@ -130,9 +130,13 @@ attempt, including queueing, generation and a slow download. Initial route
 answers retain their eight-second deadline.
 
 Streaming retains the runner slot and the Code/owner concurrency admission
-until completion or cancellation. Data uses one acknowledged 64-KiB transfer
-slot per request, shared across Core replicas; file size does not increase
-memory or broker message sizes. SDK calls still consume their normal budgets.
+until completion or cancellation. Data uses NATS request/reply with one
+acknowledged 64-KiB chunk in flight per request. The admitting Core replica
+holds that transient chunk; the consumer and runner may reach other replicas.
+A restart of the admitting replica fails its active downloads. File size does
+not increase memory or broker message sizes. Chunks are not retained in
+JetStream or Valkey; the one-use browser ticket remains a short-lived Valkey
+cache entry. SDK calls still consume their normal budgets.
 Core and gateway suspend their normal connection-idle timers while a file
 response is open; the run deadline cancels quiet sources and slow downloads.
 The normal connection timer is restored at completion or cancellation.

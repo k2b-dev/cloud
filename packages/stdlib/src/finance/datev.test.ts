@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { unwrap } from "../result";
-import { type DatevBatch, datev } from "./index";
+import { type DatevBatch, datev, datevCsv } from "./index";
 
 const renderDatevBatch = (input: DatevBatch) => unwrap(datev.serialize(input));
 
@@ -30,6 +30,39 @@ const input = () => ({
       costCenter1: "Finance",
     },
   ],
+});
+
+test("row-wise DATEV output matches the standalone serializer without retaining postings", () => {
+  const { rows, ...header } = input();
+  for (const finalize of [false, true]) {
+    const writer = datevCsv({ ...header, finalize });
+    const postings = [
+      rows[0]!,
+      { ...rows[0]!, amount: "0.01", direction: "H" as const, documentGuid: "E0A08953-FBAA-4054-AF36-993D5D68F040" },
+    ];
+    const bytes = new TextEncoder().encode(writer.header + postings.map((row) => writer.row(row)).join(""));
+    expect([...bytes]).toEqual([...renderDatevBatch({ ...header, finalize, rows: postings }).bytes]);
+    // The same row always renders identically, independent of previous row calls.
+    expect(writer.row(postings[0]!)).toBe(datevCsv({ ...header, finalize }).row(postings[0]!));
+    expect(writer.header).toStartWith('\uFEFF"EXTF";700;21;');
+    expect(writer.row(postings[0]!)).toEndWith("\r\n");
+  }
+});
+
+test("row-wise DATEV refuses invalid amounts, directions, periods and account lengths", () => {
+  const { rows, ...header } = input();
+  const writer = datevCsv(header);
+  for (const patch of [
+    { amount: "0.00" },
+    { amount: "-1.00" },
+    { amount: "1.001" },
+    { documentDate: "2026-10-01" },
+    { account: "100000" },
+    { counterAccount: "100000" },
+  ])
+    expect(() => writer.row({ ...rows[0]!, ...patch })).toThrow();
+  // @ts-expect-error Invalid external accounting data still fails at runtime.
+  expect(() => writer.row({ ...rows[0]!, direction: "X" })).toThrow();
 });
 
 describe("DATEV 700/13 EUR batch", () => {

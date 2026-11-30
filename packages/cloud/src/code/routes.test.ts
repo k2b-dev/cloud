@@ -10,6 +10,11 @@ const sdk = generateCodeSdk([sdkFixture()], {
   owner: { kind: "resource", ref: { type: "work-shop.workshop", id: "owner" } },
 });
 const analyze = (source: string) => analyzeCode({ sdk, entry: "code.ts", aiOperations: [], files: { "code.ts": source } });
+test("the native download segment cannot be declared by an author", () => {
+  expect(CodeRouteSchema.safeParse({ method: "GET", path: "/~download/:token", public: false }).success).toBe(false);
+  expect(analyze('import { app } from "@sdk"; app.get("/~download/:token", c => c.text("shadow"));').diagnostics.length).toBeGreaterThan(0);
+  expect(CodeRouteSchema.safeParse({ method: "GET", path: "/_download/:token", public: false }).success).toBe(true);
+});
 test("routes are checked entrypoints; public exposure is explicit and permissions name their handler", () => {
   const result = analyze(`import { app, work_shop } from "@sdk";
 app.get("/items/:id", async c => c.json(await work_shop.workshop("one").item.create({ title: c.req.param("id"), idempotencyKey: "one" })), { public: true });

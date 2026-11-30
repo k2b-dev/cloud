@@ -158,7 +158,7 @@ export async function requestCodeRoute(input: {
     }
     signal.throwIfAborted();
     await db`UPDATE code.runs SET deadline_at=to_timestamp(${(started + timeoutMs) / 1000}) WHERE id=${id}::uuid`;
-    await openCodeFile(id, started + timeoutMs, fileBytes);
+    await openCodeFile(id, started + timeoutMs, fileBytes, signal);
     signal.throwIfAborted();
     return id;
   });
@@ -201,12 +201,12 @@ export async function requestCodeRoute(input: {
     }
     throw new CodeRequestError("code_request_timeout", 504);
   } finally {
-    if (!streaming) await finishCodeRequest(runId, input.signal.aborted);
+    if (!streaming) await finishCodeRequest(runId, input.signal.aborted ? "cancelled" : "timeout");
   }
 }
 
 /** Release admission and erase transient request data only after the last file byte or cancellation. */
-export async function finishCodeRequest(runId: string, cancelled: boolean) {
+export async function finishCodeRequest(runId: string, status: "complete" | "cancelled" | "failed" | "timeout") {
   await closeCodeFile(runId);
   // Transient visitor input/output never becomes the Code page's retained payload. Calls keep their existing audit contract.
   await sql.begin(async (db) => {
@@ -216,8 +216,8 @@ export async function finishCodeRequest(runId: string, cancelled: boolean) {
     if (run && run.console_output === null) await persistCodeOutput(runId, db, run.generation);
     await db`UPDATE code.calls SET state='uncertain',ended_at=clock_timestamp(),result='{"ok":false,"error":{"code":"code_result_unknown"}}'::json
         WHERE run_id=${runId}::uuid AND state='running'`;
-    await db`UPDATE code.runs SET outcome=CASE WHEN state IN('queued','running') THEN CASE WHEN deadline_at<=clock_timestamp() THEN 'wall_clock_limit' ELSE ${cancelled ? "code_request_cancelled" : "code_request_timeout"} END ELSE outcome END,
-      state=CASE WHEN state IN('queued','running') THEN CASE WHEN deadline_at<=clock_timestamp() THEN 'failed' ELSE 'cancelled' END ELSE state END,
+    await db`UPDATE code.runs SET outcome=CASE WHEN state IN('queued','running') THEN CASE WHEN deadline_at<=clock_timestamp() THEN 'wall_clock_limit' ELSE ${status === "cancelled" ? "code_request_cancelled" : status === "timeout" ? "code_request_timeout" : "code_file_transfer_failed"} END ELSE outcome END,
+      state=CASE WHEN state IN('queued','running') THEN CASE WHEN deadline_at<=clock_timestamp() OR ${status === "failed" || status === "complete"} THEN 'failed' ELSE 'cancelled' END ELSE state END,
       ended_at=COALESCE(ended_at,clock_timestamp()),lease_expires_at=NULL,input='null'::jsonb,output=NULL WHERE id=${runId}::uuid`;
   });
 }

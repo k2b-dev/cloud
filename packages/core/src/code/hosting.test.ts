@@ -8,6 +8,7 @@ import type { AuthContext, RequestActor } from "@k2b/cloud/server";
 import * as server from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import * as downloads from "./file-download";
 import { CodeRouteReadsUnavailable, type checkCodeRouteReads } from "./page-reads";
 import type { CodeRouteAnswer, requestCodeRoute } from "./requests";
 import { checkCodeCsrf, codeCsrf } from "./route-security";
@@ -110,6 +111,19 @@ function hosting(
   );
   return { router, calls, rate, groups, manifest };
 }
+test("author routes cannot shadow the reserved native download path", async () => {
+  const signed = hosting(false, true);
+  signed.manifest.entrypoints[0]!.route!.path = "/:segment/:token";
+  const ticket = spyOn(downloads, "takeCodeDownload").mockResolvedValue(null);
+  restores.push(() => ticket.mockRestore());
+  const response = await signed.router.request(`/code/${codeId}/~download/missing`);
+  expect(response.status).toBe(404);
+  expect(ticket).toHaveBeenCalledTimes(1);
+  expect(signed.calls).toHaveLength(0);
+  // The formerly colliding author segment remains an ordinary author route.
+  expect((await signed.router.request(`/code/${codeId}/_download/own`)).status).toBe(200);
+  expect(signed.calls).toHaveLength(1);
+});
 test("signed-in pages receive only the visitor projection; unsigned requests never reach the runner", async () => {
   const privatePage = hosting();
   expect((await privatePage.router.request(`/code/${codeId}/`)).status).toBe(401);

@@ -171,9 +171,9 @@ export function createCodeHostingRoutes(
             calls = next;
           },
           settled: () => awaitCodeRequestSettlement(file.runId, signal),
-          finish: async (cancelled) => {
+          finish: async (status) => {
             try {
-              await finishCodeRequest(file.runId, cancelled);
+              await finishCodeRequest(file.runId, status);
             } finally {
               setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS);
             }
@@ -197,7 +197,7 @@ export function createCodeHostingRoutes(
     return c.redirect(`${url.pathname}/${url.search}`, 308);
   });
   router.use("/code/:codeId/*", middleware.noTransform(), auth.requireRole("*"));
-  router.get("/code/:codeId/_download/:ticket", async (c) => {
+  router.get("/code/:codeId/~download/:ticket", async (c) => {
     const ticket = await takeCodeDownload(c.req.param("ticket"), c.req.param("codeId"), downloadBinding(c));
     if (!ticket || ticket.head.kind !== "file") return c.json({ code: "code_download_expired" }, 404);
     try {
@@ -212,7 +212,7 @@ export function createCodeHostingRoutes(
       if (checked !== "deliver") throw new CodeRequestError("code_page_access_denied", 503);
       return fileResponse(c, { ...ticket.head, reads, file: ticket.file }, ticket.route);
     } catch {
-      if (ticket.file) await finishCodeRequest(ticket.file.runId, true);
+      if (ticket.file) await finishCodeRequest(ticket.file.runId, "failed");
       return c.json({ code: "code_file_transfer_failed" }, 503);
     }
   });
@@ -317,7 +317,7 @@ export function createCodeHostingRoutes(
           throw error;
         });
         if (reads === "forbidden") {
-          if (response.file) await finishCodeRequest(response.file.runId, true);
+          if (response.file) await finishCodeRequest(response.file.runId, "failed");
           return isCodePageNavigation(c) ? await noAccessPage(c) : c.json({ code: "code_page_access_denied" }, 403);
         }
         const marker = c.req.header("X-Code-Page");
@@ -401,7 +401,7 @@ export function createCodeHostingRoutes(
           }),
         );
       } catch (error) {
-        if (pendingFile) await finishCodeRequest(pendingFile.runId, true);
+        if (pendingFile) await finishCodeRequest(pendingFile.runId, c.req.raw.signal.aborted ? "cancelled" : "failed");
         const failure = signal.aborted
           ? { code: "code_request_timeout", status: 504 as const }
           : error instanceof CodeRequestError

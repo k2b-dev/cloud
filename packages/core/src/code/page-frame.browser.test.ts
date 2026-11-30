@@ -134,8 +134,8 @@ render(() => createComponent(Bridge, JSON.parse(document.getElementById("frame-p
       });
       if (path === "/big.csv") return new Response("x".repeat(1024 * 1024));
       if (path === "/failed.csv")
-        return new Response(null, { status: 204, headers: { "X-Code-Download": `/code/${codeId}/_download/failed` } });
-      if (path === "/_download/failed") {
+        return new Response(null, { status: 204, headers: { "X-Code-Download": `/code/${codeId}/~download/failed` } });
+      if (path === "/~download/failed") {
         return new Response(
           new ReadableStream({
             start(controller) {
@@ -157,8 +157,8 @@ render(() => createComponent(Bridge, JSON.parse(document.getElementById("frame-p
       if (path === "/echo") return Response.json({ method: request.method, body: state.seen.at(-1)!.body });
       // A file, as hosting answers c.file: always an attachment.
       if (path === "/export.csv" && request.headers.get("X-Code-Page") === "frame")
-        return new Response(null, { status: 204, headers: { "X-Code-Download": `/code/${codeId}/_download/export` } });
-      if (path === "/_download/export") {
+        return new Response(null, { status: 204, headers: { "X-Code-Download": `/code/${codeId}/~download/export` } });
+      if (path === "/~download/export") {
         let row = 0;
         return new Response(
           new ReadableStream({
@@ -420,7 +420,7 @@ test("a link to a file route saves the file under the route's name", async () =>
     expect(path).not.toBeNull();
     expect((await Bun.file(path!).text()).split("\n")).toHaveLength(100_002);
     expect(state.seen.filter((request) => request.path === "/export.csv")).toHaveLength(1);
-    expect(state.seen.some((request) => request.path === "/_download/export")).toBe(true);
+    expect(state.seen.some((request) => request.path === "/~download/export")).toBe(true);
     expect(await page.locator("iframe").first().getAttribute("title")).toBe("Export");
   } finally {
     await page.close();

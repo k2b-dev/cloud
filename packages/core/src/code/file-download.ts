@@ -20,7 +20,7 @@ export const codeDownloadBinding = (session: string | undefined, actor: string |
 export async function offerCodeDownload(ticket: Ticket, timeoutMs: number) {
   const token = crypto.randomUUID();
   await redis.send("SET", [key(token), JSON.stringify(TicketSchema.parse(ticket)), "PX", String(timeoutMs)]);
-  return `/code/${encodeURIComponent(ticket.codeId)}/_download/${token}`;
+  return `/code/${encodeURIComponent(ticket.codeId)}/~download/${token}`;
 }
 export async function takeCodeDownload(token: string, codeId: string, binding: string) {
   const raw = await redis.get(key(token));
