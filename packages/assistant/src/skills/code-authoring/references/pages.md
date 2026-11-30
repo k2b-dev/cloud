@@ -12,6 +12,21 @@ The handler gets `c.user` with `id`, `username`, effective `groupIds` and `group
 (always `"user"` here) and display `name`. Check these fields before reading or returning restricted data. Public
 routes always get `null`, including for signed-in visitors.
 
+## Conventions
+
+- One route, one page. Give every page a `<title>` and one `<h1>`; Cloud shows the title outside the frame.
+- Start from a template: [dashboard](template-dashboard-page.md), [table with filters](template-table-filters.md),
+  [form app](template-form-app.md), [report with chart](template-chart-report.md) or [survey](template-survey.md).
+  Keep their structure: `page`, then key figures, then sections.
+- Use the kit's classes and tokens. Write your own `<style>` only for what the kit lacks, with `var(--k2-…)`
+  colours and no fixed widths over 390 px.
+- Put data the browser needs into the page with `inlineJson`, never by building JavaScript from strings.
+- Read data on the server and check `c.user` there. The browser is for interaction: filtering what is shown,
+  charts, downloads, asking before an action.
+- Plain links and forms need no script. Reach for `cloud.fetch` only when the page updates part of itself.
+- Add a GET test case for every page, and fix every `error` in its `page.findings` before you submit
+  ([Testing](testing.md#page-findings)).
+
 ## The smallest page
 
 <!-- check: personal -->
