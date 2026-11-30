@@ -362,7 +362,13 @@ there is nothing to show), its `Mark` in the app's colour, its name and
   the dialog's choice, which a quiet line under the cards says.
 - Four in one row on a wide screen, 2 × 2 where four do not fit and on
   the phone; the line stands centred, on the phone at the start.
-- States: `grids` (the first base: tables and a sign for the blank base).
+- An app with one way to start puts its primary `Button` in an `Inline`
+  under the line instead of cards; it stands centred like the line. A
+  `Section` under it (what a person still follows, such as bases being
+  deleted) keeps the start block's 920 px, centred, and draws no line
+  under it as the pane's last section.
+- States: `grids` (the first base: tables and a sign for the blank base),
+  `single` (one way to start, with a section under it).
 
 ## states.tsx: the states of a list
 

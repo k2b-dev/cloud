@@ -267,6 +267,24 @@ test("Speichern stores the values; a failed save keeps the bar with the reason, 
   });
 }, 30_000);
 
+test("a save that steps back (a preview closed) keeps the bar and the changes, with no failure", async () => {
+  await open(1440, async (page) => {
+    await field(page, "Name").fill("Mira S.");
+    await settled(page);
+    await page.evaluate(() => {
+      window.__saveStepsBack = true;
+    });
+    await bar(page).getByRole("button", { name: "Speichern" }).click();
+    await settled(page);
+    await page.waitForTimeout(120);
+    expect(await bar(page).getByRole("alert").count()).toBe(0);
+    expect(await bar(page).innerText()).toContain("1 Änderung");
+    expect(await bar(page).getByRole("button", { name: "Speichern" }).isEnabled()).toBe(true);
+    expect(await field(page, "Name").inputValue()).toBe("Mira S.");
+    expect(await page.evaluate(() => window.__saves)).toEqual([]);
+  });
+}, 30_000);
+
 test("the keyboard reaches Verwerfen and Speichern after the form, and the focus goes back when the bar goes", async () => {
   await open(1440, async (page) => {
     await field(page, "Hinweis 10").fill("Zuletzt");
