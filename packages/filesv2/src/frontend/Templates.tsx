@@ -17,13 +17,13 @@ import {
   TextInput,
   toast,
 } from "@k2b/ui";
-import { Text } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "../api/client";
 import { TEMPLATE_LIMIT } from "../document-assets";
 import type { FileTemplate } from "../template-contracts";
 import { useAssetMessages } from "./asset-messages";
 import { apiFailure } from "./file-preview";
+import { TemplateAccessNote } from "./TemplateAccessNote";
 
 async function read<T>(response: { ok: boolean; json: () => Promise<T> }, fallback: string): Promise<T> {
   if (!response.ok) return apiFailure(response, fallback);
@@ -104,7 +104,7 @@ export function TemplateList(props: { admin?: boolean; onSelect?: (template: Fil
           await read(await apiClient.templates.admin[":id"].grants[":accessId"].$delete({ param: { id: item.id, accessId } }), t().failed);
         },
         // the dialog is v2: its own note in v2 type, after the list
-        extraSections: <Text muted>{t().grantsHint}</Text>,
+        extraSections: <TemplateAccessNote text={t().grantsHint} />,
         signal: owner.signal,
       });
     } catch (error) {
