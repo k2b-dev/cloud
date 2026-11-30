@@ -54,7 +54,7 @@ Markiere eine Stelle im Text. Über der Auswahl erscheint eine kleine Leiste mit
 
 **Diese Version wiederherstellen** macht sie zum aktuellen Inhalt für alle, die in der Notiz arbeiten. Danach öffnet sich die Notiz in der Ansicht **Bearbeiten**. Der vorherige Inhalt bleibt im Verlauf. Wähle **Rückgängig** in der Bestätigung, um ihn zurückzuholen.
 
-**Als Kopie wiederherstellen** erstellt eine neue Notiz direkt unter dem Original auf derselben Ebene. Das Original bleibt unverändert.
+**Als neue Notiz** erstellt eine neue Notiz direkt unter dem Original auf derselben Ebene. Das Original bleibt unverändert.
 
 Zum Wiederherstellen brauchst du Zugriff **Bearbeiten**. Eine gesperrte Notiz kannst du nur als Kopie wiederherstellen.
 
@@ -287,7 +287,7 @@ Im Editor erscheinen die Bedienelemente, wenn du auf das Diagramm zeigst oder es
 ## Notizen mit Links, Tags und Anhängen verbinden {icon="link"}
 
 :::reference
-- **Verknüpfungen sehen:** Wähle **Verknüpfungen** unten in der Navigation. **Netz** zeigt alle Notizen des Notizbuchs und die Verknüpfungen zwischen ihnen. Die offene Notiz hat einen Ring in der Farbe der App. Das geht auch mit Zugriff **Ansehen** in der Buchansicht.
+- **Verknüpfungen sehen:** Wähle **Verknüpfungen** in der Navigation. **Netz** zeigt alle Notizen des Notizbuchs und die Verknüpfungen zwischen ihnen. Die offene Notiz hat einen Ring in der Farbe der App. Das geht auch mit Zugriff **Ansehen** in der Buchansicht.
 - **Kreis:** Alle Notizen stehen auf einem Kreis, nach Bereich in Seitenreihenfolge gruppiert. Der Bereichsname steht innen im Kreis. Verknüpfungen verlaufen quer durch den Kreis in der Farbe ihres Ausgangsbereichs. Zeige auf eine Notiz, um nur ihre Verknüpfungen sichtbar zu halten. Durchgezogene Linien gehen hinaus. Gestrichelte Linien kommen herein. Bei vielen Notizen erscheinen manche Titel erst beim Zeigen auf eine Notiz oder beim Hineinzoomen.
 - **Umgebung:** Die aktuelle Notiz steht in der Mitte. Notizen, auf die sie verweist, stehen rechts. Notizen, die auf sie verweisen, stehen links. Der zweite Schritt steht auf dem äußeren Ring. Auf einem hohen, schmalen Bildschirm wie einem Telefon stehen eingehende Verweise oben und ausgehende unten.
 - **Verlauf:** Notizen stehen als Zeilen untereinander, die letzte Änderung zuerst. Die Gruppen beginnen mit **Heute**, **Gestern**, **Diese Woche** und **Letzte Woche**, danach folgen Monate und Jahre. Verknüpfungen sind Bögen links, in der Farbe ihres Ausgangsbereichs. Zeige auf eine Zeile oder fokussiere sie, um ihre Verknüpfungen zu sehen. Eingehende Verknüpfungen sind gestrichelt. Diese Darstellung scrollt, statt zu zoomen. Sie öffnet sich bei der offenen Notiz.
@@ -316,7 +316,7 @@ Im Editor erscheinen die Bedienelemente, wenn du auf das Diagramm zeigst oder es
 - **Zwischen Dateien wechseln:** Öffnest du eine Datei im Detailbereich oder in der Anhangsübersicht, enthält die Vorschau alle Dateien dieser Liste. Wechsle mit den Pfeiltasten, den Schaltflächen am Rand oder dem Streifen unten. Auf dem Telefon wischst du zur Seite.
 - **Andere Dateien:** Notebooks lädt andere Dateien wie Archive, Audio und Video nach einer Bestätigung herunter. Das gilt auch für sehr große Dateien und für Bilder, die die Notiz nicht anzeigen kann. In der Vorschau zeigen solche Dateien **Herunterladen**.
 - **Wo das funktioniert:** Du öffnest Anhänge im Editor, in der Buchansicht, im Detailbereich und in der Anhangsübersicht.
-- **Alle Dateien des Notizbuchs:** Öffne **Anhänge** unten in der Seitenleiste des Notizbuchs. Dort siehst und durchsuchst du alle Dateien des Notizbuchs.
+- **Alle Dateien des Notizbuchs:** Öffne **Anhänge** in der Seitenleiste des Notizbuchs. Dort siehst und durchsuchst du alle Dateien des Notizbuchs.
 :::
 
 **Übersichtsnotiz mit Links**
