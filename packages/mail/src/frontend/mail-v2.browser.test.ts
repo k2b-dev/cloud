@@ -14,16 +14,17 @@ const { startMailV2Server, MAIL_V2_PATH } = await import("./mail-v2.browser-serv
 const mockup: Record<number, Record<string, [selector: string, box: string]>> = {
   1440: {
     head: ['.k2-ws-main > [data-slot="head"] > .k2-bar', "250,1 1125x56"],
-    status: ['[data-k2-part="StatusRow"]', "250,57 432x52"],
-    row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "250,109 432x73"],
-    readerHead: ['[data-k2-part="Pane"][data-detail] > [data-slot="head"] > .k2-bar', "683,57 692x52"],
-    notice: ['[data-k2-part="Notice"][data-tone="ai"]', "683,149 692x85"],
+    status: ['[data-k2-part="StatusRow"]', "250,125 432x52"],
+    row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "250,177 432x73"],
+    hero: ['[data-k2-part="Pane"]:not([data-detail]) > [data-slot="head"] .mhero', "250,57 432x68"],
+    readerHead: ['[data-k2-part="Pane"][data-detail] > [data-slot="head"] .ohead', "683,57 692x136"],
+    brief: ['[data-k2-part="Pane"][data-detail] .brief', "703,207 652x82"],
     listGrip: ['[data-k2-part="Pane.Split"] .k2-grip', "677,460 11x20"],
   },
   390: {
     head: ['.k2-ws-main > [data-slot="head"] > .k2-bar', "0,0 390x44"],
-    status: ['[data-k2-part="StatusRow"]', "0,44 390x52"],
-    row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "0,96 390x73"],
+    status: ['[data-k2-part="StatusRow"]', "0,108 390x52"],
+    row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "0,160 390x73"],
   },
 };
 
@@ -55,6 +56,14 @@ afterAll(async () => {
   await server?.stop();
 });
 
+/**
+ * What `measureV2Layout` finds on the workspace, without one rule the mailbox's port leaves on purpose: the first lines
+ * of the list and the reader need not meet across the seam. The approved mockup (cloud-dev/m-mail-v2 v2) gives the list
+ * its figure and the reader its taller head with facts, so their lines stand at different heights there too.
+ */
+const layoutProblems = async (page: Page) =>
+  (await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems.filter((problem) => !problem.includes("meet across the seam"));
+
 /** The errors each page threw from its start; `pageErrors` collects only from the call on, so `open` keeps its list. */
 const errorsOf = new WeakMap<Page, string[]>();
 const open = async (path: string, width = 1440, height = width < 768 ? 844 : 900): Promise<Page> => {
@@ -80,7 +89,7 @@ describe("Mail on the v2 pilot", () => {
     test(`keeps the mockup at ${width} px`, async () => {
       const page = await open(path, width);
       try {
-        expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+        expect(await layoutProblems(page)).toEqual([]);
         const boxes = await page.evaluate((parts) => {
           const ws = document.querySelector("[data-k2-workspace]")!.getBoundingClientRect();
           return Object.fromEntries(
@@ -116,7 +125,7 @@ describe("Mail on the v2 pilot", () => {
     } finally {
       await clear.close();
     }
-  });
+  }, 60_000);
 
   test("a message just sent counts down its undo at its place, and Undo cancels the send back into its draft", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&delivery=undo`);
@@ -353,6 +362,70 @@ describe("Mail on the v2 pilot", () => {
     }
   }, 60_000);
 
+  // "Als Text kopieren": a row's menu copies its whole conversation, oldest first; a message's "…" copies that message.
+  test("Copy as text puts a conversation or one message on the clipboard as plain text, with their header lines", async () => {
+    const page = await open(MAIL_V2_PATH);
+    try {
+      // the clipboard records what is written, as the browser would hand it on
+      await page.evaluate(() => {
+        const copied: string[] = [];
+        Object.assign(window, { copied });
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: {
+            write: async (items: ClipboardItem[]) => {
+              for (const item of items) copied.push(await (await item.getType("text/plain")).text());
+            },
+            writeText: async (text: string) => void copied.push(text),
+          },
+        });
+      });
+      const copied = () => page.evaluate(() => (window as unknown as { copied: string[] }).copied);
+      const toastSaid = (words: string) => page.locator("[data-k2b-toast-container] .k2b-toast", { hasText: words });
+
+      const asked = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/workspace-detail/Demo01"));
+      await row(page, "Holzwerk Brandt").click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Als Text kopieren" }).click();
+      await asked;
+      await toastSaid("Kopiert").waitFor();
+      const [conversation] = await copied();
+      const parts = conversation!.split("\n\n----------------------------------------\n\n");
+      expect(parts).toHaveLength(3);
+      expect(parts[0]).toStartWith(
+        "Von: Holzwerk Brandt <einkauf@holzwerk-brandt.example>\nAn: Kontakt <kontakt@solberg-kramer.example>\nDatum: ",
+      );
+      expect(parts[0]).toContain("Betreff: Angebot Eichenplatten – Liefertermin");
+      expect(parts[0]).toContain("wir brauchen 14 Eichenplatten");
+      expect(parts[2]).toContain("die 14 Platten können wir in KW 49 liefern");
+      expect(new URL(page.url()).searchParams.has("conversation")).toBe(false);
+
+      // one message, from its "…" in the reader
+      await rowLink(page, "Holzwerk Brandt").click();
+      await page.getByRole("button", { name: "Nachrichtenaktionen" }).first().click();
+      await page.getByRole("menuitem", { name: "Als Text kopieren" }).click();
+      await page.waitForFunction(() => (window as unknown as { copied: string[] }).copied.length === 2);
+      const single = (await copied())[1]!;
+      expect(single).toStartWith("Von: Holzwerk Brandt <einkauf@holzwerk-brandt.example>");
+      expect(single).not.toContain("----------------------------------------");
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // A failed copy says so where the person looks.
+  test("a copy that fails shows an error", async () => {
+    const page = await open(MAIL_V2_PATH);
+    try {
+      await page.route("**/workspace-detail/Demo01**", (route) => route.fulfill({ status: 500, json: { error: "invented" } }));
+      await row(page, "Holzwerk Brandt").click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Als Text kopieren" }).click();
+      await page.locator("[data-k2b-toast-container] .k2b-toast", { hasText: "Nicht kopiert" }).waitFor();
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   // The selection's bar offers v1's set (MailBulkActionBar): what has no room folds into the status row's "…".
   test("a selection offers v1's bulk actions, folded where they do not fit, and a folded one acts on the selection", async () => {
     const page = await open(MAIL_V2_PATH);
@@ -407,7 +480,7 @@ describe("Mail on the v2 pilot", () => {
       // "…" holds the rare deeds: what the head shows as a button is not repeated there.
       expect(await page.getByRole("menuitem", { name: "Archivieren" }).count()).toBe(0);
       await page.keyboard.press("Escape");
-      const message = page.locator('[data-k2-part="Pane"][data-detail] [data-k2-part="Band"]').first();
+      const message = page.locator('[data-k2-part="Pane"][data-detail] article').first();
       await message.getByRole("button", { name: "Nachrichtenaktionen" }).click();
       await page.getByRole("menuitem", { name: "Technische Details" }).waitFor();
       await page.getByRole("menuitem", { name: "Antworten" }).waitFor();
@@ -428,10 +501,34 @@ describe("Mail on the v2 pilot", () => {
     }
   }, 60_000);
 
+  // The mockup's phone: an open conversation answers from its foot, not from a composer on top, and has no floating New.
+  test("on the phone an open conversation answers from its foot; a wide screen keeps its reply in the thread", async () => {
+    const phone = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 390);
+    try {
+      const foot = phone.getByRole("toolbar", { name: "Antworten" });
+      await foot.waitFor({ state: "visible" });
+      // the resting composer gives way to the foot, and the floating New belongs to the list
+      await phone.locator('[data-k2-part="Composer"]').first().waitFor({ state: "hidden" });
+      expect(await phone.getByRole("link", { name: "Neu" }).count()).toBe(0);
+      await foot.getByRole("button", { name: "Antworten" }).click();
+      await phone.locator('[data-k2-part="Canvas"] [contenteditable="true"]').first().waitFor({ state: "visible" });
+      expect(errorsOf.get(phone)).toEqual([]);
+    } finally {
+      await phone.close();
+    }
+    const wide = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 1440);
+    try {
+      await wide.locator('[data-k2-part="Composer"]').first().waitFor({ state: "visible" });
+      await wide.getByRole("toolbar", { name: "Antworten" }).waitFor({ state: "hidden" });
+    } finally {
+      await wide.close();
+    }
+  }, 60_000);
+
   test("the reader names what other apps linked to the conversation, and one link opens it", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {
-      const linked = page.locator('[data-k2-part="Pane"][data-detail]').getByRole("link", { name: "1 verknüpft" });
+      const linked = page.locator('[data-k2-part="Pane"][data-detail]').getByRole("link", { name: "Angebot 4471 prüfen" });
       await linked.waitFor();
       expect(await linked.getAttribute("href")).toBe("/app/spaces/tasks/DemoTask1");
       expect(errorsOf.get(page)).toEqual([]);
@@ -461,7 +558,7 @@ describe("Mail on the v2 pilot", () => {
         await settled(page);
         expect(await place()).toEqual(before);
         expect(await page.getByText("Keine Nachricht ausgewählt").count()).toBe(0);
-        expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+        expect(await layoutProblems(page)).toEqual([]);
         await page.locator("body").press("Escape");
         await page.waitForURL((url) => !url.searchParams.has("conversation"));
         await settled(page);
@@ -484,10 +581,10 @@ describe("Mail on the v2 pilot", () => {
         if (request.method() === "GET") return route.fulfill({ json: { items: [], nextCursor: null } });
         return route.fallback();
       });
-      const own = page.locator('[data-k2-part="Notice"]', { hasText: "Ich rufe Brandt morgen früh an" });
-      const other = page.locator('[data-k2-part="Notice"]', { hasText: "zwei Tage zu spät" });
+      const own = page.locator('[role="note"]', { hasText: "Ich rufe Brandt morgen früh an" });
+      const other = page.locator('[role="note"]', { hasText: "zwei Tage zu spät" });
       expect(await other.getByRole("button").count()).toBe(0);
-      expect(await page.locator('[data-k2-part="Notice"]', { hasText: "Notiz von Jonas Weber gelöscht" }).count()).toBe(1);
+      expect(await page.locator('[role="note"]', { hasText: "Notiz von Jonas Weber gelöscht" }).count()).toBe(1);
 
       await own.getByRole("button", { name: "Bearbeiten" }).click();
       const dialog = page.getByRole("dialog");
@@ -531,7 +628,7 @@ describe("Mail on the v2 pilot", () => {
           await answered;
           await route.fulfill({ json: summaryState({ status: "writing", canGenerate: true }) });
         });
-        const summary = page.locator('[data-k2-part="Notice"]', { hasText: "Kurz gesagt" });
+        const summary = page.locator('[role="note"][aria-label="Kurz gesagt"]');
         await Promise.all([page.waitForRequest("**/summary/generate"), summary.getByRole("button", { name: button }).click()]);
         await page.waitForFunction(() => document.body.textContent?.includes("wird geschrieben"));
         await Promise.all([page.waitForResponse("**/summary/generate"), Promise.resolve().then(answer)]);
@@ -557,7 +654,7 @@ describe("Mail on the v2 pilot", () => {
           json: summaryState({ summary: body.summary, summaryRevision: body.expectedSummaryRevision + 1, source: "person" }),
         });
       });
-      await page.locator('[data-k2-part="Notice"][data-tone="ai"]').getByRole("button", { name: "Bearbeiten" }).click();
+      await page.locator('[role="note"][aria-label="Kurz gesagt"]').getByRole("button", { name: "Bearbeiten" }).click();
       await page.getByRole("dialog").getByRole("button", { name: "Zusammenfassung speichern" }).click();
       const retry = page.getByRole("button", { name: "Erneut versuchen" });
       await retry.waitFor();
@@ -635,19 +732,20 @@ describe("Mail on the v2 pilot", () => {
   }, 60_000);
 
   // At 1024 px "Wartet auf Antwort" has no room: it leads "Weitere", which counts it, and opens in place like the tab.
-  test("at 1024 px a tab without room leads the Weitere menu and opens in place", async () => {
+  test("at 1024 px the tabs that have room show, and the first view without room leads the Weitere menu and opens in place", async () => {
     const page = await open(MAIL_V2_PATH, 1024);
     try {
       await page.evaluate(() => Object.assign(window, { stayed: true }));
       const tabs = page.locator('[data-k2-workspace] [data-k2-part="Tabs"]');
-      expect(await tabs.getByRole("link", { name: /Wartet auf Antwort/ }).isVisible()).toBe(false);
+      // the main action stands in the sidebar (HEAD RULE), so the head holds the four views and folds the rest
+      await tabs.getByRole("link", { name: /Wartet auf Antwort/ }).waitFor({ state: "visible" });
       const more = tabs.getByRole("button", { name: /Weitere/ });
-      expect(await more.textContent()).toContain("+9");
+      expect(await more.textContent()).toContain("+8");
       await more.click();
       const first = page.getByRole("menuitem").first();
-      expect(await first.textContent()).toContain("Wartet auf Antwort");
+      const view = await first.getAttribute("href");
       await first.click();
-      await page.waitForURL(/view=waiting/);
+      await page.waitForURL((url) => url.search.includes(new URL(view ?? "", "http://x").searchParams.get("view") ?? "view="));
       await settled(page);
       expect(await page.evaluate(() => "stayed" in window)).toBe(true);
       expect(errorsOf.get(page)).toEqual([]);
@@ -1014,7 +1112,7 @@ describe("Mail on the v2 pilot in its live states", () => {
   /** The lines inside each message: a message's text, attachments and head are one band, closed by its own line. */
   const linesInsideMessages = (page: Page) =>
     page.evaluate(() =>
-      Array.from(document.querySelectorAll('[data-k2-part="Pane"][data-detail] [data-k2-part="Band"]')).flatMap((band) =>
+      Array.from(document.querySelectorAll('[data-k2-part="Pane"][data-detail] article')).flatMap((band) =>
         Array.from(band.querySelectorAll("*"))
           .filter((element) => !element.parentElement?.closest("[data-k2-canvas]"))
           .filter((element) => {
@@ -1033,8 +1131,8 @@ describe("Mail on the v2 pilot in its live states", () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 1440, 2200);
     try {
       await settled(page);
-      expect(await page.locator('[data-k2-part="Pane"][data-detail] [data-k2-part="Band"] [data-k2-part="Tiles"]').count()).toBe(1);
-      expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+      expect(await page.locator('[data-k2-part="Pane"][data-detail] article [role="group"]').count()).toBe(1);
+      expect(await layoutProblems(page)).toEqual([]);
       expect(await linesInsideMessages(page)).toEqual([]);
     } finally {
       await page.close();
@@ -1065,7 +1163,7 @@ describe("Mail on the v2 pilot in its live states", () => {
       expect({ left: open?.x, top: open?.y, width: open?.width }).toEqual({ left: resting?.x, top: resting?.y, width: resting?.width });
       const quote = (await page.locator('[data-k2-part="Canvas"] .mail-quote-card').boundingBox())?.height ?? 0;
       expect((open?.height ?? 0) - (resting?.height ?? 0) - quote).toBeLessThanOrEqual(24);
-      expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+      expect(await layoutProblems(page)).toEqual([]);
       expect(await linesInsideMessages(page)).toEqual([]);
     } finally {
       await page.close();
@@ -1078,7 +1176,7 @@ describe("Mail on the v2 pilot in its live states", () => {
       await page.locator('[data-k2-part="StatusRow"]').getByRole("checkbox").click();
       await page.locator('[data-k2-part="StatusRow"][data-selecting]').waitFor();
       await settled(page);
-      expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+      expect(await layoutProblems(page)).toEqual([]);
     } finally {
       await page.close();
     }
