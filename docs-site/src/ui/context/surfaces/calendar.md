@@ -148,7 +148,8 @@ when the page shows the views elsewhere, such as tabs in its head; the view
 commands stay. Below a 40 rem wide head, such as on a phone, the head is one
 row: the arrows, the title, which ends in "…" before anything moves to a
 second row, Today, and the views as a menu that names the view on screen
-("Week ▾"), never a segmented control. The button opens its list through
+("Week ▾"), never a segmented control. `toolbarContent` that does not fit
+beside the arrows and Today takes a second row; it never covers an arrow. The button opens its list through
 `popovertarget`, and the views in it are the switcher's links, so the server's page
 switches views before any script runs. `getDateHref`, `getViewHref`, and
 `getEventHref` keep navigation functional in the server response.
@@ -198,8 +199,9 @@ Without `range`, the month view shows one month and pages: the arrow keys
 page at the edge of the grid, and a new month starts without a selection.
 
 With `range`, the month view scrolls through the weeks of `range` from top to
-bottom, without stops. Five rows share the height below the weekday row,
-which stays in place. The week in the middle of the view sets the month in
+bottom, without stops. Six rows share the height below the weekday row,
+which stays in place, so a month shows all of its weeks when it opens, also
+when it needs six. The week in the middle of the view sets the month in
 focus by its middle day (Thursday when weeks start on Monday): the header
 names that month, and the days of other months are dimmed. Each 1st names its
 month, such as “Nov 1” or “1. Nov”. While the weeks glide by, a label names the
