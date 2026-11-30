@@ -624,6 +624,9 @@ color, and the quiet footer with the legal links, the language and the theme.
   worked out on the server. The operator then stands quietly in the footer.
 - On the phone the column starts at the top, the name is a size smaller, and
   the plate's `action` takes the full width under the name.
+- `align: "top"` starts the column at one fixed height instead of centering
+  it. Use it where a visitor moves between pages whose task grows or shrinks,
+  such as the account types of the sign-in, so the plate never moves.
 
 The column comes with the server's markup and keeps its place in every state
 and in both themes, so nothing moves while the page loads. The content inside
