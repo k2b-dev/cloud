@@ -14,11 +14,14 @@ export const typeRoles = {
   body: { size: 14, lineHeight: 20, weight: 400 },
   /** The one main statement or name. */
   lead: { size: 18, lineHeight: 24, weight: 600 },
-  /** The one figure that answers the question of a page (`Figures`), such as its server errors. */
+  /**
+   * The one hero of a screen: the figure that answers a page's question (`Figures`), or the title of an error page
+   * (`ErrorScreen`).
+   */
   figure: { size: 30, lineHeight: 34, weight: 600 },
 } as const;
 
-/** The roles `Text` takes; `figure` belongs to `Figures` alone, the one number that answers a page's question. */
+/** The roles `Text` takes; `figure` belongs to `Figures` and `ErrorScreen` alone, the one hero of a screen. */
 export type TypeRole = Exclude<keyof typeof typeRoles, "figure">;
 
 /** The three weights; emphasis is a weight, never a size. */

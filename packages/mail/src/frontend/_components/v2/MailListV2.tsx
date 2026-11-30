@@ -117,6 +117,8 @@ export default function MailListV2(props: {
                 <Row
                   href={buildMailSelectionHref(requestUrl(), item)}
                   onNavigate={(nav) => props.onOpen(nav, item)}
+                  // the mockup's rows with a face: who wrote, in their colour (PORT, mailbox screen)
+                  avatar={{ name: sender(item) }}
                   lines={[sender(item), item.subject || t().noSubject, item.preview || " "]}
                   meta={item.selectionKind === "conversation" && item.messageCount > 1 ? String(item.messageCount) : undefined}
                   time={mailV2RowTime(item.latestMessageAt, props.dateConfig)}
