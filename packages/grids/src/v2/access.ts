@@ -20,6 +20,7 @@ import {
 import { audit } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
+import { app } from "../config";
 
 /** The resource as a resource-bound API key names it. */
 export const V2_BASE_RESOURCE = { appId: "grids", resourceType: "v2_base" } as const;
@@ -241,7 +242,8 @@ export const revokeBaseAccess = (params: { baseId: string; accessId: string; cal
  * the platform), kept when their effective permission is Manage. Core asks for them to resolve who may grant access.
  */
 export async function listV2BaseManagers(input: { id: string; afterId?: string; userId?: string; limit: number }, signal: AbortSignal) {
-  if (!/^[0-9a-f-]{36}$/.test(input.id)) return [];
+  // While Grids v2 is switched off, its bases exist for nobody, also not for notices about them.
+  if (!/^[0-9a-f-]{36}$/.test(input.id) || !(await app.settings.get("grids.v2_preview"))) return [];
   const ids = await accessIds(input.id, sql);
   const result: string[] = [];
   let afterId = input.afterId ?? "00000000-0000-0000-0000-000000000000";

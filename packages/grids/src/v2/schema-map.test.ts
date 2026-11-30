@@ -130,5 +130,14 @@ describe("v2 schema mapping", () => {
     expect(identifierOf("Revision", taken)).toBe("revision_2");
     expect(identifierOf("Café", taken)).toBe("cafe");
     expect(identifierOf("—", taken)).toBe("feld");
+    expect(identifierOf("Crème", taken)).toBe("creme");
+    // Names Grids and SQLite keep get a stem of their own, and the next of the same name a number; it always ends.
+    expect(identifierOf("Grids Data", taken)).toBe("f_grids_data");
+    expect(identifierOf("Grids Data", taken)).toBe("f_grids_data_2");
+    expect(identifierOf("sqlite_master", taken)).toBe("f_sqlite_master");
+    expect(identifierOf("Main", taken)).toBe("main_2");
+    const many = new Set<string>();
+    for (let n = 0; n < 50; n++) identifierOf("Grids", many);
+    expect(many.size).toBe(50);
   });
 });

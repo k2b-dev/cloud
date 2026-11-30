@@ -17,7 +17,19 @@ export type MapIssue = {
   message: string;
 };
 
-const SYSTEM = new Set(["id", "created_at", "created_by", "updated_at", "updated_by", "revision", "state", "finalised_at", "finalised_by"]);
+const SYSTEM = new Set([
+  "main",
+  "temp",
+  "id",
+  "created_at",
+  "created_by",
+  "updated_at",
+  "updated_by",
+  "revision",
+  "state",
+  "finalised_at",
+  "finalised_by",
+]);
 
 /** An identifier from a label: lower case ASCII, umlauts spelled out, unique among `taken`. */
 export function identifierOf(label: string, taken: Set<string>): string {
@@ -28,12 +40,17 @@ export function identifierOf(label: string, taken: Set<string>): string {
     .replace(/ü/g, "ue")
     .replace(/ß/g, "ss")
     .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "")
     .slice(0, 48);
-  const stem = !plain ? "feld" : /^[a-z]/.test(plain) ? plain : `f_${plain}`;
+  // Names Grids and SQLite keep for themselves get a stem of their own; a suffix alone would never leave the prefix.
+  const stem = !plain ? "feld" : /^[a-z]/.test(plain) && !/^(grids|sqlite)_/.test(plain) ? plain : `f_${plain}`;
   let id = stem;
-  for (let n = 2; taken.has(id) || SYSTEM.has(id) || id.startsWith("grids_"); n++) id = `${stem}_${n}`;
+  for (let n = 2; taken.has(id) || SYSTEM.has(id); n++) {
+    if (n > taken.size + SYSTEM.size + 1) throw new Error(`no free identifier for ${label}`);
+    id = `${stem}_${n}`;
+  }
   taken.add(id);
   return id;
 }

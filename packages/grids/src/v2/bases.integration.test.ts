@@ -11,8 +11,9 @@ import type { BaseSchema, Field } from "../engine/model";
 import { applySchema } from "../engine/schema-change";
 import { TABLE_CONFIGS } from "../frontend/v2/_fixtures/werkstatt";
 import { testUuid } from "../integration-test-utils";
-import { type BaseCaller, grantBaseAccess, listBaseAccess, revokeBaseAccess, updateBaseAccess } from "./access";
+import { type BaseCaller, grantBaseAccess, listBaseAccess, listV2BaseManagers, revokeBaseAccess, updateBaseAccess } from "./access";
 import { createBase, deleteBase, getBase, listBases, updateBase } from "./bases";
+import { people } from "./people";
 import { PlatformHost } from "./platform-store";
 import { addTable, changeFields, previewFields, removeTable, renameTable, setGroups, tableConfig } from "./tables";
 
@@ -304,5 +305,24 @@ describe("Grids v2 base directory", () => {
     const gone = await tableConfig(id, "zahlungen", anna.caller);
     expect(gone.ok ? 200 : gone.error.status).toBe(404);
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
+  });
+  baseTest("managers are named only while Grids v2 is on; a Code account is named as the platform names it", async () => {
+    const base = await createBase({ name: "Verwaltung" }, anna.caller);
+    if (!base.ok) throw new Error(base.error.message);
+    created.push(base.data.id);
+    const managers = () => listV2BaseManagers({ id: base.data.id, limit: 50 }, new AbortController().signal);
+    await writeKey("grids.v2_preview", false);
+    expect(await managers()).toEqual([]);
+    await writeKey("grids.v2_preview", true);
+    try {
+      expect(await managers()).toEqual([anna.user.id]);
+    } finally {
+      await writeKey("grids.v2_preview", false);
+    }
+    const code = testUuid();
+    await sql`INSERT INTO auth.service_accounts (id, name, kind, title) VALUES (${code}::uuid, 'code-probe', 'code', 'Geheime Basis')`;
+    const named = await people([`service_account:${code}`]);
+    expect(named.get(`service_account:${code}`)).toMatchObject({ kind: "code" });
+    expect(named.get(`service_account:${code}`)!.name).not.toContain("Geheime Basis");
   });
 });

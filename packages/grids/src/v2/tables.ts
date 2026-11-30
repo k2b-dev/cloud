@@ -1,3 +1,4 @@
+import { sql } from "@k2b/cloud";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { GridsBase } from "../engine/base";
 import type { BaseSchema, Table } from "../engine/model";
@@ -148,7 +149,11 @@ async function change(baseId: string, caller: BaseCaller, version: number, next:
   const schema = next(base.schema);
   if (!schema.ok) return schema;
   try {
-    await applySchema(base, engineActor(caller), schema.data, { expectVersion: version, backupName: `v${version + 1}` });
+    // One change of a base at a time: the base's row stays locked while the change and its backup are made.
+    await sql.begin(async (tx) => {
+      await tx`SELECT id FROM grids.v2_bases WHERE id = ${baseId}::uuid FOR UPDATE`;
+      await applySchema(base, engineActor(caller), schema.data, { expectVersion: version, backupName: `v${version + 1}` });
+    });
     return ok(base);
   } catch (error) {
     return refused(error);
