@@ -14,7 +14,17 @@ export type V2Base = {
   permission: Exclude<PermissionLevel, "none">;
   createdAt: string;
   updatedAt: string;
-  tables: { name: string; label: string }[];
+  tables: V2TableSummary[];
+};
+
+/** A table on the base home: how many records, how many new since `since`, when one last changed. */
+export type V2TableSummary = {
+  name: string;
+  label: string;
+  records: number;
+  /** Records created at or after the `since` the caller asked about; absent without one. */
+  createdSince?: number;
+  changedAt: string | null;
 };
 export type V2BaseListItem = Pick<V2Base, "id" | "name" | "updatedAt">;
 
@@ -63,7 +73,7 @@ export const listBases = async (caller: BaseCaller, opts: { limit?: number; afte
 };
 
 /** One base with the caller's permission and its tables; Read is required. */
-export const getBase = async (id: string, caller: BaseCaller): Promise<Result<V2Base>> => {
+export const getBase = async (id: string, caller: BaseCaller, opts: { since?: string } = {}): Promise<Result<V2Base>> => {
   if (!UUID.test(id)) return fail(err.notFound("Base"));
   const [row] = await sql<{ id: string; name: string; created_at: Date; updated_at: Date }[]>`
     SELECT id, name, created_at, updated_at FROM grids.v2_bases WHERE id = ${id}::uuid`;
@@ -73,7 +83,7 @@ export const getBase = async (id: string, caller: BaseCaller): Promise<Result<V2
   let tables: V2Base["tables"];
   try {
     const base = await GridsBase.open(await host.open(id), clock);
-    tables = base.schema.tables.map((table) => ({ name: table.name, label: table.label }));
+    tables = await tableSummaries(base, opts.since);
   } catch (error) {
     if (error instanceof GridsDbError) return fail(err.unavailable("The base cannot be read right now."));
     throw error;
@@ -87,6 +97,33 @@ export const getBase = async (id: string, caller: BaseCaller): Promise<Result<V2
     tables,
   });
 };
+
+const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
+
+/** Every table's counts in one statement; rsql answers it in one round trip however many tables there are. */
+async function tableSummaries(base: GridsBase, since?: string): Promise<V2TableSummary[]> {
+  const tables = base.schema.tables;
+  if (!tables.length) return [];
+  const created = since === undefined ? "NULL" : "sum(created_at >= ?)";
+  const rows = await base.store.query(
+    tables
+      .map((t, i) => `SELECT ${i} AS i, count(*) AS records, ${created} AS created, max(updated_at) AS changed FROM ${q(t.name)}`)
+      .join(" UNION ALL "),
+    // Stamps are UTC ISO strings (clock), so the bound is one too; an offset in `since` would compare wrongly as text.
+    since === undefined ? [] : tables.map(() => new Date(since).toISOString()),
+  );
+  const byIndex = new Map(rows.map((row) => [Number(row.i), row]));
+  return tables.map((t, i) => {
+    const row = byIndex.get(i);
+    return {
+      name: t.name,
+      label: t.label,
+      records: Number(row?.records ?? 0),
+      ...(since === undefined ? {} : { createdSince: Number(row?.created ?? 0) }),
+      changedAt: (row?.changed as string | null | undefined) ?? null,
+    };
+  });
+}
 
 /**
  * A new, empty base. The directory row and the creator's Manage grant commit first; then the namespace is created
@@ -157,6 +194,24 @@ export const deleteBase = async (id: string, caller: BaseCaller): Promise<Result
   }
   await removeDirectoryEntry(id, caller);
   return ok();
+};
+
+/**
+ * A base's engine for a caller who holds at least `need`. Without Read the base does not exist for the caller;
+ * with Read but less than `need`, the answer is forbidden.
+ */
+export const openBase = async (id: string, caller: BaseCaller, need: PermissionLevel): Promise<Result<GridsBase>> => {
+  if (!UUID.test(id)) return fail(err.notFound("Base"));
+  const [row] = await sql`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid`;
+  const permission = row ? await basePermission(id, caller) : "none";
+  if (!row || permission === "none") return fail(err.notFound("Base"));
+  if (!hasPermission(permission, need)) return fail(err.forbidden(need === "admin" ? "This needs Manage." : "This needs Write."));
+  try {
+    return ok(await GridsBase.open(await host.open(id), clock));
+  } catch (error) {
+    if (error instanceof GridsDbError) return fail(err.unavailable("The base cannot be read right now."));
+    throw error;
+  }
 };
 
 /** The directory row with its grants; a rerun after a partial failure finds nothing left to do. */

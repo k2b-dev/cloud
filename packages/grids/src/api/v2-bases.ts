@@ -7,6 +7,7 @@ import { z } from "zod";
 import { app } from "../config";
 import { baseMemberPermission, grantBaseAccess, listBaseAccess, revokeBaseAccess, updateBaseAccess } from "../v2/access";
 import { createBase, deleteBase, getBase, listBases, renameBase } from "../v2/bases";
+import v2TablesApi from "./v2-tables";
 import { v } from "./validator";
 
 const Level = z.enum(["read", "write", "admin"]);
@@ -16,7 +17,15 @@ const BaseSchema = z.object({
   permission: Level,
   createdAt: z.string(),
   updatedAt: z.string(),
-  tables: z.array(z.object({ name: z.string(), label: z.string() })),
+  tables: z.array(
+    z.object({
+      name: z.string(),
+      label: z.string(),
+      records: z.number(),
+      createdSince: z.number().optional(),
+      changedAt: z.string().nullable(),
+    }),
+  ),
 });
 const BaseListSchema = z.array(BaseSchema.pick({ id: true, name: true, updatedAt: true }));
 const NameSchema = z.object({ name: z.string().min(1).max(200) });
@@ -65,11 +74,16 @@ const v2BasesApi = new Hono<AuthContext>()
     "/:id",
     describeRoute({
       tags: ["Grids v2:Base"],
-      summary: "Read one base",
+      summary: "Read one base with its tables; `since` adds how many records each table gained since then",
       responses: { 200: jsonResponse(BaseSchema, "The base"), ...errors },
     }),
     v("param", Id),
-    async (c) => respond(c, await getBase(c.req.valid("param").id, { actor: c.get("actor"), accessSubject: c.get("accessSubject") })),
+    v("query", z.object({ since: z.string().datetime({ offset: true }).optional() })),
+    async (c) =>
+      respond(
+        c,
+        await getBase(c.req.valid("param").id, { actor: c.get("actor"), accessSubject: c.get("accessSubject") }, c.req.valid("query")),
+      ),
   )
   .patch(
     "/:id",
@@ -174,6 +188,7 @@ const v2BasesApi = new Hono<AuthContext>()
         }),
       );
     },
-  );
+  )
+  .route("/:id/tables", v2TablesApi);
 
 export default v2BasesApi;

@@ -8,10 +8,12 @@ import { GridsBase } from "../engine/base";
 import { anna as engineAnna, frozenClock } from "../engine/engine.test-fixture";
 import type { BaseSchema, Field } from "../engine/model";
 import { applySchema } from "../engine/schema-change";
+import { TABLE_CONFIGS } from "../frontend/v2/_fixtures/werkstatt";
 import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess, listBaseAccess, revokeBaseAccess, updateBaseAccess } from "./access";
 import { createBase, deleteBase, getBase, listBases, renameBase } from "./bases";
 import { PlatformHost } from "./platform-store";
+import { addTable, changeFields, previewFields, removeTable, renameTable, tableConfig } from "./tables";
 
 const baseTest = testFor("database", "valkey", "rsql");
 
@@ -151,5 +153,106 @@ describe("Grids v2 base directory", () => {
     expect(await backup.query("SELECT note FROM item")).toEqual([{ note: "neu" }]);
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
     await expect(backup.query("SELECT 1")).rejects.toThrow();
+  });
+  baseTest("tables and fields: the invoice of the mockups is built, read back, previewed, guarded and removed", async () => {
+    const created = await createBase({ name: "Werkstatt" }, anna.caller);
+    if (!created.ok) throw new Error(created.error.message);
+    const id = created.data.id;
+    const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
+      if (!result.ok) throw new Error(result.error.message);
+      return result.data;
+    };
+    let version = 1;
+    const add = async (name: string, recordName?: string) => {
+      const table = must(await addTable(id, { version, name, recordName }, anna.caller));
+      version = table.schemaVersion;
+      return table;
+    };
+    const kunden = await add("Kunden", "Kunde");
+    const rechnungen = await add("Rechnungen", "Rechnung");
+    const zahlungen = await add("Zahlungen");
+    expect([kunden.id, rechnungen.id, zahlungen.id]).toEqual(["kunden", "rechnungen", "zahlungen"]);
+    version = must(await changeFields(id, "kunden", { version, fields: TABLE_CONFIGS.kunden!.fields }, anna.caller)).schemaVersion;
+    version = must(
+      await changeFields(
+        id,
+        "zahlungen",
+        {
+          version,
+          fields: [
+            { id: "rechnung", name: "Rechnung", type: "reference", table: "Rechnungen", required: true },
+            { id: "betrag", name: "Betrag", type: "money", currency: "EUR" },
+          ],
+        },
+        anna.caller,
+      ),
+    ).schemaVersion;
+    const invoice = must(await changeFields(id, "rechnungen", { version, fields: TABLE_CONFIGS.rechnungen!.fields }, anna.caller));
+    version = invoice.schemaVersion;
+    expect(invoice.fields.map((f) => f.name)).toEqual(TABLE_CONFIGS.rechnungen!.fields.map((f) => f.name));
+    expect(invoice).toMatchObject({ recordName: "Rechnung", records: 0, finalised: null, rules: 0 });
+    expect(invoice.baseSize).toBeGreaterThan(0);
+    expect(invoice.versions[0]).toMatchObject({
+      version,
+      by: { id: `account:${anna.user.id}`, name: anna.user.displayName },
+      backup: false,
+    });
+    expect(invoice.versions[0]!.steps).toContainEqual({ kind: "add_field", field: { id: "offen", name: "Offen" } });
+
+    // Stored records decide what a later change may do; the preview says so first.
+    const base = await GridsBase.open(await new PlatformHost(async () => 1_048_576).open(id), frozenClock());
+    await base.insert(engineAnna, "kunden", { name: "Küche Lindqvist", rabatt: "zehn" });
+    // The base home counts per table in one read: all records, those since a moment, the last change.
+    const home = must(await getBase(id, anna.caller, { since: "2026-11-29T00:00:00+01:00" }));
+    expect(home.tables.find((t) => t.name === "kunden")).toMatchObject({ records: 1, createdSince: 1, changedAt: expect.any(String) });
+    expect(home.tables.find((t) => t.name === "zahlungen")).toMatchObject({ records: 0, createdSince: 0, changedAt: null });
+    const later = must(await getBase(id, anna.caller, { since: "2026-11-29T12:00:01Z" }));
+    expect(later.tables.find((t) => t.name === "kunden")?.createdSince).toBe(0);
+    expect(must(await getBase(id, anna.caller)).tables[0]).not.toHaveProperty("createdSince");
+    const shown = must(await tableConfig(id, "kunden", anna.caller));
+    const decimal = shown.fields.map((f) => (f.id === "rabatt" ? { id: f.id, name: f.name, type: "decimal" as const, scale: 2 } : f));
+    const preview = must(await previewFields(id, "kunden", { version, fields: decimal }, anna.caller));
+    expect(preview.preview?.conversions[0]).toMatchObject({ field: "rabatt", convertible: 0, failingCount: 1 });
+    const refused = await changeFields(id, "kunden", { version, fields: decimal }, anna.caller);
+    expect(refused.ok ? 200 : [refused.error.status, refused.error.code]).toEqual([409, "SCHEMA_CONVERSION"]);
+    const broken = must(
+      await previewFields(
+        id,
+        "kunden",
+        { version, fields: [...shown.fields, { id: "x", name: "X", type: "formula", expression: "Rabatt ×" }] },
+        anna.caller,
+      ),
+    );
+    expect(broken).toMatchObject({ issues: [{ field: "x", code: "expression" }], preview: null });
+
+    // Only Manage changes; a stale version is a conflict, not a lost change.
+    const read = await grantBaseAccess({
+      baseId: id,
+      principal: { type: "user", userId: ben.user.id },
+      permission: "read",
+      caller: anna.caller,
+    });
+    if (!read.ok) throw new Error(read.error.message);
+    expect(must(await tableConfig(id, "kunden", ben.caller)).fields.length).toBe(TABLE_CONFIGS.kunden!.fields.length);
+    const sneak = await changeFields(id, "kunden", { version, fields: shown.fields.slice(1) }, ben.caller);
+    expect(sneak.ok ? 200 : sneak.error.status).toBe(403);
+    const renamed = must(await renameTable(id, "kunden", { version, name: "Kundschaft", recordName: null }, anna.caller));
+    expect([renamed.name, renamed.recordName]).toEqual(["Kundschaft", null]);
+    const stale = await renameTable(id, "kunden", { version, name: "Kunden" }, anna.caller);
+    expect(stale.ok ? 200 : stale.error.status).toBe(409);
+    version = renamed.schemaVersion;
+
+    // A table others point to or sum over stays: payments point to invoices, invoices sum the payments.
+    const pointed = await removeTable(id, "rechnungen", { version }, anna.caller);
+    expect(pointed.ok ? 200 : pointed.error.status).toBe(400);
+    const summed = await removeTable(id, "zahlungen", { version }, anna.caller);
+    expect(summed.ok ? 200 : summed.error.status).toBe(400);
+    const current = must(await tableConfig(id, "rechnungen", anna.caller));
+    const withoutPayments = current.fields.filter((f) => f.id !== "bezahlt" && f.id !== "offen");
+    version = must(await changeFields(id, "rechnungen", { version, fields: withoutPayments }, anna.caller)).schemaVersion;
+    must(await removeTable(id, "zahlungen", { version }, anna.caller));
+    const gone = await tableConfig(id, "zahlungen", anna.caller);
+    expect(gone.ok ? 200 : gone.error.status).toBe(404);
+    expect((await deleteBase(id, anna.caller)).ok).toBe(true);
   });
 });
