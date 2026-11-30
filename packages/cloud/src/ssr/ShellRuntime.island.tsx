@@ -100,8 +100,14 @@ const searchItems = () => {
 export default function ShellRuntime(props: ShellRuntimeProps) {
   if (!isServer && document.querySelector(".cloud-app-canvas[data-nav-shell]")) {
     // A page the gateway would not answer within its idle timeout loads as a document rather than staying pending.
-    // A pressed link starts its request early; the session generation cookie keeps a page of an earlier session out.
-    onCleanup(installPageSwap({ timeout: REQUEST_IDLE_TIMEOUT_SECONDS * 1000, prefetch: { generationCookie: SESSION_GENERATION_COOKIE } }));
+    // A pressed link starts its request early; the session generation cookie keeps every page of an earlier session out.
+    onCleanup(
+      installPageSwap({
+        timeout: REQUEST_IDLE_TIMEOUT_SECONDS * 1000,
+        generationCookie: SESSION_GENERATION_COOKIE,
+        prefetch: true,
+      }),
+    );
     const shell = readShellData();
     if (shell?.profile && shell.appId) onCleanup(reportPageSwapFallbacks(shell.appId));
   }

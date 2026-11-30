@@ -386,7 +386,11 @@ links outside the scope, and hash links on the same page stay native.
 `swapPage(currentUrl, { replace: true, scroll: "preserve" })` shows the page
 again where it was: the window and keyed regions keep their scroll position.
 
-`installPageSwap({ prefetch: { generationCookie } })` starts a swappable link's
+With `installPageSwap({ generationCookie })`, every swap commits only while the
+page's `Nav-Generation` header equals that cookie (both missing counts as
+equal); otherwise it loads the document once with the reason `session`.
+
+`installPageSwap({ generationCookie, prefetch: true })` starts a swappable link's
 request when it is pressed, so the click does not wait the press duration for
 the server. Only the activation of the pressed link uses the answer, within 2
 seconds and with every check. Hover, focus and presses with a modifier key or
@@ -414,7 +418,7 @@ Any failure loads the requested URL once as a document and leaves the old
 column untouched until then. Right before, `window` receives `ssr:nav-fallback`
 with `detail: { reason, url, status? }`; `reason` is a stable code (`network`,
 `timeout`, `status`, `content-type`, `redirect`, `shell`, `assets`, `head`,
-`module`, `commit`, `history`, `history-limit`, `error`) for counting fallbacks. Strip `url`
+`module`, `commit`, `history`, `history-limit`, `session`, `error`) for counting fallbacks. Strip `url`
 before reporting it. `installPageSwap({ timeout })` bounds fetch and module
 loading in milliseconds; past it the document loads instead. The head stays:
 title and `<meta name="description">` follow the fetched page. Nav compares
