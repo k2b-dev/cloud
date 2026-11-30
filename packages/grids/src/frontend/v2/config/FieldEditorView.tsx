@@ -20,6 +20,8 @@ export type FieldEditorViewProps = {
     open?: string;
     onOpen: (id: string) => void;
     add: JSX.Element;
+    /** Read only: the columns keep their places without a grip. */
+    readOnly?: boolean;
   };
   /** The open computed column of a list: its settings and the example with real rows. */
   column?: { name: string; rows: EditorRow[]; examples: { a: string; b: string; exact: string; rounded: string }[] };
@@ -71,7 +73,9 @@ export default function FieldEditorView(props: FieldEditorViewProps) {
                   {(entry) => (
                     <tr data-on={entry.id === columns().open ? "" : undefined}>
                       <td>
-                        <i class="ti ti-grip-vertical" aria-hidden="true" />
+                        <Show when={!columns().readOnly}>
+                          <i class="ti ti-grip-vertical" aria-hidden="true" />
+                        </Show>
                       </td>
                       <td>
                         <button

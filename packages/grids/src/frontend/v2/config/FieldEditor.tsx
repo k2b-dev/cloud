@@ -420,7 +420,17 @@ export default function FieldEditor(props: FieldEditorProps) {
   ];
   const readColumnRows = (entry: FormulaListColumn): EditorRow[] => [
     { label: t().formula, control: entry.expression, text: true },
-    { label: t().result, control: describeColumn(entry, t()), text: true },
+    {
+      label: t().result,
+      control: [
+        t().type(entry.result.type),
+        entry.result.type === "money" ? entry.result.currency : undefined,
+        t().digits({ count: entry.result.scale }),
+      ]
+        .filter((part) => part !== undefined)
+        .join(" · "),
+      text: true,
+    },
     { label: t().roundingLabel, control: t().rounding(entry.rounding), text: true },
   ];
   const close = () => (
@@ -458,6 +468,7 @@ export default function FieldEditor(props: FieldEditorProps) {
               entries: (list()?.columns ?? []).map((entry) => ({ id: entry.id, name: entry.name, type: describeColumn(entry, t()) })),
               open: column()?.id,
               onOpen: setOpenColumn,
+              readOnly: props.readOnly,
               add: props.readOnly ? undefined : (
                 <Button icon="plus" onClick={addColumn}>
                   {t().column}

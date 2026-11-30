@@ -202,7 +202,9 @@ describe("Konfiguration › Felder, read only", () => {
         await expectClean(tab);
         expect(await axeViolations(tab)).toEqual([]);
         // the sign says it, on the phone too
-        expect(await tab.getByText("Nur lesen", { exact: true }).isVisible()).toBe(true);
+        const sign = tab.locator(".gv-ro-tag");
+        expect(await sign.isVisible()).toBe(true);
+        expect(await sign.innerText()).toContain("Nur lesen");
         // nothing to change: no new field, no grip, no field menu, no inputs in the editor, no save bar
         expect(await tab.getByRole("button", { name: /Feld verschieben|verschieben/ }).count()).toBe(0);
         expect(await tab.getByRole("button", { name: /^Feld$/ }).count()).toBe(0);
@@ -213,6 +215,7 @@ describe("Konfiguration › Felder, read only", () => {
         expect(await editor.getByRole("button", { name: /Aktionen|Spalte/ }).count()).toBe(0);
         expect(await words(editor)).toContain("Liste · 5 Spalten · bis 500 Zeilen");
         expect(await words(editor)).toContain("Kaufmännisch");
+        expect(await words(editor)).toContain("Geld · EUR · 2 Stellen");
         expect(await tab.getByRole("region", { name: "Ungespeicherte Änderungen" }).count()).toBe(0);
         expect(errors).toEqual([]);
       } finally {
