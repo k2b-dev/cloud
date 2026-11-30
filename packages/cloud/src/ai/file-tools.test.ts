@@ -373,14 +373,45 @@ test("model writes cannot overwrite or append to the views namespace", async () 
   for (const mode of ["overwrite", "append"] as const)
     for (const path of ["/views", "/views/result.view.json", "views/result.txt"]) {
       await expect(write.run({ path, mode, content: "{}" }, toolContext)).rejects.toThrow(
-        "The /views folder holds views that code runs create with cloud.view.*; choose another path.",
+        "The /views folder holds views that code runs create with cloud.view; choose another path.",
       );
     }
 });
 
-test("present adds only summaries of valid assistant view files", async () => {
+test("present puts a valid block view file inline, as the shared validator checks it for the chat", async () => {
   const present = createCloudAiPresentTool();
-  expect(present.def.description).toContain("shows inline as its chart, group, table, stats or details view");
+  expect(present.def.description).toContain("shows inline as its blocks");
+  if (present.location !== "server") throw new Error("Expected server tool");
+  const table = { kind: "Table", title: "Rows", columns: [{ path: ["n"], label: "N", type: "number" }], rows: [{ n: 42 }] };
+  for (const [origin, view, inline] of [
+    ["assistant", { version: 1, blocks: [table] }, true],
+    ["user", { version: 1, blocks: [table] }, false],
+    // A Code page's form or an app's follow-up query has no place in Gustav's chat views.
+    [
+      "assistant",
+      { version: 1, blocks: [{ kind: "Form", title: "F", action: "/x", fields: [{ name: "a", label: "A", type: "text" }], submit: "Go" }] },
+      false,
+    ],
+    ["assistant", { version: 1, blocks: [{ ...table, columns: [{ key: "n", label: "N" }] }] }, false],
+  ] as const) {
+    const path = "/views/rows-12345678.view.json";
+    const content = JSON.stringify(view);
+    const stat = { path, origin, size: content.length, mediaType: "application/json", version: 1, updatedAt: "" };
+    const statSpy = spyOn(aiFileStore, "stat").mockResolvedValue(stat);
+    const readSpy = spyOn(aiFileStore, "read").mockResolvedValue({ ...stat, bytes: bytes(content) });
+    try {
+      const result = await present.run({ path }, toolContext);
+      if (inline) expect(result).toMatchObject({ view: { version: 1, blocks: [table] }, data: {} });
+      else expect(result).not.toHaveProperty("view");
+    } finally {
+      statSpy.mockRestore();
+      readSpy.mockRestore();
+    }
+  }
+});
+
+test("present keeps the summary of a view file in the format from before blocks", async () => {
+  const present = createCloudAiPresentTool();
   if (present.location !== "server") throw new Error("Expected server tool");
   const valid = { view: "table", title: "Rows", columns: [{ id: "n", type: "number" }], rows: [{ n: 42 }] };
   for (const [path, origin, content, size, summary] of [
