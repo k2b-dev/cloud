@@ -507,6 +507,11 @@
   .ih .ih-grid > .ih-c-desc {
     display: none;
   }
+  .ih .ih-exr .ih-who {
+    max-width: 260px;
+  }
+}
+@container ih (max-width: 599px) {
   /* a narrow window: the sync line goes under the figure, as on the phone */
   .ih .ih-band .ih-top {
     flex-direction: column;
@@ -523,9 +528,6 @@
   .ih .ih-ex {
     flex-direction: column;
     gap: 2px;
-  }
-  .ih .ih-exr .ih-who {
-    max-width: 260px;
   }
 }
 @container ih (max-width: 459px) {
@@ -753,8 +755,18 @@
 .ih .ih-dbody > .ih-sec:last-child {
   border-bottom: 1px solid var(--k2-line);
 }
+/* the record's edit deed: with words, and as its symbol where the record is narrow (each a button with its name) */
+.ih .ih-en {
+  display: none;
+}
 /* a narrow record starts its figures and its problem on the text edge */
 @container ihd (max-width: 479px) {
+  .ih .ih-ew {
+    display: none;
+  }
+  .ih .ih-en {
+    display: contents;
+  }
   .ih .ih-bfig,
   .ih .ih-prob {
     padding-left: 0;

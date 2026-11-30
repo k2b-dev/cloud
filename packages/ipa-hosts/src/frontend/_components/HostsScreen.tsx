@@ -192,6 +192,9 @@ export default function HostsScreen(props: HostsScreenProps) {
     setGroupDraft(null);
     done(draft.cn === null ? href({ group: draft.name.trim() }) : undefined);
   };
+  const editGroup = (group: Group) => (
+    setFailure(null), setGroupDraft({ cn: group.cn, name: group.cn, description: group.description ?? "" })
+  );
   const deleteGroup = async (cn: string) => {
     if (!(await confirm({ title: t().deleteGroup, description: t().deleteGroupConfirm({ name: cn }), confirm: t().delete }))) return;
     await run(() => apiClient.hostgroups[":cn"].$delete({ param: { cn } }), href({ group: null }));
@@ -387,11 +390,14 @@ export default function HostsScreen(props: HostsScreenProps) {
               name={<HostName fqdn={host.fqdn} />}
               copy={copyButton(host.fqdn, t().copyName)}
               meta={[host.description, place(host), system(host)].filter(Boolean).join(" · ")}
+              edit={
+                <Button icon="pencil" onClick={() => editHost(host)}>
+                  {t().edit}
+                </Button>
+              }
+              editIcon={<Button icon="pencil" label={t().edit} onClick={() => editHost(host)} />}
               deeds={
                 <>
-                  <Button icon="pencil" onClick={() => editHost(host)}>
-                    {t().edit}
-                  </Button>
                   <Menu
                     label={t().moreActionsFor({ name: host.fqdn })}
                     items={[{ label: t().deleteHost, icon: "trash", danger: true, onClick: () => void deleteHost(host) }]}
@@ -532,16 +538,14 @@ export default function HostsScreen(props: HostsScreenProps) {
               group
               name={group.cn}
               meta={group.description ?? t().noDescription}
+              edit={
+                <Button icon="pencil" onClick={() => editGroup(group)}>
+                  {t().edit}
+                </Button>
+              }
+              editIcon={<Button icon="pencil" label={t().edit} onClick={() => editGroup(group)} />}
               deeds={
                 <>
-                  <Button
-                    icon="pencil"
-                    onClick={() => (
-                      setFailure(null), setGroupDraft({ cn: group.cn, name: group.cn, description: group.description ?? "" })
-                    )}
-                  >
-                    {t().edit}
-                  </Button>
                   <Menu
                     label={t().moreActionsFor({ name: group.cn })}
                     items={[{ label: t().deleteGroup, icon: "trash", danger: true, onClick: () => void deleteGroup(group.cn) }]}
@@ -582,7 +586,8 @@ export default function HostsScreen(props: HostsScreenProps) {
     <AdminWorkspace
       nav={props.nav}
       // the table keeps the whole width while nothing is open; a record opens beside it
-      detail={props.group || props.host ? 400 : undefined}
+      // the detail at least 360 and the list at least 300, as in the mockup at 1024: the admin bar stays beside them
+      detail={props.group || props.host ? 360 : undefined}
       // the list floats "Hostgruppe" on the phone; an empty mirror's way on is its sync, in its empty state. With a
       // group or host open there is none: on the phone the record is a page of its own
       primary={emptyMirror() || props.group || props.host ? undefined : { label: t().hostgroupShort, icon: "plus", onClick: newGroup }}
@@ -697,7 +702,7 @@ export default function HostsScreen(props: HostsScreenProps) {
       }
     >
       <Pane.Split>
-        <Pane label={t().hosts} scrollKey="ipa-hosts" width={props.group || props.host ? { min: 360, default: 560 } : undefined}>
+        <Pane label={t().hosts} scrollKey="ipa-hosts" width={props.group || props.host ? { min: 300, default: 560 } : undefined}>
           <Canvas label={t().hosts}>
             <Port accent={props.accent} open={Boolean(props.group || props.host)}>
               <Show

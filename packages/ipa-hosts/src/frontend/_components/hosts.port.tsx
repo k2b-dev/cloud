@@ -445,6 +445,9 @@ export const RecordHead = (props: {
   name: JSX.Element;
   copy?: JSX.Element;
   meta: string;
+  /** The edit deed with its words, and the same as its symbol for a narrow record. */
+  edit: JSX.Element;
+  editIcon: JSX.Element;
   deeds: JSX.Element;
   close: JSX.Element;
   figures: { label: string; value: number; warn?: boolean }[];
@@ -465,6 +468,8 @@ export const RecordHead = (props: {
         <div class="ih-meta">{props.meta}</div>
       </div>
       <div class="ih-acts">
+        <span class="ih-ew">{props.edit}</span>
+        <span class="ih-en">{props.editIcon}</span>
         {props.deeds}
         <span class="ih-close">{props.close}</span>
       </div>
