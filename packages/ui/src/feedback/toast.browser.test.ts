@@ -243,6 +243,71 @@ test("a loading toast turns into its result in place, without changing its size"
   }
 }, 30_000);
 
+test("the same toast again renews the one in front: same card and place, timer restarted, said once more", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(() => (window as unknown as ToastWindow).toast.success("Link copied", { duration: 2_000 }));
+    await arrived(page);
+    await settled(page);
+    const card = () =>
+      page.evaluate(() => {
+        const cards = [...document.querySelectorAll<HTMLElement>(".k2b-toast:not([data-closing])")];
+        const box = cards[0]?.getBoundingClientRect();
+        return { count: cards.length, marked: cards[0]?.dataset.first === "", place: box && [Math.round(box.top), Math.round(box.height)] };
+      });
+    const said = () =>
+      page.evaluate(
+        () =>
+          [...document.querySelectorAll('[data-k2b-live] [data-politeness="polite"] > div')].filter(
+            (line) => line.textContent === "Link copied",
+          ).length,
+      );
+    await page.waitForFunction(() => document.querySelectorAll("[data-k2b-live] > [data-politeness] > div").length === 1);
+    const before = await card();
+    // The second copy, well before the first one's 2 s run out; it measures from here how long the toast stays.
+    const stayed = page.evaluate(async () => {
+      const first = document.querySelector<HTMLElement>(".k2b-toast")!;
+      first.dataset.first = "";
+      await new Promise((done) => setTimeout(done, 300));
+      const { toast } = window as unknown as ToastWindow;
+      toast.success("Link copied", { duration: 2_000 });
+      const from = performance.now();
+      await new Promise<void>((done) => {
+        const check = () => (first.hasAttribute("data-closing") || !first.isConnected ? done() : requestAnimationFrame(check));
+        check();
+      });
+      return performance.now() - from;
+    });
+    await page.waitForFunction(() => document.querySelectorAll("[data-k2b-live] > [data-politeness] > div").length === 2);
+    await settled(page);
+    expect(await card()).toEqual({ ...before, marked: true });
+    expect(await page.evaluate(() => document.querySelector(".k2b-toast__content")?.hasAttribute("data-swap"))).toBe(false);
+    expect(await said()).toBe(2);
+    // Restarted: the card stays the whole 2 s from the second copy, not the 1.7 s the first had left.
+    expect(await stayed).toBeGreaterThanOrEqual(1_950);
+
+    // A repeat behind a newer toast, one with an action, or one in another variant still stacks.
+    const shown = () => page.evaluate(() => document.querySelectorAll(".k2b-toast:not([data-closing])").length);
+    await page.evaluate(() => {
+      const { toast } = window as unknown as ToastWindow;
+      toast.success("Link copied", { duration: 0 });
+      toast.success("Saved", { duration: 0 });
+      toast.success("Link copied", { duration: 0 });
+    });
+    expect(await shown()).toBe(3);
+    await page.evaluate(() => {
+      const { toast } = window as unknown as ToastWindow;
+      toast.dismissAll();
+      toast.success("Link copied", { duration: 0 });
+      toast.success("Link copied", { duration: 0, action: { label: "Open", href: "#open" } });
+      toast("Link copied", { duration: 0 });
+    });
+    expect(await shown()).toBe(3);
+  } finally {
+    await page.context().close();
+  }
+}, 30_000);
+
 test("the first line has one type: a title or a short message alone is semibold, a description is muted, and neither moves the stack", async () => {
   const page = await open();
   try {

@@ -18,6 +18,12 @@ One base: key numbers with a short history in `Cells`, then its tables, forms an
 
 <Example recipe="home" height="720" default="Busy" />
 
+## A first start
+
+An app without any data yet: no sidebar, one line in the middle and four cards, the blank way first. Each card previews what it makes (a page, a table, or its sign) and opens the dialog that makes it. Four share a row on a wide screen and stand 2 × 2 on the phone. Switch the state: the first base in Grids.
+
+<Example recipe="start" height="560" default="Notizbücher" />
+
 ## Mark, symbol or avatar?
 
 ### Mark
@@ -43,6 +49,12 @@ What a thing looks like: its symbol on a tint of its colour, or its picture with
 
 <Props of="Mark" />
 
+### Cover
+
+A picture across its place, such as the banner of a place at the top of its page or detail: directly in the `Pane`, from edge to edge, cut to its height with nothing distorted. The height follows the width of the place alone, a third of it from 120 to 180 px, so the server's page already holds the room and nothing moves when the picture comes. `slim` is for a cover above a task, such as a form, that only says where the person is: a sixth of the width, from 72 to 88 px. While the picture loads, and when it fails, a quiet tint fills the room in light and dark. Without a `src` there is no cover at all, never an empty band. Its `alt` says what the picture shows; give `""` when it is decoration, such as a banner right above the name of its place.
+
+<Props of="Cover" />
+
 ### Avatar.Stack
 
 People over each other with "+n" for the rest, as one picture with one name.
@@ -51,15 +63,15 @@ People over each other with "+n" for the rest, as one picture with one name.
 
 ### Spark
 
-A few bars of a short history beside a number or on a card, the last in full colour.
+A few bars of a short history beside a number or on a card, the last in full colour. Sparks side by side that people compare share one `max`, so the same value has the same height in each.
 
 <Props of="Spark" />
 
 ### Tiles card
 
-Things as cards: mark, name, figures, people and a short history; the last card makes a new thing.
+Things as cards: mark, name, figures, people and a short history; the last card makes a new thing. A card can preview what it holds across its top (`preview`), and with `onOpen` the whole card is one button. `perRow` sets how many share a row.
 
-<Props of="Tiles Tile TileStat TileCreate" />
+<Props of="Tiles Tile TileStat TileCreate TilePreview" />
 
 ### Digest activity
 

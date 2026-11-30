@@ -4,9 +4,9 @@ import {
   Button,
   Chip,
   FilterBar,
+  HeadSearch,
   Icon,
   Inline,
-  Input,
   ListOrder,
   Notice,
   Pane,
@@ -110,16 +110,16 @@ export default function GroupsScreen(props: GroupsScreenProps) {
           }
           end={
             <>
-              <Input
-                type="search"
-                icon="search"
+              <HeadSearch
+                name="q"
                 label={t().searchGroups}
                 placeholder={t().searchGroups}
                 value={state().search ?? ""}
+                // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
+                send={{ action: GROUPS_PAGE_PATH, params: query().serialize({ ...state(), search: undefined }), onSearch: search }}
                 onKeyDown={(event) => {
                   if (event.isComposing) return;
                   const input = event.currentTarget as HTMLInputElement;
-                  if (event.key === "Enter") search(input.value);
                   if (event.key === "Escape" && input.value) {
                     input.value = "";
                     search("");
@@ -127,7 +127,7 @@ export default function GroupsScreen(props: GroupsScreenProps) {
                 }}
               />
               <Show when={props.isAdmin}>
-                <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>
+                <Button variant="primary" floats icon="plus" onClick={() => setCreating(true)}>
                   {t().newGroup}
                 </Button>
               </Show>

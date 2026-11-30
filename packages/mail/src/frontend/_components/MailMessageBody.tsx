@@ -468,6 +468,7 @@ export default function MailMessageBody(props: {
                         <span class="invisible [grid-area:1/1] group-open/quote:visible">{messages().hideQuotedText}</span>
                       </span>
                     </summary>
+                    {/* accent-stripes: allow the quoted text's 2 px neutral rule, a quote */}
                     <pre class="mt-2 whitespace-pre-wrap break-words border-l-2 border-default pl-3 font-sans text-sm">
                       <PlainText value={segment.text} linksDisabled={props.linksDisabled} />
                     </pre>

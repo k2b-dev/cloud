@@ -19,7 +19,8 @@ import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
 import type { Browser } from "playwright";
 import { createComponent, type JSX } from "solid-js";
-import { launchBrowser } from "../../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../ui/test/browser";
+import { plexPreloads } from "../../../../ui/test/plex-preloads";
 import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
 
 // The account pages on v2 as the server renders them, before any island hydrates: the v2 rules (outline and measured
@@ -40,7 +41,6 @@ const CORE_CANVAS = appAppearanceStyle({
 const pages = {
   "/me": (await import("./page")).default,
   "/me/security": (await import("./security.page")).default,
-  "/me/access": (await import("./access.page")).default,
   "/me/notifications": (await import("./notifications.page")).default,
   "/me/activity": (await import("./activity.page")).default,
 } as const;
@@ -107,6 +107,10 @@ const ipaUser: User = {
 let user: User = localUser;
 let freeIpaEnabled = false;
 let requestsEnabled = false;
+/** A FreeIPA account request that waits, or none. */
+let pending: { id: string; createdAt: Date } | null = null;
+/** The first page of the open approvals. */
+let approvalsPage = fixture.openApprovals;
 
 const spies: Array<{ mockRestore(): void }> = [];
 beforeEach(() => {
@@ -114,6 +118,8 @@ beforeEach(() => {
   user = localUser;
   freeIpaEnabled = false;
   requestsEnabled = false;
+  pending = null;
+  approvalsPage = fixture.openApprovals;
   spies.push(
     spyOn(cloudSsr, "Layout").mockImplementation(((props: { c: Parameters<typeof server.getLocale>[0]; children: JSX.Element }) => {
       return createComponent(LocaleProvider, {
@@ -136,7 +142,7 @@ beforeEach(() => {
                 ? true
                 : undefined) as never,
     ),
-    spyOn(services.accountsAppService.accountRequest, "getPendingForUser").mockResolvedValue(null as never),
+    spyOn(services.accountsAppService.accountRequest, "getPendingForUser").mockImplementation(async () => pending as never),
     spyOn(services.accountsAppService.accountRequest, "isEnabled").mockImplementation(async () => requestsEnabled),
     spyOn(services.accountsAppService.user.group, "list").mockImplementation(async ({ recursive }) => {
       const direct = user.memberofGroup.filter((name) => name !== "internal-fixture-group");
@@ -173,7 +179,7 @@ beforeEach(() => {
       enabled: true,
       adminPairing: false,
     }),
-    spyOn(server, "loadPendingApprovals").mockResolvedValue(fixture.openApprovals),
+    spyOn(server, "loadPendingApprovals").mockImplementation(async () => approvalsPage),
     spyOn(services.appApproval, "listDevices").mockResolvedValue({ items: fixture.appDevices, nextCursor: null }),
     spyOn(server.auth.session, "getToken").mockReturnValue("demo-session" as never),
     spyOn(server.auth.session, "authenticateRequest").mockImplementation(async () => ({ user, data: { sid: "demo-session" } }) as never),
@@ -250,10 +256,13 @@ const open = async (view: View, path: Path, locale: "en" | "de", query = "") => 
     isMobile: view.touch,
     hasTouch: view.touch,
   });
-  await tab.route(`${origin}/public/**`, (route) => route.fulfill({ path: join(root, new URL(route.request().url()).pathname) }));
-  await tab.setContent(
+  const plex = plexPreloads(`${origin}/public/fonts/`);
+  await tab.route(`${origin}/public/**`, (route) => plex.fulfill(route, join(root, new URL(route.request().url()).pathname)));
+  await plex.show(
+    tab,
+    `${origin}/`,
     `<!doctype html><html lang="${locale}" class="light"><head><meta name="viewport" content="width=device-width, initial-scale=1">` +
-      `<link rel="stylesheet" href="${origin}/public/fonts.css"><link rel="stylesheet" href="${origin}/public/tabler-icons.css"><style>${css}</style>` +
+      `${plex.links}<link rel="stylesheet" href="${origin}/public/fonts.css"><link rel="stylesheet" href="${origin}/public/tabler-icons.css"><style>${css}</style>` +
       `<style>html,body{height:100%;margin:0}main{position:fixed;inset:0;display:flex}</style></head>` +
       `<body class="k2b-ui"><main class="layout-content-main k2-ui" style="${CORE_CANVAS}">${await content(path, locale, query)}</main></body></html>`,
   );
@@ -264,7 +273,7 @@ const open = async (view: View, path: Path, locale: "en" | "de", query = "") => 
 const screens: { path: Path; query?: string; name: string }[] = [
   { path: "/me", name: "profile" },
   { path: "/me/security", name: "security" },
-  { path: "/me/access", name: "access" },
+  { path: "/me", query: "?groups=all", name: "profile-all-groups" },
   { path: "/me/notifications", name: "notifications" },
   { path: "/me/activity", name: "activity-open" },
   { path: "/me/activity", query: "?kind=deliveries", name: "activity-deliveries" },
@@ -297,25 +306,62 @@ describe("account pages on v2", () => {
     expect(findings).toEqual([]);
   }, 240_000);
 
-  test("access memberships omit internal groups from the session projection", async () => {
+  test("the profile's groups omit internal groups from the session projection", async () => {
     user = { ...localUser, memberofGroup: [...localUser.memberofGroup, "internal-fixture-group"] };
-    const html = await content("/me/access", "en");
+    const html = await content("/me", "en");
     expect(html).not.toContain(">internal-fixture-group<");
     expect(html).not.toContain("search=internal-fixture-group");
     expect(html).toContain("team-design");
     expect(services.accountsAppService.user.group.list).toHaveBeenCalledWith({ userId: user.id, recursive: false });
   });
 
+  test("the profile shows the first six groups, and every one with the inherited ones on request", async () => {
+    // eight direct groups, of which the person manages three: those come first
+    const first = await content("/me", "en");
+    const shown = (html: string) => localUser.memberofGroup.concat("inherited-fixture-team").filter((name) => html.includes(`>${name}<`));
+    // the three managed ones, then the first three of the five others
+    expect(shown(first)).toEqual(["team-design", "team-events", "summer-party-2026", "projekt-umzug", "redaktion", "it-support"]);
+    expect(first.indexOf(">team-events<")).toBeLessThan(first.indexOf(">team-design<"));
+    expect(first).toContain('href="/me?groups=all#groups"');
+    // the old address `/me/access` and the figure of the first row lead here
+    expect(first).toContain('id="groups"');
+    const all = await content("/me", "en", "?groups=all");
+    expect(shown(all)).toHaveLength(9);
+    expect(all).toContain('href="/me#groups"');
+    // showing fewer folds the list: its chevron points up, not onwards
+    const fewer = /<a[^>]*href="\/me#groups"[^>]*>[\s\S]*?<\/a>/.exec(all)?.[0] ?? "";
+    expect(fewer).toContain("chevron-up");
+    expect(fewer).not.toContain("chevron-right");
+    expect(first).toMatch(/href="\/me\?groups=all#groups"[^>]*>[\s\S]*?chevron-right/);
+  });
+
+  test("the profile offers the FreeIPA request and shows a waiting one with its withdrawal", async () => {
+    // not offered while the installation takes no requests
+    expect(await content("/me", "en")).not.toContain('id="freeipa"');
+    freeIpaEnabled = true;
+    requestsEnabled = true;
+    const offered = await content("/me", "en");
+    expect(offered).toContain('id="freeipa"');
+    expect(offered).toContain(">Request FreeIPA account<");
+    // a waiting request stays withdrawable after new requests are turned off
+    requestsEnabled = false;
+    pending = { id: "00000000-0000-4000-8000-0000000000aa", createdAt: new Date("2026-09-28T08:00:00.000Z") };
+    const waiting = await content("/me", "en");
+    expect(waiting).toContain("Request pending since");
+    expect(waiting).toContain(">Withdraw request<");
+    expect(waiting).not.toContain(">Request FreeIPA account<");
+  });
+
   test("inherited memberships remain reachable when all direct groups are internal", async () => {
     user = { ...localUser, memberofGroup: ["internal-fixture-group"] };
-    const direct = await content("/me/access", "en");
-    expect(direct).toContain('href="/me/access?groups=all"');
+    const direct = await content("/me", "en");
+    expect(direct).toContain('href="/me?groups=all#groups"');
     expect(direct).not.toContain(">internal-fixture-group<");
     expect(direct).not.toContain(">inherited-fixture-team<");
-    const inherited = await content("/me/access", "en", "?groups=all");
+    const inherited = await content("/me", "en", "?groups=all");
     expect(inherited).toContain(">inherited-fixture-team<");
     expect(inherited).not.toContain(">internal-fixture-group<");
-    expect(inherited).toContain('href="/me/access"');
+    expect(inherited).toContain('href="/me#groups"');
   });
 
   test("every old address of the account leads to its new place with every parameter", async () => {
@@ -326,6 +372,7 @@ describe("account pages on v2", () => {
       expect(response.status).toBe(302);
       return response.headers.get("Location");
     };
+    expect(await target("/me/access?groups=all")).toBe("/me?groups=all#groups");
     expect(await target("/me/developer?create=api-key&reauthenticate=1")).toBe("/me/security?create=api-key&reauthenticate=1");
     expect(await target("/me/app?pair=1")).toBe("/me/security?pair=1");
     expect(await target("/me/approvals?app=mail")).toBe("/me/activity?app=mail");
@@ -348,9 +395,24 @@ describe("account pages on v2", () => {
     expect(server.loadPendingApprovals).toHaveBeenCalledTimes(1);
   });
 
+  test("21 open approvals: the bar counts none of one page's twenty, and the list names all 21 itself", async () => {
+    const [first] = fixture.openApprovals.items;
+    const items = Array.from({ length: 20 }, (_, index) => ({
+      ...first!,
+      id: `00000000-0000-4000-8000-${String(900 + index).padStart(12, "0")}`,
+    }));
+    approvalsPage = { items, nextCursor: "next", count: 21, elsewhere: 0 };
+    const html = await content("/me/activity", "en");
+    // the list keeps its count current while the person decides; a page of twenty never stands for all of them
+    expect(html).toContain("21 open");
+    expect(html).not.toMatch(/\b20 open/);
+  });
+
   test("the account's areas and its activity are entries of the sidebar, each with its own address", async () => {
     const html = await content("/me/security", "en");
-    for (const href of ["/me", "/me/access", "/me/notifications", "/me/activity"]) expect(html).toContain(`href="${href}"`);
+    for (const href of ["/me", "/me/notifications", "/me/activity"]) expect(html).toContain(`href="${href}"`);
+    // groups and the FreeIPA request are part of the profile
+    expect(html).not.toContain(`href="/me/access"`);
     // the phones of the mobile app stand there only while the installation offers the app
     expect(html).not.toContain("Phones with the app");
   });
@@ -477,7 +539,7 @@ describe("account pages with the worst case of their data", () => {
     for (const screen of [
       { path: "/me" as const, name: "worst-profile" },
       { path: "/me/security" as const, name: "worst-security" },
-      { path: "/me/access" as const, query: "?groups=all", name: "worst-access" },
+      { path: "/me" as const, query: "?groups=all", name: "worst-profile-all-groups" },
       { path: "/me/activity" as const, query: "?kind=deliveries", name: "worst-deliveries" },
     ])
       for (const view of [desktop, phone]) {
@@ -532,6 +594,66 @@ describe.if(Boolean(shots))("account pages in the Cloud shell", () => {
           await tab.goto(`${origin}${screen.path}${screen.query ?? ""}`);
           await tab.evaluate(() => document.fonts.ready);
           await tab.screenshot({ path: join(shots!, `shell-${screen.name}-${view.name}.png`) });
+        } finally {
+          await tab.close();
+        }
+      }
+  }, 240_000);
+
+  test("review pictures of the profile's groups and FreeIPA request at 1440 and 390 px, scrolled to their section", async () => {
+    spies.shift()?.mockRestore();
+    // the old address of the groups leads to the profile's section, all groups shown
+    const moved = await createPagesRouter().request(`${origin}/me/access?groups=all`);
+    expect(moved.headers.get("Location")).toBe("/me?groups=all#groups");
+    const scenes: { name: string; query?: string; hash: string; setup?: () => void }[] = [
+      { name: "groups", hash: "#groups" },
+      { name: "groups-all-from-access", query: "?groups=all", hash: "#groups" },
+      {
+        name: "freeipa-request",
+        hash: "#freeipa",
+        setup: () => {
+          freeIpaEnabled = requestsEnabled = true;
+        },
+      },
+      {
+        name: "freeipa-pending",
+        hash: "#freeipa",
+        setup: () => {
+          freeIpaEnabled = true;
+          pending = { id: "00000000-0000-4000-8000-0000000000aa", createdAt: new Date("2026-09-28T08:00:00.000Z") };
+        },
+      },
+    ];
+    for (const scene of scenes)
+      for (const view of [desktop, phone]) {
+        freeIpaEnabled = requestsEnabled = false;
+        pending = null;
+        scene.setup?.();
+        const response = await request("/me", "de", scene.query);
+        const html = (await response.text()).replace("</head>", `<style>${pageCss.v2}</style></head>`);
+        const tab = await browser.newPage({
+          viewport: { width: view.width, height: view.height },
+          deviceScaleFactor: 1,
+          isMobile: view.touch,
+          hasTouch: view.touch,
+        });
+        try {
+          await tab.route(`${origin}/**`, (route) => {
+            const path = new URL(route.request().url()).pathname;
+            if (path === "/me") return route.fulfill({ contentType: "text/html; charset=utf-8", body: html });
+            if (path === "/public/core/app.css") return route.fulfill({ contentType: "text/css", body: pageCss.app });
+            if (path === "/public/global.css") return route.fulfill({ contentType: "text/css", body: pageCss.global });
+            if (path.startsWith("/branding/")) return route.fulfill({ contentType: "image/svg+xml", body: BRAND_MARK });
+            if (path.startsWith("/public/")) return route.fulfill({ path: join(root, path) }).catch(() => route.fulfill({ status: 404 }));
+            return route.fulfill({ status: 404, body: "" });
+          });
+          await tab.goto(`${origin}/me${scene.query ?? ""}${scene.hash}`);
+          await settled(tab);
+          // the address alone leads to the section: its head stands in view without scrolling by hand
+          const top = (await tab.locator(scene.hash).boundingBox())?.y ?? -1;
+          expect(top).toBeGreaterThanOrEqual(0);
+          expect(top).toBeLessThan(view.height / 2);
+          await tab.screenshot({ path: join(shots!, `review-${scene.name}-${view.name}.png`) });
         } finally {
           await tab.close();
         }

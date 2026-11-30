@@ -38,6 +38,15 @@ from your component and place it: `<Band><Canvas label="Karte"><Map
 App CSS may not target `k2-` classes, `data-k2-` attributes or set `--k2-`
 tokens. If a primitive looks wrong, report it as a gap of `@k2b/ui`.
 
+### `--k2-text is a @k2b/ui v2 token; only … a ported screen's *.port.css read it` (rule `css`)
+
+An app's `app.css` reads no v2 token. A screen ported from its mockup
+keeps its own CSS in `<screen>.port.css` (beside the screen, or under
+`styles/` and imported by `app.css`) and maps the mockup's values to the
+v2 tokens there: `color: var(--k2-text)`, `padding: 0 var(--k2-edge)`.
+The rule checks that every v2 token it names exists. Setting a `--k2-`
+token or targeting a `k2-` class stays forbidden there too.
+
 ## Structure
 
 ### `plain <div> in Pane "…": no primitive owns it` (outline)
@@ -80,8 +89,16 @@ One filled action per surface: the page, and each open dialog or sheet
 
 ### `the primary action is hidden at this width` (outline at 390 px)
 
-Head actions hide on the phone. Give `Workspace` the same action as
-`primary`; it floats there. A head button that must stay gets `keep`.
+Give `Workspace` the head's main action as `primary`; it floats on the
+phone, and mark the head's button `floats` so it leaves the head there.
+Every other head control stays on the phone (`keep` is deprecated). An open detail on the phone is a page of its own: the
+list's main action does not float over it, and the check says nothing there.
+
+### `2 primary buttons ("Neu", "Neu")` (outline at 390 px)
+
+The head's main action and the floating `Workspace primary` both show. Mark
+the head's button `floats`: on the phone it leaves the head, and a head that
+then holds nothing but its path and search gives way.
 
 ### `the floating main action … covers "Speichern" at this width` (outline at 390 px)
 
@@ -161,3 +178,6 @@ Rule 9. You drew it with your own element or a `Bar` between entries.
   carries the word.
 - `marks` on a two-line `Row`: they add a third line. Use `end` or three
   lines.
+- `side` on an outer `Pane detail` (a list beside an open record): the
+  detail becomes the list's context column and moves under the list. Put
+  `side` on the inner column only, the info column inside the detail.

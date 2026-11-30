@@ -51,6 +51,7 @@ import {
   readTestTarget,
 } from "./test-infra-env";
 import { connectTestNats } from "./test-nats";
+import { isolateValkey } from "./test-valkey";
 import { cancellingTestWork, finishTestWork, observeTestWork } from "./test-work";
 
 export type { InfraKind } from "./test-infra-env";
@@ -131,8 +132,21 @@ const applyMappings = (): Record<InfraKind, string | undefined> => {
   return resolved;
 };
 
-/** Resolved `CLOUD_TEST_*` targets; `undefined` means the suite must skip. */
-export const testInfra: Readonly<Record<InfraKind, string | undefined>> = applyMappings();
+const resolvedInfra = applyMappings();
+// Each test process uses a Valkey database of its own, so caches never share keys across test databases (#4629).
+const valkeyLease = resolvedInfra.valkey ? await isolateValkey(resolvedInfra.valkey, process.env, mappings.valkey.runtime) : undefined;
+if (valkeyLease) {
+  resolvedInfra.valkey = valkeyLease.url;
+  try {
+    // A preload hook runs after every test file's hooks, so the database stays leased while any of them uses it.
+    afterAll(() => valkeyLease.release());
+  } catch {
+    // Loaded by a script outside bun test; the lease ends with the script (`beforeExit`) or runs out.
+  }
+}
+
+/** Resolved `CLOUD_TEST_*` targets; `undefined` means the suite must skip. Valkey points at this process's database. */
+export const testInfra: Readonly<Record<InfraKind, string | undefined>> = resolvedInfra;
 if (Object.values(testInfra).some(Boolean)) await initializeTestPlatform();
 
 const tcpReachable = async (url: string): Promise<void> => {
@@ -346,6 +360,18 @@ try {
 
 // Private databases this process owns: nothing else runs in them, so work that outlives a test belongs to this process.
 const ownedDatabases = new Set<string>();
+
+// A migration in a test starts index builds in the background (`buildConcurrentIndexesInBackground`). Registered here,
+// this hook runs before the file's own teardown, so the builds end before it closes and drops its database.
+try {
+  afterAll(async () => {
+    if (ownedDatabases.size === 0) return;
+    const { settleBackgroundIndexBuilds } = await import("../../packages/cloud/src/services/concurrent-index");
+    await settleBackgroundIndexBuilds(10_000);
+  }, 15_000);
+} catch {
+  // Loaded by a script outside `bun test`; the template builder settles its builds itself.
+}
 
 /** Marks a private database of this process, so work an aborted test leaves running there ends after each test. */
 export const ownTestDatabase = (name: string): void => {
