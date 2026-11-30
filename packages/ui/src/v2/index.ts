@@ -111,9 +111,12 @@ export {
 export { type DangerItem, DangerZone, type DangerZoneProps } from "./danger-zone";
 // A month of days to pick one from (with a time for points in time); DateInput opens it.
 export { DatePicker, type DatePickerProps } from "./date-picker";
+export { DayBar, type DayBarProps, type DaySpan } from "./day-bar";
 export { type DescribeV2Options, describeV2 } from "./describe";
 // A settings form's values against what is stored, and the floating bar of its unsaved changes (look rule 12).
 export { createDraft, type Draft, sameValue } from "./draft";
+// A page that could not open: the code large, title, sentence and the ways out.
+export { ErrorScreen, type ErrorScreenInviteProps, type ErrorScreenProps } from "./error-screen";
 // the error fallback of every island: a module of its own, which loads no other part
 export { Failed, type FailedProps } from "./failed";
 // the head of a page that answers with a number: a module of its own, so a page without it loads none of it
@@ -190,7 +193,9 @@ export { type NavTree, type NavTreeGroup, type NavTreeNode, navTree } from "./na
 // "Now" between two rows of a list in time order, and where it stands.
 export { NowLine, type NowLineProps, nowIndex } from "./now-line";
 // The overlays: v2 shapes on the behaviour layer.
-export { type ConfirmOptions, confirm, Dialog, type DialogProps } from "./overlays";
+export { type ConfirmOptions, confirm, Dialog, type DialogProps, overlayParent } from "./overlays";
+// The name of an open object in its pane's head, once its own head scrolled away.
+export { PaneName, type PaneNameProps } from "./pane-name";
 export { Popover, type PopoverPanelProps, type PopoverProps, type PopoverTipProps } from "./popover";
 // a few values side by side, one chosen (a format, a unit): a module of its own, so a page without it loads none of it
 export { SegmentedControl, type SegmentedControlProps, type SegmentOption } from "./segmented";
@@ -201,4 +206,4 @@ export { Disclosure, type DisclosureProps, Group, type GroupProps, Section, type
 export { type ShowToast, type ToastOptions, useToast } from "./toast";
 export { fontWeights, gripTolerance, hairline, heights, radii, type TypeRole, textEdge, typeRoles } from "./tokens";
 export type { Action, OnNavigate, Person, State, Status, TwoActions, Width } from "./types";
-export { UnsavedBar, type UnsavedBarProps } from "./unsaved-bar";
+export { UnsavedBar, type UnsavedBarProps, type UnsavedChanges } from "./unsaved-bar";

@@ -696,7 +696,7 @@ export function analyzeCode(request: CodeCheckRequest): CodeAnalysis {
           ts.isNamedImports(node.importClause.namedBindings)
         ) {
           for (const binding of node.importClause.namedBindings.elements)
-            if (!binding.isTypeOnly && (binding.propertyName ?? binding.name).text === "db") {
+            if (!binding.isTypeOnly && ["db", "kv"].includes((binding.propertyName ?? binding.name).text)) {
               if (request.sdk.manifest.mode === "code_run") report(binding, "code_db_temporary", t.db_temporary);
               else if (collecting) result.database = true;
             }
@@ -796,7 +796,10 @@ export function analyzeCode(request: CodeCheckRequest): CodeAnalysis {
           httpCall(node, name);
         }
         const app = appType.aliasSymbol?.name === "CodeApp" || appType.getSymbol()?.name === "CodeApp";
-        const database = declarationOwner && ts.isTypeAliasDeclaration(declarationOwner) && declarationOwner.name.text === "CodeDatabase";
+        const database =
+          declarationOwner &&
+          ts.isTypeAliasDeclaration(declarationOwner) &&
+          ["CodeDatabase", "CodeKv"].includes(declarationOwner.name.text);
         if (database) {
           if (collecting) result.database = true;
         } else if (http) {
