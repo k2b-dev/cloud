@@ -7,6 +7,7 @@ import { measureV2Layout } from "../../../ui/src/v2/testing";
 import { launchBrowser, settled, storedCookie } from "../../../ui/test/browser";
 import type { SearchItem, SearchStreamLine } from "../api/search/schemas";
 import {
+  bergerMails,
   commandCatalog,
   fixtureApps,
   invoiceRows,
@@ -63,9 +64,8 @@ const remembered: unknown[] = [];
 const answers = (url: URL): Record<string, SearchItem[]> => {
   const query = (url.searchParams.get("q") ?? "").toLowerCase();
   const appId = url.searchParams.get("app");
-  // a search inside one mailbox: the open one has the mail rows
-  if (url.searchParams.get("scope_type") === "mail.mailbox")
-    return { mail: url.searchParams.get("scope_id") === "buchhaltung" && query.includes("rechnung") ? invoiceRows.mail! : [] };
+  // Mail searched as a whole for "berger": mails of three mailboxes
+  if (appId === "mail" && query.includes("berger")) return { mail: bergerMails };
   if (appId === "notebooks") return { notebooks: query.includes("mont") ? notesRows : [] };
   if (!query) return {};
   const rows = query.includes("rechnung") ? invoiceRows : {};
@@ -404,21 +404,25 @@ describe("global search v2 (mockup port)", () => {
     }
   }, 60_000);
 
-  test("a search inside a mailbox offers the other mailboxes as chips; a chip searches inside its mailbox", async () => {
-    const { page, close } = await open(desktop, "mailbox=1&q=rechnung");
+  test("a search in Mail offers the mailboxes as chips that filter the rows by where they live", async () => {
+    const { page, close } = await open(desktop, "mailbox=1&q=berger");
     try {
-      await waitForRows(page, 2);
-      expect(await port(page).locator(".gs-scope").textContent()).toBe("in:Buchhaltung");
+      await waitForRows(page, 4);
+      expect(await port(page).locator(".gs-scope").textContent()).toBe("in:Mail");
       expect(await port(page).locator(".gs-fl .gs-lab").textContent()).toBe("Postfach");
       const chips = port(page).locator(".gs-fl .gs-chip");
-      expect(await chips.allTextContents()).toEqual(["Buchhaltung 2", "Info", "Werkstatt"]);
+      expect(await chips.allTextContents()).toEqual(["Alle 4", "Buchhaltung 2", "Info 1", "Werkstatt 1"]);
       expect(await chips.first().getAttribute("aria-pressed")).toBe("true");
+      // the preview head says where the mail lives
+      expect(await port(page).locator(".gs-pvh .gs-k").textContent()).toContain("in Buchhaltung");
       await shoot(page, "scenario-2-mailbox-1440");
       await chips.filter({ hasText: "Info" }).click();
-      await port(page).locator(".gs-empty h3").waitFor();
-      expect(await port(page).locator(".gs-scope").textContent()).toBe("in:Info");
-      expect(searches.at(-1)?.searchParams.get("scope_id")).toBe("info");
+      await waitForRows(page, 1);
       expect(await chips.filter({ hasText: "Info" }).getAttribute("aria-pressed")).toBe("true");
+      expect(await rows(page).textContent()).toContain("Aufmaß Küche");
+      // the chips filter what Mail found; they start no search of their own
+      expect(searches.at(-1)?.searchParams.get("app")).toBe("mail");
+      expect(searches.at(-1)?.searchParams.get("scope_id")).toBeNull();
     } finally {
       await close();
     }

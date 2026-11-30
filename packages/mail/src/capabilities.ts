@@ -1085,7 +1085,6 @@ const runSearch = async (
     .flatMap(({ mailbox, page }) => page.items.map((message) => ({ mailbox, message })))
     .sort((left, right) => right.message.internalDate.localeCompare(left.message.internalDate))
     .slice(0, input.limit);
-  const severalMailboxes = new Set(resultItems.map(({ mailbox }) => mailbox.id)).size > 1;
   // No result while a mailbox was skipped is not an answer: the skipped mailbox may hold the match,
   // and universal search shows only a failure, not a result's summary.
   const firstSkipped = skipped[0]?.page;
@@ -1113,9 +1112,9 @@ const runSearch = async (
     return {
       ref: { type: "mail.message", id: messageId },
       title: message.subject || t.noSubject,
-      ...(sender || severalMailboxes
-        ? { context: truncateText([sender, severalMailboxes ? mailbox.name : ""].filter(Boolean).join(" · "), 200).text }
-        : {}),
+      ...(sender ? { context: truncateText(sender, 200).text } : {}),
+      // the mailbox is where the mail lives: the search's mailbox chips and its preview head read it
+      location: truncateText(mailbox.name.replace(/[\r\n]+/g, " "), 200).text,
       preview: truncateText(attachmentMatch?.snippet ?? message.snippet ?? sender, 320).text,
       icon: "ti ti-mail",
       priority: 8,

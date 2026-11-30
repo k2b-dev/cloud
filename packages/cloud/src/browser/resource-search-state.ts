@@ -294,10 +294,18 @@ export function createResourceSearch(props: CloudResourceSearchProps, options: R
         ]
       : [],
   );
-  /** The type filter of the v2 dialog: the rows of one app (`app:<id>`) or of one tag (`tag:<tag>`) on screen. */
+  /**
+   * The type filter of the v2 dialog: the rows on screen of one app (`app:<id>`), one tag (`tag:<tag>`) or one place
+   * (`loc:<location>`, a chip of the scope's `filters`).
+   */
   const [facet, setFacet] = createSignal<string>();
   const inFacet = (item: SearchItem, value: string | undefined = facet()) =>
-    !value || (value.startsWith("app:") ? item.appId === value.slice(4) : item.tag === value.slice(4));
+    !value ||
+    (value.startsWith("app:")
+      ? item.appId === value.slice(4)
+      : value.startsWith("loc:")
+        ? item.location === value.slice(4)
+        : item.tag === value.slice(4));
   const results = createMemo(() => (facet() ? allResults().filter((item) => inFacet(item)) : allResults()));
   const searchContext = () => JSON.stringify([desiredUrl(), commandMode(), commandQuery(), facet()]);
   /**

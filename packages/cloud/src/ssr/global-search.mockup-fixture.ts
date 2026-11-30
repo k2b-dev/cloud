@@ -315,3 +315,27 @@ export const mailboxFilters = [
   { ref: { type: "mail.mailbox", id: "info" }, label: "Info" },
   { ref: { type: "mail.mailbox", id: "werkstatt" }, label: "Werkstatt" },
 ];
+
+/** Scenario 2, "berger" in all of Mail: mails of three mailboxes, each saying where it lives. */
+export const bergerMails: SearchItem[] = [
+  { ...invoiceRows.mail![0]!, location: "Buchhaltung" },
+  { ...invoiceRows.mail![1]!, location: "Buchhaltung" },
+  row("mail", "message4", {
+    title: "Aufmaß Küche – Fotos vom Raum",
+    typeName: "Nachricht",
+    icon: "ti ti-mail",
+    context: "Markus Berger",
+    location: "Info",
+    preview: "wie besprochen die Fotos von der Fensterwand und dem Wasseranschluss",
+    metadata: at("2026-10-28T20:11:00+01:00"),
+  }),
+  row("mail", "message3", {
+    title: "Montagetermin Küche Berger – Donnerstag 7 Uhr?",
+    typeName: "Nachricht",
+    icon: "ti ti-mail",
+    context: "Sabine Berger",
+    location: "Werkstatt",
+    preview: "passt Ihnen Donnerstag, der 3.12., für die Montage? Der Hausmeister öffnet den Lastenaufzug von 7:30 bis 9 Uhr",
+    metadata: at("2026-11-28T18:42:00+01:00"),
+  }),
+];

@@ -184,10 +184,11 @@ export default function MailSidebar(
         shortcut: "mod+shift+k",
         action: {
           search: {
+            // all of Mail, its mailboxes as chips that filter the rows by where they live (approved mockup)
             scope: {
-              ref: { type: "mail.mailbox", id: open.mailboxId },
-              label: open.mailboxName,
-              icon: "ti ti-inbox",
+              appId: "mail",
+              label: "Mail",
+              icon: "ti ti-mail",
               filters: searchFilters(),
               filtersLabel: messages().mailbox,
             },

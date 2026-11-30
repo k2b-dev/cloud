@@ -43,12 +43,12 @@ const open = () =>
   host.open({
     query: params.get("q") ?? "",
     ...(params.has("mailbox")
-      ? // Mail's scope: the open mailbox, with the others as chips
+      ? // Mail's scope: all of Mail, its mailboxes as chips
         {
           scope: {
-            ref: mailboxFilters[0]!.ref,
-            label: mailboxFilters[0]!.label,
-            icon: "ti ti-inbox",
+            appId: "mail",
+            label: "Mail",
+            icon: "ti ti-mail",
             filters: mailboxFilters,
             filtersLabel: "Postfach",
           },

@@ -561,34 +561,24 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
             </Show>
           </Match>
           <Match when={s.scope()?.filters?.length && !s.commandMode()}>
+            {/* the scope's places as filters of the rows on screen, by where each row lives (`location`) */}
             <span class="gs-lab">{s.scope()?.filtersLabel ?? tt().place}</span>
+            <button type="button" class="gs-chip" aria-pressed={!s.facet()} onClick={() => s.setFacet(undefined)}>
+              {tt().all} <em>{s.allResults().length}</em>
+            </button>
             <For each={s.scope()?.filters}>
               {(filter) => {
-                const on = () => s.scope()?.ref?.type === filter.ref.type && s.scope()?.ref?.id === filter.ref.id;
+                const value = `loc:${filter.label}`;
+                const count = () => countWhere((item) => item.location === filter.label);
                 return (
                   <button
                     type="button"
                     class="gs-chip"
-                    aria-pressed={on()}
-                    onClick={() => {
-                      const scope = s.scope();
-                      if (!scope || on()) return;
-                      // a chip searches inside its place; the scope keeps its chips
-                      s.setScope({
-                        label: filter.label,
-                        icon: scope.icon,
-                        filters: scope.filters,
-                        filtersLabel: scope.filtersLabel,
-                        ref: filter.ref,
-                      });
-                      s.focusInput();
-                    }}
+                    aria-pressed={s.facet() === value}
+                    disabled={count() === 0 && s.facet() !== value}
+                    onClick={() => s.setFacet(s.facet() === value ? undefined : value)}
                   >
-                    {filter.label}
-                    <Show when={on() && s.canSearch()}>
-                      {" "}
-                      <em>{s.allResults().length}</em>
-                    </Show>
+                    {filter.label} <em>{count()}</em>
                   </button>
                 );
               }}

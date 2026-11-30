@@ -477,12 +477,12 @@ API for these users.
 
 A scope may name `filters`: other places of the same kind the person may
 switch to, at most `SEARCH_SCOPE_FILTERS` (12), each `{ ref, label }`. The
-search shows them as one row of chips; the chip whose `ref` is the scope's own
-starts selected, and a chip searches inside its `ref` like a `scope.ref`. Mail
-passes the person's mailboxes this way when it opens the search in a mailbox,
-the open one among them. `filtersLabel` names the row ("Mailbox"; "Place" by
-default). Choosing a chip makes its place the scope; the selected chip shows
-how many rows are on screen. Like the label, a filter is display metadata: the
+global search shows them as one row of chips after **All**, each with the number
+of rows on screen that live there: a chip keeps the rows whose `location` is
+its `label`, as the type chips do, and starts no search of its own. Mail opens
+the search in all of Mail this way, with the person's mailboxes as chips and
+each mail's mailbox as its `location`. `filtersLabel` names the row
+("Mailbox"; "Place" by default). Like the label, a filter is display metadata: the
 provider still checks every search. A search that shows no chips ignores
 `filters`.
 
