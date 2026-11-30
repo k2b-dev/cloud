@@ -1006,6 +1006,40 @@ describe("Mail on the v2 pilot", () => {
       await page.close();
     }
   }, 60_000);
+
+  // An unsaved new message in its own window (compose/local/[seedId]): the composer fills the window; the message lives
+  // in the browser, and one that is gone says so with the way back.
+  test("an unsaved message's own window shows its composer, or says it is gone and leads back", async () => {
+    const { MAIL_V2_SEED_ID, mailV2SeedStorage } = await import("./mail-v2.browser-fixture");
+    const page = await browser.newPage({ viewport: { width: 1024, height: 768 } });
+    const errors = pageErrors(page);
+    try {
+      await page.addInitScript((entries) => {
+        // only the window itself: the composer's sandboxed preview frame has no storage
+        if (window !== window.top) return;
+        for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value);
+      }, mailV2SeedStorage(MAIL_V2_NOW));
+      await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+      await page.goto(`${server.url}/app/mail/Box001/compose/local/${MAIL_V2_SEED_ID}?window=1&seedPage=1`);
+      await page.getByRole("textbox", { name: /Betreff/ }).waitFor();
+      expect(await page.getByRole("textbox", { name: /Betreff/ }).inputValue()).toBe("Termin Küche");
+      expect(await page.getByText("petra.lindqvist@example.org").count()).toBeGreaterThan(0);
+      // nothing of v1's page frame: the composer stands in the v2 pane
+      expect(await page.locator('[data-k2-part="Pane"] [data-k2-part="Canvas"]').count()).toBe(1);
+      expect(errors).toEqual([]);
+
+      const gone = await browser.newPage({ viewport: { width: 1024, height: 768 } });
+      try {
+        await gone.goto(`${server.url}/app/mail/Box001/compose/local/${MAIL_V2_SEED_ID}?window=1&seedPage=1`);
+        await gone.locator('[data-k2-part="Empty"]', { hasText: "Diese Nachricht ist nicht mehr verfügbar" }).waitFor();
+        expect(await gone.getByRole("link", { name: "Zurück zum Postfach" }).getAttribute("href")).toBe("/app/mail/Box001");
+      } finally {
+        await gone.close();
+      }
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
 });
 
 // The live states the mockup has no picture of: each measured on its own, so a double line, a line inside one thing
