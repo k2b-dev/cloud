@@ -368,6 +368,9 @@ describe("Spaces Kanban drop indicator", () => {
     await flush();
     errors.mockRestore();
     successes.mockRestore();
+    // A popup that held the focus checks it again one task after it closes, also one of an earlier test of this file; the
+    // check needs the DOM still standing, so the test lets that task run before the cleanup removes it.
+    await Bun.sleep(0);
     dom.cleanup();
   });
 
@@ -412,6 +415,9 @@ describe("Spaces Kanban drop indicator", () => {
     dispose();
     await flush();
     errors.mockRestore();
+    // A popup that held the focus checks it again one task after it closes, also one of an earlier test of this file; the
+    // check needs the DOM still standing, so the test lets that task run before the cleanup removes it.
+    await Bun.sleep(0);
     dom.cleanup();
   });
 
@@ -461,6 +467,9 @@ describe("Spaces Kanban drop indicator", () => {
     dispose();
     await flush();
     errors.mockRestore();
+    // A popup that held the focus checks it again one task after it closes, also one of an earlier test of this file; the
+    // check needs the DOM still standing, so the test lets that task run before the cleanup removes it.
+    await Bun.sleep(0);
     dom.cleanup();
   });
 });
