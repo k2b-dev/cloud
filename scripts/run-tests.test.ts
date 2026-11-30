@@ -643,6 +643,7 @@ test("a process a suite leaves running is named and stopped, so it cannot hold t
     { cwd: workspaceRoot, env: process.env, stdout: "pipe", stderr: "pipe" },
   );
   let leftoverPid: number | undefined;
+  let outputClosed = false;
   // Capture identity before EOF, so a broken runner can still be cleaned up when its inherited pipe stays open.
   const stdout = (async () => {
     const decoder = new TextDecoder();
@@ -658,17 +659,18 @@ test("a process a suite leaves running is named and stopped, so it cannot hold t
     // This sleep never closes its inherited output itself: EOF proves it no longer holds the job open.
     const closed = Promise.all([stdout, new Response(run.stderr).text(), run.exited]);
     const result = await Promise.race([closed, Bun.sleep(10_000).then(() => "still open" as const)]);
+    outputClosed = result !== "still open";
     expect(result).not.toBe("still open");
     const [output, stderr, code] = result as [string, string, number];
     expect(code).toBe(0);
     expect(leftoverPid).toBeGreaterThan(0);
     expect(output).toContain(`OWNED_SLEEP_PID=${leftoverPid}`);
     expect(stderr).toContain("::warning title=Test suite left processes running::leaky suite left 1 process running");
-    expect(stderr).toContain(`stopping ${leftoverPid} (`);
-    // ps can fall back to the bracketed command name when its argument snapshot is unavailable (#4923).
-    expect(stderr).toMatch(/\((?:sleep 397\.25|\[sleep\])\)/);
+    // ps may see bash before exec, sleep with arguments, or just [sleep]. Identity comes from the owned PID.
+    expect(stderr).toMatch(new RegExp(`stopping ${leftoverPid} \\(.+\\)`));
   } finally {
-    if (leftoverPid) {
+    // Once EOF and runner exit confirm cleanup, the PID can be reused by an unrelated process.
+    if (!outputClosed && leftoverPid) {
       try {
         process.kill(leftoverPid, "SIGKILL");
       } catch (error) {
