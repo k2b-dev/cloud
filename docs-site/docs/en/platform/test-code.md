@@ -192,6 +192,12 @@ reports:
 Findings do not fail the run. Fix every `error` before you submit the version.
 Colour contrast and touch-target sizes need a browser and are not checked here.
 
+The gate runs in a process of its own with 512 MiB of data, 6 seconds of CPU
+and 10 seconds in all, two pages at a time. A page of more than 1,500 elements
+(`page_too_large_to_check`) or 64 levels (`page_too_deep_to_check`) is not
+checked further, and a page the gate cannot finish gets `page_gate_failed`; the
+run itself carries on.
+
 ## Consume the server contract
 
 Platform hosts import `CodeTestCaseSchema`, `CodeTestResultSchema`,

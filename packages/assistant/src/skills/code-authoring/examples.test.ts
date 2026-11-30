@@ -6,6 +6,7 @@ import {
   type CodeCheckResult,
   type CodeTestCase,
   CodeTestCaseSchema,
+  checkCodePage,
   createCodeTestBridge,
   type GeneratedCodeSdk,
   generateCodeSdk,
@@ -19,7 +20,6 @@ import {
 } from "@k2b/cloud/contracts";
 import { z } from "zod";
 import { acceptanceChecker } from "../../../../core/src/code/acceptance.test-fixture";
-import { checkCodePage } from "../../../../core/src/code/page-gate";
 import { codeOperationPolicyRow, codePolicyPreset, isCodeAiOperation } from "../../../../core/src/code/policy-contracts";
 
 // The skill's examples, templates and fixtures are its contract with Gustav and application authors.

@@ -10,6 +10,7 @@ import {
   type CodeTestLimits,
   type CodeTestResult,
   CodeTestResultSchema,
+  checkCodePage,
 } from "@k2b/cloud/code";
 import { notifyChatRun } from "@k2b/cloud/code/chat-run-wake";
 import {
@@ -23,7 +24,6 @@ import type { SQL } from "bun";
 import { type CodeContext, codePerson } from "./access";
 import { codeAdmissionLock } from "./admission";
 import { CodeJobError } from "./job-errors";
-import { checkCodePage } from "./page-gate";
 import { CODE_RUN_HEARTBEAT_MS, CODE_RUN_LEASE_MS } from "./scheduling-contracts";
 import { codeSettings } from "./settings";
 import type { CodeTestingHost } from "./testing";
@@ -242,7 +242,7 @@ export async function createRunnerCodeTestingHost(context: CodeContext): Promise
         { ...context, signal: signal ? AbortSignal.any([signal, ...(context.signal ? [context.signal] : [])]) : context.signal },
       );
       if (result.kind !== "test" && result.kind !== "simulate") throw new CodeJobError("code_job_failed");
-      return gateCodeTestPages(CodeTestResultSchema.parse(result.result));
+      return gateCodeTestPages(CodeTestResultSchema.parse(result.result), checkCodePage, signal);
     },
   };
 }
@@ -251,7 +251,11 @@ export async function createRunnerCodeTestingHost(context: CodeContext): Promise
  * Cloud's quality gate on every page a test run answered with, one page at a time: the author reads its findings
  * beside the run before submitting the version.
  */
-export async function gateCodeTestPages(result: CodeTestResult, check: typeof checkCodePage = checkCodePage): Promise<CodeTestResult> {
+export async function gateCodeTestPages(
+  result: CodeTestResult,
+  check: typeof checkCodePage = checkCodePage,
+  signal?: AbortSignal,
+): Promise<CodeTestResult> {
   const cases = [];
   for (const item of result.cases) {
     const runs = [];
@@ -259,7 +263,7 @@ export async function gateCodeTestPages(result: CodeTestResult, check: typeof ch
       const value = run.value;
       const page =
         value && typeof value === "object" && !Array.isArray(value) && value.kind === "html" && typeof value.body === "string"
-          ? { findings: await check(value.body) }
+          ? { findings: await check(value.body, signal) }
           : undefined;
       runs.push(page ? { ...run, page } : run);
     }

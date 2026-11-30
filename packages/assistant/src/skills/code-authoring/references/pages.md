@@ -80,8 +80,8 @@ The page's `<title>` names it in the header and the browser tab.
 Cloud draws the frame and a label in a footer at the bottom edge, outside the
 page. It says whose page it is: members see the owner (a person's name, an
 app's name, or only the type of a mailbox or place), visitors without an
-account see that someone built it. A page with fields or scripts also shows
-"no passwords" there without a press. A press opens a card with what Cloud
+account see that someone built it. Every page also shows "no passwords"
+there without a press. A press opens a card with what Cloud
 checks, which version runs (only for people who may see the Code), what Cloud
 passes to the page about the visitor's account, and, for members,
 **Report page**, which goes to the Cloud's admins, never to the owner. A page

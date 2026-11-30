@@ -405,10 +405,12 @@ manifest-src 'none'; base-uri 'none'
 `/public/fonts.css` and `/public/fonts/` of the public Cloud origin.
 
 The page reaches no network. Images are `data:` URLs or inline SVG. The Cloud
-page around the frame sends `frame-src 'self'`, so the frame cannot navigate
-itself to another site either. The gateway's `frame-ancestors 'self'` keeps
-every Cloud page out of the frame. Data enters and leaves only through the
-`cloud` bridge, which calls this Code's own routes as the viewer.
+page around the frame sends a `frame-src` that names only the routes of its
+side panel's apps, never a Code route, or `'none'`. So the frame cannot
+navigate itself anywhere else either, and a blocked navigation sends no
+request. The gateway's `frame-ancestors 'self'` keeps every Cloud page out of
+the frame. Data enters and leaves only through the `cloud` bridge, which calls
+this Code's own routes as the viewer.
 
 ### The kit
 
@@ -450,9 +452,9 @@ listening to a frame that keeps sending invalid messages.
 | --- | --- |
 | `await cloud.fetch(path, init?)` | Calls a route of this Code as the viewer, with the session's CSRF token. A path outside this Code is refused with `code_foreign_path`. A page answer replaces the current page and resolves with `page: true`. Any other answer resolves with `{ ok, status, text(), json() }` |
 | `cloud.reload()` | Loads the current page again |
-| `cloud.open(target)` | Opens another page of this Code. An `https:` address opens in a new tab after the viewer agrees in a Cloud dialog. Other schemes lead nowhere |
-| `cloud.toast(text, { tone })` | Draws a notice outside the frame, titled with the page's name. Tones are `info`, `ok`, `warn` and `bad` |
-| `await cloud.confirm(text, { confirm, tone })` | Asks in a Cloud dialog titled "“Page” asks". There is one question at a time |
+| `cloud.open(target)` | Opens another page of this Code. An `https:` address opens in a new tab after the viewer agrees in a Cloud dialog that names the page. Other schemes lead nowhere |
+| `cloud.toast(text, { tone })` | Draws a notice outside the frame, titled "Code page" and naming the page and whose it is. Tones are `info`, `ok`, `warn` and `bad`; any other is `info` |
+| `await cloud.confirm(text, { confirm, tone })` | Asks in a Cloud dialog titled "A Code page asks", naming the page and whose it is. There is one question at a time |
 | `cloud.download(rows, "csv" \| "json", name)` | Builds the file outside the frame. In a CSV file, a cell that a spreadsheet would read as a formula starts with `'` |
 | `cloud.on(eventType, callback)` | Calls back after the event types the page follows. Until the event service delivers events to open pages, the callback runs when the tab becomes visible again |
 | `cloud.locale`, `cloud.theme` | The viewer's language and theme. The theme follows the Cloud while the page is open |
@@ -465,8 +467,10 @@ page loads again. A refused form says so in a Cloud notice.
 answer is lost, Cloud says that the step may have run. Back and Forward return
 to the pages the frame showed.
 
-Bridge limits: 4 requests at a time and 60 per minute, plus hosting's own
-per-visitor limit. 10 notices per minute. Downloads: 6 per minute, up to
+Bridge limits: 4 requests at a time, page loads included, and 60 per minute,
+plus hosting's own per-visitor limit. 10 notices per minute, the page's own
+and the ones Cloud draws about its requests. A request that breaks the
+contract is answered with `cloud_message_refused`. Downloads: 6 per minute, up to
 10,000 rows, 100 columns and 2 MiB. 8 followed event types. Request bodies
 follow hosting's limits.
 
@@ -485,8 +489,8 @@ the bottom edge. Cloud draws it outside the page, so a page cannot hide, move,
 restyle or word it. It says whose page it is, decided per viewer on the server:
 members of the Cloud see the owner, a person by name, an app by its name, and a
 mailbox or place only by its type; visitors without an account and guests see
-that someone built the page. While a page has fields or scripts, the same label says not
-to enter passwords there, without a press. A press opens a card: what Cloud
+that someone built the page. On every Code page the same label says not to
+enter passwords there, without a press: any page can draw a field at any time. A press opens a card: what Cloud
 checks, the automation and its running version for people who may see the
 Code, what Cloud passes to the page about the account (nothing on a public
 route), and for members **Report page**, which reaches the Cloud's

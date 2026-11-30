@@ -10,7 +10,6 @@
   "dependencies": {
     "@fontsource/ibm-plex-sans-condensed": "5.3.0",
     "@simplewebauthn/browser": "14.0.0",
-    "axe-core": "catalog:",
     "diff": "catalog:",
     "@k2b/cloud": "workspace:*",
     "@k2b/rsql": "1.1.0",
@@ -19,7 +18,6 @@
     "@k2b/stdlib": "workspace:*",
     "@k2b/sync": "catalog:",
     "@k2b/ui": "workspace:*",
-    "happy-dom": "catalog:",
     "hono": "catalog:",
     "hucre": "1.1.0",
     "ibantools": "4.5.4",

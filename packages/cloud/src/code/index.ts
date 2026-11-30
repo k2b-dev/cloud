@@ -79,16 +79,16 @@ export { appendCodeOutput, applyCodeOutputEvent, emptyCodeOutput, isCodeOutputLo
 export {
   CODE_FRAME_POLICY,
   CODE_FRAME_SANDBOX,
-  CODE_PAGE_HOST_POLICY,
   CODE_PAGE_HTML_BYTES,
   type CodeChartDescription,
   CodeChartDescriptionSchema,
   type CodeFrameKit,
   codeFrameDocument,
   codeFramePolicy,
-  codePageTakesInput,
+  codePageHostPolicy,
   codePageTitle,
 } from "./page-contract";
+export { CODE_PAGE_GATE_RUN_LIMITS, checkCodePage } from "./page-gate";
 export { nameCodeGrantTargets } from "./read-model-targets";
 export {
   CODE_REQUEST_LIMITS,
