@@ -48,7 +48,14 @@ describe("the quiet line under a share's title", () => {
   });
 
   test("an inbox says its limits", () => {
-    const inbox: PublicShare = { ...share, kind: "inbox", items: [], expiresAt: null, maxFileSize: 104_857_600, maxTotalSize: 2_147_483_648 };
+    const inbox: PublicShare = {
+      ...share,
+      kind: "inbox",
+      items: [],
+      expiresAt: null,
+      maxFileSize: 104_857_600,
+      maxTotalSize: 2_147_483_648,
+    };
     expect(publicShareMeta(inbox, { dateConfig: { locale: "en", timeZone: "UTC" } })).toBe("up to 100 MiB per file · 2 GiB in total");
   });
 

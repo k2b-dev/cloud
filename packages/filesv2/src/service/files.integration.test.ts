@@ -2522,7 +2522,7 @@ suite("Files service and durable bindings", () => {
       const { name, code, status, message } = error as FilesError;
       return { name, code, status, message };
     };
-    const missing = { name: "FilesError", code: "not_found", status: 404, message: "not_found" };
+    const missing = { name: "FilesError", code: "not_found", status: 404 as const, message: "not_found" };
     try {
       // the shared image: its large preview, read under the link's checks, never kept as unchanging
       expect(await service.publicSharePreview(token, "Fotos/vase.jpg", undefined, signal)).toMatchObject({

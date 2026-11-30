@@ -3,35 +3,20 @@
    (`.task`, `.head-row`, `.mark`, `.row`, `.row-name`, `.row-meta`, `.owner-note`, `.preview`, `.lede`, `.gap`,
    `.btn.wide`). Every value maps to an @k2b/ui v2 token (the mockup's tokens are v2's: --t-lead, --t-body, --t-row,
    --t-meta, --text-2, --muted, --subtle, --line, --line-subtle, --n100, --r-mark); the rest keep the mockup's number.
-   It reads tokens only and names no v2 class. Scope: `.fp-col` in the page's Canvas, which `public.port.tsx` fills. */
+   It reads tokens only and names no v2 class. Scope: `.fp-task`, which `public.port.tsx` draws in the Empfang frame. */
 
-/* ── interim: the stage and its column inside today's visitor frame (the shared Empfang frame brings its own) ── */
-.fp-stage {
-  display: grid;
-  justify-items: center;
-  padding: 8px 16px 7vh;
-}
-.fp-col {
-  width: 100%;
-  max-width: 360px;
+/* ── the task under the plate of the Empfang frame, which keeps the gap to it and sets the column ── */
+.fp-task {
   font: var(--k2-t-body);
   color: var(--k2-text);
 }
-.fp-col[data-width="wide"] {
-  max-width: 640px;
-}
-.fp-col :where(h1, h2, p, ul) {
+.fp-task :where(h1, h2, p, ul) {
   margin: 0;
 }
-.fp-col h1 {
+.fp-task h1 {
   font: var(--k2-t-lead);
   color: var(--k2-text);
   overflow-wrap: anywhere;
-}
-
-/* ── the task under the plate ── */
-.fp-task {
-  margin-top: 40px;
 }
 
 /* ── the head: the sign of the share, its title and one quiet line, the one action at its end ── */
@@ -112,9 +97,15 @@
   display: grid;
   place-items: center;
 }
+.fp-preview {
+  position: relative;
+}
+/* the page stands whole in the stage, as the mockup's poster does */
 .fp-preview > img {
-  max-width: 100%;
-  max-height: 100%;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
   color: transparent;
 }
@@ -397,12 +388,6 @@ button.fp-row-face:focus-visible {
 
 /* ── the phone (the mockup's 390 frame): the head's action wraps under it, across the column ── */
 @media not all and (min-width: 768px) {
-  .fp-stage {
-    padding: 0 16px 32px;
-  }
-  .fp-task {
-    margin-top: 32px;
-  }
   .fp-head {
     flex-wrap: wrap;
   }

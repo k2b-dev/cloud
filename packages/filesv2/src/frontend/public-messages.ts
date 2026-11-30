@@ -8,7 +8,6 @@ export const publicMessages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
-      sharedThrough: "· shared through Cloud",
       inboxSentence: "Upload files here. They go straight to the person who shared this link and never replace a file of the same name.",
       goneTitle: "This link no longer works",
       goneText: "The share has expired, or it was withdrawn. Ask the person who sent you the link for a new one.",
@@ -41,7 +40,6 @@ export const publicMessages = i18n.define({
           : `${names.length} files are larger than the limit per file and were not uploaded.`,
     },
     de: {
-      sharedThrough: "· geteilt über Cloud",
       inboxSentence:
         "Lade hier Dateien hoch. Sie landen direkt bei der Person, die den Link geteilt hat, und ersetzen nie eine Datei mit gleichem Namen.",
       goneTitle: "Dieser Link gilt nicht mehr",

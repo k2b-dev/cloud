@@ -6,8 +6,7 @@ import type { ShareAccessContext } from "../data/share-access";
 import { FilesError, filesService } from "../service";
 import { shareAccessContext } from "../service/share-access-context";
 import { shareAccessCookie } from "../share-access-cookie";
-import { installationName } from "./PublicFrame";
-import { PublicShareView, publicShareTitle } from "./PublicShareView";
+import { PublicShareView, publicShareTitle, publicShareWidth } from "./PublicShareView";
 import { publicShareMeta } from "./public-facts";
 
 const load = async (
@@ -39,8 +38,8 @@ const publicPage = (kind: "download" | "inbox") =>
     const meta = share && share !== "locked" ? publicShareMeta(share, { dateConfig: await getDateConfig(c) }) : "";
     c.get("page").title = publicShareTitle(share, locale);
     return () => (
-      <MinimalLayout c={c} ui="v2">
-        <PublicShareView kind={kind} token={token} share={share} meta={meta} org={installationName(c.get("settings"))} locale={locale} />
+      <MinimalLayout c={c} ui="v2" reception={{ width: publicShareWidth(share) }}>
+        <PublicShareView kind={kind} token={token} share={share} meta={meta} locale={locale} />
       </MinimalLayout>
     );
   });

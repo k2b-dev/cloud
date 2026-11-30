@@ -22,8 +22,7 @@ registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 
 const { MinimalLayout } = await import("@k2b/cloud/ssr");
-const { PublicShareView } = await import("./PublicShareView");
-const { PublicFrame } = await import("./PublicFrame");
+const { PublicShareView, publicShareWidth } = await import("./PublicShareView");
 const { PublicHead, PublicTask } = await import("./public.port");
 const { Button } = await import("@k2b/ui/v2");
 const { PublicUploads } = await import("./PublicUploads");
@@ -178,36 +177,32 @@ const serverPage = async (state: State) => {
     ],
   };
   const c = {
-    get: (key: string) => (key === "page" ? page : key === "runtime" ? runtime : undefined),
+    get: (key: string) => (key === "page" ? page : key === "runtime" ? runtime : key === "settings" ? settings : undefined),
     req: { raw: { headers: new Headers({ "Accept-Language": "de" }), url: `${origin}/share/filesv2/s/tok_Example01` } },
   } as unknown as Parameters<typeof MinimalLayout>[0]["c"];
   const share = shares[state];
   const open = share && share !== "locked" ? share : null;
+  const settings = {
+    app: { name: state.endsWith("worst") ? "Fahrradwerkstatt Kern & Solberg – Reparatur, Verleih und Ersatzteile" : "Werkstatt Kern" },
+  };
   const html = await withCoreStylesheet(() =>
     renderToString(() =>
       createComponent(MinimalLayout, {
         c,
         ui: "v2",
+        reception: { width: state === "uploads" ? "document" : publicShareWidth(share) },
         get children() {
           if (state === "uploads")
-            return createComponent(PublicFrame, {
-              org: "Werkstatt Kern",
-              via: "· geteilt über Cloud",
-              label: "Belege November",
-              width: "wide",
+            return createComponent(PublicTask, {
               get children() {
-                return createComponent(PublicTask, {
-                  get children() {
-                    return [
-                      createComponent(PublicHead, {
-                        sign: { icon: "inbox", color: "#2563eb" },
-                        title: "Belege November",
-                        meta: "bis 95,4 MiB pro Datei · 1,86 GiB insgesamt",
-                      }),
-                      createComponent(PublicUploads, { queue: uploadsUnderWay(), Button }),
-                    ];
-                  },
-                });
+                return [
+                  createComponent(PublicHead, {
+                    sign: { icon: "inbox", color: "#2563eb" },
+                    title: "Belege November",
+                    meta: "bis 95,4 MiB pro Datei · 1,86 GiB insgesamt",
+                  }),
+                  createComponent(PublicUploads, { queue: uploadsUnderWay(), Button }),
+                ];
               },
             });
           return createComponent(PublicShareView, {
@@ -215,7 +210,6 @@ const serverPage = async (state: State) => {
             token: "tok_Example01",
             share,
             meta: open ? publicShareMeta(open, { dateConfig: { locale: "de", timeZone: "Europe/Berlin" } }) : "",
-            org: state.endsWith("worst") ? "Fahrradwerkstatt Kern & Solberg – Reparatur, Verleih und Ersatzteile" : "Werkstatt Kern",
             locale: "de",
           });
         },
@@ -312,9 +306,12 @@ describe("filesv2 share pages on v2", () => {
       test(`${state} at ${view.name} px keeps the layout rules`, async () => {
         const { context, tab, errors } = await open(view, state);
         try {
-          const outline = await describeV2Page(tab, "main");
-          expect(outline.includes("Problems (") ? outline : "").toBe("");
-          const layout = await measureV2Layout(tab, { root: "[data-k2-workspace]" });
+          // the v2 parts of the password page keep their rules; the rest is the ported task
+          if (state === "locked") {
+            const outline = await describeV2Page(tab, ".minimal-layout");
+            expect(outline.includes("Problems (") ? outline : "").toBe("");
+          }
+          const layout = await measureV2Layout(tab, { root: ".minimal-reception-col" });
           expect(layout.problems).toEqual([]);
           expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(view.width);
           // the first view comes with its data: nothing loads
@@ -324,18 +321,15 @@ describe("filesv2 share pages on v2", () => {
           expect(await tab.locator('[data-k2-part="Button"][data-variant="primary"]:visible').count()).toBe(
             state === "gone" || state === "uploads" ? 0 : 1,
           );
-          // the white page of the mockup down to the footer; a file or a list in the column of 640 px, a password
-          // or a dead link in the one of 360 px (core-besucherseiten-v2, motifs 20 to 23)
-          const frame = await tab.locator("[data-k2-workspace]").boundingBox();
-          const footer = await tab.locator("footer").boundingBox();
-          expect(Math.round(frame!.width)).toBe(view.width);
-          expect(frame!.y + frame!.height).toBeGreaterThanOrEqual(footer!.y - 1);
-          const column = await tab.locator(".fp-col").boundingBox();
+          // the Empfang frame: the operator's plate on top; a file or a list in the column of a document (640 px),
+          // a password or a dead link in the one of a form (360 px) (core-besucherseiten-v2, motifs 20 to 23)
+          expect(await tab.locator(".minimal-reception-house").textContent()).toBe(
+            state.endsWith("worst") ? "Fahrradwerkstatt Kern & Solberg – Reparatur, Verleih und Ersatzteile" : "Werkstatt Kern",
+          );
+          const column = await tab.locator(".minimal-reception-col").boundingBox();
           const measure = state === "locked" || state === "gone" ? 360 : 640;
-          if (view.width >= 768) {
-            expect(Math.round(column!.width)).toBe(measure);
-            expect(Math.round(column!.x + column!.width / 2)).toBe(view.width / 2);
-          } else expect(Math.round(column!.width)).toBe(view.width - 32);
+          expect(Math.round(column!.width)).toBe(Math.min(measure, view.width - 32));
+          if (view.width >= 768) expect(Math.round(column!.x + column!.width / 2)).toBe(view.width / 2);
           if (state === "file") {
             // one file: its name and size in the quiet line, the note of who shared it, its first page
             expect(await tab.locator(".fp-meta").textContent()).toBe(
