@@ -46,6 +46,12 @@ test("allows only hidden scrollbars and the shared rule; every own width, colour
         "/* scrollbars: central rule end */",
         ".k2b-ui .x { scrollbar-width: thin; }",
       ].join("\n"),
+      "packages/ui/src/v2/v2.css": [
+        "/* scrollbars: central rule begin */",
+        ":where(.k2-ui *)::-webkit-scrollbar { width: 0.5rem; }",
+        "/* scrollbars: central rule end */",
+        ".k2-ui .k2-x::-webkit-scrollbar-thumb { background: red; }",
+      ].join("\n"),
     };
     for (const [path, content] of Object.entries(files)) {
       await mkdir(dirname(join(root, path)), { recursive: true });
@@ -64,6 +70,7 @@ test("allows only hidden scrollbars and the shared rule; every own width, colour
       "packages/demo/src/page.tsx:4",
       "packages/demo/src/page.tsx:5",
       "packages/ui/src/styles/index.css:5",
+      "packages/ui/src/v2/v2.css:4",
     ]);
   } finally {
     await rm(root, { recursive: true, force: true });

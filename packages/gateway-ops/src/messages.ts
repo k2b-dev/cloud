@@ -836,6 +836,9 @@ export const gatewayOpsMessages = i18n.define({
       confirmFailureEvidence: "Confirm from provider evidence that the effect did not happen.",
       markFailed: "Mark failed",
       allSystemsOperational: "All systems operational",
+      widgetLastDay: "last 24 hours",
+      widgetLastDayLabel: ({ ok, warn, bad }: { ok: string; warn: string; bad: string }) =>
+        `Last 24 hours: ${ok} hours fine, ${warn} slow or with some errors, ${bad} failing`,
       appsNeedAttention: ({ unhealthy, total }: { unhealthy: string; total: string }) => `${unhealthy} of ${total} apps need attention`,
       gatewayUptime: ({ uptime, total }: { uptime: string; total: string }) => `Gateway up ${uptime} · ${total} apps registered`,
       gatewayUptimeShort: ({ uptime }: { uptime: string }) => `Gateway up ${uptime}`,
@@ -1791,6 +1794,9 @@ export const gatewayOpsMessages = i18n.define({
       confirmFailureEvidence: "Anhand des Anbieternachweises bestätigen, dass die Auswirkung nicht eingetreten ist.",
       markFailed: "Als fehlgeschlagen markieren",
       allSystemsOperational: "Alle Systeme betriebsbereit",
+      widgetLastDay: "letzte 24 Stunden",
+      widgetLastDayLabel: ({ ok, warn, bad }) =>
+        `Letzte 24 Stunden: ${ok} Stunden in Ordnung, ${warn} langsam oder mit Fehlern, ${bad} gestört`,
       appsNeedAttention: ({ unhealthy, total }) => `${unhealthy} von ${total} Apps erfordern einen Eingriff`,
       gatewayUptime: ({ uptime, total }) => `Gateway läuft seit ${uptime} · ${total} Apps registriert`,
       gatewayUptimeShort: ({ uptime }) => `Gateway läuft seit ${uptime}`,

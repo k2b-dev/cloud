@@ -49,6 +49,22 @@ const formatTimeRange = (startsAt: string | null, endsAt: string | null, t: Spac
   return t.widgetToday;
 };
 
+/** A colour the widget contract takes (`#rrggbb`); a Space's other colour forms leave the entry in the app's colour. */
+const hexColor = (color: string | null) => (color && /^#[0-9a-fA-F]{6}$/.test(color) ? color : undefined);
+
+/** Hours of the day with a fraction (09:30 is 9.5) in the person's time zone, for the day bar. */
+const hourOf = (iso: string, timeZone: string | undefined) => {
+  const parts = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone }).formatToParts(
+    new Date(iso),
+  );
+  const value = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? 0);
+  return value("hour") + value("minute") / 60;
+};
+
+/** The day bar's hours: 07 to 20, wider when an appointment starts earlier or ends later. */
+const DAY_FROM = 7;
+const DAY_TO = 20;
+
 /** Return today's summary, authorizing a chosen Space on every invocation. */
 export const spacesTodayWidgetHandler = async (c: Context<AuthContext>) => {
   const user = getUserBackedActor(c);
@@ -109,14 +125,22 @@ export const spacesTodayWidgetHandler = async (c: Context<AuthContext>) => {
 
   // Combine events and todos into a concise briefing list.
   // Events first (they have a clock + time meta), then deadlines.
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const timeZone = dateConfig?.timeZone;
+  const stateOf = (startsAt: string | null, endsAt: string | null): WidgetListItem["state"] =>
+    endsAt && endsAt <= nowIso ? "past" : startsAt && startsAt <= nowIso && (!endsAt || endsAt > nowIso) ? "current" : undefined;
   const items: WidgetListItem[] = [
     ...snap.events.map(
       (e): WidgetListItem => ({
-        icon: "ti ti-clock",
-        iconTone: "blue",
+        icon: "ti ti-calendar-event",
         label: e.title,
         sub: e.spaceName,
-        meta: formatTimeRange(e.startsAt, e.endsAt, t, dateConfig),
+        ...(e.startsAt
+          ? { time: dates.formatTime(e.startsAt, dateConfig), meta: formatTimeRange(e.startsAt, e.endsAt, t, dateConfig) }
+          : { meta: t.widgetToday }),
+        color: hexColor(e.spaceColor),
+        state: stateOf(e.startsAt, e.endsAt),
         href: buildSpaceItemHref(e.spaceId, e.id),
       }),
     ),
@@ -132,12 +156,40 @@ export const spacesTodayWidgetHandler = async (c: Context<AuthContext>) => {
       };
     }),
   ];
-  const blocks: WidgetBlock[] = [{ kind: "list", items: items.slice(0, rows) }];
+  // the day as a bar above its list, where a large widget has the room for it
+  const timed = snap.events.filter((e) => e.startsAt);
+  const spans = timed.map((e) => {
+    const start = hourOf(e.startsAt!, timeZone);
+    return {
+      start,
+      end: e.endsAt ? Math.max(start, hourOf(e.endsAt, timeZone)) : start + 0.5,
+      label: e.title,
+      color: hexColor(e.spaceColor),
+    };
+  });
+  const from = Math.min(DAY_FROM, ...spans.map((span) => Math.floor(span.start)));
+  const to = Math.max(DAY_TO, ...spans.map((span) => Math.min(24, Math.ceil(span.end))));
+  const blocks: WidgetBlock[] = [
+    ...(request.size === "large" && spans.length > 0
+      ? [
+          {
+            kind: "timeline" as const,
+            label: t.widgetDayLabel({ count: spans.length, from, to }),
+            from,
+            to,
+            now: hourOf(nowIso, timeZone),
+            spans: spans.slice(0, 48),
+          },
+        ]
+      : []),
+    { kind: "list", items: items.slice(0, rows) },
+  ];
 
   const body: WidgetResponse = {
     title,
     icon: "ti ti-checklist",
     href,
+    ...(snap.events.length > 0 ? { headline: t.widgetTodayHeadline({ count: snap.events.length }) } : {}),
     meta: [
       snap.events.length > 0 ? t.widgetTodayCount({ count: snap.events.length }) : null,
       snap.openTodoCount > 0 ? t.widgetOpenCount({ count: snap.openTodoCount }) : null,

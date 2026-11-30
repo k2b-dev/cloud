@@ -46,6 +46,19 @@ describe("describeV2", () => {
     expect(text).toContain('StatusRow "12 Notizbücher" [bad "1 ohne Zugriff"] · 3 geteilt');
   });
 
+  test("a status row's sign stands before its statement in the server's markup, seen and not read, and the outline names its state", async () => {
+    const { StatusRow } = await import("./index");
+    const html = renderToString(() =>
+      createComponent(StatusRow, { status: "warn", lead: "2 Quellen brauchen dich", facts: [{ value: 14, after: "aktuell" }] }),
+    );
+    expect(html).toMatch(
+      /<span class="k2-status-sign" data-status="warn"><i [^>]*aria-hidden="true"[^>]*><\/i><\/span><span class="k2-status-lead"/,
+    );
+    expect(outline(html)).toContain('StatusRow warn "2 Quellen brauchen dich" · 14 aktuell');
+    // without a state no sign and no place for one
+    expect(renderToString(() => createComponent(StatusRow, { lead: "12 Quellen" }))).not.toContain("k2-status-sign");
+  });
+
   test("a status row draws no chip group and no end for marks and filters that hold nothing", async () => {
     const { StatusRow } = await import("./index");
     for (const empty of [false, null, [false, null], undefined]) {
