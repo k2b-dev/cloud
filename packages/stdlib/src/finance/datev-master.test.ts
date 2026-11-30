@@ -227,6 +227,26 @@ describe("DATEV master data 16/5 and account labels 20/3", () => {
     }
   });
 
+  test("accepts the official table's aliases but rejects reordered supported columns", () => {
+    const masterLines = csv();
+    masterLines[1] = masterLines[1]!.replaceAll("Adressattyp", "Adressatentyp").replace("Kunden-/Lief.-Nr.", "Kundennummer");
+    expect(datev.masterData.parse(bytes(masterLines.join("\r\n"))).issues).toEqual([]);
+    const fields = masterLines[1]!.split(";");
+    [fields[32], fields[18]] = [fields[18]!, fields[32]!];
+    masterLines[1] = fields.join(";");
+    const reordered = datev.masterData.parse(bytes(masterLines.join("\r\n")));
+    expect(reordered.header).toBeNull();
+    expect(reordered.rows).toEqual([]);
+    expect(reordered.issues).toContainEqual(expect.objectContaining({ line: 2, field: "email" }));
+    const labelLines = text(unwrap(datev.accountLabels.serialize(labels())).bytes).split("\r\n");
+    labelLines[1] = "Konto;Kontenbeschriftung;Sprach-ID;Kontenbeschriftung lang";
+    expect(datev.accountLabels.parse(bytes(labelLines.join("\r\n"))).issues).toEqual([]);
+    labelLines[1] = "Konto;Kontenbeschriftung lang;Sprach-ID;Kontenbeschriftung";
+    expect(datev.accountLabels.parse(bytes(labelLines.join("\r\n"))).issues).toContainEqual(
+      expect.objectContaining({ line: 2, field: "label" }),
+    );
+  });
+
   test("enforces every supported field length and name/recipient relationship", () => {
     for (const [field, length, extra] of [
       ["companyName", 50, {}],

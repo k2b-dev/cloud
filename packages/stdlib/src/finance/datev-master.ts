@@ -59,6 +59,8 @@ type Format<Row> = {
   name: string;
   version: string;
   columns: readonly string[];
+  mappedColumns: readonly number[];
+  headingAliases: Readonly<Record<number, string>>;
   schema: z.ZodType<Row>;
   toCells: (row: Row) => string[];
   fromCells: (cells: string[]) => unknown;
@@ -71,6 +73,17 @@ const masterFormat: Format<DatevMasterDataRow> = {
   name: "Debitoren/Kreditoren",
   version: "5",
   columns: masterDataColumns,
+  mappedColumns: [0, ...masterTextFields.map(([index]) => index), 104],
+  // The prose table differs from the sample CSV at these supported positions.
+  // https://developer.datev.de/de/file-formats/details/datev-format/format-description/debitorskreditors
+  headingAliases: {
+    1: "Name (Adressatentyp Unternehmen)",
+    3: "Name (Adressatentyp natürl. Person)",
+    4: "Vorname (Adressatentyp natürl. Person)",
+    5: "Name (Adressatentyp keine Angabe)",
+    6: "Adressatentyp",
+    98: "Kundennummer",
+  },
   schema: DatevMasterDataRowSchema,
   accountIssue: masterAccountIssue,
   fieldAt: (column) =>
@@ -96,6 +109,8 @@ const labelFormat: Format<DatevAccountLabel> = {
   name: "Kontenbeschriftungen",
   version: "3",
   columns: accountLabelColumns,
+  mappedColumns: [0, 1, 2, 3],
+  headingAliases: { 1: "Kontenbeschriftung", 2: "Sprach-ID" },
   schema: DatevAccountLabelSchema,
   accountIssue: labelAccountIssue,
   fieldAt: (column) => (column === 1 ? "account" : (labelTextFields.find(([index]) => index === column - 1)?.[1] ?? "row")),
@@ -182,8 +197,13 @@ function parse<Row>(bytes: Uint8Array, format: Format<Row>): DatevParsedFile<Row
     report(2, "columns", `Expected ${format.columns.length} column headings.`, ["columns"], headings.errorColumn);
   // The official sample export and the format table use different heading spellings
   // (Adressattyp/Adressatentyp, SprachId/Sprach-ID, etc.). Category/version own the
-  // positional schema; do not reject real DATEV exports over presentation labels.
-  else if (headings.cells[0] !== "Konto") report(2, "account", "Expected Konto as the first column heading.", ["columns", 0], 1);
+  // positional schema. Check supported fields against both official spellings to
+  // detect reordered columns without rejecting the real exports.
+  else
+    for (const index of format.mappedColumns) {
+      if (headings.cells[index] !== format.columns[index] && headings.cells[index] !== format.headingAliases[index])
+        report(2, format.fieldAt(index + 1), `Expected heading ${format.columns[index]}.`, ["columns", index], index + 1);
+    }
   if (invalidLines.has(2)) report(2, "encoding", "Invalid UTF-8 sequence.", ["columns"]);
   if (result.issues.length || !checkedHeader.ok) return result;
   result.header = checkedHeader.data;
