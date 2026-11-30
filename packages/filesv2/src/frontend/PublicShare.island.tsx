@@ -96,7 +96,7 @@ export default function PublicShareList(props: { token: string; share: PublicSha
       link.click();
       link.remove();
     } catch {
-      toast(p().downloadFailed, { status: "bad", retry: () => void download(path) });
+      toast(p().downloadNotPrepared, { status: "bad", retry: () => void download(path) });
     } finally {
       setBusy(null);
     }
@@ -108,7 +108,7 @@ export default function PublicShareList(props: { token: string; share: PublicSha
       if (!response.ok) await apiFailure(response, t().downloadFailed);
       downloadArchive(await response.json());
     } catch {
-      toast(p().downloadFailed, { status: "bad", retry: () => void downloadAll() });
+      toast(p().downloadNotPrepared, { status: "bad", retry: () => void downloadAll() });
     } finally {
       setBusy(null);
     }
