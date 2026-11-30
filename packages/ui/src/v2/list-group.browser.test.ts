@@ -8,7 +8,7 @@ import type {} from "../../test/v2-list-group.client";
 import { measureV2Layout } from "./testing";
 
 // Groups inside one list (ListGroup, test/v2-list-group.client.tsx): a small quiet label with its count over its
-// rows, a quiet line under it; the row before a group draws none, so no two lines meet.
+// rows, a quiet line under it; the line of the row before a group is not in sight, so no two lines meet.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
