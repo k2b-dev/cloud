@@ -29,7 +29,7 @@ import {
   sharedConfig,
   useContext,
 } from "solid-js";
-import { CloudChartBlock } from "#chat-charts";
+import { CloudChartBlock, CloudExplorerView } from "#chat-charts";
 import { importOnDemand } from "../browser/reload";
 import { type DescriptionObject, descriptionObject, descriptionTable } from "../descriptions/description-table";
 import { formatDescriptionChange, formatDescriptionNumber } from "../descriptions/format";
@@ -685,6 +685,7 @@ function TableLeaf(props: { block: Leaf<"Table">; spec: DescriptionObject; local
               rows={table().rows}
               columns={table().columns}
               renderCell={table().renderCell}
+              footer={table().footer}
             />
           }
         />
@@ -817,6 +818,24 @@ function Leaf(props: { block: Block; host: Host; locale: string; timeZone: strin
       return <FiguresRow spec={descriptionSpec(blockDescription(block, words(), props.timeZone))} />;
     case "Table":
       return <TableLeaf block={block} spec={descriptionSpec(blockDescription(block, words(), props.timeZone))} locale={props.locale} />;
+    case "Explorer":
+      // An explorer draws as Gustav's does: its charts load on demand, and its first frame already holds its size.
+      return (
+        <CloudExplorerView
+          summary={{
+            view: "explorer",
+            title: block.title,
+            ...(block.subtitle ? { subtitle: block.subtitle } : {}),
+            rows: block.rows.length,
+            columns: block.columns.length,
+            views: block.views.map(({ id, label, kind }) => ({ id, label, kind })),
+            step: block.controls?.step !== undefined,
+            filter: block.controls?.filter !== undefined,
+            compare: block.controls?.compare ?? false,
+          }}
+          input={block}
+        />
+      );
     case "Chart":
       // A chart draws as Gustav's charts do: its code loads on demand, and the server's drawing holds its place. Like a
       // table it stands in a frame, so the islands of one view match.

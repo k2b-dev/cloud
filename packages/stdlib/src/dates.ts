@@ -30,6 +30,15 @@ export type RelativeDateContext = DateContext & {
   base?: string | Date;
 };
 
+export type RelativeDateTimeContext = RelativeDateContext & {
+  /**
+   * `"long"` (default): "8 minutes ago", "yesterday". `"short"`: the locale's short words for today ("8 min. ago",
+   * "vor 8 Min."), then "Yesterday, 16:20", a weekday with its time, or the date; it leads a line, so its first letter
+   * is upper case.
+   */
+  style?: "long" | "short";
+};
+
 export type DstDisambiguation = "compatible" | "earlier" | "later" | "reject";
 
 export type ZonedDateTimeToInstantOptions = {
@@ -110,6 +119,7 @@ type TimeUnit = "second" | "minute" | "hour" | "day" | "week" | "month" | "year"
 const FORMATTER_CACHE_SIZE = 64;
 const dateFormatters = new Map<string, Intl.DateTimeFormat>();
 const relativeFormatters = new Map<string, Intl.RelativeTimeFormat>();
+const shortRelativeFormatters = new Map<string, Intl.RelativeTimeFormat>();
 
 const cachedFormatter = <T>(cache: Map<string, T>, key: string, create: () => T): T => {
   const cached = cache.get(key);
@@ -133,6 +143,18 @@ const relativeTime = (value: number, unit: TimeUnit, context?: DateContext): str
   const locale = contextLocale(context);
   return cachedFormatter(relativeFormatters, locale, () => new Intl.RelativeTimeFormat(locale, { numeric: "auto" })).format(value, unit);
 };
+
+const shortRelativeTime = (value: number, unit: TimeUnit, context?: DateContext): string => {
+  const locale = contextLocale(context);
+  return cachedFormatter(
+    shortRelativeFormatters,
+    locale,
+    () => new Intl.RelativeTimeFormat(locale, { numeric: "auto", style: "short" }),
+  ).format(value, unit);
+};
+
+/** Upper-cases the first letter, in the locale's rules, for words that lead a line ("Yesterday", "Vor 8 Min."). */
+const leading = (text: string, context?: DateContext): string => text.charAt(0).toLocaleUpperCase(contextLocale(context)) + text.slice(1);
 
 const unitFormatter = (unit: TimeUnit, context?: DateContext): Intl.NumberFormat =>
   new Intl.NumberFormat(contextLocale(context), { style: "unit", unit, unitDisplay: "long" });
@@ -471,10 +493,13 @@ export const formatDateTime = (input: string | Date, context?: DateContext): str
  * and fallback absolute dates are rendered in the requested timezone,
  * defaulting to UTC.
  */
-export const formatDateTimeRelative = (input: string | Date, context?: RelativeDateContext): string => {
+export const formatDateTimeRelative = (input: string | Date, relative?: RelativeDateTimeContext): string => {
+  // the style picks the form here; the dates below are told only the locale, the zone and the base
+  const { style, ...context } = relative ?? {};
   const d = asDate(input);
-  const base = context?.base ? asDate(context.base) : new Date();
+  const base = context.base ? asDate(context.base) : new Date();
   const diffMs = base.getTime() - d.getTime();
+  if (style === "short") return shortDateTimeRelative(d, base, diffMs, context);
 
   if (diffMs < 0) return formatDate(d, context);
   if (diffMs < 5_000) return relativeTime(0, "second", context);
@@ -483,6 +508,24 @@ export const formatDateTimeRelative = (input: string | Date, context?: RelativeD
   if (diffMs < 24 * 60 * 60 * 1000) return relativeTime(-Math.max(1, Math.floor(diffMs / (60 * 60 * 1000))), "hour", context);
   if (diffMs < 48 * 60 * 60 * 1000) return relativeTime(-1, "day", context);
   if (diffMs < 7 * 24 * 60 * 60 * 1000) return weekdayName(d, context, "short", "UTC");
+  return formatDate(d, context);
+};
+
+/** The short form of `formatDateTimeRelative`: today by its elapsed time, then by the calendar days of the time zone. */
+const shortDateTimeRelative = (d: Date, base: Date, diffMs: number, context: RelativeDateContext): string => {
+  if (diffMs < 0) return formatDate(d, context);
+  const days = zoned(base, context, "UTC")
+    .startOf("day")
+    .diff(zoned(d, context, "UTC").startOf("day"), "day");
+  if (days === 0) {
+    if (diffMs < 60_000) return leading(shortRelativeTime(0, "second", context), context);
+    if (diffMs < 60 * 60 * 1000) return leading(shortRelativeTime(-Math.floor(diffMs / (60 * 1000)), "minute", context), context);
+    return leading(shortRelativeTime(-Math.floor(diffMs / (60 * 60 * 1000)), "hour", context), context);
+  }
+  const time = zoned(d, context, "UTC");
+  const clock = `${pad2(time.hour())}:${pad2(time.minute())}`;
+  if (days === 1) return `${leading(shortRelativeTime(-1, "day", context), context)}, ${clock}`;
+  if (days < 7) return `${weekdayName(d, context, "short", "UTC")}, ${clock}`;
   return formatDate(d, context);
 };
 

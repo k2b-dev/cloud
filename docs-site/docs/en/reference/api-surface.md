@@ -5,7 +5,7 @@ section: Reference
 order: 1205
 description: Choose a supported Cloud import and check its runtime and stability.
 tags: [api, imports, boundaries, compatibility]
-updated: 2026-11-25
+updated: 2026-11-30
 ---
 
 # API surface
@@ -51,7 +51,9 @@ and such changes are not treated as breaking until then.
 | `@k2b/editor/styles.css` | Supported, Tailwind CSS | [Widget styles and source class scanning](/en/docs/frontend/editor#compose-markdown-extensions) |
 | `@k2b/editor/markdown` | Supported, CodeMirror | [Optional Markdown extensions and source parsers](/en/docs/frontend/editor#compose-markdown-extensions) |
 | `@k2b/editor/markdown/lib/*` | Supported, portable | Direct source parser imports for server and CLI consumers |
+| `@k2b/stdlib` | Supported, portable | Headless utilities, including [exact quantities and money](/en/docs/data/exact-numbers) with `decimal` and `money` |
 | `@k2b/stdlib/solid` | Supported, SolidJS | Owner-local queries, mutations, and browser interaction primitives |
+| `@k2b/stdlib/finance` | Supported, portable; optional peers | DATEV booking batches, master data and account labels, DATEV XML, SEPA, CAMT and E-Invoices; [standalone finance contract](https://github.com/k2b-dev/cloud/blob/main/packages/stdlib/docs/finance.md#write-and-read-datev-master-data) |
 | `@k2b/cloud/ssr` | Supported, server-only | Authenticated, anonymous, minimal, panel, and admin layouts; runtime context; request path; URL filters; `hintOpen` and `markHintSeen` for [one-time hints](/en/docs/frontend/ssr-pages-and-routing#one-time-hints-for-moved-paths) |
 | `@k2b/cloud/workflows` | Supported | Workflow definitions and authoring contracts |
 | `@k2b/cloud/ai` | Supported, server-only | AI APIs named by the AI guides |
@@ -570,6 +572,7 @@ for execution, model access, and usage accounting.
 | `@k2b/cloud/browser/panel` | Supported, browser | `openPanel`, `closePanel`, `askPanelConsent`, and `onPanelBeforeLeave`: open or close the panel, ask the slot's consent question again, and protect unfinished provider work | [Panels](/en/docs/platform/panels) |
 | `@k2b/cloud/browser/search` | Supported, browser | Open global search with an optional context and register app navigation | [Universal search](/en/docs/platform/search) |
 | `@k2b/cloud/browser/widgets` | Supported, browser | `streamWidgets`: read dashboard widgets from Core as each one answers | [Dashboard widgets](/en/docs/platform/dashboard-widgets#read-widgets-from-a-browser) |
+| `@k2b/cloud/server/widgets-within` | Supported, server | `loadWidgetsWithin`: read dashboard widgets during a server render within a budget | [Dashboard widgets](/en/docs/platform/dashboard-widgets#read-widgets-during-a-server-render) |
 | `@k2b/cloud/browser/commands` | Supported, browser | Open interactive Commands, handle command links, and register context actions | [Capabilities](/en/docs/platform/capabilities) |
 | `@k2b/cloud/browser/testing` | Supported, browser tests | Inspect mounted context actions and navigation, and capture search requests | [Universal search](/en/docs/platform/search#test-application-search-and-context-actions) |
 | `@k2b/cloud/browser/composer-insert` | Supported, SolidJS | Build insert rows with `cloudInsertMenu` and app-opening rows with `cloudCommandMenu` / `openComposerCommand`; read tags, `commands()` and `state()` from `createCloudComposerCatalog` | [Universal search](/en/docs/platform/search#insert-resources-from-a-composer) |

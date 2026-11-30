@@ -527,7 +527,7 @@ describe(`Spaces month view in ${browserName}`, () => {
       expect(await page.locator(day("2026-11-09")).getAttribute("aria-selected")).toBe("true");
       const row = await box(page, '[data-week-key="2026-11-09"]');
       const viewport = await box(page, ".k2b-calendar-month");
-      expect(Math.abs(row.height * 5 + 32 - viewport.height)).toBeLessThanOrEqual(5);
+      expect(Math.abs(row.height * 6 + 32 - viewport.height)).toBeLessThanOrEqual(5);
     } finally {
       await page.context().close();
     }
@@ -1070,11 +1070,12 @@ describe(`Spaces month view in ${browserName}`, () => {
       expect(shape.trackHeight).toBe(shape.weeksHeight);
       expect(shape.columns).toHaveLength(7);
 
-      await page.setViewportSize({ width: 1440, height: 640 });
-      await page.waitForFunction(() => {
+      // Six rows at their least height of 5rem.
+      await page.setViewportSize({ width: 1440, height: 560 });
+      await page.waitForFunction((drawn) => {
         const cell = document.querySelector('[data-calendar-day-key="2026-10-15"]')!;
-        return cell.querySelectorAll(".k2b-calendar-month__segment").length < 4;
-      });
+        return cell.querySelectorAll(".k2b-calendar-month__segment").length < drawn;
+      }, counts.drawn);
       const small = await dayOverflow(page, "2026-10-15");
       expect(small.drawn).toBeLessThan(counts.drawn);
       expect(small.drawn + small.more).toBe(6);

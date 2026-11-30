@@ -214,7 +214,10 @@ export function useDialog(options: () => DialogOptions = () => ({})): DialogPart
   };
 }
 
-export type DrawerParts = Omit<DialogParts, "Description">;
+export type DrawerParts = Omit<DialogParts, "Description"> & {
+  /** Makes a button someone else rendered (the server's) the trigger, without a wrapper; returns the unbinding. */
+  bindTrigger: (element: HTMLElement) => () => void;
+};
 
 /**
  * A modal panel from an edge of the window: focus moves in and stays in, Escape, a press beside it and a swipe back
@@ -240,6 +243,7 @@ export function useDrawer(options: () => DrawerOptions = () => ({})): DrawerPart
     ),
     Title: slotComponent(handle, "title", "h2"),
     Close: slotComponent(handle, "close", "button"),
+    bindTrigger: (element) => bindSlot(handle, "trigger", {}, element),
   };
 }
 

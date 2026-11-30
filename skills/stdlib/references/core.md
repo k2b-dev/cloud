@@ -15,6 +15,39 @@ import { toBase64, fromBase64, ok, fail, err, parseSSE, parseNDJSON } from "@k2b
 
 ---
 
+## decimal
+
+Import `{ decimal, type Decimal }` from `@k2b/stdlib`, alongside Money, without
+optional finance-format peers. Exact bigint rationals preserve nonterminating
+quotients until the target field chooses scale and rounding.
+
+```ts
+const quantity = decimal.fromScaled(30000n, 4);
+const price = decimal.fromDecimal("0.3333");
+const net = decimal.multiply(quantity, price);
+decimal.toMoney(net, { currency: "EUR", rounding: "half-up" }); // 100 cents
+decimal.toScaled(net, { scale: 4 }); // 9999n
+decimal.toSafeScaled(net, { scale: 4 }); // 9999; throws on unsafe integers
+decimal.format(net, { locale: "de-DE", scale: 2, rounding: "half-up" }); // "1,00"
+```
+
+- `add`, `subtract`, `multiply`, `quotient`, `sum`, and `compare` are exact.
+  Use `quotient` in formulas, then round once into the target. `divide` and
+  `round` require `{ scale, rounding }`; policies alias `MoneyRounding`.
+- `toScaled`, `toSafeScaled`, `toDecimal`, `format`, and `toMoney` reject
+  precision loss unless `rounding` is explicit. `toMoney` uses currency digits;
+  `fromMoney` validates minor units. The decimal value carries no currency.
+- `fromDecimal` accepts canonical strings; `parse` requires an explicit locale
+  and Money's strict grouping/digit rules. Scales and parsed fraction lengths
+  range from 0 through `DECIMAL_MAX_SCALE` (100, Intl's fraction limit).
+- `Decimal` is `{ numerator: bigint, denominator: bigint }`, with a positive
+  denominator. It is not JSON-safe. Persist strings or checked scaled integers.
+  Bigint intermediates are unbounded; safe-number/Money exports throw on overflow.
+- Empty sums are zero. Divide by zero, invalid policies/scales and precision
+  loss throw `RangeError`; invalid syntax/types throw `TypeError`.
+- For VAT, round line net, sum by rate, then round the rate subtotal's tax.
+  See `docs/decimal.md`, `docs/money.md`, and `examples/decimal.ts`.
+
 ## money
 
 Exact JSON money values: `{ amount: number, currency: string }`, where amount is a
@@ -337,7 +370,7 @@ dates.zonedDateTimeToInstant(input: string, timeZone: string, options?: { disamb
 dates.instantToZonedInput(input: string | Date, timeZone: string): string       // "YYYY-MM-DDTHH:mm"
 dates.formatDate(input: string | Date, ctx?: DateContext & { style?: "numeric" }): string              // "Mar 5, 2025"
 dates.formatDateTime(input: string | Date, ctx?: DateContext): string          // "Mar 5, 2025, 13:53"
-dates.formatDateTimeRelative(input: string | Date, ctx?: DateContext & { base?: string | Date }): string
+dates.formatDateTimeRelative(input: string | Date, ctx?: DateContext & { base?: string | Date; style?: "long" | "short" }): string
 dates.formatDateRelative(input: string | Date, ctx?: DateContext & { base?: string | Date }): string
 dates.formatTimeSpan(input: string | Date, ctx?: DateContext & { base?: string | Date }): string
 dates.formatDuration(from: string | Date, to: string | Date, ctx?: DateContext): string  // "2 hours, 15 minutes"
@@ -355,6 +388,7 @@ dates.formatDate("2025-03-05T13:53:00Z");          // "Mar 5, 2025"
 dates.formatDateTime("2025-03-05T13:53:00Z");       // "Mar 5, 2025, 13:53"
 dates.formatDateTime("2025-03-05T23:30:00Z", { timeZone: "Europe/Berlin" }); // "Mar 6, 2025, 00:30"
 dates.formatDateTimeRelative(new Date());            // "now" (Intl.RelativeTimeFormat, ctx.locale, default "en")
+dates.formatDateTimeRelative(t, { style: "short", timeZone: "Europe/Berlin" }); // "8 min. ago", "Yesterday, 16:20"
 dates.formatDateRelative(new Date());                // "14:30" (UTC default)
 dates.formatDuration("2025-01-01", "2025-01-02T03:30:00Z"); // "1 day, 3 hours"
 dates.formatDuration(a, b, { locale: "de" });        // "2 Stunden, 30 Minuten" (Intl unit style)
@@ -432,6 +466,14 @@ such as Christmas Eve and New Year's Eve.
 - < 48h: "yesterday" (localized via Intl.RelativeTimeFormat)
 - < 7d: weekday name ("Mon")
 - >= 7d or future: falls back to formatDate
+
+`style: "short"` (for a quiet line under an activity or a feed entry) reads the
+calendar days of `ctx.timeZone` (UTC default) and leads with a capital:
+- today, < 1min: "Now" / "Jetzt"
+- today: the locale's short words, "8 min. ago" / "Vor 8 Min.", "2 hr. ago" / "Vor 2 Std."
+- yesterday (calendar day, even if < 24h ago): "Yesterday, 16:20" / "Gestern, 16:20"
+- 2–6 days: weekday and time, "Thu, 11:05" / "Do, 11:05"
+- older or future: formatDate
 
 ---
 

@@ -71,6 +71,14 @@ build, mount runtime, or adapters reaches every application: also run the
 - `@k2b/ssr/nav` stays opt-in. It swaps server-rendered pages into a declared
   content column, without route matching and without client loaders. Any
   failure of a swap ends in one document load, never in a half-swapped page.
+  An early request (`src/nav-prefetch.ts`) is the click's own request,
+  started at the press; never a cache filled on hover or focus, which would
+  show a page without the server's check at the click. A state change
+  (write, form submission, bfcache return) makes it stale until the commit,
+  and so does a `Nav-Generation` header that differs from the host's
+  generation cookie (or is missing); the swap then fetches again. With a
+  generation cookie, every swap commit compares header and cookie and loads
+  the document on a mismatch, so no retry or traversal can bypass it.
 
 ## Build pipeline
 
@@ -120,7 +128,8 @@ default; `devSourcemap` opts into `"inline"` or `"none"`.
 `transform()` in `src/transform.ts` runs one Babel pass:
 
 - the SSR-only wrapper plugin collects `.island` and `.client` default
-  imports, wraps their JSX usages in `<solid-island>` or `<solid-client>`,
+  imports, wraps their JSX usages by the import's own name (a variable that
+  holds the component is not seen, so its usage renders unwrapped) in `<solid-island>` or `<solid-client>`,
   injects `data-id` and dev-only `data-file`, writes the props as the
   wrapper's first child comment `<!--ssr-props:…-->` (`src/props-comment.ts`)
   through Solid's `ssr`, keeps SSR children for islands after it, emits only

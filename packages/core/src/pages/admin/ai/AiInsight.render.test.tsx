@@ -30,7 +30,10 @@ const render = (locale: "de" | "en", screen: () => JSX.Element) =>
     }),
   );
 const input = (query: string, locale: "de" | "en" = "en", state = "normal") => ({ state, locale, params: new URLSearchParams(query) });
-/** The island's props as the server serializes them into `data-props` (`JSON.stringify(toJSON(props))`), in bytes. */
+/**
+ * The island's props as the server serializes them into its props comment (`JSON.stringify(toJSON(props))`), in bytes.
+ * The screen renders here without its island wrapper, so the props are measured as an object, not read from HTML.
+ */
 const islandBytes = (props: object) => Buffer.byteLength(JSON.stringify(toJSON(props)));
 
 describe("usage explorer", () => {
