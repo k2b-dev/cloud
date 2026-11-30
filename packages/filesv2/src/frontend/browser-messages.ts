@@ -281,18 +281,9 @@ export const browserMessages = i18n.define({
       showUploadNames: "Show completed file names to everyone with the link",
       privateInboxHint: "Other visitors cannot see uploads. You only see confirmations for your own uploads in this browser session.",
       publicUploadNames: "Received file names",
-      publicInboxLimits: "Upload limits",
-      publicFileLimit: "Per file",
-      publicTotalBudget: "Total budget",
       linkOnce: "This link is shown once. Copy it before closing this dialog.",
-      publicBrowse: "Open folder",
-      publicBack: "Back",
       moreShares: "Load more",
       quotaInvalid: "Choose positive limits. The per-file limit must not exceed the total budget.",
-      uploadTooLarge: (names: readonly string[]) =>
-        names.length === 1
-          ? `“${names[0]}” exceeds the inbox's per-file limit.`
-          : `${names.length} files exceed the inbox's per-file limit.`,
       shareDownloadScope: "Anyone with the link can download these entries until the link expires or is revoked.",
       shareInboxScope:
         "Anyone with the link can upload files into this folder until the link expires or is revoked. Uploads never replace existing files.",
@@ -325,14 +316,7 @@ export const browserMessages = i18n.define({
       revoked: "Share revoked.",
       revokeFailed: "The share could not be revoked.",
       createdBy: "Created by",
-      publicDownloadAll: "Download everything as ZIP",
-      publicLinkUnavailable: "This link is no longer available",
       publicLinkUnavailableDescription: "The share has expired or was revoked.",
-      publicAvailableUntil: (date: string) => `Available until ${date}.`,
-      publicInboxHint:
-        "Drop files here or choose them. Each file goes straight to the storage; existing names are kept by adding a suffix.",
-      publicUploaded: (name: string) => `${name} uploaded.`,
-      sharedThrough: "Shared securely through Cloud",
       select: "Select",
       selectEntry: (name: string) => `Select ${name}`,
       replaceAll: "Replace existing",
@@ -716,18 +700,9 @@ export const browserMessages = i18n.define({
       showUploadNames: "Empfangene Dateinamen allen Personen mit dem Link anzeigen",
       privateInboxHint: "Andere Besucher sehen keine Uploads. Du siehst nur Bestätigungen deiner eigenen Uploads in dieser Browsersitzung.",
       publicUploadNames: "Empfangene Dateinamen",
-      publicInboxLimits: "Upload-Limits",
-      publicFileLimit: "Pro Datei",
-      publicTotalBudget: "Gesamtes Budget",
       linkOnce: "Dieser Link wird einmal angezeigt. Kopiere ihn, bevor du den Dialog schließt.",
-      publicBrowse: "Ordner öffnen",
-      publicBack: "Zurück",
       moreShares: "Weitere laden",
       quotaInvalid: "Wähle positive Limits. Das Limit pro Datei darf das gesamte Budget nicht überschreiten.",
-      uploadTooLarge: (names: readonly string[]) =>
-        names.length === 1
-          ? `„${names[0]}“ überschreitet das Dateigrößenlimit des Upload-Eingangs.`
-          : `${names.length} Dateien überschreiten das Dateigrößenlimit des Upload-Eingangs.`,
       shareDownloadScope: "Jede Person mit dem Link kann diese Einträge herunterladen, bis der Link abläuft oder widerrufen wird.",
       shareInboxScope:
         "Jede Person mit dem Link kann Dateien in diesen Ordner hochladen, bis der Link abläuft oder widerrufen wird. Bestehende Dateien werden nie ersetzt.",
@@ -763,14 +738,7 @@ export const browserMessages = i18n.define({
       revoked: "Freigabe widerrufen.",
       revokeFailed: "Die Freigabe konnte nicht widerrufen werden.",
       createdBy: "Erstellt von",
-      publicDownloadAll: "Alles als ZIP herunterladen",
-      publicLinkUnavailable: "Dieser Link ist nicht mehr verfügbar",
       publicLinkUnavailableDescription: "Die Freigabe ist abgelaufen oder wurde widerrufen.",
-      publicAvailableUntil: (date: string) => `Verfügbar bis ${date}.`,
-      publicInboxHint:
-        "Dateien hier ablegen oder auswählen. Jede Datei geht direkt in die Ablage; bestehende Namen bleiben erhalten und bekommen einen Zusatz.",
-      publicUploaded: (name: string) => `${name} hochgeladen.`,
-      sharedThrough: "Sicher geteilt über Cloud",
       select: "Auswählen",
       selectEntry: (name: string) => `${name} auswählen`,
       replaceAll: "Bestehende ersetzen",
