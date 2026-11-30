@@ -16,7 +16,8 @@ const { Input } = await import("./controls");
 const { List, Row, Text } = await import("./content");
 const { Empty } = await import("./states");
 const { Heat } = await import("./heat");
-const { Section, SectionLevel } = await import("./structure");
+const { Section } = await import("./structure");
+const { SectionLevel } = await import("./section-level");
 
 const split = (more: JSX.Element) =>
   renderToString(() =>

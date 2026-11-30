@@ -4,7 +4,7 @@ import { useUiMessages } from "../intl/messages";
 import { createQuestion, type Question, quietFocus, useDialog } from "./behavior/overlays";
 import { OverPage } from "./columns-context";
 import { Icon, Mark, type MarkProps } from "./marks";
-import { SectionLevel } from "./structure";
+import { SectionLevel } from "./section-level";
 
 // The overlays of v2: the behaviour (focus, Escape, placement, keys, the sheet on the phone) comes from the behaviour
 // layer on the ui-sdk core (`./behavior/overlays`); these components give it the one shape of v2 (`v2.css`, section
