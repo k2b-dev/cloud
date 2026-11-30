@@ -386,9 +386,11 @@ swap between each other.
 
 Cloud starts the request of a swapping link when it is pressed, as described
 for [`installPageSwap({ prefetch: true })`](#swap-server-rendered-pages), and
-carries the browser session in the shell signature. Every page compares its
-session with the last one this browser showed. A sign-in, sign-out, account
-switch, or renewal anywhere therefore drops the early requests of every tab. A
+carries the browser session in the shell signature. Every sign-in, sign-out,
+account switch, and renewal request announces the change when it starts and
+when its answer arrives, before the page that sent it navigates. As a fallback,
+every page also compares its session with the last one this browser showed. A
+session change anywhere therefore drops the early requests of every tab. A
 press without a
 click, such as a touch that becomes a scroll, costs the server one page render.
 

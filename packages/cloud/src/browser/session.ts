@@ -1,5 +1,6 @@
 import { announceSessionChange } from "@k2b/ssr/nav";
 import { apiClient } from "../clients/core";
+import { PWA_AUTH_PATH } from "../contracts/pwa-paths";
 import { IDLE_SIGN_OUT_STORAGE_KEY, type IdleSignOutRecord } from "./idle-sign-out";
 
 /** Fence and remove application-owned entries in the authenticated user's browser namespace. */
@@ -87,4 +88,59 @@ export const finishIdleSignOut = async (): Promise<"done" | "failed" | "none"> =
     }
   }
   return failed ? "failed" : "done";
+};
+
+/** The browser session the last page of this origin showed; every tab reads and writes it. */
+export const SESSION_EPOCH_KEY = "cloud:nav-session";
+
+/**
+ * Recovery for a session change no request announced (another browser tool, a cookie that expired): every page
+ * compares its browser session (none when signed out) with the last one this origin showed and announces a
+ * difference. When storage is blocked it cannot tell, so it announces anyway: a dropped early request only costs time.
+ */
+export const noteBrowserSession = (sid: string | undefined): void => {
+  const current = sid ?? "";
+  try {
+    if (window.localStorage.getItem(SESSION_EPOCH_KEY) === current) return;
+    window.localStorage.setItem(SESSION_EPOCH_KEY, current);
+  } catch {
+    // Unknown: announce.
+  }
+  announceSessionChange();
+};
+
+/** Requests that may sign in, sign out, switch the account or renew the session. Approval polling changes nothing. */
+const changesSession = (url: URL, method: string): boolean =>
+  method !== "GET" &&
+  method !== "HEAD" &&
+  url.origin === window.location.origin &&
+  (url.pathname.startsWith("/api/auth/") || url.pathname.startsWith(`${PWA_AUTH_PATH}/`)) &&
+  !url.pathname.endsWith("/status");
+
+const watchedKey = Symbol.for("cloud:session-requests");
+
+/**
+ * Announces a possible session change at the request itself: when an auth request starts, and again when its answer
+ * arrived (its cookie is set then), before the page that sent it navigates anywhere. Every tab then drops the page
+ * requests it started under the old session. Installed once per window.
+ */
+export const watchSessionRequests = (): void => {
+  const target: typeof globalThis & { [watchedKey]?: true } = globalThis;
+  if (target[watchedKey]) return;
+  Object.defineProperty(target, watchedKey, { value: true });
+  const fetch = window.fetch;
+  // Object.assign keeps any extra members the runtime gives fetch.
+  window.fetch = Object.assign((input: RequestInfo | URL, init?: RequestInit) => {
+    let session = false;
+    try {
+      const url = new URL(input instanceof Request ? input.url : String(input), window.location.href);
+      session = changesSession(url, (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase());
+    } catch {
+      // An invalid URL fails in fetch below.
+    }
+    if (session) announceSessionChange();
+    const response = fetch(input, init);
+    if (session) response.then(announceSessionChange, announceSessionChange);
+    return response;
+  }, fetch);
 };
