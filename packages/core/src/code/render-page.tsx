@@ -12,6 +12,7 @@ export type HostedCodePage = {
   title: string;
   takesInput: boolean;
   codeId: string;
+  csrf: string | null;
   /** The label beside the frame, already reduced to this viewer. */
   provenance: CodePageProvenanceSeed;
   layout?: "plain";

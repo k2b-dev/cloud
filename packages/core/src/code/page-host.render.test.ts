@@ -283,7 +283,9 @@ describe("Code pages in the Cloud layout", () => {
 
   /** The feat/code label: the footer right after the frame, never inside it, with the pill in the first HTML. */
   const expectLabelOutsideFrame = (html: string, pill = "Self-built page", madeWith = "Made with") => {
-    expect(html).toMatch(/<\/iframe><div class="code-page-provenance" data-code-provenance><solid-island/);
+    expect(html).toMatch(
+      /<\/iframe><solid-island[^>]*data-file="PageFrame\.island\.tsx"[^>]*>[\s\S]*?<\/solid-island><div class="code-page-provenance" data-code-provenance><solid-island/,
+    );
     expect(srcdoc(html)).not.toContain("code-page-provenance");
     expect(html.match(/data-code-provenance(?![-\w])/g)).toHaveLength(1);
     const label = html.slice(html.indexOf("data-code-provenance"));
@@ -364,6 +366,10 @@ describe("Code pages in the Cloud layout", () => {
       // The page reaches the browser once, as the frame's document; no island carries it a second time.
       const islands = islandProps(html);
       expect(islands.filter((island) => island.t.p?.k?.includes("document"))).toHaveLength(0);
+      // The bridge gets what it needs to send requests back as this visitor, nothing else.
+      const bridge = islands.filter((island) => island.t.p?.k?.includes("csrf"));
+      expect(bridge).toHaveLength(1);
+      expect(bridge[0]!.t.p!.k).toEqual(["codeId", "csrf", "locale", "title"]);
       // The label's island gets exactly the contract's seed and what the pill needs. For a visitor without an account
       // the seed names nobody: no owner, automation title, version number or account appears in it or in the HTML.
       const label = islands.filter((island) => island.t.p?.k?.includes("provenance"));
@@ -460,6 +466,7 @@ describe("the feat/code label in the first HTML", () => {
         title: "Page",
         takesInput: codePageTakesInput(page),
         codeId: "c_page",
+        csrf: "session-bound",
         locale,
         provenance: seed(label),
       }),

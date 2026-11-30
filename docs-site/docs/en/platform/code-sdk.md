@@ -403,8 +403,41 @@ manifest-src 'none'; base-uri 'none'
 
 The page reaches no network. Images are `data:` URLs or inline SVG. The Cloud
 page around the frame sends `frame-src 'self'`, so the frame cannot navigate
-itself to another site either. Data enters and leaves only through the `cloud`
-bridge, which calls this Code's own routes as the viewer.
+itself to another site either. The gateway's `frame-ancestors 'self'` keeps
+every Cloud page out of the frame. Data enters and leaves only through the
+`cloud` bridge, which calls this Code's own routes as the viewer.
+
+### The cloud bridge
+
+Cloud puts the `cloud` bridge into the frame's head, so the page's scripts find
+it ready. It talks only to the Cloud page around the frame, over a private
+port that Cloud hands the frame for each document. Cloud checks every message:
+its kind, its fields and their sizes. It ignores anything else and stops
+listening to a frame that keeps sending invalid messages.
+
+| Call | What Cloud does |
+| --- | --- |
+| `await cloud.fetch(path, init?)` | Calls a route of this Code as the viewer, with the session's CSRF token. A path outside this Code is refused with `code_foreign_path`. A page answer replaces the current page and resolves with `page: true`. Any other answer resolves with `{ ok, status, text(), json() }` |
+| `cloud.reload()` | Loads the current page again |
+| `cloud.open(target)` | Opens another page of this Code. An `https:` address opens in a new tab after the viewer agrees in a Cloud dialog. Other schemes lead nowhere |
+| `cloud.toast(text, { tone })` | Draws a notice outside the frame, titled with the page's name. Tones are `info`, `ok`, `warn` and `bad` |
+| `await cloud.confirm(text, { confirm, tone })` | Asks in a Cloud dialog titled "“Page” asks". There is one question at a time |
+| `cloud.download(rows, "csv" \| "json", name)` | Builds the file outside the frame. In a CSV file, a cell that a spreadsheet would read as a formula starts with `'` |
+| `cloud.on(eventType, callback)` | Calls back after the event types the page follows. Until the event service delivers events to open pages, the callback runs when the tab becomes visible again |
+| `cloud.locale`, `cloud.theme` | The viewer's language and theme. The theme follows the Cloud while the page is open |
+
+The frame is as tall as its content. Links to own paths and
+`<form method="post">` go through the bridge without a script of the page's
+own. A form's answer becomes the next page. After a data answer, the current
+page loads again. A refused form says so in a Cloud notice.
+`data-confirm="…"` on a form asks first. A POST is never repeated: when its
+answer is lost, Cloud says that the step may have run. Back and Forward return
+to the pages the frame showed.
+
+Bridge limits: 4 requests at a time and 60 per minute, plus hosting's own
+per-visitor limit. 10 notices per minute. Downloads: 6 per minute, up to
+10,000 rows, 100 columns and 2 MiB. 8 followed event types. Request bodies
+follow hosting's limits.
 
 ### Where a page appears
 

@@ -1,3 +1,4 @@
+import { CODE_FRAME_CLIENT } from "./frame-client";
 import { CODE_REQUEST_LIMITS } from "./request-limits";
 
 export { type CodeChartDescription, CodeChartDescriptionSchema } from "../blocks/schema";
@@ -63,7 +64,7 @@ export const codePageTakesInput = (body: string): boolean => /<(?:form|input|tex
 
 /**
  * The document inside the frame: Cloud's head first, so its policy holds before any byte of the page, then the
- * page's HTML as its body. A second policy in the page can only narrow the first.
+ * `cloud` bridge, then the page's HTML as its body. A second policy in the page can only narrow the first.
  */
 export function codeFrameDocument(input: { body: string; locale: string; theme: "light" | "dark" }): string {
   const lang = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/.test(input.locale) ? input.locale : "en";
@@ -71,6 +72,6 @@ export function codeFrameDocument(input: { body: string; locale: string; theme: 
     `<!doctype html><html lang="${lang}" data-theme="${input.theme}" style="color-scheme:${input.theme}"><head>` +
     `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CODE_FRAME_POLICY}">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">` +
-    `</head><body>${input.body}</body></html>`
+    `<script>${CODE_FRAME_CLIENT}</script></head><body>${input.body}</body></html>`
   );
 }

@@ -1,9 +1,10 @@
 import { CODE_FRAME_SANDBOX } from "@k2b/cloud/code";
+import CodePageFrame from "./PageFrame.island";
 import PageProvenance from "./PageProvenance.island";
 import type { CodePageProvenanceSeed } from "./page-provenance-contracts";
 
 /**
- * A Code page as Core hosts it in every layout: the page's HTML in a sandboxed frame, and a footer with the feat/code
+ * A Code page as Core hosts it in every layout: the page's HTML in a sandboxed frame with its bridge, and a footer with the feat/code
  * label after it. Core draws the label outside the frame: the page runs in an opaque origin, so it can neither reach,
  * restyle nor cover the label. The footer belongs to the page's own scroll area, so the frame always ends above it.
  */
@@ -12,6 +13,8 @@ export default function CodePageHost(props: {
   document: string;
   title: string;
   codeId: string;
+  /** The session-bound token the bridge sends with the page's requests; null on public pages. */
+  csrf: string | null;
   /** Whether the page may ask for input (`codePageTakesInput`). */
   takesInput: boolean;
   locale: string;
@@ -28,6 +31,7 @@ export default function CodePageHost(props: {
         referrerpolicy="no-referrer"
         srcdoc={props.document}
       />
+      <CodePageFrame codeId={props.codeId} csrf={props.csrf} locale={props.locale} title={props.title} />
       <div class="code-page-provenance" data-code-provenance="">
         <PageProvenance provenance={props.provenance} codeId={props.codeId} form={props.takesInput} locale={props.locale} />
       </div>

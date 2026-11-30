@@ -235,7 +235,7 @@ export function createCodeHostingRoutes(
           };
           // The page runs only inside the frame: never as a document of the Cloud origin, and never navigating away.
           c.header("Content-Security-Policy", CODE_PAGE_HOST_POLICY);
-          const page = { document, title, takesInput, codeId, provenance };
+          const page = { document, title, takesInput, codeId, csrf, provenance };
           c.set("hostedCodePage", selected.route.layout === "plain" ? { ...page, layout: "plain" } : page);
           await waitCodeRequest(next(), signal);
           if (c.req.method === "HEAD") c.res = c.newResponse(null, c.res);
