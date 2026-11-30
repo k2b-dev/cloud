@@ -85,7 +85,9 @@ beforeAll(async () => {
   root = makeTempRoot(".ssr-nav-swap-");
   prefix = join(root, "_ssr");
   const file = join(root, "Page.island.tsx");
-  const broken = join(root, "Broken.island.tsx");
+  // Island ids come from the file's path below its root, and every file of this runner shares one island registry: a
+  // name another test file registers (island-errors has a working Broken) would count as loaded and skip this import.
+  const broken = join(root, "SwapBroken.island.tsx");
   const slow = join(root, "Slow.island.tsx");
   writeFileSync(
     file,
