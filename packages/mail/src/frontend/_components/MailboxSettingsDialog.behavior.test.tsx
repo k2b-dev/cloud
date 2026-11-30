@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, mock, test } from "bun:test";
 import type { AccessEntry } from "@k2b/cloud/contracts";
 import { isServer } from "solid-js/web";
 import { createDomTestHarness } from "../../../../ui/test/dom";
@@ -30,6 +30,42 @@ const context: MailboxSettingsContext = {
   admin: null,
 };
 
+/**
+ * The shared access dialog (`@k2b/cloud/access/v2`) is tested where it lives, in its own browser tests, including the
+ * handle lookup and the level menu. Here it stands in as its props and the seams it calls on Save, so these tests check
+ * what the mailbox gives it and does with them: the target, the levels, the requests and the tab's reads.
+ */
+type DialogProps = {
+  target?: { type: string; id: string };
+  initialEntries?: AccessEntry[];
+  grantAccess: (
+    principal: AccessEntry["principal"],
+    permission: "read" | "write" | "admin",
+    display?: unknown,
+    scope?: string,
+  ) => Promise<AccessEntry>;
+  updateAccess: (accessId: string, permission: "read" | "write" | "admin", scope?: string) => Promise<void>;
+  revokeAccess: (accessId: string) => Promise<void>;
+};
+type OpenDialog = { props: DialogProps; close: (saved: boolean) => void; open: boolean };
+const dialogs: OpenDialog[] = [];
+if (!isServer)
+  mock.module("@k2b/cloud/access/v2", () => ({
+    openAccessDialog: (props: DialogProps) =>
+      new Promise<boolean>((resolve) => {
+        const opened: OpenDialog = {
+          props,
+          open: true,
+          close: (saved) => {
+            opened.open = false;
+            resolve(saved);
+          },
+        };
+        dialogs.push(opened);
+      }),
+  }));
+const accessDialog = () => dialogs.find((opened) => opened.open);
+
 const settle = async () => {
   await Promise.resolve();
   await Bun.sleep(20);
@@ -49,6 +85,7 @@ describe("Mailbox settings dialog query lifecycle", () => {
     const { dialogCore } = await import("@k2b/ui");
     dialogCore.close();
     globalThis.fetch = originalFetch;
+    dialogs.length = 0;
     await settle();
   });
 
@@ -251,10 +288,6 @@ describe("Mailbox settings dialog query lifecycle", () => {
     const { openMailboxSettingsDialog } = await import("./MailboxSettingsDialog");
     const buttons = () => Array.from(dom.document.querySelectorAll<HTMLButtonElement>("button"));
     const button = (text: string) => buttons().find((node) => node.textContent?.trim() === text);
-    const accountsSection = () =>
-      Array.from(dom.document.querySelectorAll("section")).find((node) =>
-        node.querySelector("h3")?.textContent?.startsWith("Service accounts"),
-      );
 
     const result = openMailboxSettingsDialog({
       mailboxId,
@@ -269,42 +302,16 @@ describe("Mailbox settings dialog query lifecycle", () => {
       expect(dom.document.querySelector('input[aria-label="Handle of the service account"]')).toBeNull();
       button("Edit access")!.click();
       await settle();
-      const section = accountsSection()!;
-      expect(section.querySelector("h3")?.textContent).toBe("Service accounts 1");
-      const row = Array.from(section.querySelectorAll("li")).find((node) => node.textContent?.includes("Code of support@example.test"))!;
-      expect(row.textContent).toContain("Service account of a mailbox · may edit");
-      expect(row.querySelector("a")?.getAttribute("href")).toBe(`/app/mail/${mailboxId}/code`);
-      expect(section.textContent).toContain(
-        "Code runs as the service account of its object. Whoever manages “Support” gives it access here",
-      );
-
-      button("Add service account")!.click();
-      await settle();
-      const field = dom.document.querySelector<HTMLInputElement>('input[aria-label="Handle of the service account"]')!;
-      field.value = "code-7k2q9m4xwt";
-      field.dispatchEvent(new Event("input", { bubbles: true }));
-      await settle();
-      // Found as it is typed: no Find or Search step, the hit with its description and its mark.
-      expect(button("Search")).toBeUndefined();
-      expect(button("Find")).toBeUndefined();
-      // The dialog also reads e-mails and the number of people from the directory; the handle lookup is the search.
-      const lookup = requests.find(
-        (request) => request.url.pathname === "/api/accounts/entities" && request.url.searchParams.has("search"),
-      )!;
-      expect(Object.fromEntries(lookup.url.searchParams)).toMatchObject({
-        search: "code-7k2q9m4xwt",
-        target_type: "mail.mailbox",
-        target_id: mailboxId,
-      });
-      const hit = Array.from(section.querySelectorAll<HTMLButtonElement>("li button")).find((node) =>
-        node.textContent?.includes("Code of Werkstatt"),
-      )!;
-      expect(hit.textContent).toContain("Service account of an app");
-      expect(hit.querySelector(".k2b-status-badge")?.textContent).toBe("Service account");
-      hit.click();
-      await settle();
+      // the dialog gets the mailbox as its target (its handle lookup asks Core with it) and the stored grants
+      expect(accessDialog()!.props.target).toEqual({ type: "mail.mailbox", id: mailboxId });
+      expect(accessDialog()!.props.initialEntries?.map((entry) => entry.id)).toEqual(["grant-manager", "grant-code"]);
       expect(requests.some((request) => request.method === "POST")).toBe(false);
-      button("Save")!.click();
+      // Save adds the account found by its handle, at the level a code account starts with
+      await accessDialog()!.props.grantAccess({ type: "service_account", serviceAccountId: accountId }, "write", {
+        displayName: "Code of Werkstatt",
+        serviceAccountKind: "code",
+      });
+      accessDialog()!.close(true);
       await settle();
       await settle();
       const grant = requests.find((request) => request.method === "POST")!;
@@ -367,9 +374,6 @@ describe("Mailbox settings dialog query lifecycle", () => {
       buttons()
         .filter((node) => node.textContent?.trim() === text)
         .at(-1);
-    // The access dialog opens above the settings, whose summary lists the same names.
-    const row = (name: string) =>
-      Array.from(dom.document.querySelectorAll("li[data-access-key]")).find((item) => item.textContent?.includes(name))!;
     const reads = () => requests.filter((request) => request.method === "GET" && !request.path.includes("/access")).length;
 
     const result = openMailboxSettingsDialog({
@@ -382,36 +386,26 @@ describe("Mailbox settings dialog query lifecycle", () => {
       await settle();
       button("Edit access")!.click();
       await settle();
-      row("Jonas Weber").querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click();
-      Array.from(row("Jonas Weber").querySelectorAll<HTMLElement>('[role="radio"]'))
-        .find((option) => option.textContent?.includes("Edit assigned only"))!
-        .click();
-      await settle();
-      dom.document.querySelector<HTMLButtonElement>('button[aria-label="Remove Lea Schmitt"]')!.click();
-      await settle();
+      const dialog = accessDialog()!;
       const before = reads();
-      button("Save")!.click();
-      await settle();
-      // Lea loses access, so Save asks once more.
-      button("Remove access")!.click();
-      await settle();
-      await settle();
+      // Save sends the scoped level, then the removal, which the server refuses
+      await dialog.props.updateAccess("grant-jonas", "write", "assigned");
+      await expect(dialog.props.revokeAccess("grant-lea")).rejects.toThrow();
       expect(requests.find((request) => request.method === "PATCH")).toEqual({
         method: "PATCH",
         path: `/api/mail/mailboxes/${mailboxId}/access/grant-jonas`,
         body: { permission: "write", scope: "assigned" },
       });
       expect(requests.some((request) => request.method === "DELETE")).toBe(true);
-      expect(dom.document.body.textContent).toContain("Not saved");
       // Nothing reads the list while the dialog still holds the open change.
-      expect(reads()).toBe(before);
-      button("Cancel")!.click();
       await settle();
-      button("Discard")!.click();
+      expect(reads()).toBe(before);
+      // the person discards the rest; the tab reads the stored list once
+      dialog.close(false);
       await settle();
       await settle();
       expect(reads()).toBe(before + 1);
-      expect(dom.document.querySelector('[role="dialog"] h2, dialog h2')?.textContent).not.toContain("Access to Support");
+      expect(accessDialog()).toBeUndefined();
     } finally {
       dialogCore.close();
       await result;
