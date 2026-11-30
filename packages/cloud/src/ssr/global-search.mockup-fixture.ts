@@ -197,7 +197,8 @@ export const previewViews: Record<string, Block[]> = {
       items: [
         { label: "Brutto", value: "16.993,20 €" },
         { label: "Bezahlt", value: "8.500,00 €", note: "Anzahlung 15.10." },
-        { label: "Offen", value: "8.493,20 €", note: "fällig seit 26.11." },
+        // overdue: the open amount reads as a problem, as the mockup marks it
+        { label: "Offen", value: "8.493,20 €", note: "fällig seit 26.11.", tone: "amber" },
       ],
     },
     {
@@ -209,7 +210,7 @@ export const previewViews: Record<string, Block[]> = {
         { label: "Projekt", value: "Küche Eiche massiv, Granit Nero Assoluto" },
         { label: "Rechnungsdatum", value: "12.11.2026" },
         { label: "Fällig", value: "26.11.2026" },
-        { label: "Status", value: "Überfällig" },
+        { label: "Status", value: "overdue", type: "status", states: { overdue: { label: "Überfällig", tone: "warning" } } },
         { label: "Beleg", value: "Rechnung_2026-118.pdf" },
       ],
     },
