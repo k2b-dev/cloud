@@ -32,7 +32,7 @@ const flush = async () => {
 };
 test("unlock uses a masked input, a JSON body and a useful rate-limit error", async () => {
   const dom = createDomTestHarness();
-  const { default: Unlock } = await import("../src/frontend/PublicShareUnlock.island");
+  const { default: Unlock } = await import("../src/frontend/PublicShareUnlock.port.island");
   const dispose = render(() => createComponent(Unlock, { token: "public-token", kind: "inbox" }), dom.root);
   cleanup = () => {
     dispose();
