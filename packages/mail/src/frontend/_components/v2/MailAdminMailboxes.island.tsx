@@ -253,7 +253,8 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
             },
             {
               title: t().health,
-              width: { min: 120, default: 130 },
+              width: { min: 150, default: 150 },
+              // the longest state ("Verbunden neu") stands whole as its chip
               // a mailbox that runs says so in plain words; colour only for trouble (identity B, rule 7)
               cell: (row) =>
                 row.health.status ? <Chip status={row.health.status}>{row.health.label}</Chip> : <Text muted>{row.health.label}</Text>,
