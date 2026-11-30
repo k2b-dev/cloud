@@ -454,3 +454,16 @@ test("every text of the area exists in every language", () => {
   expect(codeReviewMessages.check()).toEqual([]);
   expect(codePageReportMessages.check()).toEqual([]);
 });
+
+for (const locale of ["en", "de"])
+  test(`revoked review overrides its historical approval (${locale})`, () => {
+    const html = text(
+      render(review, "approved", locale, (area) => {
+        if (!area.approval || typeof area.approval === "string") throw new Error("Expected review");
+        return { ...area, approval: { ...area.approval, status: "revoked" } };
+      }),
+    );
+    expect(html).toContain(locale === "en" ? "Approval for Version 3 was revoked." : "Die Freigabe für Version 3 wurde widerrufen.");
+    expect(html).toContain(locale === "en" ? "Submit a new version for approval." : "Reiche eine neue Version zur Freigabe ein.");
+    expect(html).not.toContain(locale === "en" ? "can switch the version on" : "kann die Version einschalten");
+  });

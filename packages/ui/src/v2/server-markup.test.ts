@@ -497,3 +497,24 @@ test("a record head sends a place's mark or a person's avatar before its heading
   expect(person).not.toContain("k2-record-strut");
   expect(mark).toContain('data-record=""');
 });
+
+// A person on a button is the `Avatar` the page passes in, in the symbol's place; the button's label names it.
+test("a button with a person draws the avatar it was given in place of its symbol, as decoration", async () => {
+  const { Button } = await import("./button");
+  const { Avatar } = await import("./marks");
+  const markup = renderToString(() =>
+    createComponent(Button, {
+      variant: "ghost",
+      icon: "user",
+      label: "Zugewiesen an Mira Solberg",
+      get avatar() {
+        return createComponent(Avatar, { name: "Mira Solberg", decorative: true });
+      },
+    }),
+  );
+  expect(markup).toContain('aria-label="Zugewiesen an Mira Solberg"');
+  expect(markup).toMatch(/class="k2-av"[^>]*aria-hidden="true"/);
+  expect(markup).toContain(">MS<");
+  // the person takes the symbol's place
+  expect(markup).not.toContain("ti-user");
+});

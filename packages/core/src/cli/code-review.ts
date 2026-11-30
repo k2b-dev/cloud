@@ -12,6 +12,7 @@ export function codeReviewExitCode(review: CodeReview): number {
     case "changes_requested":
       return 10;
     case "rejected":
+    case "revoked":
       return 11;
     case "withdrawn":
     case "superseded":
@@ -30,6 +31,7 @@ export function printCodeReview(ctx: CloudCliContext, review: CodeReview) {
     pending: t("Waiting for an admin", "Wartet auf Admin"),
     changes_requested: t("Changes requested", "Änderungen angefordert"),
     rejected: t("Rejected", "Abgelehnt"),
+    revoked: t("Approval revoked", "Freigabe widerrufen"),
     withdrawn: t("Withdrawn", "Zurückgezogen"),
     superseded: t("Superseded", "Ersetzt"),
     expired: t("Approval expired", "Freigabe abgelaufen"),
@@ -43,7 +45,7 @@ export function printCodeReview(ctx: CloudCliContext, review: CodeReview) {
       t(`More comments: review show --before ${review.nextBefore}`, `Weitere Kommentare: review show --before ${review.nextBefore}`),
     );
   ctx.print(
-    review.activeVersion
+    review.activeVersion && (review.status !== "revoked" || review.activeVersion.id !== review.versionId)
       ? t(`Version ${review.activeVersion.number} remains on.`, `Version ${review.activeVersion.number} bleibt eingeschaltet.`)
       : t("The automation remains off.", "Die Automation bleibt aus."),
   );
@@ -54,7 +56,7 @@ export function printCodeReview(ctx: CloudCliContext, review: CodeReview) {
         "Nächster Schritt: Einschalten prüfen und mit code activate einschalten.",
       ),
     );
-  else if (review.status === "changes_requested" || review.status === "rejected")
+  else if (review.status === "changes_requested" || review.status === "rejected" || review.status === "revoked")
     ctx.print(
       t("Next: revise, check and submit a new version.", "Nächster Schritt: überarbeiten, prüfen und eine neue Version einreichen."),
     );
