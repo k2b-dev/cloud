@@ -929,26 +929,42 @@ describe("Notebook on the shared text editor", () => {
   test("approved WAVE1 wide tables freeze their first column and phone adds reserve space", async () => {
     const headers = Array.from({ length: 8 }, (_, index) => `Column ${index + 1}`).join(" | ");
     const doc = `| ${headers} |\n| ${Array.from({ length: 8 }, () => "---").join(" | ")} |\n| ${headers} |\n\nAfter`;
-    const { page, close } = await open({ doc, device: { ...phone, viewport: { width: 390, height: 844 } } });
+    const { page, close } = await open({ doc, device: { ...phone, viewport: { width: 390, height: 844 }, reducedMotion: "reduce" } });
     try {
       const wrap = page.locator(".k2b-ste-table");
       await settled(page);
+      // Guard against waiting for unrelated document animations (#4939). A caret blink does not change table geometry.
+      await page.evaluate(() => {
+        document.querySelector(".cm-cursorLayer")!.animate({ opacity: [1, 1] }, { duration: 60_000 });
+      });
       const top = await page.getByText("After", { exact: true }).evaluate((element) => element.getBoundingClientRect().top);
       await cell(page, 1, 0).tap();
+      await page.getByRole("button", { name: "+ Row", exact: true }).waitFor();
       expect(await page.getByRole("button", { name: "+ Row", exact: true }).isVisible()).toBe(true);
-      await settled(page);
       expect(await page.getByText("After", { exact: true }).evaluate((element) => element.getBoundingClientRect().top)).toBe(top);
       const start = await cell(page, 1, 0).evaluate((element) => element.getBoundingClientRect().left);
       await wrap.evaluate((element) => {
         element.scrollLeft = 260;
       });
-      await settled(page);
+      await page.waitForFunction(() => document.querySelector(".k2b-ste-table")?.scrollLeft === 260);
       expect(Math.abs((await cell(page, 1, 0).evaluate((element) => element.getBoundingClientRect().left)) - start)).toBeLessThan(1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await toolbarButton(page, "Table").tap();
       const item = page.locator(".k2b-gesture-menu__sheet-menu").getByRole("menuitem", { name: /^Below(?:\s*Enter)?$/ });
       await item.waitFor();
-      await settled(page);
+      // Only the sheet's own motion can change the bounds below; the editor's caret is unrelated.
+      await page.waitForFunction(() => {
+        const sheet = document.querySelector(".k2b-bottom-sheet-frame:has(.k2b-ste-align-choice)");
+        return (
+          sheet &&
+          sheet
+            .getAnimations({ subtree: true })
+            .filter(
+              (animation) => animation.timeline === document.timeline && Number.isFinite(animation.effect?.getComputedTiming().endTime),
+            )
+            .every((animation) => animation.playState !== "running")
+        );
+      });
       expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await checkAlignmentGlyphs(page);
       const frame = page.locator(".k2b-bottom-sheet-frame:has(.k2b-ste-align-choice)");
