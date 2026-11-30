@@ -294,6 +294,64 @@ suite("first-login legal acceptance (isolated Postgres and Valkey)", () => {
       }
     });
 
+  // Two administration saves of the same settings and a legal document, one of them without versions for the document
+  // (partial or none at all, as a CLI apply may send), held after it wrote its first setting while the other starts:
+  // both take the documents' locks first, so neither waits on the other in the opposite order.
+  for (const versions of ["partial", "none"] as const)
+    test(`two saves of a document, one with ${versions} versions, never wait on each other in opposite order`, async () => {
+      const adminId = crypto.randomUUID();
+      await sql`INSERT INTO auth.users (id, uid, provider, profile) VALUES (${adminId}::uuid, ${`admin-${adminId}`}, 'local', 'user')`;
+      const admin = buildProjectedUser({ id: adminId, provider: "local", profile: "user", effective_admin: true });
+      const authenticate = session.authenticateRequest;
+      const write = settings.set;
+      const first = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      let held = false;
+      const restores = [
+        spyOn(session, "authenticateRequest").mockImplementation(async (c, presented) =>
+          presented === "admin-fixture"
+            ? { user: admin, data: { userId: adminId, sid: "admin", authEpoch: 0, kind: "web", expiresAt: "2099-01-01T00:00:00.000Z" } }
+            : authenticate(c, presented),
+        ),
+        // the first save stops once, right after it wrote its first setting
+        spyOn(settings, "set").mockImplementation(async (...args) => {
+          await write(...args);
+          if (held || args[0] !== "app.name") return;
+          held = true;
+          first.resolve();
+          await release.promise;
+        }),
+      ];
+      const stamp = async (key: string) =>
+        (await sql<{ updated_at: Date }[]>`SELECT updated_at FROM settings.entries WHERE key = ${key}`)[0]?.updated_at.toISOString() ??
+        null;
+      const save = (body: unknown) =>
+        Promise.resolve(
+          adminSettings.request("/", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json", Cookie: "session_token=admin-fixture" },
+            body: JSON.stringify(body),
+          }),
+        );
+      try {
+        const updates = { "app.name": "Fixture Cloud", "legal.terms.content": "Fixture terms, saved twice" };
+        const all = { "app.name": await stamp("app.name"), "legal.terms.content": await stamp("legal.terms.content") };
+        const a = save({ updates, expectedUpdatedAt: versions === "partial" ? { "app.name": all["app.name"] } : {} });
+        await first.promise;
+        const b = save({ updates, expectedUpdatedAt: all });
+        await Bun.sleep(300);
+        release.resolve();
+        const [first_, second] = await Promise.all([a, b]);
+        // the first goes through; the second either follows it or reports its stale versions, never a failure
+        expect(first_.status).toBe(204);
+        expect([204, 409]).toContain(second.status);
+      } finally {
+        release.resolve();
+        for (const spy of restores) spy.mockRestore();
+        await settings.set("legal.terms.content", "Fixture terms");
+      }
+    });
+
   test("two confirmations that both reach the lock record one acceptance, and both are answered as done", async () => {
     userId = crypto.randomUUID();
     await sql`INSERT INTO auth.users (id, uid, provider, profile) VALUES (${userId}::uuid, ${`twice-${userId}`}, 'local', 'user')`;

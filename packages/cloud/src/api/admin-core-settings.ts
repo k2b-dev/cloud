@@ -24,6 +24,7 @@ import { testFreeIpaConnection } from "../services/ipa/connection";
 import { GotenbergRenderError, testGotenberg } from "../services/pdf";
 import * as settings from "../services/settings";
 import { SETTINGS_MAP, validateSettingValue } from "../services/settings/defaults";
+import { lockLegalDocuments, touchesLegalDocuments } from "../services/settings/legal-lock";
 import { invalidateSettingsCacheForAdmin } from "../services/settings/store";
 import { assertSettingVersions } from "../services/settings/versions";
 import { adminSettingsEnvRoutes } from "./admin-settings-env";
@@ -341,6 +342,9 @@ const app = new Hono<AuthContext>()
         // Every settings and AI credential write runs on the transaction's own
         // connection, so a failure rolls the whole save back.
         await sql.begin(async (tx) => {
+          // A save that changes a legal document holds all of them first, before any other setting's lock, whatever
+          // versions it sends, as every change of a document and every acceptance do.
+          if (touchesLegalDocuments([...Object.keys(validatedValues), ...resets])) await lockLegalDocuments(tx);
           await assertSettingVersions(expectedUpdatedAt, tx);
 
           for (const [key, value] of Object.entries(validatedValues)) {
