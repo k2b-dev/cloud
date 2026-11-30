@@ -1,4 +1,5 @@
-import { AccessSummary, openAccessDialog } from "@k2b/cloud/access/ui";
+import { AccessSummary } from "@k2b/cloud/access/ui";
+import { openAccessDialog } from "@k2b/cloud/access/v2";
 import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
 import { dates, text } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
