@@ -4,8 +4,11 @@ import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { dates, err, fail, i18n, ok } from "@k2b/stdlib";
 import { z } from "zod";
 
-/** What a chat preview shows at most; the chat itself stays one click away. */
-export const CHAT_PREVIEW_LIMITS = Object.freeze({ answerChars: 1_500, messages: 20, results: 5 });
+/**
+ * What a chat preview shows at most; the chat itself stays one click away. Results come from a bounded window of the
+ * newest, so results that name another app's object cannot push the chat's own out of the table.
+ */
+export const CHAT_PREVIEW_LIMITS = Object.freeze({ answerChars: 1_500, messages: 20, results: 5, resultWindow: 25 });
 
 export const ChatReadInputSchema = z
   .object({ id: z.string().min(1).max(100).describe("Exact ID from an assistant.chat ref returned by chat.search.") })
@@ -92,7 +95,7 @@ export const readAssistantChat = async (
   if (!chat || chat.createdByUserId !== ownerUserId) return fail(err.notFound(t.notFound));
   const [page, sources, project] = await Promise.all([
     store.listMessagesPage({ conversationId: chat.id, limit: CHAT_PREVIEW_LIMITS.messages }),
-    store.listConversationSources({ conversationId: chat.id, kinds: ["result"], limit: CHAT_PREVIEW_LIMITS.results }),
+    store.listConversationSources({ conversationId: chat.id, kinds: ["result"], limit: CHAT_PREVIEW_LIMITS.resultWindow }),
     // The project's name only while the person may still read the project.
     chat.projectId ? projects.get(chat.projectId, context) : null,
   ]);
@@ -103,6 +106,7 @@ export const readAssistantChat = async (
   // Results that name another app's object wait for names read for the viewer; files and visualizations belong to the chat.
   const results = sources.sources
     .filter((source) => !source.ref)
+    .slice(0, CHAT_PREVIEW_LIMITS.results)
     .map((source) => ({
       title: source.title.slice(0, 500),
       kind: source.path ? ("file" as const) : ("visualization" as const),

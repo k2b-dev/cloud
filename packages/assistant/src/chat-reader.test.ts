@@ -68,7 +68,7 @@ const source = (patch: Partial<AiConversationSource>): AiConversationSource => (
 });
 const project = { id: "internal-project", shortId: "Proj01", name: "Buchhaltung" } as AiProject;
 
-const fixture = (options: { messages?: AiStoredMessage[]; projectVisible?: boolean } = {}) => {
+const fixture = (options: { messages?: AiStoredMessage[]; projectVisible?: boolean; sources?: AiConversationSource[] } = {}) => {
   const calls: { method: string; input: unknown }[] = [];
   const store: Pick<AiConversationService, "getConversationByShortId" | "listMessagesPage" | "listConversationSources"> = {
     getConversationByShortId: async (input) => {
@@ -95,7 +95,7 @@ const fixture = (options: { messages?: AiStoredMessage[]; projectVisible?: boole
     listConversationSources: async (input) => {
       calls.push({ method: "sources", input });
       return {
-        sources: [
+        sources: options.sources ?? [
           source({ key: "/Mahnung.pdf", title: "Mahnung.pdf", path: "/Mahnung.pdf" }),
           source({ key: "chart", title: "Offene Posten", lastSeenAt: "2026-11-27T15:30:00Z" }),
           source({ key: "app", title: "Fremde App", ref: { type: "code.app", id: "App001" } }),
@@ -159,7 +159,7 @@ test("the chat reader shows the person's own chat with its project, Gustav's lat
   expect(calls).toContainEqual({ method: "messages", input: { conversationId: chat.id, limit: CHAT_PREVIEW_LIMITS.messages } });
   expect(calls).toContainEqual({
     method: "sources",
-    input: { conversationId: chat.id, kinds: ["result"], limit: CHAT_PREVIEW_LIMITS.results },
+    input: { conversationId: chat.id, kinds: ["result"], limit: CHAT_PREVIEW_LIMITS.resultWindow },
   });
   expect(calls).toContainEqual({ method: "project", input: { projectId: chat.projectId, subject: owner } });
 });
@@ -193,6 +193,19 @@ test("a project the person can no longer read is left out; a chat without an ans
   const kinds = bindView(result.data.view, result.data.data).blocks.map((block) => block.kind);
   expect(kinds).toEqual(["Detail", "Table"]);
   expect(JSON.stringify(result.data)).not.toContain("Buchhaltung");
+});
+
+test("results that name another app's object never push the chat's own results out of the table", async () => {
+  const foreign = Array.from({ length: 8 }, (_, index) =>
+    source({ key: `app${index}`, title: `Fremd ${index}`, ref: { type: "code.app", id: `App00${index}` } }),
+  );
+  const own = Array.from({ length: 7 }, (_, index) => source({ key: `/f${index}.pdf`, title: `f${index}.pdf`, path: `/f${index}.pdf` }));
+  const { store, projects } = fixture({ sources: [...foreign, ...own] });
+  const result = await readAssistantChat({ id: chat.shortId }, owner, store, projects, "UTC");
+  if (!result.ok) throw new Error("Expected the owner's chat");
+  // Filtered first, then the newest five of the chat's own results.
+  expect(result.data.data.results.map((entry) => entry.title)).toEqual(["f0.pdf", "f1.pdf", "f2.pdf", "f3.pdf", "f4.pdf"]);
+  expect(JSON.stringify(result.data)).not.toContain("Fremd");
 });
 
 test("a long answer stays a bounded preview", async () => {

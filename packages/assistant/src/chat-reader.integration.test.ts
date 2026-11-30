@@ -1,12 +1,15 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { aiConversations } from "@k2b/cloud/ai";
+import { aiConversations, aiProjects } from "@k2b/cloud/ai";
 import { bindView, validateBlocks } from "@k2b/cloud/blocks";
 import { meterSql } from "../../../scripts/fixtures/sql-meter";
 import { suiteFor, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../scripts/fixtures/test-short-id";
 import { assistantCapabilities } from "./capabilities";
 import { testIdentity } from "./chat-code/test-identity";
+
+/** Measured: the five of a chat without project, and one more for the project read with the person's right. */
+const PROJECT_CHAT_STATEMENTS = 6;
 
 // The installation's zone is a cached Core setting.
 suiteFor("database", "valkey")("Assistant chat reader", () => {
@@ -76,5 +79,21 @@ suiteFor("database", "valkey")("Assistant chat reader", () => {
     const gone = await read(chat.shortId, owner);
     expect(gone.ok).toBeFalse();
     expect(JSON.stringify(gone)).not.toContain("Sockelblenden");
+  });
+
+  test("a chat in a project names the project, read with the person's right, in a fixed number of statements", async () => {
+    const project = await aiProjects.create({ subject: owner, name: "Buchhaltung" });
+    const chat = await aiConversations.createConversation({ ownerUserId: owner.user.id, title: "Mahnung 2026-118", projectId: project.id });
+    const allowed = await read(chat.shortId, owner);
+    if (!allowed.ok) throw new Error("Expected the owner's chat");
+    expect(allowed.data.data.project).toEqual({ id: project.shortId, name: "Buchhaltung" });
+    const meter = await meterSql();
+    try {
+      const statements = await meter.during(() => read(chat.shortId, owner));
+      // The project and its access add to the chat, its messages and its results.
+      expect(statements).toHaveLength(PROJECT_CHAT_STATEMENTS);
+    } finally {
+      await meter.close();
+    }
   });
 });
