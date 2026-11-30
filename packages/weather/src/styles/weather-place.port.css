@@ -1,6 +1,6 @@
-/* MOCKUP PORT: cloud-dev/wetter-ort-v2 v3 (weather-place.css of the mockup, ported nearly 1:1 under the MOCKUP-PORT
+/* MOCKUP PORT: cloud-dev/wetter-ort-v2 v5 (weather-place.css of the mockup, ported nearly 1:1 under the MOCKUP-PORT
    standard of 29.11.). Values are @k2b/ui v2 tokens; the mockup's own numbers stay where no token exists: the 360 px
-   side column (400 px from 1360 px of room), the 116 px label column, the week's columns (84 / 120–168 / 48 / 48 / 64 /
+   side column (400 px from 1360 px of room), the label column of at least 116 px, the week's columns (84 / 120–168 / 48 / 48 / 64 /
    60 px), the hours' columns (64 / 140–220 / 72 / 72 px), the 30 px sign of now, the 96 px air above a statement, and
    the breakpoints of the pane's room (1360 / 880 / 560 px). It reads tokens only and never names a v2 class; an icon of
    @k2b/ui is sized as `.wxp … > i`. Scope: `.wxp`, inside the place's Canvas (WeatherScreen.tsx). */
@@ -202,8 +202,8 @@
 /* what was measured: the name left at a fixed width, the value beside it, no lines */
 .wxp-dl {
   display: grid;
-  grid-template-columns: 116px minmax(0, 1fr);
-  column-gap: 12px;
+  grid-template-columns: minmax(116px, max-content) minmax(0, 1fr);
+  column-gap: 16px;
   font: var(--k2-t-row);
 }
 .wxp-dl > dt {
@@ -345,9 +345,6 @@
   .wxp-hr > .rn {
     font: var(--k2-t-meta);
     color: var(--k2-subtle);
-  }
-  .wxp-dl {
-    grid-template-columns: 128px minmax(0, 1fr);
   }
   /* the floating "Ort hinzufügen" is the phone's way to add; the empty page does not say it a second time */
   .wxp-none > .wxp-add {
