@@ -472,7 +472,10 @@ export const Tabs = (props: TabsProps) => {
   onMount(() => {
     if (!row) return;
     const measure = () => {
-      if (!row) return;
+      // A row that is not laid out yet (in a dialog or a sheet before it opens) has no room to measure: it keeps every
+      // tab until it has. Folded from nothing, a row's room would be the folded row's own width, which WebKit then
+      // never widens again.
+      if (!row || row.getBoundingClientRect().width === 0) return;
       const tabs = [...row.children].filter((child): child is HTMLElement => child instanceof HTMLElement);
       const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
       const widths = tabs.map((tab) => tab.getBoundingClientRect().width);
