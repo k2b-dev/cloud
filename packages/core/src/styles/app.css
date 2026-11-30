@@ -265,15 +265,12 @@ main > .code-page-host {
 .code-page-provenance__short {
   display: none;
 }
-/* The server decides from the page's HTML (`data-form`); the frame cannot change it. */
+/* On every Code page: a page's script can draw a field at any time. */
 .code-page-provenance__password {
-  display: none;
+  display: inline-flex;
   align-items: center;
   gap: 0.5625rem;
   min-width: 0;
-}
-.code-page-provenance__password[data-form] {
-  display: inline-flex;
 }
 /* The card: HoverCard with actions above the pill. Title 14/600, entries 13/400, labels and meta 12/400 (6d). */
 .k2b-ui .code-page-provenance__card .k2b-hover-card__detail {

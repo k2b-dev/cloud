@@ -4,7 +4,7 @@ import { createSignal, For, type JSX, Match, onCleanup, onMount, Show, Switch } 
 import { openPageReport } from "./PageReport";
 import type { CodePageLabel, CodePageOwner, CodePageProvenance, CodePageProvenanceSeed } from "./page-provenance-contracts";
 import { CODE_PAGE_CHANGED_EVENT } from "./page-request";
-import { type ProvenanceMessages, provenanceMessages } from "./provenance-messages";
+import { type ProvenanceMessages, pillLabel, provenanceMessages } from "./provenance-messages";
 import { type CodePageRef, readCodePageProvenance } from "./provenance-request";
 
 /** Below 48rem HoverCard opens as a sheet on a tap; the same width where the footer becomes one centred line. */
@@ -14,8 +14,6 @@ type Props = {
   /** Hosting's seed: the label for this viewer, the delivered version value, the page path, the Cloud's name. */
   provenance: CodePageProvenanceSeed;
   codeId: string;
-  /** Whether the page may ask for input (`codePageTakesInput`): the label warns about passwords from the first paint. */
-  form: boolean;
   locale: string;
 };
 
@@ -27,13 +25,6 @@ type Facts =
   | { kind: "failed"; message: string }
   /** The page is not the one the facts would describe anymore; only a reload helps. */
   | { kind: "stale"; message: string };
-
-const pillLabel = (t: ProvenanceMessages, label: CodePageLabel) =>
-  label.kind === "anonymous"
-    ? t.selfBuilt
-    : label.kind === "resource"
-      ? t.pageOfResource({ type: label.type })
-      : t.pageOf({ name: label.name });
 
 /** The card's title from the loaded owner, or from the pill's label until it is loaded. */
 const cardTitle = (t: ProvenanceMessages, label: CodePageLabel, owner: CodePageOwner | null | undefined) => {
@@ -175,9 +166,9 @@ function ProvenanceLabel(props: Props) {
         </>
       }
     >
-      {/* Shown without a press while the page may ask for input. The server decides it from the page's HTML
-          (`data-form`); the frame cannot change it, so a page cannot hide the warning. */}
-      <span class="code-page-provenance__password" data-code-provenance-warning="" data-form={props.form ? "" : undefined}>
+      {/* Shown on every Code page without a press: any page's script can draw a field at any time, and the frame cannot
+          reach this label to hide it. */}
+      <span class="code-page-provenance__password" data-code-provenance-warning="">
         <span class="code-page-provenance__segment">
           <i class="ti ti-lock" aria-hidden="true" />
           <span class="code-page-provenance__long">{t().noPasswords}</span>

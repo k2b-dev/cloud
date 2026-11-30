@@ -25,6 +25,7 @@ export const CODE_FRAME_CLIENT = String.raw`(() => {
     });
   const failure = code => Object.assign(new Error(code), { code });
   const text = value => (typeof value === "string" ? value : String(value ?? ""));
+  const tone = value => (["info", "ok", "warn", "bad"].includes(value) ? value : "info");
   const receive = event => {
     const message = event.data;
     if (!message || typeof message !== "object") return;
@@ -100,8 +101,8 @@ export const CODE_FRAME_CLIENT = String.raw`(() => {
     fetch: (path, init = {}) => send(path, init, false),
     reload: () => post({ type: "reload" }),
     open: target => post({ type: "open", href: text(target) }),
-    toast: (message, options = {}) => post({ type: "toast", text: text(message), tone: text(options.tone ?? "info") }),
-    confirm: (message, options = {}) => ask("confirm", { text: text(message), confirm: text(options.confirm ?? ""), tone: text(options.tone ?? "info") }),
+    toast: (message, options = {}) => post({ type: "toast", text: text(message), tone: tone(options.tone) }),
+    confirm: (message, options = {}) => ask("confirm", { text: text(message), confirm: text(options.confirm ?? ""), tone: tone(options.tone) }),
     download: (rows, format = "csv", name = "export") => post({ type: "download", rows, format: text(format), name: text(name) }),
     /** Draws a chart description into an element with Cloud's chart renderer, loaded on first use. */
     async chart(element, spec) {
@@ -141,7 +142,7 @@ export const CODE_FRAME_CLIENT = String.raw`(() => {
     event.preventDefault();
     if (form.getAttribute("aria-busy") === "true") return;
     const question = form.dataset.confirm || event.submitter?.dataset?.confirm;
-    if (question && !(await cloud.confirm(question, { tone: "danger" }))) return;
+    if (question && !(await cloud.confirm(question, { tone: "bad" }))) return;
     const data = new FormData(form, event.submitter ?? undefined);
     const action = form.getAttribute("action") || "";
     if ((form.getAttribute("method") || "get").toLowerCase() !== "post") {

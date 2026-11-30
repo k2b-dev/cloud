@@ -4,6 +4,7 @@ import {
   CODE_FRAME_LIMITS,
   CodeFrameMessageSchema,
   frameDownloadFile,
+  frameDownloadInBounds,
   frameDownloadName,
   frameRate,
   resolveFrameTarget,
@@ -126,4 +127,15 @@ test("the bridge bounds requests exactly as hosting does", () => {
   expect(CODE_FRAME_LIMITS.hrefBytes).toBe(CODE_REQUEST_LIMITS.urlBytes);
   expect(CODE_FRAME_LIMITS.requestBytes).toBe(CODE_REQUEST_LIMITS.bodyBytes);
   expect(CODE_FRAME_LIMITS.answerBytes).toBe(4 * CODE_REQUEST_LIMITS.responseBytes);
+});
+
+test("a download is counted before it is parsed: too many rows or columns, or too many bytes, are refused at once", () => {
+  const row = (columns: number, value = "x") => Object.fromEntries(Array.from({ length: columns }, (_, i) => [`c${i}`, value]));
+  expect(frameDownloadInBounds({ type: "toast", text: "x" })).toBe(true);
+  expect(frameDownloadInBounds({ type: "download", rows: [row(100)] })).toBe(true);
+  expect(frameDownloadInBounds({ type: "download", rows: [row(300)] })).toBe(false);
+  expect(frameDownloadInBounds({ type: "download", rows: Array.from({ length: 10_001 }, () => ({})) })).toBe(false);
+  expect(frameDownloadInBounds({ type: "download", rows: Array.from({ length: 3000 }, () => row(1, "x".repeat(1000))) })).toBe(false);
+  expect(frameDownloadInBounds({ type: "download", rows: "x" })).toBe(false);
+  expect(CodeFrameMessageSchema.safeParse({ type: "download", rows: [row(101)], format: "csv", name: "x" }).success).toBe(false);
 });
