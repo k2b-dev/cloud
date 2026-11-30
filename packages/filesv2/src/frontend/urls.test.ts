@@ -24,7 +24,8 @@ test("inventory pagination preserves selected area and identity kind", () => {
   expect(url.searchParams.get("area")).toBe("freeipa");
   expect(url.searchParams.get("kind")).toBe("groups");
   expect(url.searchParams.get("after")).toBe("next/name");
-  expect(url.searchParams.get("view")).toBe("directories");
+  // the storages are the administration's default view: it stays out of the address, as the admin bar's entry
+  expect(url.searchParams.get("view")).toBeNull();
   expect(url.searchParams.get("status")).toBe("orphaned");
   expect(url.searchParams.get("q")).toBe("old");
 });

@@ -6,7 +6,8 @@ import type { Finding, Rule } from "./rule";
 
 /**
  * Cloud has one scrollbar. @k2b/ui draws it for every scroller from one central rule in
- * `packages/ui/src/styles/index.css`, between the `scrollbars: central rule begin` and `end` markers. Anywhere else a
+ * `packages/ui/src/styles/index.css` (v1) and its twin in `packages/ui/src/v2/v2.css`, each between the
+ * `scrollbars: central rule begin` and `end` markers. Anywhere else a
  * stylesheet or component may hide a scrollbar (`scrollbar-width: none`, `::-webkit-scrollbar { display: none }` or a
  * zero width and height, Tailwind `[scrollbar-width:none]` or `[&::-webkit-scrollbar]:hidden`) and reserve its room
  * (`scrollbar-gutter`, `overflow`), but never set its own width, colour, or `::-webkit-scrollbar` look: Chromium
@@ -17,7 +18,8 @@ import type { Finding, Rule } from "./rule";
 const message =
   "draws its own scrollbar; the shared one in @k2b/ui applies everywhere, only hiding is allowed: see /en/ui/layout/scroll-area#scrollbars";
 
-const centralFile = "packages/ui/src/styles/index.css";
+// v1 and v2 ship separate stylesheets (a page may load v2.css alone), so each carries the one rule.
+const centralFiles = new Set(["packages/ui/src/styles/index.css", "packages/ui/src/v2/v2.css"]);
 const allowMarker = /scrollbars:\s*allow\s+\S/;
 const centralBegin = "scrollbars: central rule begin";
 const centralEnd = "scrollbars: central rule end";
@@ -127,7 +129,7 @@ export const rule: Rule = {
         if (!/scrollbar-?[wWcC]|::-webkit-scrollbar/.test(original)) continue;
         const report = (index: number, detail: string) =>
           findings.push({ file, line: lineOf(original, index), message: `${detail}: ${message}` });
-        if (file.endsWith(".css")) checkCss(original, relative(workspaceRoot, file) === centralFile, report);
+        if (file.endsWith(".css")) checkCss(original, centralFiles.has(relative(workspaceRoot, file)), report);
         else checkSource(original, report);
       }
     }
