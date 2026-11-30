@@ -2507,6 +2507,7 @@
      inside, so the entry inside keeps its box. */
   background: color-mix(in srgb, var(--k2b-calendar-accent) 12%, var(--k2b-surface));
   /* the edge at the inline start, on the right in a right-to-left page; every state below keeps it */
+  /* accent-stripes: allow the calendar band's edge, which the calendar lane removes */
   --k2b-calendar-band-edge: inset 3px 0 0 var(--k2b-calendar-edge);
   box-shadow: var(--k2b-calendar-band-edge);
   transition: background-color 150ms ease, opacity 180ms ease, box-shadow 180ms ease;
@@ -3711,9 +3712,11 @@
   transform: scale(1.03);
 }
 
+/* The now line is the one thing above the entries (maintainer, grids-v2-neu v11): the hour lines lie behind the opaque
+   entries, the now line in front of them, also of one that holds the focus (z-index 5). */
 .k2b-ui .k2b-calendar-now {
   position: absolute;
-  z-index: 1;
+  z-index: 6;
   right: 0;
   left: calc(var(--k2b-calendar-inset-start, 0px) - 0.25rem);
   height: 2px;
@@ -3948,24 +3951,6 @@
   gap: 0.3125rem;
   margin-inline-start: auto;
   overflow: hidden;
-}
-
-/* The day's load: only its colored pieces, no gray track that would read as a line. */
-.k2b-ui .k2b-calendar-week__load {
-  position: absolute;
-  right: 0.625rem;
-  bottom: 0.375rem;
-  left: 0.625rem;
-  display: flex;
-  height: 2px;
-  overflow: hidden;
-  border-radius: 2px;
-}
-
-.k2b-ui .k2b-calendar-week__load > span {
-  height: 100%;
-  flex: none;
-  opacity: 0.75;
 }
 
 .k2b-ui .k2b-calendar-week__cheer {
@@ -5197,11 +5182,10 @@
   color: var(--k2b-danger-text);
 }
 
-/* Inset bar and fill: the marked line keeps its geometry. The info surface
-   keeps every syntax colour readable. */
+/* The marked line is set off by its fill alone (no stripe at its start); the info surface keeps every syntax colour
+   readable and the line keeps its geometry. */
 .k2b-ui .k2b-code-diff__line[data-marked="true"] {
   background: var(--k2b-info-surface);
-  box-shadow: inset 3px 0 0 var(--k2b-action);
 }
 
 .k2b-ui .k2b-code-diff__fold {
@@ -5322,10 +5306,10 @@
   color: var(--k2b-text);
 }
 
+/* the lead of a document stands out by its size and its quiet colour, on the text edge (no stripe at its start) */
 .k2b-ui .k2b-content-doc-lead {
-  @apply pl-4 text-[15px] leading-7;
+  @apply text-[15px] leading-7;
   margin: 0;
-  border-left: 4px solid var(--k2b-action);
   color: var(--k2b-text-secondary);
 }
 
@@ -6610,8 +6594,8 @@
    sits on the prose edge, also without a page reset of the browser's indent. */
 .k2b-ui .k2b-content-markdown blockquote {
   margin-inline: 0;
-  padding-inline-start: calc(1rem - 3px);
-  border-inline-start: 3px solid var(--k2b-border-strong);
+  padding-inline-start: calc(1rem - 2px);
+  border-inline-start: 2px solid var(--k2b-border-strong);
   color: var(--k2b-text-secondary);
 }
 
@@ -7614,6 +7598,7 @@
   top: 0;
   bottom: 0;
   left: -1px;
+  /* accent-stripes: allow a marker on a time line, not the edge of a box */
   border-left: 2px dashed var(--k2b-timeline-accent);
 }
 
