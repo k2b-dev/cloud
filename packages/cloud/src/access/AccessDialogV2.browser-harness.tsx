@@ -30,43 +30,90 @@ const person = (id: number, displayName: string, permission: AccessEntry["permis
   permission,
   createdAt: "2026-11-03T00:00:00.000Z",
 });
+const group = (id: number, displayName: string, permission: AccessEntry["permission"]): AccessEntry => ({
+  id: `00000000-0000-4000-8000-0000000003${String(id).padStart(2, "0")}`,
+  principal: { type: "group", groupId: `30000000-0000-4000-8000-0000000003${String(id).padStart(2, "0")}` },
+  displayName,
+  permission,
+  createdAt: "2026-11-03T00:00:00.000Z",
+});
+const agent = (id: number, displayName: string, permission: AccessEntry["permission"]): AccessEntry => ({
+  id: `00000000-0000-4000-8000-0000000004${String(id).padStart(2, "0")}`,
+  principal: { type: "service_account", serviceAccountId: `20000000-0000-4000-8000-0000000004${String(id).padStart(2, "0")}` },
+  displayName,
+  permission,
+  serviceAccountKind: "agent",
+  createdAt: "2026-11-03T00:00:00.000Z",
+});
+const code: AccessEntry = {
+  id: "00000000-0000-4000-8000-000000000501",
+  principal: { type: "service_account", serviceAccountId: "20000000-0000-4000-8000-000000000501" },
+  displayName: "Code von Einkauf 2027",
+  permission: "write",
+  serviceAccountKind: "code",
+  serviceAccountDescription: "Dienstkonto eines Space",
+  createdAt: "2026-11-03T00:00:00.000Z",
+};
+/** Invented colleagues for the long list: first and last names that read like a real team. */
+const FIRST = ["Anna", "Ben", "Clara", "David", "Elif", "Felix", "Greta", "Hannes", "Ida", "Jakob", "Kira", "Luca", "Mara"];
+const LAST = ["Albrecht", "Braun", "Celik", "Dietrich", "Engel", "Fischer", "Graf", "Hartmann", "Iwanowa", "Jung"];
 const entries: AccessEntry[] = params.has("notebook")
   ? [person(1, "Mia Hoffmann", "admin")]
-  : params.has("worst")
-    ? [
-        person(1, "Mia Hoffmann", "admin"),
-        ...Array.from({ length: 40 }, (_, index) =>
-          person(
-            index + 10,
-            index % 3 === 0
-              ? `Maximiliane Donaudampfschifffahrtsgesellschaftskapitänin ${index}`
-              : index % 3 === 1
-                ? `${"x".repeat(60)}${index}`
-                : `山田 花子 ${index}`,
-            (["read", "write", "admin"] as const)[index % 3] ?? "read",
+  : params.has("empty")
+    ? []
+    : params.has("worst")
+      ? [
+          person(1, "Mia Hoffmann", "admin"),
+          ...Array.from({ length: 40 }, (_, index) =>
+            person(
+              index + 10,
+              index % 3 === 0
+                ? `Maximiliane Donaudampfschifffahrtsgesellschaftskapitänin ${index}`
+                : index % 3 === 1
+                  ? `${"x".repeat(60)}${index}`
+                  : `山田 花子 ${index}`,
+              (["read", "write", "admin"] as const)[index % 3] ?? "read",
+            ),
           ),
-        ),
-      ]
-    : [
-        person(1, "Mia Hoffmann", "admin"),
-        person(2, "Jonas Weber", "write"),
-        {
-          id: "00000000-0000-4000-8000-000000000003",
-          principal: { type: "group", groupId: "30000000-0000-4000-8000-000000000003" },
-          displayName: "Logistik",
-          permission: "read",
-          createdAt: "2026-11-03T00:00:00.000Z",
-        },
-        {
-          id: "00000000-0000-4000-8000-000000000004",
-          principal: { type: "service_account", serviceAccountId: "20000000-0000-4000-8000-000000000004" },
-          displayName: "Lagerbot",
-          permission: "write",
-          serviceAccountKind: "agent",
-          createdAt: "2026-11-03T00:00:00.000Z",
-        },
-        person(5, "Lea Schmitt", "read"),
-      ];
+        ]
+      : params.has("long")
+        ? [
+            person(1, "Mia Hoffmann", "admin"),
+            person(2, "Jonas Weber", "admin"),
+            ...Array.from({ length: 50 }, (_, index) =>
+              person(index + 10, `${FIRST[index % FIRST.length]} ${LAST[(index * 7) % LAST.length]}`, index % 5 === 0 ? "write" : "read"),
+            ),
+            group(3, "Logistik", "read"),
+            group(4, "Einkauf", "write"),
+            group(5, "Buchhaltung", "read"),
+            group(6, "Lager Süd", "read"),
+            agent(4, "Lagerbot", "write"),
+            agent(5, "Belegprüfer", "read"),
+          ]
+        : [
+            person(1, "Mia Hoffmann", "admin"),
+            person(2, "Jonas Weber", "write"),
+            person(5, "Lea Schmitt", "read"),
+            group(3, "Logistik", "read"),
+            agent(4, "Lagerbot", "write"),
+            ...(params.has("code") ? [code] : []),
+          ];
+/** What a Grids app inherits from its base: shown read-only with a link there. */
+const inherited = params.has("inherited")
+  ? [
+      {
+        from: "Base Einkauf",
+        href: "/app/grids/bases/einkauf/settings#access",
+        entries: [person(2, "Jonas Weber", "admin"), person(6, "Noah Becker", "write"), group(7, "Einkauf", "read")],
+      },
+    ]
+  : undefined;
+const groupSizes: Record<string, string> = {
+  Logistik: "14 Personen",
+  Einkauf: "12 Personen",
+  Buchhaltung: "5 Personen",
+  "Lager Süd": "9 Personen",
+};
 
 const directory = [
   {
@@ -108,24 +155,31 @@ let next = 100;
 page.openShare = () => {
   page.result = undefined;
   void openAccessDialog({
-    resourceName: params.has("notebook") ? "Protokolle Vorstand" : "Lager Nord",
+    resourceName: params.has("notebook") ? "Protokolle Vorstand" : params.has("inherited") ? "Bestellungen" : "Lager Nord",
     // a subtitle only where it adds something: the app is named by the page behind
-    subtitle: params.has("notebook") ? undefined : "Gemeinsamer Bereich der Logistik",
-    findServiceAccount: params.has("notebook")
-      ? async (handle: string) =>
+    subtitle: params.has("notebook") ? undefined : params.has("inherited") ? "App in der Base Einkauf" : "Gemeinsamer Bereich der Logistik",
+    findServiceAccount: params.has("nohandle")
+      ? undefined
+      : async (handle: string) =>
           handle === "code-7k2q9m4xwt"
             ? {
                 principal: { type: "service_account", serviceAccountId: "20000000-0000-4000-8000-000000000009" },
                 display: { displayName: "Code von Protokolle Vorstand", serviceAccountKind: "code" },
                 description: "Dienstkonto eines Notizbuchs",
               }
-            : null
-      : undefined,
-    initialEntries: entries,
+            : null,
+    ...(params.has("loadFails")
+      ? { loadEntries: () => Promise.reject(new Error("offline")) }
+      : params.has("loading")
+        ? { loadEntries: () => new Promise<AccessEntry[]>(() => {}) }
+        : { initialEntries: entries }),
+    inherited,
+    entryDetail: (entry) => (entry.principal.type === "group" ? groupSizes[entry.displayName ?? ""] : undefined),
     canEdit: !params.has("readonly"),
     allowPublic: params.has("public"),
     publicLink: params.has("public") ? "https://cloud.example.org/s/lager-nord" : undefined,
     grantAccess: async (principal: Principal, permission) => {
+      if (params.has("saveFails")) throw new Error("offline");
       page.calls.push({ grant: principal, permission });
       next += 1;
       return { id: `00000000-0000-4000-8000-000000000${next}`, principal, permission, createdAt: "2026-11-26T00:00:00.000Z" };

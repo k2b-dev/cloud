@@ -107,56 +107,114 @@ const shoot = async (page: Page, name: string) => {
   await page.screenshot({ path: join(shots!, `${name}.png`) });
 };
 
-for (const width of [1440, 390]) {
-  test.skipIf(!shots)(
-    `notebook ${width}`,
-    async () => {
-      const { page, dialog } = await open(width, "?notebook&de");
-      try {
-        await dialog.getByText("Mia Hoffmann").first().waitFor();
-        await shoot(page, `01-notebook-${width}`);
-        await dialog.getByRole("searchbox").fill("zz");
-        await dialog.getByText("Niemand heißt", { exact: false }).waitFor();
-        await shoot(page, `02-notebook-nobody-${width}`);
-        await dialog.getByRole("searchbox").fill("noah");
-        await dialog.getByText("Noah Becker").first().waitFor();
-        await shoot(page, `03-notebook-search-${width}`);
-        await dialog.locator('[data-k2-part="Row"]').filter({ hasText: "Noah Becker" }).getByRole("button", { name: "Hinzufügen" }).click();
-        const services = dialog.getByRole("region", { name: /Dienstkonten/ });
-        await services.getByRole("button", { name: "Dienstkonto hinzufügen" }).click();
-        const handle = services.getByRole("textbox", { name: "Kennung des Dienstkontos" });
-        await handle.fill("code-7k2q9m4xwt");
-        await handle.press("Enter");
-        await services.getByText("Code von Protokolle Vorstand").waitFor();
-        await shoot(page, `04-notebook-handle-${width}`);
-        await services.getByRole("button", { name: "Dienstkonto hinzufügen" }).click();
-        // what changes, in view: the dialog's body scrolls to it, as a person reads before saving
-        const changes = dialog.getByRole("region", { name: /Was sich ändert/ });
-        await changes.waitFor();
-        await changes.evaluate((section) => section.scrollIntoView({ block: "end" }));
-        await shoot(page, `05-notebook-staged-${width}`);
-      } finally {
-        await page.close();
-      }
+const row = (dialog: ReturnType<Page["getByRole"]>, name: string) => dialog.locator('[data-k2-part="Row"]').filter({ hasText: name });
+/** The level menu of one row: its button says the level, the row says whose it is. */
+const levelButton = (page: Page, name: string) =>
+  row(page.getByRole("dialog"), name).getByRole("button", { name: /^(Ansehen|Bearbeiten|Verwalten)/ });
+
+/** Adds Noah, gives Lea Bearbeiten and removes Jonas: three staged changes, as a person makes them. */
+const stage = async (page: Page, dialog: ReturnType<Page["getByRole"]>) => {
+  await dialog.getByRole("searchbox").fill("noah");
+  await dialog.getByRole("button", { name: /Noah Becker/ }).click();
+  await row(dialog, "Noah Becker").getByText("Neu").waitFor();
+  await levelButton(page, "Lea Schmitt").click();
+  await page.getByRole("menuitemradio", { name: /Bearbeiten/ }).click();
+  await levelButton(page, "Jonas Weber").click();
+  await page.getByRole("menuitem", { name: /Entfernen/ }).click();
+  await row(dialog, "Jonas Weber").getByRole("button", { name: "Rückgängig" }).waitFor();
+};
+
+/** Each state of the editor, as the mockup shows it: name, address and what happens before the picture. */
+const states: [string, string, (page: Page, dialog: ReturnType<Page["getByRole"]>) => Promise<void>][] = [
+  ["01-wer-hat-zugriff", "?de&code", async () => {}],
+  [
+    "02-suche",
+    "?de",
+    async (_page, dialog) => {
+      await dialog.getByRole("searchbox").fill("no");
+      await dialog.getByText("Noah Becker").first().waitFor();
     },
-    60_000,
-  );
-  for (const [name, query] of [
-    ["06-space", "?de"],
-    ["07-space-readonly", "?de&readonly"],
-    ["08-space-public", "?de&public"],
-    ["09-worst", "?de&worst"],
-  ] as const)
+  ],
+  [
+    "03-kennung",
+    "?de",
+    async (_page, dialog) => {
+      await dialog.getByRole("searchbox").fill("code-7k2q9m4xwt");
+      await dialog.getByText("Code von Protokolle Vorstand").first().waitFor();
+    },
+  ],
+  [
+    "04-niemand",
+    "?de",
+    async (_page, dialog) => {
+      await dialog.getByRole("searchbox").fill("zz");
+      await dialog.getByText("Niemand heißt", { exact: false }).waitFor();
+    },
+  ],
+  [
+    "05-stufe-aendern",
+    "?de",
+    async (page) => {
+      await levelButton(page, "Lea Schmitt").click();
+      await page.getByRole("menu").waitFor();
+    },
+  ],
+  [
+    "06-letzter-verwalter",
+    "?de",
+    async (page) => {
+      await levelButton(page, "Mia Hoffmann").click();
+      await page.getByRole("menu").waitFor();
+    },
+  ],
+  ["07-entwurf", "?de", stage],
+  [
+    "08-entwurf-was-sich-aendert",
+    "?de",
+    async (page, dialog) => {
+      await stage(page, dialog);
+      const changes = dialog.getByRole("region", { name: /Was sich ändert/ });
+      await changes.evaluate((section) => section.scrollIntoView({ block: "end" }));
+    },
+  ],
+  [
+    "09-speichern-fehlgeschlagen",
+    "?de&saveFails",
+    async (page, dialog) => {
+      await dialog.getByRole("searchbox").fill("noah");
+      await dialog.getByRole("button", { name: /Noah Becker/ }).click();
+      await dialog.getByRole("button", { name: "Speichern" }).click();
+      await dialog.getByText("Nicht gespeichert", { exact: false }).waitFor();
+    },
+  ],
+  [
+    "10-geerbt",
+    "?de&inherited",
+    async (_page, dialog) => {
+      const inherited = dialog.getByRole("region", { name: /Geerbt/ });
+      await inherited.evaluate((section) => section.scrollIntoView({ block: "end" }));
+    },
+  ],
+  ["11-lange-liste", "?de&long", async () => {}],
+  ["12-leer", "?de&empty", async () => {}],
+  [
+    "13-laden-fehlgeschlagen",
+    "?de&loadFails",
+    async (_page, dialog) => {
+      await dialog.getByText("konnte nicht geladen werden", { exact: false }).waitFor();
+    },
+  ],
+  ["14-nur-ansehen", "?de&readonly", async () => {}],
+];
+
+for (const width of [1440, 390])
+  for (const [name, query, act] of states)
     test.skipIf(!shots)(
       `${name} ${width}`,
       async () => {
         const { page, dialog } = await open(width, query);
         try {
-          await dialog.getByText("Mia Hoffmann").first().waitFor();
-          if (query.includes("public")) {
-            await dialog.getByRole("switch", { name: /Öffentlich/ }).check({ force: true });
-            await dialog.getByText("https://cloud.example.org/s/lager-nord").waitFor();
-          }
+          await act(page, dialog);
           await shoot(page, `${name}-${width}`);
         } finally {
           await page.close();
@@ -164,4 +222,3 @@ for (const width of [1440, 390]) {
       },
       60_000,
     );
-}
