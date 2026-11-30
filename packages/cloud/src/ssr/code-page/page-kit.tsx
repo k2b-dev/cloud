@@ -232,6 +232,7 @@ export const versionStatus = (
   active: CodePageVersion | null,
   t: CodePageMessages,
 ): { tone: Tone; icon: string; label: string } => {
+  if (version.status === "revoked") return { tone: "danger", icon: "ti ti-shield-x", label: t.approvalRevoked };
   if (version.active) return { tone: "ok", icon: "ti ti-circle-check", label: t.vOn };
   switch (version.status) {
     case "pending":
@@ -260,6 +261,7 @@ export const versionStatusWords = (t: CodePageMessages) => [
   t.vWaiting,
   t.vChanges,
   t.vRejected,
+  t.approvalRevoked,
   t.vWithdrawn,
   t.vReplaced,
 ];

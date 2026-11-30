@@ -108,6 +108,14 @@ const resolveLocal = (from: string, specifier: string): string | null => {
 };
 
 /**
+ * Cloud's frames that are a v2 primitive with Cloud's own parts in it: an admin screen's `AdminWorkspace` is the
+ * `Workspace` with the admin bar as its sidebar, so what stands in its slots (`top`, `head`) stands in a Workspace.
+ */
+const CLOUD_FRAMES: Record<string, V2Exports> = {
+  "@k2b/cloud/ssr/islands": { names: new Map([["AdminWorkspace", "Workspace"]]), star: false },
+};
+
+/**
  * Cloud's frames whose content is a drawing surface like `Canvas`, with the attribute that makes it one: the Empfang
  * column of `MinimalLayout reception` holds one visitor task drawn from its approved mockup, so what stands in it is
  * free. Importing the frame alone does not make a file a v2 screen.
@@ -157,6 +165,8 @@ const bindingsOf = (file: string, sourceFile: ts.SourceFile, readModule: (path: 
       // A side-effect import loads v2 as well; a type-only import does not.
       if (!clause) usesV2 = true;
       offered = all;
+    } else if (CLOUD_FRAMES[specifier]) {
+      offered = CLOUD_FRAMES[specifier];
     } else if (specifier.startsWith(".")) {
       const target = resolveLocal(file, specifier);
       const text = target ? readModule(target) : null;

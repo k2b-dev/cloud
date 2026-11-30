@@ -99,6 +99,10 @@ draws its thin scrollbar in the same color. Touch screens keep their native
 overlay scrollbars, and forced colors mode keeps the system scrollbars. The
 document keeps the browser's own scrollbar.
 
+UI v2 draws the same scrollbar inside `.k2-ui`, from the same rule in
+`v2.css`, so a page that loads `v2.css` alone looks the same as a page in the
+Cloud shell. Its thumb takes the v2 neutral (`--k2-n500`) of the current theme.
+
 Applications do not style scrollbars. Do not set `scrollbar-width`,
 `scrollbar-color`, or `::-webkit-scrollbar` rules of your own. Chromium
 ignores the shared rule for an element that has either property, so one
