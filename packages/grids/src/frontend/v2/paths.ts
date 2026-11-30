@@ -17,3 +17,6 @@ export const v2Paths = {
     `${GRIDS_V2_BASE}/${base}/${table}/konfiguration${tab === "felder" ? "" : `/${tab}`}${field ? `?field=${encodeURIComponent(field)}` : ""}`,
   page: (base: string, page: string) => `${GRIDS_V2_BASE}/${base}/seiten/${page}`,
 };
+
+/** Grids' own colour (`appearance.accent` in `src/config.ts`): the marks of its tables in the sidebar. */
+export const GRIDS_ACCENT = "#008f4c";

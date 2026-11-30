@@ -1,9 +1,10 @@
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
-import { INVOICE_VIEWS } from "./_fixtures/rechnungen";
+import { INVOICE_VIEWS, invoiceDetail, neighboursOf } from "./_fixtures/rechnungen";
 import { PEOPLE, TABLE_CONFIGS, WERKSTATT } from "./_fixtures/werkstatt";
 import FieldsScreen from "./config/FieldsScreen";
 import { GRIDS_V2_BASE } from "./paths";
+import RecordScreen from "./record/RecordScreen";
 import { invoicePage } from "./table/data";
 import { invoiceQuery } from "./table/query";
 import TableScreen from "./table/TableScreen";
@@ -26,6 +27,8 @@ render(
           const state = invoiceQuery("de").parse(params).state;
           return <TableScreen base={WERKSTATT} config={config} views={INVOICE_VIEWS} state={state} page={invoicePage(state)} />;
         })()
+      ) : area !== undefined && area !== "konfiguration" && config && invoiceDetail(area) ? (
+        <RecordScreen base={WERKSTATT} config={config} detail={invoiceDetail(area)!} neighbours={neighboursOf(area)} />
       ) : area === "konfiguration" && config ? (
         <FieldsScreen base={WERKSTATT} config={config} field={params.get("field") ?? undefined} person={{ ...PEOPLE.anna }} />
       ) : (

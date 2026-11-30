@@ -4,7 +4,7 @@ import { type Action, Canvas, Icon, Menu, type MenuEntry, Nav, type NavGroup, us
 import type { JSX } from "solid-js";
 import { v2Messages } from "../messages";
 import type { Base } from "../model";
-import { v2Paths } from "../paths";
+import { GRIDS_ACCENT, v2Paths } from "../paths";
 
 export type GridsV2FrameProps = {
   base: Base;
@@ -34,6 +34,7 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
       items: group.places.map((place) => ({
         label: place.name,
         icon: place.icon,
+        color: GRIDS_ACCENT,
         count: place.count,
         href: v2Paths.table(props.base.id, place.id),
         current: props.current === place.id,

@@ -2,6 +2,7 @@ import { type AuthContext, auth, middleware } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { app, ssr } from "../../config";
 import configPage from "./config/page";
+import recordPage from "./record/page";
 import tablePage from "./table/page";
 
 /**
@@ -17,5 +18,6 @@ export const v2PageRoutes = new Hono<AuthContext>()
   .get("/:baseId/:tableId/konfiguration", auth.requireRole("user", ssr.access), ...configPage)
   .get("/:baseId/:tableId/konfiguration/:tab", auth.requireRole("user", ssr.access), ...configPage)
   .get("/:baseId/:tableId", auth.requireRole("user", ssr.access), ...tablePage)
+  .get("/:baseId/:tableId/:recordId", auth.requireRole("user", ssr.access), ...recordPage)
   // nothing else of v2 falls through to the old pages
   .get("*", auth.requireRole("*"), (c) => ssr.error(c, 404));

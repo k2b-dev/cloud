@@ -180,3 +180,98 @@ export const INVOICE_VIEWS: View[] = [
 ];
 
 export { PEOPLE };
+
+/** A person or group a record names; a deleted one stays as its id and shows as deleted. */
+export type Principal = { kind: "account" | "group"; name?: string; initials?: string; color?: string };
+
+/** One row of the list "Positionen": plain decimal strings, as the engine stores scaled integers. */
+export type InvoiceLine = { bezeichnung: string; menge: string; einzelpreis: string; ustSatz: string };
+
+/** What the Verlauf of a record says, newest first. */
+export type HistoryEntry = { who: { name: string; initials?: string; color?: string; code?: boolean }; what: string; when: string };
+
+/** The fields of an invoice record beyond its row in the table, as the record view shows them. */
+export type InvoiceDetail = {
+  invoice: Invoice;
+  leistungsdatum?: string;
+  bestellnummer: string;
+  zustaendig: Principal[];
+  lines: InvoiceLine[];
+  /** USt and Brutto as the base's automation "USt berechnen" last computed them, in cents; undefined before it ran. */
+  computed?: { ust: number; brutto: number; by: string };
+  bezahlt: number;
+  files: { pdf?: string; eRechnung?: string };
+  created: { at: string; by: string };
+  history: HistoryEntry[];
+  /** A rule of the table this record breaks when it is saved as it is (the fixtures' stand-in for the engine's checks). */
+  rule?: { field: string; message: string };
+};
+
+const anna = { name: "Anna Roth", initials: "AR", color: "#0f766e" };
+
+/** The records the mockup opens; every other invoice shows its row's values with three lines. */
+const DETAILS: Record<string, Omit<InvoiceDetail, "invoice">> = {
+  "re-mia": {
+    leistungsdatum: "2026-11-30",
+    bestellnummer: "",
+    zustaendig: [{ kind: "account", ...anna }, { kind: "group", name: "Büro" }, { kind: "account" }],
+    lines: [
+      { bezeichnung: "Arbeitszeit Inspektion", menge: "2.500", einzelpreis: "84.0336", ustSatz: "19.00" },
+      { bezeichnung: "Kabelbinder schwarz", menge: "3.000", einzelpreis: "0.3333", ustSatz: "19.00" },
+      { bezeichnung: "Fahrradkarte Bodensee", menge: "2.000", einzelpreis: "6.2400", ustSatz: "7.00" },
+    ],
+    computed: { ust: 4_055, brutto: 25_787, by: "Code von Werkstatt" },
+    bezahlt: 0,
+    files: {},
+    created: { at: "heute 09:58", by: anna.name },
+    history: [
+      {
+        who: { name: "Code von Werkstatt", code: true },
+        what: "hat USt und Brutto berechnet",
+        when: "heute, 10:12 · Automation „USt berechnen“",
+      },
+      { who: anna, what: "hat Zeile 3 in Positionen geändert", when: "heute, 10:12 · Menge 2,000 → 1,000" },
+      { who: anna, what: "hat 3 Zeilen in Positionen hinzugefügt", when: "heute, 10:01" },
+      { who: anna, what: "hat die Rechnung angelegt", when: "heute, 09:58" },
+    ],
+  },
+  "re-campus": {
+    leistungsdatum: "2026-11-28",
+    bestellnummer: "",
+    zustaendig: [{ kind: "account", ...anna }],
+    lines: [{ bezeichnung: "Kaffeemaschinen-Lastenrad, Wartung", menge: "1.000", einzelpreis: "812.6100", ustSatz: "19.00" }],
+    computed: { ust: 15_440, brutto: 96_701, by: "Code von Werkstatt" },
+    bezahlt: 0,
+    files: {},
+    created: { at: "am 28.11.", by: anna.name },
+    history: [{ who: anna, what: "hat die Rechnung angelegt", when: "28.11., 15:40" }],
+    rule: { field: "bestellnummer", message: "Campus-Café Nord braucht immer eine Bestellnummer." },
+  },
+};
+
+/** The record view's data of an invoice, or undefined when the table has no such record. */
+export const invoiceDetail = (id: string): InvoiceDetail | undefined => {
+  const invoice = INVOICES.find((row) => row.id === id);
+  if (!invoice) return undefined;
+  const known = DETAILS[id];
+  if (known) return { invoice, ...known };
+  const net = invoice.net.toString().padStart(3, "0");
+  return {
+    invoice,
+    leistungsdatum: invoice.date,
+    bestellnummer: "",
+    zustaendig: [{ kind: "account", ...anna }],
+    lines: [{ bezeichnung: "Werkstattleistung", menge: "1.000", einzelpreis: `${net.slice(0, -2)}.${net.slice(-2)}00`, ustSatz: "19.00" }],
+    computed: invoice.gross !== undefined ? { ust: invoice.vat ?? 0, brutto: invoice.gross, by: "Code von Werkstatt" } : undefined,
+    bezahlt: (invoice.gross ?? 0) - (invoice.open ?? 0),
+    files: invoice.number ? { pdf: `${invoice.number.toLowerCase()}.pdf`, eRechnung: `${invoice.number.toLowerCase()}.xml` } : {},
+    created: { at: invoice.date, by: anna.name },
+    history: [{ who: anna, what: "hat die Rechnung angelegt", when: invoice.date }],
+  };
+};
+
+/** The records before and after one in the table's order (newest first), for the head's arrows. */
+export const neighboursOf = (id: string) => {
+  const index = INVOICES.findIndex((row) => row.id === id);
+  return { previous: INVOICES[index - 1]?.id, next: index >= 0 ? INVOICES[index + 1]?.id : undefined };
+};
