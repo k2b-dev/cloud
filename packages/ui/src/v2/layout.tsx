@@ -124,26 +124,30 @@ export type SeamProps = {
  * `Pane.Split`: the 1 px line, blue with its pill on hover and focus, a separator that a drag or the keys move (8 px,
  * Shift 64; Home and End to the minimum and the most; Enter and a double click back to the default). The column
  * before it has the width `value`; the layout clamps it as it likes, the grip reads the width the column has. Place
- * it between the two columns, as their row's child.
+ * it between the two columns, as their row's child; its root is one 1 px column of that row.
  */
 export const Seam = (props: SeamProps) => (
-  <PaneSeam
-    grip={{
-      label: props.label,
-      width: { min: props.min, default: props.reset },
-      value: () => props.value,
-      onChange: (px) => props.onChange(px),
-      direction: () => 1,
-      measure: (grip) => {
-        const seam = grip.parentElement;
-        const column = seam?.previousElementSibling;
-        const row = seam?.parentElement;
-        if (!column || !row) return undefined;
-        const now = column.getBoundingClientRect().width;
-        return now > 0 ? { now, max: props.max(row) } : undefined;
-      },
-    }}
-  />
+  // its own root, so the seam inside stays an inner part of a primitive (scripts/v2-parts.ts), as in a Pane.Split
+  <div class="k2-seam-host" data-k2-part="Seam">
+    <PaneSeam
+      grip={{
+        label: props.label,
+        width: { min: props.min, default: props.reset },
+        value: () => props.value,
+        onChange: (px) => props.onChange(px),
+        direction: () => 1,
+        measure: (grip) => {
+          // grip → seam → this root, which stands between the two columns of the row
+          const host = grip.parentElement?.parentElement;
+          const column = host?.previousElementSibling;
+          const row = host?.parentElement;
+          if (!column || !row) return undefined;
+          const now = column.getBoundingClientRect().width;
+          return now > 0 ? { now, max: props.max(row) } : undefined;
+        },
+      }}
+    />
+  </div>
 );
 
 /** How much `element` can give: its rendered width above its own minimum. */

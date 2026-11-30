@@ -570,6 +570,13 @@
   align-self: stretch;
   background: var(--k2-line);
 }
+/* Seam: the root of a public seam in a row a layout of its own places (a grid): one 1 px column that the seam fills */
+.k2-ui .k2-seam-host {
+  display: flex;
+  width: 1px;
+  min-height: 0;
+  align-self: stretch;
+}
 .k2-ui .k2-grip {
   --k2-pill: var(--k2-n100);
   --k2-pill-edge: var(--k2-line-control);
