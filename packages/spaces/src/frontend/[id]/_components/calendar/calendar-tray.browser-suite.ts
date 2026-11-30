@@ -672,7 +672,9 @@ describe(`Spaces task tray in ${browserName}`, () => {
   test("fits Today, the views, and New event in one header row on tablets and on a phone, where the views are a menu", async () => {
     for (const view of [phone, tablet, { width: 1366, height: 1024, touch: true }, desktop]) {
       const page = await open(view);
-      const rows = await page.locator(".k2b-calendar-header__actions a, .k2b-calendar-header__actions button").evaluateAll((elements) => {
+      // Today leads the arrows; the views and New event are the header's actions.
+      const controls = ".k2b-calendar-header__today, .k2b-calendar-header__actions a, .k2b-calendar-header__actions button";
+      const rows = await page.locator(controls).evaluateAll((elements) => {
         // The shortcuts button only shows where a keyboard is likely.
         const boxes = (list: Element[]) => list.map((element) => element.getBoundingClientRect()).filter((rect) => rect.width > 0);
         const oneRow = (rects: DOMRect[]) => Math.max(...rects.map((rect) => rect.top)) < Math.min(...rects.map((rect) => rect.bottom));

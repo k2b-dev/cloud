@@ -134,7 +134,7 @@ describe("queued messages", () => {
   test("the row previews the next entry with its source; the list names each source right behind the text", () => {
     const markup = html({ entries: [ENTRIES[1]!, ENTRIES[2]!] });
     expect(markup).toContain('class="assistant-queue__head"');
-    expect(visibleText(markup)).toContain("Automation „Morgen-Briefing“");
+    expect(visibleText(markup)).toContain("Code „Morgen-Briefing“");
     expect(visibleText(markup)).toContain("Chat „Messe Köln“");
     expect(markup).toMatch(
       /class="assistant-queue__text" title="Briefing für Montag">Briefing für Montag<\/span><span class="assistant-queue__origin">/,
