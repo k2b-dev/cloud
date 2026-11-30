@@ -87,7 +87,7 @@ function tokens(text: string, labels: Map<string, string>): Token[] {
       continue;
     }
     const rest = /^[\p{L}\p{N}_.\-]+/u.exec(text.slice(i))?.[0] ?? char;
-    throw new FormulaWordsError("name", `„${rest}“ ist kein Feld`);
+    throw new FormulaWordsError("name", `${rest} is no field`);
   }
   return out;
 }
@@ -95,7 +95,7 @@ function tokens(text: string, labels: Map<string, string>): Token[] {
 /** The formula tree of `text`; `labels` maps each label a formula may name to its field identifier. */
 export function parseFormulaWords(text: string, labels: Map<string, string>): Formula {
   const list = tokens(text, labels);
-  if (list.length === 0) throw new FormulaWordsError("expression", "Die Formel ist leer");
+  if (list.length === 0) throw new FormulaWordsError("expression", "the formula is empty");
   let at = 0;
   const peek = () => list[at];
   const isOp = (value: string) => {
@@ -103,7 +103,7 @@ export function parseFormulaWords(text: string, labels: Map<string, string>): Fo
     return token?.kind === "op" && token.value === value;
   };
   const expect = (value: string) => {
-    if (!isOp(value)) throw new FormulaWordsError("expression", `„${value}“ fehlt`);
+    if (!isOp(value)) throw new FormulaWordsError("expression", `${value} is missing`);
     at++;
   };
   /** Same operators in a row become one node: a + b + c is add(a, b, c). */
@@ -112,7 +112,7 @@ export function parseFormulaWords(text: string, labels: Map<string, string>): Fo
 
   const primary = (): Formula => {
     const token = peek();
-    if (!token) throw new FormulaWordsError("expression", "Die Formel endet zu früh");
+    if (!token) throw new FormulaWordsError("expression", "the formula ends too early");
     at++;
     if (token.kind === "num") return { const: token.value };
     if (token.kind === "ref") return { ref: token.name };
@@ -141,7 +141,7 @@ export function parseFormulaWords(text: string, labels: Map<string, string>): Fo
       return inner;
     }
     if (token.value === "-") return { op: "sub", args: [{ const: "0" }, primary()] };
-    throw new FormulaWordsError("expression", `„${token.value}“ steht an falscher Stelle`);
+    throw new FormulaWordsError("expression", `${token.value} is out of place`);
   };
   const product = (): Formula => {
     let left = primary();
@@ -164,7 +164,7 @@ export function parseFormulaWords(text: string, labels: Map<string, string>): Fo
   };
   const comparison = (): Formula => {
     const left = sum();
-    if (!isOp(">") && !isOp("=")) throw new FormulaWordsError("expression", "Die Bedingung braucht > oder =");
+    if (!isOp(">") && !isOp("=")) throw new FormulaWordsError("expression", "a condition needs > or =");
     const op = isOp(">") ? "gt" : "eq";
     at++;
     return { op, args: [left, sum()] };
@@ -172,7 +172,7 @@ export function parseFormulaWords(text: string, labels: Map<string, string>): Fo
   const formula = sum();
   if (at < list.length) {
     const token = list[at]!;
-    throw new FormulaWordsError("expression", `„${token.kind === "op" ? token.value : "…"}“ steht an falscher Stelle`);
+    throw new FormulaWordsError("expression", `${token.kind === "op" ? token.value : "a name"} is out of place`);
   }
   return formula;
 }
