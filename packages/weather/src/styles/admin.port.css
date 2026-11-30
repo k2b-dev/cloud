@@ -1,7 +1,7 @@
 /* Ported under the MOCKUP-PORT standard (29.11.) from cloud-dev/core-admin-v2-settings v2, "Grundeinstellungen ›
    Allgemein": sections with a quiet head and a quiet line, setting rows with the name and its hint on the left and the
    control at a fixed width on the right; under 640 px of room the control goes under its name. Values map to @k2b/ui
-   v2 tokens where one exists. Mockup numbers without a token: the control column 300 px, the gap 24 px, the section
+   v2 tokens where one exists. Mockup numbers without a token: the rows at most 760 px wide, the control column 300 px, the gap 24 px, the section
    padding 28/24 px, the row padding 10 px. Scope: `.wx-admin`, inside the screen's Canvas; it reads tokens and never
    names a v2 class. */
 
@@ -16,6 +16,11 @@
 .wx-ad-sec {
   padding: 28px var(--k2-edge) 24px;
   border-bottom: 1px solid var(--k2-line);
+}
+/* the rows keep the mockup's column width (its settings stand beside a side column): name and value stay near each
+   other in a wide pane, while the section's line still reaches the edges */
+.wx-ad-sec > * {
+  max-width: 760px;
 }
 .wx-ad-sec:last-child {
   border-bottom: 0;
