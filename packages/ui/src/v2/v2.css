@@ -1860,6 +1860,18 @@
   color: var(--k2-subtle);
   font-variant-numeric: tabular-nums;
 }
+/* a quiet note after the count (Section meta), such as the day of a day list; it gives way first, cut with "…" */
+.k2-ui .k2-sh > .k2-sh-meta {
+  /* it takes only the room the title leaves (up to its own width), so the title never gives way for it */
+  flex: 1 1 0;
+  max-width: max-content;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
 .k2-ui .k2-sh > .k2-sh-end {
   margin-left: auto;
   display: flex;
@@ -2676,6 +2688,91 @@
 }
 .k2-ui .k2-table tr:last-child td {
   border-bottom: 0;
+}
+/* A task's tick (Row tick): a round face of 18 px in the lead, never the square box of a selection. Its check is
+   always there: the pointer over it shows it in the colour of done, done fills the face; nothing moves. A done row's
+   title is struck through and quiet. On a touch screen the box takes 44 px around the face. */
+.k2-ui .k2-tick {
+  position: relative;
+  display: inline-grid;
+  width: 18px;
+  height: 18px;
+}
+/* in a list of tasks every lead is as wide as the tick, so the titles of tasks and dates start in one line */
+.k2-ui .k2-list:has(> .k2-row > .k2-row-lead > .k2-tick) > .k2-row > .k2-row-lead {
+  min-width: 18px;
+}
+.k2-ui .k2-row[data-open] .k2-tick {
+  z-index: 1;
+}
+.k2-ui .k2-tick-face {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--k2-n400);
+  border-radius: var(--k2-r-round);
+  background: var(--k2-surface);
+  color: transparent;
+}
+.k2-ui .k2-tick-face > .k2-icon {
+  font-size: 12px;
+}
+@media (hover: hover) {
+  .k2-ui .k2-tick:hover > .k2-tick-face:not([data-checked]) {
+    border-color: var(--k2-ok);
+    color: var(--k2-ok);
+  }
+}
+.k2-ui .k2-tick-face[data-checked] {
+  border-color: var(--k2-ok);
+  background: var(--k2-ok);
+  color: var(--k2-white);
+}
+/* a tick the person may not change shows its state, dimmed, and takes no hover */
+.k2-ui .k2-tick-face[data-disabled] {
+  opacity: 0.5;
+}
+@media (hover: hover) {
+  .k2-ui .k2-tick:hover > .k2-tick-face[data-disabled]:not([data-checked]) {
+    border-color: var(--k2-n400);
+    color: transparent;
+  }
+}
+/* a change on its way: a ring turns around the face (outside its 18 px, so nothing moves); still for less motion */
+.k2-ui .k2-tick-face[data-saving] {
+  position: relative;
+}
+.k2-ui .k2-tick-face[data-saving]::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border: 1.5px solid var(--k2-ok);
+  border-top-color: transparent;
+  border-radius: var(--k2-r-round);
+  animation: k2-spin 900ms linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .k2-ui .k2-tick-face[data-saving]::after {
+    border-top-color: var(--k2-ok);
+    animation: none;
+  }
+}
+.k2-ui .k2-tick > .k2-mark-input:focus-visible + .k2-tick-face {
+  box-shadow: 0 0 0 3px var(--k2-blue-ring);
+}
+@media (pointer: coarse) {
+  .k2-ui .k2-tick > .k2-mark-input {
+    inset: -13px;
+    width: 44px;
+    height: 44px;
+  }
+}
+.k2-ui .k2-row[data-done] .k2-row-title {
+  color: var(--k2-subtle);
+  text-decoration: line-through;
+  text-decoration-color: var(--k2-n300);
 }
 /* "Now" between two rows (NowLine): a line of 1.5 px in the app's colour from edge to edge, centred on the boundary of
    the two rows (it covers their quiet line instead of doubling it), and the time at its start on the surface. The line
@@ -5199,13 +5296,35 @@
 .k2-ui .k2-color-preset[data-selected] {
   box-shadow: 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue);
 }
-/* a colour that is one of a few (ColorInput custom={false}): smaller swatches, so ten stand in a field's row */
+/* a colour that is one of a few (ColorInput custom={false}), such as a space's: smaller square swatches, as the colours
+   of a thing are, so ten stand in a field's row, after what they mark in the chosen colour (`preview`) */
+.k2-ui .k2-color[data-swatches-only] {
+  flex-direction: row;
+  align-items: flex-start;
+  max-width: none;
+}
+/* the first row of swatches stands beside the middle of the 32 px mark, also when the row must wrap; 22 px swatches
+   with a 7 px radius, 6 px apart (spaces-v2-mockup v7) */
 .k2-ui .k2-color[data-swatches-only] > .k2-color-swatches {
   gap: 6px;
+  padding-block: 5px;
 }
 .k2-ui .k2-color[data-swatches-only] .k2-color-preset {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+}
+.k2-ui .k2-color-preview {
+  display: flex;
+  flex: none;
+}
+.k2-ui .k2-color-preview > .k2-mk {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+.k2-ui .k2-color-preview > .k2-mk > .k2-icon {
+  font-size: 18px;
 }
 .k2-ui .k2-color-preset:focus-visible {
   outline: none;
@@ -7863,6 +7982,12 @@
      floating button repeats (`Button floats`) is not such a control; on the phone it leaves the head. A head search's
      words and its held menu keep it open, as above. */
   .k2-ui :is([data-slot="head"] > .k2-bar, .k2-bar[data-status-row]) > .k2-bar-end > [data-floats] {
+    display: none;
+  }
+  /* A host that repeats the page's menu "…" in a bar of its own (the Cloud shell's phone bar) marks the v2 scope with
+     `data-k2-host-menu`: the head's "…" (`Menu hosted`) then leaves the head, so its start keeps the room for its
+     views. Without that mark it stays. */
+  .k2-ui[data-k2-host-menu] [data-slot="head"] > .k2-bar > .k2-bar-end > [data-hosted] {
     display: none;
   }
   .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar > .k2-bar-end > .k2-input[data-search]:not(:focus-within, [data-filled], [data-held]) {
