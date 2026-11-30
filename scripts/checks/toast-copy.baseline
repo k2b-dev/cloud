@@ -113,8 +113,6 @@ packages/core/src/pages/admin/settings/_components/CoreSettingsForm.island.tsx |
 packages/core/src/pages/admin/settings/_components/LegacySettingsSection.tsx | untitled | t().legacyDeleted({ count: result.deleted.length })
 packages/editor/src/markdown/mermaid-viewport.tsx | untitled | t().exportFailed
 packages/editor/src/markdown/notebook-charts.tsx | untitled | t().copyFailed
-packages/filesv2/src/frontend/AdminShares.tsx | untitled | error instanceof Error ? error.message : a().actionFailed
-packages/filesv2/src/frontend/AdminShares.tsx | untitled | error instanceof Error ? error.message : b().revokeFailed
 packages/filesv2/src/frontend/Browser.tsx | untitled | [b().opCreated(result.entry.name), operation.summary].filter(Boolean).join(" · ")
 packages/filesv2/src/frontend/Browser.tsx | untitled | b().cursorReset
 packages/filesv2/src/frontend/Browser.tsx | untitled | b().hiddenLeftOut(input.hidden)

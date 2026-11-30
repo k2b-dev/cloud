@@ -24,8 +24,8 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { MinimalLayout } = await import("@k2b/cloud/ssr");
 const { PublicShareView } = await import("./PublicShareView");
 const { PublicFrame } = await import("./PublicFrame");
-const { PublicHead } = await import("./public.port");
-const { Button } = await import("@k2b/ui/v2");
+const { PublicColumn, PublicHead } = await import("./public.port");
+const { Button, Canvas, Pane } = await import("@k2b/ui/v2");
 const { PublicUploads } = await import("./PublicUploads");
 const { createBatch } = await import("./upload-batch");
 const { publicShareFacts } = await import("./public-facts");
@@ -187,12 +187,26 @@ const serverPage = async (state: State) => {
             return createComponent(PublicFrame, {
               org: "Werkstatt Kern",
               via: "· geteilt über Cloud",
-              label: "Belege November",
+              // the column PublicShareView places in the frame: a Pane with a Canvas that holds the reading column
               get children() {
-                return [
-                  createComponent(PublicHead, { icon: "inbox", title: "Belege November", sentence: "Lade hier Dateien hoch." }),
-                  createComponent(PublicUploads, { queue: uploadsUnderWay(), Button }),
-                ];
+                return createComponent(Pane, {
+                  label: "Belege November",
+                  get children() {
+                    return createComponent(Canvas, {
+                      label: "Belege November",
+                      get children() {
+                        return createComponent(PublicColumn, {
+                          get children() {
+                            return [
+                              createComponent(PublicHead, { icon: "inbox", title: "Belege November", sentence: "Lade hier Dateien hoch." }),
+                              createComponent(PublicUploads, { queue: uploadsUnderWay(), Button }),
+                            ];
+                          },
+                        });
+                      },
+                    });
+                  },
+                });
               },
             });
           return createComponent(PublicShareView, {

@@ -254,4 +254,15 @@ if (content) {
     content,
   );
 }
+/**
+ * `?modal`: the dialog opens from an app's modal settings, a native `<dialog>` shown with `showModal()`, as v1 settings
+ * dialogs are. Everything outside a modal dialog is inert, so the access dialog has to take input there too.
+ */
+if (params.has("modal")) {
+  const settings = document.createElement("dialog");
+  settings.setAttribute("aria-label", "Space settings");
+  settings.textContent = "Space settings";
+  document.body.append(settings);
+  settings.showModal();
+}
 page.openShare();

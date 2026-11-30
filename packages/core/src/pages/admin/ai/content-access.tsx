@@ -1,13 +1,10 @@
-import { openAccessDialog } from "@k2b/cloud/access/ui";
+import { openAccessDialog } from "@k2b/cloud/access/v2";
 import type { AiProjectAccess, AiSkillAccess } from "@k2b/cloud/ai";
 import { coreClient } from "@k2b/cloud/clients/core";
 import { AuthenticatedPrincipalSchema } from "@k2b/cloud/contracts";
-import { Button, InlineGuidance, NoticeCard } from "@k2b/ui";
+import { Failed, Loading, Row, Section } from "@k2b/ui/v2";
 import { createSignal, For, Match, Switch } from "solid-js";
 import { settingsMessages } from "../settings/_components/messages";
-
-// k2b-ui gap: v2 has no access editor; the platform's v1 access dialog (`openAccessDialog`) stands in for Skills and
-// Projects until one exists. This module holds no v2 import, so its v1 parts stay where they belong.
 
 type SettingsMessages = ReturnType<typeof settingsMessages.resolve>["t"];
 type ProjectContext = { state: "loading" } | { state: "failed" } | { state: "ready"; names: (string | null)[] };
@@ -19,19 +16,17 @@ export const readError = async (response: Pick<Response, "json">, fallback: stri
   return typeof message === "string" && message ? message : fallback;
 };
 
-/** The projects that include the Skill: context next to the direct access, loaded on its own with a retry. */
+/**
+ * The projects that include the Skill: context next to the direct access, read-only, loaded on its own with a retry.
+ * A section of the v2 access dialog, so it reads like the dialog's inherited access.
+ */
 const SkillProjects = (props: { context: () => ProjectContext; retry: () => void; t: SettingsMessages }) => (
   <Switch>
     <Match when={props.context().state === "loading"}>
-      <InlineGuidance loading>{props.t.loadingSkillProjects}</InlineGuidance>
+      <Loading rows={2} lines={1} />
     </Match>
     <Match when={props.context().state === "failed"}>
-      <InlineGuidance tone="warning" icon="ti ti-alert-triangle">
-        {props.t.skillProjectsUnavailable}{" "}
-        <Button size="xs" variant="text" onClick={() => props.retry()}>
-          {props.t.retry}
-        </Button>
-      </InlineGuidance>
+      <Failed text={props.t.skillProjectsUnavailable} onRetry={() => props.retry()} />
     </Match>
     <Match
       when={(() => {
@@ -40,11 +35,9 @@ const SkillProjects = (props: { context: () => ProjectContext; retry: () => void
       })()}
     >
       {(names) => (
-        <NoticeCard tone="info" title={props.t.skillProjectAccessTitle} detail={props.t.skillProjectAccessHelp}>
-          <ul class="flex flex-col gap-1">
-            <For each={names()}>{(name) => <li>{name ?? props.t.skillProjectUnavailable}</li>}</For>
-          </ul>
-        </NoticeCard>
+        <Section title={props.t.skillProjectAccessTitle} count={names().length} summary={props.t.skillProjectAccessHelp}>
+          <For each={names()}>{(name) => <Row icon="folder" lines={[name ?? props.t.skillProjectUnavailable]} />}</For>
+        </Section>
       )}
     </Match>
   </Switch>
