@@ -353,7 +353,8 @@ test("pages that need no data return html that passes Cloud's quality gate", asy
   }
   expect(failures).toEqual([]);
   expect(rendered).toBeGreaterThan(3);
-});
+  // Each page goes through the gate's own process, one after another; that process has 10 seconds per page.
+}, 60_000);
 
 test("every capability and event the skill names exists in the generated SDK", () => {
   const known = new Set([
