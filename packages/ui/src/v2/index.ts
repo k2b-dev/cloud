@@ -37,6 +37,7 @@ export {
   type NoticeProps,
   Path,
   type PathProps,
+  type RecordFact,
   RecordHead,
   type RecordHeadProps,
   type RecordId,
@@ -102,6 +103,8 @@ export {
   TagsInput,
   type TagsInputProps,
 } from "./controls";
+// The deeds of a page that cannot be taken back, framed at its end.
+export { type DangerItem, DangerZone, type DangerZoneProps } from "./danger-zone";
 // A month of days to pick one from (with a time for points in time); DateInput opens it.
 export { DatePicker, type DatePickerProps } from "./date-picker";
 export { type DescribeV2Options, describeV2 } from "./describe";
@@ -109,6 +112,8 @@ export { type DescribeV2Options, describeV2 } from "./describe";
 export { createDraft, type Draft, sameValue } from "./draft";
 // the error fallback of every island: a module of its own, which loads no other part
 export { Failed, type FailedProps } from "./failed";
+// the head of a page that answers with a number: a module of its own, so a page without it loads none of it
+export { type Figure, Figures, type FiguresProps } from "./figures";
 // Lists people filter, sort and group: the statements of a `defineListQuery` declaration, and values that load.
 export { FilterBar, type FilterBarProps, type FilterBarViews, ListOrder, type ListOrderProps, viewIcon } from "./filter-bar";
 export { HeadSearch } from "./head-search";

@@ -47,7 +47,8 @@ export const documentMarkdownMessages = i18n.define({
       chooseDocument: "Choose document",
       copied: "Copied",
       copyFailed: "Not copied",
-      resultFacts: ({ input, output }: { input: string; output: string }) => `${input} → ${output} Markdown · nothing stored`,
+      resultFacts: ({ format, input, output }: { format: string; input: string; output: string }) =>
+        `${format} · ${input} → ${output} Markdown · nothing stored`,
       lines: ({ count }: { count: number }) => (count === 1 ? "1 line" : `${count} lines`),
       converted: ({ filename }: { filename: string }) => `${filename} converted`,
       aboutDocuments:
@@ -92,7 +93,7 @@ export const documentMarkdownMessages = i18n.define({
       chooseDocument: "Dokument wählen",
       copied: "Kopiert",
       copyFailed: "Nicht kopiert",
-      resultFacts: ({ input, output }) => `${input} → ${output} Markdown · nichts gespeichert`,
+      resultFacts: ({ format, input, output }) => `${format} · ${input} → ${output} Markdown · nichts gespeichert`,
       lines: ({ count }) => (count === 1 ? "1 Zeile" : `${count} Zeilen`),
       converted: ({ filename }) => `${filename} umgewandelt`,
       aboutDocuments:
