@@ -432,7 +432,7 @@ export default function OAuthScreen(props: OAuthScreenProps) {
                     { label: t().deleteAction, icon: "trash", danger: true, onClick: () => void remove(client) },
                   ]}
                 />
-                <Button icon="pencil" keep onClick={() => start(client)}>
+                <Button icon="pencil" onClick={() => start(client)}>
                   {t().edit}
                 </Button>
               </Show>
@@ -815,7 +815,7 @@ export default function OAuthScreen(props: OAuthScreenProps) {
                 />
               </Show>
               <Show when={props.tab === "clients" && !nothingYet()}>
-                <Button variant="primary" icon="plus" onClick={() => start("new")}>
+                <Button variant="primary" icon="plus" floats onClick={() => start("new")}>
                   {t().newClient}
                 </Button>
               </Show>

@@ -119,6 +119,8 @@ import { dates, text } from "@k2b/stdlib";
 // Feed message timestamps
 dates.formatDateTimeRelative(msg.createdAt); // "now" / "4 minutes ago" / "yesterday"
 dates.formatDateTimeRelative(msg.createdAt, { locale: "de" }); // "vor 4 Minuten" / "gestern"
+// The quiet line under an activity entry: short, by calendar day in the reader's zone
+dates.formatDateTimeRelative(entry.at, { style: "short", locale, timeZone }); // "8 min. ago" / "Yesterday, 16:20"
 
 // Sidebar last-seen
 dates.formatDateRelative(user.lastSeen);     // "14:30" / "Mon" / "Mar 5, 2025"

@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { loadShellAssets, type ShellAssets } from "@k2b/cloud/testing";
+import { loadShellAssets, type ShellAssets } from "@k2b/cloud/ssr/shell-page.test-fixture";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
+import { cloudShellSheets } from "../../../../../scripts/fixtures/cloud-shell-sheets";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
 import { FAKE_SECRET, fixtureClient, NORMAL } from "./oauth-fixture-data";
 
@@ -52,7 +53,9 @@ let assets: ShellAssets;
 beforeAll(async () => {
   harness = await buildHarness();
   // the shell's own stylesheets, Plex fonts and icons, as the page loads them
-  assets = await loadShellAssets({ id: "oauth", css: resolve(import.meta.dir, "../../styles/app.css") });
+  assets = await loadShellAssets(
+    await cloudShellSheets({ id: "oauth", css: resolve(import.meta.dir, "../../styles/app.css") }, import.meta.dir),
+  );
   if (shots) mkdirSync(shots, { recursive: true });
   browser = await launchBrowser();
 }, launchHookMs);
@@ -187,16 +190,11 @@ describe("OAuth on v2", () => {
       }
     }
   };
-  // On the phone an open entry is a page of its own without a floating action; the layout check learns that in #4373.
-  const opensOnPhone = (row: [name: string, state: string, search: string, view: View]) => row[3] === phone && /[?&](client)=/.test(row[2]);
-
   test(
     "the screen keeps the v2 rules at 1440, 1024 and 390 px, with normal, worst-case and no data",
-    () => checkLayout(layoutCases.filter((row) => !opensOnPhone(row))),
+    () => checkLayout(layoutCases),
     300_000,
   );
-
-  test.todo("waits for #4373: the v2 rules at 390 px with an entry open", () => checkLayout(layoutCases.filter(opensOnPhone)));
 
   test("a new client needs a name, sends the contract it sent before, then shows its secret once", async () => {
     const { context, tab, errors, calls, bodies } = await open(desktop, "/admin/oauth");

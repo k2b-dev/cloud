@@ -75,7 +75,8 @@ export type Options = {
 
 const ignoredTestPaths = ["node_modules/", "dist/", "build/", "_ssr/"];
 const testFiles = new Bun.Glob("**/*.{test,spec}.{ts,tsx,js,jsx}");
-const integrationImport = /scripts\/fixtures\/test-infra/;
+/** How the runner recognizes an integration file; the `integration-discovery` rule holds test files to it. */
+export const integrationImport = /scripts\/fixtures\/test-infra/;
 const browserImport = /\/test\/browser["']/;
 /** A fresh WebKit needs seconds for this, so this budget only catches an engine that hangs; a suite's own limits stay untouched. */
 const browserWarmupMs = 120_000;
@@ -86,6 +87,15 @@ export const behaviorIgnore = "--path-ignore-patterns=**/*.behavior.test.*";
 
 /** The prediction a CI shard is planned to; the time between this and its budget is the margin for slow runners. */
 export const shardTargetMinutes = (browser?: boolean): number => (browser ? 11 : 15);
+
+/** How far a suite may run over its committed weight before its shard names it: #4386 hid 1.44x (693 s, 1000 s). */
+export const suiteDrift = 1.2;
+
+/** A suite that ran well above its own measured weight; the shard may still be green, but the plan no longer is. */
+export const suiteTimeNotice = (name: string, seconds: number, weight: number | undefined): string | undefined =>
+  weight === undefined || seconds <= weight * suiteDrift
+    ? undefined
+    : `::warning title=Test suite above its weight::${name} took ${seconds.toFixed(1)} s, ${(seconds / weight).toFixed(2)}x its ${weight} s in scripts/test-weights.json; refresh it with \`bun scripts/test-weights.ts --run <id>\` or split it`;
 
 /** A shard over its budget fails; one above the target stays green and asks for fresh weights before it fails. */
 export const shardTimeNotice = (label: string, minutes: number, maxMinutes: number | undefined, browser?: boolean): string | undefined => {
@@ -318,6 +328,40 @@ export const parseArgs = (argv: string[]): Options => {
 const descendantExitMs = 2_000;
 const descendantPollMs = 25;
 
+/**
+ * A suite runs in a session of its own. Processes still in that session after the suite exited inherited its output,
+ * and GitHub ends a step only when that output closes: one such process kept a unit shard running until the job
+ * timeout, although the runner had finished within its budget (#4748). Name them, so the leaking test can be found,
+ * and stop them. Where `ps` cannot list sessions, nothing is checked.
+ */
+export const stopLeftovers = (suite: string, session: number): number[] => {
+  const listed = Bun.spawnSync(["ps", "-eo", "pid=,sid=,stat=,args="], { stdout: "pipe", stderr: "pipe" });
+  if (listed.exitCode !== 0) return [];
+  const leftovers = listed.stdout
+    .toString()
+    .split("\n")
+    .flatMap((line) => {
+      const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line);
+      if (!match || Number(match[2]) !== session || match[3]!.startsWith("Z") || Number(match[1]) === process.pid) return [];
+      return [{ pid: Number(match[1]), args: match[4]! }];
+    });
+  if (leftovers.length === 0) return [];
+  const count = `${leftovers.length} process${leftovers.length === 1 ? "" : "es"}`;
+  console.error(
+    `::warning title=Test suite left processes running::${suite} left ${count} running after it exited; stopping ${leftovers
+      .map(({ pid, args }) => `${pid} (${args.slice(0, 200)})`)
+      .join(", ")}`,
+  );
+  for (const { pid } of leftovers) {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
+    }
+  }
+  return leftovers.map(({ pid }) => pid);
+};
+
 /** Stop a timed-out suite and its descendants before GitHub cancels the job without a runner error. */
 export const runTestCommand = async (suite: TestSuite, env: Record<string, string | undefined>, timeoutMs?: number): Promise<number> => {
   if (timeoutMs !== undefined && timeoutMs <= 0) throw new Error("test run exceeded its time budget");
@@ -421,6 +465,7 @@ export const runTestCommand = async (suite: TestSuite, env: Record<string, strin
       const reason = interrupted ? `test run interrupted by ${interrupted}` : "test run exceeded its time budget";
       throw new Error(survivors.length ? `${reason}; descendants still running after SIGKILL: ${survivors.join(", ")}` : reason);
     }
+    if (grouped) stopLeftovers(suite.name, child.pid);
     return code;
   } finally {
     clearTimeout(timer);
@@ -532,6 +577,12 @@ Example: bun run test --filter packages/core --filter packages/cloud`);
       if (warmup !== 0) throw new Error("browser warm-up failed");
     }
 
+    const table: Record<string, number> = options.integration
+      ? committedWeights.integration
+      : options.browser
+        ? committedWeights.browser
+        : committedWeights.unit;
+    const drifted: string[] = [];
     for (const suite of suites) {
       console.log(`\n=== ${suite.name} ===`);
       const started = performance.now();
@@ -545,7 +596,12 @@ Example: bun run test --filter packages/core --filter packages/cloud`);
         // Read it at once: CI Postgres drops a statement of a lost client after client_connection_check_interval.
         if (options.integration && env.CLOUD_TEST_DATABASE_URL) console.log(await describeDatabaseActivity(env.CLOUD_TEST_DATABASE_URL));
       }
-      console.log(`=== ${suite.name}: ${((performance.now() - started) / 1000).toFixed(1)}s`);
+      const seconds = (performance.now() - started) / 1000;
+      console.log(`=== ${suite.name}: ${seconds.toFixed(1)}s`);
+      // only a planned shard is measured against the table; a suite without its own entry has no weight to drift from
+      const weight = Object.hasOwn(table, suite.name) ? table[suite.name] : undefined;
+      const notice = options.shard && code === 0 ? suiteTimeNotice(suite.name, seconds, weight) : undefined;
+      if (notice) drifted.push(notice);
     }
 
     if (!options.integration && !options.browser && !hasIntegrationTarget()) {
@@ -560,6 +616,7 @@ Example: bun run test --filter packages/core --filter packages/cloud`);
     const overLimit = options.maxMinutes !== undefined && minutes > options.maxMinutes;
     const notice = shardTimeNotice(label, minutes, options.maxMinutes, options.browser);
     if (notice) console.log(notice);
+    for (const line of drifted) console.log(line);
     if (failed.length > 0) {
       console.error(`\nFailed test suites (${failed.length}): ${failed.join(", ")}`);
       process.exitCode = 1;

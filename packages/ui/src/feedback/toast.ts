@@ -193,9 +193,15 @@ type LiveToast = {
   held: () => boolean;
   pause: () => void;
   resume: () => void;
+  /** The same plain toast again: restarts the timer, says it once more, and returns the handle; otherwise null. */
+  renew: (description: string, options?: ToastOptions) => ToastHandle | null;
 };
 
 const liveToasts = new Set<LiveToast>();
+
+/** Nothing to act on and nothing running: a repeat of such a toast says only what it already shows. */
+const isPlain = (options?: ToastOptions): boolean =>
+  !options?.action && !options?.secondaryAction && !options?.link && (options?.progress ?? null) === null;
 
 /**
  * What keeps the stack fanned out and every timer paused: a card under a mouse or pen, keyboard focus in a card or
@@ -769,6 +775,9 @@ const showToast = (description: string, options?: ToastOptions): ToastHandle => 
   if (!initialContainer) {
     return { dismiss: () => {}, update: () => false };
   }
+  // The same words again, such as a second "Link copied", renew the toast in front instead of stacking a twin.
+  const renewed = Array.from(liveToasts).at(-1)?.renew(description, options);
+  if (renewed) return renewed;
   const toastMessages = resolveToastMessages();
   const doc = initialContainer.ownerDocument;
   // Focus returns here when a focused toast closes and no other toast can take it.
@@ -1067,6 +1076,21 @@ const showToast = (description: string, options?: ToastOptions): ToastHandle => 
     held: () => pointerHolds.has(toastElement) || focusHolds.has(toastElement),
     pause: pauseDismissTimer,
     resume: resumeDismissTimer,
+    renew: (nextDescription, nextOptions) => {
+      const same =
+        isPlain(nextOptions) &&
+        isPlain({ action: currentAction, secondaryAction: currentSecondary, link: currentLink, progress: currentProgress }) &&
+        (nextOptions?.variant ?? "default") === currentVariant &&
+        nextOptions?.title === currentTitle &&
+        nextDescription === currentDescription &&
+        nextOptions?.dismissLabel === dismissLabel;
+      if (!same) return null;
+      // The card stays as it is, so nothing moves or flickers; only its time starts again, and the repeat is heard.
+      explicitDuration = nextOptions?.duration;
+      resetDismissTimer();
+      say();
+      return handle;
+    },
   };
   liveToasts.add(live);
   promoteToTopLayer(initialContainer).appendChild(item.slot);

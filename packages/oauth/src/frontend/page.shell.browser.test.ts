@@ -5,12 +5,13 @@ import { join, resolve } from "node:path";
 import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
-import { loadShellAssets, openShellPage, type ShellAssets } from "@k2b/cloud/testing";
+import { loadShellAssets, openShellPage, type ShellAssets } from "@k2b/cloud/ssr/shell-page.test-fixture";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { Hono } from "hono";
 import type { Browser } from "playwright";
+import { cloudShellSheets } from "../../../../scripts/fixtures/cloud-shell-sheets";
 import { stubRailSnapshot } from "../../../../tests/fixtures/rail-snapshot";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/test/browser";
+import { launchBrowser, launchHookMs, settled } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { oauthService } from "../service";
 import {
@@ -152,7 +153,9 @@ let browser: Browser;
 let assets: ShellAssets;
 let harness: string;
 beforeAll(async () => {
-  assets = await loadShellAssets({ id: "oauth", css: resolve(import.meta.dir, "../styles/app.css") });
+  assets = await loadShellAssets(
+    await cloudShellSheets({ id: "oauth", css: resolve(import.meta.dir, "../styles/app.css") }, import.meta.dir),
+  );
   harness = await buildShellHarness();
   if (shots) mkdirSync(shots, { recursive: true });
   browser = await launchBrowser();
@@ -179,7 +182,6 @@ describe("OAuth in the Cloud shell", () => {
       // 1920 too: large screens grow the detail, not the rows
       for (const width of [1920, 1440, 1024, 390]) {
         const { context, tab, errors } = await openShellPage(browser, assets, {
-          errors: pageErrors,
           path: `/admin/oauth${search}`,
           html,
           width,
@@ -203,7 +205,6 @@ describe("OAuth in the Cloud shell", () => {
     const html = await firstHtml("", "normal");
     for (const width of [1440, 1024, 390]) {
       const { context, tab, errors } = await openShellPage(browser, assets, {
-        errors: pageErrors,
         path: "/admin/oauth",
         html,
         width,

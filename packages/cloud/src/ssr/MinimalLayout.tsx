@@ -5,6 +5,7 @@ import { registeredCoreRoutes } from "../_internal/runtime-watcher";
 import { getLocale } from "../server/locale";
 import { resolveAppPresentations } from "../shared/app-presentation";
 import { readThemePreferenceFromCookieHeader } from "../shared/theme";
+import { resolveCurrentApp } from "./app-appearance";
 import type { MinimalLayoutContext } from "./layout-context";
 import MinimalLayoutPreferences from "./MinimalLayoutPreferences.island";
 import MinimalLayoutPreferencesV2 from "./MinimalLayoutPreferencesV2.island";
@@ -32,48 +33,51 @@ export type MinimalLayoutProps = {
    */
   ui?: "v2";
   /**
-   * With `ui="v2"`: the page is one task to read and decide, such as a consent or a code to enter. Its one child, the
-   * workspace, stands as a column of 560 px, centred on the page background, so its words and its buttons stay
-   * together; on a phone it takes the whole width. Its last part draws no line under it. (Beside a Core older than its
-   * v2.css the page keeps the whole width.)
+   * With `ui="v2"`: from 768 px the content stands as a centred card on the page's canvas, at most 1200 px wide for a
+   * page (`"page"`, a venue's programme) or 560 px for one task (`"task"`, a feedback form), as tall as its content. On
+   * the phone it keeps the full width and the text edge. Without it the content spans the window.
    */
-  measure?: boolean;
+  measure?: "page" | "task";
 };
 
 /** A v2 page beside an older Core: the frame its sheet lacks, inline (the page fills the window above the footer). */
 const OLDER_CORE = {
   page: "display:flex;flex-direction:column;min-height:100dvh",
-  main: "display:flex;flex:1 1 auto;min-height:0;min-width:0",
+  // the v2 content paints its own surface, in both themes: the older body has v1's
+  main: "display:flex;flex:1 1 auto;min-height:0;min-width:0;background:var(--k2-surface)",
 };
 
 export default function MinimalLayout(props: MinimalLayoutProps) {
   const cookie = props.c.req.raw.headers.get("Cookie") ?? "";
   const theme = readThemePreferenceFromCookieHeader(cookie);
   const locale = getLocale(props.c);
-  // A v2 page's content is the v2 scope; its app colours sit on the body (see `page.appUi`).
+  // A v2 page's content is the v2 scope; its app colours sit on the body (see `page.appUi`), from the app that owns the
+  // address, as in Layout. A page without the runtime middleware knows no apps and keeps v2's own colour.
   // It links Core's v2.css alone: v2 and Cloud's v2 additions, without v1 and the shell (see `pageStylesheetLinks`).
   // A Core from before that sheet serves no v2.css, and its global.css has neither the v2 frame of this page nor its
   // v2 footer: beside it the page keeps global.css and the v1 footer, and its frame comes inline.
   const v2 = props.ui === "v2";
   const v2Sheet = v2 && servedStylesheets("v2", registeredCoreRoutes()) === "v2";
-  if (v2) Object.assign(props.c.get("page"), v2Sheet ? { appUi: "v2", stylesheets: "v2" } : { appUi: "v2" });
+  if (v2) {
+    const page = props.c.get("page");
+    const app = resolveCurrentApp(props.c.get("runtime")?.apps ?? [], new URL(props.c.req.raw.url).pathname);
+    page.appAccent = app?.appearance?.accent;
+    page.appPrimary = app?.appearance?.primary;
+    Object.assign(page, v2Sheet ? { appUi: "v2", stylesheets: "v2" } : { appUi: "v2" });
+  }
   // Without the footer the main area is the v2 scope; with it, the whole page is (see below), or beside an older Core
   // the main area alone.
   // (A `style` is written only where it is set: Solid's server writes an empty one for `undefined`.)
+  // The measure is a rule of the v2 sheet; beside an older Core, whose sheet lacks it, the content spans the window.
   const content = (scope: boolean, kiosk: boolean) =>
     !v2 ? (
       props.children
     ) : v2Sheet ? (
-      <main class={scope ? "k2-ui minimal-layout-main" : "minimal-layout-main"} data-measure={props.measure ? "" : undefined}>
+      <main class={scope ? "k2-ui minimal-layout-main" : "minimal-layout-main"} data-measure={props.measure}>
         {props.children}
       </main>
     ) : (
-      // beside an older Core the measure has no column: its sheet does not know the attribute
-      <main
-        class="k2-ui minimal-layout-main"
-        data-measure={props.measure ? "" : undefined}
-        style={kiosk ? `${OLDER_CORE.main};height:100dvh` : OLDER_CORE.main}
-      >
+      <main class="k2-ui minimal-layout-main" style={kiosk ? `${OLDER_CORE.main};height:100dvh` : OLDER_CORE.main}>
         {props.children}
       </main>
     );

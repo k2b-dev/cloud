@@ -24,7 +24,7 @@ export function AuthorizationPage(props: {
 }) {
   props.c.get("page").title = props.title;
   return (
-    <MinimalLayout c={props.c} ui="v2" measure>
+    <MinimalLayout c={props.c} ui="v2" measure="task">
       <Workspace
         head={
           <Bar

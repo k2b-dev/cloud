@@ -1,12 +1,13 @@
 import type { LinkNavigateEvent } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Avatar, Band, Button, Chip, Empty, Failed, Icon, List, Notice, Row, Text } from "@k2b/ui/v2";
+import { Avatar, Band, Button, Chip, Empty, Failed, Icon, List, Menu, type MenuEntry, Notice, Row, Text } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
-import type { MailListItem } from "../../../service/workspace";
+import type { MailListError, MailListItem } from "../../../service/workspace";
 import { mailRowSnoozeDay, mailRowSuggestedBy } from "../MailConversationRow";
+import { mailConversationListMessages } from "../mail-conversation-list-messages";
 import { mailConversationUiMessages } from "../mail-conversation-ui-messages";
-import { buildMailSelectionHref, isMailListItemActive, mailRouteUrl } from "../mail-navigation";
+import { buildMailSearchClearHref, buildMailSelectionHref, isMailListItemActive, mailRouteUrl } from "../mail-navigation";
 import type { MailV2Text } from "./mail-v2-messages";
 import { mailV2RowTime } from "./mail-v2-time";
 
@@ -20,13 +21,15 @@ export default function MailListV2(props: {
   selectedConversationId: string | null;
   selectedMessageId: string | null;
   dateConfig: DateContext;
-  error: string | null;
+  error: MailListError | null;
   nextCursor: string | null | undefined;
   assigneeNames: (userIds: readonly string[]) => string[];
   text: MailV2Text;
   label: string;
   /** While conversations are being selected: each row's box, in the place of its lead. */
   selection?: { selected: (item: MailListItem) => boolean; toggle: (item: MailListItem) => void };
+  /** The conversation's menu (v1's row menu), on a right click, a long press or Shift+F10 on the row; empty for none. */
+  menu?: (item: MailListItem) => MenuEntry[];
   /** A plain click on a row opens its conversation in place; the row stays a link for a new tab. */
   onOpen: (nav: LinkNavigateEvent, item: MailListItem) => void | Promise<void>;
   onRetry: () => void;
@@ -34,6 +37,15 @@ export default function MailListV2(props: {
 }) {
   const locale = useLocale();
   const t = () => mailConversationUiMessages.resolve([locale()]).t;
+  const listText = () => mailConversationListMessages.resolve([locale()]).t;
+  // The server names what failed; the list says it in words. A search that is not valid cannot succeed again: its way
+  // out is clearing the search, not trying again.
+  const errorText = (error: MailListError) =>
+    error === "invalid_search" ? listText().invalidSearch : error === "search_failed" ? listText().searchFailed : listText().loadFailed;
+  const errorAction = (error: MailListError) =>
+    error === "invalid_search"
+      ? { label: listText().clearSearch, href: buildMailSearchClearHref(requestUrl()) }
+      : { label: props.text.retry, onClick: props.onRetry };
   const requestUrl = () => mailRouteUrl(props.requestPath);
   const sender = (item: MailListItem) => item.participantLabels[0] || item.participantSummary || t().unknownSender;
   const snoozeDay = (item: MailListItem) =>
@@ -78,10 +90,10 @@ export default function MailListV2(props: {
   return (
     <>
       {/* A failed refresh keeps the rows it has and says so above them; without rows the failure takes their place. */}
-      <Show when={props.items.length > 0 ? props.error : null}>
+      <Show when={props.items.length > 0 || props.error === "invalid_search" ? props.error : null}>
         {(error) => (
-          <Notice tone="bad" actions={[{ label: props.text.retry, onClick: props.onRetry }]}>
-            {error()}
+          <Notice tone="bad" actions={[errorAction(error())]}>
+            {errorText(error())}
           </Notice>
         )}
       </Show>
@@ -89,29 +101,43 @@ export default function MailListV2(props: {
         when={props.items.length > 0}
         fallback={
           <Show when={props.error} fallback={<Empty icon="inbox" text={props.text.empty} />}>
-            {(error) => <Failed text={error()} onRetry={props.onRetry} />}
+            {(error) => (
+              <Show when={error() !== "invalid_search"}>
+                <Failed text={errorText(error())} onRetry={props.onRetry} />
+              </Show>
+            )}
           </Show>
         }
       >
         <List label={props.label}>
           <For each={props.items}>
-            {(item) => (
-              <Row
-                href={buildMailSelectionHref(requestUrl(), item)}
-                onNavigate={(nav) => props.onOpen(nav, item)}
-                lines={[sender(item), item.subject || t().noSubject, item.preview || " "]}
-                meta={item.selectionKind === "conversation" && item.messageCount > 1 ? String(item.messageCount) : undefined}
-                time={mailV2RowTime(item.latestMessageAt, props.dateConfig)}
-                unread={item.unread}
-                current={isMailListItemActive(item, props.selectedConversationId, props.selectedMessageId)}
-                select={
-                  props.selection && item.conversationId
-                    ? { selected: props.selection.selected(item), onChange: () => props.selection?.toggle(item) }
-                    : undefined
-                }
-                marks={marks(item)}
-              />
-            )}
+            {(item) => {
+              const entries = () => props.menu?.(item) ?? [];
+              const row = () => (
+                <Row
+                  href={buildMailSelectionHref(requestUrl(), item)}
+                  onNavigate={(nav) => props.onOpen(nav, item)}
+                  lines={[sender(item), item.subject || t().noSubject, item.preview || " "]}
+                  meta={item.selectionKind === "conversation" && item.messageCount > 1 ? String(item.messageCount) : undefined}
+                  time={mailV2RowTime(item.latestMessageAt, props.dateConfig)}
+                  unread={item.unread}
+                  current={isMailListItemActive(item, props.selectedConversationId, props.selectedMessageId)}
+                  select={
+                    props.selection && item.conversationId
+                      ? { selected: props.selection.selected(item), onChange: () => props.selection?.toggle(item) }
+                      : undefined
+                  }
+                  marks={marks(item)}
+                />
+              );
+              // A right click, a long press, Shift+F10 or the context menu key open the menu on the row. Its "…" at the end
+              // waits for the Row primitive: an end makes a row of three lines grow from 72 to 80 px (reported to TI).
+              return (
+                <Show when={entries().length > 0} fallback={row()}>
+                  <Menu.Context items={entries()}>{row()}</Menu.Context>
+                </Show>
+              );
+            }}
           </For>
         </List>
       </Show>

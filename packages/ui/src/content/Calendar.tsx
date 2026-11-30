@@ -19,6 +19,7 @@ import { Button } from "../actions/Button";
 import type { DropdownAction, DropdownChoice, DropdownItem, DropdownSection } from "../actions/Dropdown";
 import { GestureMenu } from "../actions/GestureMenu";
 import SegmentedControl from "../actions/SegmentedControl";
+import { cssColor } from "../internal/color";
 import { useDateConfigLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { isWeekendColumn, isWeekendKey } from "../intl/weekend";
@@ -32,8 +33,8 @@ import { layoutCalendarIntervals } from "./calendar-event-layout";
 import { useCalendarMessages } from "./calendar-messages";
 import { fitMonthWeek, layoutMonthWeek, monthLaneCapacity } from "./calendar-month-layout";
 import {
+  MONTH_LOAD_AHEAD_ROWS,
   MONTH_ROW_BLOCK,
-  MONTH_ROWS_IN_VIEW,
   monthFocusRow,
   monthOfWeek,
   monthRenderWindow,
@@ -1411,8 +1412,8 @@ const MonthPickerView = (props: {
                         {(event) => (
                           <span
                             class="k2b-calendar-dot"
-                            data-color={event.colorHex ? undefined : event.color}
-                            style={event.colorHex ? { "background-color": event.colorHex } : undefined}
+                            data-color={cssColor(event.colorHex) ? undefined : event.color}
+                            style={cssColor(event.colorHex) ? { "background-color": cssColor(event.colorHex) } : undefined}
                           />
                         )}
                       </For>
@@ -1611,6 +1612,7 @@ const MonthView = (props: {
   const [labelShown, setLabelShown] = createSignal(false);
   const [pulseKey, setPulseKey] = createSignal("");
   let scroller: HTMLDivElement | undefined;
+  let track: HTMLDivElement | undefined;
   let weekdayElement: HTMLDivElement | undefined;
   let ready = false;
   let positioned = false;
@@ -1754,8 +1756,8 @@ const MonthView = (props: {
   /** Asks for more weeks near either end; weeks inserted above a running glide would move its way, so it waits. */
   const loadNearEdges = () => {
     if (!scroller) return;
-    if (!glideTarget && scroller.scrollTop < MONTH_ROWS_IN_VIEW * rowHeight()) loadMore("earlier");
-    if (scroller.scrollTop + viewHeight() > (trackWeeks().length - MONTH_ROWS_IN_VIEW * 2) * rowHeight()) loadMore("later");
+    if (!glideTarget && scroller.scrollTop < MONTH_LOAD_AHEAD_ROWS * rowHeight()) loadMore("earlier");
+    if (scroller.scrollTop + viewHeight() > (trackWeeks().length - MONTH_LOAD_AHEAD_ROWS * 2) * rowHeight()) loadMore("later");
   };
   const reportVisible = () => {
     if (!ready) return;
@@ -2034,6 +2036,9 @@ const MonthView = (props: {
       setMounted(true);
       measureScroll();
       previousWeeks = trackWeeks();
+      // The track still has the height of the first paint's weeks, which start at the month, and the style that adds
+      // the earlier weeks renders only after this effect: set it now, so the browser does not clamp the scroll below.
+      track?.style.setProperty("--k2b-calendar-weeks", String(previousWeeks.length));
       const row = monthRowOf(previousWeeks, hostMonthKey());
       if (row !== undefined && loaded(hostKey())) scroller.scrollTop = row * rowHeight();
       // Too few weeks below the month, such as the days of another view while the month's own load, cannot put its
@@ -2907,7 +2912,7 @@ const MonthView = (props: {
         style={{ "--k2b-calendar-lane": `${MONTH_LANE_REM}rem`, "--k2b-calendar-lane-gap": `${MONTH_LANE_GAP_REM}rem` }}
       >
         {weekdayRow()}
-        <div class="k2b-calendar-month__track" role="rowgroup" style={{ "--k2b-calendar-weeks": String(trackWeeks().length) }}>
+        <div ref={track} class="k2b-calendar-month__track" role="rowgroup" style={{ "--k2b-calendar-weeks": String(trackWeeks().length) }}>
           <For each={renderedWeeks()}>{continuousRow}</For>
         </div>
       </div>
@@ -3628,9 +3633,13 @@ const YearView = (props: { owner: CalendarOwner; date: Date; now: Date; events: 
                       {(event) => (
                         <span
                           class="k2b-calendar-year__indicator"
-                          data-color={event().colorHex ? undefined : event().color}
+                          data-color={cssColor(event().colorHex) ? undefined : event().color}
                           data-today={day.isToday ? "true" : undefined}
-                          style={event().colorHex ? { "background-color": day.isToday ? "white" : event().colorHex } : undefined}
+                          style={
+                            cssColor(event().colorHex)
+                              ? { "background-color": day.isToday ? "white" : cssColor(event().colorHex) }
+                              : undefined
+                          }
                         />
                       )}
                     </Show>
