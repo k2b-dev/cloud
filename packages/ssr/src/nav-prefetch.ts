@@ -5,16 +5,29 @@
  * It is the click's own request, started early, not a cache: only the click that follows the same press uses it,
  * within PREFETCH_TTL_MS. Hover and focus fetch nothing, because a page fetched on intent would show what the server
  * allowed seconds earlier, under whatever session was current then. The swap still checks the answer like any other.
+ *
+ * The server anchors the session: its response names the session generation it was rendered under
+ * (NAV_GENERATION_HEADER), and the swap shows the early answer only while the generation cookie in `document.cookie`
+ * still has that value. A sign-in, sign-out or renewal in any tab changes the cookie together with the session.
  */
 
 /** A fetched page as the swap needs it: the body only for a 200 HTML answer that stayed in scope. */
-export type LoadedPage = { status: number; url: string; type: string | undefined; text?: string };
+export type LoadedPage = { status: number; url: string; type: string | undefined; text?: string; generation?: string };
 
 /** A press whose click has not come within this time (a long press, a drag) gives its request up. */
 export const PREFETCH_TTL_MS = 2_000;
 
-/** Channel on which any tab announces a session change (sign-in, sign-out, switch): every early request is dropped. */
-export const SESSION_CHANNEL = "@k2b/ssr/nav-session";
+/** Response header with the session generation a page was rendered under. */
+export const NAV_GENERATION_HEADER = "Nav-Generation";
+
+/** The value of cookie `name` in this document, or undefined. */
+export const readCookie = (name: string): string | undefined => {
+  for (const part of document.cookie.split(";")) {
+    const at = part.indexOf("=");
+    if (at > 0 && part.slice(0, at).trim() === name) return decodeURIComponent(part.slice(at + 1).trim());
+  }
+  return undefined;
+};
 
 /**
  * Fetches a page for a swap. A rejected answer (not 200, not HTML, or a final URL `keep` refuses) is never read: its
@@ -31,6 +44,7 @@ export const loadPage = async (href: string, signal: AbortSignal, keep: (url: UR
     status: response.status,
     url: response.url || href,
     type: response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase(),
+    generation: response.headers.get(NAV_GENERATION_HEADER) ?? undefined,
   };
   if (signal.aborted || page.status !== 200 || page.type !== "text/html" || !keep(new URL(page.url))) {
     response.body?.cancel().catch(() => undefined);
@@ -53,7 +67,12 @@ type Pending = {
 };
 
 /** What a swap takes: the early request, its abort, and whether a state change since its start made it stale. */
-export type TakenPage = { page: Promise<LoadedPage>; abort: () => void; stale: () => boolean };
+export type TakenPage = {
+  page: Promise<LoadedPage>;
+  abort: () => void;
+  /** True once a state change in this tab, or a session change in any tab, means the answer may be out of date. */
+  stale: (page: LoadedPage) => boolean;
+};
 
 export type Prefetcher = {
   /**
@@ -124,8 +143,10 @@ const watchMutations = (): void => {
 export const installPrefetch = (
   target: (anchor: HTMLAnchorElement) => Target | undefined,
   keep: (url: URL, scope: string) => boolean,
+  /** The cookie that holds the session generation; an answer from another generation, or none, is never shown. */
+  generationCookie: string,
 ): Prefetcher => {
-  // Counts state changes: writes, form submissions, session changes, bfcache returns.
+  // Counts state changes in this tab: writes, form submissions, bfcache returns.
   let generation = 0;
   let pending: Pending | undefined;
   const drop = (): void => {
@@ -164,8 +185,6 @@ export const installPrefetch = (
     // A page from the back-forward cache may have slept through any change.
     if (event.persisted) changed();
   };
-  const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel(SESSION_CHANNEL) : undefined;
-  if (channel) channel.onmessage = changed;
   window.addEventListener("pointerdown", press, { capture: true, passive: true });
   window.addEventListener("pointercancel", cancel, true);
   window.addEventListener("dragstart", cancel, true);
@@ -190,12 +209,17 @@ export const installPrefetch = (
         return;
       }
       // The swap keeps asking until it commits: a write that starts or ends meanwhile makes this answer stale.
-      return { page: taken.page, abort: () => taken.controller.abort(), stale: () => taken.generation !== generation };
+      return {
+        page: taken.page,
+        abort: () => taken.controller.abort(),
+        // Read right before the commit: the cookie changes together with the session, also in another tab.
+        stale: (page) =>
+          taken.generation !== generation || page.generation === undefined || page.generation !== readCookie(generationCookie),
+      };
     },
     invalidate: changed,
     uninstall: () => {
       changed();
-      channel?.close();
       window.removeEventListener("pointerdown", press, true);
       window.removeEventListener("pointercancel", cancel, true);
       window.removeEventListener("dragstart", cancel, true);
@@ -206,17 +230,4 @@ export const installPrefetch = (
   };
   shared[prefetchKey] = prefetcher;
   return prefetcher;
-};
-
-/**
- * Tells every tab of this origin that the session changed (sign-in, sign-out, a switch of account): each drops its
- * early requests. Call it right before and after the change. Does nothing on the server.
- */
-export const announceSessionChange = (): void => {
-  if (typeof window === "undefined") return;
-  invalidate();
-  if (typeof BroadcastChannel !== "function") return;
-  const channel = new BroadcastChannel(SESSION_CHANNEL);
-  channel.postMessage("session");
-  channel.close();
 };

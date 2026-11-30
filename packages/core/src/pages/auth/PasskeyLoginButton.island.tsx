@@ -1,10 +1,8 @@
-import { watchSessionRequests } from "@k2b/cloud/browser/session";
 import { apiClient } from "@k2b/cloud/clients/core";
 import { cookies } from "@k2b/stdlib/browser";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { Button, NoticeCard, useLocale } from "@k2b/ui";
 import { browserSupportsWebAuthn, startAuthentication } from "@simplewebauthn/browser";
-import { onMount } from "solid-js";
 import { afterSignInHref, confirmationRequestOptions } from "./login-redirect";
 import { authMessages } from "./messages";
 
@@ -13,8 +11,6 @@ export default function PasskeyLoginButton(props: {
   /** A shared workstation: the page does not remember the method. */
   forget?: boolean;
 }) {
-  // A sign-in here tells every other tab at once, before this page navigates.
-  onMount(() => watchSessionRequests());
   const locale = useLocale();
   const t = () => authMessages.resolve([locale()]).t;
   const mutation = mutations.create({

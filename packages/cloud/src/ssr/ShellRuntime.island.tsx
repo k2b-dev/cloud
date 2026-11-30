@@ -23,7 +23,6 @@ import { installPrivacyScreen } from "../browser/privacy-screen";
 import { onPrivacyTimer, requestPrivacyScreen } from "../browser/privacy-timer";
 import { importOnDemand } from "../browser/reload";
 import { registerGlobalSearchHost } from "../browser/search-bridge";
-import { noteBrowserSession, watchSessionRequests } from "../browser/session";
 import { attachShellFocusControls, readShellFocus, SHELL_FOCUS_CHANGE_EVENT, toggleShellFocus } from "../browser/shell-focus";
 import {
   ANNOUNCEMENTS_COOKIE,
@@ -34,6 +33,7 @@ import {
 } from "../contracts/announcement-cookie";
 import type { AnnouncementDisplayEntry } from "../contracts/announcements";
 import type { PrivacyTimerSeconds } from "../contracts/privacy-timer";
+import { SESSION_GENERATION_COOKIE } from "../contracts/session-generation";
 import { REQUEST_IDLE_TIMEOUT_SECONDS } from "../server/request-timeout";
 import { createGlobalSearchHost } from "./global-search-host";
 import { LayoutHelpDocuments } from "./layout-help-registry";
@@ -99,18 +99,14 @@ const searchItems = () => {
 export default function ShellRuntime(props: ShellRuntimeProps) {
   if (!isServer && document.querySelector(".cloud-app-canvas[data-nav-shell]")) {
     // A page the gateway would not answer within its idle timeout loads as a document rather than staying pending.
-    // A link the person is about to follow loads before the click.
-    onCleanup(installPageSwap({ timeout: REQUEST_IDLE_TIMEOUT_SECONDS * 1000, prefetch: true }));
+    // A pressed link starts its request early; the session generation cookie keeps a page of an earlier session out.
+    onCleanup(installPageSwap({ timeout: REQUEST_IDLE_TIMEOUT_SECONDS * 1000, prefetch: { generationCookie: SESSION_GENERATION_COOKIE } }));
     const shell = readShellData();
     if (shell?.profile && shell.appId) onCleanup(reportPageSwapFallbacks(shell.appId));
   }
   const locale = useLocale();
   const t = () => platformMessages.resolve([locale()]).t;
   onMount(() => syncTimezoneCookie(true));
-  // Every sign-in, sign-out, switch or renewal request tells the other tabs at once; a page that shows another
-  // browser session than the last one did tells them too, for changes no request announced.
-  if (!isServer) watchSessionRequests();
-  onMount(() => noteBrowserSession(props.browserSession?.sid));
   onMount(() => {
     if (props.appAccess) onCleanup(installAppAccessRecovery(props.appAccess));
   });

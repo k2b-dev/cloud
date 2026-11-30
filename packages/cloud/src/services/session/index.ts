@@ -30,6 +30,7 @@ import {
 } from "../known-browsers";
 import { logger } from "../logging";
 import * as settings from "../settings";
+import { nextGeneration } from "./generation";
 import { forgetSignInMemory, isSharedWorkstation, setSharedWorkstationCookie, sharedWorkstationIdleSeconds } from "./shared-workstation";
 import { loadJwtSession, loadJwtSessionIdentity, type SessionIdle } from "./user";
 
@@ -488,6 +489,12 @@ const setSharedWorkstation = async (
   return { sharedWorkstation: shared, idle: shared ? { remainingSeconds: timeoutSeconds, timeoutSeconds } : null };
 };
 
+/** Clears this browser's session cookie and starts a new session generation. */
+const clearWebCookie = (c: Context): void => {
+  deleteCookie(c, "session_token", { path: "/" });
+  nextGeneration(c);
+};
+
 /** On a shared workstation the cookie has no max age, so the session also ends when the browser closes. */
 const writeWebCookie = (c: Context, token: string, expiresAt: Date, sharedWorkstation: boolean): void => {
   setCookie(c, "session_token", token, {
@@ -497,6 +504,8 @@ const writeWebCookie = (c: Context, token: string, expiresAt: Date, sharedWorkst
     ...(sharedWorkstation ? {} : { maxAge: Math.max(0, Math.floor((expiresAt.getTime() - Date.now()) / 1_000)) }),
     path: "/",
   });
+  // After the session cookie, so its Set-Cookie header stays the first one.
+  nextGeneration(c);
 };
 
 /** Ends other sign-ins and moves the chosen browser to a new session id with its sign-in time and expiry.
@@ -749,6 +758,9 @@ export const session = {
    * cookie has no max age and ends with the browser. */
   setWebCookie: (c: Context, token: string, expiresAt: Date): void => writeWebCookie(c, token, expiresAt, isSharedWorkstation(c)),
 
+  /** Clears this browser's session cookie; every change of the session cookie goes through here or `setWebCookie`. */
+  clearWebCookie,
+
   endOtherSignIns,
 
   recordInput,
@@ -779,7 +791,9 @@ export const session = {
     if (token) await revokeToken(token, c.req.header("x-request-id"));
     // Bound browser logout revokes the captured family without mutating the
     // shared cookie: its response may arrive after another tab signs in.
-    if (expectedUserId === undefined) deleteCookie(c, "session_token", { path: "/" });
+    if (expectedUserId === undefined) clearWebCookie(c);
+    // Pages fetched before the sign-out are not shown afterwards; a newer sign-in only loads its next page anew.
+    else nextGeneration(c);
     return true;
   },
 

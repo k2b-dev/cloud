@@ -1,4 +1,3 @@
-import { watchSessionRequests } from "@k2b/cloud/browser/session";
 import { type AccountCategory, AppLoginStartResultSchema, AppLoginStatusSchema } from "@k2b/cloud/contracts";
 import { cookies } from "@k2b/stdlib/browser";
 import { Button, ButtonLink, NoticeCard, Placeholder, TextInput, useLocale } from "@k2b/ui";
@@ -18,8 +17,6 @@ export default function AppLoginForm(props: {
   /** A shared workstation: the page remembers neither the account nor the method. */
   forget?: boolean;
 }) {
-  // A sign-in here tells every other tab at once, before this page navigates.
-  onMount(() => watchSessionRequests());
   const locale = useLocale();
   const t = () => appApprovalMessages.resolve([locale()]).t;
   const [identifier, setIdentifier] = createSignal("");

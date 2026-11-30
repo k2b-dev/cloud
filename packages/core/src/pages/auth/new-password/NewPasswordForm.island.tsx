@@ -1,8 +1,7 @@
-import { watchSessionRequests } from "@k2b/cloud/browser/session";
 import { apiClient } from "@k2b/cloud/clients/core";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { Button, NoticeCard, TextInput, useLocale } from "@k2b/ui";
-import { createSignal, onMount, Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import { signOutOthersRetryPath } from "../../sign-out-others";
 import { afterSignInHref, confirmationRequestOptions } from "../login-redirect";
 import { authMessages } from "../messages";
@@ -19,8 +18,6 @@ type NewPasswordFormProps = {
 
 /** Form for changing an expired/temporary password. */
 export default function NewPasswordForm(props: NewPasswordFormProps) {
-  // A sign-in here tells every other tab at once, before this page navigates.
-  onMount(() => watchSessionRequests());
   const locale = useLocale();
   const t = () => authMessages.resolve([locale()]).t;
   const [username, setUsername] = createSignal(props.defaultUsername);

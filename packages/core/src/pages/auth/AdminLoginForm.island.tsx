@@ -1,14 +1,11 @@
-import { watchSessionRequests } from "@k2b/cloud/browser/session";
 import { apiClient } from "@k2b/cloud/clients/core";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { Button, Checkbox, NoticeCard, TextInput, useLocale } from "@k2b/ui";
-import { createSignal, onMount } from "solid-js";
+import { createSignal } from "solid-js";
 import { afterSignInHref, confirmationRequestOptions } from "./login-redirect";
 import { authMessages } from "./messages";
 
 export default function AdminLoginForm(props: { redirectTo?: string; requiresRecovery?: boolean }) {
-  // A sign-in here tells every other tab at once, before this page navigates.
-  onMount(() => watchSessionRequests());
   const locale = useLocale();
   const t = () => authMessages.resolve([locale()]).t;
   const [token, setToken] = createSignal("");
