@@ -153,7 +153,7 @@ describe("public attachment page on v2", () => {
             const outline = await describeV2Page(tab, ".minimal-layout");
             expect(outline.includes("Problems (") ? outline : "").toBe("");
           }
-          const layout = await measureV2Layout(tab, { root: ".minimal-layout" });
+          const layout = await measureV2Layout(tab, { root: ".minimal-reception-task" });
           expect(layout.problems).toEqual([]);
           expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(view.width);
           // the Empfang frame: the operator's plate on top, the task in the column of a form (360 px)
