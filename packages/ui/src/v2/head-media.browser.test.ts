@@ -91,7 +91,7 @@ test("on the phone 'Ansicht' stands at the end of the bar, inside the window and
     "closed",
     async (page) => {
       const button = ansicht(page);
-      expect(await button.isVisible()).toBe(true);
+      await button.waitFor({ state: "visible" });
       const box = (await button.boundingBox())!;
       expect(box.x + box.width).toBeLessThanOrEqual(390);
       expect(
@@ -211,8 +211,8 @@ test("menu entries in their data colour: a dot or the symbol, readable on the me
 
 test("on the desktop the display is a menu of its own beside the order, and the phone's menu stays away", async () => {
   await withPage("list", async (page) => {
-    expect(await page.locator(".k2-fbar-view").isVisible()).toBe(false);
-    expect(await page.locator(".k2-fbar-display").getByRole("button", { name: /Liste/ }).isVisible()).toBe(true);
+    await page.locator(".k2-fbar-view").waitFor({ state: "hidden" });
+    await page.locator(".k2-fbar-display").getByRole("button", { name: /Liste/ }).waitFor({ state: "visible" });
     // choosing the grid shows the grid
     await page.locator(".k2-fbar-display").getByRole("button", { name: /Liste/ }).click();
     await settled(page);
@@ -904,8 +904,8 @@ test("a deep path with a chip after it gives way before the deeds; the chip is r
   await withPage(
     "path-chip",
     async (page) => {
-      expect(await page.locator("[data-slot='head'] .k2-inline > .k2-path").isVisible()).toBe(false);
-      expect(await page.locator("[data-slot='head'] .k2-inline > .k2-chip").isVisible()).toBe(true);
+      await page.locator("[data-slot='head'] .k2-inline > .k2-path").waitFor({ state: "hidden" });
+      await page.locator("[data-slot='head'] .k2-inline > .k2-chip").waitFor({ state: "visible" });
       const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
       expect(layout.problems).toEqual([]);
     },
@@ -917,8 +917,8 @@ test("on the phone a deep path gives way to the shell's bar, and the head keeps 
   await withPage(
     "path",
     async (page) => {
-      expect(await page.locator(".k2-path[aria-label='Ort']").isVisible()).toBe(false);
-      expect(await page.getByRole("searchbox", { name: "In diesem Ordner" }).isVisible()).toBe(true);
+      await page.locator(".k2-path[aria-label='Ort']").waitFor({ state: "hidden" });
+      await page.getByRole("searchbox", { name: "In diesem Ordner" }).waitFor({ state: "visible" });
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
       const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
       expect(layout.problems).toEqual([]);
