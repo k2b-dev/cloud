@@ -1,16 +1,38 @@
 import { defineCapabilities, UniversalSearchDataSchema, UniversalSearchInputSchema } from "@k2b/cloud/contracts";
+import { coreSettings } from "@k2b/cloud/services";
+import { dates } from "@k2b/stdlib";
 import { chatAttachmentReadQuery } from "./chat-code/attachment-stream";
+import { ChatReadDataSchema, ChatReadInputSchema, readAssistantChat } from "./chat-reader";
 import { ChatComposeInputSchema } from "./commands";
 import { searchAssistant, searchAssistantProjects } from "./search";
 export const assistantCapabilities = defineCapabilities({
   protocolVersion: 2,
   types: {
     project: { title: "Project", description: "An accessible Assistant project with shared context and chats.", icon: "ti ti-folders" },
-    chat: { title: "Chat", description: "An Assistant conversation owned by the current user.", icon: "ti ti-messages" },
+    chat: {
+      title: "Chat",
+      description: "An Assistant conversation owned by the current user.",
+      icon: "ti ti-messages",
+      reader: "chat.read",
+    },
     message: { title: "Chat message", description: "A message in an accessible Assistant chat.", icon: "ti ti-message" },
   },
   queries: {
     "chat.file.read.v1": chatAttachmentReadQuery,
+    "chat.read": {
+      title: "Read chat",
+      description:
+        "Read one of your own assistant.chat refs returned by chat.search: its project, last use, Gustav's latest answer and the files and visualizations it delivered. Use chat.search with an assistant.chat scope to find older messages.",
+      input: ChatReadInputSchema,
+      data: ChatReadDataSchema,
+      openWorld: false,
+      run: async (input, context) => {
+        const { aiConversations, aiProjects } = await import("@k2b/cloud/ai");
+        // A capability carries no reader zone: the installation's (`app.timezone`), as in Mail's and Files' previews.
+        const timeZone = dates.normalizeTimeZone((await coreSettings.get<string>("app.timezone"))?.trim(), "Europe/Berlin");
+        return readAssistantChat(input, context, aiConversations, aiProjects, timeZone);
+      },
+    },
     "project.search": {
       title: "Search projects",
       description: "Find accessible Assistant projects by name or description. Returns projects, not their chats.",
@@ -85,6 +107,11 @@ export const assistantCapabilities = defineCapabilities({
           message: { title: "Chat-Nachricht", description: "Eine Nachricht in einem zugänglichen Assistenten-Chat." },
         },
         queries: {
+          "chat.read": {
+            title: "Chat lesen",
+            description:
+              "Einen eigenen assistant.chat aus chat.search lesen: Projekt, letzte Nutzung, Gustavs letzte Antwort und die Dateien und Darstellungen, die der Chat geliefert hat. Ältere Nachrichten findet chat.search mit einem assistant.chat-Bereich.",
+          },
           "chat.file.read.v1": {
             title: "Chat-Anhang lesen",
             description:
