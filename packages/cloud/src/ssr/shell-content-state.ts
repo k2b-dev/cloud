@@ -6,7 +6,7 @@ import { createContext, useContext } from "solid-js";
  * The shell's style reads these attributes instead of asking the whole shell through `:has()`, which in Chromium
  * restyles the whole page on every change inside it.
  */
-export type ShellContentState = { workspaceNavigation: boolean; ownTitle: boolean };
+export type ShellContentState = { workspaceNavigation: boolean; ownTitle: boolean; pageMenu: boolean };
 
 export const ShellContentStateContext = createContext<ShellContentState>();
 

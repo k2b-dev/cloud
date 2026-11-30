@@ -1,0 +1,398 @@
+/* PORT (29.11., MOCKUP-PORT STANDARD): the group record of the approved mockup accounts-v2-mockup v4, template "grp"
+   (taste.css, parts-style.css § Detail, mock.css), ported nearly 1:1. Values map to @k2b/ui v2 tokens where one
+   exists; the rest keep the mockup's number and are listed in the PR. It only reads tokens and never names a v2 class.
+   Scope: `.gr-rec`, inside the screen's Canvas. */
+
+.gr-rec {
+  container: gr-rec / inline-size;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.gr-rec :where(h1, h3, p, dl, dd, ul) {
+  margin: 0;
+  padding: 0;
+}
+.gr-rec :where(ul) {
+  list-style: none;
+}
+.gr-rec :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.gr-rec :where(button) {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.gr-rec :focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+
+/* ── head: tinted, mark, name, one meta line, the deeds; four facts; the tabs as its last row ── */
+.gr-head {
+  background: var(--k2-app-tint);
+  padding: 20px 32px 0;
+  border-bottom: 1px solid var(--k2-line);
+}
+.gr-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.gr-mark {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  font-size: 21px;
+  flex: none;
+  color: color-mix(in srgb, var(--gr-c) 88%, #000);
+  background: color-mix(in srgb, var(--gr-c) 16%, var(--k2-surface));
+}
+.gr-name {
+  min-width: 0;
+  flex: 1;
+}
+.gr-rec .gr-name h1 {
+  font: var(--k2-t-lead);
+  color: var(--k2-n950);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* one meta line; a long description stays whole in the details and gives way here after two lines */
+.gr-meta {
+  font: var(--k2-t-meta);
+  color: var(--k2-n600);
+  margin-top: 2px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.gr-mono {
+  font-family: var(--k2-font-mono);
+  font-size: 12px;
+}
+.gr-search {
+  display: block;
+  width: 220px;
+}
+.gr-acts {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex: none;
+}
+.gr-facts {
+  display: flex;
+  gap: 36px;
+  margin: 16px 0 0 54px;
+}
+.gr-facts dt {
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+.gr-facts dd {
+  margin-top: 3px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  color: var(--k2-n950);
+}
+.gr-facts dd .gr-quiet {
+  font-weight: 400;
+  color: var(--k2-n500);
+}
+.gr-facts a:hover {
+  text-decoration: underline;
+}
+/* the tabs keep one row of their own height; what has no room folds into their "more" */
+.gr-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  height: 42px;
+  margin: 8px 0 0 54px;
+  min-width: 0;
+}
+.gr-tabs > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.gr-tabs-end {
+  flex: none;
+  align-self: center;
+}
+
+/* ── body: what the group holds on the left, what it is and what happened on the right ── */
+.gr-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  align-items: start;
+}
+.gr-main {
+  padding: 4px 32px 24px;
+  min-width: 0;
+}
+.gr-side {
+  border-left: 1px solid var(--k2-line);
+  padding: 4px 24px 24px;
+  align-self: stretch;
+}
+.gr-sec {
+  padding: 20px 0 18px;
+  border-top: 1px solid var(--k2-line);
+}
+.gr-sec:first-child {
+  border-top: 0;
+}
+.gr-rec .gr-sec h3 {
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--k2-n950);
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gr-rec .gr-lnk {
+  margin-left: auto;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--k2-blue-ink);
+}
+.gr-rec .gr-lnk:hover {
+  text-decoration: underline;
+}
+
+/* member rows: one line, a group head per kind */
+.gr-rec .gr-ghead {
+  font: var(--k2-t-meta);
+  font-weight: 600;
+  color: var(--k2-n500);
+  margin: 14px 0 2px;
+  display: flex;
+  gap: 6px;
+}
+.gr-ghead:first-child {
+  margin-top: 0;
+}
+.gr-ghead em {
+  font-style: normal;
+  font-weight: 400;
+}
+.gr-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 4px 12px;
+  margin: 0 -12px;
+  border-radius: 8px;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.gr-row:first-child,
+.gr-ghead + ul > .gr-row:first-child {
+  border-top-color: transparent;
+}
+.gr-row:hover,
+.gr-row:focus-within {
+  background: var(--k2-n50);
+}
+.gr-row:hover + .gr-row,
+.gr-row:focus-within + .gr-row {
+  border-top-color: transparent;
+}
+.gr-row .gr-mk {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  flex: none;
+  color: color-mix(in srgb, var(--gr-c) 88%, #000);
+  background: color-mix(in srgb, var(--gr-c) 13%, var(--k2-surface));
+}
+.gr-nm {
+  font-weight: 500;
+  color: var(--k2-n950);
+  white-space: nowrap;
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+a.gr-nm:hover {
+  text-decoration: underline;
+}
+.gr-rmeta {
+  color: var(--k2-n500);
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+}
+.gr-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  color: var(--k2-n500);
+  font-size: 12.5px;
+}
+/* removing waits for the row's hover or focus, as in the mockup; a touch screen shows it always */
+.gr-row .gr-remove {
+  opacity: 0;
+}
+.gr-row:hover .gr-remove,
+.gr-row:focus-within .gr-remove {
+  opacity: 1;
+}
+@media (hover: none) {
+  .gr-row .gr-remove {
+    opacity: 1;
+  }
+}
+.gr-pager {
+  margin-top: 12px;
+}
+
+/* label-left details */
+.gr-fl {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+}
+.gr-fl dt {
+  color: var(--k2-n500);
+  padding: 7px 0;
+}
+.gr-fl dd {
+  padding: 7px 0;
+  color: var(--k2-n950);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.gr-fl dd .gr-quiet {
+  color: var(--k2-n500);
+}
+
+/* activity as sentences with the person, joined by a thin line */
+.gr-tl {
+  display: flex;
+  flex-direction: column;
+}
+.gr-tli {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  gap: 10px;
+  padding: 8px 0;
+  position: relative;
+}
+.gr-tli:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 13.5px;
+  top: 36px;
+  bottom: -6px;
+  width: 1px;
+  background: var(--k2-line);
+}
+.gr-tli p {
+  line-height: 1.45;
+  color: var(--k2-n800);
+  overflow-wrap: anywhere;
+}
+.gr-tli b {
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.gr-tli small {
+  display: block;
+  font-size: 12px;
+  color: var(--k2-n500);
+  margin-top: 1px;
+}
+
+/* ── phone: one column, facts two by two, the deeds in the head's menu and the floating button ── */
+@container gr-rec (max-width: 600px) {
+  .gr-head {
+    padding: 14px 16px 0;
+  }
+  .gr-mark {
+    width: 34px;
+    height: 34px;
+    font-size: 18px;
+  }
+  .gr-name h1 {
+    font-size: 17px;
+    line-height: 22px;
+  }
+  .gr-hide-p {
+    display: none;
+  }
+  .gr-top {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+  .gr-acts {
+    order: 3;
+    width: 100%;
+  }
+  .gr-search {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
+
+  .gr-facts {
+    margin: 14px 0 0;
+    gap: 12px 22px;
+    flex-wrap: wrap;
+  }
+  .gr-facts > div {
+    flex: 1 1 calc(50% - 22px);
+    min-width: 0;
+  }
+  .gr-tabs {
+    margin: 8px 0 0;
+  }
+  .gr-body {
+    display: block;
+  }
+  .gr-main {
+    padding: 0 16px 96px;
+  }
+  .gr-side {
+    border-left: 0;
+    border-top: 1px solid var(--k2-line);
+    padding: 0 16px 96px;
+  }
+    .gr-nm {
+    max-width: 60%;
+  }
+  .gr-end .gr-email {
+    display: none;
+  }
+}
+.gr-fl dd a {
+  color: var(--k2-blue-ink);
+}
+.gr-fl dd a:hover {
+  text-decoration: underline;
+}
