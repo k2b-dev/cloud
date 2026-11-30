@@ -73,7 +73,7 @@ test("at 1440 the top spans the list and its open detail, and keeps its place an
     expect(closed.top!.left).toBe(closed.main!.left);
     expect(closed.top!.right).toBe(closed.main!.right);
     expect(closed.list!.top).toBeGreaterThanOrEqual(closed.top!.bottom);
-    await page.evaluate(() => window.__k2Open?.(true));
+    await page.evaluate(() => window.__k2Detail?.(true));
     await settled(page);
     const opened = await boxes(page);
     expect(opened.detail).not.toBeNull();
@@ -83,7 +83,7 @@ test("at 1440 the top spans the list and its open detail, and keeps its place an
     expect(opened.top!.left).toBeLessThanOrEqual(opened.list!.left);
     expect(opened.top!.right).toBeGreaterThanOrEqual(opened.detail!.right);
     expect(opened.detail!.top).toBeGreaterThanOrEqual(opened.top!.bottom);
-    await page.evaluate(() => window.__k2Open?.(false));
+    await page.evaluate(() => window.__k2Detail?.(false));
     await settled(page);
     expect((await boxes(page)).top).toEqual(closed.top);
   });
@@ -107,7 +107,7 @@ test("on the phone the top scrolls away with the list, and gives way while a det
     await page.waitForFunction(() => document.querySelector(".k2-ws-main")!.scrollTop >= 199);
     const after = await boxes(page);
     expect(after.top!.top).toBeLessThan(before.top!.top - 150);
-    await page.evaluate(() => window.__k2Open?.(true));
+    await page.evaluate(() => window.__k2Detail?.(true));
     await settled(page);
     const open = await boxes(page);
     expect(open.top).toBeNull();

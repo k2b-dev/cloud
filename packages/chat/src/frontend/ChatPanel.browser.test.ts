@@ -2306,6 +2306,13 @@ for (const embedded of [false, true]) {
       expect(fixture.assistant.submitted()).toBe(1);
       if (embedded) await switchPanelChat(page, "Chat2B");
       else await view.getByRole("link", { name: "Other conversation", exact: true }).click();
+      // The other chat's draft comes back once its chat is in front; the full page swaps the chat in its own time.
+      if (!embedded)
+        await page.waitForFunction(() =>
+          [...document.querySelectorAll("textarea")].some(
+            (field) => field.getAttribute("aria-hidden") !== "true" && field.value === "Independent draft",
+          ),
+        );
       expect(await composer.inputValue()).toBe("Independent draft");
       if (embedded) expect(documents).toBe(1);
     } finally {

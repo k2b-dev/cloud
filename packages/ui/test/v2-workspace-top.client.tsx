@@ -3,12 +3,12 @@ import { render } from "solid-js/web";
 import { Band, Bar, List, Nav, Pane, Row, Text, Workspace } from "../src/v2";
 
 // A list with the page's top above it (a mirror's figure and its last sync) and a detail that opens and closes in
-// place (`window.__k2Open`): the top spans the list and the detail, and keeps its place whatever opens.
+// place (`window.__k2Detail`): the top spans the list and the detail, and keeps its place whatever opens.
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
-    __k2Open?: (open: boolean) => void;
+    __k2Detail?: (open: boolean) => void;
     __k2Start?: boolean;
     __k2Side?: boolean;
   }
@@ -17,7 +17,7 @@ declare global {
 const root = document.getElementById("root");
 if (!root) throw new Error("workspace-top: #root is missing");
 const [open, setOpen] = createSignal(window.__k2Start ?? false);
-window.__k2Open = setOpen;
+window.__k2Detail = setOpen;
 const rows = Array.from({ length: 40 }, (_, index) => `host-${String(index + 1).padStart(2, "0")}.werkstatt.example`);
 render(
   () => (
