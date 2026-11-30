@@ -305,6 +305,8 @@
   --k2-steps: initial;
   --k2-sticky-left: initial;
   --k2-fade: initial;
+  --k2-from: initial;
+  --k2-span: initial;
 }
 /* Only v2's own elements: everything a primitive draws carries a k2- class. */
 .k2-ui :where([class^="k2-"], [class*=" k2-"]),
@@ -347,6 +349,58 @@
   color: inherit;
   margin: 0;
 }
+/* scrollbars: central rule begin */
+/* One scrollbar for every scroller in the scope, as v1 draws it inside `.k2b-ui`, so a page on v2.css alone looks the
+   same as one in the Cloud shell: no track, no corner, no arrows, only a fully round thumb in the neutral of the theme.
+   Chromium and WebKit draw a fixed 0.5rem scrollbar whose thumb is 4px wide at rest and 6px, a little stronger, under
+   the pointer or while dragged; the thumb widens inside that fixed room, so hovering never moves content. Chromium
+   ignores every ::-webkit-scrollbar rule of an element with a `scrollbar-width` or `scrollbar-color`, so only engines
+   without ::-webkit-scrollbar (Firefox) get those two. Touch screens keep their native overlay scrollbars, forced
+   colours the system ones, and the document the browser's own (WebKit styles it from the body, so a `.k2-ui` body is
+   left out). Every element is matched directly, since a direct match beats an inherited value, with no specificity
+   and in the components layer, so a scroller that hides its scrollbar (`scrollbar-width: none`, `display: none` on
+   its ::-webkit-scrollbar) keeps hiding it. scripts/checks/scrollbars.ts keeps other rules from drawing their own. */
+@layer components {
+  @media (pointer: fine) and (forced-colors: none) {
+    :where(.k2-ui:not(body), .k2-ui *)::-webkit-scrollbar {
+      width: 0.5rem;
+      height: 0.5rem;
+      background: transparent;
+    }
+    :where(.k2-ui:not(body), .k2-ui *)::-webkit-scrollbar-track,
+    :where(.k2-ui:not(body), .k2-ui *)::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+    :where(.k2-ui:not(body), .k2-ui *)::-webkit-scrollbar-button {
+      display: none;
+      width: 0;
+      height: 0;
+    }
+    :where(.k2-ui:not(body), .k2-ui *)::-webkit-scrollbar-thumb {
+      min-width: 2rem;
+      min-height: 2rem;
+      border: 0.125rem solid transparent;
+      border-radius: 9999px;
+      background: color-mix(in srgb, var(--k2-n500) 45%, transparent);
+      background-clip: padding-box;
+    }
+    :where(.k2-ui:not(body), .k2-ui *)::-webkit-scrollbar-thumb:hover,
+    :where(.k2-ui:not(body), .k2-ui *)::-webkit-scrollbar-thumb:active {
+      border-width: 0.0625rem;
+      background: color-mix(in srgb, var(--k2-n500) 80%, transparent);
+      background-clip: padding-box;
+    }
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    @media (forced-colors: none) {
+      :where(.k2-ui:not(body), .k2-ui *) {
+        scrollbar-width: thin;
+        scrollbar-color: color-mix(in srgb, var(--k2-n500) 45%, transparent) transparent;
+      }
+    }
+  }
+}
+/* scrollbars: central rule end */
 .k2-ui .k2-icon {
   font-size: 16px;
   line-height: 1;
@@ -406,6 +460,14 @@
   text-decoration-color: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 60%, var(--k2-surface));
   text-underline-offset: 3px;
 }
+/* a link that leads with its mark (a shortcut to a place) is a thing to press, not a word in a sentence: its mark
+   says it is a link, so no line runs under it; the line comes with the pointer and the focus */
+.k2-ui .k2-link:has(> .k2-mk:first-child) {
+  text-decoration: none;
+}
+.k2-ui .k2-link:has(> .k2-mk:first-child):is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
 
 /* ── Workspace: columns side by side, one hairline between two columns, a grip on a line that moves ─────────── */
 .k2-ui .k2-ws {
@@ -421,6 +483,23 @@
   background: var(--k2-surface);
   border: 1px solid var(--k2-card-edge);
   border-radius: var(--k2-r-card);
+}
+/* plain: the content stands on the page itself, no card around it (a start page of tiles that are cards of their own);
+   its panes, its head and a board in it draw no ground and no line of their own */
+.k2-ui .k2-ws[data-plain] {
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+.k2-ui .k2-ws[data-plain] .k2-pane {
+  background: none;
+}
+/* the board's ground is the page; arranged, only its dots show on it */
+.k2-ui .k2-ws[data-plain] .k2-board {
+  background-color: transparent;
+}
+.k2-ui .k2-ws[data-plain] :is([data-slot="head"] > .k2-bar, .k2-band) {
+  border-bottom-color: transparent;
 }
 .k2-ui .k2-ws-side {
   flex: 0 1 auto;
@@ -456,6 +535,14 @@
   flex: 1;
   min-height: 0;
 }
+/* `Workspace top`: the page as a whole across every column, under the head and above a list and its detail. A box of
+   its own (a slot draws none elsewhere), as high as its content, whatever opens beside the list; its line parts it
+   from the columns, which start under it. */
+.k2-ui .k2-ws-main > [data-slot="top"] {
+  display: block;
+  min-width: 0;
+  border-bottom: var(--k2-hairline);
+}
 /* The sidebar as a drawer (a tablet, a narrow window): where the workspace cannot hold the sidebar at its default
    beside every column at its minimum, the rule the workspace makes from its own widths hides the sidebar and sets
    --k2-ws-toggle and --k2-ws-drawer on the main column. The button that opens the drawer then stands at the start of
@@ -486,7 +573,7 @@
    middle, and the line moves its content past them, as a head does. A column that starts with its content keeps
    the row of the buttons, so they never cover a word. */
 .k2-ui
-  .k2-ws-main:has(> .k2-pane > .k2-slot:first-child, > .k2-split > .k2-pane:first-child > .k2-slot:first-child)
+  .k2-ws-main:has(> .k2-pane > .k2-slot:first-child, > .k2-split > .k2-pane:first-child > .k2-slot:first-child):not(:has(> [data-slot="top"]))
   > [data-slot="head"][data-toggle-only]
   > :is(.k2-ws-toggle, .k2-ws-collapse) {
   position: absolute;
@@ -496,9 +583,22 @@
 .k2-ui .k2-ws-main:has(> .k2-pane > [data-slot="status"]:first-child, > .k2-split > .k2-pane:first-child > [data-slot="status"]:first-child) {
   --k2-ws-line: var(--k2-h-status);
 }
-.k2-ui .k2-ws-main:has(> [data-slot="head"][data-toggle-only]) > .k2-pane > .k2-slot:first-child > :is(.k2-bar, .k2-fbar),
-.k2-ui .k2-ws-main:has(> [data-slot="head"][data-toggle-only]) > .k2-split > .k2-pane:first-child > .k2-slot:first-child > :is(.k2-bar, .k2-fbar) {
+.k2-ui .k2-ws-main:has(> [data-slot="head"][data-toggle-only]):not(:has(> [data-slot="top"])) > .k2-pane > .k2-slot:first-child > :is(.k2-bar, .k2-fbar),
+.k2-ui .k2-ws-main:has(> [data-slot="head"][data-toggle-only]):not(:has(> [data-slot="top"])) > .k2-split > .k2-pane:first-child > .k2-slot:first-child > :is(.k2-bar, .k2-fbar) {
   padding-left: calc(var(--k2-edge) + var(--k2-ws-drawer, 0) * (var(--k2-h-control) + 8px - 10px));
+}
+/* A workspace without a head but with a `top`: the buttons stand at the start of the top, on its first line, and the
+   top moves its content past them while they show (the sidebar a drawer, or put away): no row only for them. */
+.k2-ui .k2-ws-main:has(> [data-slot="top"]) > [data-slot="head"][data-toggle-only] > :is(.k2-ws-toggle, .k2-ws-collapse) {
+  position: absolute;
+  margin: 0;
+  top: calc((var(--k2-h-head) - var(--k2-h-control)) / 2);
+}
+.k2-ui .k2-ws-main > [data-slot="head"][data-toggle-only] ~ [data-slot="top"] {
+  padding-left: calc(var(--k2-ws-drawer, 0) * (var(--k2-h-control) + 8px));
+}
+.k2-ui .k2-ws[data-collapsed] > .k2-ws-main > [data-slot="head"][data-toggle-only] ~ [data-slot="top"] {
+  padding-left: calc(var(--k2-h-control) + 8px);
 }
 /* The collapse of the sidebar (`collapsible`): on a wide screen a button at the start of the head hides and shows the
    column; while it is hidden, the column and its line are gone and the head's content stays past the button. The
@@ -3749,6 +3849,16 @@
   height: 18px;
   background: var(--k2-bad);
 }
+/* waiting or slow, not failed: amber at full height, between ok and a failure */
+.k2-ui .k2-ticks > i[data-s="warn"] {
+  height: 14px;
+  background: var(--k2-warn-dot);
+}
+/* a place not filled (a shift short of a person): its outline in amber, so the gap reads as missing, not as nothing */
+.k2-ui .k2-ticks > i[data-s="open"] {
+  background: var(--k2-surface);
+  box-shadow: inset 0 0 0 1.5px var(--k2-warn-dot);
+}
 /* forced colours replace backgrounds: the ticks draw in system colours, a failure in the text colour */
 @media (forced-colors: active) {
   .k2-ui .k2-ticks > i {
@@ -3757,7 +3867,58 @@
   .k2-ui .k2-ticks > i:is([data-s="ok"], [data-s="none"]) {
     background: GrayText;
   }
-  .k2-ui .k2-ticks > i[data-s="bad"] {
+  .k2-ui .k2-ticks > i:is([data-s="bad"], [data-s="warn"]) {
+    background: CanvasText;
+  }
+  .k2-ui .k2-ticks > i[data-s="open"] {
+    background: Canvas;
+    box-shadow: inset 0 0 0 1.5px CanvasText;
+  }
+}
+
+/* DayBar: a day as a bar over its hours; each span is an appointment in its colour, a line marks now. The hours under it
+   stand at the start, every third hour and the end. Drawn by layout alone: spans and the line sit at shares of the
+   width the server computed, so the first picture is the final one. */
+.k2-ui .k2-daybar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-inline: var(--k2-edge);
+  padding-block: 2px 4px;
+}
+.k2-ui .k2-daybar-track {
+  position: relative;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--k2-n100);
+}
+.k2-ui .k2-daybar-track > i {
+  position: absolute;
+  inset-block: 3px;
+  inset-inline-start: var(--k2-from);
+  width: var(--k2-span);
+  min-width: 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--k2-c, var(--k2-app, var(--k2-blue))) 42%, var(--k2-surface));
+}
+.k2-ui .k2-daybar-track > b {
+  position: absolute;
+  inset-block: -3px;
+  inset-inline-start: var(--k2-from);
+  width: 2px;
+  border-radius: 1px;
+  background: var(--k2-bad-dot);
+}
+.k2-ui .k2-daybar-hours {
+  display: flex;
+  justify-content: space-between;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  font-variant-numeric: tabular-nums;
+}
+@media (forced-colors: active) {
+  .k2-ui .k2-daybar-track > :is(i, b) {
+    forced-color-adjust: none;
     background: CanvasText;
   }
 }
@@ -3955,6 +4116,10 @@
   height: 6px;
   border-radius: var(--k2-r-round);
   background: var(--k2-n100);
+}
+/* standing in the flow of a tile, under a figure: at the text edge, with a little air around */
+.k2-ui .k2-board-body > .k2-range {
+  margin: 8px var(--k2-edge) 4px;
 }
 .k2-ui .k2-range > i {
   position: absolute;
@@ -6205,6 +6370,20 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* the state of the statement: its sign before the lead, in its colour (the words are the lead's) */
+.k2-ui .k2-bar-start > .k2-status-sign {
+  display: flex;
+  flex: none;
+}
+.k2-ui .k2-status-sign[data-status="ok"] {
+  color: var(--k2-ok);
+}
+.k2-ui .k2-status-sign[data-status="warn"] {
+  color: var(--k2-warn-ink);
+}
+.k2-ui .k2-status-sign[data-status="bad"] {
+  color: var(--k2-bad);
+}
 .k2-ui .k2-fact {
   color: var(--k2-muted);
   white-space: nowrap;
@@ -7079,8 +7258,8 @@
 .k2-ui .k2-dialog:is([data-more="below"], [data-more="both"]) > [data-slot="foot"] > .k2-bar {
   box-shadow: 0 -1px 0 var(--k2-line);
 }
-/* a tinted notice in a dialog needs no line: the tint is its edge */
-.k2-ui .k2-dialog .k2-notice {
+/* a tinted band of a notice in a dialog needs no line: the tint is its edge; an inset notice keeps its frame all round */
+.k2-ui .k2-dialog .k2-notice:not([data-inset]) {
   border-bottom: 0;
 }
 .k2-ui .k2-backdrop {
@@ -7968,6 +8147,23 @@
   .k2-ui .k2-ws-main > .k2-split::-webkit-scrollbar {
     display: none;
   }
+  /* With a `top`, the main column is the page's scroll instead, so the top scrolls away with the list above it; the
+     split under it grows with its panes. While a detail is the page, the top gives way, as the list does. */
+  .k2-ui .k2-ws-main:has(> [data-slot="top"]) {
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+  .k2-ui .k2-ws-main:has(> [data-slot="top"])::-webkit-scrollbar {
+    display: none;
+  }
+  .k2-ui .k2-ws-main:has(> [data-slot="top"]) > .k2-split {
+    flex: none;
+    overflow: visible;
+  }
+  .k2-ui .k2-ws-main:has(> .k2-split > .k2-pane[data-detail]) > [data-slot="top"] {
+    display: none;
+  }
   .k2-ui .k2-split > .k2-seam {
     width: auto;
     height: 1px;
@@ -8321,9 +8517,8 @@
     height: 44px;
     transform: translate(-50%, -50%);
   }
-  .k2-ui .k2-fact {
-    display: none;
-  }
+  /* the key figures of a status row stay in its one line on the phone, as beside a long lead on a wide screen: they share
+     the room before the filters with the lead and the later ones give way, whole (the row keeps its 52 px) */
   .k2-ui .k2-fab {
     display: inline-flex;
     position: absolute;
@@ -9777,6 +9972,18 @@
   overflow: hidden auto;
   overscroll-behavior: contain;
 }
+/* a tile's rows are the mockup's 38 px (w8-rest), with a mark or without, so a tile of one row height holds three of
+   them with their deeds */
+.k2-ui .k2-board-body .k2-row {
+  --k2-h-row: 38px;
+  --k2-h-row-mark: 38px;
+  padding-block: 6px;
+}
+/* arranged, the content rests under the tools, which own the tile's foot: its row lines step back (and keep their
+   place), so none reads as a second line just above the tools' own */
+.k2-ui .k2-board[data-arranged] .k2-board-body .k2-row {
+  border-bottom-color: transparent;
+}
 /* arranged: the tools stand over the foot of the tile, its content rests under them */
 .k2-ui .k2-board-tools {
   position: absolute;
@@ -9880,12 +10087,22 @@
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
-.k2-ui .k2-board-foot a {
+.k2-ui .k2-board-foot :is(a, .k2-btn) {
   color: inherit;
   text-decoration: none;
 }
-.k2-ui .k2-board-foot a:hover {
-  color: var(--k2-text);
+/* a deed in the foot ("Dashboard anpassen") reads like the links beside it: the foot's type and colour, no frame */
+.k2-ui .k2-board-foot .k2-btn {
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+}
+/* a link or deed of the foot under the pointer or the keyboard: underlined in the ink of links, its box unchanged */
+.k2-ui .k2-board-foot :is(a, .k2-btn):is(:hover, :focus-visible) {
+  color: var(--k2-blue-ink);
   text-decoration: underline;
 }
 /* the phone: 16 px around, a medium or large tile the whole width, two small ones side by side, each as high as
