@@ -6395,9 +6395,21 @@
   padding-bottom: 4px;
 }
 .k2-ui .k2-dialog .k2-bar-start[data-sign] {
+  flex: 1 1 auto;
   align-items: flex-start;
   gap: 12px;
   min-width: 0;
+}
+/* the close button keeps its room at the top right, beside the first line of the name */
+.k2-ui .k2-dialog > [data-slot="head"] > .k2-bar:has(> [data-sign]) > .k2-bar-end {
+  flex: none;
+  align-self: flex-start;
+}
+/* a long name wraps beside its sign and never runs under the close button */
+.k2-ui .k2-dialog .k2-bar-start[data-sign] > :is(.k2-dialog-title, .k2-dialog-name) {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .k2-ui .k2-dialog .k2-bar-start[data-sign] > .k2-mk {
   width: 32px;
