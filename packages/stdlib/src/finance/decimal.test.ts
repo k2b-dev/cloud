@@ -64,6 +64,12 @@ describe("exact decimal boundaries", () => {
     expect(() => decimal.divide(d("1"), d("2"), { scale: 2 })).toThrow(RangeError);
     // @ts-expect-error Rounding is mandatory for the round operation too.
     expect(() => decimal.round(d("1"), { scale: 0 })).toThrow(RangeError);
+    // @ts-expect-error Runtime callers also receive the module's error for missing options.
+    expect(() => decimal.toScaled(d("1"))).toThrow(new TypeError("Decimal scale options are required"));
+    // @ts-expect-error Null options must not leak an engine property-access error.
+    expect(() => decimal.toScaled(d("1"), null)).toThrow(new TypeError("Decimal scale options are required"));
+    // @ts-expect-error Missing round options use the existing explicit rounding error too.
+    expect(() => decimal.round(d("1"))).toThrow(new RangeError("Decimal rounding mode is required"));
   });
 
   test("bigint intermediates and sums are unbounded; safe-number and Money boundaries check overflow", () => {

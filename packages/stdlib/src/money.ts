@@ -17,6 +17,8 @@ Decimal.DP = 0;
 Decimal.RM = 0;
 const roundingModes = { "half-up": 1, "half-even": 2, "toward-zero": 0 } as const;
 let currencies: Set<string> | undefined;
+// Finite key space: only currencies in Intl.supportedValuesOf are admitted.
+const currencyDigits = new Map<string, number>();
 
 function roundingMode(rounding: MoneyRounding): 0 | 1 | 2 {
   if (!Object.hasOwn(roundingModes, rounding)) throw new RangeError("Invalid money rounding mode");
@@ -29,7 +31,11 @@ export function moneyCurrencyDigits(currency: string): number {
   if (typeof currency !== "string" || !currencies.has(currency)) {
     throw new RangeError("Unsupported money currency; use an uppercase Intl currency code");
   }
-  return new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits!;
+  const cached = currencyDigits.get(currency);
+  if (cached !== undefined) return cached;
+  const digits = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits!;
+  currencyDigits.set(currency, digits);
+  return digits;
 }
 
 /** Validate a minor-unit amount, including values read from JSON. */

@@ -95,6 +95,7 @@ export function decimalCompare(a: Decimal, b: Decimal): -1 | 0 | 1 {
 /** Export a scaled bigint. Precision loss requires an explicit policy, even when truncating. */
 export function decimalToScaled(value: Decimal, options: DecimalScaleOptions): bigint {
   validate(value);
+  if (!options || typeof options !== "object") throw new TypeError("Decimal scale options are required");
   const numerator = value.numerator * power(options.scale);
   const mode = options.rounding;
   if (mode !== undefined && mode !== "half-up" && mode !== "half-even" && mode !== "toward-zero") {
@@ -128,7 +129,7 @@ export function decimalToSafeScaled(value: Decimal, options: DecimalScaleOptions
 
 export function decimalRound(value: Decimal, options: DecimalRoundingOptions): Decimal {
   // Runtime JS callers must also supply a rounding mode, even for exact results.
-  if (options.rounding === undefined) throw new RangeError("Decimal rounding mode is required");
+  if (options?.rounding === undefined) throw new RangeError("Decimal rounding mode is required");
   return decimalFromScaled(decimalToScaled(value, options), options.scale);
 }
 
