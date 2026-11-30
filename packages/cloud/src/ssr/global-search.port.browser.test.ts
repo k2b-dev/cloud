@@ -275,7 +275,7 @@ describe("global search v2 (mockup port)", () => {
     try {
       await waitForRows(page, 6);
       await rows(page).nth(4).click();
-      expect(await selected(page).textContent()).toContain("2026-118 · Küche Berger");
+      expect(await selected(page).textContent()).toContain("2026-118 · Sabine & Markus Berger");
       await port(page).locator(".gs-pvb").getByText("Kunde").waitFor();
       expect(await opened(page)).toEqual([]);
       await rows(page)
@@ -375,7 +375,7 @@ describe("global search v2 (mockup port)", () => {
       await port(page).locator(".gs-pv").waitFor({ state: "hidden" });
       expect(await port(page).locator('[role="separator"]').count()).toBe(0);
       await rows(page).nth(4).click();
-      await port(page).locator(".gs-pvh h3").getByText("2026-118 · Küche Berger").waitFor();
+      await port(page).locator(".gs-pvh h3").getByText("2026-118 · Sabine & Markus Berger").waitFor();
       await port(page).locator(".gs-list").waitFor({ state: "hidden" });
       // the bar spans the column, the main action takes the room: "Öffnen" in short words
       await page.locator('[data-k2-part="ActionBar"]').getByText("Öffnen", { exact: true }).waitFor();
