@@ -292,7 +292,7 @@ describe("Spaces calendar colors", () => {
     setSystemTime(new Date("2026-10-24T12:00:00Z"));
     const urgent = chip(renderView("month", "en"), "Send the press kit");
     expect(urgent).toContain('data-overdue="true"');
-    expect(urgent).toContain('aria-label="Send the press kit, overdue, Deadline, Priority: Urgent"');
+    expect(urgent).toContain('aria-label="Send the press kit, 16:00, overdue, Deadline, Priority: Urgent"');
   });
 
   for (const locale of ["en", "de"] as const) {
@@ -318,8 +318,9 @@ describe("Spaces calendar colors", () => {
         else expect(html).toContain(`aria-label="${locale === "de" ? "Erledigt" : "Done"}: Send the press kit"`);
         expect(urgent).toContain(`title="${locale === "de" ? "Dringend" : "Urgent"}"`);
         // Marker and flag are visual only; the accessible name says what they show.
-        // In the day and week views a deadline is a moment and names its one time.
-        const at = (time: string) => (view === "month" ? "" : `, ${time}`);
+        // A deadline is a moment and names its one time in every view; the month shows it before the title (mockup v7).
+        const at = (time: string) => `, ${time}`;
+        if (view === "month") expect(urgent).toContain('<span class="sp-cal-tm">16:00</span>');
         expect(urgent).toContain(
           locale === "de"
             ? `aria-label="Send the press kit${at("16:00")}, Fälligkeitsdatum, Priorität: Dringend"`

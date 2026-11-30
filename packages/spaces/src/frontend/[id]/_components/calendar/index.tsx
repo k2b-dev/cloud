@@ -66,10 +66,9 @@ const eventEnd = (item: CalendarItem, dateConfig?: DateContext) =>
 /** Spaces never shows the compact mobile month, so its links name the month view. */
 const asView = (view: CoreCalendarView): CalendarView => (view === "mobile-month" ? "month" : view);
 
-const isAllDayCalendarItem = (item: CalendarItem, view: CalendarView) =>
-  item.allDay ||
-  (!item.startsAt &&
-    (item.deadlineAllDay || (item.deadline !== null && isDateOnlyDeadline(item.deadline)) || !isScrollingCalendarView(view)));
+/** A deadline with a time of day is a moment in every view, so the month names its time before the title (mockup v7). */
+const isAllDayCalendarItem = (item: CalendarItem) =>
+  item.allDay || (!item.startsAt && (item.deadlineAllDay || (item.deadline !== null && isDateOnlyDeadline(item.deadline))));
 
 const toCalendarEvent = (
   item: CalendarItem,
@@ -82,7 +81,7 @@ const toCalendarEvent = (
 ): CalendarEvent => {
   const { t } = spaceMessages.resolve(dateConfig?.locale ? [dateConfig.locale] : []);
   const isDeadline = isCalendarTask(item);
-  // A deadline is a point in time where the day and week views have hours; the month and year list it on its day.
+  // A deadline is a point in time: the day and week views place it at its hour, the month names that hour on its day.
   const detailItemId = item.isRecurringInstance ? (item.recurringEventId ?? item.id) : item.id;
   const occurrenceId = item.recurrenceId ?? undefined;
   return {
@@ -91,7 +90,7 @@ const toCalendarEvent = (
     description: item.descriptionPreview ?? undefined,
     start: eventStart(item, dateConfig),
     end: eventEnd(item, dateConfig),
-    allDay: isAllDayCalendarItem(item, view),
+    allDay: isAllDayCalendarItem(item),
     colorHex: calendarItemColors(item, filter.colorBy, columns).color,
     display: isDeadline ? "marker" : undefined,
     // a task done in the range stays on its day, struck through (the month and the week load them, mockup v7)
@@ -328,7 +327,7 @@ export default function Calendar(props: CalendarProps) {
         !item ||
         (new Date(eventStart(item, props.dateConfig)).getTime() === optimistic.start.getTime() &&
           new Date(eventEnd(item, props.dateConfig)).getTime() === optimistic.end.getTime() &&
-          Boolean(isAllDayCalendarItem(item, props.view)) === Boolean(optimistic.allDay))
+          Boolean(isAllDayCalendarItem(item)) === Boolean(optimistic.allDay))
       );
     });
     if (settled.length === 0) return;
