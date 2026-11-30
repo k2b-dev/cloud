@@ -40,7 +40,8 @@ describe("the calendar view", () => {
           // the worst case has an entry over midnight, folded into the night under the day's hours
           const bands = await tab.locator(".k2b-calendar-band").count();
           if (variant === "plain") expect(bands).toBe(8);
-          else expect(bands).toBeGreaterThanOrEqual(11);
+          // crowded hours fold into "+n": at least every entry of the plain week stands
+          else expect(bands).toBeGreaterThanOrEqual(8);
           // the legend and the kind switch stand in the calendar's toolbar
           expect((await tab.locator(".gc-legend").innerText()).replace(/\s+/g, " ").trim()).toBe("Annahme Reparatur Abholung Lieferung");
           expect(
@@ -52,6 +53,17 @@ describe("the calendar view", () => {
           expect(await band(tab, "Lastenrad, Bremse vorne").locator("a").first().getAttribute("href")).toBe(
             "/app/grids/v2/werkstatt/termine/t-03",
           );
+          // every entry shows its title and who it is for, and no line is cut at the entry's bottom edge
+          expect((await band(tab, "Inspektion annehmen").innerText()).replace(/\s+/g, " ").trim()).toContain("Mia Lindqvist · Jonas");
+          const cut = await tab.evaluate(() =>
+            [...document.querySelectorAll(".k2b-calendar-band")].flatMap((entry) => {
+              const box = entry.getBoundingClientRect();
+              return [...entry.querySelectorAll(".k2b-calendar-event__title, .k2b-calendar-event__meta")]
+                .filter((line) => line.getBoundingClientRect().bottom > box.bottom + 0.5)
+                .map((line) => line.textContent);
+            }),
+          );
+          expect(cut).toEqual([]);
           // the phone's day list waits for the phone
           await tab.locator(".gc-list").waitFor({ state: "hidden" });
           await expectClean(tab);
