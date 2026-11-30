@@ -476,7 +476,13 @@ describe("Admin › Mail › Mailboxes on v2", () => {
 
 describe("Admin › Mail › Security on v2", () => {
   const security = (...args: Parameters<typeof securityProps>): KeptHarnessOptions => ({ locale: "de", security: securityProps(...args) });
-  const reloaded = (page: Page) => page.waitForURL("**/admin/mail/kept", { waitUntil: "load" });
+  /**
+   * A saved change refreshes the page in place (`refreshCurrentPath`): its address is fetched again, only after the save
+   * answered. The address does not change (the harness answers every page at the same one), so waiting for it would
+   * end at once, before the save is even sent (the WebKit merge group of #4324).
+   */
+  const reloaded = (page: Page) =>
+    page.waitForResponse((response) => response.request().method() === "GET" && new URL(response.url()).pathname === "/admin/mail/kept");
   /** Opens a dialog from "+" or "⋯" in the head, as a person does. */
   const fromHead = async (page: Page, menu: string, item: string) => {
     await page.getByRole("button", { name: menu, exact: true }).click();
