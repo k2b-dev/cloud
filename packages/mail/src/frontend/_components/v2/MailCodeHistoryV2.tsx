@@ -8,7 +8,16 @@ import { type MailCodeHistoryData, mailCodeHistoryHref } from "../../MailCodeHis
 import { mailCodeHistoryMessages } from "../../mail-code-history-messages";
 import { historyEffects, historyOutcome, historyReason, historyStateLabel } from "../../mail-code-history-words";
 import { mailCodeV2Messages } from "../../mail-code-v2-messages";
-import { DayPickPort, DetailPort, HistoryEntryPort, HistoryListPort, type PortTone, QuietPort, SectionPort } from "./mail-code.port";
+import {
+  DayPickPort,
+  DetailLinkPort,
+  DetailPort,
+  HistoryEntryPort,
+  HistoryListPort,
+  type PortTone,
+  QuietPort,
+  SectionPort,
+} from "./mail-code.port";
 
 /** Good states stay neutral; colour only for a problem (look rule 7). */
 const outcomeTones: Record<AutomationLogItem["outcome"], PortTone> = {
@@ -110,9 +119,7 @@ export default function MailCodeHistoryV2(props: { data: MailCodeHistoryData }):
                           <DetailPort label={t().why} lines={item.reasons.map((reason) => ({ text: historyReason(t(), reason) }))} />
                         </Show>
                         <Show when={item.undo.by}>{(by) => <QuietPort>{t().undone({ name: by().name })}</QuietPort>}</Show>
-                        <a class="dlink" href={item.conversation.href}>
-                          {t().openConversation}
-                        </a>
+                        <DetailLinkPort href={item.conversation.href}>{t().openConversation}</DetailLinkPort>
                       </>
                     }
                   />

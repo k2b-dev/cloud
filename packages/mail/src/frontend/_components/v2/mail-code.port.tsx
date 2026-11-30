@@ -185,3 +185,10 @@ export const DetailPort = (props: { label?: string | undefined; lines: { text: s
     </ul>
   </>
 );
+
+/** A link at the end of an opened line, such as "Unterhaltung öffnen". */
+export const DetailLinkPort = (props: { href: string; children: JSX.Element }) => (
+  <a class="dlink" href={props.href}>
+    {props.children}
+  </a>
+);
