@@ -29,7 +29,7 @@ const events = [
 ];
 export function Fixture() {
   return <LocaleProvider locale="de">
-    <div style="height:1000px;display:flex;flex-direction:column">
+    <div class="frame">
       <Calendar view="month" date="2026-11-05" timeZone="Europe/Berlin" events={events} />
     </div>
   </LocaleProvider>;
@@ -121,7 +121,7 @@ beforeAll(async () => {
         return new Response(script, { headers: { "Content-Type": "application/javascript" } });
       }
       return new Response(
-        `<!doctype html><html lang="de"><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head>
+        `<!doctype html><html lang="de"><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><style>.frame{height:1000px;display:flex;flex-direction:column}.frame>*{flex:1;min-height:0}</style></head>
 <body class="k2b-ui" style="margin:0"><div id="app">${render()}</div>${hydrationScript}</body></html>`,
         { headers: { "Content-Type": "text/html" } },
       );
@@ -159,7 +159,8 @@ const picture = (page: Page) =>
           ...place(more),
         ]),
     }));
-    const lanes = document.querySelector(".k2b-calendar-month__lanes")!.getBoundingClientRect().height;
+    const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const lanes = document.querySelector(".k2b-calendar-month__lanes")!.getBoundingClientRect().height / rem;
     return { days, lanes };
   });
 
@@ -189,7 +190,7 @@ for (const viewport of [
       expect(await picture(page)).toEqual(server);
       const thursday = server.days.find((day) => day.day === "2026-11-05")!;
       // Rows of 1.25rem with 0.125rem between them: the cell draws as many as fit, the last one "+N" when it must.
-      const rows = Math.floor((server.lanes + 2) / 22);
+      const rows = Math.floor((server.lanes + 0.125) / 1.375);
       expect(thursday.entries.length).toBe(rows - 1);
       expect(thursday.more).toHaveLength(1);
       // the text for this row count only: the others are hidden, also from screen readers

@@ -1154,7 +1154,7 @@
 }
 
 .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more {
-  --k2b-calendar-row: var(--k2b-month-r0);
+  --k2b-calendar-row: var(--k2b-month-r0, 0);
   right: 2px;
   left: 2px;
   display: var(--k2b-month-d0, none);
@@ -1196,97 +1196,97 @@
    0.125rem gaps), up to MONTH_MAX_LANES; a later query wins, so a taller cell keeps the last one that holds. */
 @container k2b-month-lanes (height >= 1.25rem) {
   .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d1, flex); --k2b-calendar-row: var(--k2b-month-r1, var(--k2b-month-row)); }
-  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d1, none); --k2b-calendar-row: var(--k2b-month-r1); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d1, none); --k2b-calendar-row: var(--k2b-month-r1, 0); }
   .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n1, none); }
 }
 
 @container k2b-month-lanes (height >= 2.625rem) {
   .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d2, flex); --k2b-calendar-row: var(--k2b-month-r2, var(--k2b-month-row)); }
-  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d2, none); --k2b-calendar-row: var(--k2b-month-r2); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d2, none); --k2b-calendar-row: var(--k2b-month-r2, 0); }
   .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n2, none); }
 }
 
 @container k2b-month-lanes (height >= 4rem) {
   .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d3, flex); --k2b-calendar-row: var(--k2b-month-r3, var(--k2b-month-row)); }
-  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d3, none); --k2b-calendar-row: var(--k2b-month-r3); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d3, none); --k2b-calendar-row: var(--k2b-month-r3, 0); }
   .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n3, none); }
 }
 
 @container k2b-month-lanes (height >= 5.375rem) {
   .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d4, flex); --k2b-calendar-row: var(--k2b-month-r4, var(--k2b-month-row)); }
-  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d4, none); --k2b-calendar-row: var(--k2b-month-r4); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d4, none); --k2b-calendar-row: var(--k2b-month-r4, 0); }
   .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n4, none); }
 }
 
 @container k2b-month-lanes (height >= 6.75rem) {
   .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d5, flex); --k2b-calendar-row: var(--k2b-month-r5, var(--k2b-month-row)); }
-  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d5, none); --k2b-calendar-row: var(--k2b-month-r5); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d5, none); --k2b-calendar-row: var(--k2b-month-r5, 0); }
   .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n5, none); }
 }
 
 @container k2b-month-lanes (height >= 8.125rem) {
   .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d6, flex); --k2b-calendar-row: var(--k2b-month-r6, var(--k2b-month-row)); }
-  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d6, none); --k2b-calendar-row: var(--k2b-month-r6); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d6, none); --k2b-calendar-row: var(--k2b-month-r6, 0); }
   .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n6, none); }
 }
 
 @container k2b-month-lanes (height >= 9.5rem) {
   .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d7, flex); --k2b-calendar-row: var(--k2b-month-r7, var(--k2b-month-row)); }
-  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d7, none); --k2b-calendar-row: var(--k2b-month-r7); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d7, none); --k2b-calendar-row: var(--k2b-month-r7, 0); }
   .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n7, none); }
 }
 
 @container k2b-month-lanes (height >= 10.875rem) {
   .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d8, flex); --k2b-calendar-row: var(--k2b-month-r8, var(--k2b-month-row)); }
-  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d8, none); --k2b-calendar-row: var(--k2b-month-r8); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d8, none); --k2b-calendar-row: var(--k2b-month-r8, 0); }
   .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n8, none); }
 }
 
 @container k2b-month-lanes (height >= 12.25rem) {
   .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d9, flex); --k2b-calendar-row: var(--k2b-month-r9, var(--k2b-month-row)); }
-  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d9, none); --k2b-calendar-row: var(--k2b-month-r9); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d9, none); --k2b-calendar-row: var(--k2b-month-r9, 0); }
   .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n9, none); }
 }
 
 @container k2b-month-lanes (height >= 13.625rem) {
   .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d10, flex); --k2b-calendar-row: var(--k2b-month-r10, var(--k2b-month-row)); }
-  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d10, none); --k2b-calendar-row: var(--k2b-month-r10); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d10, none); --k2b-calendar-row: var(--k2b-month-r10, 0); }
   .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n10, none); }
 }
 
 @container k2b-month-lanes (height >= 15rem) {
   .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d11, flex); --k2b-calendar-row: var(--k2b-month-r11, var(--k2b-month-row)); }
-  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d11, none); --k2b-calendar-row: var(--k2b-month-r11); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d11, none); --k2b-calendar-row: var(--k2b-month-r11, 0); }
   .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n11, none); }
 }
 
 @container k2b-month-lanes (height >= 16.375rem) {
   .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d12, flex); --k2b-calendar-row: var(--k2b-month-r12, var(--k2b-month-row)); }
-  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d12, none); --k2b-calendar-row: var(--k2b-month-r12); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d12, none); --k2b-calendar-row: var(--k2b-month-r12, 0); }
   .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n12, none); }
 }
 
 @container k2b-month-lanes (height >= 17.75rem) {
   .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d13, flex); --k2b-calendar-row: var(--k2b-month-r13, var(--k2b-month-row)); }
-  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d13, none); --k2b-calendar-row: var(--k2b-month-r13); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d13, none); --k2b-calendar-row: var(--k2b-month-r13, 0); }
   .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n13, none); }
 }
 
 @container k2b-month-lanes (height >= 19.125rem) {
   .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d14, flex); --k2b-calendar-row: var(--k2b-month-r14, var(--k2b-month-row)); }
-  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d14, none); --k2b-calendar-row: var(--k2b-month-r14); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d14, none); --k2b-calendar-row: var(--k2b-month-r14, 0); }
   .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n14, none); }
 }
 
 @container k2b-month-lanes (height >= 20.5rem) {
   .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d15, flex); --k2b-calendar-row: var(--k2b-month-r15, var(--k2b-month-row)); }
-  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d15, none); --k2b-calendar-row: var(--k2b-month-r15); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d15, none); --k2b-calendar-row: var(--k2b-month-r15, 0); }
   .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n15, none); }
 }
 
 @container k2b-month-lanes (height >= 21.875rem) {
   .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d16, flex); --k2b-calendar-row: var(--k2b-month-r16, var(--k2b-month-row)); }
-  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d16, none); --k2b-calendar-row: var(--k2b-month-r16); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d16, none); --k2b-calendar-row: var(--k2b-month-r16, 0); }
   .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n16, none); }
 }
 
