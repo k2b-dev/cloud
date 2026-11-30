@@ -1,4 +1,5 @@
-import { AccessSummary, type GrantableLevel, openAccessDialog, type ResourceApiKey, ResourceApiKeys } from "@k2b/cloud/access/ui";
+import { AccessSummary, type GrantableLevel, type ResourceApiKey, ResourceApiKeys } from "@k2b/cloud/access/ui";
+import { openAccessDialog } from "@k2b/cloud/access/v2";
 import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
 import { Button, Placeholder, prompts, Select, SettingsField, SettingsGroup, useLocale } from "@k2b/ui";
