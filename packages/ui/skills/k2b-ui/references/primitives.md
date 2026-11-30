@@ -1103,6 +1103,10 @@ For a button whose only deed is its menu, use `Menu` with words or an
 Each stands where the data will stand, without a box, so the head and the
 status row above it never move.
 
+- `ErrorScreen`: `code`, `title`, `text`, `actions` (the primary `Button`, then
+  one secondary), `foot` (a quiet invitation such as the waiting game). A page
+  that could not open: the code large as an outline, alone, centred, no head;
+  stand it alone in a `Pane`.
 - `Empty`: `icon`, `text` (one sentence that says what is the matter: "Noch
   keine Einlieferung." is not "Keine Treffer mit diesem Filter."), `action`
   (the way out), `secondary` (a second, quieter way out after it, as a
