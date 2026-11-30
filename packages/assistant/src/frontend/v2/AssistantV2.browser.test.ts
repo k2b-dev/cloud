@@ -871,6 +871,9 @@ describe("Assistant on v2", () => {
           // A click leaves no focus ring on the tab: v2's ring shows on keyboard focus only.
           expect(await tab(panel, "Quellen").evaluate((element) => getComputedStyle(element).outlineStyle)).toBe("none");
         } else {
+          // The chat's way back leads to its Project and stands alone: the chat's own row names the chat, once.
+          expect(await page.locator('[data-k2-part="Back"]').textContent()).toContain("Buchhaltung 2026");
+          expect(await page.getByText("Rechnung 2026-118 prüfen", { exact: true }).filter({ visible: true }).count()).toBe(1);
           // No room beside the chat: its row names it and opens the same tabs as a sheet.
           const open = page.getByRole("button", { name: "Inhalte dieses Chats" });
           expect(await open.textContent()).toBe("4");

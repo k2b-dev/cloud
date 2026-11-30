@@ -3,6 +3,7 @@ import { useLocale } from "@k2b/ui";
 import { type Action, Canvas, Nav, Pane, Workspace } from "@k2b/ui/v2";
 import { type Accessor, createSignal, type JSX, lazy, Show, Suspense } from "solid-js";
 import type { AssistantSidebarChat } from "../../sidebar";
+import { assistantProjectHref } from "../assistant-navigation";
 import { assistantMessages } from "../messages";
 import { useAssistantCopy } from "../ui-copy";
 import { type AssistantNavOptions, createAssistantNav } from "./assistant-nav";
@@ -82,12 +83,34 @@ export default function AssistantFrameV2(props: AssistantFrameV2Props) {
       (props.openChat()?.id === id ? props.openChat() : null)
     );
   };
+  // The open chat's "…" on the phone (approved mockup cloud-dev/v2-assistant-panel-tabs, `.chead`): the same deeds as its
+  // row's menu, in the shell's bar beside the search. On a wide screen the sidebar's row holds them.
+  const chatPageMenu = () => {
+    const chat = props.openChat();
+    return chat && !props.view() ? { label: v2().chatActions, items: nav.chatMenu(chat) } : undefined;
+  };
+  // The open chat's way back on the phone: to its Project, else to "Wartet auf dich", Gustav's first list (the page has
+  // no list of chats of its own; its address without a chat opens one).
+  const chatBack = (): Action | undefined => {
+    const chat = props.openChat();
+    if (!chat) return undefined;
+    const project = props.nav.projects().find((entry) => entry.id === chat.projectId);
+    return project
+      ? {
+          label: project.name,
+          href: assistantProjectHref(props.nav.basePath, project.id),
+          onNavigate: () => void props.nav.openProject(project.id),
+        }
+      : { label: t().waitingForYou, href: `${props.nav.basePath}?approvals=1`, onNavigate: () => props.nav.openApprovals() };
+  };
   // The chat and, while one is open, its tabs: the Assistant's working columns.
   const ChatColumns = () => (
     <Pane.Split>
       {/* One pane at a time on the phone and in the panel, as in v1: the pane in front is the detail, and v2 hides the
           other one there (still mounted, so a run or an editor in a tab keeps its state). Beside each other from 768 px. */}
-      <Pane label={v2().chatPane} detail={tabs.open() && !tabs.focused()}>
+      {/* On the phone the shell's bar holds the chat's way back (`back`); the chat's own row names it (title and the
+          side panel's button), so the way back stands alone (`ownHead`). */}
+      <Pane label={v2().chatPane} detail={tabs.open() && !tabs.focused()} back={chatBack()} ownHead>
         <Canvas label={v2().chatPane} height="fill">
           {/* The chat's own layout reads its width from this container (`assistant-chat`): from 56 rem the chat's
               context stands beside the timeline, as in v1. */}
@@ -112,7 +135,7 @@ export default function AssistantFrameV2(props: AssistantFrameV2Props) {
   );
   return (
     <>
-      <V2WorkspaceNavigation label={nav.label()} groups={nav.groups()} foot={nav.foot()} />
+      <V2WorkspaceNavigation label={nav.label()} groups={nav.groups()} foot={nav.foot()} menu={chatPageMenu()} />
       <Workspace
         sidebarLabel={v2().sidebarWidth}
         // On the phone the host's bar holds the one search and the head gives way; on a list screen New chat floats

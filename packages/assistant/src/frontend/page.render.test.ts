@@ -433,6 +433,8 @@ test("?approvals=1 renders Waiting for you without selecting a chat, and the row
   expect(html).toContain("None of it happens before you agree.");
   expect(html).toContain("Send the Q4 offer");
   expect(html).toContain('href="/app/assistant?approvals=1"');
+  // Waiting for you opens no chat: the phone bar has no chat's "…".
+  expect(html).not.toContain("data-page-menu");
   expect(html).toMatch(
     /href="\/app\/assistant\?approvals=1"[^>]*aria-current="page"|aria-current="page"[^>]*href="\/app\/assistant\?approvals=1"/,
   );
@@ -601,6 +603,8 @@ test("an existing chat still loads at its old address under the name Gustav", as
   const html = await response.text();
   expect(html).toContain("<title>Gustav</title>");
   expect(html).toContain(chat.title);
+  // The open chat's "…" stands in the shell's phone bar from the first frame (mockup v2-assistant-panel-tabs `.chead`).
+  expect(html).toContain("data-page-menu");
 });
 
 test("a chat with stored tabs and no tab in its address opens on the chat: the server draws no detail", async () => {
