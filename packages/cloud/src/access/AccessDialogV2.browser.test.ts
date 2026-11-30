@@ -104,7 +104,8 @@ const open = async (view: View, query = "") => {
   });
   await tab.goto(`${origin}/share${query}`);
   await tab.evaluate(() => document.fonts.ready);
-  const dialog = tab.getByRole("dialog");
+  // the access dialog by its name: with `?modal` the settings it opens from are a dialog too
+  const dialog = tab.getByRole("dialog", { name: /^(Access to|Zugriff auf) / });
   await dialog.waitFor();
   await settled(tab);
   return { context, tab, errors, dialog };
@@ -193,6 +194,31 @@ describe("the access dialog on v2", () => {
       const made = (await calls(tab)) as Record<string, unknown>[];
       expect(made.find((call) => "grant" in call)?.permission).toBe("write");
       expect(made.some((call) => "update" in call && call.permission === "write")).toBe(true);
+      expect(made.some((call) => "revoke" in call)).toBe(true);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("opened from a modal dialog, it takes input, asks before a removal and saves", async () => {
+    const { context, tab, dialog } = await open(views[0]!, "?modal");
+    try {
+      // a v1 settings dialog is open and modal; the access dialog stands inside it, so nothing of it is inert
+      expect(await tab.evaluate(() => document.querySelector('[data-k2-part="Dialog"]')?.closest("dialog")?.matches(":modal"))).toBe(true);
+      await dialog.getByRole("searchbox").fill("noah");
+      expect(await dialog.getByRole("searchbox").inputValue()).toBe("noah");
+      await dialog.getByRole("button", { name: /Noah Becker/ }).click();
+      await row(dialog, "Noah Becker").getByText("New").waitFor();
+      await levelButton(dialog, "Jonas Weber").click();
+      await tab.getByRole("menuitem", { name: /Remove/ }).click();
+      await dialog.getByRole("region", { name: "Unsaved changes" }).getByRole("button", { name: "Save" }).click();
+      // the question before a removal opens inside the modal too and takes the click
+      const question = tab.getByRole("alertdialog");
+      await question.waitFor();
+      await question.getByRole("button", { name: /Remove/ }).click();
+      await tab.waitForFunction(() => (window as unknown as { result?: boolean }).result === true);
+      const made = (await calls(tab)) as Record<string, unknown>[];
+      expect(made.some((call) => "grant" in call)).toBe(true);
       expect(made.some((call) => "revoke" in call)).toBe(true);
     } finally {
       await context.close();

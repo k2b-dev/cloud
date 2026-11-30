@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, setSystemTime, spyOn, test } f
 import { Readable } from "node:stream";
 import { bindProcessSync, unbindProcessSync } from "@k2b/cloud";
 import * as decision from "@k2b/cloud/ai";
+import * as rsqlConnection from "@k2b/cloud/services/rsql";
 import type { Provider } from "@k2b/nessi";
 import { err } from "@k2b/stdlib";
 import { createSync, type Sync } from "@k2b/sync";
@@ -19,7 +20,6 @@ import { createCodeBridgeHost, readCodeOwnOrigins } from "../../../core/src/code
 import { codeChatBudgetMessages } from "../../../core/src/code/chat-budget-messages";
 import { codeDatabaseNamespace, deleteCodeDatabase, dispatchCodeDatabase, readCodeDatabaseUsage } from "../../../core/src/code/database";
 import type { CodeDatabaseClient } from "../../../core/src/code/database-client";
-import { codeDatabaseSettings } from "../../../core/src/code/database-settings";
 import { createCodeRunnerRoutes } from "../../../core/src/code/runner-routes";
 import { completeCodeRun } from "../../../core/src/code/scheduling";
 import { CODE_SETTINGS, codeSettings } from "../../../core/src/code/settings";
@@ -87,6 +87,7 @@ import { type CloudInvocationClaims, verifyInvocationToken } from "../services/i
 import { issueInvocationToken } from "../services/identity/issue-invocation";
 import * as identityKeys from "../services/identity/key-ring";
 import { mandates } from "../services/mandates";
+import { rsqlHandleFixture } from "../services/rsql.test-fixture";
 import { loadCodeRunCalls } from "../ssr/code-page/calls";
 import type { CodePageInvoke } from "../ssr/code-page/data";
 import { createCodeAiTools } from "./ai-tools";
@@ -237,11 +238,11 @@ suiteFor(
     export: async () => new Response(new Uint8Array(4096)),
     remove: async () => {},
   };
-  let dbSettingsSpy: ReturnType<typeof spyOn<typeof codeDatabaseSettings, "read">>;
+  let dbSettingsSpy: ReturnType<typeof spyOn<typeof rsqlConnection, "connectRsql">>;
   const dbValues = {
-    "core.code.rsql_url": "http://rsql.test",
-    "core.code.rsql_api_token": "fixture-rsql-token",
-    "core.code.rsql_allowed_targets": ["rsql.test"],
+    "rsql.url": "http://rsql.test",
+    "rsql.api_token": "fixture-rsql-token",
+    "rsql.allowed_targets": ["rsql.test"],
   };
 
   let targetFailure: CapabilityError | null = null;
@@ -467,10 +468,12 @@ suiteFor(
               ? aiBudget
               : CODE_SETTINGS[name].default,
     );
-    dbSettingsSpy = spyOn(codeDatabaseSettings, "read").mockImplementation(async <K extends keyof typeof dbValues>(key: K) => ({
-      value: dbConfigured ? dbValues[key] : { ...dbValues, "core.code.rsql_url": "" }[key],
-      stored: "readable" as const,
-    }));
+    dbSettingsSpy = spyOn(rsqlConnection, "connectRsql").mockReturnValue(
+      rsqlHandleFixture(() => {
+        if (!dbConfigured) throw new rsqlConnection.RsqlTransportError("rsql_unavailable");
+        return dbValues["rsql.url"];
+      }),
+    );
     aiSettingsSpy = spyOn(decision, "readAiSettingsState").mockResolvedValue(
       aiSettingsFixture({
         profiles: [aiModelFixture({ id: "clef", pricing: { inputPerMillion: 1, outputPerMillion: 2 } })],
@@ -874,6 +877,25 @@ suiteFor(
     expect(dbCalls.map((call) => call.namespace)).toEqual(Array(3).fill(namespace));
     expect(dbQuotas).toEqual(Array(3).fill(CODE_SETTINGS["core.code.database_bytes"].default));
   });
+
+  test.each([false, true])(
+    "a connected database adopts a late legacy placement and preserves an existing placement (registered=%s)",
+    async (registered) => {
+      await resetFixture({ entry: true, database: true, permissions: [], policyRows: [] });
+      const namespace = codeDatabaseNamespace(claims.codeId);
+      await sql`INSERT INTO code.databases(code_id,namespace,server_url,connected)
+      VALUES(${claims.codeId},${namespace},'http://rsql.test',TRUE)`;
+      if (registered)
+        await sql`INSERT INTO rsql.namespaces(app_id,object_id,namespace,server_url)
+      VALUES('core',${namespace},'app_existing','http://rsql.test')`;
+      expect((await (await send({ operation: "db.query", input: { sql: "SELECT 1" } })).json()).ok).toBe(true);
+      expect(
+        await sql<{ namespace: string; server_url: string }[]>`SELECT namespace,server_url FROM rsql.namespaces
+      WHERE app_id='core' AND object_id=${namespace}`,
+      ).toEqual([{ namespace: registered ? "app_existing" : namespace, server_url: "http://rsql.test" }]);
+      expect(dbCreated).toEqual([]);
+    },
+  );
 
   test("a first database call leaves heartbeats and Code admission available and concurrent provisioning fails without waiting", async () => {
     await resetFixture({ entry: true, database: true, permissions: [], policyRows: [] });
