@@ -1,6 +1,6 @@
 import { defineListQuery, field } from "@k2b/ui/v2/list-query";
 import type { TileRecord } from "../tiles/tiles-model";
-import type { ViewKind } from "../views/view-kind";
+import type { ViewSummary } from "../views/view-kind";
 
 // The table "Ersatzteile" of the base "Werkstatt" as the mockup shows it (cloud-dev/grids-v2-neu v19, part 2): the
 // view "Katalog" as tiles, filtered to "Lagerort ist Regal B". Invented data. `worst` is the break-ui state (long and
@@ -8,8 +8,6 @@ import type { ViewKind } from "../views/view-kind";
 // `empty` a filter nothing matches.
 
 export type TilesVariant = "plain" | "worst" | "many" | "empty";
-
-export type ViewSummary = { id: string; name: string; kind: ViewKind; count: number };
 
 export const ERSATZTEILE = {
   baseId: "werkstatt",

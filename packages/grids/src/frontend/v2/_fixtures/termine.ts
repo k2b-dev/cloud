@@ -1,5 +1,5 @@
 import type { CalendarEntry } from "../calendar/calendar-model";
-import type { ViewSummary } from "./ersatzteile";
+import type { ViewSummary } from "../views/view-kind";
 
 // The table "Termine" of the base "Werkstatt" as the mockup shows it (cloud-dev/grids-v2-neu v19, part 3): the week
 // 30.11.–06.12.2026, coloured by "Art". Invented data; "now" is Monday 30.11.2026, 10:18 in Berlin. `worst` is the

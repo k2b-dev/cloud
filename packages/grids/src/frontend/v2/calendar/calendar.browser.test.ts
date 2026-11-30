@@ -39,9 +39,12 @@ describe("the calendar view", () => {
           expect(await tab.locator(".k2b-calendar-band").count()).toBe(variant === "plain" ? 8 : 13);
           // the legend and the kind switch stand in the calendar's toolbar
           expect((await tab.locator(".gc-legend").innerText()).replace(/\s+/g, " ").trim()).toBe("Annahme Reparatur Abholung Lieferung");
-          expect(await tab.getByRole("navigation", { name: "Art der Ansicht" }).getByRole("link", { name: "Kalender" }).getAttribute("aria-current")).toBe(
-            "true",
-          );
+          expect(
+            await tab
+              .getByRole("navigation", { name: "Art der Ansicht" })
+              .getByRole("link", { name: "Kalender" })
+              .getAttribute("aria-current"),
+          ).toBe("true");
           expect(await band(tab, "Lastenrad, Bremse vorne").locator("a").first().getAttribute("href")).toBe(
             "/app/grids/v2/werkstatt/termine/t-03",
           );

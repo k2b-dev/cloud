@@ -1,5 +1,5 @@
 import { LocaleProvider } from "@k2b/ui";
-import { Empty, Pane } from "@k2b/ui/v2";
+import { Empty, ListOrder, Pane } from "@k2b/ui/v2";
 import { createSignal, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 import { ERSATZTEILE, ersatzteileQuery, type TilesVariant, tilesFixture } from "../_fixtures/ersatzteile";
@@ -9,6 +9,8 @@ import CalendarScreen from "../calendar/CalendarScreen";
 import TilesScreen from "../tiles/TilesScreen";
 import ExportDialog from "../transfer/ExportDialog";
 import ImportDialog from "../transfer/ImportDialog";
+import ViewBar from "../views/ViewBar";
+import type { ViewKind } from "../views/view-kind";
 import HarnessFrame from "./HarnessFrame";
 
 /**
@@ -79,23 +81,41 @@ const ImportScreen = (props: { status: "running" | "ready" | "failed" }) => {
   );
 };
 
+/** The addresses of a table's view in the harness: the same shapes the v2 router will answer. */
+const viewPaths = (table: string, view: string) => ({
+  view: (id: string) => `${table}?ansicht=${id}`,
+  kind: (kind: ViewKind) => `${table}?ansicht=${view}&art=${kind}`,
+  settings: `${table}/konfiguration`,
+  newRecord: `${table}/neu`,
+  newView: `${table}?ansicht=neu`,
+  week: (day: string) => `${table}?ansicht=${view}&woche=${day}`,
+});
+
 const base = "/app/grids/v2/werkstatt/ersatzteile";
 const TilesPage = () => {
   const fixture = tilesFixture(pick<TilesVariant>(["plain", "worst", "many", "empty"]));
   const [state, setState] = createSignal(ersatzteileQuery.parse(params.has("lagerort") ? location.search : fixture.search).state);
+  const paths = viewPaths(base, "katalog");
   return (
-    <HarnessFrame current="ersatzteile" primary={{ label: ERSATZTEILE.record, icon: "plus", href: `${base}/neu` }}>
+    <HarnessFrame
+      current="ersatzteile"
+      primary={{ label: ERSATZTEILE.record, icon: "plus", href: paths.newRecord }}
+      head={
+        <ViewBar
+          views={ERSATZTEILE.views}
+          view="katalog"
+          record={ERSATZTEILE.record}
+          paths={paths}
+          count={{ shown: fixture.shown, total: ERSATZTEILE.total }}
+          order={<ListOrder query={ersatzteileQuery} state={state()} onChange={setState} />}
+          kind="tiles"
+        />
+      }
+    >
       <TilesScreen
         table={ERSATZTEILE}
-        views={ERSATZTEILE.views}
         view="katalog"
-        paths={{
-          view: (id) => `${base}?ansicht=${id}`,
-          kind: (kind) => `${base}?ansicht=katalog&art=${kind}`,
-          settings: `${base}/konfiguration`,
-          newRecord: `${base}/neu`,
-          newView: `${base}?ansicht=neu`,
-        }}
+        newRecord={paths.newRecord}
         query={ersatzteileQuery}
         state={state()}
         viewState={ersatzteileQuery.parse(fixture.search).state}
@@ -112,23 +132,20 @@ const TilesPage = () => {
 const termine = "/app/grids/v2/werkstatt/termine";
 const CalendarPage = () => {
   const fixture = calendarFixture(pick<CalendarVariant>(["plain", "worst", "empty"]));
+  const paths = viewPaths(termine, "woche");
   return (
-    <HarnessFrame current="termine" primary={{ label: TERMINE.record, icon: "plus", href: `${termine}/neu` }}>
+    <HarnessFrame
+      current="termine"
+      primary={{ label: TERMINE.record, icon: "plus", href: paths.newRecord }}
+      head={<ViewBar views={TERMINE.views} view="woche" record={TERMINE.record} paths={paths} />}
+    >
       <CalendarScreen
         table={TERMINE}
-        views={TERMINE.views}
         view="woche"
         week={TERMINE.week.start}
         timeZone="Europe/Berlin"
         now="2026-11-30T09:18:00.000Z"
-        paths={{
-          view: (id) => `${termine}?ansicht=${id}`,
-          kind: (kind) => `${termine}?ansicht=woche&art=${kind}`,
-          settings: `${termine}/konfiguration`,
-          newRecord: `${termine}/neu`,
-          newView: `${termine}?ansicht=neu`,
-          week: (day) => `${termine}?ansicht=woche&woche=${day}`,
-        }}
+        paths={paths}
         entries={fixture.entries}
         legend={TERMINE.legend}
         selected={fixture.selected}

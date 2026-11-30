@@ -1,5 +1,5 @@
 import { Calendar, type CalendarEvent } from "@k2b/ui";
-import { Bar, Button, Canvas, Pane, Tabs, useLocale } from "@k2b/ui/v2";
+import { Canvas, Pane, useLocale } from "@k2b/ui/v2";
 import { For } from "solid-js";
 import KindSwitch from "../views/KindSwitch";
 import { viewMessages } from "../views/messages";
@@ -7,11 +7,8 @@ import type { ViewKind } from "../views/view-kind";
 import AgendaList from "./AgendaList";
 import { type CalendarEntry, dayOf } from "./calendar-model";
 
-type View = { id: string; name: string; kind: ViewKind; count: number };
-
 export type CalendarScreenProps = {
-  table: { name: string; record: string };
-  views: readonly View[];
+  table: { name: string };
   view: string;
   /** The week shown: its first day as `YYYY-MM-DD`. */
   week: string;
@@ -20,11 +17,8 @@ export type CalendarScreenProps = {
   /** "Now" as the server rendered the page (ISO), so today reads the same on both sides. */
   now: string;
   paths: {
-    view: (id: string) => string;
+    /** The open view shown as another kind, for the kind switch in the calendar's toolbar. */
     kind: (kind: ViewKind) => string;
-    settings: string;
-    newRecord: string;
-    newView: string;
     /** The view at the week that holds this day. */
     week: (day: string) => string;
   };
@@ -40,11 +34,10 @@ export type CalendarScreenProps = {
 };
 
 /**
- * A table's view as a calendar (mockup `cloud-dev/grids-v2-neu` v19, part 3, "Werkstatt › Termine"): the views as tabs,
- * then the week of `@k2b/ui` `Calendar` (approved look v7: tinted entries with a 1 px edge in their colour, opaque and
+ * A table's view as a calendar (mockup `cloud-dev/grids-v2-neu` v19, part 3, "Werkstatt › Termine"): under
+ * `ViewBar` in the frame's head, the week of `@k2b/ui` `Calendar` (approved look v7: tinted entries with a 1 px edge in their colour, opaque and
  * above the hour lines; only the blue now line lies above them) with today, the steps, the week number, the legend of
- * the colours and the kind switch in its toolbar. On the phone the week is a day list. The head comes from @k2b/ui;
- * the legend, the kind switch and the day list are the mockup's markup and CSS (`styles/grids-calendar.port.css`,
+ * the colours and the kind switch in its toolbar. On the phone the week is a day list. The legend, the kind switch and the day list are the mockup's markup and CSS (`styles/grids-calendar.port.css`,
  * `styles/grids-views.port.css`).
  */
 export default function CalendarScreen(props: CalendarScreenProps) {
@@ -77,37 +70,7 @@ export default function CalendarScreen(props: CalendarScreenProps) {
   };
 
   return (
-    <Pane
-      label={props.table.name}
-      scrollKey={`grids-calendar-${props.view}`}
-      head={
-        <Bar
-          start={
-            <Tabs
-              label={t().views}
-              items={[
-                ...props.views.map((view) => ({
-                  label: view.name,
-                  icon: view.kind === "tiles" ? "layout-grid" : view.kind,
-                  count: view.count,
-                  href: props.paths.view(view.id),
-                  current: view.id === props.view,
-                })),
-                { label: t().newView, icon: "plus", href: props.paths.newView },
-              ]}
-            />
-          }
-          end={
-            <>
-              <Button variant="ghost" icon="settings" label={t().tableSettings} href={props.paths.settings} />
-              <Button variant="primary" icon="plus" href={props.paths.newRecord} floats>
-                {props.table.record}
-              </Button>
-            </>
-          }
-        />
-      }
-    >
+    <Pane label={props.table.name} scrollKey={`grids-calendar-${props.view}`}>
       <Canvas label={props.table.name} height="fill">
         <div class="gc">
           <div class="gc-week">
