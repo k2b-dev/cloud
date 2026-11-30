@@ -736,7 +736,8 @@ name wraps in a small table and ends with "…" in one with column widths.
   `swatches` (presets), `disabled`. Swatch and code (any CSS colour typed
   in), a surface of saturation and brightness, a hue slider, the presets.
   `custom={false}`: the colour is one of `swatches` (a space's colour):
-  only the row of swatches, named by its field, one Tab stop, the arrows
+  only the row of square swatches (22 px, 6 px apart), after `preview` (what the colour marks,
+  tinted by the caller: `<Mark icon color={value} />`), named by its field, one Tab stop, the arrows
   move and Enter or Space picks, the chosen one carries its ring.
 - `DangerZone`: `label`, `items: { title, text, action }[]`; the deeds of a
   settings page that cannot be taken back, framed at its end with a thin
@@ -982,7 +983,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
 - `Dialog`: `title`, `open` and `onOpenChange` (the screen keeps the open
   state), `foot` (the buttons, the main one last: the dialog's own one
   primary), children (fields, a notice, text; they scroll). 480 px in the
-  middle; below 768 px a sheet from the bottom that a swipe down closes.
+  middle; `wide` makes it 720 px for a list, a table or settings in
+  sections (all chats of a project). Below 768 px a sheet from the bottom
+  that a swipe down closes, `wide` or not.
   The first field takes the focus (on the sheet the first control that is
   no text field), else the first action of the foot; focus stays inside,
   Escape and the close button close it, focus returns to what opened it.
