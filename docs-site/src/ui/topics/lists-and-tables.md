@@ -76,7 +76,7 @@ Places in levels: a `Nav` group's `tree` (each place a `NavTreeNode`) and a tabl
 
 ### StatusRow
 
-Above the rows: the one statement, key figures and filters; a selection bar while rows are selected. An exception
+Above the rows: the one statement, key figures and filters; a selection bar while rows are selected. Deeds without room go whole into a "…" menu from the end, the way out stays at the end. An exception
 belongs to the statement as a tinted chip in `marks`, such as `<Chip status="bad">1 ohne Zugriff</Chip>`; it stays on
 the phone. A search among the filters stands as its symbol in a row narrower than 600 px and opens over the row when
 tapped, so the lead keeps its words. In a narrow row the lead is cut and the figures fold first; the chips give way last, whole, where about a

@@ -2304,13 +2304,13 @@ test("a link in the visible lines keeps a clamped text closed, and one in the hi
     const hidden = place.getByRole("link", { name: "the order list" });
     await hidden.focus();
     await page.waitForFunction(() => {
-      const link = Array.from(document.querySelectorAll("a")).find((node) => node.textContent === "the order list")!;
+      const link = document.querySelector('a[href="https://example.com/orders"]')!;
       const viewport = document.querySelector(".k2b-chat-timeline__viewport")!.getBoundingClientRect();
       const box = link.getBoundingClientRect();
       return box.top >= viewport.top && box.bottom <= viewport.bottom;
     });
     expect(await toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("the order list");
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("href"))).toBe("https://example.com/orders");
   } finally {
     await context.close();
   }
