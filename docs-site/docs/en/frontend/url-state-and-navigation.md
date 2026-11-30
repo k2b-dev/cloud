@@ -323,8 +323,14 @@ Hover and keyboard focus fetch nothing. A page fetched on intent would show
 what the server allowed seconds earlier, under the session that was current
 then, without a check at the click.
 
-Nav starts an early request only for links that it would swap, and never:
+Nav starts an early request only for links that it would swap: same-origin
+pages inside the declared scope. Only the activation of the pressed link takes
+the request: another link to the same page, or `swapPage()` from code, fetches
+again. An unused request ends when its 2 seconds are up. Nav never starts an
+early request:
 
+- for a press with Ctrl, Cmd, Shift, or Alt, or with another button than the
+  primary one, because a new tab or window follows, not a swap;
 - for the page that is already shown;
 - for links inside an element with `data-nav-prefetch="off"`, and `Link`s
   with an `onNavigate` handler, because the island owns their click;
@@ -340,8 +346,13 @@ as state changes:
 - a page restored from the back-forward cache;
 - `announceSessionChange()` in any tab of the origin.
 
-Call `announceSessionChange()` right before and after a sign-in, sign-out, or
-account switch. An early request sends the header `Purpose: prefetch`, so
+Call `announceSessionChange()` around every change of the session: sign-in,
+sign-out, account switch, and renewal. Also put the session into the
+`data-nav-shell` signature, so that a page fetched under another session never
+commits: the swap loads it as a document instead. An access right revoked
+between the press and the click, about 100 ms, races the early request exactly
+as it races any navigation already on its way: the server answered while the
+right still held. An early request sends the header `Purpose: prefetch`, so
 servers can count early requests. A route that must not do work before the
 click answers it with an error status; the click then loads the document. Give
 an in-scope link whose GET request changes something `data-nav-prefetch="off"`,
@@ -416,7 +427,10 @@ swap between each other.
 
 Cloud starts the request of a swapping link when it is pressed, as described
 for [`installPageSwap({ prefetch: true })`](#swap-server-rendered-pages), and
-announces every sign-out with `announceSessionChange()`. A press without a
+carries the browser session in the shell signature. Every page compares its
+session with the last one this browser showed. A sign-in, sign-out, account
+switch, or renewal anywhere therefore drops the early requests of every tab. A
+press without a
 click, such as a touch that becomes a scroll, costs the server one page render.
 In these apps `refreshCurrentPath()` is the
 [soft refresh](#swap-server-rendered-pages): show a change with it instead of a

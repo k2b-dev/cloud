@@ -518,7 +518,8 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
       (!target || target === "_self") && !/(^|\s)external(\s|$)/i.test(anchor.rel) && !anchor.hasAttribute("data-nav-document");
     if (eligible && context && inScope(url, context.scope)) {
       event.preventDefault();
-      void swapPage(url.href, { replace: url.href === window.location.href });
+      // The activation of the pressed link may take the request its press started.
+      void runSwap(url.href, { replace: url.href === window.location.href, activation: anchor });
     } else {
       // A native same-tab navigation must not race a late swap commit.
       abort(state);
@@ -824,8 +825,11 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
  * showing the current page again after a change; by default a swap opens the page at the top or its hash.
  */
 export type SwapPageOptions = { replace?: boolean; scroll?: "top" | "preserve" };
-/** `refresh`: update the shown column in place. `asked`: the leave checks already allowed this navigation. */
-type RunOptions = SwapPageOptions & { refresh?: boolean; asked?: boolean };
+/**
+ * `refresh`: update the shown column in place. `asked`: the leave checks already allowed this navigation.
+ * `activation`: the pressed link whose click this is; only it may take the request its press started.
+ */
+type RunOptions = SwapPageOptions & { refresh?: boolean; asked?: boolean; activation?: HTMLAnchorElement };
 
 /** Fetch and swap a declared content column, or fall back to one document load. Never rejects. */
 export async function swapPage(href: string, options: SwapPageOptions = {}): Promise<void> {
@@ -908,10 +912,10 @@ async function runSwap(href: string, options: RunOptions, traversal?: Traversal)
   let fetched: Document;
   let next: NonNullable<ReturnType<typeof shellContext>>;
   let finalUrl: URL;
-  const prefetched = traversal ? undefined : state.prefetch?.take(requested.href, context.scope);
+  const prefetched = options.activation && state.prefetch?.take(options.activation, requested.href, context.scope);
   if (prefetched) controller.signal.addEventListener("abort", prefetched.abort, { once: true });
   // A write, form submission or session change after the press may not be in the early answer: fetch it again now.
-  const restart = (): Promise<void> => runSwap(requested.href, { ...options, asked: true });
+  const restart = (): Promise<void> => runSwap(requested.href, { ...options, asked: true, activation: undefined });
   try {
     let page: LoadedPage;
     try {
