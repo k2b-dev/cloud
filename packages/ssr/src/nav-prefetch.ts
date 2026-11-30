@@ -41,20 +41,26 @@ export const loadPage = async (href: string, signal: AbortSignal, keep: (url: UR
 };
 
 type Pending = {
+  /** The pressed link: only its own activation takes the request. */
+  anchor: HTMLAnchorElement;
   key: string;
   scope: string;
   started: number;
   generation: number;
   controller: AbortController;
   page: Promise<LoadedPage>;
+  expiry: ReturnType<typeof setTimeout>;
 };
 
 /** What a swap takes: the early request, its abort, and whether a state change since its start made it stale. */
 export type TakenPage = { page: Promise<LoadedPage>; abort: () => void; stale: () => boolean };
 
 export type Prefetcher = {
-  /** The early request for `href` in `scope`, taken once, or undefined when there is none or it is too old. */
-  take: (href: string, scope: string) => TakenPage | undefined;
+  /**
+   * The early request for the activation of `anchor` to `href` in `scope`, taken once, or undefined when that link was
+   * not the one pressed, or its request is gone.
+   */
+  take: (anchor: HTMLAnchorElement, href: string, scope: string) => TakenPage | undefined;
   invalidate: () => void;
   uninstall: () => void;
 };
@@ -123,21 +129,29 @@ export const installPrefetch = (
   let generation = 0;
   let pending: Pending | undefined;
   const drop = (): void => {
-    pending?.controller.abort();
+    if (!pending) return;
+    clearTimeout(pending.expiry);
+    pending.controller.abort();
     pending = undefined;
   };
   const press = (event: PointerEvent): void => {
-    if (event.button !== 0 || !event.isPrimary) return;
     drop();
+    // A press with a modifier, or another button, opens a new tab or window: no swap follows it.
+    if (event.button !== 0 || !event.isPrimary || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     if (thriftyConnection()) return;
     const anchor = event.composedPath().find((node) => node instanceof HTMLAnchorElement && node.hasAttribute("href"));
-    const found = anchor instanceof HTMLAnchorElement ? target(anchor) : undefined;
+    if (!(anchor instanceof HTMLAnchorElement)) return;
+    const found = target(anchor);
     if (!found) return;
     const controller = new AbortController();
     const page = loadPage(found.url.href, controller.signal, (url) => keep(url, found.scope), true);
     // Nobody may wait for a request whose click never comes.
     page.catch(() => undefined);
-    pending = { key: cacheKey(found.url), scope: found.scope, started: performance.now(), generation, controller, page };
+    // A press whose click never comes (a long press, a drag elsewhere) frees its request at once when its time is up.
+    const expiry = setTimeout(() => {
+      if (pending?.controller === controller) drop();
+    }, PREFETCH_TTL_MS);
+    pending = { anchor, key: cacheKey(found.url), scope: found.scope, started: performance.now(), generation, controller, page, expiry };
   };
   // A touch that turns into a scroll, or a press the browser takes over, has no click.
   const cancel = (): void => drop();
@@ -160,11 +174,13 @@ export const installPrefetch = (
   window.addEventListener("pageshow", pageshow);
   watchMutations();
   const prefetcher: Prefetcher = {
-    take: (href, scope) => {
+    take: (anchor, href, scope) => {
       const taken = pending;
       pending = undefined;
       if (!taken) return;
+      clearTimeout(taken.expiry);
       if (
+        taken.anchor !== anchor ||
         taken.key !== cacheKey(new URL(href)) ||
         taken.scope !== scope ||
         taken.generation !== generation ||
