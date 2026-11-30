@@ -94,7 +94,6 @@ const openSkillAccess = async (skill: AiSkillSummary): Promise<void> => {
     extraSections: (
       <Show when={projects.length}>
         <Section
-          icon="folders"
           title={text("Access through projects")}
           count={projects.length}
           summary={text("Members of these projects can read and use this Skill. Editing permissions stay unchanged.")}
