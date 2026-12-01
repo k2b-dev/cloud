@@ -52,19 +52,25 @@ const member = UserSchema.parse({
   managesGroupIds: [],
 });
 
-// A public survey, answered in place; a plain information screen; a page only members open.
+// The survey template's own stylesheet (Code authoring skill and Fibel, kept identical by checker.test.ts), so the
+// pictures show the look the template gives a page on the visitor card.
+const templateStyle = (
+  await Bun.file(resolve(import.meta.dir, "../../../assistant/src/skills/code-authoring/templates/survey.md")).text()
+).match(/<style>[\s\S]*?<\/style>/)?.[0];
+if (!templateStyle) throw new Error("The survey template has no <style>");
+// A public survey in the template's markup, answered in place; a plain information screen; a page only members open.
 const survey = `<title>Umfrage: Programm 2027</title>
-<style>.opts{display:grid;gap:6px}.opts label{display:flex;align-items:center;gap:8px}.opts input{margin:0;accent-color:var(--k2-blue)}</style>
+${templateStyle}
 <main class="page narrow"><h1>Umfrage: Programm 2027</h1>
 <p class="muted">Welche Abende sollen wir öfter machen? Dauert etwa zwei Minuten, ohne Namen.</p>
 <form method="post" action="./">
-<div class="field"><span>Wie oft warst du 2026 bei uns?</span><div class="opts">
-<label><input type="radio" name="oft" value="1">Einmal</label><label><input type="radio" name="oft" value="2" checked>Zwei- bis fünfmal</label><label><input type="radio" name="oft" value="3">Öfter</label></div></div>
-<div class="field"><span>Was sollen wir öfter machen? <small class="muted">mehrere möglich</small></span><div class="opts">
-<label><input type="checkbox" name="mehr" value="konzerte">Konzerte</label><label><input type="checkbox" name="mehr" value="lesungen" checked>Lesungen</label><label><input type="checkbox" name="mehr" value="film" checked>Filmabende</label><label><input type="checkbox" name="mehr" value="workshops">Workshops</label></div></div>
+<fieldset class="field"><legend>Wie oft warst du 2026 bei uns?</legend><div class="choices">
+<label><input type="radio" name="oft" value="1">Einmal</label><label><input type="radio" name="oft" value="2" checked>Zwei- bis fünfmal</label><label><input type="radio" name="oft" value="3">Öfter</label></div></fieldset>
+<fieldset class="field"><legend>Was sollen wir öfter machen? <small class="muted">mehrere möglich</small></legend><div class="choices">
+<label><input type="checkbox" name="mehr" value="konzerte">Konzerte</label><label><input type="checkbox" name="mehr" value="lesungen" checked>Lesungen</label><label><input type="checkbox" name="mehr" value="film" checked>Filmabende</label><label><input type="checkbox" name="mehr" value="workshops">Workshops</label></div></fieldset>
 <label class="field"><span>Dein Vorschlag <small class="muted">optional</small></span><textarea name="vorschlag" placeholder="Was fehlt dir im Programm?"></textarea></label>
-<div><button class="btn primary" type="submit">Absenden</button></div></form></main>`;
-const thanks = `<title>Umfrage: Programm 2027</title><main class="page narrow"><h1 id="done">Danke!</h1>
+<button class="btn primary" type="submit">Absenden</button></form></main>`;
+const thanks = `<title>Umfrage: Programm 2027</title>${templateStyle}<main class="page narrow"><h1 id="done">Danke!</h1>
 <p class="muted">Deine Antworten sind angekommen. Du kannst die Seite jetzt schließen.</p></main>`;
 const board = `<title>Heute im Kulturhaus</title>
 <style>body{background:#0b1220;color:#e5e7eb}.b{padding:40px 48px}h1{font:600 34px/40px var(--k2-font);color:#fff}
@@ -245,11 +251,8 @@ render(() => createComponent(Bridge, props), island);`;
       if (path === "/client.js") return new Response(bridge, { headers: { "Content-Type": "text/javascript" } });
       if (path === "/public/global.css") return new Response(css.global, { headers: { "Content-Type": "text/css" } });
       if (path === "/public/core/app.css") return new Response(css.app, { headers: { "Content-Type": "text/css" } });
-      if (path === "/branding/logo")
-        return new Response(
-          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 32"><path fill="#7cb4f5" d="M14 30a10 10 0 0 1-1-20 13 13 0 0 1 25 4 8 8 0 0 1-1 16z"/></svg>',
-          { headers: { "Content-Type": "image/svg+xml" } },
-        );
+      // Core's own default logo, as `/branding/logo` serves it without an uploaded one
+      if (path === "/branding/logo") return new Response(Bun.file(resolve(import.meta.dir, "../../../cloud/public/logo.svg")));
       // The kit and the typeface, as Core's static files answer them: public, with CORS for the opaque frame.
       if (path.startsWith("/public/")) {
         // fonts.css only once the preloaded faces are served, so the first frame shows Plex
@@ -395,6 +398,16 @@ describe("where a Code page stands", () => {
             ]);
             expect(await tab.locator("footer.minimal-layout-footer [data-footer-preferences]").count()).toBe(1);
             if (width >= 768) expect(footer.bottom).toBeLessThanOrEqual(height);
+            // The template's own look: 24 px inside the card (16 on the phone), the browser's choices in the accent
+            // colour, a text field for a few lines.
+            const look = await frame().evaluate(() => ({
+              title: document.querySelector("h1")!.getBoundingClientRect().left,
+              accent: getComputedStyle(document.querySelector("input[type=checkbox]")!).accentColor,
+              field: document.querySelector("textarea")!.getBoundingClientRect().height,
+            }));
+            expect(Math.round(look.title)).toBe(width < 768 ? 16 : 24);
+            expect(look.accent).toBe("rgb(37, 99, 235)");
+            expect(look.field).toBeGreaterThanOrEqual(84);
             // Sending the form shows the answer in the same frame; the plate keeps its place, the address its page.
             await frame().click("button[type=submit]");
             for (const started = performance.now(); performance.now() - started < 5000; await Bun.sleep(100))

@@ -545,8 +545,21 @@ const RATINGS = ["5", "4", "3", "2", "1"];
 type Answer = { rating: string; comment: string };
 const isClosed = () => new Date().toISOString().slice(0, 10) > CLOSES;
 
+// The page's own look on the visitor card: 24 px inside (16 px in a narrow frame), room between the questions, the
+// browser's own choices in the Cloud's accent colour and a text field for a few lines.
 const page = (body: CodeHtml) => html`
   <title>How was the workshop?</title>
+  <style>
+    .page { padding: 24px 24px 28px; }
+    @media (max-width: 479px) { .page { padding: 20px 16px 28px; } }
+    .field + .field { margin-top: 20px; }
+    fieldset.field { min-width: 0; margin: 0; padding: 0; border: 0; }
+    legend { margin-bottom: 6px; padding: 0; color: var(--k2-text-2); font: 500 13px/20px var(--k2-font); }
+    .choices { display: grid; gap: 6px; }
+    .choices label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+    input[type="radio"], input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--k2-primary); }
+    textarea { min-height: 84px; }
+  </style>
   <main class="page narrow">
     <h1>How was the workshop?</h1>
     ${body}
@@ -554,16 +567,16 @@ const page = (body: CodeHtml) => html`
 `;
 const survey = (token: string, answer: Answer, errors: Partial<Answer> = {}) => page(html`
   <p class="muted">Two questions, no sign-in needed</p>
-  <form method="post" action="./answer/${token}" class="section">
-    <label class="field"><span>How useful was it? (5 = very)</span>
-      <select name="rating" required aria-invalid="${errors.rating ? "true" : "false"}">
-        <option value="">Choose</option>
-        ${RATINGS.map(rating => html`<option value="${rating}" ${rating === answer.rating && raw("selected")}>${rating}</option>`)}
-      </select>
+  <form method="post" action="./answer/${token}">
+    <fieldset class="field">
+      <legend>How useful was it? (5 = very)</legend>
+      <div class="choices">
+        ${RATINGS.map(rating => html`<label><input type="radio" name="rating" value="${rating}" required ${rating === answer.rating && raw("checked")}>${rating}</label>`)}
+      </div>
       ${errors.rating && html`<small class="error">${errors.rating}</small>`}
-    </label>
-    <label class="field"><span>What should we change?</span>
-      <textarea name="comment" rows="4" aria-invalid="${errors.comment ? "true" : "false"}">${answer.comment}</textarea>
+    </fieldset>
+    <label class="field"><span>What should we change? <small class="muted">optional</small></span>
+      <textarea name="comment" aria-invalid="${errors.comment ? "true" : "false"}">${answer.comment}</textarea>
       ${errors.comment && html`<small class="error">${errors.comment}</small>`}
     </label>
     <button class="btn primary">Send</button>

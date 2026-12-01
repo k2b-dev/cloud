@@ -217,8 +217,9 @@ Public routes never see who is signed in. To recognise visitors, leave out
 `null`, also for signed-in visitors. Public routes need the public-endpoint
 policy and, by default, a Cloud administrator's approval. They share a limit
 of 20 requests per minute per client network and Code, and accept bodies up
-to 4 KiB. Return only what any visitor may see. Add `layout: "plain"`, as in
-`{ public: true, layout: "plain" }`, to draw the page without the Cloud layout
+to 4 KiB. Return only what any visitor may see. A public page stands as a card
+in the frame of the Cloud's visitor pages, for everyone; add `layout: "plain"`
+to draw it alone in the window instead, such as an information screen
 ([Pages](pages.md#where-a-page-appears)).
 
 <!-- check: personal -->

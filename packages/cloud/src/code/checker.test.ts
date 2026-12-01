@@ -1023,6 +1023,12 @@ test("the survey template is identical in skill and Fibel and declares a public 
   expect(snippet(sources[1]!)).toBe(snippet(sources[0]!));
   expect(snippet(sources[0]!).match(/\{ public: true \}/g)).toHaveLength(2);
   expect(snippet(sources[0]!)).not.toContain('layout: "plain"');
+  // The page's own look on the visitor card (mockup core-besucherseiten-v2, 30): 24 px inside, the browser's choices in
+  // the accent colour, a text field for a few lines; the frame's browser test pictures this very stylesheet.
+  const style = snippet(sources[0]!).match(/<style>[\s\S]*?<\/style>/)?.[0] ?? "";
+  for (const rule of [".page { padding: 24px 24px 28px; }", "accent-color: var(--k2-primary)", "textarea { min-height: 84px; }"])
+    expect(style).toContain(rule);
+  expect(snippet(sources[0]!)).toContain('type="radio" name="rating"');
 });
 test("the invoice template is identical in skill and Fibel, checks against the live Mail SDK and passes FileRefs", async () => {
   const sources = await Promise.all(
