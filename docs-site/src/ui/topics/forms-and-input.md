@@ -48,7 +48,7 @@ The sign-in settings of an app: a field that goes back to its default through th
 - Inside a `Field` the field's label is its question.
 - People to choose show their face: give an option a `person`; the option is still named by its words.
 - With `multiple` several options can be chosen, as boxes; the form sends one entry for each.
-- With `multiple inline` a few short options stand as one row of chips to press, such as the days of a week. A chosen chip is filled. Give each option a `short` form ("Mo"), and its `label` ("Montag") still names it. The row wraps on a narrow column.
+- With `multiple inline` a few short options stand as one row of chips to press, such as the days of a week. A chosen chip stands in the accent, with its tint and its edge. Give each option a `short` form ("Mo"), and its `label` ("Montag") still names it. The row wraps on a narrow column.
 
 ### Select
 

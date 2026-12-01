@@ -4828,7 +4828,7 @@
   min-width: 0;
 }
 /* An inline choice: its options as one row of chips to press, 36 px high like a field, the row wraps on a narrow
-   column. A chosen chip is filled as a pressed control chip is; its frame goes, so the state is no colour alone. */
+   column. A chosen chip stands in the accent, its tint and its edge, as a chosen value does. */
 .k2-ui .k2-choices[data-inline] {
   flex-direction: row;
   flex-wrap: wrap;
@@ -4846,6 +4846,11 @@
   min-width: 44px;
   justify-content: center;
   font: var(--k2-t-body);
+}
+.k2-ui .k2-choice-chip > .k2-chip[data-pressed] {
+  background: var(--k2-blue-tint);
+  border-color: var(--k2-blue);
+  color: var(--k2-blue-ink);
 }
 .k2-ui .k2-choice-chip > .k2-mark-input:focus-visible + .k2-chip {
   border-color: var(--k2-blue);

@@ -854,7 +854,7 @@ height and line. Only the shown words are there for assistive technology.
   that label as a field of its own; inside a `Field` the field's label is
   its question. `multiple` chooses several (boxes); `multiple inline` shows
   a few short options as one row of 36 px chips to press, such as the days
-  of a week, a chosen one filled: each option can give a `short` form
+  of a week, a chosen one in the accent (tint and edge): each option can give a `short` form
   ("Mo") while its `label` ("Montag") names it. The row wraps on a narrow
   column; the chips stay checkboxes for keys, forms and assistive
   technology.

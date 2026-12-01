@@ -13,6 +13,7 @@ const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
   "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }";
 const shots = process.env.K2B_UI_SHOTS;
+const dist = resolve(import.meta.dir, "../../dist");
 
 let browser: Browser;
 let bundle: string;
@@ -30,11 +31,20 @@ const withPage = async (run: (page: Page) => Promise<void>, options: { width?: n
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
-    await page.setContent(
-      `<!doctype html><html lang="de"${options.dark ? ' class="dark"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
-    );
+    // the words stand in the real IBM Plex Sans the app ships (packages/ui/dist), so the pictures and the measures are
+    // what a person sees, not a wider fallback font
+    const html = `<!doctype html><html lang="de"${options.dark ? ' class="dark"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/plex.css"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`;
+    await page.route("http://k2-time.test/**", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/") return route.fulfill({ contentType: "text/html", body: html });
+      return route.fulfill({ path: resolve(dist, `.${path}`) });
+    });
+    await page.goto("http://k2-time.test/");
     await page.addScriptTag({ content: bundle });
     await page.waitForFunction(() => window.__mounted === true);
+    await page.evaluate(async () => {
+      await Promise.all(["400 14px", "500 12px", "500 14px"].map((font) => document.fonts.load(`${font} 'IBM Plex Sans'`)));
+    });
     await settled(page);
     await run(page);
     if (shots) await page.screenshot({ path: join(shots, `time-and-days-${width}-${options.dark ? "dark" : "light"}.png`) });
@@ -82,16 +92,26 @@ for (const width of [1440, 390])
           expect(new Set(boxes.map((box) => box.y)).size).toBe(1);
           expect(Math.max(...boxes.map((box) => box.right))).toBeLessThanOrEqual(width);
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-          // the chosen day is filled and has no frame; the others are framed on the surface
-          const look = await chips.evaluateAll((elements) =>
-            elements.slice(0, 2).map((element) => {
-              const style = getComputedStyle(element);
-              return { background: style.backgroundColor, border: style.borderTopColor };
-            }),
-          );
-          expect(look[0]?.background).not.toBe(look[1]?.background);
-          expect(look[0]?.border).toBe("rgba(0, 0, 0, 0)");
-          expect(look[1]?.border).not.toBe("rgba(0, 0, 0, 0)");
+          // the chosen day stands in the accent: its tint and its edge, as a chosen value does; the others are framed on
+          // the surface in the control's edge
+          const look = await chips.evaluateAll((elements) => {
+            const probe = document.createElement("span");
+            probe.style.cssText = "border: 1px solid var(--k2-blue); background: var(--k2-blue-tint)";
+            elements[0]?.parentElement?.append(probe);
+            const accent = { background: getComputedStyle(probe).backgroundColor, border: getComputedStyle(probe).borderTopColor };
+            probe.remove();
+            return [
+              accent,
+              ...elements.slice(0, 2).map((element) => {
+                const style = getComputedStyle(element);
+                return { background: style.backgroundColor, border: style.borderTopColor };
+              }),
+            ];
+          });
+          const [accent, chosen, other] = look;
+          expect(chosen).toEqual(accent);
+          expect(other?.background).not.toBe(accent?.background);
+          expect(other?.border).not.toBe(accent?.border);
         },
         { width, dark },
       );

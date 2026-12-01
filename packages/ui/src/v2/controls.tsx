@@ -1742,7 +1742,7 @@ export type ChoiceProps = {
       multiple: true;
       /**
        * A few short options as one row of chips to press instead of a column of boxes, such as the days of a week:
-       * 36 px high like a field, a chosen one filled. The row wraps on a narrow column. Give each option its `short`
+       * 36 px high like a field, a chosen one in the accent (tint and edge). The row wraps on a narrow column. Give each option its `short`
        * form where its words are long.
        */
       inline?: boolean;
