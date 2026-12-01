@@ -48,6 +48,7 @@
 
 .core-visit .cv-action {
   display: grid;
+  row-gap: 8px;
 }
 
 /* "oder" between two lines, then the other ways side by side */
@@ -392,4 +393,58 @@
   margin-top: 2px;
   font-size: 16px;
   color: var(--k2-blue-ink);
+}
+
+/* a task of steps: a short bar per step, the ones done filled */
+.core-visit .cv-steps {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 16px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+
+.core-visit .cv-steps > i {
+  width: 24px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--k2-n200);
+}
+
+.core-visit .cv-steps > i[data-on] {
+  background: var(--k2-blue);
+}
+
+/* a QR code beside what to do with it; under it, centred, on the phone */
+.core-visit .cv-qr-wrap {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 20px;
+  margin-top: 20px;
+  font: var(--k2-t-row);
+  color: var(--k2-text-2);
+}
+
+.core-visit .cv-qr-wrap p {
+  margin: 0;
+}
+
+.core-visit .cv-qr {
+  box-sizing: border-box;
+  width: 148px;
+  height: 148px;
+  padding: 8px;
+  border-radius: 10px;
+  background: #fff;
+  outline: 1px solid var(--k2-line);
+}
+
+@media not all and (min-width: 768px) {
+  .core-visit .cv-qr-wrap {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    text-align: center;
+  }
 }

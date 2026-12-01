@@ -94,7 +94,8 @@ export const VisitQuiet = (props: {
   children: JSX.Element;
 }) => (
   <div class="cv-quiet">
-    <a href={props.href} onClick={props.onClick}>
+    {/* a native listener, not a delegated one: the link works in any document it is rendered into */}
+    <a href={props.href} on:click={props.onClick}>
       <Show when={props.back}>
         <i class="ti ti-arrow-left" aria-hidden="true" />
       </Show>
@@ -256,6 +257,24 @@ export const VisitStrength = (props: { steps: number; tone: "ok" | "warn" | "bad
 export const VisitInfo = (props: { icon: string; children: JSX.Element }) => (
   <div class="cv-gap cv-info" role="note">
     <i class={`ti ti-${props.icon}`} aria-hidden="true" />
+    <div>{props.children}</div>
+  </div>
+);
+
+/** Where a task of steps stands: a short bar per step, the ones done filled, and the step's words. */
+export const VisitSteps = (props: { total: number; done: number; label: string }) => (
+  <div class="cv-steps">
+    <For each={Array.from({ length: props.total }, (_, index) => index)}>
+      {(index) => <i data-on={index < props.done ? "" : undefined} aria-hidden="true" />}
+    </For>
+    <span>{props.label}</span>
+  </div>
+);
+
+/** A QR code beside what to do with it (under it on the phone): the code on white, the words and their deeds. */
+export const VisitQr = (props: { label: string; svg: string; children: JSX.Element }) => (
+  <div class="cv-qr-wrap">
+    <img class="cv-qr" alt={props.label} width="148" height="148" src={`data:image/svg+xml,${encodeURIComponent(props.svg)}`} />
     <div>{props.children}</div>
   </div>
 );
