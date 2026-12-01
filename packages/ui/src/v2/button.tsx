@@ -1,11 +1,10 @@
 import type { MutationResult } from "@k2b/stdlib/solid";
-import { createEffect, createUniqueId, getOwner, type JSX, on, onCleanup, onMount, children as resolveChildren, Show } from "solid-js";
+import { createUniqueId, getOwner, type JSX, onCleanup, onMount, children as resolveChildren, runWithOwner, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { linkOr } from "./link";
 import { Icon } from "./marks";
 import { ActionMenu } from "./menu";
-import { pageToaster } from "./toast-host";
 import type { Action, OnNavigate } from "./types";
 
 export type ButtonMutation = Pick<MutationResult<unknown, never>, "status" | "settledAt" | "retry">;
@@ -127,30 +126,19 @@ export const Button = (props: ButtonProps) => {
   // stops a form being sent twice.
   const busy = () => props.busy || props.mutation?.status() === "pending" || props.mutation?.status() === "loading";
   const off = () => props.disabled || busy();
+  // A bound button reports the failures of its mutation; the watcher loads after mount, so an island pays for it only
+  // in the browser. It starts from the settle seen at mount and reports a failure that came while it loaded.
   if (props.mutation) {
     const owner = getOwner();
-    const detached: { show?: import("./toast").ShowToast } = {};
     let active = true;
     onCleanup(() => {
       active = false;
     });
     onMount(() => {
-      createEffect(
-        on(
-          () => props.mutation?.settledAt(),
-          (settledAt) => {
-            const mutation = props.mutation;
-            if (settledAt == null || mutation?.status() !== "error" || props.failed === false) return;
-            const failed = props.failed;
-            const page = pageToaster();
-            const retry = () => (props.action ? props.action() : mutation.retry());
-            void import("./button-failure").then(({ reportButtonFailure }) => {
-              if (active) reportButtonFailure({ owner, page, failed, retry, detached, active: () => active });
-            });
-          },
-          { defer: true },
-        ),
-      );
+      const seen = props.mutation?.settledAt() ?? null;
+      void import("./button-failure").then(({ watchButtonFailures }) => {
+        if (active) runWithOwner(owner, () => watchButtonFailures(props, seen, () => active));
+      });
     });
   }
   // with `about`, the name is the button's own (its words, or its label for a symbol) and then what it is about

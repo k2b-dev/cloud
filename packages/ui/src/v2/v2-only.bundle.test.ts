@@ -209,7 +209,8 @@ test("Board brings the board along, and only it", async () => {
 }, 60_000);
 
 // Baseline on a0f0b611f8 (Bun 1.4.4, minified): 3,629 B of this package, Button 2,296 B.
-// Mutation observation and the page lookup may add at most 900 B; failure copy and toast rendering load on failure.
+// A bound Button adds only its busy reading and a hook that loads its failure watcher after mount; the watcher, the
+// page lookup, failure copy and toast rendering never ship in the island itself.
 for (const bound of [false, true])
   test(`a Button ${bound ? "bound to a mutation" : "alone"} keeps failure reporting lazy and within its measure`, async () => {
     const source = bound
@@ -218,8 +219,7 @@ for (const bound of [false, true])
     const modules = await islandModules(source);
     const total = Object.values(modules).reduce((sum, bytes) => sum + bytes, 0);
     console.info(`Button ${bound ? "bound" : "alone"}: ${total} bytes of packages/ui/src (baseline 3629)`, modules["v2/button.tsx"]);
-    expect(total).toBeLessThanOrEqual(3_629 + 900);
-    expect(modules["v2/toast-host.ts"]).toBeGreaterThan(0);
-    for (const module of ["v2/toast.tsx", "v2/behavior/toast.tsx", "v2/button-failure.ts", "v2/overlay-messages.ts"])
+    expect(total).toBeLessThanOrEqual(3_629 + 350);
+    for (const module of ["v2/toast.tsx", "v2/toast-host.ts", "v2/behavior/toast.tsx", "v2/button-failure.ts", "v2/overlay-messages.ts"])
       expect(modules[module], module).toBeUndefined();
   }, 60_000);
