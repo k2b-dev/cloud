@@ -19,10 +19,18 @@ export default function CodePageHost(props: {
   csrf: string | null;
   locale: string;
   provenance: CodePageProvenanceSeed;
+  /** `reception`: a public page in the visitor pages' Empfang frame, where it stands as a card with the label under it. */
+  frame?: "workspace" | "reception" | "plain";
 }) {
   return (
     // The host is the print region, so a printed or saved page keeps its label after the page.
-    <div class="code-page-host" data-code-page-host="" data-print-region="" data-scripts={props.scripts ? "" : undefined}>
+    <div
+      class="code-page-host"
+      data-code-page-host=""
+      data-print-region=""
+      data-frame={props.frame}
+      data-scripts={props.scripts ? "" : undefined}
+    >
       {/* The wrapper of the Cloud origin, without scripts, holds the sandboxed frame; its policy keeps the frame on
           its own document. */}
       <iframe

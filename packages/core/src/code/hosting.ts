@@ -383,8 +383,9 @@ export function createCodeHostingRoutes(
             path,
             cloudName,
           };
-          const page = { document, title, scripts, codeId, csrf, provenance };
-          c.set("hostedCodePage", selected.route.layout === "plain" ? { ...page, layout: "plain" } : page);
+          // A public route stands in the visitor frame for every viewer: the page knows no viewer there either.
+          const frame = selected.route.layout === "plain" ? "plain" : selected.route.public ? "reception" : "workspace";
+          c.set("hostedCodePage", { document, title, scripts, codeId, csrf, provenance, frame });
           await waitCodeRequest(next(), signal);
           if (c.req.method === "HEAD") c.res = c.newResponse(null, c.res);
           return c.res;

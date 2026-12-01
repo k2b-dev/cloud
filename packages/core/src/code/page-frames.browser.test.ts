@@ -1,0 +1,475 @@
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { type CodeCheckedVersionManifest, UserSchema } from "@k2b/cloud/contracts";
+import { defaultRailPreferences } from "@k2b/cloud/contracts/rail-preferences";
+import * as server from "@k2b/cloud/server";
+import tailwind from "bun-plugin-tailwind";
+import { Hono } from "hono";
+import type { Browser, Frame, Page } from "playwright";
+import { stubConnections } from "../../../../scripts/fixtures/platform";
+import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { plexPreloads } from "../../../ui/test/plex-preloads";
+import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+
+// Where a Code page stands, in Chromium, as hosting sends it: a public route in the Empfang frame of the visitor pages
+// for every viewer (a signed-in member too), a `layout: "plain"` route alone, a members' route in the workspace. The
+// frame's bridge runs, so the frame takes its page's height as in production. Pictures with CLOUD_CODE_FRAME_SHOTS.
+const root = mkdtempSync(join(tmpdir(), "core-code-page-frames-browser-"));
+registerSsrTestPlugin({ dev: true, rootDir: root });
+process.once("exit", () => rmSync(root, { recursive: true, force: true }));
+const { createCodeHostingRoutes } = await import("./hosting");
+const { withCoreStylesheet } = await import("@k2b/cloud/ssr/testing");
+const { buildCodeKitAssets } = await import("../../scripts/code-kit-assets");
+const { buildFontAssets } = await import("../../scripts/font-assets");
+const { buildTablerIconAssets } = await import("../../scripts/tabler-assets");
+const railSnapshot = await import("@k2b/cloud/services/rail-snapshot");
+const settingsMiddleware = await import("@k2b/cloud/server/middleware/settings");
+const layoutHelp = await import("@k2b/cloud/ssr/help");
+const panelConsent = await import("@k2b/cloud/ssr/panel-consent");
+const adminStatus = await import("@k2b/cloud/ssr/admin-status");
+const shots = process.env.CLOUD_CODE_FRAME_SHOTS;
+
+/** Invented member of an invented installation. */
+const member = UserSchema.parse({
+  id: "44444444-4444-4444-8444-444444444444",
+  uid: "ekern",
+  roles: ["user"],
+  provider: "local",
+  profile: "user",
+  givenname: "Eva",
+  sn: "Kern",
+  displayName: "Eva Kern",
+  mail: "eva.kern@example.test",
+  avatarHash: null,
+  ipa: null,
+  accountExpires: null,
+  lastLoginLocal: null,
+  memberofGroup: [],
+  memberofGroupIds: [],
+  manages: [],
+  managesGroupIds: [],
+});
+
+// A public survey, answered in place; a plain information screen; a page only members open.
+const survey = `<title>Umfrage: Programm 2027</title>
+<style>.opts{display:grid;gap:6px}.opts label{display:flex;align-items:center;gap:8px}.opts input{margin:0;accent-color:var(--k2-blue)}</style>
+<main class="page narrow"><h1>Umfrage: Programm 2027</h1>
+<p class="muted">Welche Abende sollen wir öfter machen? Dauert etwa zwei Minuten, ohne Namen.</p>
+<form method="post" action="./">
+<div class="field"><span>Wie oft warst du 2026 bei uns?</span><div class="opts">
+<label><input type="radio" name="oft" value="1">Einmal</label><label><input type="radio" name="oft" value="2" checked>Zwei- bis fünfmal</label><label><input type="radio" name="oft" value="3">Öfter</label></div></div>
+<div class="field"><span>Was sollen wir öfter machen? <small class="muted">mehrere möglich</small></span><div class="opts">
+<label><input type="checkbox" name="mehr" value="konzerte">Konzerte</label><label><input type="checkbox" name="mehr" value="lesungen" checked>Lesungen</label><label><input type="checkbox" name="mehr" value="film" checked>Filmabende</label><label><input type="checkbox" name="mehr" value="workshops">Workshops</label></div></div>
+<label class="field"><span>Dein Vorschlag <small class="muted">optional</small></span><textarea name="vorschlag" placeholder="Was fehlt dir im Programm?"></textarea></label>
+<div><button class="btn primary" type="submit">Absenden</button></div></form></main>`;
+const thanks = `<title>Umfrage: Programm 2027</title><main class="page narrow"><h1 id="done">Danke!</h1>
+<p class="muted">Deine Antworten sind angekommen. Du kannst die Seite jetzt schließen.</p></main>`;
+const board = `<title>Heute im Kulturhaus</title>
+<style>body{background:#0b1220;color:#e5e7eb}.b{padding:40px 48px}h1{font:600 34px/40px var(--k2-font);color:#fff}
+.w{color:#94a3b8;margin-top:6px}.ev{display:grid;grid-template-columns:110px 1fr auto;gap:20px;align-items:baseline;padding:18px 0;border-bottom:1px solid #1e293b}
+.ev:last-child{border-bottom:0}.t{font:600 24px/28px var(--k2-font);color:#fff}.n{font:600 22px/28px var(--k2-font);color:#f1f5f9}.r{color:#94a3b8;margin-top:2px}
+.l{margin-top:28px}.badge{font:500 13px/20px var(--k2-font);padding:2px 10px;border-radius:999px;background:#14532d;color:#bbf7d0}.badge.full{background:#3f1d1d;color:#fecaca}
+@media (max-width:767px){.b{padding:24px 16px}h1{font-size:26px;line-height:32px}.ev{grid-template-columns:64px 1fr;gap:12px}.ev .badge{grid-column:2;justify-self:start}.t{font-size:18px}.n{font-size:17px;line-height:22px}}</style>
+<div class="b"><h1>Heute im Kulturhaus</h1><p class="w">Montag, 30. November · aktualisiert 18:02</p><div class="l">${[
+  ["18:30", "Chorprobe Kammerchor", "Saal 2", "Offen", ""],
+  ["19:00", "Lesung: Neue Stimmen aus dem Viertel", "Bibliothek", "Noch 12 Plätze", ""],
+  ["19:30", "Siebdruck-Workshop", "Werkstatt", "Ausgebucht", " full"],
+  ["20:00", "Filmabend: Kurzfilme der Filmschule", "Kino", "Offen", ""],
+]
+  .map(
+    ([t, n, r, b, full]) =>
+      `<div class="ev"><span class="t">${t}</span><div><div class="n">${n}</div><div class="r">${r}</div></div><span class="badge${full}">${b}</span></div>`,
+  )
+  .join("")}</div></div>`;
+const internal = '<title>Lager</title><main class="page"><h1>Lager</h1><p>Nur für Mitglieder.</p></main>';
+
+const route = (method: "GET" | "POST", path: string, options: { public: boolean; layout?: "plain" }) => ({
+  kind: "route" as const,
+  entrypoint: `route:${method}:${path}`,
+  route: { method, path, ...options },
+  cron: null,
+  file: "code.ts",
+  line: 1,
+});
+const manifest: CodeCheckedVersionManifest = {
+  version: 1,
+  entry: "code.ts",
+  entrypoints: [
+    route("GET", "/", { public: true }),
+    route("POST", "/", { public: true }),
+    route("GET", "/tafel", { public: true, layout: "plain" }),
+    route("GET", "/lager", { public: false }),
+  ],
+  permissions: [],
+  ai: false,
+  policyRows: ["public_routes"],
+  hashes: { source: "a".repeat(64), sdk: "b".repeat(64), bundle: "c".repeat(64) },
+};
+const pages: Record<string, string> = { "GET /": survey, "POST /": thanks, "GET /tafel": board, "GET /lager": internal };
+
+const runtime = {
+  apps: [
+    { id: "core", name: "Core", routes: ["/code", "/impressum"], legalLinks: [{ label: "Impressum", href: "/impressum" }] },
+    { id: "lager-probe", name: "Lager probe", icon: "ti ti-box", routes: ["/app/lager"], nav: { href: "/app/lager", section: "primary" } },
+  ],
+};
+/** Who opens the page; the cookie of the test's tab names it. */
+let signedIn = false;
+let origin = "";
+let kit: { origin: string; css: string };
+const hosting = () =>
+  new Hono<server.AuthContext>()
+    .use("*", async (c, next) => {
+      c.set("runtime" as never, runtime as never);
+      c.set("settings" as never, { app: { name: "Kulturhaus Cloud" } } as never);
+      if (signedIn) {
+        c.set("user", member);
+        c.set("actor", { kind: "user", user: member });
+        c.set("accessSubject", { type: "user", userId: member.id });
+        c.set("credentialKind", "session");
+        c.set("sessionToken", "fixture-session");
+      }
+      await next();
+    })
+    .route(
+      "/",
+      createCodeHostingRoutes({
+        kit: async () => kit,
+        origin: async () => origin,
+        version: async () => ({
+          versionId: "v_fixture",
+          manifest,
+          owner: { kind: "person" as const, userId: "55555555-5555-4555-8555-555555555555", name: "Kulturhaus Orga" },
+        }),
+        request: async ({ request }) => ({
+          kind: "html",
+          status: 200,
+          body: pages[`${request.method} ${request.path}`] ?? "<p>?</p>",
+          reads: [],
+        }),
+      }),
+    );
+
+let browser: Browser;
+let httpServer: ReturnType<typeof Bun.serve>;
+const css = { app: "", global: "" };
+let bridge = "";
+/** The Plex faces of the page the test opens now, preloaded as Cloud's head does (one value serves one page). */
+let plex: ReturnType<typeof plexPreloads> | undefined;
+const spies: Array<{ mockRestore(): void }> = [];
+beforeAll(async () => {
+  // Hosting derives each page's opaque version value from the installation secret.
+  spies.push(stubConnections());
+  spies.push(
+    spyOn(server, "ratelimit").mockImplementation(({ id }) => ({
+      id,
+      check: async () => ({ limited: false, remaining: 1, resetIn: 1 }),
+      checkOrThrow: async () => ({ limited: false, remaining: 1, resetIn: 1 }),
+    })),
+    spyOn(server, "getEffectiveGroups").mockResolvedValue([]),
+    spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
+    spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
+    spyOn(layoutHelp, "preloadLayoutHelp").mockResolvedValue(null),
+    spyOn(panelConsent, "preloadPanelConsent").mockResolvedValue(undefined),
+    spyOn(adminStatus, "preloadAdminCodeApprovals").mockResolvedValue(undefined),
+  );
+  const styles = [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../styles.css")];
+  const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
+  for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
+  const [appCss, globalCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));
+  if (appCss === undefined || globalCss === undefined) throw new Error("Missing compiled stylesheet");
+  Object.assign(css, { app: appCss, global: globalCss });
+  // The bridge island over its server markup, with the props the server wrote, as the island runtime mounts it.
+  const ui = resolve(import.meta.dir, "../../../ui");
+  const { transformAsync } = await import(Bun.resolveSync("@babel/core", `${ui}/`));
+  const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", `${ui}/`))).default;
+  const solid = (await import(Bun.resolveSync("babel-preset-solid", `${ui}/`))).default;
+  const entry = resolve(import.meta.dir, "page-frames.browser-entry.ts");
+  const fixture = `import { createComponent } from "solid-js";
+import { render } from "solid-js/web";
+import { fromJSON } from "seroval";
+import Bridge from "./PageFrame.island";
+const island = document.querySelector('solid-island[data-file="PageFrame.island.tsx"]');
+const comment = [...island.childNodes].find((node) => node.nodeType === 8 && node.nodeValue.startsWith("ssr-props:"));
+const props = fromJSON(JSON.parse(comment.nodeValue.slice("ssr-props:".length)));
+island.textContent = "";
+render(() => createComponent(Bridge, props), island);`;
+  const bundle = await Bun.build({
+    entrypoints: [entry],
+    files: { [entry]: fixture },
+    target: "browser",
+    conditions: ["browser"],
+    format: "iife",
+    plugins: [
+      {
+        name: "code-page-dom",
+        setup(builder) {
+          builder.onLoad({ filter: /\.tsx$/ }, async ({ path }) => {
+            const transformed = await transformAsync(await Bun.file(path).text(), {
+              filename: path,
+              babelrc: false,
+              configFile: false,
+              presets: [typescript, [solid, { generate: "dom", hydratable: false }]],
+            });
+            return { contents: transformed.code, loader: "js" };
+          });
+        },
+      },
+    ],
+  });
+  if (!bundle.success) throw new AggregateError(bundle.logs, "Could not compile the bridge");
+  bridge = await bundle.outputs[0]!.text();
+  const publicDir = join(root, "public");
+  const files = await buildCodeKitAssets(publicDir);
+  await buildFontAssets(publicDir);
+  await buildTablerIconAssets(publicDir);
+  const app = hosting();
+  httpServer = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const path = new URL(request.url).pathname;
+      if (path === "/client.js") return new Response(bridge, { headers: { "Content-Type": "text/javascript" } });
+      if (path === "/public/global.css") return new Response(css.global, { headers: { "Content-Type": "text/css" } });
+      if (path === "/public/core/app.css") return new Response(css.app, { headers: { "Content-Type": "text/css" } });
+      if (path === "/branding/logo")
+        return new Response(
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 32"><path fill="#7cb4f5" d="M14 30a10 10 0 0 1-1-20 13 13 0 0 1 25 4 8 8 0 0 1-1 16z"/></svg>',
+          { headers: { "Content-Type": "image/svg+xml" } },
+        );
+      // The kit and the typeface, as Core's static files answer them: public, with CORS for the opaque frame.
+      if (path.startsWith("/public/")) {
+        // fonts.css only once the preloaded faces are served, so the first frame shows Plex
+        if (path === "/public/fonts.css") await plex?.ready;
+        const file = Bun.file(join(root, path));
+        if (!(await file.exists())) return new Response("", { status: 404 });
+        plex?.served(request.url);
+        const headers = { "Access-Control-Allow-Origin": "*", "Content-Type": file.type };
+        // Pictures only: the page's opaque frame fetches the faces anew for each page, and `optional` keeps the
+        // fallback when they miss its first frame; the pictures compare the layout in the typeface the page asks for.
+        if (shots && path === "/public/fonts.css")
+          return new Response((await file.text()).replace(/font-display:\s*optional/g, "font-display:block"), { headers });
+        return new Response(file, { headers });
+      }
+      if (!path.startsWith("/code/")) return new Response("", { status: 404 });
+      const response = await app.fetch(request);
+      if (!response.headers.get("Content-Type")?.includes("text/html")) return response;
+      // The page as the server sent it, with the bridge in place of the island runtime; the frame's srcdoc holds a
+      // </body> of its own, so the script goes before the page's last one.
+      const sent = (await response.text()).replace("</head>", `${plex?.links ?? ""}</head>`);
+      const end = sent.lastIndexOf("</body>");
+      const html = `${sent.slice(0, end)}<script src="/client.js"></script>${sent.slice(end)}`;
+      const headers = new Headers(response.headers);
+      headers.delete("Content-Length");
+      return new Response(html, { status: response.status, headers });
+    },
+  });
+  origin = `http://127.0.0.1:${httpServer.port}`;
+  kit = { origin, css: `${origin}/public/code-kit/${files.css}` };
+  if (shots) mkdirSync(shots, { recursive: true });
+  browser = await launchBrowser();
+}, 120_000);
+afterAll(async () => {
+  await browser?.close();
+  await httpServer?.stop(true);
+  for (const spy of spies.splice(0)) spy.mockRestore();
+});
+
+type Opened = { tab: Page; frame: () => Frame };
+/** Opens a Code page in German beside a current Core, waits until the frame took its page's height. */
+const open = async (path: string, width: number, height: number, as: "visitor" | "member", theme: "light" | "dark" = "light") => {
+  signedIn = as === "member";
+  plex = plexPreloads(`${origin}/public/fonts/`);
+  const tab = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1, colorScheme: theme });
+  await tab.setExtraHTTPHeaders({ "Accept-Language": "de" });
+  const errors = pageErrors(tab);
+  const response = await tab.goto(`${origin}/code/c_kultur${path}`);
+  if (response?.status() !== 200) throw new Error(`${path} answered ${response?.status()}`);
+  await tab.evaluate(() => document.fonts.ready);
+  await tab
+    .waitForFunction(() => Boolean(document.querySelector<HTMLIFrameElement>("iframe[data-code-page-frame]")?.style.height), null, {
+      timeout: 10_000,
+    })
+    .catch((error: unknown) => {
+      throw new Error(`the frame took no height: ${errors.join(" | ")}`, { cause: error });
+    });
+  // The page's frame sits inside the Cloud's wrapper; the bridge may have replaced it, so the live one counts.
+  const frame = () =>
+    tab
+      .frames()
+      .filter((candidate) => !candidate.isDetached() && candidate.parentFrame() && candidate.parentFrame() !== tab.mainFrame())
+      .at(-1)!;
+  // the page's own typeface, which the frame loads from the Cloud's fonts.css
+  await frame().waitForFunction(() => [...document.fonts].some((face) => face.family.includes("Plex")));
+  await frame().evaluate(async () => {
+    await Promise.all(["400 14px", "600 18px", "600 13px"].map((font) => document.fonts.load(`${font} "IBM Plex Sans"`)));
+    await document.fonts.ready;
+  });
+  await settled(tab);
+  return { tab, frame } satisfies Opened;
+};
+const box = (tab: Page, selector: string) =>
+  tab.evaluate((query) => {
+    const found = document.querySelector(query)?.getBoundingClientRect();
+    return found ? { top: found.top, bottom: found.bottom, left: found.left, right: found.right, width: found.width } : null;
+  }, selector);
+const shoot = async (tab: Page, name: string) => {
+  if (!shots) return;
+  // fixed wait: pictures only; a nested frame repaints its swapped typeface a moment after its faces report loaded
+  await Bun.sleep(1000);
+  await tab.screenshot({ path: join(shots, `${name}.png`) });
+};
+
+describe("where a Code page stands", () => {
+  for (const [width, height, column] of [
+    [1440, 900, 640],
+    [390, 844, 358],
+  ] as const)
+    test(
+      `a public route at ${width}: the Empfang frame, the page as a card in the document column, the label under it`,
+      () =>
+        withCoreStylesheet(async () => {
+          const { tab, frame } = await open("/", width, height, "visitor");
+          try {
+            await shoot(tab, `30-umfrage-light-${width}`);
+            expect(await tab.locator("[data-layout-header], [data-layout-authenticated], .layout-rail").count()).toBe(0);
+            expect(await tab.textContent(".minimal-reception-house")).toBe("Kulturhaus Cloud");
+            const col = (await box(tab, ".minimal-reception-col"))!;
+            const card = (await box(tab, "iframe[data-code-page-frame]"))!;
+            const label = (await box(tab, "[data-code-provenance] .code-page-provenance__pill"))!;
+            const plate = (await box(tab, ".minimal-reception-plate"))!;
+            expect(col.width).toBe(column);
+            expect(card.left).toBe(col.left);
+            expect(card.right).toBe(col.right);
+            // The card took its page's height, not its waiting height, and draws its edge on the frame's surface.
+            const frameHeight = await frame().evaluate(() => document.documentElement.scrollHeight);
+            expect(Math.abs(card.bottom - card.top - frameHeight)).toBeLessThanOrEqual(1);
+            expect(card.bottom - card.top).toBeGreaterThan(384);
+            const edge = await tab.evaluate(() => {
+              const style = getComputedStyle(document.querySelector("iframe[data-code-page-frame]")!);
+              return { radius: style.borderTopLeftRadius, shadow: style.boxShadow };
+            });
+            expect(edge.radius).not.toBe("0px");
+            expect(edge.shadow).not.toBe("none");
+            // The label under the card, centred in the column; the plate above it.
+            expect(plate.bottom).toBeLessThan(card.top);
+            expect(label.top).toBeGreaterThanOrEqual(card.bottom - 1);
+            expect(Math.abs((label.left + label.right) / 2 - (col.left + col.right) / 2)).toBeLessThanOrEqual(1);
+            expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+            // The footer with the legal link follows the page.
+            const footer = (await box(tab, "footer.minimal-layout-footer"))!;
+            expect(footer.top).toBeGreaterThanOrEqual(label.bottom);
+            // Sending the form shows the answer in the same frame; the plate keeps its place, the address its page.
+            await frame().click("button[type=submit]");
+            for (const started = performance.now(); performance.now() - started < 5000; await Bun.sleep(100))
+              if (
+                (await frame()
+                  .textContent("#done", { timeout: 200 })
+                  .catch(() => null)) === "Danke!"
+              )
+                break;
+            expect(await frame().textContent("#done")).toBe("Danke!");
+            await settled(tab);
+            await shoot(tab, `32-umfrage-danke-light-${width}`);
+            expect((await box(tab, ".minimal-reception-plate"))!.top).toBe(plate.top);
+            expect(new URL(tab.url()).pathname).toBe("/code/c_kultur/");
+            // A reload opens the same page in the same frame.
+            await tab.reload();
+            await tab.waitForFunction(() =>
+              Boolean(document.querySelector<HTMLIFrameElement>("iframe[data-code-page-frame]")?.style.height),
+            );
+            expect(await tab.locator("main[data-reception='document']").count()).toBe(1);
+            expect((await box(tab, ".minimal-reception-plate"))!.top).toBe(plate.top);
+          } finally {
+            await tab.close();
+          }
+        }),
+      30_000,
+    );
+
+  test(
+    "a signed-in member who opens a public route gets the same Empfang frame, never the workspace",
+    () =>
+      withCoreStylesheet(async () => {
+        const visitor = await open("/", 1440, 900, "visitor");
+        const memberView = await open("/", 1440, 900, "member");
+        try {
+          expect(await memberView.tab.locator("main[data-reception='document'] .code-page-host[data-frame='reception']").count()).toBe(1);
+          expect(await memberView.tab.locator("[data-layout-authenticated], .layout-rail, [data-layout-header]").count()).toBe(0);
+          expect(await memberView.tab.content()).not.toContain("Eva Kern");
+          for (const selector of [".minimal-reception-plate", ".minimal-reception-col", "iframe[data-code-page-frame]", "footer"])
+            expect(await box(memberView.tab, selector)).toEqual(await box(visitor.tab, selector));
+          // Only the label tells them apart: the member reads whose page it is.
+          expect(await memberView.tab.textContent("[data-code-provenance]")).toContain("Kulturhaus Orga");
+        } finally {
+          await visitor.tab.close();
+          await memberView.tab.close();
+        }
+      }),
+    30_000,
+  );
+
+  test(
+    "in dark the card and the frame's surface turn dark together",
+    () =>
+      withCoreStylesheet(async () => {
+        const { tab } = await open("/", 1440, 900, "visitor", "dark");
+        try {
+          const colours = await tab.evaluate(() => ({
+            card: getComputedStyle(document.querySelector("iframe[data-code-page-frame]")!).backgroundColor,
+            main: getComputedStyle(document.querySelector("main[data-reception]")!).backgroundColor,
+          }));
+          expect(colours.card).toBe(colours.main);
+          expect(colours.card).not.toBe("rgb(255, 255, 255)");
+        } finally {
+          await tab.close();
+        }
+      }),
+    30_000,
+  );
+
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const)
+    test(
+      `a plain public route at ${width}: the page alone in the window, only the label under it`,
+      () =>
+        withCoreStylesheet(async () => {
+          const { tab } = await open("/tafel", width, height, "visitor");
+          try {
+            await shoot(tab, `33-code-plain-light-${width}`);
+            expect(await tab.locator(".minimal-reception-plate, [data-reception], [data-layout-header], footer").count()).toBe(0);
+            const card = (await box(tab, "iframe[data-code-page-frame]"))!;
+            const label = (await box(tab, "[data-code-provenance]"))!;
+            expect(card.left).toBe(0);
+            expect(card.width).toBe(width);
+            expect(label.top).toBeGreaterThanOrEqual(card.bottom - 1);
+            expect(label.bottom).toBeLessThanOrEqual(height + 1);
+            const pill = (await box(tab, "[data-code-provenance] .code-page-provenance__pill"))!;
+            expect(Math.abs((pill.left + pill.right) / 2 - width / 2)).toBeLessThanOrEqual(1);
+          } finally {
+            await tab.close();
+          }
+        }),
+      30_000,
+    );
+
+  test(
+    "a members' route stands in the workspace, unchanged",
+    () =>
+      withCoreStylesheet(async () => {
+        const { tab } = await open("/lager", 1440, 900, "member");
+        try {
+          expect(await tab.locator("[data-layout-authenticated='true']").count()).toBe(1);
+          expect(await tab.locator(".k2b-app-workspace__main .code-page-host[data-frame='workspace']").count()).toBe(1);
+          expect(await tab.locator("[data-reception], .minimal-reception-plate").count()).toBe(0);
+        } finally {
+          await tab.close();
+        }
+      }),
+    30_000,
+  );
+});

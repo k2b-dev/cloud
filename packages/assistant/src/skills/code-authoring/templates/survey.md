@@ -52,13 +52,10 @@ const survey = (token: string, answer: Answer, errors: Partial<Answer> = {}) => 
 `);
 const closed = page(html`<p class="notice" data-tone="info">The survey has closed. Thank you for your interest.</p>`);
 
-// Public, without the Cloud layout: the page stands alone, like a form you hand out.
+// Public: the page stands in the frame of the Cloud's visitor pages, for everyone who opens it.
 // A public route never sees who is signed in: c.user is always null, also for signed-in visitors. A page that
 // recognises its visitors leaves out public; then every signed-in member sees it and c.user names them.
-app.get("/", () => (isClosed() ? closed : survey(crypto.randomUUID(), { rating: "", comment: "" })), {
-  public: true,
-  layout: "plain",
-});
+app.get("/", () => (isClosed() ? closed : survey(crypto.randomUUID(), { rating: "", comment: "" })), { public: true });
 
 app.post("/answer/:token", async c => {
   // The check: answers count only while the survey is open.
@@ -77,7 +74,7 @@ app.post("/answer/:token", async c => {
     idempotencyKey: `survey:${token}`,
   });
   return page(html`<p class="notice" data-tone="ok">Your answer arrived. You can close this page.</p>`);
-}, { public: true, layout: "plain" });
+}, { public: true });
 
 export default app;
 ```

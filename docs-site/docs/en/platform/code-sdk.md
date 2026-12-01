@@ -488,16 +488,30 @@ origin (`app.url`).
 
 ### Where a page appears
 
-A page appears inside the Cloud layout, like every Cloud page, in the app card
-every app has from 768 px, without a sidebar. Signed-in people see it in their
-workspace, with the icon bar and their apps. Visitors
-who are not signed in, on a public route, see the signed-out header with the
-Cloud logo and **Sign in**, as on the legal pages; signing in returns to the
-page. Someone who opens a non-public page in a browser without a session goes
-to sign-in and comes back to it.
+Each route decides where its pages stand; there is no setting for the whole
+Code.
 
-Every Code page, with or without the layout, carries a label in a footer at
-the bottom edge. Cloud draws it outside the page, so a page cannot hide, move,
+- **A members' route** (without `public`) appears inside the Cloud layout, like
+  every Cloud page, in the app card every app has from 768 px, without a
+  sidebar. Signed-in members see it in their workspace, with the icon bar and
+  their apps. Someone who opens it in a browser without a session goes to
+  sign-in and comes back to it.
+- **A public route** (`{ public: true }`) stands in the frame of the Cloud's
+  visitor pages, the same one sign-in and shared files use, for everyone who
+  opens it, signed-in members included: the Cloud's logo and name on top, the
+  page as one card in a column up to 640 px wide (the full width less 16 px
+  edges on a phone), the label under the card, and the footer with the legal
+  links, language and theme. The page knows no viewer there (`c.user` is
+  `null`), so a member sees exactly what visitors see. The column starts at a
+  fixed height, so an answer shorter or longer than its form moves nothing
+  above it.
+- **`{ layout: "plain" }`** draws the route's pages alone, filling the window,
+  with only the label at the bottom edge: for a screen you hand out or hang up,
+  such as an information board, public or not.
+
+Every Code page, wherever it stands, carries a label: in a footer at the
+bottom edge of the workspace or the window, and under the card in the visitor
+frame. Cloud draws it outside the page, so a page cannot hide, move,
 restyle or word it. It says whose page it is, decided per viewer on the server:
 members of the Cloud see the owner, a person by name, an app by its name, and a
 mailbox or place only by its type; visitors without an account and guests see
@@ -513,9 +527,7 @@ when a newer version runs by now. A page can draw any field, so the label and
 the frame's edge stay outside its reach; Cloud never asks for a password inside
 a Code page.
 
-`{ layout: "plain" }` on a route draws its pages alone, without the layout, for
-a page you hand out. There is no setting for the whole Code; each route
-decides. This public survey in personal Code files each answer as a Space task.
+This public survey in personal Code files each answer as a Space task.
 A public route has no visitor, so it checks something else, here the closing
 date; it reads and writes with the Code's rights and shows only the form:
 
@@ -558,13 +570,10 @@ const survey = (token: string, answer: Answer, errors: Partial<Answer> = {}) => 
 `);
 const closed = page(html`<p class="notice" data-tone="info">The survey has closed. Thank you for your interest.</p>`);
 
-// Public, without the Cloud layout: the page stands alone, like a form you hand out.
+// Public: the page stands in the frame of the Cloud's visitor pages, for everyone who opens it.
 // A public route never sees who is signed in: c.user is always null, also for signed-in visitors. A page that
 // recognises its visitors leaves out public; then every signed-in member sees it and c.user names them.
-app.get("/", () => (isClosed() ? closed : survey(crypto.randomUUID(), { rating: "", comment: "" })), {
-  public: true,
-  layout: "plain",
-});
+app.get("/", () => (isClosed() ? closed : survey(crypto.randomUUID(), { rating: "", comment: "" })), { public: true });
 
 app.post("/answer/:token", async c => {
   // The check: answers count only while the survey is open.
@@ -583,7 +592,7 @@ app.post("/answer/:token", async c => {
     idempotencyKey: `survey:${token}`,
   });
   return page(html`<p class="notice" data-tone="ok">Your answer arrived. You can close this page.</p>`);
-}, { public: true, layout: "plain" });
+}, { public: true });
 
 export default app;
 ```

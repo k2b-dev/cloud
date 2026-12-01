@@ -45,6 +45,12 @@ export type MinimalLayoutProps = {
    * footer. It takes the place of `measure`. See `MinimalLayoutReception`.
    */
   reception?: MinimalLayoutReception;
+  /**
+   * With `ui="v2"`: the page also holds islands built on `@k2b/ui` v1, such as a hosted Code page's label, its notices
+   * and its questions. It links Core's global.css in place of v2.css; global.css carries the same v2 rules, so the
+   * frame and the footer look the same.
+   */
+  v1Islands?: boolean;
 };
 
 /**
@@ -99,7 +105,7 @@ export default function MinimalLayout(props: MinimalLayoutProps) {
     const app = resolveCurrentApp(props.c.get("runtime")?.apps ?? [], new URL(props.c.req.raw.url).pathname);
     page.appAccent = app?.appearance?.accent;
     page.appPrimary = app?.appearance?.primary;
-    Object.assign(page, v2Sheet ? { appUi: "v2", stylesheets: "v2" } : { appUi: "v2" });
+    Object.assign(page, v2Sheet && !props.v1Islands ? { appUi: "v2", stylesheets: "v2" } : { appUi: "v2" });
   }
   // Without the footer the main area is the v2 scope; with it, the whole page is (see below), or beside an older Core
   // the main area alone.

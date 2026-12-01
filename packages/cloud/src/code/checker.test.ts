@@ -1013,7 +1013,7 @@ test("the page example in the docs checks and builds an html page", async () => 
   expect(response).toMatchObject({ kind: "html", status: 200 });
   expect(response.body).toContain("<title>");
 }, 30000);
-test("the survey template is identical in skill and Fibel and declares a public page without the Cloud layout", async () => {
+test("the survey template is identical in skill and Fibel and declares a public page in the visitor frame", async () => {
   const sources = await Promise.all(
     ["../../../../docs-site/docs/en/platform/code-sdk.md", "../../../assistant/src/skills/code-authoring/templates/survey.md"].map((path) =>
       Bun.file(resolve(import.meta.dir, path)).text(),
@@ -1021,7 +1021,8 @@ test("the survey template is identical in skill and Fibel and declares a public 
   );
   const snippet = (text: string) => text.split("<!-- code-survey-example -->")[1]!.split("```ts\n")[1]!.split("```")[0]!.trim();
   expect(snippet(sources[1]!)).toBe(snippet(sources[0]!));
-  expect(snippet(sources[0]!).match(/\{ public: true, layout: "plain" \}|public: true,\n\s+layout: "plain",/g)).toHaveLength(2);
+  expect(snippet(sources[0]!).match(/\{ public: true \}/g)).toHaveLength(2);
+  expect(snippet(sources[0]!)).not.toContain('layout: "plain"');
 });
 test("the invoice template is identical in skill and Fibel, checks against the live Mail SDK and passes FileRefs", async () => {
   const sources = await Promise.all(

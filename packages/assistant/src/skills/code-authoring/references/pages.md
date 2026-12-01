@@ -77,16 +77,25 @@ A page is at most 128 KiB of HTML. A string is never a page; return `html`.
 
 ## Where a page appears
 
-A page appears inside the Cloud layout, like every Cloud page, in the app card
-every app has from 768 px, without a sidebar. Signed-in people see it in their
-workspace, with the icon bar and their apps. Visitors
-who are not signed in, on a public route, see the signed-out header with the
-Cloud logo and **Sign in**; signing in returns to the page. Someone who opens a
-non-public page without a session goes to sign-in and comes back to it.
-The page's `<title>` names it in the header and the browser tab.
+Each route decides; there is no setting for the whole Code.
 
-Cloud draws the frame and a label in a footer at the bottom edge, outside the
-page. It says whose page it is: members see the owner (a person's name, an
+- **Members' route** (no `public`): inside the Cloud layout, in the app card
+  of the member's workspace, with the icon bar and their apps. Without a
+  session, the browser goes to sign-in and comes back. The page's `<title>`
+  names it in the header and the browser tab.
+- **Public route** (`{ public: true }`): in the frame of the Cloud's visitor
+  pages, for everyone, signed-in members included: the Cloud's logo and name
+  on top, the page as one card in a column up to 640 px wide, the label under
+  it, the footer with legal links, language and theme. `c.user` is `null`
+  there, so a member sees exactly what visitors see. Use it for forms and
+  pages people open from a link, such as a survey
+  ([survey template](template-survey.md)).
+- **`{ layout: "plain" }`**: the page alone, filling the window, with only the
+  label at the bottom edge, for a screen you hang up, such as an information
+  board.
+
+Cloud draws the frame and the label outside the page: in a footer at the
+bottom edge, or under the card in the visitor frame. It says whose page it is: members see the owner (a person's name, an
 app's name, or only the type of a mailbox or place), visitors without an
 account see that someone built it. Every page also shows "no passwords"
 there without a press. A press opens a card with what Cloud
@@ -95,11 +104,6 @@ passes to the page about the visitor's account, and, for members,
 **Report page**, which goes to the Cloud's admins, never to the owner. A page
 cannot reach, restyle, cover or word this label. Do not ask visitors for
 passwords, recovery codes or other credentials.
-
-`{ layout: "plain" }` on a route draws its pages alone, without the layout:
-for a page you hand out, such as a public survey
-([survey template](template-survey.md)). There is no setting for the whole
-Code; each route decides.
 
 ## What the frame allows
 

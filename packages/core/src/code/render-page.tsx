@@ -16,25 +16,37 @@ export type HostedCodePage = {
   csrf: string | null;
   /** The label beside the frame, already reduced to this viewer. */
   provenance: CodePageProvenanceSeed;
-  layout?: "plain";
+  /**
+   * Where the page stands: `workspace`, the Cloud workspace of a members' route; `reception`, the Empfang frame of the
+   * Cloud's visitor pages for a public route, for every viewer; `plain`, the page alone (`layout: "plain"`).
+   */
+  frame: "workspace" | "reception" | "plain";
 };
 export type CodePageHostingContext = AuthContext & {
   /** `settings` is the installation snapshot the settings middleware sets, as the layout reads it. */
   Variables: { hostedCodePage: HostedCodePage; settings?: { app?: { name?: string } } };
 };
 /**
- * Hosting builds the frame's document before this final SSR handler. A page renders inside the Cloud layout, signed in
- * or not, like Core's own pages; a route declared with `layout: "plain"` renders the page alone. Every variant carries
+ * Hosting builds the frame's document before this final SSR handler. A members' route renders inside the Cloud
+ * workspace; a public route stands in the Empfang frame of the visitor pages for everyone, members included, so its
+ * builder sees what visitors see; a route declared with `layout: "plain"` renders the page alone. Every variant carries
  * the feat/code label outside the frame, from `provenance`.
  */
 export const codePageHandlers = ssr<CodePageHostingContext>((context) => {
-  const { layout, ...page } = context.get("hostedCodePage");
+  const { frame, ...page } = context.get("hostedCodePage");
   context.get("page").title = page.title;
-  const view = () => <CodePageHost {...page} locale={getLocale(context)} />;
+  const view = () => <CodePageHost {...page} frame={frame} locale={getLocale(context)} />;
   return () =>
-    layout === "plain" ? (
+    frame === "plain" ? (
       <MinimalLayout c={context} preferences={false}>
         <main>{view()}</main>
+      </MinimalLayout>
+    ) : frame === "reception" ? (
+      // The operator's plate, the page in the document column, the label under it. The column starts at one fixed
+      // height: the frame learns its height only once it has loaded, and a form's answer is shorter or longer than the
+      // form, so a centred column would jump. The label and the frame's notices are v1 islands (`v1Islands`).
+      <MinimalLayout c={context} ui="v2" v1Islands reception={{ width: "document", align: "top" }}>
+        {view()}
       </MinimalLayout>
     ) : (
       // The header names the page, or the Cloud when it has no title; never Core, which only hosts it.
