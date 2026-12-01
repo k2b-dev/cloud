@@ -575,6 +575,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
         return out && !child.classList.contains("k2-fbar-more") ? [] : [child];
       });
     const mark = () => {
+      if (!end.isConnected) return;
       const line = quiet() && end.closest('[data-block="line"]') !== null;
       const style = getComputedStyle(end);
       // where the end's one line in sight ends: a part that starts there or below has wrapped out of sight
@@ -582,13 +583,25 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
       const wrapped = (part: HTMLElement) => part.getClientRects().length > 0 && part.getBoundingClientRect().top >= below;
       const gap = end.querySelector<HTMLElement>(":scope > .k2-fbar-gap");
       const covered = gap !== null && gap.getClientRects().length > 0 && !wrapped(gap);
-      for (const part of parts(end)) {
-        const away = line && (part.classList.contains("k2-fbar-more") ? covered : wrapped(part));
+      const next = parts(end).map((part) => ({
+        part,
+        away: line && (part.classList.contains("k2-fbar-more") ? covered : wrapped(part)),
+      }));
+      for (const { part, away } of next) {
         part.toggleAttribute("data-k2-wrapped", away);
         part.inert = away;
       }
     };
-    const sizes = new ResizeObserver(mark);
+    // Hiding a part also makes it inert and can release its focus. Do not start that cascade inside a resize
+    // delivery: measure every part first, then write once in the next frame, as Tabs and Bar do (#5024).
+    let frame = 0;
+    const later = () => {
+      frame ||= requestAnimationFrame(() => {
+        frame = 0;
+        mark();
+      });
+    };
+    const sizes = new ResizeObserver(later);
     const watch = () => {
       sizes.disconnect();
       sizes.observe(end);
@@ -596,11 +609,15 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     };
     const content = new MutationObserver(() => {
       watch();
-      mark();
+      later();
     });
     watch();
     content.observe(end, { childList: true, subtree: true, characterData: true });
+    // The first frame must already hide wrapped parts, including the 4 px inside the tail's focus-ring padding.
+    // Mount runs after attachment and outside resize delivery; subsequent measurements stay in the next frame.
+    onMount(mark);
     onCleanup(() => {
+      cancelAnimationFrame(frame);
       sizes.disconnect();
       content.disconnect();
     });

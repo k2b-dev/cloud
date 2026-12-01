@@ -62,10 +62,10 @@ export default function MailMessageBody(props: {
   attachments: Array<{ id: string; contentId: string | null; contentType: string; sizeBytes: number }>;
   remoteContent: MessageRemoteContent;
   linksDisabled?: boolean;
-  /** The host's defaults for the frame's text, after the frame's own; a message's own styles still win (v2 pilot). */
+  /** The host's defaults for the frame's text, after the frame's own; a message's own styles still win (v2). */
   frameStyle?: string;
   /**
-   * The frame loads Cloud's shared typeface from this origin, so `frameStyle` can set it (v2 pilot). It comes from the
+   * The frame loads Cloud's shared typeface from this origin, so `frameStyle` can set it (v2). It comes from the
    * server, so the server's frame and the browser's are the same document.
    */
   sharedFontsOrigin?: string;

@@ -98,6 +98,8 @@ The app's places in the sidebar: groups with a heading and a deed, counts, dots,
 
 Views of one thing; a menu tab at the end holds the views without a tab of their own.
 
+A tab that leads to another page can use `endIcon: "arrow-up-right", iconLabel: "opens another page"`: a trailing symbol in the label's colour with extra accessible words, also under More; without `iconLabel` the symbol is decorative, and `href` alone adds nothing.
+
 <Props of="Tabs Tab" />
 
 ### StatusRow

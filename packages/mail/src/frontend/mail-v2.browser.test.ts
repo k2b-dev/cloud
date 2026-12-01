@@ -5,7 +5,7 @@ import { browserName, launchBrowser, pageErrors, settled } from "../../../ui/tes
 import { summaryState } from "./_components/mail-summary-fixtures";
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
 
-// Mail's mailbox on the @k2b/ui v2 pilot: the real island and controller with the mockup's data. The boxes of its
+// Mail's mailbox on the @k2b/ui v2: the real island and controller with the mockup's data. The boxes of its
 // parts are the numbers measured in the approved mockup (mail.html, the same frame as the Fibel screen tests), and
 // the behaviour is v1's: rows open in place, Escape returns to the row, a live mail keeps the focus and the scroll.
 setSystemTime(new Date(MAIL_V2_NOW));
@@ -81,7 +81,7 @@ const rowLink = (page: Page, sender: string) => row(page, sender).locator(":scop
 /** The text of the row that holds the focus. */
 const focusedRow = (page: Page) => page.evaluate(() => document.activeElement?.closest('[data-k2-part="Row"]')?.textContent ?? "");
 
-describe("Mail on the v2 pilot", () => {
+describe("Mail on the v2", () => {
   for (const [width, path] of [
     [1440, `${MAIL_V2_PATH}?conversation=Demo01`],
     [390, MAIL_V2_PATH],
@@ -1542,7 +1542,7 @@ describe("Mail on the v2 pilot", () => {
 
 // The live states the mockup has no picture of: each measured on its own, so a double line, a line inside one thing
 // or a lost edge shows in the state where it appears (Valentin's findings of 23.11. passed the screens above).
-describe("Mail on the v2 pilot in its live states", () => {
+describe("Mail on the v2 in its live states", () => {
   /** The lines inside each message: a message's text, attachments and head are one band, closed by its own line. */
   const linesInsideMessages = (page: Page) =>
     page.evaluate(() =>

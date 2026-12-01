@@ -89,8 +89,8 @@ beforeEach(() => {
   );
 });
 
-const request = (query = "", pilot: string[] = ["*"]) => {
-  const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime; settings: unknown } }>();
+const request = (query = "") => {
+  const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user });
     c.set("user", user);
@@ -98,7 +98,6 @@ const request = (query = "", pilot: string[] = ["*"]) => {
     c.set("credentialKind", "session");
     c.set("credentialScopes", []);
     c.set("runtime", { apps: [{ id: "mail", name: "Mail", icon: "ti ti-mail", description: "Fixture", routes: ["/app/mail"] }] });
-    c.set("settings", { mail: { ui_v2_pilot: pilot } });
     await next();
   });
   app.get("/app/mail/:mailboxId/drafts/:draftId", ...handler);
@@ -149,13 +148,4 @@ test("a writer without a review is led into the draft's editor", async () => {
 test("without access the page answers as for an unknown address", async () => {
   spies.push(spyOn(drafts, "getDraft").mockResolvedValue(fail(err.forbidden("No access"))));
   expect((await request()).status).toBe(404);
-});
-
-test("outside the pilot the v1 page stays, with its 409 for a changed review", async () => {
-  const response = await request("", []);
-  expect(response.status).toBe(200);
-  const html = await response.text();
-  expect(html).toContain("gern verlängern wir das Angebot");
-  expect(html).toContain("Angebot-4471.pdf");
-  expect((await request("?revision=2", [])).status).toBe(409);
 });
