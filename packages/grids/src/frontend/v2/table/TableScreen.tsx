@@ -111,19 +111,21 @@ export default function TableScreen(props: TableScreenProps) {
       head={
         <Bar
           start={
-            <Tabs
-              label={t().views}
-              items={[
-                ...props.views.map((view) => ({
-                  label: view.name,
-                  icon: view.kind === "tiles" ? "layout-grid" : view.kind,
-                  count: view.count,
-                  href: href(viewStates[view.id] ?? state()),
-                  current: view.id === currentView(),
-                })),
-                { label: t().newView, icon: "plus", onClick: previewOnly },
-              ]}
-            />
+            <>
+              <Tabs
+                label={t().views}
+                items={[
+                  ...props.views.map((view) => ({
+                    label: view.name,
+                    icon: view.kind === "tiles" ? "layout-grid" : view.kind,
+                    count: view.count,
+                    href: href(viewStates[view.id] ?? state()),
+                    current: view.id === currentView(),
+                  })),
+                ]}
+              />
+              <Button variant="ghost" icon="plus" label={t().newView} onClick={previewOnly} />
+            </>
           }
           end={
             <>
@@ -170,7 +172,7 @@ export default function TableScreen(props: TableScreenProps) {
                       </Show>
                     </span>
                     <span class="gv-tsep" aria-hidden="true" />
-                    <ListOrder query={query()} state={state()} onChange={change} />
+                    <ListOrder query={query()} state={state()} onChange={change} icons />
                   </span>
                 </Canvas>
                 {/* the kind of the view (mockup `.kindsw`), the same part as the tiles and calendar views */}

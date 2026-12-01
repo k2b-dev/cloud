@@ -34,7 +34,10 @@ describe("Tabelle", () => {
       await tab.getByRole("button", { name: "Rechnung", exact: true }).click();
       await tab.getByText("In dieser Vorschau mit Beispieldaten lassen sich noch keine Datensätze oder Ansichten anlegen.").waitFor();
       expect(new URL(tab.url()).pathname).toBe("/app/grids/v2/werkstatt/rechnungen");
-      await tab.getByRole("button", { name: "Neue Ansicht", exact: true }).click();
+      const newView = tab.getByRole("button", { name: "Neue Ansicht", exact: true });
+      expect(await newView.innerText()).toBe("");
+      expect(await newView.locator(".ti-plus").count()).toBe(1);
+      await newView.click();
       expect(new URL(tab.url()).searchParams.has("neue-ansicht")).toBe(false);
       expect(await tab.locator('.gw-kind[aria-disabled="true"]').count()).toBe(2);
       expect(errors).toEqual([]);
@@ -49,6 +52,10 @@ describe("Tabelle", () => {
       try {
         await expectClean(tab);
         expect(await axeViolations(tab)).toEqual([]);
+        if (view === wide) {
+          expect(await tab.locator('[data-k2-part="ListOrder"] .ti-arrows-sort').isVisible()).toBe(true);
+          expect(await tab.locator('[data-k2-part="ListOrder"] .ti-stack-2').isVisible()).toBe(true);
+        }
         expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         if (view === phone) {
           expect(
@@ -77,6 +84,15 @@ describe("Tabelle", () => {
         await shoot(tab, `table-light-${view.name}`);
         await expectClean(tab);
         expect(await axeViolations(tab)).toEqual([]);
+        const newView = tab.getByRole("button", { name: "Neue Ansicht", exact: true });
+        expect(await newView.isVisible()).toBe(true);
+        expect(
+          await newView.evaluate((button) => {
+            const box = button.getBoundingClientRect();
+            return box.left >= 0 && box.right <= innerWidth;
+          }),
+        ).toBe(true);
+        if (view === phone) expect(await tab.locator("[data-k2-more]").isVisible()).toBe(true);
         expect(errors).toEqual([]);
       } finally {
         await context.close();

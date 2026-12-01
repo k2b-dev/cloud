@@ -74,6 +74,8 @@ The active filters as statements, in `Pane status` above the `StatusRow`; it wri
 
 ### ListOrder
 
+Use `icons` to keep the sort and grouping signs visible inside a quiet `FilterBar`. Without it, the bar decides whether to show them.
+
 The sort and the grouping in words, in `StatusRow filters`.
 
 <Props of="ListOrder" />
