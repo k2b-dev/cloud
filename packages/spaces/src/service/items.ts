@@ -38,6 +38,7 @@ import { buildSpacePrincipalCondition, getActorsSpacePermissions, mayReadAcrossS
 import type { SpaceActivityIdentity } from "./activity";
 import * as activity from "./activity";
 import { assigneeChangeMetadata, itemChangeMetadata } from "./activity-metadata";
+import { cutCalendarSourcePage } from "./calendar-source-page";
 import { publishDependentsChange } from "./item-dependencies";
 import { insertMany as insertItemResourceReferences } from "./item-resource-references";
 import { publishSpaceChange, spacesLive } from "./live";
@@ -3330,30 +3331,41 @@ export const readCalendarSourcePage = async (params: {
   const principalMatch = buildSpacePrincipalCondition(params.subject);
   const bindingMatch =
     params.subject.type === "service_account" && params.boundSpaceId ? sql`s.id = ${params.boundSpaceId}::uuid` : sql`true`;
+  // Match dates.zonedDateTimeToInstant(..., { disambiguation: "compatible" }): probe offsets one day either side
+  // of the naive UTC date, and take the first instant that maps back to midnight. PostgreSQL alone chooses the
+  // later midnight in an overlap (Havana 2025-11-02); for a gap its default shifts forward, as compatible does.
+  const midnight = sql`(SELECT COALESCE(min(candidate) FILTER (WHERE candidate AT TIME ZONE ${timeZone} = local_day),
+      local_day AT TIME ZONE ${timeZone})
+    FROM (SELECT CASE WHEN c.starts_at IS NOT NULL AND c.ends_at IS NOT NULL
+      THEN date_trunc('day', c.starts_at AT TIME ZONE ${timeZone}) ELSE c.deadline_date::timestamp END AS local_day) d
+    CROSS JOIN LATERAL (VALUES
+      ((local_day AT TIME ZONE 'UTC') - interval '24 hours'),
+      ((local_day AT TIME ZONE 'UTC') + interval '24 hours')
+    ) probes(probe)
+    CROSS JOIN LATERAL (SELECT (local_day - (probe AT TIME ZONE ${timeZone} - probe AT TIME ZONE 'UTC'))
+      AT TIME ZONE 'UTC' AS candidate) instants
+    GROUP BY local_day)`;
   // The position a single item sorts by: an all-day event's day and a date deadline start at local midnight.
   // Milliseconds, as the cursor carries them.
   const at = sql`date_trunc('milliseconds', CASE
     WHEN c.starts_at IS NOT NULL AND c.ends_at IS NOT NULL THEN
-      CASE WHEN c.all_day THEN date_trunc('day', c.starts_at AT TIME ZONE ${timeZone}) AT TIME ZONE ${timeZone} ELSE c.starts_at END
-    ELSE COALESCE(c.deadline_date::timestamp AT TIME ZONE ${timeZone}, c.deadline)
+      CASE WHEN c.all_day THEN ${midnight} ELSE c.starts_at END
+    ELSE CASE WHEN c.deadline_date IS NOT NULL THEN ${midnight} ELSE c.deadline END
   END)`;
   const resume = params.after ? { at: new Date(params.after.at).toISOString(), id: params.after.id } : null;
   const afterMatch = resume
     ? sql`(k.at > ${resume.at}::timestamptz OR (k.at = ${resume.at}::timestamptz AND c.short_id COLLATE "C" > ${resume.id} COLLATE "C"))`
     : sql`true`;
-  // `at` never lies after an item's own start or due time, so a later page reads only from its cursor on: events
-  // that start there, tasks due there. A date deadline's day lies within a day of `at` in every time zone.
+  // Timed starts and due instants resume at the cursor. Keep all-day starts conservative: a shifted midnight in a
+  // gap may sort after the stored start. The exact compatible position and cursor below decide membership.
   const remaining = new Date(Math.max(Date.parse(from), params.after?.at ?? Number.NEGATIVE_INFINITY)).toISOString();
   const firstDay = new Date(Date.parse(remaining) - 86_400_000).toISOString().slice(0, 10);
   const lastDay = new Date(Date.parse(to) + 86_400_000).toISOString().slice(0, 10);
   const candidateColumns = sql`i.id, i.short_id, s.short_id AS space_short_id, i.title, i.location, i.starts_at, i.ends_at,
     i.all_day, i.deadline, i.deadline_date, i.updated_at, i.recurrence_rrule, i.recurring_event_id, i.recurrence_id`;
-  // Events that began before the period and run into it, while the cursor has not passed them.
-  const running =
-    !resume || Date.parse(resume.at) < Date.parse(from)
-      ? sql`UNION ALL
-        SELECT ${candidateColumns} FROM running r JOIN spaces.items i ON i.id = r.id JOIN accessible_spaces s ON s.id = i.space_id`
-      : sql``;
+  // Events that began before the period and run into it. Keep all-day candidates until the exact cursor test.
+  const running = sql`UNION ALL
+    SELECT ${candidateColumns} FROM running r JOIN spaces.items i ON i.id = r.id JOIN accessible_spaces s ON s.id = i.space_id`;
   // Each set below is cheap in any plan: the events starting in the period per Space on idx_items_calendar, the tasks
   // due in it per Space on idx_items_space_due_timed and idx_items_space_due_date, and the few events running into it
   // once on the global time-range index (MATERIALIZED, never once per Space).
@@ -3373,12 +3385,13 @@ export const readCalendarSourcePage = async (params: {
       WHERE i.completed_at IS NULL AND i.starts_at IS NOT NULL AND i.ends_at IS NOT NULL
         AND tstzrange(i.starts_at, i.ends_at, '[]') && tstzrange(${from}::timestamptz, ${from}::timestamptz, '[]')
         AND i.starts_at < ${from}::timestamptz AND i.ends_at > ${from}::timestamptz
-        AND i.starts_at >= ${resume?.at ?? "-infinity"}::timestamptz
+        AND (i.all_day OR i.starts_at >= ${resume?.at ?? "-infinity"}::timestamptz)
     ),
     candidates AS (
       SELECT ${candidateColumns} FROM accessible_spaces s JOIN spaces.items i ON i.space_id = s.id
       WHERE i.completed_at IS NULL
-        AND i.starts_at >= ${remaining}::timestamptz AND i.starts_at < ${to}::timestamptz AND i.ends_at > ${from}::timestamptz
+        AND i.starts_at >= ${from}::timestamptz AND (i.all_day OR i.starts_at >= ${remaining}::timestamptz)
+        AND i.starts_at < ${to}::timestamptz AND i.ends_at > ${from}::timestamptz
       ${running}
       UNION ALL
       SELECT ${candidateColumns} FROM accessible_spaces s JOIN spaces.items i ON i.space_id = s.id
@@ -3459,9 +3472,10 @@ export const readCalendarSourcePage = async (params: {
     );
   // The outer join and UNION ALL keep no order, so the singles are put back in the statement's `(at, short ID)` order
   // (code units, as `COLLATE "C"`) before the page drops its extra row: the cursor is the page's last position.
-  const singleRows = rows
-    .filter((row) => row.part === "single")
-    .sort((a, b) => (a.at?.getTime() ?? 0) - (b.at?.getTime() ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const singles = cutCalendarSourcePage(
+    rows.filter((row) => row.part === "single"),
+    params.limit,
+  );
   const seriesRows = rows.filter((row) => row.part === "series");
   if (seriesRows.length > MAX_OCCURRENCE_LOOKUP_STEPS) {
     throw new CalendarReadLimitError("Calendar source limit exceeded; narrow the date range or select one Space.");
@@ -3486,11 +3500,11 @@ export const readCalendarSourcePage = async (params: {
     },
   );
   return {
-    singles: singleRows.slice(0, params.limit).map((row) => {
+    singles: singles.rows.map((row) => {
       if (!row.at) throw new Error("A single calendar row came without its position");
       return { item: toItem(row), at: row.at.getTime(), updatedAt: row.updated_at, rule: row.root_rule };
     }),
-    more: singleRows.length > params.limit,
+    more: singles.more,
     series,
   };
 };

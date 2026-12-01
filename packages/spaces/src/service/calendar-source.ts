@@ -140,7 +140,7 @@ export const readSourceEvents = async (raw: CalendarEventsInput, context: Source
   const limit = input.limit ?? CALENDAR_SOURCE_PAGE_LIMIT;
   const scope = hash({
     // Cursors before the period read sorted by other positions.
-    order: "period-v2",
+    order: "period-v3",
     ids,
     from: input.from,
     to: input.to,

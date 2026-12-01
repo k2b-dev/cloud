@@ -11,11 +11,13 @@ import {
   drawnItem,
   drawnSource,
   hasDetail,
+  itemInView,
   itemRange,
   mergeItems,
   nextBlock,
   normalizeSelection,
   parseCloudCalendarRoute,
+  readWindow,
   requestBatches,
   requestRanges,
   type SourcedCalendarItem,
@@ -97,6 +99,14 @@ describe("calendar route", () => {
 });
 
 describe("ranges", () => {
+  test("the last day's night is in the first read, while the next day's all-day entries stay out", () => {
+    const range = viewWindow("week", "2026-10-27", dateConfig);
+    expect(readWindow(range, "week", dateConfig).to).toBe("2026-11-02T05:00:00.000Z");
+    const night = event("night", "2026-11-02T01:00:00Z", "2026-11-02T02:00:00Z");
+    expect(itemInView(night, range, "week", dateConfig)).toBe(true);
+    expect(itemInView({ ...night, time: { kind: "date", start: "2026-11-02", end: "2026-11-03" } }, range, "week", dateConfig)).toBe(false);
+    expect(readWindow(range, "month", dateConfig)).toEqual(range);
+  });
   test("every first load fits one request of six weeks, also across the clock change", () => {
     for (const view of ["day", "week", "month", "list"] as const) {
       const range = viewWindow(view, "2026-10-27", dateConfig);
@@ -217,7 +227,11 @@ describe("items", () => {
     // It draws the same entry as the whole item.
     expect(toCalendarEvent(drawn, calendarLookup(sources), t)).toEqual(toCalendarEvent(whole, calendarLookup(sources), t));
     expect([hasDetail(whole), hasDetail(drawn)]).toEqual([true, false]);
-    expect(itemRange(drawn, dateConfig)).toEqual({ from: "2026-10-27T08:00:00.000Z", to: "2026-10-27T09:00:00.000Z" });
+    expect(itemRange(drawn, dateConfig)).toEqual({ from: "2026-10-27T08:00:00.000Z", to: "2026-10-27T08:00:00.001Z" });
+    expect(itemRange(drawnItem({ ...whole, time: { kind: "date", start: "2026-10-25", end: "2036-10-25" } }), dateConfig)).toEqual({
+      from: "2026-10-24T22:00:00.000Z",
+      to: "2026-10-25T23:00:00.000Z",
+    });
     const due = drawnItem({
       type: "deadline",
       appId: "spaces",

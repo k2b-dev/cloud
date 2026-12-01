@@ -33,6 +33,7 @@ import {
   mergeItems,
   nextBlock,
   normalizeSelection,
+  readWindow,
   requestBatches,
   requestRanges,
   SEVERITY,
@@ -164,7 +165,7 @@ export default function CloudCalendar(props: CloudCalendarProps) {
     });
   };
   const readAll = (keys: () => string[], mark: boolean) =>
-    read(() => ({ ranges: [range()], keys: keys() }), { mark, keys: mark ? keys() : undefined });
+    read(() => ({ ranges: [readWindow(range(), view(), props.dateConfig)], keys: keys() }), { mark, keys: mark ? keys() : undefined });
   /** Calendars whose last read failed or stopped, and chosen ones never read. */
   const unread = () => selection().filter((key) => !["ok", "pending"].includes(reads().get(key)?.state ?? "none"));
   /** New sources: without a choice of their own the person sees what the sources now suggest. */
@@ -198,7 +199,7 @@ export default function CloudCalendar(props: CloudCalendarProps) {
     enqueue(async () => {
       const block = nextBlock(range(), edge, view(), props.dateConfig);
       if (!block) return;
-      await runRead([block], selection());
+      await runRead([readWindow(block, view(), props.dateConfig)], selection());
       setRange((current) => extendRange(current, block));
     });
   onMount(() => {

@@ -1,6 +1,7 @@
 import type { CalendarDescriptor, CalendarItem } from "@k2b/cloud/contracts";
 import { type DateContext, dates } from "@k2b/stdlib";
 import type { CalendarEvent } from "@k2b/ui";
+import { calendarItemsEnd } from "../[id]/_components/calendar/range";
 import type { calendarViewMessages } from "./messages";
 
 type Messages = ReturnType<typeof calendarViewMessages.resolve>["t"];
@@ -160,6 +161,16 @@ export const viewWindow = (view: CloudCalendarView, date: string, dateConfig?: D
   return { from: midnight(start, 0, context), to: midnight(start, 7, context) };
 };
 
+/** Timed views draw the night after their last day through 06:00, as a Space's calendar does. */
+export const readWindow = (range: CalendarRange, view: CloudCalendarView, dateConfig?: DateContext): CalendarRange =>
+  view === "day" || view === "week" ? { ...range, to: calendarItemsEnd(range.to, dateConfig) } : range;
+
+/** Date entries follow the drawn days; timed entries also belong to the night after the last day. */
+export const itemInView = (item: ShownCalendarItem, range: CalendarRange, view: CloudCalendarView, dateConfig?: DateContext) => {
+  const dateOnly = item.type === "deadline" ? item.due.kind === "date" : item.time.kind === "date";
+  return itemInRange(item, dateOnly ? range : readWindow(range, view, dateConfig), dateConfig);
+};
+
 /** The block before or after the loaded days: a week for the day and week views, six weeks for the month. */
 export const nextBlock = (
   range: CalendarRange,
@@ -222,10 +233,11 @@ export const itemInRange = (item: ShownCalendarItem, range: CalendarRange, dateC
   return start === end ? start >= from && start < to : start < to && end > from;
 };
 
-/** The shortest range a source places an item in: its own time, or the millisecond it is due. */
+/** A bounded detail lookup: the first day of a date event, or one millisecond at an instant or deadline. */
 export const itemRange = (item: ShownCalendarItem, dateConfig?: DateContext): CalendarRange => {
-  const { start, end } = itemSpan(item, dateConfig);
-  return { from: new Date(start).toISOString(), to: new Date(Math.max(end, start + 1)).toISOString() };
+  const { start } = itemSpan(item, dateConfig);
+  const end = item.type !== "deadline" && item.time.kind === "date" ? Date.parse(midnight(item.time.start, 1, dateConfig)) : start + 1;
+  return { from: new Date(start).toISOString(), to: new Date(end).toISOString() };
 };
 
 /**
