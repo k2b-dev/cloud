@@ -46,6 +46,7 @@ const read = (page: Page) =>
   page.evaluate(() => ({
     elements: document.querySelectorAll("#root *").length,
     phoneFrames: document.querySelectorAll(".k2-table-phone").length,
+    // all-forms: the test is about which phone rows the browser builds, also while the phone form is hidden
     phoneRows: document.querySelectorAll(".k2-table-phone .k2-row").length,
     tableShown: getComputedStyle(document.querySelector(".k2-table-scroll")!).display !== "none",
     render: Math.round(window.__k2Render ?? 0),
