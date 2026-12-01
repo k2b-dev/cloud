@@ -1109,7 +1109,7 @@ describe("Assistant on v2", () => {
     test(`${view.name}: Gustav's plan and the waiting messages stand above the field`, async () => {
       const { context, page, errors, unanswered } = await open(view, "/app/assistant", { busy: true });
       try {
-        await page.getByText("Belege zählen", { exact: true }).waitFor();
+        await page.locator(".k2b-chat-task").getByText("Belege zählen", { exact: true }).waitFor();
         const queue = page.getByRole("region", { name: "Vorgemerkte Nachrichten" });
         await queue.getByText("Und schick mir die Summe je Kostenstelle als Tabelle.").waitFor();
         // As in the mockup: the plan, then the queue, then the field, one under the other in the field's column.
