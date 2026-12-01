@@ -825,7 +825,9 @@ height and line. Only the shown words are there for assistive technology.
   them through `ref` after hydration.
 - `Select`: `options` (strings or `{ value, label, disabled }`), `value`,
   `onChange`, `placeholder`, `disabled` (a grey well, the value still
-  shown, while it cannot be changed).
+  shown, while it cannot be changed). The page carries its trigger and
+  form input; the list's code loads when someone first reaches for it,
+  and their first press or key is carried out then.
 - `TagsInput`: several short values as chips in one field (domains,
   server addresses): `value`, `onChange`, `suggestions` (values to pick
   while typing; any other text is taken on Enter), `placeholder`,

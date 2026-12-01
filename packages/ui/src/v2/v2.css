@@ -5547,6 +5547,17 @@
 .k2-ui .k2-input[data-select][data-disabled] {
   color: var(--k2-subtle);
 }
+/* while its list loads for an opening, the field waits quietly; if the list cannot load, its sign says so and the field
+   names why (Select in controls.tsx) */
+.k2-ui .k2-input[data-select][data-pending] {
+  cursor: progress;
+}
+.k2-ui .k2-input[data-select][data-pending] > .k2-icon {
+  opacity: 0.4;
+}
+.k2-ui .k2-input[data-select][data-failed] > .k2-icon {
+  color: var(--k2-bad);
+}
 .k2-ui .k2-input[data-select]:focus-visible {
   outline: none;
   border-color: var(--k2-blue);
