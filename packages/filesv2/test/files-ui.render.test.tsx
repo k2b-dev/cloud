@@ -2,13 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { createCollectionSelection, LocaleProvider } from "@k2b/ui";
 import { renderToString } from "solid-js/web";
 import type { InventoryEntry } from "../src/contracts";
-import AdminHistory from "../src/frontend/AdminHistory";
 import AdminIssue from "../src/frontend/AdminIssue";
 import { parseAdminLocation } from "../src/frontend/admin-location";
+import Activity from "../src/frontend/admin-v2/Activity";
+import FilesAdmin from "../src/frontend/admin-v2/FilesAdmin.island";
+import { fixtureNow, storageStates } from "../src/frontend/admin-v2/files-admin.fixture";
 import FileList, { type FileRow } from "../src/frontend/FileList";
 import FileThumbnail from "../src/frontend/FileThumbnail";
 import { DirectoryStatus, IssueMessage } from "../src/frontend/feedback";
-import Inventory from "../src/frontend/Inventory";
 import Workspace from "../src/frontend/Workspace.island";
 import { chain, current, entry, gone } from "./history-fixtures";
 
@@ -92,7 +93,7 @@ describe("Filesv2 server-rendered feedback", () => {
     expect(html).toContain("Check the connection");
     expect(html).not.toContain("Contact your administrator");
   });
-  test("directory names show the display name above the username and mark missing owners", () => {
+  test("directory names show the display name with the directory and mark missing owners", () => {
     const row = (name: string, displayName: string | null, kind: InventoryEntry["kind"] = "users"): InventoryEntry => ({
       identityId: displayName === null ? null : `${name}-id`,
       name,
@@ -109,23 +110,24 @@ describe("Filesv2 server-rendered feedback", () => {
       actions: { create: false, adopt: false, archive: false, browse: true, delete: false, retire: false },
     });
     const items = [row("qdt", "Quinn Doe"), row("ghost", null), row("team", "team", "groups"), row("gone", null, "groups")];
-    const render = (locale: "en" | "de") =>
-      renderToString(() => (
+    const nav = { title: "Administration", icon: "settings", groups: [] };
+    const render = (locale: "en" | "de") => {
+      const data = storageStates.ablagen!();
+      if (data.view !== "storages") throw new Error("fixture");
+      return renderToString(() => (
         <LocaleProvider locale={locale}>
-          <Inventory
-            items={items}
-            location={parseAdminLocation("/admin/filesv2?view=directories")}
-            busy={false}
-            onAction={() => {}}
-            onNavigate={async () => {}}
+          <FilesAdmin
+            nav={nav}
+            clock={{ now: fixtureNow, dateConfig: { locale, timeZone: "Europe/Berlin" } }}
+            data={{ ...data, location: parseAdminLocation("/admin/filesv2"), result: { ...data.result, items } }}
           />
         </LocaleProvider>
       ));
+    };
     const en = render("en");
-    expect(en).toMatch(/Quinn Doe[\s\S]*font-mono[^>]*>qdt</);
+    expect(en).toMatch(/Quinn Doe[\s\S]*users\/qdt/);
     expect(en).toContain("Unknown account");
     expect(en).toContain("Unknown group");
-    expect(en.match(/font-mono[^>]*>team</)).toBeNull();
     const de = render("de");
     expect(de).toContain("Quinn Doe");
     expect(de).toContain("Unbekanntes Konto");
@@ -210,10 +212,12 @@ test("the administration history renders its authorized first page as table and 
   const filters = { when: "30" as const };
   const html = renderToString(() => (
     <LocaleProvider locale="de">
-      <AdminHistory
-        env={{ now: "2026-10-20T12:30:00.000Z", timeZone: "Europe/Berlin" }}
+      <Activity
+        nav={{ title: "Administration", icon: "settings", groups: [] }}
+        now="2026-10-20T12:30:00.000Z"
+        timeZone="Europe/Berlin"
+        retentionDays={365}
         filters={filters}
-        onFiltersChange={() => {}}
         bases={{ items: [], next: "cccccccc-cccc-4ccc-8ccc-cccccccccccc" }}
         baseLabels={[
           {
@@ -227,9 +231,6 @@ test("the administration history renders its authorized first page as table and 
             path: "groups/vertrieb",
           },
         ]}
-        loadBases={async () => {
-          throw new Error("SSR must use its authorized metadata snapshot");
-        }}
         initial={{
           filters,
           page: {
@@ -268,7 +269,6 @@ test("the administration history renders its authorized first page as table and 
             searchLimitReached: false,
           },
         }}
-        load={() => new Promise(() => {})}
       />
     </LocaleProvider>
   ));
@@ -283,8 +283,9 @@ test("the administration history renders its authorized first page as table and 
     "Office-Editor",
   ])
     expect(html).toContain(text);
-  expect(html).toContain("filesv2-history-row");
-  expect(html).not.toContain("Aktivität wird geladen");
+  // the table and the phone list from the same first page, without a loading state
+  expect(html).toContain("fa-prow");
+  expect(html).not.toContain('data-k2-part="Loading"');
 });
 
 test("folders and files without a preview use file-type tiles at row, grid and hero sizes", () => {

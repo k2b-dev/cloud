@@ -32,7 +32,7 @@ Ein Notizbuch ist ein gemeinsamer Arbeitsbereich. Eine Notiz ist ein Markdown-Qu
 
 Zugriff **Ansehen** öffnet die Buchansicht. Für Kommentare am Text öffnest du **Schreibgeschützt**. Mit Zugriff **Bearbeiten** oder **Verwalten** wechselst du jede Ansicht. Personen mit Zugriff **Verwalten** wählen die gemeinsame Standardansicht in den Einstellungen. Eine Ansicht in der URL hat Vorrang vor der Standardansicht. Gesperrte Notizen öffnen in **Schreibgeschützt** statt in **Bearbeiten**. In **Buch** öffnet **Bearbeiten** oben in der Navigation die Notiz zum Bearbeiten. Personen mit Zugriff **Bearbeiten** oder **Verwalten** sehen den Eintrag.
 
-**Verknüpfungen** unten in der Navigation öffnet den Graphen in jeder Ansicht, auch mit Zugriff **Ansehen**.
+**Verknüpfungen** in der Navigation öffnet den Graphen in jeder Ansicht, auch mit Zugriff **Ansehen**.
 
 In **Bearbeiten** öffnet sich eine Notiz mit ihrem gespeicherten Text und verbindet sich mit deiner ersten Änderung zum gemeinsamen Bearbeiten. Bis dahin erscheinen Änderungen anderer, sobald sie gespeichert sind, und andere sehen dich nicht in der Notiz. Deine ersten Tastendrücke erscheinen sofort und bleiben erhalten: Hat jemand die Notiz inzwischen geändert, landen deine Wörter in dessen Fassung an der Stelle, an der du getippt hast.
 

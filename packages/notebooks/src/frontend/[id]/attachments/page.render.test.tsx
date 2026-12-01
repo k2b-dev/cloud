@@ -72,7 +72,7 @@ test("readers cannot enter the attachments workspace through a direct URL", asyn
   expect(attachments).not.toHaveBeenCalled();
 });
 
-test("attachments render their current sidebar destination and unframed empty panel, preserving search and presentation", async () => {
+test("attachments render their current sidebar destination and the v2 empty state, preserving search and presentation", async () => {
   spies.push(spyOn(cloudServices, "get").mockResolvedValue("https://cloud.example.test"));
   spies.push(spyOn(notebooksService.notebook, "getByShortId").mockResolvedValue(notebook));
   spies.push(spyOn(notebooksService.notebook, "get").mockResolvedValue(notebook));
@@ -82,7 +82,13 @@ test("attachments render their current sidebar destination and unframed empty pa
   spies.push(spyOn(notebooksService.tag, "listForNotebook").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.pageTemplate, "list").mockResolvedValue({ ok: true, data: [] }));
   spies.push(spyOn(notebooksService.note.favorites, "listIds").mockResolvedValue([]));
-  spies.push(spyOn(notebooksService.attachment, "count").mockResolvedValue(401));
+  const figures = spyOn(notebooksService.figures, "attachments").mockResolvedValue({
+    days: Array.from({ length: 30 }, (_, index) => (index === 29 ? 3 : 0)),
+    count: 401,
+    bytes: 52_428_800,
+    added: 3,
+  });
+  spies.push(figures);
   spies.push(
     spyOn(notebooksService.attachment, "listPaginated").mockResolvedValue({
       items: [],
@@ -107,16 +113,20 @@ test("attachments render their current sidebar destination and unframed empty pa
       const html = await response.text();
       expect(html).toContain(`/app/notebooks/book01/attachments?mode=${mode}${search ? "&amp;search=team" : ""}&amp;page=2`);
       expect(html).toContain(`/app/notebooks/book01/attachments?mode=${mode}`);
-      const current = await selectHtml(html, '.notebook-sidebar-foot [aria-current="page"]');
+      const current = await selectHtml(html, '.notebook-sidebar-views [aria-current="page"]');
       expect(current).toHaveLength(1);
       expect(current[0]?.attributes.href).toBe(`/app/notebooks/book01/attachments?mode=${mode}`);
       expect(current[0]?.text).toContain("Attachments");
-      const empty = await selectHtml(html, '.k2b-app-workspace__main .k2b-placeholder[data-variant="panel"]');
+      const empty = await selectHtml(html, '[data-k2-part="Empty"]');
       expect(empty).toHaveLength(1);
-      expect(empty[0]?.attributes["data-surface"]).not.toBe("paper");
       expect(empty[0]?.text).toContain(search ? "No attachments match “team”." : "No attachments yet");
+      // one quiet status line and no chart: all attachments and their size, or what a search found
+      expect(await selectHtml(html, '[data-k2-part="Cells"]')).toEqual([]);
+      const [status] = await selectHtml(html, '[data-k2-part="StatusRow"]');
+      expect(status?.text).toContain("401 attachments");
     }
   }
+  expect(figures).toHaveBeenCalledWith({ notebookId: notebook.id, timeZone: "UTC", now: expect.any(Date) });
 });
 
 let railSnapshot: ReturnType<typeof stubRailSnapshot>;

@@ -1,0 +1,95 @@
+import { Bar, Button, Canvas, Tabs, useLocale } from "@k2b/ui/v2";
+import { type JSX, Show } from "solid-js";
+import KindSwitch from "./KindSwitch";
+import { viewMessages } from "./messages";
+import type { ViewKind, ViewSummary } from "./view-kind";
+
+export type ViewBarProps = {
+  views: readonly ViewSummary[];
+  /** The open view. */
+  view: string;
+  /** What a new record of the table is called, such as "Ersatzteil": the words of the primary action. */
+  record: string;
+  paths: {
+    view: (id: string) => string;
+    /** The open view shown as another kind. */
+    kind: (kind: ViewKind) => string;
+    settings: string;
+    newRecord: string;
+    newView: string;
+  };
+  /** How many records the open view shows, of how many: "8 von 642"; without a filter only the total. */
+  count?: { shown: number; total: number };
+  /** The order of the view, `ListOrder`, after the count. */
+  order?: JSX.Element;
+  /** The open view's kind, for the kind switch at the end; a calendar has it in its own toolbar instead. */
+  kind?: ViewKind;
+};
+
+/**
+ * The head of a table's view (mockup `cloud-dev/grids-v2-neu` v19, parts 1–3, `.whead`): the views as tabs with their
+ * kind and count and "Neue Ansicht", then how many records show, the order, the kind switch, the table's settings and
+ * "+ <record>" at the end. For the `Workspace` head of the base's frame, so the view's filters (`FilterBar` in the
+ * pane's status) keep a row of their own under it, as the mockup draws them (`.wtool`). Count and kind switch are the
+ * mockup's markup and CSS (`styles/grids-views.port.css`); they wait for a wider screen on the phone.
+ */
+export default function ViewBar(props: ViewBarProps) {
+  const locale = useLocale();
+  const t = () => viewMessages.resolve([locale()]).t;
+  const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
+  return (
+    <Bar
+      start={
+        <Tabs
+          label={t().views}
+          items={[
+            ...props.views.map((view) => ({
+              label: view.name,
+              icon: view.kind === "tiles" ? "layout-grid" : view.kind,
+              count: view.count,
+              href: props.paths.view(view.id),
+              current: view.id === props.view,
+            })),
+            { label: t().newView, icon: "plus", href: props.paths.newView },
+          ]}
+        />
+      }
+      end={
+        <>
+          <Show when={props.count}>
+            {(count) => (
+              <Canvas label={t().count}>
+                <span class="gw-tool">
+                  <span class="gw-count">
+                    <Show when={count().shown !== count().total} fallback={number(count().total)}>
+                      <b>{number(count().shown)}</b> {t().ofTotal({ total: number(count().total) })}
+                    </Show>
+                  </span>
+                  <Show when={props.order}>
+                    <span class="gw-sep" aria-hidden="true" />
+                    {props.order}
+                  </Show>
+                </span>
+              </Canvas>
+            )}
+          </Show>
+          <Show when={props.kind}>
+            {(kind) => (
+              <Canvas label={t().kindGroup}>
+                <KindSwitch
+                  kind={kind()}
+                  href={props.paths.kind}
+                  labels={{ group: t().kindGroup, table: t().kindTable, tiles: t().kindTiles, calendar: t().kindCalendar }}
+                />
+              </Canvas>
+            )}
+          </Show>
+          <Button variant="ghost" icon="settings" label={t().tableSettings} href={props.paths.settings} />
+          <Button variant="primary" icon="plus" href={props.paths.newRecord} floats>
+            {props.record}
+          </Button>
+        </>
+      }
+    />
+  );
+}
