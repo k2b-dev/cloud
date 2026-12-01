@@ -363,7 +363,10 @@ words on their text edge, never at the right: "All deliveries ›"; its
 `icon` replaces the chevron, `chevron-up` for "Show fewer"; its
 `meta` shows only in a
 `Pane side`, where the link becomes a row), `id` (an anchor for a link
-such as `/me#screen`), children. No line under
+such as `/me#screen`), `level` (its heading: `h2` on a page, under the
+page's one `h1`, and `h3` in a `Dialog`, whose title is the `h2`; pass `3`
+where a pane's own head names its thing with an `h2`, such as a details
+panel), children. No line under
 the head or between entries, one line at the end that separates it from
 what follows; the last section of a pane has nothing below it and draws
 none. The section owns that line, so a
