@@ -1,6 +1,13 @@
 import { Bar, Field, Icon, Inline, Input, Pane, Section, Setting, Text, Workspace } from "../src/v2";
 
 export const longLabel = "W".repeat(60);
+export const MarkedLabel = () => (
+  <>
+    {longLabel}
+    <span> *</span>
+  </>
+);
+
 export const installation = "W".repeat(120);
 
 /** A public form's worst case, including the same controls in label-left settings rows. */
@@ -23,7 +30,7 @@ export function Demo() {
       >
         <Section title="Anfrage senden">
           <Field.Row>
-            <Field label={longLabel} name="first">
+            <Field label={<MarkedLabel />} labelText={longLabel} name="first" required>
               <Input />
             </Field>
             <Field label={longLabel} name="second">
@@ -46,7 +53,7 @@ export function Demo() {
           <Setting label={longLabel} name="setting">
             <Input />
           </Setting>
-          <Setting label={longLabel} name="setting-action" action={{ label: "Zurücksetzen" }}>
+          <Setting label={<MarkedLabel />} labelText={longLabel} name="setting-action" action={{ label: "Zurücksetzen" }}>
             <Input />
           </Setting>
           <Setting label="Sprache" name="setting-short">

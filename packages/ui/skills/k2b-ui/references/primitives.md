@@ -840,7 +840,9 @@ screens. Compact buttons keep 28 px.
   puts fields side by side (one column on the phone). Labels of `Field`
   and `Setting` wrap to at most two lines, breaking a long token only when
   necessary, then end in an ellipsis. The complete label stays the control’s
-  name and title hint; short labels keep one 20 px line. `required` keeps the
+  name through its native label or `aria-labelledby`. String labels supply
+  their title hint; for inline JSX, pass plain text as `labelText` so the hint
+  is present on the server too. Short labels keep one 20 px line. `required` keeps the
   form from being sent without a value; the label line shows nothing for
   it, the fields that may stay empty say "optional". After a failed save a
   required field shows `error="Pflichtfeld."`.

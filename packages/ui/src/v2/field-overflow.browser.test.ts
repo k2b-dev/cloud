@@ -75,7 +75,7 @@ for (const width of [1440, 390]) {
           const input = page.locator(`input[name="${name}"]`);
           expect(
             await page
-              .getByRole("textbox", { name: "W".repeat(60), exact: true })
+              .getByRole("textbox", { name: "W".repeat(60) + (["first", "setting-action"].includes(name) ? " *" : ""), exact: true })
               .and(input)
               .count(),
           ).toBe(1);
@@ -83,6 +83,8 @@ for (const width of [1440, 390]) {
             await input.locator("xpath=ancestor::div[contains(@class,'k2-field')]").locator(".k2-field-label").getAttribute("title"),
           ).toBe("W".repeat(60));
         }
+        expect(await page.locator("body").textContent()).not.toContain("[object Object]");
+        expect(await page.content()).not.toContain("[object Object]");
         const title = page.locator(".k2-bar-start .k2-text");
         expect(await title.getAttribute("title")).toBe("W".repeat(120));
         expect(await title.textContent()).toBe("W".repeat(120));

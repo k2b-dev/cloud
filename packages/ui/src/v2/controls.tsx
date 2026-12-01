@@ -59,6 +59,8 @@ const FieldContext = createContext<FieldIds>();
 export type FieldProps = {
   /** The question of the field, above the control; inline content may mark a required question. */
   label: JSX.Element;
+  /** Plain text for the title hint when `label` is inline content; a string label supplies its own hint. */
+  labelText?: string;
   /** The name the value is sent under; the control inside takes it. */
   name?: string;
   /** A quiet hint under the control. */
@@ -84,7 +86,8 @@ export type FieldProps = {
 
 /**
  * A field: a label of 20 px (at most two lines for long names), the control of 36 px, a hint or error under it.
- * Long names wrap and end in an ellipsis; the complete label stays the control’s name and its title hint.
+ * Long names wrap and end in an ellipsis; the complete label stays the control’s name.
+ * String labels supply their title hint; pass `labelText` for inline content.
  */
 export const Field = /* @__PURE__ */ Object.assign((props: FieldProps) => <FieldFrame field={props} />, {
   /** Fields side by side on one grid; one column on the phone. */
@@ -140,6 +143,11 @@ export const Setting = (props: SettingProps) => {
 
 const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action }; setting?: boolean; was?: JSX.Element }) => {
   const props = frame.field;
+  const labelText = () => {
+    if (props.labelText !== undefined) return props.labelText;
+    const value = labelContent();
+    return typeof value === "string" ? value : undefined;
+  };
   const control = createUniqueId();
   const label = createUniqueId();
   const message = createUniqueId();
@@ -175,9 +183,10 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
       {props.children}
     </FieldContext.Provider>
   );
+  const labelContent = resolveChildren(() => props.label);
   const labelLine = (
     <>
-      <span class="k2-field-name">{props.label}</span>
+      <span class="k2-field-name">{labelContent()}</span>
       <Show when={props.optional && !props.action}>
         <span class="k2-field-optional">{props.optional}</span>
       </Show>
@@ -221,7 +230,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
       role="group"
       aria-labelledby={label}
     >
-      <span class="k2-field-label" id={label} title={props.label}>
+      <span class="k2-field-label" id={label} title={labelText()}>
         {labelLine}
       </span>
       {deed}
@@ -238,7 +247,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
       data-was={props.was ? "" : undefined}
     >
       {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: a pointer shortcut like a native label's; the control it names is the keyboard target. A <label for> would press the button and open its list. */}
-      <span class="k2-field-label" id={label} title={props.label} onClick={() => named?.()}>
+      <span class="k2-field-label" id={label} title={labelText()} onClick={() => named?.()}>
         {labelLine}
       </span>
       {deed}
@@ -254,7 +263,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
       data-action={props.action ? "" : undefined}
       data-was={props.was ? "" : undefined}
     >
-      <label class="k2-field-label" id={label} for={control} title={props.label}>
+      <label class="k2-field-label" id={label} for={control} title={labelText()}>
         {labelLine}
       </label>
       {deed}
