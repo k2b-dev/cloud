@@ -8,6 +8,7 @@ export type VirtualScene = {
   paging?: boolean;
   lines?: 1 | 2;
   grouped?: boolean;
+  selectable?: boolean;
 };
 type Entry = { id: string; name: string; index: number };
 const entry = (index: number): Entry => ({ id: `row-${index}`, name: `Entry ${index}`, index });
@@ -23,6 +24,7 @@ declare global {
       invalid: boolean;
       emptyPage: boolean;
       renderedCells: number;
+      selected: () => readonly string[];
       release: () => void;
       replace: (count: number) => void;
       remove: () => void;
@@ -36,6 +38,7 @@ declare global {
 export const VirtualFixture = (props: VirtualScene) => {
   const [rows, setRows] = createSignal(range(0, props.initial));
   const [shown, setShown] = createSignal(true);
+  const [selected, setSelected] = createSignal<readonly string[]>([]);
   let release = () => {};
   const state = {
     calls: 0,
@@ -44,6 +47,7 @@ export const VirtualFixture = (props: VirtualScene) => {
     invalid: false,
     emptyPage: false,
     renderedCells: 0,
+    selected,
     release: () => release(),
     replace: (count: number) => setRows(range(0, count)),
     remove: () => setShown(false),
@@ -99,6 +103,7 @@ export const VirtualFixture = (props: VirtualScene) => {
                 label="Entries"
                 restoreKey="entries"
                 lines={props.lines}
+                marked={props.selectable}
                 paging={paging}
                 group={
                   props.mode === "group"
@@ -106,7 +111,20 @@ export const VirtualFixture = (props: VirtualScene) => {
                     : undefined
                 }
               >
-                {(row) => <Row lines={props.lines === 2 ? [row.name, "Second line"] : [row.name]} onOpen={() => {}} />}
+                {(row) => (
+                  <Row
+                    lines={props.lines === 2 ? [row.name, "Second line"] : [row.name]}
+                    onOpen={() => {}}
+                    select={
+                      props.selectable
+                        ? {
+                            selected: selected().includes(row.id),
+                            onChange: (on) => setSelected((before) => [...before.filter((id) => id !== row.id), ...(on ? [row.id] : [])]),
+                          }
+                        : undefined
+                    }
+                  />
+                )}
               </VirtualList>
             }
           >
@@ -133,6 +151,9 @@ export const VirtualFixture = (props: VirtualScene) => {
                   : undefined
               }
               open={() => ({ onOpen: () => {} })}
+              select={
+                props.selectable ? { selected: selected(), onChange: setSelected, all: "All entries", row: (row) => row.name } : undefined
+              }
               phone={(row) => ({ lines: [row.name, "Second line"] })}
               tree={
                 props.mode === "tree"

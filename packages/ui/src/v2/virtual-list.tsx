@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import { useVirtualPages, useVirtualRows, type VirtualOptions, type VirtualPaging } from "./behavior/virtual";
+import { chooseInRange } from "./content";
 import { Failed } from "./failed";
 import { ListGroup, type ListGroupProps } from "./list-group";
 import { Loading } from "./states";
@@ -70,9 +71,9 @@ export const VirtualList = <T,>(props: VirtualListProps<T>) => {
     },
   });
   const move = (event: KeyboardEvent) => {
-    if (!(event.target instanceof HTMLElement) || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.defaultPrevented || !(event.target instanceof HTMLElement) || event.altKey || event.ctrlKey || event.metaKey) return;
     // Text fields and menus retain their own keys; row links/buttons use the list's linear navigation.
-    if (event.target.closest("input, textarea, select, [role=menu], [contenteditable=true]")) return;
+    if (event.target.closest("input:not(.k2-mark-input), textarea, select, [role=menu], [contenteditable=true]")) return;
     const row = event.target.closest<HTMLElement>("[data-virtual-index]");
     if (!row) return;
     const current = Number(row.dataset.virtualIndex);
@@ -84,6 +85,14 @@ export const VirtualList = <T,>(props: VirtualListProps<T>) => {
     event.preventDefault();
     windowed.scrollToIndex(next);
     const element = root?.querySelector<HTMLElement>(`[data-virtual-index="${next}"]`);
+    if (step && event.shiftKey) {
+      const current = row.querySelector(".k2-row");
+      const target = element?.querySelector(".k2-row");
+      if (current && target) {
+        chooseInRange.get(current)?.(false);
+        chooseInRange.get(target)?.(true);
+      }
+    }
     (element?.querySelector<HTMLElement>("a[href], button:not(:disabled), [tabindex]") ?? element)?.focus();
   };
   return (

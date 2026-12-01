@@ -520,7 +520,8 @@ export const RowOpen = (props: {
 // What a row that can be chosen does when Shift+arrow reaches it from its neighbour: it is chosen as part of a range.
 // The neighbour is the next row that can be chosen among the row's siblings, so the rows of a list stand side by side
 // (as `List` renders them, also in a list the app windows itself).
-const chooseInRange = new WeakMap<Element, () => void>();
+/** Internal row callbacks also let virtual windows extend a selection across recycled rows. */
+export const chooseInRange = new WeakMap<Element, (range: boolean) => void>();
 
 /** One entry: from column edge to column edge, square, also when it opens something. */
 export const Row = (props: RowProps) => {
@@ -557,8 +558,8 @@ export const Row = (props: RowProps) => {
     while (next && !(next.hasAttribute("data-select") && chooseInRange.has(next))) next = next[step];
     if (!next) return;
     event.preventDefault();
-    if (!select.selected) select.onChange(true, { range: false });
-    chooseInRange.get(next)?.();
+    chooseInRange.get(row)?.(false);
+    chooseInRange.get(next)?.(true);
     next.querySelector<HTMLElement>(":scope > .k2-row-open, .k2-mark-input")?.focus();
   };
   // a dragged row carries its data to the places that take it (`Nav` item `drop`) and stays quiet in the list meanwhile
@@ -599,7 +600,11 @@ export const Row = (props: RowProps) => {
       data-selected={chosen()?.selected ? "" : undefined}
       data-select={chosen() ? "" : undefined}
       data-selecting={chosen()?.active ? "" : undefined}
-      ref={(row) => chooseInRange.set(row, () => chosen()?.onChange(true, { range: true }))}
+      ref={(row) =>
+        chooseInRange.set(row, (range) => {
+          if (range || !chosen()?.selected) chosen()?.onChange(true, { range });
+        })
+      }
       onKeyDown={keys}
       // a drag starts only from the mouse (a long press on a touch screen opens the row's menu), and only while the row
       // has `drag` now (it may come and go)
@@ -1426,6 +1431,7 @@ export const Table = <T,>(props: TableProps<T>) => {
   const virtualKey = (event: KeyboardEvent, phone = false) => {
     if (
       !virtualized() ||
+      event.defaultPrevented ||
       (props.tree && !phone) ||
       !(event.target instanceof HTMLElement) ||
       event.altKey ||
@@ -1433,7 +1439,7 @@ export const Table = <T,>(props: TableProps<T>) => {
       event.metaKey
     )
       return;
-    if (event.target.closest("input, textarea, select, [role=menu], [contenteditable=true]")) return;
+    if (event.target.closest("input:not(.k2-mark-input), textarea, select, [role=menu], [contenteditable=true]")) return;
     const row = event.target.closest<HTMLElement>("[data-virtual-index]");
     if (!row) return;
     const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
@@ -1445,6 +1451,14 @@ export const Table = <T,>(props: TableProps<T>) => {
     event.preventDefault();
     (phone ? phoneWindow : windowed).scrollToIndex(index);
     const target = (phone ? phoneBody : body)?.querySelector<HTMLElement>(`[data-virtual-index="${index}"]`);
+    if (phone && step && event.shiftKey) {
+      const current = row.querySelector(".k2-row");
+      const next = target?.querySelector(".k2-row");
+      if (current && next) {
+        chooseInRange.get(current)?.(false);
+        chooseInRange.get(next)?.(true);
+      }
+    }
     target?.querySelector<HTMLElement>(".k2-row-open, button, a[href], input")?.focus();
   };
   const treeKey = (event: KeyboardEvent & { currentTarget: HTMLTableRowElement }, rowKey: string) => {

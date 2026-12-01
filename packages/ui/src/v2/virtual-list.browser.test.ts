@@ -259,6 +259,25 @@ test("a virtual Table becomes bounded when rows replace its empty state", async 
   });
 });
 
+for (const mode of ["list", "table"] as const)
+  test(`${mode}: Shift+Arrow extends selection across recycled rows`, async () => {
+    await withPage(
+      { mode, initial: 50, total: 10000, selectable: true },
+      async (page) => {
+        await page.evaluate(() => window.__virtual.replace(10000));
+        const root = mode === "table" ? ".k2-table-phone" : ".k2-virtual";
+        await page.locator(`${root} .k2-row-open`).first().focus();
+        await page.keyboard.press("End");
+        await page.keyboard.press("Shift+ArrowUp");
+        expect(await page.evaluate(() => [...window.__virtual.selected()].sort())).toEqual(["row-9998", "row-9999"]);
+        expect(
+          await page.locator(`${root} [data-virtual-index="9998"] .k2-row-open`).evaluate((element) => document.activeElement === element),
+        ).toBe(true);
+      },
+      390,
+    );
+  });
+
 test("tree levels load endlessly without a load-more action", async () => {
   await withPage({ mode: "tree", initial: 50, total: 80, paging: true }, async (page) => {
     await scroll(page, 1800, true);
