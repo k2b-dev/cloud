@@ -391,7 +391,12 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
 
   test("the form, receipt and unavailable message pass axe on desktop and phone", async () => {
     for (const view of [views[0]!, views[2]!])
-      for (const address of ["/share/grids/forms/frm_test", "/share/grids/forms/gone", "/share/grids/documents/gdl_test"]) {
+      for (const address of [
+        "/share/grids/forms/frm_test",
+        "/share/grids/forms/frm_test?rich",
+        "/share/grids/forms/gone",
+        "/share/grids/documents/gdl_test",
+      ]) {
         const { context, tab } = await open(view, address);
         try {
           expect(await violations(tab)).toEqual([]);

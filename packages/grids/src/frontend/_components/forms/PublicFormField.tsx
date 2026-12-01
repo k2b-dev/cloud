@@ -9,8 +9,11 @@ import { formFieldError } from "./form-input-validation";
 import type { InlineCreateDraft, InlineCreateState } from "./form-submit-payload";
 import { gridsFormMessages } from "./messages";
 import { displayNumberInput, normalizeNumberInput } from "./number-input";
+import { ObjectListInput } from "./ObjectListInput";
+import PrincipalInput from "./PrincipalInput";
 import { PublicFieldRows } from "./public-form-field-rows";
 import { PublicFieldControl, PublicFieldDeed, PublicFieldUnit, PublicFormLine, PublicInlineRecord } from "./public-form-parts";
+import ResourceInput from "./ResourceInput";
 
 type Props = {
   field: Pick<FrontendField, "id" | "name" | "type" | "config" | "required">;
@@ -62,31 +65,37 @@ export function PublicFormField(props: Props): JSX.Element {
   const zone = () => props.dateConfig?.timeZone ?? "UTC";
 
   // the control is made inside its Field, so it takes the Field's ids (label, hint, error) from its context
-  const field = (control: () => JSX.Element, extra: { optional?: string; name?: string } = {}) => (
+  const field = (control: () => JSX.Element, extra: { optional?: string; name?: string; innerError?: boolean } = {}) => (
     <Field
       label={label()}
       labelText={label()}
       name={extra.name}
       hint={hint()}
-      error={props.error}
+      error={extra.innerError ? undefined : props.error}
       required={required()}
       optional={required() ? extra.optional : [p().optional, extra.optional].filter(Boolean).join(" · ")}
     >
       <PublicFieldControl fieldId={props.field.id}>{control()}</PublicFieldControl>
     </Field>
   );
-  // Keep the existing rich controls until their v2 counterparts exist; the page loads their stylesheet with v1Islands.
-  const legacyInput = () => (
-    <FieldInput
-      field={props.field}
-      entry={props.entry}
-      value={props.value}
-      onChange={props.onChange}
-      error={() => props.error}
-      validate={props.validate}
-      dateConfig={props.dateConfig}
-    />
-  );
+  // Rich controls keep their own error ids; Field owns their public question and optional marker.
+  // Their stylesheet is loaded through v1Islands until v2 equivalents exist.
+  const legacyInput = () =>
+    field(
+      () => (
+        <FieldInput
+          compact
+          field={props.field}
+          entry={props.entry}
+          value={props.value}
+          onChange={props.onChange}
+          error={() => props.error}
+          validate={props.validate}
+          dateConfig={props.dateConfig}
+        />
+      ),
+      { innerError: true },
+    );
 
   switch (props.field.type) {
     case "longtext":
@@ -248,10 +257,76 @@ export function PublicFormField(props: Props): JSX.Element {
     case "relation":
       return <RelationField {...props} question={label()} label={label()} hint={hint()} required={required()} />;
     case "object_list":
+      // Keep the list's editor and validation; public row-dialog questions use the same v2 labels.
+      return field(
+        () => (
+          <ObjectListInput
+            publicForm
+            name={props.field.id}
+            label={label()}
+            required={required()}
+            config={props.field.config}
+            value={props.value}
+            error={props.error}
+            dateConfig={props.dateConfig}
+            onChange={props.onChange}
+            renderCell={(column, name, value, onChange, error, compact) =>
+              compact ? (
+                <FieldInput
+                  compact
+                  field={{ ...column, id: name }}
+                  entry={{ kind: "user_input", fieldId: name }}
+                  value={value()}
+                  onChange={onChange}
+                  error={error}
+                  dateConfig={props.dateConfig}
+                />
+              ) : (
+                <PublicFormField
+                  field={{ ...column, id: name }}
+                  entry={{ kind: "user_input", fieldId: name, helpText: column.description }}
+                  value={value()}
+                  onChange={onChange}
+                  error={error()}
+                  dateConfig={props.dateConfig}
+                />
+              )
+            }
+          />
+        ),
+        { innerError: true },
+      );
     case "resource":
+      return field(
+        () => (
+          <ResourceInput
+            name={props.field.id}
+            label={label()}
+            labelHidden
+            required={required()}
+            error={() => props.error}
+            value={props.value}
+            onChange={props.onChange}
+          />
+        ),
+        { innerError: true },
+      );
     case "principal":
-      // k2b-ui gap: no v2 table editor, resource picker or directory lookup yet; these keep the shared renderer
-      return legacyInput();
+      return field(
+        () => (
+          <PrincipalInput
+            name={props.field.id}
+            label={label()}
+            labelHidden
+            required={required()}
+            error={() => props.error}
+            value={props.value}
+            multi={config().cardinality !== "single"}
+            onChange={props.onChange}
+          />
+        ),
+        { innerError: true },
+      );
     default:
       return field(() => <Input value={text(props.value)} onInput={(value) => props.onChange(value)} />, { name: props.field.id });
   }
