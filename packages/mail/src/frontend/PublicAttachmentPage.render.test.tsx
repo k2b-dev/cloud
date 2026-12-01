@@ -39,6 +39,10 @@ describe("public attachment page", () => {
     expect(html).toContain('type="password"');
     expect(html).toContain('autocomplete="current-password"');
     expect(html).toContain('maxlength="256"');
+    // the password takes the focus as the page opens, from the server's markup (no island on this page)
+    expect(html).toMatch(/<input[^>]*type="password"[^>]*autofocus|<input[^>]*autofocus[^>]*type="password"/);
+    // the error carries its sign before its words
+    expect(html).toMatch(/role="alert"[^>]*>(<!--[^>]*-->)*<i class="ti ti-alert-circle/);
     expect(html).toContain('type="submit"');
     expect(html).toContain("Download freigeben");
     // a wrong password comes back at the field, announced
