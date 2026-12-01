@@ -28,7 +28,7 @@ test("finds v1 controls from @k2b/ui and v1 parts whose Cloud area has a v2 entr
   ]);
 });
 
-test("reports v2 screens of applications only, beyond their baseline; not tests, harnesses or @k2b/ui", async () => {
+test("reports v2 screens of applications only (a v2 value import, also through a barrel; not a type), beyond their baseline; not tests, harnesses or @k2b/ui", async () => {
   const root = await mkdtemp(join(tmpdir(), "v2-native-form-controls-"));
   const app = join(root, "packages/notes/src/frontend");
   await mkdir(join(app, "v2"), { recursive: true });
@@ -45,6 +45,12 @@ test("reports v2 screens of applications only, beyond their baseline; not tests,
   await writeFile(join(app, "v2", "known.tsx"), 'import { TextInput } from "@k2b/ui";\n');
   await writeFile(join(app, "v2", "gone.tsx"), 'import { Input } from "@k2b/ui/v2";\n');
   await writeFile(join(app, "Old.tsx"), 'import { TextInput } from "@k2b/ui";\n<textarea />\n');
+  // A type from v2 does not make a v1 screen a v2 screen (the composer that names v2's `MenuEntry` type).
+  await writeFile(join(app, "Typed.tsx"), 'import type { MenuEntry } from "@k2b/ui/v2";\nimport { TextInput } from "@k2b/ui";\n');
+  await writeFile(join(app, "Named.tsx"), 'import { type MenuEntry } from "@k2b/ui/v2";\nimport { Select } from "@k2b/ui";\n');
+  // v2 through a local barrel one level deep does.
+  await writeFile(join(app, "ui.ts"), 'export { Pane, Select } from "@k2b/ui/v2";\n');
+  await writeFile(join(app, "Barrel.tsx"), 'import { Pane } from "./ui";\nimport { TextInput } from "@k2b/ui";\n');
   await writeFile(join(app, "Screen.test.tsx"), 'import { Pane } from "@k2b/ui/v2";\n<textarea />\n');
   await writeFile(join(app, "v2", "Screen.browser-harness.tsx"), "<textarea />\n");
   await writeFile(join(root, "packages/ui/src/v2/controls.tsx"), "<textarea />\n");
@@ -53,6 +59,7 @@ test("reports v2 screens of applications only, beyond their baseline; not tests,
   try {
     const findings = await rule.run({ workspaceRoot: root, fix: false, flags: new Set() });
     expect(findings.map((finding) => [finding.file, finding.line]).sort()).toEqual([
+      ["packages/notes/src/frontend/Barrel.tsx", 2],
       ["packages/notes/src/frontend/Screen.tsx", 2],
       ["packages/notes/src/frontend/v2/part.tsx", 2],
       ["scripts/checks/v2-native-form-controls.baseline", undefined],

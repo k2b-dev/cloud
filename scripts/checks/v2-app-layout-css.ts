@@ -227,14 +227,29 @@ const styling = /\.style\b|\.classList\b|\.className\b|\.cssText\b|setAttribute\
 
 type Context = "v2" | "other" | "root";
 
+/** Whether a source names v2 or imports a local module that does: only such a file needs a parse. */
+const mentionsV2 = (file: string, source: string, readModule: (path: string) => string | null): boolean => {
+  const mentions = (text: string | null) => !!text?.includes("@k2b/ui/v2");
+  if (mentions(source)) return true;
+  const locals = [...source.matchAll(/(?:from|import)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g)].map((match) => match[1]!);
+  return locals.some((specifier) => mentions(((target) => (target ? readModule(target) : null))(resolveLocal(file, specifier))));
+};
+
+/**
+ * Whether a TSX/TS source uses `@k2b/ui/v2` as this rule reads it: a value import (not a type-only one), also through
+ * a local module that re-exports v2 (one level), a side-effect import, or `await import(…)`. Other v2 rules share it,
+ * so every rule calls the same files v2 screens.
+ */
+export const usesV2Source = (file: string, source: string, readModule: (path: string) => string | null = readText): boolean => {
+  if (!mentionsV2(file, source, readModule)) return false;
+  const { sourceFile, findings } = parseSource(file, source);
+  return !findings.length && bindingsOf(file, sourceFile, readModule).usesV2;
+};
+
 /** Layout CSS in one TSX/TS source that uses `@k2b/ui/v2`; an empty list for any other source. */
 export const layoutInV2Source = (file: string, source: string, readModule: (path: string) => string | null = readText): Hit[] => {
   // Cheap first: only a file that names v2, or imports a local module that does, needs a parse.
-  const mentions = (text: string | null) => !!text?.includes("@k2b/ui/v2");
-  if (!mentions(source)) {
-    const locals = [...source.matchAll(/(?:from|import)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g)].map((match) => match[1]!);
-    if (!locals.some((specifier) => mentions(((target) => (target ? readModule(target) : null))(resolveLocal(file, specifier))))) return [];
-  }
+  if (!mentionsV2(file, source, readModule)) return [];
   const { sourceFile, findings } = parseSource(file, source);
   if (findings.length) return findings.map((finding) => ({ line: finding.line ?? 1, message: finding.message }));
   const v2 = bindingsOf(file, sourceFile, readModule);

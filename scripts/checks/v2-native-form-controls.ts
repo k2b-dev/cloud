@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { isDirectory, isTestFile, listFiles } from "./files";
 import type { Finding, Rule } from "./rule";
+import { usesV2Source } from "./v2-app-layout-css";
 
 /**
  * A v2 screen takes its form controls from v2, never from a raw tag or from v1:
@@ -14,11 +15,11 @@ import type { Finding, Rule } from "./rule";
  * - no part of a `@k2b/cloud/<area>/ui` entry that its `@k2b/cloud/<area>/v2` entry exports under the same name, such as
  *   `AiModelField`: the v2 entry is that part for v2 pages.
  *
- * A v2 screen is an application's frontend `.tsx` file that imports `@k2b/ui/v2` (also a type) or lives in a `v2/`
- * folder. `packages/ui` itself, tests, browser harnesses and fixtures are left out. Screens that still draw a v1
- * control are counted in the baseline, which only shrinks.
+ * A v2 screen is an application's frontend `.tsx` file that uses `@k2b/ui/v2` as `v2-app-layout-css` reads it (a value
+ * import, also through a local barrel one level deep; a type-only import does not count), or that lives in a `v2/`
+ * folder, where a ported screen draws its parts through local wrappers. `packages/ui` itself, tests, browser harnesses
+ * and fixtures are left out. Screens that still draw a v1 control are counted in the baseline, which only shrinks.
  */
-const V2_IMPORT = /from\s+["']@k2b\/ui\/v2(?:\/[^"']*)?["']/;
 const RAW_CONTROL = /<(textarea|select)\b/g;
 const SKIP = /\.(?:test|spec)\.tsx$|harness|fixture/;
 const IMPORT = /import\s+(type\s+)?\{([^}]*)\}\s+from\s+["']([^"']+)["']/g;
@@ -100,7 +101,7 @@ const cloudV2Parts = (workspaceRoot: string): Map<string, Set<string>> => {
   return parts;
 };
 
-const isV2Screen = (path: string, source: string) => /\/v2\//.test(path) || V2_IMPORT.test(source);
+const isV2Screen = (path: string, source: string) => /\/v2\//.test(path) || usesV2Source(path, source);
 
 /** Every finding in the workspace's v2 screens, by file relative to the workspace. */
 export const collectV2FormControlFindings = (workspaceRoot: string): Map<string, Finding[]> => {
