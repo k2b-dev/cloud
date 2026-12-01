@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js";
-import { Band, Choice, Field, Input, Pane, TimeInput, Workspace } from "../src/v2";
+import { Band, Choice, DateTimeInput, Field, Input, Pane, TimeInput, Workspace } from "../src/v2";
 
 // A time of day and the days of a week, as a shift's dialog asks them: a start and an end beside a text field on one
 // row, and seven days as one row of chips. Each change lands in `window.__deeds`, so a test reads what applied.
@@ -28,6 +28,7 @@ export function Demo() {
   const [start, setStart] = createSignal("09:00");
   const [end, setEnd] = createSignal("17:00");
   const [chosen, setChosen] = createSignal(["1"]);
+  const [from, setFrom] = createSignal("2026-12-01T09:30");
   return (
     <Workspace>
       <Pane label="Schicht">
@@ -63,6 +64,15 @@ export function Demo() {
               <TimeInput placeholder="12:00" />
             </Field>
           </Field.Row>
+          <Field name="from" label="Von">
+            <DateTimeInput
+              value={from()}
+              onInput={(value) => {
+                setFrom(value);
+                did(`from:${value}`);
+              }}
+            />
+          </Field>
           <Field name="days" label="Wochentage" hint="Jeder Tag wird eine eigene Schicht.">
             <Choice
               name="days"
