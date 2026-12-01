@@ -196,18 +196,20 @@ export const CalendarWeekView = (props: TimeViewProps) => {
   let reportTimer = 0;
   let reported = "";
   const syncFirst = () => {
+    // A host may keep this grid mounted behind its phone agenda. A hidden strip has no visible dates.
+    if (!scroller || scroller.clientWidth === 0 || columnWidth() === 0) return;
     const index = visibleIndex();
     if (index !== untrack(firstIndex)) setFirstIndex(index);
     if (!untrack(keys)[index]) return;
     // The host learns the days the reader sees once they changed, after the scroll calmed down.
     const { first, last } = untrack(visibleKeys);
     if (`${first}/${last}` === reported) return;
-    reported = `${first}/${last}`;
     window.clearTimeout(reportTimer);
-    reportTimer = window.setTimeout(
-      () => props.owner.onVisibleDateChange?.(view.parseKey(first), view.parseKey(last), view.parseKey(first)),
-      250,
-    );
+    reportTimer = window.setTimeout(() => {
+      if (!scroller?.clientWidth) return;
+      reported = `${first}/${last}`;
+      props.owner.onVisibleDateChange?.(view.parseKey(first), view.parseKey(last), view.parseKey(first));
+    }, 250);
   };
 
   // A gesture keeps its axis; the strip settles on a day edge once the scroll rests.
@@ -397,7 +399,13 @@ export const CalendarWeekView = (props: TimeViewProps) => {
             // on its way, such as a reveal, so a drawer's padding or the strip's own trim must not.
             const width = columnWidth();
             const resized = Math.abs(width - measuredWidth) > 0.01;
+            const revealed = measuredWidth === 0 && width > 0;
             measuredWidth = width;
+            if (revealed) {
+              positionAt(view.anchorKey());
+              rememberAnchor();
+              return;
+            }
             if (resized && !unread && Math.abs(scroller.scrollLeft - leftOf(before)) > 0.5) scroller.scrollLeft = leftOf(before);
             lastLeft = scroller.scrollLeft;
             syncFirst();

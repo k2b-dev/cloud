@@ -59,6 +59,20 @@ window.slots = [];
 window.drops = [];
 window.checks = [];
 window.visible = [];
+window.hiddenVisible = [];
+// Spaces keeps its desktop week grid mounted behind the phone agenda. Mount that hidden peer first;
+// the visible calendar's first report below is the readiness signal for checking both calendars.
+if (options.hiddenPeer) {
+  const hidden = document.createElement("div");
+  hidden.id = "hidden-week-peer";
+  hidden.style.display = "none";
+  document.body.append(hidden);
+  render(() => createComponent(Calendar, {
+    view: "week", date: "2026-10-09", range: { from: "2026-09-28", to: "2026-10-19" },
+    dayHours: [6, 22], timeZone: "Europe/Berlin", events: base,
+    onVisibleDateChange: (date) => window.hiddenVisible.push(date.toISOString()),
+  }), hidden);
+}
 window.setDate = setDate;
 window.setRange = (from, to) => batch(() => { setFrom(from); setTo(to); });
 window.removeEvent = (id) => setItems((current) => current.filter((event) => event.id !== id));
@@ -144,7 +158,7 @@ const phone: BrowserContextOptions = {
   hasTouch: true,
 };
 
-type Options = { view?: "day" | "week"; date?: string; events?: CalendarEvent[]; runningClock?: boolean };
+type Options = { view?: "day" | "week"; date?: string; events?: CalendarEvent[]; runningClock?: boolean; hiddenPeer?: boolean };
 type Fixture = {
   fixtureOptions: Options;
   dispose: () => void;
@@ -153,6 +167,7 @@ type Fixture = {
   drops: string[][];
   checks: [string, boolean][];
   visible: string[];
+  hiddenVisible: string[];
   setDate: (value: string) => void;
   setRange: (from: string, to: string) => void;
   removeEvent: (id: string) => void;
@@ -173,6 +188,25 @@ const open = async (context: BrowserContextOptions, options: Options = {}): Prom
   return page;
 };
 const loads = (page: Page) => page.evaluate(() => (window as unknown as Fixture).loads);
+
+test("a hidden week grid reports no visible dates while its visible peer becomes ready", async () => {
+  const page = await open(desktop, { view: "week", hiddenPeer: true });
+  try {
+    expect(await page.evaluate(() => (window as unknown as Fixture).hiddenVisible)).toEqual([]);
+    await page.locator("#hidden-week-peer").evaluate((element) => {
+      element.style.cssText = "display:flex;flex-direction:column;height:720px";
+      const calendar = element.firstElementChild;
+      if (!(calendar instanceof HTMLElement)) throw new Error("The hidden calendar did not mount.");
+      calendar.style.flex = "1";
+    });
+    await page.waitForFunction(() => document.querySelector<HTMLElement>("#hidden-week-peer .k2b-calendar-week__scroll")!.clientWidth > 0);
+    await page.waitForFunction(() => (window as unknown as Fixture).hiddenVisible.length > 0);
+    expect(await page.evaluate(() => (window as unknown as Fixture).hiddenVisible)).toEqual(["2026-10-04T22:00:00.000Z"]);
+  } finally {
+    await page.close();
+  }
+}, 10_000);
+
 const scrollTop = (page: Page, selector: string) => page.evaluate((value) => document.querySelector(value)!.scrollTop, selector);
 /** A box on screen to the pixel: scroll positions snap to device pixels, layout boxes do not. */
 const place = async (page: Page, selector: string) => {

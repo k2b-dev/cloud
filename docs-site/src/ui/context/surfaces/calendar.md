@@ -444,7 +444,9 @@ sees. `onVisibleDateChange(date, last, focus)` reports the first and the last
 day on screen, with the first as `focus`, once the view opened and whenever
 scrolling changed them, for example to keep the first in the URL or to count
 what is in view; the header title, the view switcher, and the previous and
-next links follow the first too. A `date` outside `range` puts its day on
+next links follow the first too. A week grid under `display: none` reports no visible dates;
+when shown, it opens at `date` before reporting its visible week. A `date`
+outside `range` puts its day on
 screen as soon as `range` covers it, so a host may change `date` first and
 load the days after. A `date` that names the first day on screen keeps the
 reader's place, so a host that writes the reported day back into `date` does
