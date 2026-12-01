@@ -321,7 +321,8 @@
 
     const state = location.hash.slice(1) || "default";
     document.body.dataset.state = state;
-    const data = fixtures[state] ?? fixtures.default;
+    // an unknown hash draws the default; a known state whose fixture is null (failed) draws no data at all
+    const data = state in fixtures ? fixtures[state] : fixtures.default;
     const ready = data !== null;
     const $ = (id) => document.getElementById(id);
 

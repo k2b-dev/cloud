@@ -52,7 +52,9 @@ decides.
 6. **Clean and flat.** 1 px lines in two weights: a stronger line between
    groups, a quiet line between rows, none under the last row. No box in a
    box, no shadow except on what floats, no coloured stripe at a box's
-   edge, no gradient. Colour only for state and the one primary action:
+   edge, no gradient. The state colours (green, amber, red) only for
+   state, the filled blue only for the one primary action, the app colour
+   only for identity (point 3):
    OK is a grey dot and its word, a problem a coloured dot with its word in
    that colour (a state column in a table is fine as dot and word, a pill in
    every row is not). Only the open row is tinted.

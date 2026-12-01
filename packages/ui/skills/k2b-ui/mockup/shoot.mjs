@@ -3,7 +3,8 @@
 //        [--dark] [--name screen]
 // Each state is the page's #hash (one word, such as #detail for the open detail on the phone). A state written as
 // label=hash (`01-list=default`) names its images by the label, for numbered frames in a review gallery.
-// Needs Playwright with Chromium (`npm i -D playwright && npx playwright install chromium`). Writes
+// Needs Playwright with Chromium, pinned so every agent sees the same rendering
+// (`npm i -D playwright@1.65.1 && npx playwright install chromium`). Writes
 // <name>-<state>-<theme>-<width>.png (or <label>-<theme>-<width>.png), the naming a review gallery groups by theme and
 // width.
 import { mkdirSync } from "node:fs";

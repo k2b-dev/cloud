@@ -89,8 +89,10 @@ Start from the kit beside the skill, not from an empty file:
 - `mockup/shoot.mjs`: `node shoot.mjs screen.html shots --states
   01-list=default,02-empty=empty,03-loading=loading,04-failed=failed,05-worst=worst`
   takes every state at 390, 1024, 1440 and 1920 px after
-  `document.fonts.ready`, named by the frame's number, and warns when Plex
-  or the symbols did not load. A state for one width only takes `--widths`:
+  `document.fonts.ready`, named by the frame's number, and stops with exit 1
+  when Plex or the symbols did not load. It needs Playwright, pinned so every
+  agent sees the same rendering:
+  `npm i -D playwright@1.65.1 && npx playwright install chromium`. A state for one width only takes `--widths`:
   `--states 06-detail=detail --widths 390`.
 
 Before you show it, clear [the 12/10 bar](gold.md) and run its self-review.
