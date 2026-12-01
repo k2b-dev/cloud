@@ -2643,7 +2643,9 @@ describePart("cards", "Spaces Kanban cards", () => {
           await settled(page);
           const people = await card.locator("[data-spaces-kanban-card-people]").evaluate((slot) => {
             const person = slot.firstElementChild!;
-            return { opacity: getComputedStyle(person).opacity, visible: person.checkVisibility() };
+            let opacity = 1;
+            for (let node: Element | null = person; node; node = node.parentElement) opacity *= Number(getComputedStyle(node).opacity);
+            return { opacity: String(opacity), visible: person.checkVisibility() };
           });
           expect(people).toEqual({ opacity: "1", visible: true });
           const action = card.locator("[data-spaces-claim-action] button");
@@ -2709,11 +2711,7 @@ describePart("cards", "Spaces Kanban cards", () => {
               await page.mouse.move(0, 0);
               await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
               await settled(page);
-              expect(
-                await card
-                  .locator("[data-spaces-kanban-card-people]")
-                  .evaluate((slot) => getComputedStyle(slot.firstElementChild!).opacity),
-              ).toBe("1");
+              expect(await card.locator("[data-spaces-kanban-card-people]").evaluate((slot) => getComputedStyle(slot).opacity)).toBe("1");
               expect(await contentBoxes()).toEqual(before);
             }
           }

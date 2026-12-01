@@ -238,31 +238,31 @@ body.k2b-ui > .sp-kc[aria-hidden="true"] {
 .sp-kc .sp-claim.k2b-progressive-action {
   transition: none;
 }
-.sp-kc:has(.sp-claim) .spaces-kanban-card-people > :is([data-k2-part="Avatar.Stack"], .spaces-kanban-card-nobody) {
+.sp-kc:has(.sp-claim) .spaces-kanban-card-people {
   opacity: 0;
 }
 /* Follow the public progressive-action rest state, including touch and trackpad input overrides. */
 @media (any-hover: hover) {
   :where(html:not([data-k2b-input="touch"]))
     .sp-kc:has(.sp-claim.k2b-progressive-action):not(:hover, :focus-within)
-    .spaces-kanban-card-people > :is([data-k2-part="Avatar.Stack"], .spaces-kanban-card-nobody) {
+    .spaces-kanban-card-people {
     opacity: 1;
   }
 }
 :where(html[data-k2b-input="trackpad"])
   .sp-kc:has(.sp-claim.k2b-progressive-action):not(:hover, :focus-within)
-  .spaces-kanban-card-people > :is([data-k2-part="Avatar.Stack"], .spaces-kanban-card-nobody) {
+  .spaces-kanban-card-people {
   opacity: 1;
 }
-/* Touch cards always show their people; an attached mouse/trackpad keeps v2's explicit input override.
+/* Touch-only cards show their people; a hovering secondary pointer or v2's trackpad mode keeps mouse controls.
    Claim and release live in the opened task's phone footer. */
-@media (hover: none), (pointer: coarse) {
+@media (hover: none) and (any-hover: none), (pointer: coarse) and (any-hover: none) {
   :where(html:not([data-k2b-input="trackpad"])) .sp-kc .sp-claim {
     display: none;
   }
   :where(html:not([data-k2b-input="trackpad"]))
     .sp-kc:has(.sp-claim)
-    .spaces-kanban-card-people > :is([data-k2-part="Avatar.Stack"], .spaces-kanban-card-nobody) {
+    .spaces-kanban-card-people {
     opacity: 1;
   }
 }
