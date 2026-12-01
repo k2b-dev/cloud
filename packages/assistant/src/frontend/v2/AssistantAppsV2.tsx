@@ -1,205 +1,162 @@
-import { Skeleton, useLocale } from "@k2b/ui";
-import { Button, Canvas, Empty, Failed, Pane } from "@k2b/ui/v2";
+import { useLocale } from "@k2b/ui";
+import { Button, Canvas, Failed, Pane } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
-import { nextCodeRun } from "../../code-summary";
-import CodeDay from "../CodeDay";
-import { type CodeOverviewItem, cardStatus, needsPerson } from "../code-overview";
-import {
-  type CodeOverviewProps,
-  cardDescription,
-  cardLastText,
-  codeHref,
-  createCodeOverview,
-  dayOrTime,
-  viewText,
-} from "../code-overview-view";
+import { type CodeCardStatus, type CodeOverviewItem, cardStatus } from "../code-overview";
+import { type CodeOverviewProps, cardDescription, codeHref, createCodeOverview, dayOrTime, STATE, viewText } from "../code-overview-view";
 import { assistantV2Messages } from "./assistant-v2-messages";
-import { AppRunTicks, AppState } from "./port-parts";
 
-/** Each Code's mark: the symbol of what starts it, in Gustav's tone (B: never grey without a reason). */
-const markIcon = (item: CodeOverviewItem) => {
-  const automations = item.automations ?? [];
-  const kind = automations.length === 1 ? automations[0]!.kind : null;
-  return kind === "schedule"
-    ? "clock"
-    : kind === "event"
-      ? "bolt"
-      : kind === "manual"
-        ? "hand-finger"
-        : kind === "route"
-          ? "world-www"
-          : "code";
+/** The state column's tone: a dot alone when all is well, a coloured word only for what needs someone. */
+const TONE: Record<CodeCardStatus, "ok" | "warn" | "bad" | undefined> = {
+  on: "ok",
+  running: "ok",
+  chat_missing: "bad",
+  failed: "bad",
+  access_missing: "bad",
+  paused: "warn",
+  draft: undefined,
+  deleting: undefined,
 };
 
 /**
- * My apps & automations on v2, ported from the approved mockup (cloud-dev/v2-assistant-mockup v2, screen 2: gustav.css
- * `.statement`, `.chips`, `.day`, `.ticks`; taste.css `.tbl`, `.cellnm`, `.badge`, `.dot`): how many runs today in
- * Gustav's tone with the exceptions beside it as the chips that filter, the day line, then one row per app with its
- * mark, its schedule and last run, its last runs, its state and its next run. The same state as v1
- * (`createCodeOverview`): the filter in the address, live runs, further pages. Styles: `styles/apps.port.css`.
- * Deviation from the mockup: "Last 14 days" needs runs by day, which Core does not read per app; the column shows the
- * app's last runs (at most `CODE_CARD_RUNS`, its card's read) instead.
+ * Gustav › Code on v2, ported from the approved mockup cloud-dev/code-projekte v21, screen `#list` (`.bar`, `.full`,
+ * `table.t` with group rows, `.state`; phone `projPhone`): the count and "Create with Gustav" in one bar, then one row
+ * per Code with its description, state, last run and pages. Data and live runs as before (`createCodeOverview`),
+ * further pages below the last row. Styles: `@k2b/cloud` `styles/code-project.port.css` (`.cp`).
+ * Not built, because Core has no read for it yet (listed in the PR): Code of places the person manages as a second
+ * group, the failures of the last 7 days per Code, and the first line of a README as the description.
  */
-// HEAD RULE: no head holds "Im Chat erstellen"; it stands beside the exceptions, and in the empty state as its action.
 export default function AssistantAppsV2(props: CodeOverviewProps) {
   const locale = useLocale();
   const t = () => viewText(locale());
   const v2 = () => assistantV2Messages.resolve([locale()]).t;
-  // The exception chips always stand, so they always filter, also with fewer than FILTER_FROM apps.
-  const o = createCodeOverview(props, 0);
-  const runsToday = () => {
-    const line = o.line();
-    return line ? line.succeeded + line.failed + line.running + line.planned + line.grouped : null;
+  const o = createCodeOverview(props, Number.POSITIVE_INFINITY);
+  const last = (item: CodeOverviewItem) => {
+    const run = item.extras?.runs?.[0] ?? item.lastRun;
+    if (run === undefined) return t().codeRunUnknown;
+    if (!run) return t().appsNoRun;
+    return dayOrTime(run.endedAt ?? run.createdAt, t(), locale(), props.timeZone, o.now());
   };
-  /** One meaning per column: when the Code runs next, else "–". */
-  const next = (item: CodeOverviewItem) => {
-    const at = cardStatus(item) === "on" ? nextCodeRun(item) : null;
-    return at ? dayOrTime(at, t(), locale(), props.timeZone, o.now()) : "–";
+  const pages = (item: CodeOverviewItem) =>
+    (item.automations ?? [])
+      .filter((automation) => automation.kind === "route" && automation.title)
+      .map((automation) => automation.title)
+      .join(", ");
+  const state = (item: CodeOverviewItem) => {
+    const status = cardStatus(item);
+    return { tone: TONE[status], word: status === "on" ? v2().codeStateOn : STATE[status].word(t(), locale(), item.pauseReason) };
   };
-  const meta = (item: CodeOverviewItem) =>
-    `${cardDescription(item, t(), locale())} · ${cardLastText(item, cardStatus(item), t(), locale(), props.timeZone, o.now()) ?? t().codeRunUnknown}`;
-  const needingYou = () => o.items().filter((item) => needsPerson(cardStatus(item)));
-  const running = () => o.items().filter((item) => cardStatus(item) === "running");
-  const toggle = (filter: "attention" | "paused") => o.choose(o.filter() === filter ? "all" : filter);
-
+  // Gustav's page is plum already (`data-k2b-primary="ai"` on the page), so its primary needs no scope of its own.
+  const create = () => (
+    <Button variant="primary" icon="sparkles" onClick={() => props.onCreateInChat()}>
+      {t().codeCreateWithGustav}
+    </Button>
+  );
   return (
     <Pane label={t().myCode}>
       <Canvas label={t().myCode} height="fill">
-        <div class="ga">
+        <div class="cp">
           <Show
             when={o.page() !== null}
             fallback={<Failed text={`${t().codeLoadFailed} ${t().codeLoadFailedHint}`} onRetry={() => void o.load()} />}
           >
-            <Show when={o.page()}>
-              <div class="ga-statement">
-                <div class="ga-lead">
-                  <Show when={runsToday() !== null} fallback={<Skeleton class="ga-hero-skeleton" />}>
-                    <span class="ga-hero">{(runsToday() ?? 0).toLocaleString(locale())}</span>
-                  </Show>
-                  <small>{v2().appsRunsTodayOf({ count: o.counts().all })}</small>
-                </div>
-                <div class="ga-chips">
-                  {/* The exceptions, never the norm: what needs the person and what is paused filter the list too (native
-                    listeners, so a chip filters wherever the screen is mounted, also beside another document). */}
-                  <Show when={needingYou().length > 0 || o.filter() === "attention"}>
-                    <button
-                      type="button"
-                      class="ga-chip"
-                      data-tone="bad"
-                      aria-pressed={o.filter() === "attention"}
-                      on:click={() => toggle("attention")}
-                    >
-                      <i class="ti ti-alert-circle" aria-hidden="true" />
-                      {t().appsExceptionNeedsYou({ count: needingYou().length })}
-                    </button>
-                  </Show>
-                  <Show when={running().length > 0}>
-                    <span class="ga-chip" data-tone="ai">
-                      <span class="ga-spin" aria-hidden="true" />
-                      {t().appsExceptionRunning({ count: running().length })}
-                    </span>
-                  </Show>
-                  <Show when={o.counts().paused > 0 || o.filter() === "paused"}>
-                    <button
-                      type="button"
-                      class="ga-chip"
-                      data-tone="warn"
-                      aria-pressed={o.filter() === "paused"}
-                      on:click={() => toggle("paused")}
-                    >
-                      <i class="ti ti-player-pause" aria-hidden="true" />
-                      {t().appsExceptionPaused({ count: o.counts().paused })}
-                    </button>
-                  </Show>
-                  <Show when={!o.empty()}>
-                    <button type="button" class="ga-btn" onClick={() => props.onCreateInChat()}>
-                      <i class="ti ti-sparkles" aria-hidden="true" />
-                      {t().codeCreateInChat}
-                    </button>
-                  </Show>
-                </div>
-              </div>
-            </Show>
             <Show
               when={!o.empty()}
-              // The explanations belong to the empty state, not to every day (B: only what counts).
               fallback={
-                <Empty
-                  icon="code"
-                  text={`${t().codeEmpty} ${t().codeEmptyHint} ${t().codeRunsAsYou}`}
-                  action={{ label: t().codeCreateInChat, icon: "sparkles", onClick: () => props.onCreateInChat() }}
-                />
+                // The first project: two example sentences that start a chat, so it is clear how to begin without an IDE.
+                <div class="cp-empty">
+                  <span class="cp-ic" aria-hidden="true">
+                    <i class="ti ti-code" />
+                  </span>
+                  <p class="cp-t1">{v2().codeEmptyTitle}</p>
+                  <p class="cp-t2">{v2().codeEmptyText}</p>
+                  <div class="cp-sugg">
+                    <For each={[v2().codeExample1, v2().codeExample2]}>
+                      {(example) => (
+                        <button type="button" onClick={() => props.onCreateInChat(example)}>
+                          <i class="ti ti-message" aria-hidden="true" />
+                          {locale().startsWith("de") ? `„${example}“` : `“${example}”`}
+                        </button>
+                      )}
+                    </For>
+                  </div>
+                  {create()}
+                </div>
               }
             >
-              <div class="ga-day">
-                <CodeDay
-                  bare
-                  line={o.page() === undefined ? undefined : o.line()}
-                  bounds={o.dayBounds()}
-                  titles={o.titles()}
-                  timeZone={props.timeZone}
-                  onRetry={() => void o.completeExtras(true)}
-                />
+              <div class="cp-bar">
+                {/* While the list loads it names no number that is not true yet; with further pages it says "+". */}
+                <Show when={o.page()}>
+                  {(page) => <span class="cp-stmt">{v2().codeProjects({ count: o.counts().all, more: Boolean(page().nextCursor) })}</span>}
+                </Show>
+                <span class="cp-sp" />
+                {create()}
               </div>
-              <Show when={o.page() !== undefined} fallback={<p class="ga-none">{v2().appsLoading}</p>}>
-                <Show
-                  when={o.visible().length > 0}
-                  fallback={
-                    <p class="ga-none">
-                      {t().appsFilterEmpty}{" "}
-                      <button type="button" class="ga-link" onClick={() => o.choose("all")}>
-                        {t().appsFilterAll({ count: o.counts().all })}
-                      </button>
-                    </p>
-                  }
-                >
-                  <table class="ga-tbl">
+              <Show when={o.page() !== undefined} fallback={<p class="cp-none">{v2().appsLoading}</p>}>
+                <div class="cp-full">
+                  <table class="cp-t">
                     <thead>
                       <tr>
-                        <th scope="col">{t().appsColumnName}</th>
-                        <th scope="col" class="ga-w1 ga-wide">
-                          {v2().appsLastRuns}
-                        </th>
-                        <th scope="col" class="ga-w1">
-                          {t().appsColumnState}
-                        </th>
-                        <th scope="col" class="ga-w1 ga-num ga-wide">
-                          {t().appsColumnNext}
-                        </th>
+                        <th scope="col">{v2().codeColumnProject}</th>
+                        <th scope="col">{t().appsColumnState}</th>
+                        <th scope="col">{v2().codeColumnLast}</th>
+                        <th scope="col">{v2().codeColumnPages}</th>
                       </tr>
                     </thead>
                     <tbody>
-                      <For each={o.visible()}>
+                      <tr class="cp-grp">
+                        <td colSpan={4}>
+                          {v2().codeGroupMine} <span class="cp-c">{o.items().length}</span>
+                        </td>
+                      </tr>
+                      <For each={o.items()}>
                         {(item) => (
-                          <tr data-status={cardStatus(item)}>
+                          <tr>
                             <td>
-                              <a class="ga-cellnm" href={codeHref(item.id)}>
-                                <span class="ga-mark" aria-hidden="true">
-                                  <i class={`ti ti-${markIcon(item)}`} />
-                                </span>
-                                <span class="ga-names">
-                                  <b>{item.title}</b>
-                                  <span class="ga-meta">{meta(item)}</span>
-                                </span>
+                              <a class="cp-ttl" href={codeHref(item.id)}>
+                                {item.title}
                               </a>
+                              <div class="cp-sub2">{cardDescription(item, t(), locale())}</div>
                             </td>
-                            <td class="ga-wide">
-                              <AppRunTicks item={item} />
+                            <td class="cp-nw">
+                              <span class="cp-state" data-tone={state(item).tone}>
+                                {state(item).word}
+                              </span>
                             </td>
+                            <td class="cp-nw">{last(item)}</td>
                             <td>
-                              <AppState status={cardStatus(item)} />
+                              <Show when={pages(item)} fallback={<span class="cp-muted">–</span>}>
+                                {pages(item)}
+                              </Show>
                             </td>
-                            <td class="ga-num ga-wide">{next(item)}</td>
                           </tr>
                         )}
                       </For>
                     </tbody>
                   </table>
-                </Show>
+                  <div class="cp-plist">
+                    <p class="cp-plist-h">
+                      {v2().codeGroupMine} <span class="cp-c">{o.items().length}</span>
+                    </p>
+                    <For each={o.items()}>
+                      {(item) => (
+                        <a class="cp-prow" href={codeHref(item.id)}>
+                          <span class="cp-ttl">{item.title}</span>
+                          <span class="cp-muted cp-block">{cardDescription(item, t(), locale())}</span>
+                          <span class="cp-prow-line">
+                            <span class="cp-state" data-tone={state(item).tone}>
+                              {state(item).word}
+                            </span>
+                            <span class="cp-muted">{last(item)}</span>
+                          </span>
+                        </a>
+                      )}
+                    </For>
+                  </div>
+                </div>
               </Show>
               <Show when={o.page()?.nextCursor}>
-                {/* Further apps after the last row; a failed page offers the same again. */}
-                <div class="ga-more">
+                {/* Further Code after the last row; a failed page offers the same again. */}
+                <div class="cp-more">
                   <Button
                     variant="text"
                     icon={o.more() === "failed" ? "refresh" : "chevron-down"}

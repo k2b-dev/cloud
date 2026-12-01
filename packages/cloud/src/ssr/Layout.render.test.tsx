@@ -421,6 +421,18 @@ describe("Cloud layouts SSR", () => {
     }
   });
 
+  test("the shell gets the search list's width the person dragged, so the search opens at that width", async () => {
+    const props = (html: string) => [...html.matchAll(/<!--ssr-props:([^>]*)-->/g)].map((match) => match[1]).join(" ");
+    const saved = await (await server.request("/layout", { headers: { Cookie: "k2b-search-layout=list:520" } })).text();
+    expect(props(saved)).toContain("listWidth");
+    expect(props(saved)).toContain("520");
+    // a value outside the bounds, or none, leaves the layout's default
+    for (const cookie of ["k2b-search-layout=list:120", "k2b-search-layout=wide", ""]) {
+      const html = await (await server.request("/layout", { headers: { Cookie: cookie } })).text();
+      expect(props(html), cookie).not.toContain("listWidth");
+    }
+  });
+
   test("a page let past the maintenance wall tells the shell that only this person sees the Cloud", async () => {
     const props = (html: string) => [...html.matchAll(/<!--ssr-props:([^>]*)-->/g)].map((match) => match[1]).join(" ");
     const bypassed = await (await server.request("/layout", { headers: { "X-Cloud-Maintenance-Bypass": "1" } })).text();

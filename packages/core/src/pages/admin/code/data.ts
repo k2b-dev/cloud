@@ -91,11 +91,13 @@ export function approvalPolicy(r: CodeReviewMessages, detail: Pick<CodeAdminAppr
   return r.policyLine({ policy: groups.length ? r.policyGroups({ groups: groups.join(", ") }) : r.policyDefault });
 }
 
-export const statusText = (t: CodeAdminMessages, code: Pick<CodeAdminCode, "status" | "pauseReason">) =>
+export const statusText = (t: CodeAdminMessages, code: Pick<CodeAdminCode, "status" | "pauseReason" | "pausedByName">) =>
   code.status === "paused" && code.pauseReason === "revoked"
     ? t.pausedRevoked
-    : code.status === "paused" && code.pauseReason === "policy_changed"
-      ? t.pausedPolicy
-      : code.status === "paused" && code.pauseReason === "owner_not_found"
-        ? t.pausedOwner
-        : t.statusLabel({ s: code.status });
+    : code.status === "paused" && code.pauseReason === "manual"
+      ? t.pausedManual({ name: code.pausedByName })
+      : code.status === "paused" && (code.pauseReason === "policy_changed" || code.pauseReason === "policy_rows_unavailable")
+        ? t.pausedPolicy
+        : code.status === "paused" && code.pauseReason === "owner_not_found"
+          ? t.pausedOwner
+          : t.statusLabel({ s: code.status });

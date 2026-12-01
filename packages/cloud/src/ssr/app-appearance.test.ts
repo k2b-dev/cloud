@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { httpAppIds } from "../../../../scripts/workspace";
-import type { AppAppearance, RuntimeAppMeta } from "../contracts/app";
+import type { AppAppearance } from "../contracts/app";
 import { appAccentStyle, appAppearanceStyle, appBarGrounds, appBarIconStyle, appV2InkStyle } from "./app-appearance";
 import { appV2Ink, contrastRatio, mixHex } from "./app-color";
 import { appIconTone, appTileStyle, declaredIconColor } from "./app-icon-style";
@@ -56,11 +56,6 @@ const read = (style: string | undefined, property: string): HexColor => {
   return value;
 };
 const iconStyle = (style: string | undefined) => ({ light: read(style, "--app-bar-icon-light"), dark: read(style, "--app-bar-icon-dark") });
-
-const apps: RuntimeAppMeta[] = [
-  { id: "core", name: "Cloud", icon: "ti ti-cloud", description: "Core", routes: ["/", "/help"] },
-  ...["spaces", "timetrack"].map((id) => ({ id, name: id, icon: "ti ti-apps", description: id, routes: [`/app/${id}`] })),
-];
 
 test("accent scopes emit the six computed app color properties", () => {
   expect(appAccentStyle("#14b8a6")).toBe(

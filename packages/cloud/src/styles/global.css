@@ -37,9 +37,11 @@
 @import "./blocks.css";
 @import "./blocks-panels.port.css";
 @import "./code-page.css";
+@import "./code-project.port.css";
 @import "./feat-code.css";
 @import "./input.css";
 @import "./resource-search.css";
+@import "./search-dialog.port.css";
 @import "./file-chooser.css";
 @import "./profile-picture.css";
 @import "./panel.css";

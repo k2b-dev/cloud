@@ -1,6 +1,6 @@
 import { createSignal, type JSX, onCleanup, onMount, Show, splitProps } from "solid-js";
 import { cssColor } from "../internal/color";
-import { NoticeCard, type NoticeTone } from "./NoticeCard";
+import { NoticeCard, type NoticeEyebrow, type NoticeTone } from "./NoticeCard";
 
 export type NoticeRowProps = Omit<JSX.HTMLAttributes<HTMLElement>, "children" | "class"> & {
   tone?: NoticeTone;
@@ -13,6 +13,11 @@ export type NoticeRowProps = Omit<JSX.HTMLAttributes<HTMLElement>, "children" | 
   tileColor?: string;
   /** A decorative icon; true resolves the tone's icon and its screen-reader word. */
   icon?: string | true;
+  /**
+   * A quiet line above the sentence, in the two-line form: what kind of notice it is and from where ("Approval · Grids"),
+   * and an optional fact at its end, such as when it expires. The row grows by that line and keeps it in every state.
+   */
+  eyebrow?: NoticeEyebrow;
   /** A quiet second line opts into the responsive summary: desktop action column, phone actions below. */
   detail?: JSX.Element;
   detailTitle?: string;
@@ -44,6 +49,7 @@ const ROW_PROPS = [
   "reserve",
   "detailLines",
   "actions",
+  "eyebrow",
 ] as const;
 
 /**
@@ -110,6 +116,8 @@ export function NoticeRow(props: NoticeRowProps): JSX.Element {
         data-detail=""
         data-detail-lines={local.detailLines === 2 ? "2" : undefined}
         data-row-tile={local.tile ? "" : undefined}
+        data-eyebrow={local.eyebrow ? "" : undefined}
+        eyebrow={local.eyebrow}
         data-reserve={local.reserve !== false ? "" : undefined}
         title={local.children}
         detail={

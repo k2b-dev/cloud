@@ -120,6 +120,12 @@ follow the quiet line directly, without an empty spacer track. A row that
 becomes final in view keeps its reserve. For feedback that needs two quiet lines reserved on phones, pass
 `detailLines={2}`. The default reserves one line.
 
+`eyebrow` adds one quiet line above the sentence in the two-line form: what kind
+of notice it is and from where (`{ label: "Approval · Grids" }`), and an
+optional fact at its end (`end: "Expires in 10 min."`). The row grows by that
+18 px line on desktop and on phones; keep the eyebrow in every state, so the
+height never changes.
+
 The one- or two-line form is chosen at mount; keep it stable while the state changes.
 In the two-line form, supply controls only through `actions`.
 Supply at most two logical controls, secondary first. The action renderer's

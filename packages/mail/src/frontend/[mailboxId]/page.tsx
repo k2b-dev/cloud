@@ -15,6 +15,7 @@ import { readMailWorkspacePreferences } from "../_components/mail-workspace-pref
 import { loadMailComposeIntent } from "../compose-intent-data";
 import MailWorkspace from "../MailWorkspace.island";
 import MailWorkspacePilot from "../MailWorkspaceV2.island";
+import { loadMailDraftReader } from "../mail-draft-reader-data";
 import { loadMailSidebarData } from "../mail-sidebar-data";
 import { readMailV2Pilot, showsMailV2 } from "../mail-v2-pilot";
 import { mailPageMessages } from "../pages-messages";
@@ -53,10 +54,15 @@ export default ssr<AuthContext>(async (c) => {
     const ui = showsMailV2(readMailV2Pilot(c), user.mail) ? "v2" : undefined;
     const dateConfig = getDateConfig(c);
     const opened = new URL(c.req.raw.url).searchParams;
-    const opensMail = opened.has("conversation") || opened.has("message");
+    const opensMail = opened.has("conversation") || opened.has("message") || opened.has("draftView");
     // New message's dialog over this mailbox (UI v2): what it starts from is read only when the URL asks for it
     const composing = ui === "v2" && opened.has("compose");
-    const [internalData, spacesIntegration, sidebar, appUrl, liveDictation, compose] = await Promise.all([
+    // A draft read in its mailbox (UI v2, `draftView`): the Drafts list with the draft in the reader place, read on the
+    // server like the list; a review link's `revision` and `sendContent` show the version under review.
+    const draftView = ui === "v2" ? opened.get("draftView") : null;
+    const listUrl = new URL(requestPath(c), "http://mail.invalid");
+    for (const name of ["draftView", "revision", "sendContent"]) listUrl.searchParams.delete(name);
+    const [internalData, spacesIntegration, sidebar, appUrl, liveDictation, compose, openDraft] = await Promise.all([
       loadMailboxPageData({
         context,
         mailboxId,
@@ -71,6 +77,16 @@ export default ssr<AuthContext>(async (c) => {
       coreSettings.get<string>("app.url"),
       getLiveDictationStatus(c.get("accessSubject")),
       composing ? loadMailComposeIntent(c, context, user, mailboxShortId) : undefined,
+      draftView
+        ? loadMailDraftReader(c, {
+            context,
+            mailboxId,
+            mailboxShortId,
+            draftShortId: draftView,
+            review: opened,
+            list: { label: "", href: `${listUrl.pathname}${listUrl.search}` },
+          })
+        : null,
     ]);
     if (!internalData.ok) return ssr.error(c, await pageReadStatus(context, mailboxId, internalData.error.status));
     const data = { ...(await projectMailboxPageData(internalData.data)), codeAttention: await codeAttention.settle() };
@@ -94,6 +110,8 @@ export default ssr<AuthContext>(async (c) => {
       loadsReceivedPerDay: ui === "v2",
       sidebar,
       compose,
+      // the way back names the list it leads to, as the reader's does
+      ...(openDraft ? { openDraft: { ...openDraft, list: { ...openDraft.list, label: data.listTitle } } } : {}),
     };
     return () => (
       <Layout

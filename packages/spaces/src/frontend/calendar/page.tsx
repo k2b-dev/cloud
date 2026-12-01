@@ -81,6 +81,7 @@ export default ssr<AuthContext>(async (c) => {
   return () => (
     <Layout
       c={c}
+      ui="v2"
       fullWidth
       title={[
         { title: spaceMessages.resolve([locale]).t.start, href: "/" },
@@ -96,6 +97,7 @@ export default ssr<AuthContext>(async (c) => {
         items={items}
         reads={reads}
         today={dates.formatDateKey(dates.today(dateConfig), dateConfig)}
+        now={new Date(started).toISOString()}
         canCreateSpace
         dateConfig={dateConfig}
       />

@@ -13,9 +13,13 @@ registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { Pane, Tiles, Workspace } = await import("./layout");
 const { Input } = await import("./controls");
-const { List, Row, Text } = await import("./content");
+const { List, Row, Table, Text } = await import("./content");
+const { CodeFigure } = await import("./components");
+const { Button } = await import("./button");
 const { Empty } = await import("./states");
 const { Heat } = await import("./heat");
+const { Section } = await import("./structure");
+const { SectionLevel } = await import("./section-level");
 
 const split = (more: JSX.Element) =>
   renderToString(() =>
@@ -78,6 +82,24 @@ test("a centred pane and tiles that share a row are placed by the server's marku
   expect(tiles(undefined)).not.toContain("--k2-per-row");
 });
 
+test("a table with a phone form sends both forms from the server, so the first picture is right at any width", () => {
+  const markup = renderToString(() =>
+    createComponent(Table<{ id: string; name: string }>, {
+      label: "Anfragen",
+      rows: [
+        { id: "a", name: "Erste" },
+        { id: "b", name: "Zweite" },
+      ],
+      rowKey: (row) => row.id,
+      columns: [{ title: "Name", cell: (row) => row.name }],
+      phone: (row) => ({ lines: [row.name, row.id] }),
+    }),
+  );
+  const phone = markup.slice(markup.indexOf('class="k2-table-phone"'));
+  expect(markup).toContain('class="k2-table-scroll"');
+  expect(phone.match(/data-k2-part="Row"/g)?.length).toBe(2);
+});
+
 test("a multi-line field sends its value as the text of its textarea, leading blank lines too", () => {
   for (const value of ["Zwei <Zeilen>\nund mehr", "\nErste\nZweite", "\n\nNach zwei Leerzeilen", ""]) {
     const markup = renderToString(() => createComponent(Input, { multiline: true, label: "Notiz", value }));
@@ -129,6 +151,40 @@ test("a text field sends autocomplete, length, keyboard, spelling and capitals i
   expect(renderToString(() => createComponent(Input, { label: "Suche" }))).not.toMatch(
     /autocomplete|maxlength|inputmode|spellcheck|autocapitalize/,
   );
+});
+
+test("a code figure shows the code in groups and reads it sign by sign with what it is for", () => {
+  const markup = renderToString(() => createComponent(CodeFigure, { value: "123456", label: "Vergleichscode" }));
+  expect(markup).toContain(">Vergleichscode: 1 2 3 4 5 6</span>");
+  expect([...markup.matchAll(/<span aria-hidden="true">(\d+)<\/span>/g)].map((match) => match[1])).toEqual(["123", "456"]);
+});
+
+// A page of one task (a code to enter) focuses its field before any script runs; a field elsewhere does not.
+test("a text field takes the focus from the server's markup only when it says so, and sends a form it does not stand in", () => {
+  const input = (props: { autofocus?: boolean; form?: string }) =>
+    renderToString(() => createComponent(Input, { label: "Code", name: "user_code", ...props })).match(/<input[^>]*>/)?.[0] ?? "";
+  expect(input({ autofocus: true, form: "code-form" })).toMatch(/autofocus/);
+  expect(input({ autofocus: true, form: "code-form" })).toContain('form="code-form"');
+  expect(input({})).not.toMatch(/autofocus|form=/);
+});
+
+test("a submit button sends the form and the answer it names; a link carries none of them", () => {
+  const button = renderToString(() =>
+    createComponent(Button, { type: "submit", form: "decision", name: "decision", value: "deny", children: "Ablehnen" }),
+  );
+  for (const attribute of ['type="submit"', 'form="decision"', 'name="decision"', 'value="deny"']) expect(button).toContain(attribute);
+  const link = renderToString(() =>
+    createComponent(Button, { href: "/", form: "decision", name: "decision", value: "deny", children: "Start" }),
+  );
+  expect(link).not.toMatch(/form=|name=|value=/);
+});
+
+// Terms beside a form open in a new tab, so what was filled in stays; other links open in place.
+test("text that leads somewhere opens a new tab only when asked", () => {
+  const link = (newTab?: boolean) =>
+    renderToString(() => createComponent(Text, { href: "/legal/terms", newTab, children: "Nutzungsbedingungen" }));
+  expect(link(true)).toMatch(/<a[^>]*target="_blank"[^>]*rel="noopener"/);
+  expect(link()).not.toMatch(/target=|rel=/);
 });
 
 // A page to read, not to arrange (a visitor page, a wall screen): a fixed width keeps the column, without a grip.
@@ -534,4 +590,56 @@ test("a button with a person draws the avatar it was given in place of its symbo
   expect(markup).toContain(">MS<");
   // the person takes the symbol's place
   expect(markup).not.toContain("ti-user");
+});
+
+test("a field that takes the focus says so in the server's markup, so the first page already has it there", () => {
+  const markup = renderToString(() => createComponent(Input, { autofocus: true, value: "" }));
+  expect(markup).toMatch(/<input[^>]* autofocus[ >=]/);
+  expect(renderToString(() => createComponent(Input, { value: "" }))).not.toContain("autofocus");
+});
+
+test("a section heads itself one level below the page's h1, one below a dialog's title, or at the level it is given", () => {
+  const heading = (markup: string) => /<(h[23])\b[^>]*>Termine</.exec(markup)?.[1];
+  expect(heading(renderToString(() => createComponent(Section, { title: "Termine" })))).toBe("h2");
+  expect(heading(renderToString(() => createComponent(Section, { title: "Termine", level: 3 })))).toBe("h3");
+  // a Dialog provides level 3 for what it holds, as its title is the h2
+  const inDialog = renderToString(() =>
+    createComponent(SectionLevel.Provider, {
+      value: 3,
+      get children() {
+        return createComponent(Section, { title: "Termine" });
+      },
+    }),
+  );
+  expect(heading(inDialog)).toBe("h3");
+});
+
+// A detail that opens as a sheet on the phone is one on the server's page already (v2.css draws it from these marks),
+// so nothing moves when the page wakes; its way back is no part `Back` a shell would take into its bar.
+test("a detail with phone sheet sends its marks on the server, and its way back is no part Back", () => {
+  const sheet = renderToString(() =>
+    createComponent(Pane, {
+      detail: true,
+      phone: "sheet",
+      label: "Details",
+      back: { label: "Notiz", href: "/note" },
+      get head() {
+        return createComponent(Text, { children: "Wareneingang" });
+      },
+      children: createComponent(Text, { children: "Inhalt" }),
+    }),
+  );
+  expect(sheet).toMatch(/data-phone="sheet"/);
+  expect(sheet).toMatch(/data-sheet-head/);
+  expect(sheet).not.toContain('data-k2-part="Back"');
+  const page = renderToString(() =>
+    createComponent(Pane, {
+      detail: true,
+      label: "Details",
+      back: { label: "Notiz", href: "/note" },
+      children: createComponent(Text, { children: "Inhalt" }),
+    }),
+  );
+  expect(page).not.toContain("data-phone");
+  expect(page).toContain('data-k2-part="Back"');
 });

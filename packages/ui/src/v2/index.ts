@@ -13,6 +13,8 @@
 // The page's language, as in the rest of @k2b/ui, without the v1 entry: a v2 island imports it from here.
 export { useLocale } from "../intl/locale";
 export { type PageAccent, pageAccent } from "./accent";
+// The floating bar of the actions on one thing, such as a search hit in its preview (look rule 12).
+export { ActionBar, type ActionBarAction, type ActionBarProps } from "./action-bar";
 // The bare address of a display form such as `"Berg, Anna" <anna@example.org>`, as an address field reads it.
 export { addressOf } from "./addresses";
 // News for assistive technology that the page shows nowhere as it happens (a run that changed its state).
@@ -27,6 +29,8 @@ export { Button, type ButtonProps } from "./button";
 // Layer 2: components made of the primitives.
 export {
   type ActivityEntry,
+  CodeFigure,
+  type CodeFigureProps,
   Digest,
   type DigestEntry,
   type DigestProps,
@@ -90,6 +94,8 @@ export {
   type ColorInputProps,
   DateInput,
   type DateInputProps,
+  DateTimeInput,
+  type DateTimeInputProps,
   Field,
   type FieldProps,
   ImageInput,
@@ -108,6 +114,8 @@ export {
   type SliderProps,
   TagsInput,
   type TagsInputProps,
+  TimeInput,
+  type TimeInputProps,
 } from "./controls";
 // The deeds of a page that cannot be taken back, framed at its end.
 export { type DangerItem, DangerZone, type DangerZoneProps } from "./danger-zone";
@@ -122,7 +130,7 @@ export { ErrorScreen, type ErrorScreenInviteProps, type ErrorScreenProps } from 
 // the error fallback of every island: a module of its own, which loads no other part
 export { Failed, type FailedProps } from "./failed";
 // the head of a page that answers with a number: a module of its own, so a page without it loads none of it
-export { type Figure, Figures, type FiguresProps } from "./figures";
+export { type Figure, type FigureListProps, Figures, type FiguresProps } from "./figures";
 // Lists people filter, sort and group: the statements of a `defineListQuery` declaration, and values that load.
 export { FilterBar, type FilterBarProps, type FilterBarViews, ListOrder, type ListOrderProps, viewIcon } from "./filter-bar";
 export { HeadSearch } from "./head-search";
@@ -140,6 +148,8 @@ export {
   Cells,
   Pane,
   type PaneProps,
+  Seam,
+  type SeamProps,
   type Tile,
   type TileCreate,
   type TilePreview,
@@ -197,10 +207,20 @@ export { type NavTree, type NavTreeGroup, type NavTreeNode, navTree } from "./na
 // "Now" between two rows of a list in time order, and where it stands.
 export { NowLine, type NowLineProps, nowIndex } from "./now-line";
 // The overlays: v2 shapes on the behaviour layer.
-export { type ConfirmOptions, confirm, Dialog, type DialogProps, overlayParent } from "./overlays";
+export {
+  type ConfirmOptions,
+  confirm,
+  Dialog,
+  type DialogProps,
+  overlayParent,
+  SearchDialog,
+  type SearchDialogProps,
+} from "./overlays";
 // The name of an open object in its pane's head, once its own head scrolled away.
 export { PaneName, type PaneNameProps } from "./pane-name";
 export { Popover, type PopoverPanelProps, type PopoverProps, type PopoverTipProps } from "./popover";
+// a few values side by side, one chosen (a format, a unit): a module of its own, so a page without it loads none of it
+export { SegmentedControl, type SegmentedControlProps, type SegmentOption } from "./segmented";
 // A main action with a menu of its other ways beside it.
 export { SplitButton, type SplitButtonProps } from "./split-button";
 export { Empty, type EmptyProps, Loading, type LoadingProps } from "./states";

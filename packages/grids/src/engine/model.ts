@@ -32,10 +32,14 @@ export type Condition =
 type Base = { name: string; label?: string; required?: boolean };
 export type ScalarField =
   | (Base & { type: "text"; maxLength?: number; unique?: boolean })
+  | (Base & { type: "longtext" })
+  /** Ja/Nein, stored as 0 or 1. */
+  | (Base & { type: "boolean" })
   | (Base & { type: "integer"; min?: number })
   | (Base & { type: "decimal"; scale: number; unit?: string; rounding?: Rounding; min?: string; formula?: Formula })
   | (Base & { type: "money"; currency: string; scale?: number; rounding?: Rounding; formula?: Formula })
-  | (Base & { type: "date" })
+  /** A day (`2026-11-30`) or, with `time`, a moment in UTC (`2026-11-30T09:15:00Z`). */
+  | (Base & { type: "date"; time?: boolean })
   | (Base & { type: "select"; options: string[] });
 
 export type ListField = Extract<ScalarField, { type: "text" | "integer" | "decimal" | "money" | "select" }>;
@@ -45,6 +49,8 @@ export type Field =
   | (Base & { type: "reference"; table: string })
   /** Plain principal ids (account:<id>, group:<id>); no cascade when Cloud deletes one. */
   | (Base & { type: "person"; multiple?: boolean })
+  /** An object of another Cloud app (a mail, a note), by the reference that app gives out. */
+  | (Base & { type: "app"; app: string })
   /** A stored file reference; Grids keeps files, Code generates them. */
   | (Base & { type: "file" })
   /** Gapless per table, assigned at finalisation. */
@@ -65,8 +71,11 @@ export type TableRules = {
   search?: string[];
 };
 
-export type Table = { name: string; label: string; fields: Field[]; rules: TableRules };
-export type BaseSchema = { version: number; tables: Table[] };
+/** `record` is what one record is called ("Rechnung"), for actions and dialogs. */
+export type Table = { name: string; label: string; record?: string; fields: Field[]; rules: TableRules };
+/** Groups of tables in a base's navigation, in order; a table belongs to at most one, the rest stand alone. */
+export type TableGroup = { name: string; tables: string[] };
+export type BaseSchema = { version: number; tables: Table[]; groups?: TableGroup[] };
 
 export const currencyDigits = (currency: string) =>
   new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits!;

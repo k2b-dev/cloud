@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import type { CalendarItem, SpaceColumn, SpaceItemAssignee, SpaceTag } from "@/contracts";
@@ -25,7 +25,7 @@ const workspaceDir = resolve(import.meta.dir, "../workspace");
 registerSsrTestPlugin({ dev: false, verbose: false, rootDir: root, componentRoots: [workspaceDir] });
 
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
-const { default: CalendarFixture } = await import("./calendar.browser-fixture");
+const { default: CalendarFixture, calendarItemDetail } = await import("./calendar.browser-fixture");
 
 const ui = resolve(import.meta.dir, "../../../../../../ui/dist");
 const styleEntries = [
@@ -127,6 +127,7 @@ const serverBody = (url: URL, locale: "en" | "de") => {
     createComponent(CalendarFixture, {
       locale,
       spaceId: "Space1",
+      spaceColor: "#15803d",
       baseUrl: buildSpacesItemLinkBaseUrl({
         baseSpaceUrl: "/app/spaces/Space1",
         currentView: "calendar",
@@ -145,7 +146,6 @@ const serverBody = (url: URL, locale: "en" | "de") => {
         filter: route.filter,
         range: calendarWindow(view === "year" ? "month" : view, new Date(route.date), dateConfig),
         items,
-        weather: {},
         tray: null,
       },
       selectedItemId: url.searchParams.get("item") ?? "",
@@ -201,6 +201,10 @@ beforeAll(async () => {
         viewRequests.push(url.searchParams.get("href") ?? "");
         return Response.json({ message: "The color choice must not load calendar data" }, { status: 500 });
       }
+      // The open item's detail, which the page asks for again when its address changes.
+      const detail = /^\/api\/spaces\/Space1\/items\/([^/]+)\/detail$/.exec(url.pathname);
+      const open = detail && items.find((item) => item.id === detail[1]);
+      if (open) return Response.json(calendarItemDetail(open));
       if (url.pathname !== "/app/spaces/Space1") return new Response("Not found", { status: 404 });
       // The page renders what its URL asks for, as the workspace page does on a reload. Locale and theme travel in
       // headers, so the page URL is the real route that the calendar compares its own links with.
@@ -224,7 +228,7 @@ const pageHtml = (url: URL, locale: "en" | "de", theme: "light" | "dark") =>
   `<link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/ui/tabler.css"><style>${css}</style>` +
   "<style>solid-client,solid-island{display:contents}</style></head>" +
   // The workspace main area: a padded flex column the route fills.
-  `<body class="k2b-ui" style="margin:0"><main style="display:flex;flex-direction:column;height:100dvh;box-sizing:border-box;padding:var(--ui-space-shell)">${serverBody(url, locale)}</main>` +
+  `<body class="k2b-ui" style="margin:0"><main class="k2-ui" style="display:flex;flex-direction:column;height:100dvh;box-sizing:border-box">${serverBody(url, locale)}</main>` +
   `<script type="module">document.querySelectorAll('solid-island').forEach((e)=>import('/_ssr/'+e.dataset.id+'.js'))</script></body></html>`;
 
 type View = { width: number; height: number; touch: boolean };
@@ -249,7 +253,8 @@ const open = async (view: View, scenario: Scenario, theme: "light" | "dark" = "l
 const hydrated = async (page: Page) => {
   await page.evaluate(() => window.document.fonts.ready);
   await page.waitForFunction(
-    () => Boolean((window.document.querySelector("[data-calendar-event]") as { $$click?: unknown } | null)?.$$click),
+    // on a phone the compact month and its agenda stand in for the grid, and carry no event element of their own
+    () => Boolean((window.document.querySelector("[data-calendar-event], .sp-cal-phone") as { $$click?: unknown } | null)?.$$click),
     {
       timeout: 15_000,
     },
@@ -267,7 +272,7 @@ const layout = (page: Page) =>
     const chips = Array.from(window.document.querySelectorAll<HTMLElement>("[data-calendar-event]"));
     return {
       header: box(window.document.querySelector(".k2b-calendar-header")!),
-      toolbar: box(window.document.querySelector(".k2b-calendar-header__content")!),
+      toolbar: box(window.document.querySelector('[data-k2-part="FilterBar"]')!),
       calendar: box(window.document.querySelector(".k2b-content-calendar")!),
       items: chips.map((chip) => ({ title: chip.getAttribute("aria-label"), box: box(chip) })),
     };
@@ -308,30 +313,28 @@ const looks = (page: Page): Promise<Record<string, Look>> =>
       }),
     ),
   );
-/** The open menu: whether it needs scrolling, whether the color choice sits in one row, and whether it offers Reset. */
+/** The open menu: whether it needs scrolling, how many colours it offers, whether a label wraps, and whether it offers Reset. */
 const openMenu = (page: Page) =>
-  page.evaluate(() => {
-    const menu = window.document.querySelector<HTMLElement>(".k2b-dropdown__menu:popover-open")!;
-    const segments = Array.from(menu.querySelectorAll(".k2b-dropdown__row > [role='menuitemradio']"), (segment) =>
-      Math.round(segment.getBoundingClientRect().top),
-    );
-    const labels = Array.from(menu.querySelectorAll<HTMLElement>(".k2b-dropdown__row .k2b-dropdown__copy > span"));
+  page.getByRole("menu").evaluate((menu) => {
+    const labels = Array.from(menu.querySelectorAll<HTMLElement>("[role='menuitemradio'] .k2-mi-label"));
     const wrapped = labels.filter(
       (label) => label.getBoundingClientRect().height > Number.parseFloat(getComputedStyle(label).lineHeight) * 1.5,
     );
     return {
       scrolls: menu.scrollHeight > menu.clientHeight,
-      segments: segments.length,
-      rows: new Set(segments).size,
+      choices: menu.querySelectorAll("[role='menuitemradio']").length,
       wrapped: wrapped.length,
-      resets: menu.querySelectorAll("[role='group'][aria-label='Filter actions'], [role='group'][aria-label='Filteraktionen']").length,
+      resets: Array.from(menu.querySelectorAll("[role='menuitem']")).filter((item) => /Reset|Zurücksetzen/.test(item.textContent ?? ""))
+        .length,
     };
   });
-/** Opens the scope menu and picks a color by its visible label. */
-const chooseColor = async (page: Page, scope: string, label: string) => {
-  await page.getByRole("button", { name: scope }).click();
+/** The colour choice at the end of the page's filter bar, in words ("Tag ▾", mockup v7). */
+const colorMenu = (page: Page) => page.locator('[data-k2-part="FilterBar"] .sp-cal-color').getByRole("button");
+/** Opens the colour choice and picks a colour by its visible label; choosing closes the menu. */
+const chooseColor = async (page: Page, label: string) => {
+  await colorMenu(page).click();
   await page.getByRole("menuitemradio", { name: label }).click();
-  await page.keyboard.press("Escape");
+  await page.getByRole("menu").waitFor({ state: "detached" });
   await settle(page);
 };
 const shoot = async (page: Page, name: string) => {
@@ -348,6 +351,9 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
     try {
       await shoot(page, "01-month-by-tag");
       const before = await layout(page);
+      // The colour choice shows its colour in words (mockup v7: "Tags ▾"), at the width of its widest word; its name
+      // starts with that word and says what it chooses, so a screen reader does not read it as a tag.
+      expect(await page.locator('[data-k2-part="FilterBar"]').getByRole("button", { name: "Tag (color by)", exact: true }).count()).toBe(1);
       const tagged = await looks(page);
       // Events and tasks take their first tag's color; untagged items their status color, then neutral gray.
       expect(tagged.Item03).toMatchObject({ accent: "#0ea5e9", marker: false, dots: 1 });
@@ -363,13 +369,14 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
       expect(await layout(page)).toEqual(before);
       await page.mouse.move(0, 0);
 
-      // The choice is one section of the scope menu, so the toolbar keeps its row.
-      await page.getByRole("button", { name: "Scope" }).click();
+      // The choice is one menu at the end of the filter bar, so the bar keeps its row.
+      await colorMenu(page).click();
       expect(await page.getByRole("menuitemradio", { name: "Tag" }).getAttribute("aria-checked")).toBe("true");
-      expect(await openMenu(page)).toEqual({ scrolls: false, segments: 4, rows: 1, wrapped: 0, resets: 0 });
+      expect(await openMenu(page)).toEqual({ scrolls: false, choices: 4, wrapped: 0, resets: 0 });
       await shoot(page, "07-color-menu");
       await page.keyboard.press("Escape");
-      await chooseColor(page, "Scope", "Person");
+      await page.getByRole("menu").waitFor({ state: "detached" });
+      await chooseColor(page, "Person");
       await page.waitForURL(/ccolor=person/);
       const byPerson = await looks(page);
       expect(byPerson.Item01!.accent).not.toBe(tagged.Item01!.accent);
@@ -378,12 +385,19 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
       expect(await layout(page)).toEqual(before);
       expect(viewRequests).toEqual([]);
       await shoot(page, "03-month-by-person");
-      // Another color is no filter: the menu keeps its size and offers no Reset.
-      await page.getByRole("button", { name: "Scope" }).click();
-      expect(await openMenu(page)).toEqual({ scrolls: false, segments: 4, rows: 1, wrapped: 0, resets: 0 });
+      // Another color is no filter: the menu keeps its size and offers no Reset, and the bar shows no Reset either.
+      await colorMenu(page).click();
+      expect(await openMenu(page)).toEqual({ scrolls: false, choices: 4, wrapped: 0, resets: 0 });
       await page.keyboard.press("Escape");
+      await page.getByRole("menu").waitFor({ state: "detached" });
+      expect(
+        await page
+          .locator('[data-k2-part="FilterBar"]')
+          .getByRole("button", { name: /^(Reset|Zurücksetzen)$/ })
+          .count(),
+      ).toBe(0);
 
-      await chooseColor(page, "Scope", "Status");
+      await chooseColor(page, "Status");
       await page.waitForURL(/ccolor=status/);
       expect((await looks(page)).Item04!.accent).toBe("#6b7280");
       expect(await layout(page)).toEqual(before);
@@ -394,12 +408,12 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
       expect((await looks(page)).Item04!.accent).toBe("#6b7280");
       expect(await layout(page)).toEqual(before);
 
-      await chooseColor(page, "Scope", "Priority");
+      await chooseColor(page, "Priority");
       await page.waitForURL(/ccolor=priority/);
       expect((await looks(page)).Item04!.accent).toBe("#ef4444");
       await shoot(page, "04-month-by-priority");
       // Picking Tag again returns to the default URL.
-      await chooseColor(page, "Scope", "Tag");
+      await chooseColor(page, "Tag");
       await page.waitForURL((url) => !url.searchParams.has("ccolor"));
       expect(await looks(page)).toEqual(tagged);
       expect(viewRequests).toEqual([]);
@@ -413,9 +427,12 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
     // write the filters after it; both describe the same calendar data.
     const page = await open(desktop, { locale: "en", view: "month", search: "?cv=month&cd=2026-10-12&cassigned=assigned&item=Item03" });
     try {
+      // The open item's detail stands beside the calendar; the place it leaves the calendar is the one to keep.
+      await page.locator(".k2-pane[data-detail]").waitFor();
+      await settle(page);
       const before = await layout(page);
       expect(await page.locator('[data-space-item-id="Item03"]').getAttribute("data-selected")).toBe("true");
-      await chooseColor(page, "Scope", "Person");
+      await chooseColor(page, "Person");
       await page.waitForURL(/ccolor=person/);
       const url = new URL(page.url());
       expect(url.searchParams.get("item")).toBe("Item03");
@@ -435,7 +452,7 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
       const before = await settledLayout(page);
       await shoot(page, "05-week-by-tag");
       for (const label of ["Priorität", "Person", "Status"]) {
-        await chooseColor(page, "Umfang", label);
+        await chooseColor(page, label);
         expect(await layout(page)).toEqual(before);
       }
       expect(viewRequests).toEqual([]);
@@ -444,47 +461,53 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
     }
   }, 60_000);
 
-  test("phone month: the dots give way to the title, and another color moves nothing", async () => {
+  test("phone month: the compact month's dots take the colour choice, and another colour moves nothing", async () => {
+    // The approved mockup v7 ("Phone"): a compact month with dots in the entries' colours stands in for the grid.
+    const dots = (page: Page) =>
+      page
+        .locator(".sp-cal-phone .sp-cal-dts > i:not(.sp-cal-more)")
+        .evaluateAll((items) => items.map((item) => (item as HTMLElement).style.getPropertyValue("--sp-c")));
     const page = await open(phone, { locale: "de", view: "month" });
+    let tagged: string[] = [];
+    let place: Awaited<ReturnType<Locator["boundingBox"]>> = null;
     try {
       await shoot(page, "06-phone-month-by-tag");
-      const before = await layout(page);
-      expect(Object.values(await looks(page)).every((item) => item.dots === 0)).toBe(true);
-      expect(before.toolbar[3]).toBeLessThanOrEqual(56);
-      await page.getByRole("button", { name: "Umfang" }).click();
-      // The whole menu, color row included, fits without scrolling on a phone too.
-      expect(await openMenu(page)).toEqual({ scrolls: false, segments: 4, rows: 1, wrapped: 0, resets: 0 });
-      await shoot(page, "08-phone-color-menu");
-      await page.keyboard.press("Escape");
-      await chooseColor(page, "Umfang", "Person");
-      await page.waitForURL(/ccolor=person/);
-      expect(await layout(page)).toEqual(before);
-      expect(viewRequests).toEqual([]);
+      tagged = await dots(page);
+      expect(tagged.length).toBeGreaterThan(0);
+      place = await page.locator(".sp-cal-phone").boundingBox();
     } finally {
       await page.context().close();
     }
+    const person = await open(phone, { locale: "de", view: "month", colorBy: "person" });
+    try {
+      await shoot(person, "08-phone-month-by-person");
+      expect(await dots(person)).not.toEqual(tagged);
+      expect(await person.locator(".sp-cal-phone").boundingBox()).toEqual(place);
+      expect(viewRequests).toEqual([]);
+    } finally {
+      await person.context().close();
+    }
   }, 60_000);
 
-  test("an old link to the removed timeline opens the month view of its day, with links to the four views", async () => {
+  test("an old link to the removed timeline opens the month view of its day, with the four views in its menu", async () => {
     const page = await open(desktop, { locale: "en", view: "month", search: "?view=calendar&cv=timeline&cd=2026-10-12" });
     try {
+      // The four views are the page's view menu ("Month ▾", mockup v7), with the month chosen.
+      await page.locator(".k2b-calendar-header").getByRole("button", { name: "Month", exact: true }).click();
       const views = await page
-        .locator(".k2b-calendar-header [role='radio']")
-        .evaluateAll((links) =>
-          links.map((link) => [
-            link.textContent?.trim(),
-            link.getAttribute("aria-checked"),
-            new URL((link as HTMLAnchorElement).href).searchParams.get("cv"),
-          ]),
-        );
+        .getByRole("menu")
+        .locator("[role='menuitemradio']")
+        .evaluateAll((items) => items.map((item) => [item.textContent?.trim(), item.getAttribute("aria-checked")]));
       expect(views).toEqual([
-        ["Day", "false", "day"],
-        ["Week", "false", "week"],
-        ["Month", "true", "month"],
-        ["Year", "false", "year"],
+        ["Day", "false"],
+        ["Week", "false"],
+        ["Month", "true"],
+        ["Year", "false"],
       ]);
+      await page.keyboard.press("Escape");
       expect(await page.locator('[data-space-item-id="Item03"]').count()).toBe(1);
-      expect(await page.locator("[role='alert']").count()).toBe(0);
+      // The page's live regions for announcements (the SDK's and v2's own) are always there and say nothing; no other alert shows.
+      expect(await page.locator("[role='alert']:not([data-ui-sdk-announcer], [data-k2-news])").allTextContents()).toEqual([]);
       expect(viewRequests).toEqual([]);
     } finally {
       await page.context().close();

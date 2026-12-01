@@ -135,6 +135,8 @@ for (const theme of ["light", "dark"])
                   reserve: node.hasAttribute("data-reserve"),
                   gap: detail.getBoundingClientRect().top - title.getBoundingClientRect().bottom,
                   icons: node.querySelectorAll(".k2b-notice-card__icon").length,
+                  // Cloud's ApprovalCard heads itself with "Freigabe · App"; a Code version keeps the pause row's form
+                  head: node.querySelector(".k2b-notice-card__eyebrow") ? 18 : 0,
                   actions: actions.map((action) => ({
                     width: action.getBoundingClientRect().width,
                     top: action.getBoundingClientRect().top,
@@ -147,7 +149,8 @@ for (const theme of ["light", "dark"])
               expect(geometry.gap).toBeGreaterThanOrEqual(0);
               expect(geometry.gap).toBeLessThanOrEqual(4);
               expect(geometry.actions.length).toBeLessThanOrEqual(2);
-              expect(geometry.height).toBe(width === 1440 ? 64 : geometry.reserve ? 156 : geometry.height);
+              if (family === "capability") expect(geometry.head).toBe(18);
+              expect(geometry.height).toBe(width === 1440 ? 64 + geometry.head : geometry.reserve ? 156 + geometry.head : geometry.height);
               if (width === 390) for (const action of geometry.actions) expect(action.inset).toBeCloseTo(11, 0);
               if (width === 390 && geometry.actions.length === 2) {
                 expect(Math.abs(geometry.actions[0]!.width - geometry.actions[1]!.width)).toBeLessThan(1);

@@ -1901,7 +1901,10 @@ Do not invent a Grids command or use direct SQL to fill the gap.
   and dry runs. Changes require restarting all Grids instances.
   `grids.max_file_size_mb` controls uploads; query resource
   settings are `grids.query_pool_size`, `grids.query_concurrency`,
-  `grids.query_queue_limit`, and `grids.query_queue_timeout_ms`. Inspect the
+  `grids.query_queue_limit`, and `grids.query_queue_timeout_ms`. `grids.v2_preview`
+  (default off) shows the new Grids under `/app/grids/v2` while it is built;
+  off, every page of it answers "not found" and existing bases are unchanged.
+  `grids.v2_base_bytes` (default 1 GiB) is the storage a new Grids v2 base may use. Inspect the
   installed settings contract via `cld api-docs show grids GET /admin/settings --json`
   and the write body via `cld api-docs show grids PUT /admin/settings/{key} --json`.
   The effective routes are `/api/grids/admin/settings` and

@@ -1,6 +1,6 @@
 import { clipboard } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
-import { dialogCore, panelDialogOptions, useLocale } from "@k2b/ui";
+import { useLocale } from "@k2b/ui";
 import {
   Button,
   Canvas,
@@ -19,7 +19,7 @@ import {
   Text,
   useToast,
 } from "@k2b/ui/v2";
-import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, For, type JSX, on, onCleanup, Show } from "solid-js";
 import { apiClient } from "../../../api/client";
 import {
   isExternalMenuImage,
@@ -112,6 +112,20 @@ export function PublicPageEditor(props: {
   const previewFailed = () => Boolean(previewQuery.error()) || previewQuery.data() === null;
 
   const [selectedSectionId] = createSignal(props.initialSectionId);
+
+  // The section dialog: it stays mounted after it closed, so it closes as a dialog does (focus back to what opened
+  // it), and the next one opens fresh. `openDialog` answers whether it saved.
+  const [dialogView, setDialogView] = createSignal<((open: () => boolean) => JSX.Element) | null>(null);
+  const [dialogOpen, setDialogOpen] = createSignal(false);
+  const openDialog = (render: (close: (saved: boolean) => void, open: () => boolean) => JSX.Element) =>
+    new Promise<boolean>((resolve) => {
+      const close = (saved: boolean) => {
+        setDialogOpen(false);
+        resolve(saved);
+      };
+      setDialogView(() => (open: () => boolean) => render(close, open));
+      setDialogOpen(true);
+    });
 
   /** One dialog at a time; a second click while a dialog is on its way does nothing. */
   const [prompting, setPrompting] = createSignal(false);
@@ -311,23 +325,20 @@ export function PublicPageEditor(props: {
     };
     return runPromptedAction(
       () =>
-        dialogCore.open<boolean>(
-          (close, context) => (
-            <PublicSectionDialog
-              close={close}
-              guardDismiss={context.setDismissHandler}
-              nextPosition={intent.nextPosition}
-              publicPageEnabled={intent.publicPageEnabled}
-              otherMenuItems={intent.otherMenuItems}
-              venueId={intent.venueId}
-              submit={async (input) => {
-                const response = await apiClient.venues[":id"].sections.$post({ param: { id: intent.venueId }, json: input });
-                return response.ok ? null : await readError(response, t().addSectionFailed);
-              }}
-            />
-          ),
-          panelDialogOptions,
-        ),
+        openDialog((close, open) => (
+          <PublicSectionDialog
+            close={close}
+            open={open()}
+            nextPosition={intent.nextPosition}
+            publicPageEnabled={intent.publicPageEnabled}
+            otherMenuItems={intent.otherMenuItems}
+            venueId={intent.venueId}
+            submit={async (input) => {
+              const response = await apiClient.venues[":id"].sections.$post({ param: { id: intent.venueId }, json: input });
+              return response.ok ? null : await readError(response, t().addSectionFailed);
+            }}
+          />
+        )),
       async (saved) => {
         if (saved) await props.reconcile(t().sectionAdded);
       },
@@ -343,30 +354,27 @@ export function PublicPageEditor(props: {
     };
     return runPromptedAction(
       () =>
-        dialogCore.open<boolean>(
-          (close, context) => (
-            <PublicSectionDialog
-              close={close}
-              guardDismiss={context.setDismissHandler}
-              initial={intent.section}
-              nextPosition={intent.section.position}
-              publicPageEnabled={intent.publicPageEnabled}
-              otherMenuItems={intent.otherMenuItems}
-              venueId={intent.venueId}
-              title={t().editPublicSection}
-              submitLabel={t().saveSection}
-              submit={async ({ position: _position, ...patch }) => {
-                // The position stays out of an edit, so saving never undoes a reorder made meanwhile.
-                const response = await apiClient.venues[":id"].sections[":resourceId"].$patch({
-                  param: { id: intent.venueId, resourceId: intent.section.id },
-                  json: patch,
-                });
-                return response.ok ? null : await readError(response, t().updateSectionFailed);
-              }}
-            />
-          ),
-          panelDialogOptions,
-        ),
+        openDialog((close, open) => (
+          <PublicSectionDialog
+            close={close}
+            open={open()}
+            initial={intent.section}
+            nextPosition={intent.section.position}
+            publicPageEnabled={intent.publicPageEnabled}
+            otherMenuItems={intent.otherMenuItems}
+            venueId={intent.venueId}
+            title={t().editPublicSection}
+            submitLabel={t().saveSection}
+            submit={async ({ position: _position, ...patch }) => {
+              // The position stays out of an edit, so saving never undoes a reorder made meanwhile.
+              const response = await apiClient.venues[":id"].sections[":resourceId"].$patch({
+                param: { id: intent.venueId, resourceId: intent.section.id },
+                json: patch,
+              });
+              return response.ok ? null : await readError(response, t().updateSectionFailed);
+            }}
+          />
+        )),
       async (saved) => {
         if (saved) await props.reconcile(t().sectionUpdated);
       },
@@ -447,130 +455,135 @@ export function PublicPageEditor(props: {
     },
   ];
   return (
-    <Pane.Split>
-      <Pane label={t().sections} width={{ min: 360, default: 520 }} scrollKey={`venue-public-${venue().id}`}>
-        {/* named by what it holds, not by the page the sidebar already names */}
-        <Section
-          icon="world"
-          title={words().visibilityAndLinks}
-          summary={publicEnabled() ? t().previewLiveDescription : t().publicPageOffNotice}
-          actions={[{ label: t().copyPageLink, icon: "copy", disabled: copying() !== null, onClick: () => void copyLink("page") }]}
+    <>
+      <Pane.Split>
+        <Pane label={t().sections} width={{ min: 360, default: 520 }} scrollKey={`venue-public-${venue().id}`}>
+          {/* named by what it holds, not by the page the sidebar already names */}
+          <Section
+            icon="world"
+            title={words().visibilityAndLinks}
+            summary={publicEnabled() ? t().previewLiveDescription : t().publicPageOffNotice}
+            actions={[{ label: t().copyPageLink, icon: "copy", disabled: copying() !== null, onClick: () => void copyLink("page") }]}
+          >
+            <Check
+              switch
+              label={t().publicPageOn}
+              checked={publicEnabled()}
+              disabled={actions.pending("public-page")}
+              onChange={setPublicPage}
+            />
+            <Row icon="external-link" lines={[t().openPublicPage, t().openPublicPageLabel]} href={`/app/venue/public/${venue().id}`} />
+            <Row
+              icon="device-tv"
+              lines={[t().copyMonitorLink, t().fullDisplayDescription]}
+              action={{ label: t().copyLink, icon: "copy", disabled: copying() !== null, onClick: () => void copyLink("monitor") }}
+            />
+          </Section>
+          <Section
+            icon="layout-list"
+            title={t().sections}
+            count={sections().length}
+            summary={`${t().sectionsDescription} ${
+              atSectionLimit()
+                ? t().sectionLimitHint({ count: sectionTotal(), max: MAX_PUBLIC_SECTIONS })
+                : t().sectionCount({ count: sectionTotal(), max: MAX_PUBLIC_SECTIONS })
+            }`}
+            actions={[
+              {
+                label: t().addSection,
+                icon: "plus",
+                disabled: actions.pending(SET_KEY) || prompting() || atSectionLimit(),
+                onClick: () => void openAdd(),
+              },
+            ]}
+          >
+            <Show when={overLimits()}>
+              <Notice tone="warn">
+                {t().pageOverLimits({
+                  sections: visibleSections().length,
+                  items: itemsIn(visibleSections()),
+                  maxSections: MAX_PUBLIC_SECTIONS,
+                  maxItems: MAX_PUBLIC_MENU_ITEMS,
+                })}
+              </Notice>
+            </Show>
+            <Show when={sections().length > 0} fallback={<Empty icon="layout-list" text={t().noSections} />}>
+              <List label={t().sections}>
+                <For each={sections()}>
+                  {(section, index) => (
+                    <Row
+                      icon={iconName(sectionKindIcon(section.kind))}
+                      current={selectedSectionId() === section.id}
+                      lines={[
+                        section.title,
+                        section.enabled
+                          ? sectionKindLabel(section.kind, t())
+                          : `${sectionKindLabel(section.kind, t())} · ${t().sectionDraft}`,
+                      ]}
+                      end={
+                        <>
+                          <Button
+                            variant="ghost"
+                            icon="arrow-up"
+                            label={moveLabel(-1, section.title)}
+                            disabled={reorderBlocked() || index() === 0}
+                            onClick={() => move(section, -1)}
+                          />
+                          <Button
+                            variant="ghost"
+                            icon="arrow-down"
+                            label={moveLabel(1, section.title)}
+                            disabled={reorderBlocked() || index() === sections().length - 1}
+                            onClick={() => move(section, 1)}
+                          />
+                          <Menu
+                            label={t().sectionActions({ title: section.title })}
+                            disabled={actions.pending(sectionKey(section.id))}
+                            items={sectionMenu(section)}
+                          />
+                        </>
+                      }
+                    />
+                  )}
+                </For>
+              </List>
+            </Show>
+            {/* k2b-ui gap: no live region in v2; the move is announced to assistive technology here. */}
+            <Text type="meta" muted>
+              <span role="status" aria-live="polite">
+                {announcement()}
+              </span>
+            </Text>
+          </Section>
+        </Pane>
+        <Pane
+          label={t().preview}
+          scrollKey={`venue-preview-${venue().id}`}
+          status={<StatusRow lead={t().preview} loading={previewQuery.refreshing()} />}
         >
-          <Check
-            switch
-            label={t().publicPageOn}
-            checked={publicEnabled()}
-            disabled={actions.pending("public-page")}
-            onChange={setPublicPage}
-          />
-          <Row icon="external-link" lines={[t().openPublicPage, t().openPublicPageLabel]} href={`/app/venue/public/${venue().id}`} />
-          <Row
-            icon="device-tv"
-            lines={[t().copyMonitorLink, t().fullDisplayDescription]}
-            action={{ label: t().copyLink, icon: "copy", disabled: copying() !== null, onClick: () => void copyLink("monitor") }}
-          />
-        </Section>
-        <Section
-          icon="layout-list"
-          title={t().sections}
-          count={sections().length}
-          summary={`${t().sectionsDescription} ${
-            atSectionLimit()
-              ? t().sectionLimitHint({ count: sectionTotal(), max: MAX_PUBLIC_SECTIONS })
-              : t().sectionCount({ count: sectionTotal(), max: MAX_PUBLIC_SECTIONS })
-          }`}
-          actions={[
-            {
-              label: t().addSection,
-              icon: "plus",
-              disabled: actions.pending(SET_KEY) || prompting() || atSectionLimit(),
-              onClick: () => void openAdd(),
-            },
-          ]}
-        >
-          <Show when={overLimits()}>
-            <Notice tone="warn">
-              {t().pageOverLimits({
-                sections: visibleSections().length,
-                items: itemsIn(visibleSections()),
-                maxSections: MAX_PUBLIC_SECTIONS,
-                maxItems: MAX_PUBLIC_MENU_ITEMS,
-              })}
-            </Notice>
+          <Show when={!previewFailed()} fallback={<Failed text={t().previewFailed} onRetry={() => void refreshPreview()} />}>
+            <Show when={previewQuery.data()}>
+              {(status) => (
+                // k2b-ui gap (lane PS: MinimalLayout ui="v2" and a public page recipe): the public page is not on v2 yet; its own components draw the preview in a canvas.
+                <Canvas label={t().preview}>
+                  {/* the page's own cards keep the pane's text edge, so no card edge stands on the grip's line */}
+                  <div class="px-5 pb-5">
+                    <PublicPageBody
+                      status={status()}
+                      layout="preview"
+                      selectedSectionId={selectedSectionId()}
+                      feedback={<FeedbackPreview />}
+                    />
+                  </div>
+                </Canvas>
+              )}
+            </Show>
           </Show>
-          <Show when={sections().length > 0} fallback={<Empty icon="layout-list" text={t().noSections} />}>
-            <List label={t().sections}>
-              <For each={sections()}>
-                {(section, index) => (
-                  <Row
-                    icon={iconName(sectionKindIcon(section.kind))}
-                    current={selectedSectionId() === section.id}
-                    lines={[
-                      section.title,
-                      section.enabled
-                        ? sectionKindLabel(section.kind, t())
-                        : `${sectionKindLabel(section.kind, t())} · ${t().sectionDraft}`,
-                    ]}
-                    end={
-                      <>
-                        <Button
-                          variant="ghost"
-                          icon="arrow-up"
-                          label={moveLabel(-1, section.title)}
-                          disabled={reorderBlocked() || index() === 0}
-                          onClick={() => move(section, -1)}
-                        />
-                        <Button
-                          variant="ghost"
-                          icon="arrow-down"
-                          label={moveLabel(1, section.title)}
-                          disabled={reorderBlocked() || index() === sections().length - 1}
-                          onClick={() => move(section, 1)}
-                        />
-                        <Menu
-                          label={t().sectionActions({ title: section.title })}
-                          disabled={actions.pending(sectionKey(section.id))}
-                          items={sectionMenu(section)}
-                        />
-                      </>
-                    }
-                  />
-                )}
-              </For>
-            </List>
-          </Show>
-          {/* k2b-ui gap: no live region in v2; the move is announced to assistive technology here. */}
-          <Text type="meta" muted>
-            <span role="status" aria-live="polite">
-              {announcement()}
-            </span>
-          </Text>
-        </Section>
-      </Pane>
-      <Pane
-        label={t().preview}
-        scrollKey={`venue-preview-${venue().id}`}
-        status={<StatusRow lead={t().preview} loading={previewQuery.refreshing()} />}
-      >
-        <Show when={!previewFailed()} fallback={<Failed text={t().previewFailed} onRetry={() => void refreshPreview()} />}>
-          <Show when={previewQuery.data()}>
-            {(status) => (
-              // k2b-ui gap (lane PS: MinimalLayout ui="v2" and a public page recipe): the public page is not on v2 yet; its own components draw the preview in a canvas.
-              <Canvas label={t().preview}>
-                {/* the page's own cards keep the pane's text edge, so no card edge stands on the grip's line */}
-                <div class="px-5 pb-5">
-                  <PublicPageBody
-                    status={status()}
-                    layout="preview"
-                    selectedSectionId={selectedSectionId()}
-                    feedback={<FeedbackPreview />}
-                  />
-                </div>
-              </Canvas>
-            )}
-          </Show>
-        </Show>
-      </Pane>
-    </Pane.Split>
+        </Pane>
+      </Pane.Split>
+      <Show when={dialogView()} keyed>
+        {(view) => view(dialogOpen)}
+      </Show>
+    </>
   );
 }
