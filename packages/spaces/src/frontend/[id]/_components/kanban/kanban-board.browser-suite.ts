@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
+import type { ContextAwareCommand } from "@k2b/cloud/browser/commands";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
@@ -2103,6 +2104,48 @@ describePart("columns", "Spaces Kanban board in a browser", () => {
 });
 
 describePart("cards", "Spaces Kanban board in a browser", () => {
+  test("the completion shortcut offers one v2 Undo, which restores the card once and dismisses its toast", async () => {
+    claimedItem = null;
+    const page = await open(desktop, { locale: "en", now: "2026-10-02T10:00:00.000Z" });
+    const writes: unknown[] = [];
+    try {
+      await page.route("**/api/spaces/Space1/items/Item01/completed", async (route) => {
+        writes.push(route.request().postDataJSON());
+        claimedItem = { ...items[0]!, columnId: "Col004", completedAt: "2026-10-02T10:00:00.000Z" };
+        await route.fulfill({ json: claimedItem });
+      });
+      await page.route("**/api/spaces/Space1/items/Item01/move", async (route) => {
+        writes.push(route.request().postDataJSON());
+        claimedItem = items[0]!;
+        await route.fulfill({ json: claimedItem });
+      });
+      await page.locator('[data-spaces-kanban-card][data-item-id="Item01"]').focus();
+      // This fixture has no Core shell to dispatch D; run the card's registered shortcut/palette command.
+      await page.evaluate(async () => {
+        const detail = { commands: [] as ContextAwareCommand[] };
+        window.dispatchEvent(new CustomEvent("cloud.command.collect", { detail }));
+        const command = detail.commands.find((entry) => entry.id === "spaces.Item01.complete");
+        if (typeof command?.action !== "function") throw new Error("The focused card has no completion command");
+        await command.action();
+      });
+      // The board uses the page's v2 toaster; completion must not start a second, legacy rail.
+      await page.locator(".k2-toast, .k2b-toast").filter({ hasText: "Item completed" }).waitFor();
+      const notice = page.locator('.k2-toast[data-type="success"]').filter({ hasText: "Item completed" });
+      expect(await notice.count()).toBe(1);
+      await page.locator('[data-spaces-kanban-column="column:Col004"] [data-item-id="Item01"]').waitFor();
+      expect(await page.locator(".k2-toast").count()).toBe(1);
+      expect(await page.locator(".k2b-toast").count()).toBe(0);
+      await notice.getByRole("button", { name: "Undo", exact: true }).click();
+      await notice.waitFor({ state: "detached", timeout: 1000 });
+      await page.locator('[data-spaces-kanban-column="column:Col001"] [data-item-id="Item01"]').waitFor();
+      expect(writes).toEqual([{ completed: true }, { columnId: "Col001", rank: "Item01", completed: false }]);
+      expect(await page.locator(".k2-toast, .k2b-toast").count()).toBe(0);
+    } finally {
+      claimedItem = null;
+      await page.context().close();
+    }
+  }, 30_000);
+
   // Approved mockup v6 (frame "kanban"): a card is its title and one meta line; the description stands in the detail.
   test("a card shows no description, whatever it holds", async () => {
     const raffle = item("Item11", "Col001", "Plan the raffle", {

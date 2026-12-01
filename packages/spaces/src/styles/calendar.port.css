@@ -232,7 +232,7 @@
 }
 .sp-cal[data-view] .k2b-calendar-month__weekdays[data-week-numbers="true"] > :first-child {
   padding-left: 0;
-  color: var(--k2-n400);
+  color: var(--k2-muted);
   font-size: 11.5px;
   font-weight: 400;
   text-align: center;
@@ -246,7 +246,7 @@
 }
 .sp-cal[data-view] .k2b-calendar-month__week-number {
   padding: 7px 0 0;
-  color: var(--k2-n400);
+  color: var(--k2-muted);
   font-size: 11.5px;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
@@ -286,7 +286,7 @@
   color: var(--k2-n500);
 }
 .sp-cal[data-view] .k2b-calendar-month[data-lanes] .k2b-calendar-month__day[data-outside="true"] .k2b-calendar-month__day-number {
-  color: var(--k2-n400);
+  color: var(--k2-muted);
 }
 .sp-cal[data-view] .k2b-calendar-month[data-continuous] .k2b-calendar-month__day[data-month-first="true"] .k2b-calendar-month__day-number:not([data-today="true"]) {
   color: var(--k2-n800);
@@ -310,6 +310,25 @@
 }
 
 /* one entry: an event is a tinted band, a task a ring in its colour */
+/* Keep the event hue as text on every tint (up to 22%), including past bands and the open day list. */
+.sp-cal[data-view] :is(.k2b-calendar-band, .k2b-calendar-month__segment > .k2b-calendar-event, .k2b-calendar-day-list__events li > .k2b-calendar-event) {
+  color: light-dark(
+    color-mix(in oklab, var(--k2b-calendar-accent, var(--k2-n500)) 48%, var(--k2-text)),
+    color-mix(in oklab, var(--k2b-calendar-accent, var(--k2-n500)) 39%, var(--k2-text))
+  );
+}
+/* Move only lightness so the title keeps the event's chroma and hue; the engine clamps it to its display gamut. */
+@supports (color: oklch(from red l c h)) {
+  .sp-cal[data-view] :is(.k2b-calendar-band, .k2b-calendar-month__segment > .k2b-calendar-event, .k2b-calendar-day-list__events li > .k2b-calendar-event) {
+    color: light-dark(
+      oklch(from var(--k2b-calendar-accent, var(--k2-n500)) calc(min(l, 0.465)) c h),
+      oklch(from var(--k2b-calendar-accent, var(--k2-n500)) calc(max(l, 0.705)) c h)
+    );
+  }
+}
+.sp-cal[data-view] .k2b-calendar-event__hint {
+  opacity: 1;
+}
 .sp-cal[data-view] .k2b-calendar-month__segment {
   left: 4px;
   width: calc(var(--k2b-calendar-span) * 100% - 8px);
@@ -330,7 +349,6 @@
   padding: 0 6px;
   border: 0;
   border-radius: 5px;
-  color: color-mix(in srgb, var(--k2b-calendar-accent, var(--k2-n500)) 78%, var(--k2-text));
   background: color-mix(in srgb, var(--k2b-calendar-accent, var(--k2-n500)) 13%, var(--k2-surface));
   font-size: 12px;
 }
@@ -384,7 +402,7 @@
   flex: none;
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
-  opacity: 0.78;
+  color: var(--k2-muted);
 }
 .sp-cal[data-view] .k2b-calendar-event[data-display="marker"] .sp-cal-tm {
   color: var(--k2-n600);
@@ -439,7 +457,7 @@
   border-radius: 0;
 }
 .sp-cal[data-view] .k2b-calendar-week__weekday {
-  color: var(--k2-n500);
+  color: var(--k2-muted);
   font-size: 12px;
 }
 .sp-cal[data-view] .k2b-calendar-week__number {
@@ -479,16 +497,19 @@
   font-size: 11.5px;
 }
 
+/* Free-time labels need a text token on their tinted action surface. */
+.sp-cal[data-view] .k2b-calendar-gap__text {
+  color: var(--k2-muted);
+}
+
 /* bands: a tint of the entry's colour without the start edge; a task: a white marker at its due time, ringed by a
    line, without the dashed line across the day */
 .sp-cal[data-view] .k2b-calendar-band {
   --k2b-calendar-band-edge: 0 0 0 1px var(--k2-surface);
   border-radius: 6px;
-  color: color-mix(in srgb, var(--k2b-calendar-accent) 80%, var(--k2-text));
   background: color-mix(in srgb, var(--k2b-calendar-accent) 14%, var(--k2-surface));
 }
 .sp-cal[data-view] .k2b-calendar-band[data-past="true"] {
-  color: var(--k2-n600);
   background: color-mix(in srgb, var(--k2b-calendar-accent) 7%, var(--k2-surface));
 }
 .sp-cal[data-view] .k2b-calendar-marker__line {

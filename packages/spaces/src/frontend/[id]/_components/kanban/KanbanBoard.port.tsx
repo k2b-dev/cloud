@@ -184,8 +184,7 @@ export default function KanbanBoard(props: Props) {
   const toast = useToast();
   // The page's toaster outlives the board: a new filter or view mounts another one. A failure that arrives after this
   // board is gone shows nothing, and a "Try again" it showed before does nothing once it is gone, so a retry never
-  // runs against a board that no longer exists. k2b-ui gap: v2's `useToast` cannot take a toast back
-  // (packages/ui/src/v2/toast.tsx:17 returns only its id), so the toast stays until its time is up.
+  // runs against a board that no longer exists.
   let gone = false;
   onCleanup(() => {
     gone = true;
@@ -1192,7 +1191,13 @@ export default function KanbanBoard(props: Props) {
     onSuccess: (changed, context) => {
       setOptimisticBuckets(null);
       refreshWorkspace(t.listRefreshFailed);
-      if (context) confirmCompletion({ spaceId: props.spaceId, previous: context.item, changed, currentUserId: props.currentUserId }, t);
+      if (context)
+        confirmCompletion(
+          { spaceId: props.spaceId, previous: context.item, changed, currentUserId: props.currentUserId },
+          t,
+          undefined,
+          toast,
+        );
     },
     onError: (error, context) =>
       retryToast(error.message, () => context && completeCardMutation.mutate({ ...context, item: currentCard(context.item) })),
