@@ -11,6 +11,11 @@
     without a place to break, a very long title and a long page.
   - Numbers follow references/look.md. Values without a v2 token stay numbers and are listed here: detail facts
     label 116 px, context column 400 px from 1680 px, object sign 40 px with radius 6 px.
+    ListGroup's normal one-line box is 43 px (16 + 20 + 6 + 1); fixed here with the text moved down for
+    text-edge rhythm. The primitive has no fixed-height/action prop and its first head is 38 px: port gap.
+    Hero 16/12 and detail sub-head 16/4 are mockup rules; Band is 12/12, Figures 16/16 in the primitives.
+    Section heads follow the primitives: main 14/600, 52 px minimum; context 13/600, 28 px minimum,
+    rather than the requested uniform 13/600, 52 px. NavItem hint needs the release after #5059.
   - A newer token is read with its value as fallback, so the file also works with an older published package.
   - Blocks that become a @k2b/ui primitive in the port carry data-v2="<Part>"; the rest is ported as markup.
 -->
@@ -62,6 +67,9 @@
     .nav a b { margin-left: auto; font-weight: 400; color: var(--k2-subtle); font-variant-numeric: tabular-nums; }
     .nav a[aria-current] { background: var(--k2-app-tint); color: var(--k2-app-text); font-weight: 500; }
     .nav a[aria-current] b { color: var(--k2-app-text); }
+    .nav a:has(.nav-hint) { height: 48px; }
+    .nav-copy { min-width: 0; }
+    .nav-hint { display: block; font: var(--k2-t-meta); color: var(--k2-subtle); white-space: nowrap; }
 
     /* a thing's sign: colour of its kind at 13 %, its symbol in 88 % ink */
     .mk { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 6px;
@@ -70,7 +78,7 @@
 
     /* ── list pane: the statement that answers the screen's question, then rows ── */
     .list { border-right: 1px solid var(--k2-line); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-    .sum { display: flex; align-items: center; gap: 14px; padding: 14px var(--k2-edge) 10px; }
+    .sum { display: flex; align-items: center; gap: 14px; padding: 16px var(--k2-edge) 12px; }
     .hero { font: var(--figure); color: var(--k2-app-text); font-variant-numeric: tabular-nums; letter-spacing: -0.015em; }
     .sum b { display: block; font: var(--k2-t-body); font-weight: 600; }
     .spark { margin-left: auto; display: grid; justify-items: end; gap: 2px; }
@@ -102,10 +110,13 @@
     .row .l > :first-child { flex: 1; min-width: 0; }
     .row:first-child { border-top: 0; }
     .row .l + .l { font: var(--k2-t-meta); }
-    /* Row: --k2-t-row (20 px) over --k2-t-meta (16 px), 8 px padding, --k2-h-row2 minimum. A group parts with the clear line,
-       16 px of air before its head and the head's own weight; the first row under a head has no line */
-    .ghead { display: flex; align-items: baseline; gap: 8px; padding: 16px var(--k2-edge) 6px; border-top: 1px solid var(--k2-line); font: var(--k2-t-row); font-weight: 600; }
-    .ghead:first-child { border-top: 0; padding-top: 12px; }
+    /* Fixed normal ListGroup box, title placed for text gaps ≥ 1.5× before / ≤ 0.75× after the head.
+       The first row under a head has no line; the first head keeps the same height and text position. */
+    .ghead { display: flex; align-items: baseline; gap: 8px; height: 43px; flex: none; padding: 22px var(--k2-edge) 0; border-top: 1px solid var(--k2-line); font: var(--k2-t-row); font-weight: 600; white-space: nowrap; }
+    .ghead:first-child { border-top: 0; padding-top: 23px; }
+    .ghead a { margin-left: auto; font: var(--k2-t-meta); color: var(--k2-text-2); }
+    .ghead a:hover { text-decoration: underline; }
+    .ghead a:focus-visible { outline: 2px solid var(--k2-blue); outline-offset: 2px; }
     .ghead em { font: var(--k2-t-meta); font-style: normal; color: var(--k2-subtle); font-variant-numeric: tabular-nums; }
     .ghead + .row { border-top: 0; }
     .row .mk { grid-row: span 2; align-self: start; margin-top: 1px; }
@@ -166,6 +177,7 @@
     /* Section: --k2-h-status (52 px) head with 8 px top inset; 8 px below the content. */
     .sec h2 { display: flex; align-items: center; gap: 8px; min-height: var(--k2-h-status); padding-top: 8px; font: var(--k2-t-body); font-weight: 600; }
     .sec h2 em { font-style: normal; font-weight: 400; font: var(--k2-t-meta); color: var(--k2-subtle); }
+    .sec h3 { margin: 16px 0 4px; font: var(--k2-t-row); font-weight: 600; }
     .log li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 12px; padding: 8px 0; }
     .log p { color: var(--k2-text-2); }
     .log b { color: var(--k2-text); font-weight: 500; }
@@ -327,7 +339,7 @@
       </header>
       <div class="dcols" data-v2-anchor="detail-body">
         <div class="dmain">
-          <section class="sec"><h2>Daten</h2><dl class="kv" data-v2="Facts"><dt>Standort</dt><dd>Lager 3, Halle Nord</dd><dt>Gerät</dt><dd class="mono">HZ-3-NORD-02</dd><dt>Kontakt</dt><dd class="addr" id="open-contact"></dd></dl></section>
+          <section class="sec"><h2>Daten</h2><dl class="kv" data-v2="Facts"><dt>Standort</dt><dd>Lager 3, Halle Nord</dd><dt>Gerät</dt><dd class="mono">HZ-3-NORD-02</dd></dl><h3>Rückfragen</h3><dl class="kv" data-v2="Facts"><dt>Kontakt</dt><dd class="addr" id="open-contact"></dd></dl></section>
           <section class="sec"><h2>Weg der Anfrage</h2>
             <ol class="steps" data-v2="Steps" aria-label="Weg der Anfrage">
               <li class="step" data-step="done"><span class="step-mark"><i class="ti ti-check"></i></span><span class="step-label">Eingegangen</span><span class="step-meta">Mi. 07:10</span></li>
@@ -418,8 +430,8 @@
     };
     const stateOf = (x) =>
       x.ageDays > 3 ? { word: `seit ${n(x.ageDays)} T.`, tone: "bad" } : x.waiting ? { word: "wartet auf Kunde", tone: "" } : x.today ? { word: "heute antworten", tone: "warn" } : { word: "in Arbeit", tone: "" };
-    const navItem = (icon, label, count, current) =>
-      el("a", { href: "#", dataset: { v2: "Nav.Item" }, ...(current ? { ariaCurrent: "page" } : {}) }, icon, el("span", { dataset: { v2: "Nav.Label" } }, label), !count ? null : el("b", { dataset: { v2: "Nav.Count" } }, n(count)));
+    const navItem = (icon, label, count, current, hint) =>
+      el("a", { href: "#", dataset: { v2: "Nav.Item" }, ...(current ? { ariaCurrent: "page" } : {}) }, icon, el("span", { className: "nav-copy" }, el("span", { dataset: { v2: "Nav.Label" } }, label), hint ? el("span", { className: "nav-hint", dataset: { v2: "Nav.Hint" } }, hint) : null), !count ? null : el("b", { dataset: { v2: "Nav.Count" } }, n(count)));
 
     const states = (location.hash.slice(1) || "default").split("-");
     document.body.dataset.state = states.join(" ");
@@ -433,7 +445,7 @@
     // sidebar: places and teams count what the fixture holds; a failed load shows no counts rather than old ones
     $("places").append(
       navItem(el("i", { className: "ti ti-inbox" }), "Offen", ready ? data.total : undefined, true),
-      navItem(el("i", { className: "ti ti-user" }), "Mir zugewiesen", ready ? data.mine : undefined),
+      navItem(el("i", { className: "ti ti-user" }), "Mir zugewiesen", ready ? data.mine : undefined, false, "Anfragen, die ich beantworte"),
       navItem(el("i", { className: "ti ti-clock" }), "Wartet auf Kunde", ready ? data.waiting : undefined),
       navItem(el("i", { className: "ti ti-check" }), "Erledigt"),
     );
@@ -464,7 +476,7 @@
       for (const [title, holds] of groups) {
         const rows = data.rows.filter(holds);
         if (!rows.length) continue;
-        $("rows").append(el("li", { className: "ghead", dataset: { v2: "ListGroup" } }, title, el("em", {}, n(rows.length))));
+        $("rows").append(el("li", { className: "ghead", dataset: { v2: "ListGroup" } }, title, el("em", {}, n(rows.length)), title === "Heute antworten" ? el("a", { href: "#detail" }, "Ansehen") : null));
         rows.forEach((x) => {
         const s = stateOf(x);
         $("rows").append(
