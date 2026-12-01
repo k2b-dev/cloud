@@ -92,7 +92,7 @@ A year of days as a picture, such as the mails of a mailbox: one column per week
 
 ### Reactions
 
-Reactions to a comment or a message: a chip per emoji with its count, pressed where the reader reacted, and a "+" for another. `onToggle(key)` asks the application to update the reader's reaction. Without it, chips only show. A reaction's `label` names who reacted in its hint.
+Reactions to a comment or a message: a chip per emoji with its count, pressed where the reader reacted, and a "+" for another. `onToggle(key)` asks the application to update the reader's reaction. Without it, chips only show. A reaction's `label` names who reacted in its hint. Emoji and count stand 4 px apart. With a coarse pointer, the chips and add button are visibly 36 px high with 8 px gaps; their hit areas reach 44 px high without overlapping.
 
 `add={{ onPick }}` opens the searchable emoji picker: a popover on wide screens, a sheet on phones. Its data downloads on first open. Search matches English and German names, keywords, and shortcodes. Enter in search picks the first match. Arrow Down from search enters the grid; arrows move between cells, Enter picks, typing returns to search, and Escape closes and returns focus to "+". Loading, no matches, and a failed download with retry have visible states. The add button and search use the inherited English or German locale; `add.label` can name the button differently.
 

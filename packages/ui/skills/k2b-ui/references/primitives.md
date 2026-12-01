@@ -750,7 +750,9 @@ opens the app's own picker at the button. A pick closes the built-in panel
 and calls `onPick(emoji)`. The app owns counts, distinct-emoji limits and
 save errors; at a limit, allow existing emoji and reject new ones in that
 callback. Without `onToggle` the chips are no controls. In a column the
-group stands on the text edge. Touch controls take 44 px without overlapping.
+group stands on the text edge. Emoji and count stand 4 px apart. On a
+coarse pointer, chips and the add button stay visibly 36 px high, with
+8 px gaps; their hit areas reach 44 px high and meet without overlapping.
 
 ### EmojiPicker
 

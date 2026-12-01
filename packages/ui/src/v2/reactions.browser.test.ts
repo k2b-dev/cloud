@@ -22,14 +22,22 @@ for (const width of [1440, 1024, 390])
       const chips = () => group(page).locator(".k2-chip");
       const read = () => chips().evaluateAll((all) => all.map((chip) => `${chip.textContent} ${chip.getAttribute("aria-pressed")}`));
       expect(await read()).toEqual(["👍3 true", "🎉1 false", "👀12 false"]);
-      // the chips and the "+" are controls of one height (28 px, 44 px on touch), on one line here
+      // the chips and the "+" are controls of one height (28 px, 36 px on touch), on one line here
       const boxes = await group(page)
         .locator(":scope > :is(.k2-chip, .k2-btn)")
         .evaluateAll((all) =>
           all.map((part) => [Math.round(part.getBoundingClientRect().height), Math.round(part.getBoundingClientRect().top)]),
         );
-      expect(new Set(boxes.map(([height]) => height))).toEqual(new Set([width < 768 ? 44 : 28]));
+      expect(new Set(boxes.map(([height]) => height))).toEqual(new Set([width < 768 ? 36 : 28]));
       expect(new Set(boxes.map(([, top]) => top)).size).toBe(1);
+      const spacing = await chips().evaluateAll((all) =>
+        all.map((chip) => {
+          const emoji = chip.querySelector(".k2-reaction-emoji")!.getBoundingClientRect();
+          const count = chip.querySelector(".k2-reaction-count")!;
+          return { gap: count.getBoundingClientRect().left - emoji.right, figures: getComputedStyle(count).fontVariantNumeric };
+        }),
+      );
+      expect(spacing).toEqual(Array.from({ length: 3 }, () => ({ gap: 4, figures: "tabular-nums" })));
       // the first chip stands on the text edge of its column, as the comment above it
       const edges = await page.evaluate(() => {
         const words = document.querySelector<HTMLElement>(".k2-sec > .k2-text")!;
@@ -268,3 +276,58 @@ test("a wide touch screen keeps the eight emoji columns at least 44 px wide", as
     { touch: true },
   );
 });
+
+for (const width of [390, 1440])
+  test(`${width} px touch: 36 px reactions have 44 px hit areas that meet without overlapping`, async () => {
+    await harness.withPage(
+      width,
+      async (page) => {
+        const targets = await group(page).evaluate((element) => {
+          const controls = [...element.querySelectorAll<HTMLElement>(":scope > :is(.k2-chip, .k2-btn)")];
+          const ownerAt = (x: number, y: number) => {
+            const found = document.elementFromPoint(x, y)?.closest<HTMLElement>(".k2-chip, .k2-btn");
+            return found ? controls.indexOf(found) : -1;
+          };
+          return controls.map((control, index) => {
+            const box = control.getBoundingClientRect();
+            const hit = getComputedStyle(control, "::after");
+            const next = controls[index + 1]?.getBoundingClientRect();
+            const middle = next ? (box.right + next.left) / 2 : undefined;
+            const y = box.top + box.height / 2;
+            return {
+              height: box.height,
+              hitHeight: Number.parseFloat(hit.height),
+              widthAdded: Number.parseFloat(hit.width) - box.width,
+              above: ownerAt(box.left + box.width / 2, box.top - 4),
+              expected: index,
+              boundary:
+                middle === undefined
+                  ? undefined
+                  : {
+                      gap: next!.left - box.right,
+                      before: ownerAt(middle - 1, y),
+                      after: ownerAt(middle + 1, y),
+                      middle: ownerAt(middle, y),
+                      owners: controls.filter((candidate) => document.elementsFromPoint(middle, y).includes(candidate)).length,
+                    },
+            };
+          });
+        });
+        expect(targets).toHaveLength(4);
+        for (const target of targets) {
+          expect(target.height).toBe(36);
+          expect(target.hitHeight).toBe(44);
+          expect(target.widthAdded).toBeCloseTo(8, 2);
+          expect(target.above).toBe(target.expected);
+          if (target.boundary) {
+            expect(target.boundary.gap).toBe(8);
+            expect(target.boundary.before).toBe(target.expected);
+            expect(target.boundary.after).toBe(target.expected + 1);
+            expect([target.expected, target.expected + 1]).toContain(target.boundary.middle);
+            expect(target.boundary.owners).toBe(1);
+          }
+        }
+      },
+      { touch: true, fonts: true },
+    );
+  });
