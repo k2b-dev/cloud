@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sql } from "@k2b/cloud";
-import { CalendarEventsDataSchema, CalendarListDataSchema, type CloudRuntime } from "@k2b/cloud/contracts";
+import { CALENDAR_SOURCE_MAX_RANGE_MS, CalendarEventsDataSchema, CalendarListDataSchema, type CloudRuntime } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
@@ -205,6 +205,7 @@ const paths = (fixture: Fixture) => ({
   "list with item": `/app/spaces/${fixture.main}?view=list&item=${fixture.item}`,
   settings: `/app/spaces/${fixture.main}/settings`,
   calendar: "/app/spaces/calendar",
+  "calendar month": "/app/spaces/calendar?view=month",
 });
 
 /**
@@ -239,8 +240,15 @@ const STATEMENTS = {
   // +1 for the reader who may delete the Space: one statement counts what deleting takes away (open, done, tags, templates)
   settings: 28,
   calendar: 9,
+  "calendar month": 9,
   // main's v2 administration (#4839): the page, its summary and its Spaces' activity, also at the worst scale
   admin: 17,
+};
+
+/** The source pages the Cloud calendar reads for the days its first picture draws, each one statement (#4637). */
+const CALENDAR_PAGES = {
+  usual: { calendar: 1, "calendar month": 2 },
+  worst: { calendar: 6, "calendar month": 11 },
 };
 
 /**
@@ -251,8 +259,11 @@ const STATEMENTS = {
  * and each Space's colour once, for the port of the mockup, #4711), a Space's settings what deleting it takes away, and
  * the board each column's first page of KANBAN_PAGE_SIZE cards (the approved frame, part of #4690's cut). My work
  * carries its Activity's first page of MY_WORK_ACTIVITY_PAGE entries (the frame's seven); the seed has more of them. A Space view
- * carries no weather any more (the calendar shows none): 60 to 62 B less on each. The worst Cloud calendar carries every
- * entry of its busy week, read page by page (#4637; 143,769 B before, when the stand-in read only the first 100).
+ * carries no weather any more (the calendar shows none): 60 to 62 B less on each. The Cloud calendar carries what its
+ * first picture draws (#4637): the days in view (the week; the month's grid), each entry's title, time and state, and
+ * each calendar's name and colour; an opened entry reads its detail. Its worst week holds 508 entries of 100 Spaces
+ * (840,552 B with four weeks of whole entries; 143,769 B when the stand-in read only the first 100 entries). Fewer
+ * entries per day need "+N" for entries `@k2b/ui`'s calendar is not given, which it cannot show yet.
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
   usual: {
@@ -270,7 +281,8 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     day: 47_363,
     "list with item": 73_275,
     settings: 7_413,
-    calendar: 46_148,
+    calendar: 14_257,
+    "calendar month": 26_617,
     admin: 6_681,
   },
   worst: {
@@ -288,7 +300,8 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     day: 674_539,
     "list with item": 137_265,
     settings: 31_571,
-    calendar: 840_552,
+    calendar: 266_350,
+    "calendar month": 489_739,
     admin: 73_787,
   },
 };
@@ -398,26 +411,29 @@ suite("every Spaces page's first view (integration)", () => {
           calendars: CalendarListDataSchema.parse(await listSourceCalendars({}, sourceContext())).items,
         },
       ]),
-      // Like Core, it follows the source's 100-item pages to the end of the period.
+      // Like Core, it reads at most 31 days per source call and follows the source's 100-item pages to the end of each.
       spyOn(calendarView, "loadCalendarEvents").mockImplementation(async (_c, input) => {
         const items = [];
-        let cursor: string | undefined;
-        do {
-          sourcePages++;
-          const page = CalendarEventsDataSchema.parse(
-            await readSourceEvents(
-              {
-                calendarIds: input.calendars.map((entry) => entry.calendarId),
-                from: input.from,
-                to: input.to,
-                ...(cursor ? { cursor } : {}),
-              },
-              sourceContext(),
-            ),
-          );
-          items.push(...page.items.map((item) => ({ ...item, appId: "spaces" })));
-          cursor = page.next ?? undefined;
-        } while (cursor);
+        for (let start = Date.parse(input.from); start < Date.parse(input.to); start += CALENDAR_SOURCE_MAX_RANGE_MS) {
+          const end = Math.min(start + CALENDAR_SOURCE_MAX_RANGE_MS, Date.parse(input.to));
+          let cursor: string | undefined;
+          do {
+            sourcePages++;
+            const page = CalendarEventsDataSchema.parse(
+              await readSourceEvents(
+                {
+                  calendarIds: input.calendars.map((entry) => entry.calendarId),
+                  from: new Date(start).toISOString(),
+                  to: new Date(end).toISOString(),
+                  ...(cursor ? { cursor } : {}),
+                },
+                sourceContext(),
+              ),
+            );
+            items.push(...page.items.map((item) => ({ ...item, appId: "spaces" })));
+            cursor = page.next ?? undefined;
+          } while (cursor);
+        }
         return { items, sources: [{ appId: "spaces", state: "ok" as const, error: null }] };
       }),
     );
@@ -438,12 +454,18 @@ suite("every Spaces page's first view (integration)", () => {
       const fixture = await seed(scale);
       const result = await measure(fixture, adminCookie);
       results[scale.name] = result;
-      // The Cloud calendar pays one statement per source page: the usual week fits one, the worst week takes several.
-      const calendarPages = result.pages.calendar ?? 0;
-      if (scale === USUAL) expect(calendarPages).toBe(1);
-      else expect(calendarPages).toBeGreaterThan(1);
+      // The Cloud calendar pays one statement per source page of the days it draws, within Core's read budget (at most
+      // 60 calls): the usual week fits one page, the worst week and month take several.
+      expect(result.pages).toMatchObject(CALENDAR_PAGES[scale === USUAL ? "usual" : "worst"]);
+      const pages = (name: keyof typeof CALENDAR_PAGES.usual) =>
+        STATEMENTS[name] + CALENDAR_PAGES[scale === USUAL ? "usual" : "worst"][name];
       // A projection skips a lookup it has no IDs for: no task in the worst day's tray carries a tag.
-      expect(result.statements).toEqual({ ...STATEMENTS, day: scale === USUAL ? 47 : 46, calendar: STATEMENTS.calendar + calendarPages });
+      expect(result.statements).toEqual({
+        ...STATEMENTS,
+        day: scale === USUAL ? 47 : 46,
+        calendar: pages("calendar"),
+        "calendar month": pages("calendar month"),
+      });
       // Every page's islands carry exactly their pinned props.
       expect(result.bytes).toEqual(PROPS_BYTES[scale === USUAL ? "usual" : "worst"]);
       expect(Object.values(result.loading).every((count) => count === 0)).toBe(true);

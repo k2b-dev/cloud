@@ -12,6 +12,8 @@ import {
   type CalendarSourceRead,
   type CalendarSourceView,
   defaultSelection,
+  drawnItem,
+  drawnSource,
   itemKey,
   parseCloudCalendarRoute,
   requestBatches,
@@ -94,9 +96,10 @@ export default ssr<AuthContext>(async (c) => {
       <CloudCalendar
         sidebar={sidebar}
         route={route}
-        sources={sources}
+        // The first picture carries what it draws; an opened entry reads its detail (#4637).
+        sources={sources?.map(drawnSource) ?? null}
         range={range}
-        items={items}
+        items={items.map(drawnItem)}
         reads={reads}
         today={dates.formatDateKey(dates.today(dateConfig), dateConfig)}
         now={new Date(started).toISOString()}
