@@ -42,6 +42,7 @@ declare global {
       calls: () => { key: string; aborted: boolean }[];
       resolve: (index: number, events: CalendarEvent[]) => void;
       reject: (index: number) => void;
+      refreshSnapshot: (title: string) => void;
     };
   }
 }
@@ -117,6 +118,33 @@ export const testCalendarOverflow = (options: { browser: () => Browser; css: str
   };
   const calls = (page: Page, count: number) =>
     page.waitForFunction((count) => window.calendarOverflowFixture.calls().length === count, count);
+
+  if (month)
+    test("month: refreshing events keeps the open day's pending request and loaded list", async () => {
+      const page = await open(true);
+      try {
+        await trigger(page).click();
+        await calls(page, 1);
+        await page.evaluate(() => window.calendarOverflowFixture.refreshSnapshot("Snapshot refreshed while pending"));
+        await page
+          .locator('[data-calendar-day-key="2026-11-05"]')
+          .getByText("Snapshot refreshed while pending", { exact: true })
+          .waitFor();
+        expect(await page.evaluate(() => window.calendarOverflowFixture.calls())).toEqual([{ key: "2026-11-05", aborted: false }]);
+        await page.evaluate(() => window.calendarOverflowFixture.resolveDay(0));
+        await dialog(page).getByText("Lagerbesprechung", { exact: true }).waitFor();
+        await page.evaluate(() => window.calendarOverflowFixture.refreshSnapshot("Snapshot refreshed after loading"));
+        await page
+          .locator('[data-calendar-day-key="2026-11-05"]')
+          .getByText("Snapshot refreshed after loading", { exact: true })
+          .waitFor();
+        expect(await dialog(page).locator("[data-calendar-event]").count()).toBe(17);
+        expect(await dialog(page).getByText("Lagerbesprechung", { exact: true }).count()).toBe(1);
+        expect(await page.evaluate(() => window.calendarOverflowFixture.calls())).toEqual([{ key: "2026-11-05", aborted: false }]);
+      } finally {
+        await page.close();
+      }
+    });
 
   test(`${view}: without a loader, +N keeps its supplied list and makes no requests`, async () => {
     const page = await open(false);

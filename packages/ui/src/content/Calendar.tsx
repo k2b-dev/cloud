@@ -2491,9 +2491,11 @@ const MonthView = (props: {
     if (!element) return;
     if (!current) {
       if (element.matches(":popover-open")) element.hidePopover();
+      setPopoverOpen(false);
       return;
     }
     if (!element.matches(":popover-open")) element.showPopover();
+    setPopoverOpen(element.matches(":popover-open"));
     const focus = untrack(createActive);
     queueMicrotask(() => {
       if (popover() !== current || !element.isConnected) return;
