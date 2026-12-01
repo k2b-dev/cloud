@@ -145,11 +145,29 @@ figures.
 
 ### 4. Rows keep one height
 
-In a table a row is one line: 46 px, its name cell leads with the thing's
-28 px mark and the name in weight 500. A list beside its open detail (a
+In a table a row is one line: `--k2-h-row` (40 px), or
+`--k2-h-row-mark` (44 px) with the thing's mark. A list beside its open detail (a
 queue, an inbox) shows two lines on the desktop: the name, then its meta
-joined by "·". On the phone every row is two lines, 60 px high.
+joined by "·". On the phone every mockup row is two lines, 56 px high.
 Descriptions belong in the detail, not in the row.
+
+Each line of a row has ONE shared text baseline, across its cells and its
+end. Icons and marks centre on the text (its x-height or line centre),
+never on a different font's box. Multi-line cells keep their own lines;
+compare first lines, not a second line to a first.
+
+A row uses at most two type styles: normal plus ONE accent, by colour OR
+weight. Quiet/subtle text is an accent too; do not add quiet units and a
+red semibold state and a mono code to the same row. Keep units the same
+size, only quiet. Numbers use tabular figures, which are not a new style.
+Codes such as `B-05-1` and `EP-2023` use the row's font and size, with
+tabular figures. Monospace is for reading or copying sign by sign, such as
+a `Facts` value with `mono` and `copy`, not for another voice in a row.
+
+Codes and names stay whole: never `EP-20…`. Give the column room, wrap at
+word boundaries, or hide a lesser column at narrow widths. A number is
+never cut. A two-line list keeps the same family and size across each
+line; its quieter second line still counts towards the row's two styles.
 
 ### 5. The open object has a tinted head
 
@@ -208,7 +226,7 @@ Numbers use tabular figures. A count is meta text, never a heading.
 
 ### 9. Dense, not busy
 
-- Head 56 px; a toolbar under it 44 px; a table's column head 36 px
+- Head 56 px; a toolbar under it `--k2-h-bar` (40 px); a table's column head 36 px
   (`--k2-h-columns`) on n50 with clear lines above and below.
 - Detail sections: 4 px above, 14 px below, their head 40 px; facts as a
   grid with a 116 px label column (104 px on the phone), 8 px between
@@ -229,7 +247,7 @@ stacked one under the other.
 - The page's views sit in a 44 px head; there is one search place.
 - The main action floats at the bottom right (48 px high); the end of
   every scrolling column keeps 72 px free, so the last row stands above it.
-- Tables become two-line rows of 60 px with their mark.
+- Tables become two-line rows of 56 px with their mark.
 - The hero stands as figure, chart, exceptions; the object head keeps its
   tint, its facts wrap with 20 px between them.
 - An open object is the page, with its way back.
@@ -272,7 +290,7 @@ fetch failed), the values today, the last fetch. The open source has its
 problem in its tinted head: "Liefert seit 10:40 keine Werte ·
 Zeitüberschreitung nach 15 s, 3 Abrufe in Folge · Alarm an Felix Thal und
 Lena Hartwig", and its latest fetches as a short table with times in
-monospace.
+the row font with tabular figures.
 
 ## When a part is missing
 

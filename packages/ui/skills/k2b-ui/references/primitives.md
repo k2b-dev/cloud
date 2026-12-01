@@ -603,6 +603,13 @@ one.
 
 ### Text
 
+In a row, keep one shared baseline per line and at most two styles: normal
+plus one accent by colour OR weight. Codes such as `B-05-1` use the row
+font with tabular figures; units keep its size, only quiet. Quiet is an
+accent, so do not stack it with red semibold and mono. `mono` belongs in a
+`Facts` value for sign-by-sign reading/copying. Names and codes are never
+cut mid-word: give their column room, wrap or drop a lesser column.
+
 `type`: `meta` 12/16, `row` 13/20 (default), `body` 14/20, `lead` 18/24.
 `weight` (`"strong"` 600, `"medium"` 500 for a state or amount that stands
 out a little), `muted`, `tone` (`ok`, `warn`, `bad`, `ai`, `draft`, and

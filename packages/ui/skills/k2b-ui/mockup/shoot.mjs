@@ -5,7 +5,7 @@
 // label=hash (`01-list=default`) names its images by the label, for numbered frames in a review gallery.
 // Needs Playwright with Chromium, pinned so every agent sees the same rendering
 // (`npm i -D playwright@1.65.1 && npx playwright install chromium`). It stops when a font did not load and warns
-// when the lines have no rhythm (one weight for all, or the same air above every line). Writes
+// when the lines have no rhythm, row baselines drift or a row mixes more than two type styles. Writes
 // <name>-<state>-<theme>-<width>.png (or <label>-<theme>-<width>.png), the naming a review gallery groups by theme and
 // width.
 import { mkdirSync } from "node:fs";
@@ -123,6 +123,93 @@ try {
           return findings;
         });
         for (const finding of rhythm) console.warn(`${label} ${width}: rhythm: ${finding}`);
+        // Row type (look.md rule 4): compare actual baselines, not the top of differently sized font boxes. Each
+        // text run gets a temporary inline wrapper with a zero-size baseline probe. It preserves an anonymous flex
+        // text item's role too. A probe's bottom edge IS its baseline; no canvas ascent estimate is needed. Runs
+        // that wrap are skipped; separate lines in a list are compared within their overlapping line-box bands.
+        const rowType = await page.evaluate(() => {
+          const findings = [];
+          const canvas = document.createElement("canvas");
+          const context = canvas.getContext("2d", { willReadFrequently: true });
+          const colourBucket = (colour) => {
+            context.clearRect(0, 0, 1, 1);
+            context.fillStyle = colour;
+            context.fillRect(0, 0, 1, 1);
+            const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+            // Neutral inks remain distinct: quiet/subtle is an accent, not another spelling of normal. Coloured
+            // inks share a hue bucket, so equivalent CSS colour syntaxes and tiny rounding differences agree.
+            const max = Math.max(r, g, b),
+              min = Math.min(r, g, b);
+            if (max - min < 20) return `neutral-${Math.round((r + g + b) / 3 / 24)}`;
+            let hue = max === r ? (g - b) / (max - min) : max === g ? 2 + (b - r) / (max - min) : 4 + (r - g) / (max - min);
+            hue = (hue * 60 + 360) % 360;
+            return `hue-${Math.round(hue / 30) % 12}`;
+          };
+          for (const row of document.querySelectorAll('[data-v2^="Row"], table tr')) {
+            if (!row.checkVisibility({ visibilityProperty: true }) || row.closest("thead, tfoot")) continue;
+            const runs = [];
+            const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+            const nodes = [];
+            while (walker.nextNode()) nodes.push(walker.currentNode);
+            for (const node of nodes) {
+              const parent = node.parentElement;
+              if (
+                !node.textContent.trim() ||
+                !parent.checkVisibility({ visibilityProperty: true }) ||
+                parent.closest('svg, .ti, .mk, .av, [aria-hidden="true"], [data-v2^="Mark"], [data-v2^="Avatar"]')
+              )
+                continue;
+              // Nested rows belong to themselves, never to an outer row as well.
+              if (parent.closest('[data-v2^="Row"], tr') !== row) continue;
+              const range = document.createRange();
+              range.selectNodeContents(node);
+              const rects = [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0);
+              if (rects.length !== 1) continue;
+              const rect = rects[0];
+              const style = getComputedStyle(parent);
+              const wrapper = document.createElement("span");
+              const probe = document.createElement("span");
+              probe.style.cssText = "display:inline-block;width:0;height:0;padding:0;margin:0;border:0;vertical-align:baseline";
+              node.replaceWith(wrapper);
+              wrapper.append(node, probe);
+              const baseline = probe.getBoundingClientRect().top;
+              wrapper.replaceWith(node);
+              runs.push({
+                top: rect.top,
+                bottom: rect.bottom,
+                baseline,
+                style: [style.fontFamily, style.fontSize, style.fontWeight, colourBucket(style.color)].join("|"),
+              });
+            }
+            if (runs.length < 2) continue;
+            const name = row.id || row.textContent.trim().replace(/\s+/g, " ").slice(0, 70);
+            const lines = [];
+            for (const run of runs.sort((a, b) => a.top - b.top)) {
+              // Compare the intersection, not a transitive chain: the bottom of a large font on line one must not
+              // join the small font on line two. Font-size differences on the same line still overlap.
+              let line = lines.find((line) => Math.min(line.bottom, run.bottom) - Math.max(line.top, run.top) > 1);
+              if (!line) {
+                line = { top: run.top, bottom: run.bottom, baselines: [] };
+                lines.push(line);
+              }
+              line.top = Math.max(line.top, run.top);
+              line.bottom = Math.min(line.bottom, run.bottom);
+              line.baselines.push(run.baseline);
+            }
+            const spread = Math.max(...lines.map((line) => Math.max(...line.baselines) - Math.min(...line.baselines)));
+            if (spread > 1)
+              findings.push(
+                `in "${name}" text baselines differ by ${spread.toFixed(2)} px; share one baseline per line and centre icons on its text`,
+              );
+            const styles = new Set(runs.map((run) => run.style));
+            if (styles.size > 2)
+              findings.push(
+                `in "${name}" ${styles.size} type styles; use normal plus one accent by colour OR weight (quiet counts too), row-font codes and same-size units`,
+              );
+          }
+          return findings;
+        });
+        for (const finding of rowType) console.warn(`${label} ${width}: row type: ${finding}`);
         await page.screenshot({ path: `${out}/${label}-${theme}-${width}.png` });
       }
       await page.close();

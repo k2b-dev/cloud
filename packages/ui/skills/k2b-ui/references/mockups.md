@@ -43,6 +43,13 @@ A mockup ports mechanically when it already speaks the library's language.
   30/34 once per screen), weights 400, 500 and 600, 1 px lines in two
   weights. A number without a token stays a number: list it with its reason
   in a comment at the top of the mockup's CSS.
+- **One baseline, two styles per row.** Normal plus one accent by colour
+  OR weight (quiet is an accent too). Codes use the row font with tabular
+  figures; units stay the same size, only quiet. Reserve `--k2-font-mono`
+  for sign-by-sign reading/copying in a `Facts` value. Centre icons on the
+  text. Never cut names or codes mid-word: make room, wrap or hide a lesser
+  column. Mark rows `data-v2="Row"`; `shoot.mjs` warns on baseline drift
+  over 1 px per line or more than two type styles across the row.
 - **The structure it will have.** One root per screen with a short scope
   class (`.ao`), short class names for its blocks. Draw the frame at the
   sizes of `Workspace`, `Nav`, `Pane` and the head `Bar`. Mark every block
