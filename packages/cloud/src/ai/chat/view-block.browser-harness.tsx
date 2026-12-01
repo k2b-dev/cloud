@@ -29,7 +29,7 @@ render(
         onOpenReference: (title, ref) => opened.push({ title, ref }),
       }}
     >
-      <For each={blocks()}>{(block) => <PresentToolBlock block={block} />}</For>
+      <For each={blocks()}>{(block) => <PresentToolBlock block={block} turnId="turn-1" live={false} />}</For>
       <For each={charts()}>
         {(args) => (
           <div data-tool-chart>

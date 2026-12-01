@@ -179,7 +179,9 @@ export function schemaChangeSuite(host: Host) {
       await apply(base, withTables(1, note));
       const id = await base.insert(anna, "visit", { report: "x".repeat(5000), done: true, at: "2026-11-30T09:15:00Z", mail: "mail:42" });
       expect(await base.get("visit", id)).toMatchObject({ done: true, at: "2026-11-30T09:15:00Z", mail: "mail:42" });
-      expect(await code(base.insert(anna, "visit", { done: 2 }))).toBe("check");
+      // Grids refuses a number for Ja/Nein itself; the base refuses it from SQL that does not come from Grids.
+      expect(await code(base.insert(anna, "visit", { done: 2 }))).toBe("value");
+      expect(await code(base.tx(anna, [{ sql: "INSERT INTO visit (done) VALUES (2)" }]))).toBe("check");
       expect(await code(base.insert(anna, "visit", { at: "2026-11-30" }))).toBe("check");
       expect(await code(base.insert(anna, "visit", { at: "2026-11-30T09:15:00+01:00" }))).toBe("check");
       expect((await base.get("visit", await base.insert(anna, "visit", { done: false })))!.done).toBe(false);
@@ -287,6 +289,34 @@ export function schemaChangeSuite(host: Host) {
       expect(base.schema.tables).toEqual([]);
       // The guard against deleting running numbers is back for every other write.
       expect(await base.store.query("SELECT count(*) AS n FROM sqlite_master WHERE name = 'grids_sequences_keep'")).toEqual([{ n: 1 }]);
+    });
+
+    test("a write built from an older schema is refused by the base, also from another process", async () => {
+      const { base } = await seeded();
+      const stale = await GridsBase.open(base.store, frozenClock());
+      await apply(
+        base,
+        withTables(base.schema.version, withFields(customers, [...customers.fields, { name: "phone", type: "text" }]), orders),
+      );
+      expect(await code(stale.insert(anna, "customer", { name: "Ida" }))).toBe("schema_changed");
+      expect(await code(base.insert(anna, "customer", { name: "Ida", phone: "0711" }))).toBe("ok");
+      // The marker a write leaves is gone afterwards: a schema change and the next write run as before.
+      expect(await base.store.query("SELECT count(*) AS n FROM grids_meta WHERE key = 'expect'")).toEqual([{ n: 0 }]);
+    });
+
+    test("a base made before the schema guard gets it when it is opened, before its first write", async () => {
+      const { base } = await seeded();
+      await base.store.transaction([{ sql: "DROP TRIGGER grids_context_schema" }]);
+      const stale = await GridsBase.open(base.store, frozenClock());
+      expect(await base.store.query("SELECT count(*) AS n FROM sqlite_master WHERE name = 'grids_context_schema'")).toEqual([{ n: 1 }]);
+      await apply(
+        base,
+        withTables(base.schema.version, withFields(customers, [...customers.fields, { name: "phone", type: "text" }]), orders),
+      );
+      expect(await code(stale.insert(anna, "customer", { name: "Ida" }))).toBe("schema_changed");
+      // Opening a base that has it changes nothing.
+      await GridsBase.open(base.store, frozenClock());
+      expect(await base.store.query("SELECT count(*) AS n FROM sqlite_master WHERE name = 'grids_context_schema'")).toEqual([{ n: 1 }]);
     });
 
     test("a change based on an older schema is refused", async () => {

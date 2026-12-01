@@ -7,6 +7,10 @@ export const SEQUENCES_KEEP =
   "CREATE TRIGGER grids_sequences_keep BEFORE DELETE ON grids_sequences BEGIN SELECT RAISE(ABORT, 'grids:sequence'); END";
 
 /**
+ * Everything Grids needs lives in the base file. rsql reserves "_" names, so
+ * Grids reserves "grids_" and never lets a table or field start with it.
+ */
+/**
  * How long a restore marker holds without being renewed. The restore renews it every quarter of that (30 s). A write,
  * and so the renewal, waits while rsql copies the base: measured on the test VM, 0.7 s for 256 MiB and 3.6 s for 1 GiB
  * (the default `grids.v2_base_bytes`), so this holds for bases far larger than the default. Should a copy ever take
@@ -18,18 +22,22 @@ export const holdFloor = `strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${HOLD_SECONDS
 
 /**
  * Every write sets the actor context first (the stamp triggers refuse a row write without it). While a restore
- * holds the base, that first step is refused, so a write fails visibly instead of landing in a copy that is
- * about to be replaced. The marker is `<time>|<token>`: the restore renews it while it runs, and one that was not
- * renewed for `HOLD_SECONDS` is a crashed restore and holds nothing.
+ * holds the base, that first step is refused in the write's own transaction, so a write fails visibly instead of
+ * landing in a copy that is about to be replaced. The marker is `<time>|<token>`: the restore renews it while it runs,
+ * and one that was not renewed for `HOLD_SECONDS` is a crashed restore and holds nothing.
  */
-export function restoreGuard(ifNotExists: "" | "IF NOT EXISTS "): string {
+export function restoreGuard(ifNotExists = "") {
   return `CREATE TRIGGER ${ifNotExists}grids_context_restoring BEFORE UPDATE ON grids_context WHEN NEW.actor IS NOT NULL AND EXISTS (SELECT 1 FROM grids_meta WHERE key = 'restoring' AND value > ${holdFloor}) BEGIN SELECT RAISE(ABORT, 'grids:restoring'); END`;
 }
 
 /**
- * Everything Grids needs lives in the base file. rsql reserves "_" names, so
- * Grids reserves "grids_" and never lets a table or field start with it.
+ * A write names the schema version it was computed against (`expect`); after a schema change it no longer fits. Bases
+ * made before the guard existed get it when they are opened (`IF NOT EXISTS `).
  */
+export function schemaGuard(ifNotExists = "") {
+  return `CREATE TRIGGER ${ifNotExists}grids_context_schema BEFORE UPDATE ON grids_context WHEN NEW.actor IS NOT NULL AND EXISTS (SELECT 1 FROM grids_meta WHERE key = 'expect') AND (SELECT value FROM grids_meta WHERE key = 'expect') IS NOT CAST(json_extract((SELECT value FROM grids_meta WHERE key = 'schema'), '$.version') AS TEXT) BEGIN SELECT RAISE(ABORT, 'grids:schema_changed'); END`;
+}
+
 export const metaTables: string[] = [
   `CREATE TABLE grids_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT`,
   // One row. Each Grids transaction sets the actor first and clears it last, so
@@ -51,7 +59,8 @@ export const metaTables: string[] = [
   SEQUENCES_KEEP,
   `CREATE TRIGGER grids_audit_no_update BEFORE UPDATE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
   `CREATE TRIGGER grids_audit_no_delete BEFORE DELETE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
-  restoreGuard(""),
+  schemaGuard(),
+  restoreGuard(),
 ];
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;

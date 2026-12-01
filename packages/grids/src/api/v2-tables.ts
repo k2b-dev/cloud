@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { addTable, changeFields, previewFields, removeTable, renameTable, tableConfig } from "../v2/tables";
+import v2RecordsApi from "./v2-records";
 import { v } from "./validator";
 
 /** The fields of a table as the v2 screens edit them (`frontend/v2/model.ts`); names are labels, not identifiers. */
@@ -237,6 +238,7 @@ const v2TablesApi = new Hono<AuthContext>()
         await changeFields(id, table, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
       );
     },
-  );
+  )
+  .route("/:table/records", v2RecordsApi);
 
 export default v2TablesApi;

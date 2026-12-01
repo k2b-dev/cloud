@@ -48,9 +48,9 @@ for (const width of [1440, 1024, 390])
       const zone = page.getByRole("group", { name: "Gefahrenbereich" });
       const found = await zone.evaluate((frame) => {
         const style = getComputedStyle(frame);
-        const head = frame.closest(".k2-sec")!.querySelector<HTMLElement>(".k2-sh h3, .k2-sh")!;
+        const head = frame.closest(".k2-sec")!.querySelector<HTMLElement>(".k2-sh h2, .k2-sh")!;
         const headText = document.createRange();
-        headText.selectNodeContents(head.querySelector("h3") ?? head);
+        headText.selectNodeContents(head.querySelector("h2") ?? head);
         const rows = [...frame.querySelectorAll<HTMLElement>(":scope > .k2-danger-row")];
         return {
           edge: Math.round(frame.getBoundingClientRect().left) === Math.round(headText.getBoundingClientRect().left),

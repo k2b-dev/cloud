@@ -1,7 +1,7 @@
 import { connectRsql, RsqlTransportError } from "@k2b/cloud/services/rsql";
 import { HOLD_SECONDS } from "../engine/ddl";
 import { unwrap } from "../engine/rsql-store";
-import { claimRestore, holdForRestore, releaseRestore, staleBackups } from "../engine/schema-change";
+import { claimRestore, currentBackup, holdForRestore, releaseRestore } from "../engine/schema-change";
 import { type BaseStore, GridsDbError, type Host, type Result, type Statement } from "../engine/store";
 
 /**
@@ -45,9 +45,6 @@ class PlatformBase implements BaseStore {
   transaction(statements: Statement[]): Promise<Result[]> {
     return transport(async () => unwrap(present(await this.db.query.transaction(statements)), "unavailable").results as Result[]);
   }
-  async removeCopy(name: string) {
-    await this.host.remove(name, { backup: false });
-  }
   query(sql: string, params: Statement["params"] = []) {
     return transport(
       async () => (unwrap(present(await this.db.query.run({ sql, params })), "unavailable") as { data: Record<string, unknown>[] }).data,
@@ -77,11 +74,12 @@ export async function baseBytes(id: string): Promise<number> {
 export class PlatformHost implements Host {
   readonly kind = "platform";
   constructor(private readonly bytes: () => Promise<number>) {}
-  private database(id: string) {
-    return transport(() => connectRsql(GRIDS_RSQL_BUDGETS).database(id));
+  private database(id: string, signal?: AbortSignal) {
+    return transport(() => connectRsql(GRIDS_RSQL_BUDGETS).database(id, { signal }));
   }
-  async open(id: string): Promise<BaseStore> {
-    return new PlatformBase(id, await this.database(id), this);
+  /** `signal` ends every request of the store, for work with a deadline of its own. */
+  async open(id: string, signal?: AbortSignal): Promise<BaseStore> {
+    return new PlatformBase(id, await this.database(id, signal), this);
   }
   async create(id: string): Promise<BaseStore> {
     const db = await this.database(id);
@@ -94,15 +92,46 @@ export class PlatformHost implements Host {
     throw new GridsDbError("import is not available yet", "unavailable");
   }
   /**
-   * Puts the base's backup in its place. The current state is copied aside first and becomes the new backup, so a
-   * restore can itself be undone; the base is replaced only once that copy exists, and gets it back when the
-   * backup cannot be copied in. Base and backup are held first: a write meanwhile is refused ("restoring"), never
-   * lost; the restored base stays held until the restore is recorded as a version.
+   * Every copy of a base (its backups and what an interrupted change or restore left), complete and in order: the
+   * platform records each before it exists and forgets it once it is gone, so nothing is missed and nothing guessed.
+   */
+  async copies(id: string): Promise<string[]> {
+    const handle = connectRsql(GRIDS_RSQL_BUDGETS);
+    const all: string[] = [];
+    for (let page = await transport(() => handle.objects(`${id}:`)); page.length; ) {
+      all.push(...page);
+      page = await transport(() => handle.objects(`${id}:`, { after: page.at(-1) }));
+    }
+    return all;
+  }
+
+  /**
+   * Keeps one backup: every copy but the one the base's newest change names goes, at most `limit` per call and
+   * within `signal`, so a cleanup that missed some catches up on the next. It lists only the first `limit + 1`
+   * copies, one of which may be the one it keeps. A base it cannot read keeps everything: never guess.
+   */
+  async cleanBackups(id: string, opts: { limit?: number; signal?: AbortSignal; paused?: () => Promise<void> } = {}): Promise<void> {
+    const limit = opts.limit ?? 20;
+    const keep = await currentBackup(await this.open(id, opts.signal));
+    await opts.paused?.();
+    const first = await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).objects(`${id}:`, { limit: limit + 1, signal: opts.signal }));
+    const stale = first.filter((name) => name !== keep).slice(0, limit);
+    for (const name of stale) {
+      opts.signal?.throwIfAborted();
+      await this.remove(name, { backup: false, signal: opts.signal });
+    }
+  }
+
+  /**
+   * Puts the base's backup (the one its newest change names) in its place; the state it replaces becomes the backup
+   * of the restore's `version`, so a restore can itself be undone. Base and backup are held first: a write meanwhile
+   * is refused ("restoring") in its own transaction, never lost, and the restored base stays held until the restore
+   * is recorded. The base is replaced only after that copy exists and the hold is still this restore's; when the
+   * backup cannot be copied in, the base gets its state back. The backup it replaced goes with the next cleanup.
    */
   async restore(id: string, token: string, version: number, claim = claimRestore): Promise<string> {
     const base = await this.open(id);
-    // The backup the base's newest change names; a missing one refuses here, before anything changes.
-    const [slot] = await staleBackups(base, null, 0);
+    const slot = await currentBackup(base);
     if (!slot) throw new GridsDbError("the base has no backup", "no_backup");
     const backup = await this.open(slot);
     await backup.query("SELECT 1");
@@ -112,58 +141,43 @@ export class PlatformHost implements Host {
     // The hold is renewed while the copies run; a renewal that fails shows at the claim before the swap.
     const beat = setInterval(() => void claim(base, token).catch(() => undefined), (HOLD_SECONDS * 1000) / 4);
     try {
-      await this.swap(id, token, base, claim, slot, target);
+      await this.copy(id, target);
+      // Right before the base goes, the hold must still be this restore's: a lapsed hold may have let a write in
+      // after the copy above, so the restore stops here and the base stays as it is.
+      if (!(await claim(base, token))) {
+        await this.remove(target, { backup: false });
+        // Only this restore's own hold goes: the base takes writes again at once, another restore keeps its own.
+        for (const store of [base, backup]) await releaseRestore(store, token);
+        throw new GridsDbError("the hold on the base lapsed before the swap", "restore_lapsed");
+      }
+      await this.remove(id, { backup: false });
+      try {
+        await this.copy(slot, id);
+      } catch (error) {
+        await this.copy(target, id);
+        await releaseRestore(await this.open(id), token);
+        throw error;
+      }
     } finally {
       clearInterval(beat);
     }
     return target;
   }
 
-  /** Swaps the backup `slot` into the base; the state it replaces becomes the backup `target`. */
-  private async swap(id: string, token: string, base: BaseStore, claim: typeof claimRestore, slot: string, target: string) {
-    const aside = `${id}:restore`;
-    await this.remove(aside, { backup: false });
-    const copy = async (from: string, to: string) => {
-      const source = await this.database(from);
-      await transport(async () => unwrap(await source.duplicate(to), "unavailable"));
-    };
-    await copy(id, aside);
-    // Right before the base goes, the hold must still be this restore's: a lapsed hold may have let a write in
-    // after the copy above, so the restore stops here and the base stays as it is.
-    if (!(await claim(base, token))) {
-      await this.remove(aside, { backup: false });
-      // Release only this restore's own hold: the base takes writes again at once, another restore keeps its own.
-      for (const store of [base, await this.open(slot)]) await releaseRestore(store, token);
-      throw new GridsDbError("the hold on the base lapsed before the swap", "restore_lapsed");
-    }
-    await this.remove(id, { backup: false });
-    try {
-      await copy(slot, id);
-    } catch (error) {
-      await copy(aside, id);
-      await releaseRestore(await this.open(id), token);
-      throw error;
-    }
-    await this.remove(slot, { backup: false });
-    await this.remove(target, { backup: false });
-    await copy(aside, target);
-    await this.remove(aside, { backup: false });
+  /** Copies the namespace `from` to `to`; a leftover copy under `to` is no copy anyone refers to. */
+  private async copy(from: string, to: string) {
+    const source = await this.database(from);
+    await this.remove(to, { backup: false });
+    await transport(async () => unwrap(await source.duplicate(to), "unavailable"));
   }
 
-  /** Removes the namespace and the base's backup; a namespace that is already gone counts as removed. */
-  async remove(id: string, opts = { backup: true }): Promise<void> {
-    // Every copy the base ever named goes with it, the one an interrupted next change may have left, and the copy an
-    // aborted restore left aside.
-    if (opts.backup) {
-      const base = await this.open(id);
-      const named = await staleBackups(base, null, 200).catch(() => []);
-      const [version] = await base
-        .query("SELECT json_extract(value, '$.version') AS v FROM grids_meta WHERE key = 'schema'")
-        .catch(() => []);
-      const next = typeof version?.v === "number" ? [backupOf(id, `v${version.v + 1}`)] : [];
-      for (const copy of [...named, ...next, `${id}:restore`]) await this.remove(copy, { backup: false });
-    }
-    const db = await this.database(id);
+  /**
+   * Removes a base with every copy of it; a namespace already gone counts as removed. Any copy that cannot go fails
+   * the whole removal, so the caller keeps the base's entry and tries again.
+   */
+  async remove(id: string, opts: { backup: boolean; signal?: AbortSignal } = { backup: true }): Promise<void> {
+    if (opts.backup) for (const name of await this.copies(id)) await this.remove(name, { backup: false, signal: opts.signal });
+    const db = await this.database(id, opts.signal);
     const result = await transport(() => db.remove());
     if (!result.ok && result.status !== 404) unwrap(result, "unavailable");
   }

@@ -412,11 +412,20 @@ transport byte budget; follow `nextBefore` until null. Decision receipts survive
 of transient platform approval requests. An undecided expired request has
 `status: "expired"`; submit again to request a new review.
 
-`core.code.pause` at the Code target pauses future execution of the active version.
+`core.code.pause` at the Code target manually pauses its automations: schedules,
+events and manual automation runs cannot start or make further calls. Its pages
+and routes remain reachable, and route runs may read and write through
+capabilities and the Code database under the existing approval, mandate and
+access checks. During a manual pause, route runs can also write to the owner's
+chat under the same chat policy and budget checks; automation runs cannot.
+Only a pause with `pauseReason: "manual"` permits this; policy
+pauses and revoked active versions keep pages unavailable.
 `core.code.resume` at the same target checks current policy and live approval evidence
-before resuming that same version. Events arriving during the pause are not
-replayed. A pending newer version remains pending. Cloud administrators and
-Code editors may pause or resume with write authority; phone sessions cannot.
+before resuming that version's automations. Events arriving during the pause are not
+replayed. Event runs already queued when automations are paused fail and can be
+retried from the delivery list after resume. A pending newer version remains pending.
+Cloud administrators and Code editors may pause or resume with write authority;
+phone sessions cannot.
 Their reviews name the Code and exact active version, show the state change and
 explain how future events are handled. Resume also checks current approval and
 policy before presenting that change.

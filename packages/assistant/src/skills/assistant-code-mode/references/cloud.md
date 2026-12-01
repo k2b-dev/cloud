@@ -174,14 +174,10 @@ type ChartOptions =
 type ChartKind =
   | "waterfall" | "area" | "bar" | "hbar" | "funnel" | "line" | "scatter" | "pie" | "donut" | "histogram"
   | "gauge" | "sparkline" | "boxplot" | "heatmap" | "barGauge" | "stat" | "treemap" | "pareto" | "bubble" | "radar";
-type ViewRef = { path: string; title: string; subtitle?: string } & (
-  | { view: "chart"; kind: ChartKind }
-  | { view: "group"; linkX: boolean; layout: "stack" | "grid"; charts: { kind: ChartKind; title: string; subtitle?: string }[] }
-  | { view: "table"; rows: number; columns: number; footer: boolean }
-  | { view: "explorer"; rows: number; columns: number; views: { id: string; label: string; kind: "bar" | "line" | "scatter" | "heatmap" }[]; step: boolean; filter: boolean; compare: boolean }
-  | { view: "stats"; items: { label: string; sparkline: boolean; sub: boolean; delta: boolean }[] }
-  | { view: "details"; items: number; fields: { label: string; ref: boolean; chars: number }[] }
-);
+/** A saved view: its path for present({path}), the first block's title and what the person sees, without values. */
+type ViewRef = { path: string; title?: string; summary: string };
+type ExplorerRef = { path: string; view: "explorer"; title: string; subtitle?: string; rows: number; columns: number;
+  views: { id: string; label: string; kind: "bar" | "line" | "scatter" | "heatmap" }[]; step: boolean; filter: boolean; compare: boolean };
 type ViewBase = { title: string; subtitle?: string };
 type ViewAxis = { label?: string; domain?: [number, number]; ticks?: number; scale?: "linear" | "log" };
 type ViewPoint = { x: number | string; y: number };
@@ -202,18 +198,33 @@ type ViewChartSpec =
   | (ViewHistogram & ({ data: number[] } | { rows: ViewRows; value: string }))
   | (ViewBase & { kind: "gauge"; value: number; min?: number; max?: number; label?: string; unit?: string });
 // boxplot, heatmap, barGauge, stat, formats, references, thresholds and series style/role: views.md.
-type ViewGroupSpec = ViewBase & { charts: ViewChartSpec[]; linkX?: boolean; layout?: "stack" | "grid" };
-type ViewFormat = { unit?: string; decimals?: number; compact?: boolean } & (
+type ViewFormat = { decimals?: number; compact?: boolean } & (
   | { style: "currency"; currency: string }
   | { style?: "number" | "percent"; currency?: never }
 );
-type ViewColumn = { id: string; label?: string; type?: "text" | "number" | "date" | "datetime" | "ref"; format?: ViewFormat };
-type ViewTableSpec = ViewBase & {
-  rows: ViewRows;
-  columns?: (string | ViewColumn)[];
-  footer?: Record<string, unknown>;
-  sort?: { column: string; direction: "asc" | "desc" };
-};
+type ViewPath = string[];
+/** The blocks an app's result uses; fields and limits: views.md. Dates become the run's wall clock. */
+type ViewBlock =
+  | { kind: "Section"; title: string; description?: string; icon?: string; color?: "zinc" | "blue" | "emerald" | "amber" | "red"; children: ViewBlock[] }
+  | { kind: "Text"; text: string; format?: "markdown" }
+  | { kind: "Heading"; text: string; level?: 2 | 3 | 4 }
+  | { kind: "Notice"; tone: "info" | "success" | "warning" | "danger"; title: string; text?: string }
+  | { kind: "Stats"; items: { label: string; value: number | string | null; format?: ViewFormat; icon?: string;
+      delta?: { value: number; unit?: "points"; better?: "up" | "down" }; compare?: { label: string; value: number };
+      note?: string; trend?: number[] }[] }
+  | { kind: "Detail"; title: string; items: { label: string; value: string | number | boolean | Date | null;
+      before?: string | number | boolean | Date | null; format?: ViewFormat }[] }
+  | { kind: "Table"; title: string; subtitle?: string; rows: ViewRows; empty?: string; search?: boolean; rowHref?: ViewPath;
+      columns: { path: ViewPath; label: string; format?: ViewFormat; priority?: 1 | 2 | 3;
+        type?: "text" | "number" | "date" | "datetime" | "status" | "bar" | "amount" | "flow" | "delta";
+        states?: Record<string, { label: string; tone: "info" | "ok" | "warning" | "error" | "degraded" | "running" | "neutral" }> }[] }
+  | { kind: "Chart"; description: ChartOptions; width?: "third" | "half" | "twoThirds" | "full" }
+  | { kind: "Cards"; title: string; items: ViewRows; card: { id: ViewPath; title: ViewPath; subtitle?: ViewPath;
+      facts?: { label: string; value: ViewPath }[]; href?: ViewPath } }
+  | { kind: "Link"; label: string; href: string }
+  | { kind: "Choice"; id: string; title: string; description?: string; mode: "one" | "many"; options: ViewRows;
+      option: { id: ViewPath; title: ViewPath; subtitle?: ViewPath }; submit: string };
+type ViewColumn = { id: string; label?: string; type?: "text" | "number" | "date" | "datetime" | "ref"; format?: ViewFormat & { unit?: string } };
 type ViewExplorerChart = { id: string; label: string } & (
   | { kind: "bar"; x: string; y: string }
   | { kind: "line" | "scatter"; x: string; y: string | string[]; series?: string }
@@ -225,25 +236,14 @@ type ViewExplorerSpec = ViewBase & {
   views: ViewExplorerChart[];
   controls?: { filter?: string; step?: string; compare?: boolean };
 };
-type ViewReference = { type: string; id: string; title?: string };
-type ViewStatsSpec = ViewBase & { items: {
-  label: string; value: number | string; format?: ViewFormat; sub?: string;
-  delta?: number; better?: "up" | "down"; sparkline?: number[];
-}[] };
-type ViewDetailsSpec = ViewBase & { items: {
-  label: string; value?: string | number | Date | null | ViewReference;
-  type?: "text" | "number" | "date" | "datetime" | "ref"; format?: ViewFormat;
-}[] };
-/** Script runs only. Server validates every saved spec. */
+/** Script runs only. Server validates every saved view. */
 interface CloudView {
+  /** One block or several as one view: the blocks an app's result uses. */
+  (blocks: ViewBlock | ViewBlock[]): Promise<ViewRef>;
+  /** One Chart block, from a description or from rows. */
   chart(spec: ViewChartSpec): Promise<ViewRef>;
-  /** 2..6 related charts under one heading. */
-  group(spec: ViewGroupSpec): Promise<ViewRef>;
-  table(spec: ViewTableSpec): Promise<ViewRef>;
-  stats(spec: ViewStatsSpec): Promise<ViewRef>;
-  details(spec: ViewDetailsSpec): Promise<ViewRef>;
   /** One dataset with local filtering, steps and comparison; see views.md. */
-  explorer(spec: ViewExplorerSpec): Promise<ViewRef>;
+  explorer(spec: ViewExplorerSpec): Promise<ExplorerRef>;
 }
 
 // ---------------------------------------------------------------- money
@@ -383,7 +383,7 @@ interface Cloud {
   html(strings: TemplateStringsArray, ...values: unknown[]): Html;
   /** Chart markup in Cloud colors for innerHTML, cloud.html or PDF HTML. */
   chart(options: ChartOptions): Html;
-  /** Script runs only: validated, file-backed charts, groups, tables, stats, details and explorers shown with present({path}). */
+  /** Script runs only: validated, file-backed views of blocks, charts and explorers shown with present({path}). */
   view: CloudView;
   money: CloudMoney;
   pdf: CloudPdf;
@@ -410,7 +410,7 @@ type RunFile = { path: string; size: number; type: string; file(): Promise<File>
 /**
  * Script mode (one-off chat scripts): a JS module whose default
  * export receives the JSON input and returns JSON. Logs come from `console.*`,
- * files from `cloud.download`, view references from `cloud.view.*`.
+ * files from `cloud.download`, view references from `cloud.view`.
  */
 type Script = (
   input: Json | null,

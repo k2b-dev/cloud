@@ -582,6 +582,7 @@ const code = (
   state: status === "waiting" ? "active" : status,
   status,
   pauseReason,
+  pausedByName: null,
   lastRun: lastRun ? { at: lastRun, state: "succeeded" } : null,
 });
 export const fixtureCodes = (): CodeAdminCode[] => [

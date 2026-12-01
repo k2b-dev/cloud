@@ -82,6 +82,15 @@ export default function BaseHome(props: BaseHomeProps) {
                   <p class="gp-ometa">{t().homeMeta({ tables: props.base.tables.length, members: props.members })}</p>
                 </div>
                 <div class="gp-acts2">
+                  {/* "Neu" as the mockup's head has it: what can be made in the base; an empty base has its own "Tabelle" */}
+                  <Show when={manages() && props.base.tables.length > 0}>
+                    {/* on the phone "Neu" floats instead (the Workspace's primary), so the head keeps only its menu */}
+                    <span class="gv-head-new">
+                      <Menu variant="primary" icon="plus" items={[{ label: t().table, icon: "table", onClick: () => setCreating(true) }]}>
+                        {t().newAction}
+                      </Menu>
+                    </span>
+                  </Show>
                   <Menu
                     label={t().moreActions}
                     items={[

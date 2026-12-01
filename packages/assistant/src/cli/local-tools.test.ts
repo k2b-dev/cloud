@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, spyOn, test } from "bun:test";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -239,14 +239,28 @@ test("instruction segments in the given path still ask after normalization", asy
 test.each(["local_move", "local_write"])("%s gives work a fresh deadline after a slow approval", async (name) => {
   await writeFile(join(workspace, "old.txt"), "old");
   deadlineMs = 50;
-  beforeAnswer = () => Bun.sleep(100);
-  const args =
-    name === "local_move" ? { moves: [{ from: "old.txt", to: "new.txt" }] } : { path: "old.txt", mode: "replace", content: "new" };
-  expect(await run(name, args)).toMatchObject({ status: "completed" });
-  expect(questions).toHaveLength(1);
-  expect(await readFile(join(workspace, name === "local_move" ? "new.txt" : "old.txt"), "utf8")).toBe(
-    name === "local_move" ? "old" : "new",
-  );
+  // Only the deadline clock is simulated; the filesystem work remains real.
+  jest.useFakeTimers();
+  const timers = spyOn(globalThis, "setTimeout");
+  try {
+    beforeAnswer = async () => {
+      expect(jest.getTimerCount()).toBe(0);
+      jest.advanceTimersByTime(100);
+    };
+    const args =
+      name === "local_move" ? { moves: [{ from: "old.txt", to: "new.txt" }] } : { path: "old.txt", mode: "replace", content: "new" };
+    expect(await run(name, args)).toMatchObject({ status: "completed" });
+    expect(questions).toHaveLength(1);
+    // Both the initial deadline and the fresh post-approval deadline get the full budget.
+    expect(timers.mock.calls.map((call) => call[1])).toEqual([deadlineMs, deadlineMs]);
+    expect(jest.getTimerCount()).toBe(0);
+    expect(await readFile(join(workspace, name === "local_move" ? "new.txt" : "old.txt"), "utf8")).toBe(
+      name === "local_move" ? "old" : "new",
+    );
+  } finally {
+    timers.mockRestore();
+    jest.useRealTimers();
+  }
 });
 
 test("upload deadline preserves completed files and reports the current and remaining files", async () => {

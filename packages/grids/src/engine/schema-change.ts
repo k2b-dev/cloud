@@ -462,18 +462,14 @@ export async function applySchema(
       { sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" },
     ]);
   } catch (error) {
-    // A reply can get lost after the commit. Only a change that certainly did not commit gives up its copy; one that
-    // did is done, and one whose outcome cannot be read keeps the copy, which a later change or deleting the base
-    // cleans up.
+    // A reply can get lost after the commit: a change that did commit is done. Copies of changes that did not are
+    // the store's to clean up (it knows every copy it made), never this function's.
     const committed = await base.store.query("SELECT count(*) AS n FROM grids_migrations WHERE version = ?", [plan.next.version]).then(
       ([row]) => Number(row?.n ?? 0) > 0,
       () => undefined,
     );
-    if (committed === false && backup) await base.store.removeCopy?.(backup).catch(() => undefined);
     if (committed !== true) throw error;
   }
-  // The base keeps one backup: every older one its changes name goes now, also those an earlier cleanup missed.
-  if (backup) for (const stale of await staleBackups(base.store, backup)) await base.store.removeCopy?.(stale).catch(() => undefined);
   base.schema = plan.next;
   return { version: plan.next.version, preview, backup };
 }
@@ -534,13 +530,12 @@ export async function recordRestore(base: GridsBase, actor: Actor, opts: { versi
   base.schema = next;
 }
 
-/** Backups older changes named, except `keep`; a bounded number, so each change cleans up a little of what is left. */
-export async function staleBackups(store: BaseStore, keep: string | null, limit = 20): Promise<string[]> {
-  const rows = await store.query(
-    "SELECT DISTINCT json_extract(report, '$.backup') AS name FROM grids_migrations WHERE json_extract(report, '$.backup') IS NOT NULL ORDER BY version DESC LIMIT ?",
-    [limit + 1],
+/** The backup the base's newest committed change names: the one copy a base keeps. */
+export async function currentBackup(store: BaseStore): Promise<string | null> {
+  const [row] = await store.query(
+    "SELECT json_extract(report, '$.backup') AS name FROM grids_migrations WHERE json_extract(report, '$.backup') IS NOT NULL ORDER BY version DESC LIMIT 1",
   );
-  return rows.map((row) => String(row.name)).filter((name) => name !== keep);
+  return typeof row?.name === "string" ? row.name : null;
 }
 
 /** The versions of the schema, newest first. */

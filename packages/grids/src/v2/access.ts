@@ -8,6 +8,7 @@ import {
   deleteAccess,
   ensureManagerRemains,
   getEffectivePermission,
+  getEffectivePermissions,
   getMemberPermission,
   listAccessRecipientUserIds,
   lockAccessMutationAuthority,
@@ -21,6 +22,7 @@ import { audit } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { app } from "../config";
+import { permissionFromCredentialScopes } from "../service/permission-resolver";
 
 /** The resource as a resource-bound API key names it. */
 export const V2_BASE_RESOURCE = { appId: "grids", resourceType: "v2_base" } as const;
@@ -30,12 +32,11 @@ export type BaseCaller = { actor: RequestActor; accessSubject: AccessSubject; lo
 
 const RANK: Record<PermissionLevel, number> = { none: 0, read: 1, write: 2, admin: 3 };
 const lower = (a: PermissionLevel, b: PermissionLevel): PermissionLevel => (RANK[a] <= RANK[b] ? a : b);
-const fromScopes = (scopes: readonly string[]): PermissionLevel =>
-  scopes.includes("admin") ? "admin" : scopes.includes("write") ? "write" : scopes.includes("read") ? "read" : "none";
-
 /** A service account that does not act as its person is capped by its credential scopes; scopes never grant. */
 export const scopeCap = (actor: RequestActor): PermissionLevel =>
-  actor.kind === "service_account" && actor.serviceAccount.kind !== "user_delegated" ? fromScopes(actor.scopes) : "admin";
+  actor.kind === "service_account" && actor.serviceAccount.kind !== "user_delegated"
+    ? permissionFromCredentialScopes(actor.scopes)
+    : "admin";
 
 /** A resource-bound key reaches exactly its own base. */
 const boundElsewhere = (actor: RequestActor, baseId: string) => {
@@ -57,7 +58,11 @@ const accessIds = async (baseId: string, db: SQL) =>
 /** The permission a caller holds on one base: the highest grant, lowered to the credential's scopes. */
 export const basePermission = async (baseId: string, caller: BaseCaller, db: SQL = sql): Promise<PermissionLevel> => {
   if (boundElsewhere(caller.actor, baseId)) return "none";
-  const granted = await getEffectivePermission({ accessIds: await accessIds(baseId, db), subject: caller.accessSubject }, db);
+  // The base's grants as a subquery: the permission is one statement, and a base that does not exist has none.
+  const [granted = "none"] = await getEffectivePermissions(
+    { accessIds: db`SELECT access_id FROM grids.v2_base_access WHERE base_id = ${baseId}::uuid`, subjects: [caller.accessSubject] },
+    db,
+  );
   return lower(granted, scopeCap(caller.actor));
 };
 

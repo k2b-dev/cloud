@@ -84,8 +84,26 @@ describe("Grids v2 › bases", () => {
         "Termine",
       ]);
       expect(await places.getByRole("link", { name: "Rechnungen" }).getAttribute("href")).toBe(`${HOME}/rechnungen`);
+      // "Neu" in the head offers a new table
+      await tab.getByRole("button", { name: "Neu", exact: true }).click();
+      await tab.getByRole("menuitem", { name: "Tabelle" }).click();
+      await tab.getByRole("dialog", { name: "Neue Tabelle" }).waitFor();
+      await tab.keyboard.press("Escape");
+      await tab.getByRole("dialog", { name: "Neue Tabelle" }).waitFor({ state: "detached" });
       await tab.getByRole("button", { name: "Mehr zu dieser Base" }).click();
       expect(await tab.getByRole("menuitem", { name: "Einstellungen" }).getAttribute("href")).toBe(SETTINGS);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("on the phone a table with nothing new since Monday shows no count; one with new records shows +N", async () => {
+    const { context, tab, errors } = await openV2(phone, HOME);
+    try {
+      const row = (name: string) => tab.locator(".gp-tbl tr").filter({ has: tab.getByRole("link", { name, exact: true }) });
+      expect(await row("Aufträge").locator(".gp-new").isVisible()).toBe(true);
+      expect(await row("Ersatzteile").locator(".gp-new").isVisible()).toBe(false);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

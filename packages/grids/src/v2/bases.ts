@@ -318,12 +318,30 @@ export const deleteBase = async (id: string, caller: BaseCaller): Promise<Result
  */
 export const openBase = async (id: string, caller: BaseCaller, need: PermissionLevel): Promise<Result<GridsBase>> => {
   if (!UUID.test(id)) return fail(err.notFound("Base"));
-  const [row] = await sql`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid`;
-  const permission = row ? await basePermission(id, caller) : "none";
-  if (!row || permission === "none") return fail(err.notFound("Base"));
+  // One statement: a base that does not exist has no grants, so it reads as not found like one the caller may not see.
+  const permission = await basePermission(id, caller);
+  if (permission === "none") return fail(err.notFound("Base"));
   if (!hasPermission(permission, need)) return fail(err.forbidden(need === "admin" ? "This needs Manage." : "This needs Write."));
   return openEngine(id);
 };
+
+/** How long a cleanup may hold its base: it runs at the end of a change's request, which waits for it. */
+const CLEANUP_MS = 5_000;
+
+/**
+ * After a change of a base, the copies it no longer needs go, best effort: a cleanup that fails never turns a
+ * committed change into an error, and what it leaves the next change takes. It holds the base's lock, as a change
+ * does, from reading which backup to keep until the last removal: a change that commits a newer backup in between
+ * would otherwise lose it. A base someone else holds is left alone, and a cleanup ends after `CLEANUP_MS`, so it never
+ * keeps a change, grant or rename waiting for long. `paused` lets a test hold a cleanup after it read what to keep.
+ */
+export const cleanBaseBackups = (id: string, paused?: () => Promise<void>) =>
+  sql
+    .begin(async (tx) => {
+      const [row] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE SKIP LOCKED`;
+      if (row) await host.cleanBackups(id, { signal: AbortSignal.timeout(CLEANUP_MS), paused });
+    })
+    .catch(() => undefined);
 
 /** A base's engine, for a caller already checked (a change checks under its own locks). */
 export const openEngine = async (id: string): Promise<Result<GridsBase>> => {
@@ -337,28 +355,33 @@ export const openEngine = async (id: string): Promise<Result<GridsBase>> => {
 
 /**
  * Bring back the backup from before version `before`, the base's newest destructive change; Manage is required.
- * `version` is the schema version the caller saw. The base's row stays locked meanwhile, so two restores cannot
- * interleave; the restore is a version of its own and the state it replaced is the new backup.
+ * `version` is the schema version the caller saw. As for every change, the caller's standing is locked first, then
+ * the base, and Manage is checked under both: schema changes, cleanups and other restores wait. Record writes take
+ * no lock; the restore's hold refuses them in their own transaction (`BASE_RESTORING`). The restore is a version of
+ * its own, and the state it replaced is the new backup.
  */
 export const restoreBackup = async (
   id: string,
   input: { version: number; before: number },
   caller: BaseCaller,
 ): Promise<Result<{ schemaVersion: number }>> => {
-  const opened = await openBase(id, caller, "admin");
-  if (!opened.ok) return opened;
-  const stale = () => fail(err.conflict("The base changed in the meantime. Reload and try again."));
+  if (!UUID.test(id)) return fail(err.notFound("Base"));
   /** This restore's hold: only it renews, claims or releases the marker it set. */
   const token = crypto.randomUUID();
+  let attempted = false;
   try {
-    return await sql.begin(async (tx) => {
-      await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE`;
-      // Read again under the lock: another restore may have finished while this one waited.
+    return await sql.begin(async (tx): Promise<Result<{ schemaVersion: number }>> => {
+      if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
+      const [row] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE`;
+      const permission = row ? await basePermission(id, caller, tx) : "none";
+      if (!row || permission === "none") return fail(err.notFound("Base"));
+      if (!hasPermission(permission, "admin")) return fail(err.forbidden("This needs Manage."));
       const base = await GridsBase.open(await host.open(id), clock);
-      if (base.schema.version !== input.version) return stale();
+      if (base.schema.version !== input.version) return fail(err.conflict("The base changed in the meantime. Reload and try again."));
       const newest = (await schemaVersions(base, 200)).find((v) => v.backup);
       if (newest?.version !== input.before) return fail(err.conflict("There is no backup from before this version."));
       const version = input.version + 1;
+      attempted = true;
       const backup = await host.restore(id, token, version);
       const restored = await GridsBase.open(await host.open(id), clock);
       await recordRestore(restored, { id: actorIdOf(caller.accessSubject) }, { version, before: input.before, backup });
@@ -384,6 +407,9 @@ export const restoreBackup = async (
       return fail({ code: "RESTORE_LAPSED", message: "The restore lost its hold on the base; nothing changed. Try again.", status: 409 });
     if (error instanceof GridsDbError) return fail(err.unavailable("The backup could not be brought back. Try again."));
     throw error;
+  } finally {
+    // The backup the restore replaced, and a copy a failed one left, go best effort as after every change.
+    if (attempted) await cleanBaseBackups(id);
   }
 };
 
