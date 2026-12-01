@@ -2684,6 +2684,14 @@
 .k2-ui .k2-row:not([data-lines="1"], [data-action]) > .k2-row-end {
   margin-block: calc((16px - var(--k2-h-control-small)) / 2);
 }
+/* With text beside a control, its text supplies the baseline. The control reaches into the surrounding air
+   itself; shrinking the end's margin box still leaves the control's descent in the grid's baseline sizing. */
+.k2-ui .k2-row:not([data-action]) > .k2-row-end:has(> :not(.k2-btn, [popover])) {
+  margin-block: 0;
+}
+.k2-ui .k2-row:not([data-action]) > .k2-row-end:has(> :not(.k2-btn, [popover])) > .k2-btn {
+  margin-block: calc((16px - var(--k2-h-control-small)) / 2);
+}
 .k2-ui .k2-row-marks {
   grid-area: marks;
   display: flex;
