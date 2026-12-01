@@ -1,6 +1,6 @@
 import { i18n } from "@k2b/stdlib";
 
-/** The words of Mail's v2 pilot that no v1 catalog already has. Provisional with the pilot. */
+/** The words of Mail's v2 that no v1 catalog already has. */
 export const mailV2Messages = i18n.define({
   baseLocale: "en",
   messages: {

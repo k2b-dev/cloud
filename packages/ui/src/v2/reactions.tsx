@@ -1,9 +1,65 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Button } from "./button";
-import { EmojiPicker } from "./emoji-picker";
+import { Failed } from "./failed";
 import { Chip } from "./marks";
 import { Popover } from "./popover";
 import { useReactionMessages } from "./reaction-messages";
+
+// The bar never pays for the picker or its index until someone opens it.
+let emojiPicker: Promise<typeof import("./emoji-picker")> | undefined;
+const loadEmojiPicker = () =>
+  (emojiPicker ??= import("./emoji-picker").catch((error: unknown) => {
+    emojiPicker = undefined;
+    throw error;
+  }));
+
+const ReactionEmojiPicker = (props: { onPick: (emoji: string) => void }) => {
+  const t = useReactionMessages();
+  const [Picker, setPicker] = createSignal<typeof import("./emoji-picker").EmojiPicker>();
+  const [failed, setFailed] = createSignal(false);
+  let placeholder: HTMLDivElement | undefined;
+  let disposed = false;
+  onCleanup(() => {
+    disposed = true;
+  });
+  const load = () => {
+    setFailed(false);
+    void loadEmojiPicker().then(
+      (module) => {
+        if (disposed) return;
+        const panel = placeholder?.closest(".k2-pop");
+        const focused = document.activeElement;
+        const focusSearch = focused === document.body || (focused !== null && panel?.contains(focused));
+        setPicker(() => module.EmojiPicker);
+        if (focusSearch) panel?.querySelector<HTMLInputElement>("input[type=search]")?.focus({ preventScroll: true });
+      },
+      () => {
+        if (!disposed) setFailed(true);
+      },
+    );
+  };
+  onMount(load);
+  return (
+    <Show
+      when={Picker()}
+      fallback={
+        <div ref={placeholder} class="k2-emoji">
+          <div class="k2-emoji-search-space" aria-hidden="true" />
+          <div class="k2-emoji-state" aria-busy={!failed()}>
+            <Show when={failed()} fallback={<span role="status">{t().loading}</span>}>
+              <Failed text={t().failed} onRetry={load} />
+            </Show>
+          </div>
+        </div>
+      }
+    >
+      {(Picker) => {
+        const Component = Picker();
+        return <Component onPick={props.onPick} />;
+      }}
+    </Show>
+  );
+};
 
 /** One kind of reaction to a thing: its emoji, how many reacted so, and whether the reader is one of them. */
 export type Reaction = {
@@ -92,7 +148,7 @@ export const Reactions = (props: ReactionsProps) => {
                   when={given.choices}
                   fallback={
                     <Show when={open()}>
-                      <EmojiPicker
+                      <ReactionEmojiPicker
                         onPick={(emoji) => {
                           setOpen(false);
                           given.onPick(emoji);

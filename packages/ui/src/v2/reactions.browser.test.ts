@@ -331,3 +331,176 @@ for (const width of [390, 1440])
       { touch: true, fonts: true },
     );
   });
+
+for (const width of [1440, 390]) {
+  test(`${width} px: the picker module waits for first open, keeps its geometry while loading and is cached`, async () => {
+    let requests = 0;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    try {
+      await harness.withPage(
+        width,
+        async (page) => {
+          expect(harness.initialInputs.filter((input) => /\/(?:emoji-picker|emoji-index)\.tsx?$/.test(input))).toEqual([]);
+          expect(requests).toBe(0);
+          await add(page).click();
+          await page.getByRole("status").filter({ hasText: "Emoji werden geladen…" }).waitFor();
+          expect(await search(page).count()).toBe(0);
+          await settled(page);
+          const before = await page.locator(".k2-pop").boundingBox();
+          release();
+          await page.getByRole("gridcell").first().waitFor();
+          await settled(page);
+          expect(await page.locator(".k2-pop").boundingBox()).toEqual(before);
+          expect(await search(page).evaluate((element) => element === document.activeElement)).toBe(true);
+          await page.keyboard.press("Escape");
+          await search(page).waitFor({ state: "hidden" });
+          expect(await add(page).evaluate((element) => element === document.activeElement)).toBe(true);
+          await add(page).click();
+          await page.getByRole("gridcell").first().waitFor();
+          expect(requests).toBe(1);
+        },
+        {
+          pickerChunk: async (route) => {
+            requests += 1;
+            await held;
+            await route.continue();
+          },
+        },
+      );
+    } finally {
+      release();
+    }
+  }, 20_000);
+
+  test(`${width} px: a failed picker module offers retry and then focuses the search`, async () => {
+    let requests = 0;
+    await harness.withPage(
+      width,
+      async (page) => {
+        await add(page).click();
+        await page.getByRole("alert").filter({ hasText: "Emoji konnten nicht geladen werden." }).waitFor();
+        await page.getByRole("button", { name: "Erneut versuchen" }).focus();
+        await page.keyboard.press("Enter");
+        await page.getByRole("gridcell").first().waitFor();
+        expect(requests).toBe(2);
+        expect(await search(page).evaluate((element) => element === document.activeElement)).toBe(true);
+        await search(page).fill("tada");
+        await page.keyboard.press("Enter");
+        await search(page).waitFor({ state: "hidden" });
+        expect(await log(page)).toEqual(["pick:🎉", "toggle:🎉"]);
+      },
+      {
+        pickerChunk: async (route) => {
+          requests += 1;
+          if (requests === 1) await route.abort();
+          else await route.continue();
+        },
+      },
+    );
+  }, 20_000);
+}
+
+test("a picker module arriving after Escape stays closed and leaves focus on +", async () => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    await harness.withPage(
+      390,
+      async (page) => {
+        await add(page).click();
+        await page.getByRole("status").filter({ hasText: "Emoji werden geladen…" }).waitFor();
+        await page.keyboard.press("Escape");
+        await page.locator(".k2-pop").waitFor({ state: "hidden" });
+        const loaded = page.waitForResponse((response) => response.url().endsWith(harness.pickerChunk));
+        release();
+        await loaded;
+        await settled(page);
+        expect(await search(page).count()).toBe(0);
+        expect(await add(page).evaluate((element) => element === document.activeElement)).toBe(true);
+      },
+      {
+        pickerChunk: async (route) => {
+          await held;
+          await route.continue();
+        },
+      },
+    );
+  } finally {
+    release();
+  }
+});
+
+/** Decode the actual screenshot in the browser: only saturated glyph pixels count, never the neutral cell surface. */
+const colouredPixels = async (page: Page, png: Buffer) =>
+  page.evaluate(async (data) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    let coloured = 0;
+    for (let at = 0; at < pixels.length; at += 4) {
+      const red = pixels[at]!;
+      const green = pixels[at + 1]!;
+      const blue = pixels[at + 2]!;
+      if (pixels[at + 3]! > 200 && Math.max(red, green, blue) > 100 && Math.max(red, green, blue) - Math.min(red, green, blue) > 50)
+        coloured += 1;
+    }
+    return coloured;
+  }, png.toString("base64"));
+
+for (const width of [1440, 390])
+  test(`${width} px: every cell uses emoji presentation, and text-default emoji paint in colour without changing the pick`, async () => {
+    await harness.withPage(
+      width,
+      async (page) => {
+        await add(page).click();
+        await page.getByRole("gridcell").first().waitFor();
+        const styles = await page.getByRole("gridcell").evaluateAll((cells) => ({
+          supported: CSS.supports("font-variant-emoji", "emoji"),
+          variants: [...new Set(cells.map((cell) => getComputedStyle(cell).getPropertyValue("font-variant-emoji")))],
+          fonts: [...new Set(cells.map((cell) => getComputedStyle(cell).fontFamily))],
+        }));
+        if (styles.supported) expect(styles.variants).toEqual(["emoji"]);
+        expect(styles.fonts).toHaveLength(1);
+        for (const font of ["Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji"]) expect(styles.fonts[0]).toContain(font);
+        expect(
+          await group(page)
+            .locator(".k2-reaction-emoji")
+            .first()
+            .evaluate((element) => getComputedStyle(element).fontFamily),
+        ).toBe(styles.fonts[0]!);
+        // All of the first rows paint in colour, including faces that the body font drew as monochrome outlines.
+        const firstRows = page.getByRole("row").first();
+        for (const cell of await firstRows.getByRole("gridcell").all())
+          expect(await colouredPixels(page, await cell.screenshot())).toBeGreaterThan(20);
+        // The shared data generator already qualifies text-default code points with VS16. Keep that identity on pick.
+        for (const [query, emoji] of [
+          ["relaxed", "☺️"],
+          ["heart", "❤️"],
+          ["v", "✌️"],
+        ]) {
+          await search(page).fill(query!);
+          const cell = page.getByRole("gridcell").filter({ hasText: new RegExp(`^${emoji}$`) });
+          await cell.waitFor();
+          expect(await cell.textContent()).toContain("\uFE0F");
+          expect(await colouredPixels(page, await cell.screenshot())).toBeGreaterThan(20);
+          await cell.click();
+          await search(page).waitFor({ state: "hidden" });
+          expect(await log(page)).toContain(`pick:${emoji}`);
+          await add(page).click();
+          await page.getByRole("gridcell").first().waitFor();
+        }
+      },
+      { fonts: true },
+    );
+  }, 30_000);

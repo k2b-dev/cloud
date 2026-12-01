@@ -15,6 +15,16 @@ afterAll(async () => {
   await browser?.close();
 });
 
+/**
+ * The question has finished opening: its entry transition is over and it holds the focus. An Escape or a press before
+ * that can land while the dialog is still starting and be lost (seen on a slow CI runner).
+ */
+const questionReady = (page: Page) =>
+  page.waitForFunction(() => {
+    const question = document.querySelector('[role="alertdialog"]');
+    return !!question && !question.hasAttribute("data-starting-style") && question.contains(document.activeElement);
+  });
+
 const withPage = async (run: (page: Page) => Promise<void>, modal = false, width = 1440, mobile = width === 390) => {
   const page = await browser.newPage({
     viewport: { width, height: width === 390 ? 844 : 900 },
@@ -148,6 +158,7 @@ for (const width of [1440, 390]) {
             await page.getByRole("menuitem", { name: pending ? "Titel nach Bestätigung" : "Titel aus Vorlage" }).click();
             const question = page.getByRole("alertdialog");
             await question.waitFor();
+            await questionReady(page);
             expect(await page.locator("#editor").evaluate((element) => element.matches(":popover-open"))).toBe(true);
             if (answer === "escape") await page.keyboard.press("Escape");
             else await question.getByRole("button", { name: answer === "confirm" ? "Ersetzen" : "Abbrechen" }).click();

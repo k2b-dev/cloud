@@ -8,8 +8,9 @@ exact values, and how to check your own screen before you call it ready.
 
 The values come from the approved design reference for v2 (direction
 "self-assured": quiet lines, one clear hero, the app's colour where it
-means something). The primitives draw most of it; your job is to choose the
-right primitive, feed it real data and leave nothing out.
+means something). Measures follow the v2 primitives and their tokens; a
+port draws those values. Choose the right primitive, feed it real data
+and leave nothing out.
 
 ## Before you write code
 
@@ -115,10 +116,10 @@ From the one app colour come four tones:
 
 | Tone | Mix | Used for |
 | --- | --- | --- |
-| tint | 7 % on white | object head, open row, current sidebar entry |
+| tint (`--k2-app-tint-mix`) | 7 % on the surface; 18 % in dark | object head, open row, current sidebar entry |
 | tint 2 | 12 % on white | a stronger ground, such as a pressed control |
 | soft | 32 % on white | earlier bars, OK ticks |
-| ink | 82 % with black | hero figure, current entry, open row's name |
+| ink (`--k2-app-text`) | host's readable ink, else 80 % with black; 55 % with white in dark | hero figure, current entry, open row's name |
 
 Rows of another app on your page carry that app's colour, not yours.
 
@@ -148,7 +149,7 @@ figures.
 In a table a row is one line: `--k2-h-row` (40 px), or
 `--k2-h-row-mark` (44 px) with the thing's mark. A list beside its open detail (a
 queue, an inbox) shows two lines on the desktop: the name, then its meta
-joined by "·". On the phone every mockup row is two lines, 56 px high.
+joined by "·". On the phone every mockup row is two lines, at least 56 px high.
 Descriptions belong in the detail, not in the row.
 
 Each line of a row has ONE shared text baseline, across its cells and its
@@ -167,25 +168,39 @@ tabular figures. Monospace is for reading or copying sign by sign, such as
 a `Facts` value with `mono` and `copy`, not for another voice in a row.
 
 Codes and names stay whole: never `EP-20…`. Give the column room, wrap at
-word boundaries, or hide a lesser column at narrow widths. A number is
-never cut. A two-line list row uses its two styles for its two lines (the name,
-then the 12 px meta), so a state in it is colour only.
+word boundaries, or hide a lesser column when the data needs the room.
+The starter measures its names after fonts load and on resize, and drops
+the code column before a name would be cut. In a port mark that lesser
+`Table` column `drop` (the primitive's phone rule); data-dependent hiding
+chooses the columns from the data in the owning screen, without table CSS.
+A number is never cut. A two-line list row uses its two styles for its two lines (the name,
+then `--k2-t-meta`, 12px/16px), so a state in it is colour only. `Row`
+has 8 px padding above and below, a 20 px name line (`--k2-t-row`), and a
+52 px minimum for two lines (`--k2-h-row2`); its content and hairline can
+make it taller. The starter keeps a 56 px minimum on the phone and lets
+a single over-long word wrap instead of cutting it.
 
 ### 5. The open object has a tinted head
 
 The object a person opened gets a head in the owner tint:
 
-- 14 px above, 16 px below, 20 px edge on the left, 12 px on the right;
-- its sign as a 40 px mark (radius 10 px), the name in 600 18px/24px and
+- `RecordHead`: 20 px above, 18 px below, `--k2-edge` at both sides;
+  on the phone 14 px above and below;
+- its sign as a 40 px mark (radius 6 px), the name in 600 18px/24px and
   one meta line under it (12px/16px, muted);
 - three key facts (four at most) as label over value: the label 12px/16px meta, the value
-  500 13px/20px (the row step), 28 px between the facts, 14 px under the
-  name;
+  500 13px/20px (the row step), 3 px under the label, 36 px between the
+  facts and 12 px between wrapped rows, 16 px under the name. Beside a
+  sign, the facts start 54 px in (40 px sign + 14 px gap). On the phone
+  they start at the edge, two by two, with 12 px row and 16 px column
+  gaps, 14 px under the name;
 - a problem stands right there in red: its icon, one line in weight 500
   and a 12px/16px reason under it ("Liefert seit 10:40 keine Werte ·
   Zeitüberschreitung nach 15 s");
-- its deeds at the right of the name: one small button, a quiet "…", the
-  close ×.
+- its deeds at the right of the name, 6 px apart: one filled button for
+  the object's main deed, a quiet "…" for the others, the close ×.
+  The filled deed floats on the phone (`Button floats`, `Workspace primary`);
+  `Pane back` supplies the way back and the close × (`closes`) gives way.
 
 ### 6. Two line weights
 
@@ -198,10 +213,10 @@ The primitives draw two lines. Do not add your own.
   `@k2b/ui` has it) separates rows of a list or table.
 - No lines between the columns of a table, and never two lines at one
   edge.
-- Air carries the same hierarchy. In a list a row has 9 px above and below
-  its text; a group head has 16 px above it, 6 px to its first row, and its
+- Air carries the same hierarchy. Against a list `Row`'s padding (rule 4),
+  a group head has 16 px above it, 6 px to its first row, and its
   own weight (row type in 600, its count quiet beside it). A section in a
-  detail keeps the values of rule 9 (its head row of 40 px gives the same
+  detail keeps the values of rule 9 (its head row of `--k2-h-status` gives the same
   step). The first row
   under a head has no line. A screen whose heads and rows part with the same
   line and the same air reads flat, however tidy it is.
@@ -230,7 +245,11 @@ Numbers use tabular figures. A count is meta text, never a heading.
 
 - Head 56 px; a toolbar under it `--k2-h-bar` (40 px); a table's column head 36 px
   (`--k2-h-columns`) on n50 with clear lines above and below.
-- Detail sections: 4 px above, 14 px below, their head 40 px; facts as a
+- Detail `Section`: no outer top padding, 8 px below; its head has a
+  `--k2-h-status` minimum (52 px), 8 px top inset and no bottom inset,
+  centred body type in 600. A long title grows the head. In `Pane side`,
+  the section has 12 px above and 4 px below, a `--k2-h-control-small`
+  head (28 px) with no vertical inset and row type in 600. Facts as a
   grid with a 116 px label column (104 px on the phone), 8 px between
   rows, 16 px between label and value; feed entries 7 px above and below.
 - Text edge 20 px, 16 px on the phone.
@@ -251,8 +270,27 @@ stacked one under the other.
   every scrolling column keeps 72 px free, so the last row stands above it.
 - Tables become two-line rows of 56 px with their mark.
 - The hero stands as figure, chart, exceptions; the object head keeps its
-  tint, its facts wrap with 20 px between them.
+  tint, its facts follow rule 5.
 - An open object is the page, with its way back.
+
+### Steps: a thing's way
+
+`Steps` has one equal column per step, on `--k2-edge`. Each step has
+12 px right padding and a 4 px gap between its parts. Its circle is
+20 × 20 px, round (`--k2-r-round`), with a 1.5 px n300 edge on the surface.
+A 1 px n300 line joins it to the next circle, at 9 px from the top,
+starting 20 px from the left. Done: n500 fill and edge, a white 12 px
+tick. Now: a 2 px blue edge and an 8 px blue centre.
+
+The label uses `--k2-t-row`, with 8 px top margin in addition to the gap;
+future labels are subtle, done and now use normal ink, now in 600.
+Meta uses `--k2-t-meta`. Below 480 px of their pane (including the phone),
+steps stack with a 12 px row gap;
+each step is a row with an 8 px gap, no label margin. The line runs down
+in n400, 1 px wide, at 9 px from the left, from 20 px down through the
+12 px gap.
+
+![Steps across a wide pane: done, done, now, future](../gold/steps.png)
 
 ### 12. Large screens use the room
 

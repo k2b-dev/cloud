@@ -231,7 +231,7 @@ export type MailboxControllerProps = MailWorkspaceProps & {
 };
 
 /**
- * The parts of the presentation the controller reaches for focus and keys. v1 and the v2 pilot draw different
+ * The parts of the presentation the controller reaches for focus and keys. v1 and the v2 draw different
  * markup around the same controller, so each brings its own.
  */
 export type MailWorkspaceDom = {
@@ -3902,7 +3902,7 @@ export function MailboxWorkspace(props: MailboxWorkspaceProps) {
 
 /**
  * The mailboxes of one page: the committed session, the controls of its controller, and the switch to another
- * mailbox in place. Mail's v1 island and the v2 pilot's island share it; only their drawing differs.
+ * mailbox in place. Mail's v1 island and the v2's island share it; only their drawing differs.
  */
 export function createMailboxSessions(props: MailWorkspaceProps) {
   const locale = useLocale();

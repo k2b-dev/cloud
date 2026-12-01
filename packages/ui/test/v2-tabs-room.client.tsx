@@ -1,3 +1,4 @@
+import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { Bar, Button, Menu, Pane, pageAccent, Tabs, Text, Workspace } from "../src/v2";
 
@@ -12,6 +13,8 @@ declare global {
     __k2TabsAccent?: string;
     __k2TabsPlace?: "page" | "pane";
     __k2TabsFolded?: boolean;
+    __k2TabSymbols?: "marked" | "plain";
+    __k2ActivateSymbolTab?: () => void;
   }
 }
 
@@ -24,16 +27,39 @@ const tabs = [
 ];
 const current = relations ? "Relations" : "Members";
 const show = [{ label: "Show agents", onClick: () => {} }];
+const symbols = window.__k2TabSymbols;
+const marked = symbols === "marked";
+const [symbolCurrent, setSymbolCurrent] = createSignal("Übersicht");
+window.__k2ActivateSymbolTab = () => setSymbolCurrent("Bestellungen");
 
 const views = () => (
   <Tabs
-    label="Sections of the group"
-    items={tabs.map((tab) => ({
-      ...tab,
-      label: window.__k2TabsFolded && tab.label === current ? "Relations and permissions of this group" : tab.label,
-      href: `#${tab.label.toLowerCase()}`,
-      current: tab.label === current,
-    }))}
+    label={symbols ? "Kundenansichten" : "Sections of the group"}
+    items={
+      symbols
+        ? [
+            { label: "Übersicht", current: symbolCurrent() === "Übersicht", onClick: () => {} },
+            {
+              label: "Bestellungen",
+              href: "?view=orders",
+              current: symbolCurrent() === "Bestellungen",
+              endIcon: marked ? "star" : undefined,
+            },
+            {
+              label: "Rechnungen",
+              count: 12,
+              href: "/invoices",
+              endIcon: marked ? "arrow-up-right" : undefined,
+              iconLabel: marked ? "öffnet eine andere Seite" : undefined,
+            },
+          ]
+        : tabs.map((tab) => ({
+            ...tab,
+            label: window.__k2TabsFolded && tab.label === current ? "Relations and permissions of this group" : tab.label,
+            href: `#${tab.label.toLowerCase()}`,
+            current: tab.label === current,
+          }))
+    }
   />
 );
 
@@ -41,7 +67,9 @@ const head = () => (
   <Bar
     start={views()}
     end={
-      relations ? (
+      symbols ? (
+        <Button variant="ghost" icon="search" label="Suchen" />
+      ) : relations ? (
         <>
           <Button variant="ghost" icon="search" label="Search" />
           <Text type="meta">Table</Text>

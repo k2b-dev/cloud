@@ -5,10 +5,16 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 # Deprecations and migrations
+
+## Mail interface pilot removed
+
+Mail uses UI v2 for everyone. The `mail.ui_v2_pilot` setting is removed;
+existing stored values are ignored and need no cleanup. See
+[Mail interface v2](/en/docs/operations/mail-ui-v2-pilot).
 
 ## In-app Help removed
 

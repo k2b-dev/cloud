@@ -30,7 +30,7 @@ const skipPageTransition = (event: Event) => {
 type SeedState = { kind: "reading" } | { kind: "saving" } | { kind: "gone" } | { kind: "failed"; message: string };
 
 /**
- * An unsaved new message's own window on UI v2. The v2 pilot has no page of its own for a message that is not saved:
+ * An unsaved new message's own window on UI v2. The v2 has no page of its own for a message that is not saved:
  * as "In own window" does on v2 (`ownWindowOpensSeed`), the message is saved as a draft first, with what was typed
  * into it on this device, and its window opens over the mailbox, the same window as everywhere in Mail. The message
  * lives in this browser until it is saved, so the page does this once it runs; the seed's id keeps the save to one
