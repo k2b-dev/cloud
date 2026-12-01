@@ -131,10 +131,9 @@ FreeIPA-backed users and groups are written through the Accounts service.
 Applications still own their resources and decide which permission each
 principal needs.
 
-## Find detailed product help
+## Related developer documentation
 
-Open **Help** inside Accounts for users, groups, requests, service credentials,
-notification batches, lifecycle views, and audit filters. Developers can read
+Developers can read
 [Request identity](/en/docs/identity/authentication),
 [Resource authorization](/en/docs/identity/authorization),
 [Resource API keys](/en/docs/identity/resource-api-keys), and

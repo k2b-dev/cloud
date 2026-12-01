@@ -394,7 +394,7 @@ while the app runs. The built-in apps ship these Skills:
 
 - Grids ships `cloud-grids`, which includes a compact GQL syntax guide with
   lookup, join, and aggregation examples. It guides queries and daily work and
-  routes product and administration questions to canonical Grids Help.
+  routes product and administration questions to the Grids application Skill.
 - Assistant ships `cloud-assistant` for conversation history and resources,
   and messages to other chats with `core.ai.chat.send`;
   `assistant-code-mode` and `assistant-data-analysis`; and `skill-creator`,

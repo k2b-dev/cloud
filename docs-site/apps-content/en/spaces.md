@@ -430,7 +430,7 @@ neighbor.
 
 Spaces keeps common actions keyboard-first. Outside form fields and dialogs,
 **C** creates an item and **Cmd/Ctrl+Shift+K** opens scoped search. These actions
-also appear in Cloud search and Layout Help. A focused Kanban card supports
+also appear in Cloud search. A focused Kanban card supports
 arrow-key navigation, **Enter** to open, **M** to assign it to yourself, and
 **D** to complete it. An open item also exposes editing, assignment, deadline,
 and completion or reopening actions in the palette.
@@ -496,14 +496,12 @@ atomic create. The Space detail includes `templates`.
 
 Spaces owns its items, views, calendar behavior, comments, and recurrence.
 Cloud supplies identity, resource access, resource-bound API keys, live
-application discovery, dashboard widgets, capability registration, and shared
-Help. Mail passes authorized invitation context to Spaces; Spaces remains the
+application discovery, dashboard widgets, and capability registration. Mail passes authorized invitation context to Spaces; Spaces remains the
 owner of the resulting event.
 
-## Find detailed product help
+## Related developer documentation
 
-Open **Help** inside Spaces for first use, views, daily workflow, sharing,
-calendar integration, and troubleshooting. Developers can read
+Developers can read
 [Resource authorization](/en/docs/identity/authorization),
 [URL state and navigation](/en/docs/frontend/url-state-and-navigation), and
 [App capabilities](/en/docs/platform/capabilities) for the shared contracts

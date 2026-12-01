@@ -25,6 +25,7 @@ export type Live = {
   openDrawer: () => void;
   ask: (options: ConfirmOptions) => Promise<boolean>;
   show: (message: string, options: ToastOptions | undefined, id: string) => void;
+  dismiss: (id: string) => void;
   stop: () => void;
 };
 
@@ -250,6 +251,11 @@ export const mountLive = (element: HTMLElement, host: HTMLElement): Live => {
     show: (message, options, id) => {
       const show: unknown = region ? Reflect.get(region, toasterKey) : undefined;
       if (typeof show === "function") Reflect.apply(show, undefined, [message, options, id]);
+    },
+    dismiss: (id) => {
+      const show: unknown = region ? Reflect.get(region, toasterKey) : undefined;
+      const dismiss: unknown = typeof show === "function" ? Reflect.get(show, "dismiss") : undefined;
+      if (typeof dismiss === "function") Reflect.apply(dismiss, undefined, [id]);
     },
     stop,
   };

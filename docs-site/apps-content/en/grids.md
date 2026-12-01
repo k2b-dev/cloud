@@ -59,12 +59,6 @@ including UBL, XRechnung, SEPA direct debit, and instant payments, are not
 provided by these profiles. Unsupported SEPA characters are input errors;
 they are not silently replaced.
 
-The in-app Help overview links every Grids topic in English and German.
-Use **Field configuration reference** for field types and ID strategies,
-**Financial formats** for exact inputs and limits, and **Workflows** for the
-workflow, CLI, and API contracts. Agents should discover and read those Help
-pages rather than infer options from a UI label.
-
 The **Cloud resource** field (`resource`) links one resource from another Cloud
 application, for example a Files entry. Its config is `{}`. Values contain
 `type`, `id`, and optionally `title`; discover these through Cloud search or the
@@ -329,6 +323,18 @@ changed since then go back too. What the base held until then stays as the new
 backup, so a restore can itself be undone. Records can be changed while the
 backup is copied; at the final switch there is a brief pause in which changes
 are refused with a request to try again in a moment.
+
+Before a restore switches the base, it delivers every pending record change of
+the generation it replaces. The restore event follows those changes; writes
+in the new generation follow it. If delivery cannot finish, the restore asks
+you to try again and keeps the current base. Open screens refetch their data
+after a restore, preserving their current view and unsaved edits. Settings and
+configuration screens also refetch after a schema change. Record events do
+not refetch these screens or dismiss an open schema-change preview. The event's
+`change` number increases across restores as well as within a generation. A
+retired generation can be removed once its drain committed with the switch
+and it is no longer the current backup; a lost cursor acknowledgement does
+not retain it indefinitely.
 
 ### Control record changes
 
@@ -646,13 +652,10 @@ checks still apply. Start pages remain unparameterized.
 Grids owns its bases, schema, records, queries, views, forms, dashboards,
 documents, and workflows. Cloud supplies identity, resource access,
 notifications, background execution, audit and observability primitives, PDF
-rendering, application discovery, and shared Help and administration surfaces.
+rendering, application discovery, and shared administration surfaces.
 
-## Find detailed product help
+## Related developer documentation
 
-Open **Help** inside Grids for the core model, schema, formulas, Views, Forms,
-Custom Apps, public publishing, documents, evidence exports, permissions, GQL,
-workflows, and troubleshooting.
 Developers can read [Resource authorization](/en/docs/identity/authorization),
 [Workflow overview](/en/docs/automation/workflow-overview), and
 [PDF and templates](/en/docs/platform/pdf-and-templates) for shared contracts
@@ -684,7 +687,6 @@ recursive filter tree and operand formats.
 Custom App authors can fetch `grids apps reference --json` for the generated
 input `definitionSchema`, including every option, enum, default and limit.
 Run `apps validate` for additional query, resource and permission checks.
-In-App Help's **Custom App API reference** explains the same contract for people.
 Forms may opt into `mode: edit` on a matching Record page, with versioned,
 all-or-nothing parent and related-row edits. Shared relation targets stay links,
 not inline editors. Base writers use `forms submit --record <id>`; App readers

@@ -17,7 +17,6 @@
 11 packages/cloud/src/capabilities/migrate.ts
 12 packages/cloud/src/services/approvals/migrate.ts
 1 packages/cloud/src/services/geo/migrate.ts
-7 packages/cloud/src/services/help/store.ts
 1 packages/cloud/src/services/links/store.ts
 1 packages/cloud/src/services/previews/store.ts
 1 packages/cloud/src/services/storage-buckets/migrate.ts

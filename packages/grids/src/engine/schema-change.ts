@@ -1,5 +1,16 @@
 import { type Actor, type GridsBase, textToScaled } from "./base";
-import { columnDef, retiredGuard, rowRules, SEQUENCES_KEEP, searchDdl, searchExpr, tableDdl, tableIndexes, tableTriggers } from "./ddl";
+import {
+  AUDIT_ID,
+  columnDef,
+  retiredGuard,
+  rowRules,
+  SEQUENCES_KEEP,
+  searchDdl,
+  searchExpr,
+  tableDdl,
+  tableIndexes,
+  tableTriggers,
+} from "./ddl";
 import { formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, scaleOf, stored, type Table } from "./model";
 import { parseSchema } from "./schema";
@@ -186,7 +197,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
             sql: `UPDATE ${T} SET ${tmp} = CASE WHEN ${conv.ok} THEN ${conv.value} END, revision = revision + 1 WHERE ${q(fname)} IS NOT NULL`,
           },
           {
-            sql: `INSERT INTO grids_audit (at, actor, table_name, row_id, op, before, after) SELECT ${NOW}, ${ACTOR}, ?, id, 'update', json_object(?, ${q(fname)}), json_object(?, ${tmp}) FROM ${T} WHERE ${q(fname)} IS NOT NULL`,
+            sql: `INSERT INTO grids_audit (id, at, actor, table_name, row_id, op, before, after) SELECT (${AUDIT_ID} - 1 + row_number() OVER (ORDER BY id)), ${NOW}, ${ACTOR}, ?, id, 'update', json_object(?, ${q(fname)}), json_object(?, ${tmp}) FROM ${T} WHERE ${q(fname)} IS NOT NULL`,
             params: [name, fname, fname],
           },
           { sql: `ALTER TABLE ${T} DROP COLUMN ${q(fname)}` },
@@ -508,6 +519,28 @@ export async function recordRestore(store: BaseStore, actor: Actor, opts: { vers
     { sql: "UPDATE grids_meta SET value = ? WHERE key = 'schema'", params: [JSON.stringify(next)] },
     { sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" },
   ]);
+}
+
+/**
+ * The still-private restored copy skips historical delivery and allocates its next audit id above the retired
+ * generation. Reinstall its three audit triggers per table: an older backup may predate the floor-aware DDL.
+ */
+export async function continueAuditAfter(store: BaseStore, floor: number): Promise<void> {
+  const [row] = await store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
+  const schema = parseSchema(JSON.parse(String(row!.value)));
+  const statements: Statement[] = [
+    {
+      sql: "INSERT INTO grids_meta (key, value) VALUES ('audit_floor', ?), ('events_sent', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+      params: [String(floor), String(floor)],
+    },
+    ...schema.tables.flatMap((table) =>
+      tableTriggers(table, schema)
+        .filter((trigger) => trigger.sql.includes("INSERT INTO grids_audit"))
+        .flatMap((trigger) => [{ sql: `DROP TRIGGER IF EXISTS ${q(trigger.name)}` }, { sql: trigger.sql }]),
+    ),
+  ];
+  // The copy is not visible yet. Partial preparation is safe to discard, and each rsql transaction stays bounded.
+  for (let at = 0; at < statements.length; at += MAX_STATEMENTS) await store.transaction(statements.slice(at, at + MAX_STATEMENTS));
 }
 
 /** The backup the base's newest committed change names: the one copy a base keeps. */

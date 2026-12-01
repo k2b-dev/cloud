@@ -589,7 +589,6 @@ export const aiRoutes = (() => {
           user,
           memoryEnabled,
           memoryToolEnabled,
-          helpEnabled: toolsSupported,
           toolDiscoveryEnabled: toolsSupported,
           appToolsEnabled: toolsSupported,
           toolHints: aiToolPromptHints(tools),

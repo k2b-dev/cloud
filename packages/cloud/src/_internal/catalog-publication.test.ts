@@ -4,7 +4,7 @@ import { createCatalogPublication } from "./catalog-publication";
 for (const count of [5, 20]) {
   test(`${count} apps publish each catalog once across an idle hour, then once per changed hash`, async () => {
     setSystemTime(new Date("2030-01-01T00:00:00Z"));
-    const writes = { help: 0, skills: 0 };
+    const writes = { skills: 0 };
     let reads = 0;
     const options = {
       verify: async () => {
@@ -12,16 +12,9 @@ for (const count of [5, 20]) {
         return true;
       },
     };
-    const apps = Array.from({ length: count }, () => ({ help: createCatalogPublication(), skills: createCatalogPublication() }));
+    const apps = Array.from({ length: count }, () => ({ skills: createCatalogPublication() }));
     const round = async (hash: string) => {
       for (const app of apps) {
-        await app.help(
-          hash,
-          async () => {
-            writes.help++;
-          },
-          options,
-        );
         await app.skills(
           hash,
           async () => {
@@ -34,26 +27,20 @@ for (const count of [5, 20]) {
     };
     try {
       await round("initial");
-      expect(writes).toEqual({ help: count, skills: count });
+      expect(writes).toEqual({ skills: count });
       for (let minute = 1; minute <= 60; minute++) {
         setSystemTime(new Date(Date.UTC(2030, 0, 1, 0, minute)));
         await round("initial");
       }
-      expect(writes).toEqual({ help: count, skills: count });
-      expect(reads).toBe(2 * count * 60);
-      await apps[0]!.help("changed", async () => {
-        writes.help++;
+      expect(writes).toEqual({ skills: count });
+      expect(reads).toBe(count * 60);
+      await apps[0]!.skills("changed", async () => {
+        writes.skills++;
       });
       await apps[0]!.skills("changed", async () => {
         writes.skills++;
       });
-      await apps[0]!.help("changed", async () => {
-        writes.help++;
-      });
-      await apps[0]!.skills("changed", async () => {
-        writes.skills++;
-      });
-      expect(writes).toEqual({ help: count + 1, skills: count + 1 });
+      expect(writes).toEqual({ skills: count + 1 });
     } finally {
       setSystemTime();
     }

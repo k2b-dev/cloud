@@ -78,7 +78,6 @@ const otherApp: RuntimeAppMeta = {
 export async function startPageSwapApp(options: PageSwapAppOptions): Promise<PageSwapApp> {
   const rail = await import("../../packages/cloud/src/services/rail-snapshot");
   const settings = await import("../../packages/cloud/src/server/middleware/settings");
-  const help = await import("../../packages/cloud/src/ssr/help");
   const consent = await import("../../packages/cloud/src/ssr/panel-consent");
   const { session } = await import("../../packages/cloud/src/services/session");
   const { person } = await import("../../packages/cloud/src/_internal/define-app.test-fixture");
@@ -87,7 +86,6 @@ export async function startPageSwapApp(options: PageSwapAppOptions): Promise<Pag
     spyOn(rail, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
     spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
     spyOn(consent, "preloadPanelConsent").mockResolvedValue(undefined),
-    spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
     spyOn(session, "getToken").mockReturnValue("fixture"),
     spyOn(session, "appSessionFallback").mockReturnValue(null),
     spyOn(session, "authenticateRequest").mockResolvedValue({
