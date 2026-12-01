@@ -1,12 +1,22 @@
-import { createUniqueId, type JSX, children as resolveChildren, Show } from "solid-js";
+import type { MutationResult } from "@k2b/stdlib/solid";
+import { createEffect, createUniqueId, getOwner, type JSX, on, onCleanup, onMount, children as resolveChildren, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { linkOr } from "./link";
 import { Icon } from "./marks";
 import { ActionMenu } from "./menu";
+import { pageToaster } from "./toast-host";
 import type { Action, OnNavigate } from "./types";
 
+export type ButtonMutation = Pick<MutationResult<unknown, never>, "status" | "settledAt" | "retry">;
+
 type ButtonBase = {
+  /** The mutation this button reflects, including calls from a form or hotkey. Cancel calls its abort() itself. */
+  mutation?: ButtonMutation;
+  /** The press, usually () => save.mutate(vars). Runs alongside onClick unless disabled or busy. */
+  action?: () => unknown;
+  /** The final failure sentence; false leaves reporting to an error at its place. */
+  failed?: string | false;
   /**
    * The weight of the action: `primary` filled blue (one per page), `secondary` framed (default), `ghost` without a
    * frame, `text` a quiet text button in a head or at the end of a row. The height comes from the place.
@@ -115,7 +125,34 @@ export const Button = (props: ButtonProps) => {
   // A busy button takes no second press, as a disabled one, but keeps its look under the turning sign and keeps the
   // focus a press gave it (a native `disabled` would drop it): it says "disabled" and refuses the click, which also
   // stops a form being sent twice.
-  const off = () => props.disabled || props.busy;
+  const busy = () => props.busy || props.mutation?.status() === "pending" || props.mutation?.status() === "loading";
+  const off = () => props.disabled || busy();
+  if (props.mutation) {
+    const owner = getOwner();
+    const detached: { show?: import("./toast").ShowToast } = {};
+    let active = true;
+    onCleanup(() => {
+      active = false;
+    });
+    onMount(() => {
+      createEffect(
+        on(
+          () => props.mutation?.settledAt(),
+          (settledAt) => {
+            const mutation = props.mutation;
+            if (settledAt == null || mutation?.status() !== "error" || props.failed === false) return;
+            const failed = props.failed;
+            const page = pageToaster();
+            const retry = () => (props.action ? props.action() : mutation.retry());
+            void import("./button-failure").then(({ reportButtonFailure }) => {
+              if (active) reportButtonFailure({ owner, page, failed, retry, detached, active: () => active });
+            });
+          },
+          { defer: true },
+        ),
+      );
+    });
+  }
   // with `about`, the name is the button's own (its words, or its label for a symbol) and then what it is about
   // (made only then, so the ids of every other button and of the page around it stay as they were)
   const self = props.about ? createUniqueId() : "";
@@ -131,8 +168,8 @@ export const Button = (props: ButtonProps) => {
       name={props.href ? undefined : props.name}
       value={props.href ? undefined : props.value}
       disabled={props.href ? undefined : props.disabled}
-      aria-disabled={(props.href && props.disabled) || props.busy ? "true" : undefined}
-      aria-busy={props.busy ? "true" : undefined}
+      aria-disabled={(props.href && props.disabled) || busy() ? "true" : undefined}
+      aria-busy={busy() ? "true" : undefined}
       aria-pressed={props.href === undefined && props.pressed !== undefined ? (props.pressed ? "true" : "false") : undefined}
       aria-label={props.label}
       id={props.about ? self : undefined}
@@ -141,11 +178,14 @@ export const Button = (props: ButtonProps) => {
       aria-haspopup={props.menu ? "menu" : undefined}
       onClick={(event: MouseEvent & { currentTarget: HTMLElement; target: Element }) => {
         if (off()) event.preventDefault();
-        else props.onClick?.(event);
+        else {
+          props.action?.();
+          props.onClick?.(event);
+        }
       }}
       class="k2-btn"
       data-k2-part="Button"
-      data-busy={props.busy ? "" : undefined}
+      data-busy={busy() ? "" : undefined}
       data-variant={props.variant && props.variant !== "secondary" ? props.variant : undefined}
       data-icon-only={iconOnly() ? "" : undefined}
       data-menu={props.menu ? "" : undefined}
@@ -167,7 +207,7 @@ export const Button = (props: ButtonProps) => {
           <Icon name="chevron-right" />
         </Show>
         {/* the sign turns over the label, which keeps its place (and the button its width) unseen */}
-        <Show when={props.busy}>
+        <Show when={busy()}>
           <span class="k2-btn-busy" aria-hidden="true">
             <Icon name="loader-2" />
           </span>

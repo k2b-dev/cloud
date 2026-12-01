@@ -2,9 +2,11 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { mutation } from "@k2b/stdlib/solid";
 import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
+import type { ButtonMutation } from "./index";
 
 // What the server sends for a primitive is what the browser shows on its first render: these cases differed (#4147,
 // #4148). The v2 modules are Solid modules (`.tsx`), compiled by the registered plugin, so they are imported after it.
@@ -23,6 +25,25 @@ const { SectionLevel } = await import("./section-level");
 const { Reactions } = await import("./reactions");
 const { checkReactionMessages } = await import("./reaction-messages");
 const { Demo: FieldOverflowDemo, MarkedLabel, longLabel } = await import("../../test/v2-field-overflow.demo");
+
+test("a real mutation result binds without a cast and renders loading on the server", async () => {
+  const result = Promise.withResolvers<{ name: string }>();
+  const save = mutation.create({
+    now: () => 1_798_761_600_000,
+    mutation: (_vars: { id: string }) => result.promise,
+  });
+  const binding: ButtonMutation = save;
+  const run = save.mutate({ id: "report" });
+  const markup = renderToString(() => createComponent(Button, { mutation: save, type: "submit", children: "Speichern" }));
+  expect(binding.status()).toBe("loading");
+  expect(markup).toContain('aria-busy="true"');
+  expect(markup).toContain('aria-disabled="true"');
+  expect(markup).toContain("data-busy");
+  expect(markup).toContain("k2-btn-busy");
+  expect(markup).not.toContain("k2-toast");
+  result.resolve({ name: "Bericht" });
+  expect(await run).toBe("success");
+});
 
 test("Nav sends hints as descriptions on places and closed folds with unique ids", () => {
   const markup = renderToString(() =>

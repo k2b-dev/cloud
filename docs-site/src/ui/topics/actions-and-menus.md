@@ -44,6 +44,20 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 The one button: `primary` once per page, framed by default, `ghost` and `text` for quiet places; `busy`, `pressed` and `disabled` for its state. `primary` takes the main colour of its app: blue, or plum for an app with `appearance.primary: "ai"`, such as the Assistant.
 
+Bind the mutation that changes the data, created with `mutation.create()` from `@k2b/stdlib/solid`:
+
+```tsx
+<Button mutation={save} action={() => save.mutate(vars)} failed="Nicht gespeichert">
+  Speichern
+</Button>
+```
+
+`action` runs on a press, alongside `onClick` when given. Pending and loading make the button busy, including when a form or hotkey starts the mutation. For a form, call `save.mutate(vars)` in `onSubmit` and bind `<Button type="submit" mutation={save}>Speichern</Button>`; leave `action` out so a press submits only once.
+
+Each new failure shows one toast with Retry: it runs `action` when given, otherwise `save.retry()`. The toast uses the page toaster, or a detached region when there is no Workspace. `failed` is the app's final sentence; without it the toast says "That did not work." ("Das hat nicht geklappt." in German). Success, abort and a failure already present at mount report nothing. Do not toast again in `onError` when a Button reports.
+
+A toast reports a deed; a fixable error belongs at its place. Set `failed={false}` when a field error or `Notice` reports it there. The Button never aborts work: a dialog's Cancel calls `save.abort()`.
+
 <Props of="Button" />
 
 ### Tools
