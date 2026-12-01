@@ -32,7 +32,7 @@ const providers: ReadonlyArray<{
   {
     appId: "grids",
     definitions: gridsCapabilities,
-    types: ["base", "document", "record", "table", "view", "workflow-run"],
+    types: ["base", "document", "record", "table", "v2_base", "view", "workflow-run"],
     searches: ["base.search"],
   },
   {

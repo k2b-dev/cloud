@@ -324,6 +324,12 @@ export const openBase = async (id: string, caller: BaseCaller, need: PermissionL
   return openEngine(id);
 };
 
+/**
+ * After a change of a base, the copies it no longer needs go, best effort: a cleanup that fails never turns a
+ * committed change into an error, and what it leaves the next change takes.
+ */
+export const cleanBaseBackups = (id: string) => host.cleanBackups(id).catch(() => undefined);
+
 /** A base's engine, for a caller already checked (a change checks under its own locks). */
 export const openEngine = async (id: string): Promise<Result<GridsBase>> => {
   try {

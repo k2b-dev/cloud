@@ -21,8 +21,6 @@ export interface BaseStore {
   exportFile(): Promise<Uint8Array>;
   /** A consistent copy of the base under a new name (backup before destructive steps). */
   duplicate(target: string): Promise<BaseStore>;
-  /** Removes a copy `duplicate` made, by its name; a store that keeps every copy has none. */
-  removeCopy?(name: string): Promise<void>;
 }
 
 /** Where bases live: SQLite in process for tests, rsql in production. */
