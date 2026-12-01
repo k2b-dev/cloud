@@ -101,7 +101,7 @@ const fields = (t: ReturnType<typeof spaceMessages.resolve>["t"], space: QuerySp
 const listSort = (t: ReturnType<typeof spaceMessages.resolve>["t"]) =>
   ({
     options: {
-      deadline: { label: t.schedule },
+      deadline: { label: t.due },
       column: { label: t.status },
       priority: { label: t.priority, directions: ["desc", "asc"] },
       created: { label: t.created, directions: ["desc", "asc"] },
