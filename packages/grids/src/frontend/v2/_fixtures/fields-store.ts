@@ -16,6 +16,9 @@ export const fixtureFieldsStore = (
   let config = start;
   const before = new Map<number, TableConfig>();
   return {
+    async read() {
+      return { ok: true, config };
+    },
     async check(_version, _fields, changes) {
       const retype = changes.find((change) => change.kind === "type");
       return { ok: true, dryRun: retype?.kind === "type" ? dryRunFixture(config.id, retype.before, retype.after) : { kind: "none" } };

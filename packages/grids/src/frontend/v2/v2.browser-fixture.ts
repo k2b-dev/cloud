@@ -130,7 +130,7 @@ const pageFor = async (address: string) => {
 };
 
 /** Opens a v2 address in a fresh light context of the view's size. */
-export const openV2 = async (view: View, address: string) => {
+export const openV2 = async (view: View, address: string, configure?: (tab: Page) => Promise<void>) => {
   if (!setup) throw new Error("startV2Browser first");
   const current = setup;
   const context: BrowserContext = await current.browser.newContext({
@@ -156,6 +156,7 @@ export const openV2 = async (view: View, address: string) => {
     if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: current.icons.font });
     return route.fulfill({ status: 404, json: { message: "Not found" } });
   });
+  await configure?.(tab);
   await tab.goto(`${origin}${address}`);
   await tab.evaluate(() => document.fonts.ready);
   await settled(tab);
