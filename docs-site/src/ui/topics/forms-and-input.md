@@ -82,6 +82,12 @@ One setting of a settings page: name and hint on the left, the control in a colu
 
 <Props of="Setting" />
 
+### Control sizes
+
+Below 768 px, text-entry fields are 44 px high with 16 px input text, including selects, dates, times, colour codes, one-time codes and searches. This is the default from the server page onward; focus, errors and disabled fields keep the same size. Textareas keep their rows and growth; tags can wrap onto further lines. From 768 px, fields keep their desktop size of 36 px with 13 px text.
+
+Compact buttons keep their 28 px size. Text-entry fields in bars and filter editors use the phone size too; a bar in the content flow makes room for its field. Heads, status rows and footers keep their frame heights, and a folded search keeps its 36 px icon width. A wide touch screen keeps the desktop field sizes.
+
 ### Input
 
 A text field of one line or several (`multiline`), a number, an address or a search. A field of several lines shows `rows` lines at least (3 by default) and grows with its words up to ten lines, then it scrolls. `autofocus` gives the focus to the one field a page is for, such as the code on a page of its own: the server's markup carries it, and a field rendered anew in the browser takes the focus itself without scrolling, unless the person already put it elsewhere. Never in a dialog or beside other content.
@@ -96,7 +102,7 @@ One choice from many options, in a list that opens.
 
 ### TagsInput
 
-Several short values, such as domains or server addresses, as chips in one field; Enter adds the typed text, `suggestions` offer values to pick. With `type="email"` it takes e-mail addresses: a comma, a semicolon or a paste of several turns them into chips, `Name <address>` and `"Berg, Anna" <address>` as well. A value is the address in the form it came in, and the same address in other letters is one chip. A text that is no address stays in the field with a sentence why, and the form is not sent until it is fixed. While a person types, an address becomes a chip when a separator closes it; the last one when they press Enter, paste or leave the field. Every `TagsInput` takes at most `max` values (200 addresses by default, as one To of Mail) and says how many it left out. Each chip's button is named for what it removes; Backspace in the empty field takes the last one back, and a status says what was added or removed.
+Several short values, such as domains or server addresses, as chips in one field; Enter adds the typed text, `suggestions` offer values to pick. With `type="email"` it takes e-mail addresses: a comma, a semicolon or a paste of several turns them into chips, `Name <address>` and `"Berg, Anna" <address>` as well. A value is the address in the form it came in, and the same address in other letters is one chip. A text that is no address stays in the field with a sentence why, and the form is not sent until it is fixed. While a person types, an address becomes a chip when a separator closes it; the last one when they press Enter, paste or leave the field. Every `TagsInput` takes at most `max` values (200 addresses by default, as one To of Mail) and says how many it left out. Long values wrap inside their chip, leaving its remove button visible. Each chip's button is named for what it removes; Backspace in the empty field takes the last one back, and a status says what was added or removed.
 
 <Props of="TagsInput" />
 
@@ -153,6 +159,8 @@ One month of days to pick from, inside a popover or a sheet: the arrows by day a
 One thing on or off; `switch` when it acts at once. A `description` says under its words what turning it on does.
 
 <Props of="Check" />
+
+`labelHidden` keeps the label as the accessible name while hiding its words and gap; the Check is as wide as its box, with the same input hit area.
 
 ### Choice
 

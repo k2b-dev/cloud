@@ -26,11 +26,12 @@ import {
   dayMinuteAt,
   dayY,
   dayYTerms,
+  isoWeek,
   markerLanes,
-  readDayGeometry,
   termsCss,
 } from "./calendar-days";
 import { layoutMonthWeek } from "./calendar-month-layout";
+import { CalendarDayOverflow } from "./calendar-overflow";
 import { startCalendarPointerSession } from "./calendar-pointer";
 import { EventChip, eventHref, followCalendarHref, textWidth } from "./calendar-shared";
 import {
@@ -44,6 +45,7 @@ import {
   longDay,
   markerAbove,
   nightHours,
+  readDayGeometry,
   swallowNextClick,
   TimeBand,
   TimeCheck,
@@ -126,7 +128,7 @@ export const CalendarWeekView = (props: TimeViewProps) => {
   let glideTarget: number | null = null;
   let glideTimer = 0;
   const glideTo = (left: number, top?: number) => {
-    if (!scroller) return;
+    if (!scroller?.clientWidth) return;
     const target = Math.max(0, Math.min(left, scroller.scrollWidth - scroller.clientWidth));
     glideTarget = target;
     window.clearTimeout(glideTimer);
@@ -175,7 +177,7 @@ export const CalendarWeekView = (props: TimeViewProps) => {
     return indexOf(week[day]!);
   };
   const positionAt = (key: string) => {
-    if (!scroller) return;
+    if (!scroller?.clientWidth || columnWidth() === 0) return;
     measureCount();
     scroller.scrollLeft = leftOf(columnFor(key, key));
     scroller.scrollTop = weekTop(key);
@@ -196,18 +198,21 @@ export const CalendarWeekView = (props: TimeViewProps) => {
   let reportTimer = 0;
   let reported = "";
   const syncFirst = () => {
+    // A host may keep this grid mounted behind its phone agenda. A hidden strip has no visible dates.
+    if (!scroller || scroller.clientWidth === 0 || columnWidth() === 0) return;
     const index = visibleIndex();
     if (index !== untrack(firstIndex)) setFirstIndex(index);
     if (!untrack(keys)[index]) return;
     // The host learns the days the reader sees once they changed, after the scroll calmed down.
     const { first, last } = untrack(visibleKeys);
-    if (`${first}/${last}` === reported) return;
-    reported = `${first}/${last}`;
+    const key = `${first}/${last}`;
     window.clearTimeout(reportTimer);
-    reportTimer = window.setTimeout(
-      () => props.owner.onVisibleDateChange?.(view.parseKey(first), view.parseKey(last), view.parseKey(first)),
-      250,
-    );
+    if (key === reported) return;
+    reportTimer = window.setTimeout(() => {
+      if (!scroller?.clientWidth) return;
+      reported = key;
+      props.owner.onVisibleDateChange?.(view.parseKey(first), view.parseKey(last), view.parseKey(first));
+    }, 250);
   };
 
   // A gesture keeps its axis; the strip settles on a day edge once the scroll rests.
@@ -304,7 +309,7 @@ export const CalendarWeekView = (props: TimeViewProps) => {
   };
   let frame = 0;
   const onScroll = () => {
-    if (!scroller) return;
+    if (!scroller?.clientWidth || measuredWidth === 0) return;
     scrolling = true;
     if (glideTarget !== null && Math.abs(scroller.scrollLeft - glideTarget) < 2) glideTarget = null;
     if (Math.abs(scroller.scrollLeft - headingFrom) > 0.5) heading = Math.sign(scroller.scrollLeft - headingFrom);
@@ -322,17 +327,17 @@ export const CalendarWeekView = (props: TimeViewProps) => {
   };
 
   // Days loaded before the strip's first day shift it; the view keeps its days in place.
-  let anchor: { key: string; offset: number } | null = null;
+  let anchor: { key: string; offset: number; top: number; date: string } | null = null;
   /** A day the host moved to before its days loaded; it goes on screen once they arrive. */
   let pendingTarget: string | null = null;
-  /** Notes the day at the start of the strip, read against the days the strip draws, which may still be the old ones. */
+  /** Notes the day and hour on screen, against the drawn days, and the host date that last positioned them. */
   const rememberAnchor = (drawn = untrack(keys)) => {
     if (!scroller) return;
     const width = columnWidth();
     if (width <= 0) return;
     const index = Math.floor(scroller.scrollLeft / width);
     const key = drawn[index];
-    if (key) anchor = { key, offset: scroller.scrollLeft - index * width };
+    if (key) anchor = { key, offset: scroller.scrollLeft - index * width, top: scroller.scrollTop, date: view.anchorKey() };
   };
   // Before the days change the strip, note its place from the page as it stands. A computation runs before any render
   // effect touches the page, so no row has shrunk the strip yet.
@@ -354,7 +359,7 @@ export const CalendarWeekView = (props: TimeViewProps) => {
     on(
       keys,
       () => {
-        if (!untrack(mounted) || !scroller) return;
+        if (!untrack(mounted) || !scroller?.clientWidth) return;
         if (pendingTarget && loaded(pendingTarget)) {
           positionAt(pendingTarget);
           pendingTarget = null;
@@ -373,7 +378,7 @@ export const CalendarWeekView = (props: TimeViewProps) => {
   );
 
   /** The day width the strip last kept its first day for. */
-  let measuredWidth = 0;
+  let measuredWidth: number | undefined;
   onMount(() => {
     setMounted(true);
     queueMicrotask(() => {
@@ -390,14 +395,33 @@ export const CalendarWeekView = (props: TimeViewProps) => {
             // it: a scrollbar can deliver the resize in the frame the reveal starts. A strip the resize clamped to its
             // end is not on its way and keeps its first day.
             const clamped = Math.abs(scroller.scrollLeft - (scroller.scrollWidth - scroller.clientWidth)) <= 0.5;
-            const unread = (scrolling && !clamped) || Math.abs(scroller.scrollLeft - lastLeft) > 0.5;
+            const unread = glideTarget !== null || (scrolling && !clamped) || Math.abs(scroller.scrollLeft - lastLeft) > 0.5;
             const before = untrack(firstIndex);
             measureCount();
             // Only days of a new width move the strip back onto its first day. Setting scrollLeft stops a smooth scroll
             // on its way, such as a reveal, so a drawer's padding or the strip's own trim must not.
             const width = columnWidth();
-            const resized = Math.abs(width - measuredWidth) > 0.01;
+            const resized = measuredWidth === undefined || Math.abs(width - measuredWidth) > 0.01;
+            const revealed = width > 0 && (measuredWidth === 0 || !anchor);
             measuredWidth = width;
+            if (revealed && glideTarget === null) {
+              const date = view.anchorKey();
+              // A command accepted while hidden opens its target. Otherwise keep a loaded day and hour, unless
+              // the host chose a new date, even when a phone's first day is mid-week.
+              if (pendingTarget && loaded(pendingTarget)) {
+                positionAt(pendingTarget);
+                pendingTarget = null;
+              } else if (!reported || !anchor || !loaded(anchor.key) || (anchor.date !== date && date !== untrack(visibleKeys).first)) {
+                positionAt(date);
+              } else {
+                scroller.scrollLeft = leftOf(indexOf(anchor.key)) + anchor.offset;
+                scroller.scrollTop = anchor.top;
+                lastLeft = scroller.scrollLeft;
+                syncFirst();
+              }
+              rememberAnchor();
+              return;
+            }
             if (resized && !unread && Math.abs(scroller.scrollLeft - leftOf(before)) > 0.5) scroller.scrollLeft = leftOf(before);
             lastLeft = scroller.scrollLeft;
             syncFirst();
@@ -434,6 +458,16 @@ export const CalendarWeekView = (props: TimeViewProps) => {
   );
 
   const loaded = (key: string) => key >= view.range().first && key <= view.range().last;
+  const navigateTo = (key: string, top?: number) => {
+    // Accept a loaded navigation while hidden, but defer its placement until the strip can measure its days.
+    if (!scroller?.clientWidth) {
+      glideTarget = null;
+      window.clearTimeout(glideTimer);
+      pendingTarget = key;
+      return;
+    }
+    glideTo(leftOf(columnFor(key, key)), top);
+  };
   const handle: TimeViewHandle = {
     visibleKeys,
     step: (direction) => {
@@ -444,14 +478,14 @@ export const CalendarWeekView = (props: TimeViewProps) => {
       const last = addDayKeys(target, Math.min(6, visibleCount() - 1));
       if (!loaded(target) || !loaded(last)) return false;
       setNightWeek(target);
-      glideTo(leftOf(indexOf(target)));
+      navigateTo(target);
       return true;
     },
     goTo: (key) => {
       if (!loaded(key)) return false;
       setNightWeek(key);
       view.setSelection({ key });
-      glideTo(leftOf(columnFor(key, key)));
+      navigateTo(key);
       return true;
     },
     today: () => {
@@ -459,7 +493,7 @@ export const CalendarWeekView = (props: TimeViewProps) => {
       const week = weekKeysOf(view, today);
       if (!loaded(week[0]!) || !loaded(week[6]!)) return false;
       setNightWeek(today);
-      queueMicrotask(() => glideTo(leftOf(columnFor(today, today)), weekTop(today)));
+      queueMicrotask(() => navigateTo(today, weekTop(today)));
       return true;
     },
     todayDirection: () => {
@@ -556,7 +590,7 @@ export const CalendarWeekView = (props: TimeViewProps) => {
   // An entry that leaves the days gives the grid's tab stop back to a heading after the page has updated.
   createEffect(
     on(
-      view.days,
+      [view.days, () => keys().map((key) => props.owner.omittedByDay?.[key])],
       () => {
         queueMicrotask(() => {
           if (!scroller || !roving()) return;
@@ -692,7 +726,7 @@ export const CalendarWeekView = (props: TimeViewProps) => {
                 };
                 const badge = () => props.owner.dayBadges?.[key];
                 const date = () => view.parseKey(key);
-                return (
+                const heading = (nested = false) => (
                   <button
                     type="button"
                     class="k2b-calendar-week__head"
@@ -709,7 +743,7 @@ export const CalendarWeekView = (props: TimeViewProps) => {
                     data-weekend={isWeekendKey(key, view.dateConfig().locale) ? "true" : undefined}
                     data-past={key < view.calendarToday() ? "true" : undefined}
                     data-cheer={view.cheered() === key ? "true" : undefined}
-                    style={{ "grid-column": String(indexOf(key) + 2) }}
+                    style={{ "grid-column": nested ? "1 / -1" : String(indexOf(key) + 2) }}
                     onPointerDown={(event) => {
                       lastPointer = event.pointerType;
                       // The heading stays on top: focusing it must not scroll the grid.
@@ -749,6 +783,29 @@ export const CalendarWeekView = (props: TimeViewProps) => {
                       <span class="k2b-calendar-week__cheer-short">{view.messages().calendarAllDoneShort}</span>
                     </span>
                   </button>
+                );
+                return (
+                  <Show
+                    when={Number.isInteger(props.owner.omittedByDay?.[key]) && (props.owner.omittedByDay?.[key] ?? 0) > 0}
+                    fallback={heading()}
+                  >
+                    <div class="k2b-calendar-week__day-head" data-overflow="true" style={{ "grid-column": String(indexOf(key) + 2) }}>
+                      {heading(true)}
+                      <CalendarDayOverflow
+                        owner={props.owner}
+                        dayKey={key}
+                        events={[
+                          ...new Set([
+                            ...view.dayOf(key).bands.map((band) => band.item),
+                            ...view.dayOf(key).markers.map((marker) => marker.item),
+                            ...view.dayOf(key).spans.map((span) => span.item),
+                          ]),
+                        ]}
+                        tabIndex={tabOf(`o:${key}`)}
+                        stop={{ id: `o:${key}`, column: indexOf(key), minute: -1.5 }}
+                      />
+                    </div>
+                  </Show>
                 );
               }}
             </For>
@@ -1257,15 +1314,6 @@ const WeekColumn = (props: {
       </Show>
     </div>
   );
-};
-
-/** ISO week number of a day key. */
-const isoWeek = (key: string) => {
-  const date = new Date(`${key}T00:00:00Z`);
-  const day = date.getUTCDay() || 7;
-  date.setUTCDate(date.getUTCDate() + 4 - day);
-  const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
-  return Math.ceil(((date.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7);
 };
 
 /** The day at a torn end of a bar, with its month when it lies in another month than the shown week. */

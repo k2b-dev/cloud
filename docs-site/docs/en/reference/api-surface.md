@@ -45,7 +45,7 @@ and such changes are not treated as breaking until then.
 | `@k2b/cloud/code/file-transport` | Preview, platform-owned, server-only | Private Core file-chunk requests and subscriptions on the process NATS connection; [Code runner](/en/docs/operations/code-runner) |
 | `@k2b/cloud/app-pwa` | Supported, server-only | [Paired devices and customer visits](/en/docs/identity/app-pwa-sessions), typed operations, opt-in staff push to registered devices (`registeredDevices`), registration visit summaries and renaming, and their closed router |
 | `@k2b/cloud/app-pwa/browser` | Supported, browser | Strict App-PWA QR parsing and fragment clearing |
-| `@k2b/ui` | Supported, SolidJS | Portable SolidJS components and interactions |
+| `@k2b/ui` | Supported, SolidJS | Portable SolidJS components and interactions; [Calendar](/en/ui/content/calendar) exports the pure `planCalendarSnapshot` planner and lane constants `MONTH_MAX_LANES` and `CALENDAR_TIME_MAX_LANES` for bounded event snapshots |
 | `@k2b/ui/text-editor` | Supported, SolidJS | [Markdown editor with editable table cells](/en/ui/input/text-editor); application-injected collaboration |
 | `@k2b/ui/text-editor/model` | Supported, portable | Pure Markdown table parsing and minimal source edits for the editor and server actions |
 | `@k2b/ui/v2/list-query` | Provisional, portable | [Declared filters, sorts, and groups of a v2 list and their URL](/en/docs/frontend/url-state-and-navigation#declare-a-v2-list-query) |
@@ -601,7 +601,7 @@ for execution, model access, and usage accounting.
 | `@k2b/cloud/ssr/code-live` | Supported, browser | `followCodeRuns`: follow payload-free Core run hints, with resync and disposal | [Code run updates](/en/docs/platform/code-page#follow-run-updates) |
 | `@k2b/cloud/ssr/code-page` | Supported, browser | `CodePage`: the shared Code page of a resource, rendered in an island; `CodeDatabaseStatus`: authorized database usage, deadline and export controls; `CodeDatabaseDelete`: confirmed unused-database removal | [Code page](/en/docs/platform/code-page) |
 | `@k2b/cloud/ssr/code-project` | Supported, browser | `CodeProject`: the same `CodePageData` as a UI v2 project view with a tinted head, the tabs Overview, Runs and Files, read-only files and the `cld code pull` command; place it in a `Canvas` that fills its pane | [Code page](/en/docs/platform/code-page#show-code-as-a-project-on-ui-v2) |
-| `@k2b/cloud/ssr/islands` | Supported, server-only | Shared SSR island helpers | [In-product help](/en/docs/platform/help) |
+| `@k2b/cloud/ssr/islands` | Supported, server-only | Shared SSR island helpers | [Layouts](/en/docs/frontend/layout-and-navigation) |
 | `@k2b/cloud/ssr/testing` | Supported, tests | `withCoreStylesheet(render)`: render a v2 public page as a current Core serves it, with `v2.css` linked; restores the previous state afterwards | [Frontend testing](/en/docs/frontend/testing#test-ssr-pages) |
 | `@k2b/cloud/ssr/WorkspaceNavigation.island` | Supported | SSR-first workspace links for the Cloud mobile menu | [Application shells](/en/docs/frontend/application-shells) |
 | `@k2b/cloud/ssr/layout-runtime` | Supported, browser | `layout.update()` and `layout.handleUp()` for islands that navigate in place | [Layout and navigation](/en/docs/frontend/layout-and-navigation) |
@@ -650,9 +650,7 @@ exports behind it are `Preview`. Their guides say so at the top.
 | Entry point | Status | Meaning |
 | --- | --- | --- |
 | `@k2b/cloud/api` | Platform-owned | Builds the Core platform router, including `createAppBootstrapRoutes` for [signed startup bootstrap](/en/docs/build/platform-start#bootstrap-v1-transport) `createAppMigrationProbeRoutes` and `authenticateSignedAppRequest` for [migration evidence](/en/docs/operations/app-key-status), and `createAiOpenAiRoutes` for Core’s models-only [OpenAI-compatible API](/en/docs/ai/openai-compatible-api) |
-| `@k2b/cloud/services/help` | Platform-owned | Core Help migration and shared publication/read service |
 | `@k2b/cloud/services/approvals` | Platform-owned | Platform requests, decisions, consumption, lists, and counts; see [Action approvals](/en/docs/identity/approvals) |
-| `@k2b/cloud/ssr/help` | Supported, server-only | Request-scoped Help metadata for specialized embedded readers |
 | Registry, heartbeat, and runtime helpers from `@k2b/cloud` | Platform-owned | Gateway, Core, and platform composition |
 | `@k2b/cloud/services/*` | Advanced | Deep service exports; prefer the barrel |
 | `@k2b/cloud/server/*` | Advanced | Deep server exports; prefer the barrel |
@@ -705,19 +703,6 @@ variant, result, and error types are available from `@k2b/cloud/services` and
 `@k2b/cloud/services/pdf` for bounded print image preparation.
 See [PDF and templates](/en/docs/platform/pdf-and-templates)
 for their input, access, cancellation and deployment responsibilities.
-
-### Help surfaces
-
-`@k2b/cloud/ssr/islands` exports `Layout.HelpPage` / `LayoutHelpPage` for
-full-page and embedded readers, plus `Layout.HelpDocuments` /
-`LayoutHelpDocuments` and `openLayoutHelpDialog`.
-`@k2b/cloud/ssr` exports `LayoutHelpPanel` with `LayoutHelpPanelProps` for
-server HTML with small interaction islands. Render it in a server page, such
-as inside `PanelLayout`, never inside an island. Applications normally use the
-automatic Help registration.
-`openLayoutHelpDialog()` first opens Core's provider in the slot and falls back
-to a dialog when no slot accepts it.
-See [In-product Help](/en/docs/platform/help).
 
 ### Workspace navigation
 

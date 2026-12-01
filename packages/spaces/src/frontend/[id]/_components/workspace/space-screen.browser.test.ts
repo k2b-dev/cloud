@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { browserName, launchHookMs, settled } from "../../../../../../ui/test/browser";
+import { launchHookMs, settled } from "../../../../../../ui/test/browser";
 import { createScreenBrowser, layoutProblems, narrow, phone, wide } from "../../../../../test/v2-screen-browser";
 import { spaceOpener } from "./space-screen.browser-open";
 
@@ -830,27 +830,17 @@ describe("a Space on v2", () => {
         }
       }, 60_000);
 
-  // The same frame shows all four views whole in the phone's head row, List, Table, Kanban and Calendar, without "More":
-  // they need 312 px (45 + 56 + 71 + 80 and three gaps of 20) and the start has 306 beside the Space menu. The frame
-  // puts the Space menu "…" in the phone's top bar, where the shell has no place for a page's menu yet (k2b gap:
-  // packages/cloud/src/ssr/V2WorkspaceNavigation.tsx:130 takes a label and the sidebar's entries only). Turns green,
-  // and so fails here, once the menu can leave the row. WebKit sets the four tab labels narrower, so there they already
-  // fit beside the menu.
-  const awaitsPageMenu = browserName === "webkit" ? test : test.failing;
+  // The shell hosts the Space menu on the phone; the head keeps all four views whole in its row.
   for (const state of ["usual", "worst"] as const)
     for (const view of ["list", "table", "kanban", "calendar"] as const)
-      awaitsPageMenu(
-        `390 ${state} ?view=${view}: the head shows all four views on its line (waits for the phone bar's page menu)`,
-        async () => {
-          const { context, seen } = await phoneViews(view, state);
-          try {
-            expect(seen).toEqual(
-              ["List", "Table", "Kanban", "Calendar"].map((text) => ({ text, onTheLine: true, whole: true, over: false })),
-            );
-          } finally {
-            await context.close();
-          }
-        },
-        60_000,
-      );
+      test(`390 ${state} ?view=${view}: the head shows all four views on its line (the phone bar hosts the page menu)`, async () => {
+        const { context, seen } = await phoneViews(view, state);
+        try {
+          expect(seen).toEqual(
+            ["List", "Table", "Kanban", "Calendar"].map((text) => ({ text, onTheLine: true, whole: true, over: false })),
+          );
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
 });

@@ -93,7 +93,6 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     );
     await track("notifications.definitions", tx`DELETE FROM notifications.definitions WHERE app_id = ${appId}`);
     await track("approvals.requests", tx`DELETE FROM approvals.requests WHERE app_id = ${appId} OR requester_app_id = ${appId}`);
-    await track("help.corpora", tx`DELETE FROM help.corpora WHERE app_id = ${appId}`);
     await track(
       "auth.access",
       tx`DELETE FROM auth.access WHERE id IN (SELECT access_id FROM ai.skill_access WHERE skill_id IN (

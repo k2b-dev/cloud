@@ -1,7 +1,7 @@
 import { openGlobalSearch } from "@k2b/cloud/browser/search";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
-import { type Action, Canvas, Icon, Menu, type MenuEntry, Nav, type NavGroup, useLocale, Workspace } from "@k2b/ui/v2";
-import { createSignal, type JSX } from "solid-js";
+import { type Action, Button, Canvas, Icon, Menu, type MenuEntry, Nav, type NavGroup, Notice, useLocale, Workspace } from "@k2b/ui/v2";
+import { createSignal, type JSX, Show } from "solid-js";
 import type { BaseLink } from "../bases/api";
 import CreateBaseDialog from "../bases/CreateBaseDialog";
 import { baseColor } from "../bases/identity";
@@ -9,6 +9,7 @@ import { basesMessages } from "../bases/messages";
 import { v2Messages } from "../messages";
 import type { Base } from "../model";
 import { v2Paths } from "../paths";
+import { type BaseLive, followBase } from "./base-live";
 
 /** The `current` of the base's home: its sidebar entry "Übersicht". */
 export const OVERVIEW = "__overview";
@@ -23,6 +24,7 @@ export type GridsV2FrameProps = {
   primary?: Action;
   /** The head across the main column, for a page whose head is a `Bar` of its own. */
   head?: JSX.Element;
+  live?: BaseLive;
   children: JSX.Element;
 };
 
@@ -35,6 +37,10 @@ export type GridsV2FrameProps = {
 export default function GridsV2Frame(props: GridsV2FrameProps) {
   const locale = useLocale();
   const t = () => v2Messages.resolve([locale()]).t;
+  const updates = followBase(
+    () => props.base.id,
+    () => props.live,
+  );
   const groups = (): NavGroup[] => [
     // the base's own heading keeps the room the switcher stands over (k2b-ui gap, see the sidebar below); under it the
     // base's home, "Übersicht" (mockup w4-grids-home v3)
@@ -137,6 +143,11 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
         head={props.head}
         primary={props.primary}
       >
+        <Show when={updates.failed()}>
+          <Notice tone="bad" title={t().liveFailed}>
+            <Button onClick={updates.retry}>{t().retryLive}</Button>
+          </Notice>
+        </Show>
         {props.children}
       </Workspace>
       <CreateBaseDialog open={creating()} onOpenChange={setCreating} />

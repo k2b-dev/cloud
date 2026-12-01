@@ -6,6 +6,7 @@ import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
 import { defaultSelection, parseCloudCalendarRoute, viewWindow } from "./calendar-model";
+import { snapshotItem } from "./calendar-snapshot";
 import { answerFor, NOW, SOURCES, TIME_ZONE, TODAY } from "./cloud-calendar.browser-data";
 
 const root = mkdtempSync(join(tmpdir(), "spaces-cloud-calendar-render-"));
@@ -38,7 +39,7 @@ const render = (href: string, options: { locale?: "en" | "de"; catalog?: boolean
         route,
         sources,
         range,
-        items: answer.items.filter((item) => !pending.has(item.appId)),
+        snapshot: answer.items.filter((item) => !pending.has(item.appId)).map(snapshotItem),
         reads: answer.sources.map((read) => (pending.has(read.appId) ? { ...read, state: "pending" as const } : read)),
         today: TODAY,
         now: NOW.toISOString(),

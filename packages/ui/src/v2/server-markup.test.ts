@@ -12,14 +12,38 @@ const root = mkdtempSync(resolve(tmpdir(), "k2-v2-server-markup-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { Pane, Tiles, Workspace } = await import("./layout");
-const { Field, Input, Select } = await import("./controls");
+const { Check, Field, Input, Select } = await import("./controls");
 const { List, Row, Table, Text } = await import("./content");
-const { CodeFigure } = await import("./components");
+const { CodeFigure, Tabs } = await import("./components");
 const { Button } = await import("./button");
 const { Empty } = await import("./states");
 const { Heat } = await import("./heat");
 const { Section } = await import("./structure");
 const { SectionLevel } = await import("./section-level");
+const { Reactions } = await import("./reactions");
+const { checkReactionMessages } = await import("./reaction-messages");
+
+test("Reactions sends its chips, counts, pressed state and add button, without an open picker", () => {
+  expect(checkReactionMessages()).toEqual([]);
+  const markup = renderToString(() =>
+    createComponent(Reactions, {
+      label: "Reactions",
+      reactions: [
+        { key: "👍", emoji: "👍", count: 3, own: true },
+        { key: "🎉", emoji: "🎉", count: 12 },
+      ],
+      onToggle: () => {},
+      add: { onPick: () => {} },
+    }),
+  );
+  expect(markup).toContain('role="group" aria-label="Reactions"');
+  expect(markup).toContain('aria-pressed="true"');
+  expect(markup).toContain('aria-pressed="false"');
+  expect(markup).toContain('class="k2-reaction-count">3');
+  expect(markup).toContain('class="k2-reaction-count">12');
+  expect(markup).toContain('aria-label="Add reaction"');
+  expect(markup).not.toContain('data-k2-part="EmojiPicker"');
+});
 
 const split = (more: JSX.Element) =>
   renderToString(() =>
@@ -30,6 +54,37 @@ const split = (more: JSX.Element) =>
     }),
   );
 const seams = (markup: string) => markup.match(/class="k2-seam"/g)?.length ?? 0;
+
+test("tabs send trailing symbols and application-owned accessible words on the server", () => {
+  const markup = renderToString(() =>
+    createComponent(Tabs, {
+      label: "Kundenansichten",
+      items: [
+        { label: "Übersicht", onClick: () => {} },
+        { label: "Bestellungen", href: "?view=orders", endIcon: "star" },
+        { label: "Rechnungen", count: 12, href: "/invoices", endIcon: "arrow-up-right", iconLabel: "öffnet eine andere Seite" },
+      ],
+    }),
+  );
+  expect(markup).toContain('class="ti ti-star k2-icon"');
+  expect(markup).toMatch(/ti-star[^>]*aria-hidden="true"/);
+  expect(markup).toMatch(/<span data-end(?:="")?><i[^>]*ti-arrow-up-right[^>]*aria-hidden="true"/);
+  expect(markup).not.toContain('data-tone="muted"');
+  expect(markup).toContain('class="k2-hidden-text">, öffnet eine andere Seite</span>');
+  expect(markup.indexOf('class="k2-tab-count"')).toBeLessThan(markup.indexOf("ti-arrow-up-right"));
+  const plain = renderToString(() => createComponent(Tabs, { label: "Views", items: [{ label: "Invoices", href: "/invoices" }] }));
+  expect(plain).not.toContain("arrow-up-right");
+  expect(plain).not.toContain("k2-hidden-text");
+});
+
+test("a Check can hide its label visually while sending its accessible name in server markup", () => {
+  const markup = renderToString(() => createComponent(Check, { label: "Karte auswählen", labelHidden: true }));
+  expect(markup).toContain("Karte auswählen");
+  expect(markup).toContain('data-label-hidden=""');
+  expect(markup).toContain('class="k2-choice-text k2-hidden-text"');
+  expect(markup).not.toContain('aria-hidden="true"');
+  expect(renderToString(() => createComponent(Check, { label: "Karte auswählen" }))).not.toContain("data-label-hidden");
+});
 
 test("a split draws no seam for a child that renders nothing, so `{open && <Pane …/>}` draws one line", () => {
   const alone = seams(split(undefined));

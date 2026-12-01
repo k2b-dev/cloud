@@ -13,7 +13,6 @@ import {
   type CalendarSourceRead,
   type CalendarSourceView,
   defaultSelection,
-  drawnItem,
   drawnSource,
   itemInView,
   parseCloudCalendarRoute,
@@ -21,6 +20,7 @@ import {
   type SourcedCalendarItem,
   viewWindow,
 } from "./calendar-model";
+import { snapshotItem } from "./calendar-snapshot";
 import { answerFor, ITEMS, NOW, SOURCES, SIDEBAR as sidebar, TIME_ZONE, TODAY } from "./cloud-calendar.browser-data";
 
 // The page renders on the server and then runs its real island bundle in a real browser, as Spaces serves it.
@@ -47,6 +47,8 @@ type Case = {
   failing?: Set<string>;
   /** Holds every events answer until it resolves. */
   gate?: Promise<void>;
+  /** Leave the first HTML in place until the test explicitly starts the island. */
+  holdMount?: boolean;
   items?: SourcedCalendarItem[];
   sources?: CalendarSourceView[];
   /** Initial completeness of the calendar read, independent of later detail reads. */
@@ -95,7 +97,7 @@ const serverBody = (data: Case, href: string) => {
         route,
         sources: sources?.map(drawnSource) ?? null,
         range,
-        items: items.map(drawnItem),
+        snapshot: items.map(snapshotItem),
         reads: data.reads ?? reads,
         today: TODAY,
         now: NOW.toISOString(),
@@ -117,6 +119,7 @@ const pageHtml = (data: Case, url: URL) => {
     // The page as Spaces draws it on v2: the workspace fills the window.
     `<body class="k2b-ui" data-theme="${theme}" style="margin:0"><main class="k2-ui" style="display:flex;flex-direction:column;height:100dvh;box-sizing:border-box">${serverBody(data, `${url.pathname}${url.search}`)}</main>` +
     `<script>${controller}</script><script type="module">await document.fonts.ready;document.documentElement.dataset.serverStatus=document.querySelector('${STATUS}')?.textContent??'';` +
+    (data.holdMount ? "await new Promise(resolve=>{window.mountCalendar=resolve});" : "") +
     "await Promise.all(Array.from(document.querySelectorAll('solid-island'),e=>import('/_ssr/'+e.dataset.id+'.js')));document.documentElement.dataset.ready='true';</script></body></html>"
   );
 };
@@ -214,7 +217,10 @@ const open = async (view: View, path: string, data: Case) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(new URL(path, server.url).href);
-  await page.waitForFunction(() => document.documentElement.dataset.ready === "true");
+  await page.waitForFunction(
+    (hold) => (hold ? "mountCalendar" in window : document.documentElement.dataset.ready === "true"),
+    data.holdMount ?? false,
+  );
   await page.evaluate(() => document.fonts.ready);
   return { page, errors, close: () => context.close() };
 };
@@ -237,6 +243,50 @@ const box = async (page: Page, selector: string) => {
 };
 
 describe("calendar of all Spaces and apps", () => {
+  for (const view of ["week", "month"])
+    test(`${view}: decoding the compact snapshot keeps the server's entries and layout on mount`, async () => {
+      const { page, errors, close } = await open(desktop, `/app/spaces/calendar?view=${view}&date=2026-10-27`, {
+        locale: "en",
+        holdMount: true,
+      });
+      const picture = async () => {
+        await settled(page);
+        return page.locator("[data-calendar-event]").evaluateAll((entries) =>
+          entries.flatMap((entry) => {
+            const rect = entry.getBoundingClientRect();
+            if (!rect.width || !rect.height) return [];
+            // The time grid scrolls to its waking hours on mount. Compare positions in its content, so intentional
+            // scrolling does not masquerade as an entry changing its layout when the island decodes its props.
+            const origin = entry.closest("[data-calendar-body]")?.getBoundingClientRect();
+            return [
+              [
+                entry.getAttribute("aria-label"),
+                Math.round(rect.x - (origin?.x ?? 0)),
+                Math.round(rect.y - (origin?.y ?? 0)),
+                Math.round(rect.width),
+                Math.round(rect.height),
+              ],
+            ];
+          }),
+        );
+      };
+      try {
+        const before = await picture();
+        expect(before.length).toBeGreaterThan(0);
+        await page.evaluate(() => {
+          const start: unknown = Reflect.get(window, "mountCalendar");
+          if (typeof start !== "function") throw new Error("Missing mount gate");
+          start();
+        });
+        await page.waitForFunction(() => document.documentElement.dataset.ready === "true");
+        expect(await picture()).toEqual(before);
+        expect(requests.length).toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await close();
+      }
+    }, 60_000);
+
   test("the week shows every chosen calendar, names it in the sidebar, and keeps the server's first picture", async () => {
     const { page, errors, close } = await open(desktop, "/app/spaces/calendar?view=week&date=2026-10-27", { locale: "de" });
     try {

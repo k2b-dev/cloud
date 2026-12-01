@@ -11,7 +11,6 @@ import { Browsers, measuredLocale, measuredTimeZone } from "./perf-baseline/brow
 import {
   localPwaApps,
   pageApps,
-  panelVerdict,
   parseArgs,
   type Result,
   renderSummary,
@@ -19,7 +18,6 @@ import {
   sortedJson,
   validatePage,
 } from "./perf-baseline/model";
-import { measurePanel, panelApps, panelNavigations } from "./perf-baseline/panel";
 import { buildRoot, command, freeLoopbackPort, localTls, Runtime, repository, runtimeImage, worktreePath } from "./perf-baseline/runtime";
 import { Api, defaultPaths, type PhoneSession, pairPhone, removePhone, seed, waitForRoutes } from "./perf-baseline/seed";
 
@@ -52,13 +50,6 @@ that administrator session; pwa uses a real paired app session.
   --pages a,b        Select pages (default: all seven cold-load pages):
                      document,mail-mailbox,assistant-chat,
                      notebooks-editor,files,accounts,spaces; pwa is extra
-  --panel            Measure visible Help content after full-document navigation;
-                     no page baseline. Column 1440x900, drawer 834x1194,
-                     sheet 390x844 @3; Chromium sheet CPU 4x + phone network,
-                     WebKit unthrottled. Sheet starts closed; time Help tap.
-                     Warm cache. Desktop lag <=400 ms; WebKit sheet <=1000 ms.
-                     Worst medians within 10% are borderline. Chromium sheet
-                     is information only. Cannot use --pages or --compare.
   --runs N           Runs per browser/profile (default: 3).
   --origin <origin>  Existing HTTPS origin; requires --pages pwa exactly.
                      Rejects --skip-build and --keep. Admin token only from
@@ -160,7 +151,6 @@ async function run() {
       static: null,
       browsers: [],
     })),
-    ...(options.panel ? { panel: { navigations: [], observations: [], verdict: panelVerdict({ navigations: [] }) } } : {}),
     errors: [],
   };
   // Reserve both files before doing expensive work, without overwriting a previous baseline.
@@ -185,18 +175,15 @@ async function run() {
     const origin = runtime.origin;
     result.metadata.origin = origin;
     await mkdir(join(runtime.directory, "tmp"), { recursive: true });
-    const apps = options.panel
-      ? panelApps
-      : [
-          "core",
-          ...new Set(
-            [
-              ...options.pages.flatMap((id) => pageApps[id]),
-              ...(!options.origin && options.pages.includes("pwa") ? localPwaApps : []),
-            ].filter((id) => id !== "core"),
-          ),
-          "gateway",
-        ];
+    const apps = [
+      "core",
+      ...new Set(
+        [...options.pages.flatMap((id) => pageApps[id]), ...(!options.origin && options.pages.includes("pwa") ? localPwaApps : [])].filter(
+          (id) => id !== "core",
+        ),
+      ),
+      "gateway",
+    ];
     if (!options.origin) await runtime.build(apps, options.skipBuild);
     await runtime.start(apps);
     browsers = new Browsers(controller.signal, options.origin ? undefined : await runtime.browserSpki());
@@ -205,11 +192,7 @@ async function run() {
     api = new Api(origin, controller.signal);
     const userId = await api.login(adminToken ?? runtime.adminToken, !options.origin);
     await waitForRoutes(api, apps, runtime);
-    if (options.panel && result.panel) {
-      const fixtures = await seed(api, runtime, ["spaces", "mail-mailbox", "notebooks-editor"], userId);
-      result.panel.navigations = panelNavigations(fixtures);
-      await measurePanel(browsers, api, options.runs, result.panel);
-    } else if (options.origin) {
+    if (options.origin) {
       result.pages = [{ id: "pwa", path: "/pwa/", status: "ok", errors: [], notes: [], static: null, browsers: [] }];
     } else result.pages = await seed(api, runtime, options.pages, userId);
     if (result.pages.some((page) => page.id === "pwa" && page.status === "ok"))
@@ -306,19 +289,13 @@ async function run() {
         page.status = "failed";
         page.errors.push("Not measured: run stopped before this page completed");
       }
-    if (result.panel) result.panel.verdict = panelVerdict(result.panel);
     result.metadata.loadAverage.end = oneMinuteLoad();
     resultSchema.parse(result);
     await writeFile(join(out, "result.json"), sortedJson(result));
     await writeFile(join(out, "summary.md"), renderSummary(result, previous));
     console.log(`Result: ${join(out, "result.json")}\nSummary: ${join(out, "summary.md")}`);
   }
-  if (
-    controller.signal.aborted ||
-    result.errors.length ||
-    result.pages.some((page) => page.status === "failed") ||
-    result.panel?.navigations.some((nav) => nav.status === "failed" || nav.profiles.some((row) => row.status === "failed"))
-  )
+  if (controller.signal.aborted || result.errors.length || result.pages.some((page) => page.status === "failed"))
     process.exitCode = controller.signal.aborted ? 130 : 1;
 }
 

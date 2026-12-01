@@ -9,7 +9,6 @@ import * as server from "@k2b/cloud/server";
 import * as settingsMiddleware from "@k2b/cloud/server/middleware/settings";
 import * as railSnapshot from "@k2b/cloud/services/rail-snapshot";
 import * as adminStatus from "@k2b/cloud/ssr/admin-status";
-import * as layoutHelp from "@k2b/cloud/ssr/help";
 import * as panelConsent from "@k2b/cloud/ssr/panel-consent";
 import { Hono } from "hono";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
@@ -140,7 +139,6 @@ databaseSuite()("Code page label card and page reports", () => {
       })),
       spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
       spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-      spyOn(layoutHelp, "preloadLayoutHelp").mockResolvedValue(null),
       spyOn(panelConsent, "preloadPanelConsent").mockResolvedValue(undefined),
       spyOn(adminStatus, "preloadAdminCodeApprovals").mockResolvedValue(undefined),
     );

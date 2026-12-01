@@ -1,11 +1,11 @@
 // Screenshot a v2 mockup at every width and state, after its fonts have loaded.
 // Usage: node shoot.mjs <mockup.html> <out-dir> [--states default,empty,loading,failed,worst,detail] [--widths 390,1440]
 //        [--dark] [--name screen]
-// Each state is the page's #hash (one word, such as #detail for the open detail on the phone). A state written as
+// Each state is the page's #hash (such as #detail or #worst-detail). A state written as
 // label=hash (`01-list=default`) names its images by the label, for numbered frames in a review gallery.
 // Needs Playwright with Chromium, pinned so every agent sees the same rendering
 // (`npm i -D playwright@1.65.1 && npx playwright install chromium`). It stops when a font did not load and warns
-// when the lines have no rhythm (one weight for all, or the same air above every line). Writes
+// when the lines have no rhythm, row baselines drift or a row mixes more than two type styles. Writes
 // <name>-<state>-<theme>-<width>.png (or <label>-<theme>-<width>.png), the naming a review gallery groups by theme and
 // width.
 import { mkdirSync } from "node:fs";
@@ -118,11 +118,111 @@ try {
             const headAir = Math.max(...heads.map((h) => h.air));
             const rowAir = Math.max(...rows.map((r) => r.air));
             if (headAir < 1.5 * rowAir)
-              findings.push(`in "${name}" a group head has hardly more air above it than a row; give it clearly more (16 px against 9 px)`);
+              findings.push(`in "${name}" a group head has hardly more air above it than a row; give it clearly more (16 px against 8 px)`);
           }
           return findings;
         });
         for (const finding of rhythm) console.warn(`${label} ${width}: rhythm: ${finding}`);
+        // Row type (look.md rule 4): compare actual baselines, not the top of differently sized font boxes. Each
+        // text run gets a temporary inline wrapper with a zero-size baseline probe. It preserves an anonymous flex
+        // text item's role too. A probe's bottom edge IS its baseline; no canvas ascent estimate is needed. Runs
+        // that wrap get one probe per physical line; separate lines are compared within their overlapping bands.
+        const rowType = await page.evaluate(() => {
+          const findings = [];
+          for (const row of document.querySelectorAll('[data-v2^="Row"], table tr')) {
+            if (!row.checkVisibility({ visibilityProperty: true }) || row.closest("thead, tfoot")) continue;
+            const runs = [];
+            const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+            const nodes = [];
+            while (walker.nextNode()) nodes.push(walker.currentNode);
+            for (const node of nodes) {
+              const parent = node.parentElement;
+              if (
+                !node.textContent.trim() ||
+                !parent.checkVisibility({ visibilityProperty: true }) ||
+                parent.closest('svg, .ti, .mk, .av, button, [role="button"], [aria-hidden="true"], [data-v2^="Mark"], [data-v2^="Avatar"]')
+              )
+                continue;
+              // A control's label is the control's (centred on the row, its own type), not the row's text.
+              // Nested rows belong to themselves, never to an outer row as well.
+              if (parent.closest('[data-v2^="Row"], tr') !== row) continue;
+              const range = document.createRange();
+              range.selectNodeContents(node);
+              const rects = [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0);
+              if (!rects.length) continue;
+              const style = getComputedStyle(parent);
+              const text = node.textContent;
+              // A wrapped or bidi run can have several rectangles. Find each physical line's last character,
+              // so the baseline probe stays on that line rather than silently skipping the whole run.
+              const parts = [];
+              if (rects.length === 1) parts.push({ top: rects[0].top, bottom: rects[0].bottom, end: text.length });
+              else
+                for (let at = 0; at < text.length; at++) {
+                  range.setStart(node, at);
+                  range.setEnd(node, at + 1);
+                  for (const rect of range.getClientRects()) {
+                    if (!rect.width || !rect.height || !text[at].trim()) continue;
+                    let part = parts.find((part) => Math.min(part.bottom, rect.bottom) - Math.max(part.top, rect.top) > 1);
+                    if (!part) {
+                      part = { top: rect.top, bottom: rect.bottom, end: at + 1 };
+                      parts.push(part);
+                    }
+                    part.end = at + 1;
+                  }
+                }
+              const wrapper = document.createElement("span");
+              node.replaceWith(wrapper);
+              wrapper.append(node);
+              // Insert from the end: splitting the text leaves earlier offsets valid. Restore the original node
+              // afterwards, including its identity; no wrapper, probe or changed layout survives the measurement.
+              for (const part of parts.sort((a, b) => b.end - a.end)) {
+                const probe = document.createElement("span");
+                probe.style.cssText = "display:inline-block;width:0;height:0;padding:0;margin:0;border:0;vertical-align:baseline";
+                range.setStart(node, part.end);
+                range.collapse(true);
+                range.insertNode(probe);
+                runs.push({
+                  top: part.top,
+                  bottom: part.bottom,
+                  baseline: probe.getBoundingClientRect().top,
+                  // A type style is family, size and weight; colour varies inside it.
+                  style: [style.fontFamily, style.fontSize, style.fontWeight].join("|"),
+                });
+                probe.remove();
+              }
+              node.textContent = text;
+              wrapper.replaceWith(node);
+            }
+            if (runs.length < 2) continue;
+            const name = row.id || row.textContent.trim().replace(/\s+/g, " ").slice(0, 70);
+            const lines = [];
+            for (const run of runs.sort((a, b) => a.top - b.top)) {
+              // Compare the intersection, not a transitive chain: the bottom of a large font on line one must not
+              // join the small font on line two. Font-size differences on the same line still overlap.
+              let line = lines.find((line) => Math.min(line.bottom, run.bottom) - Math.max(line.top, run.top) > 1);
+              if (!line) {
+                line = { top: run.top, bottom: run.bottom, baselines: [] };
+                lines.push(line);
+              }
+              line.top = Math.max(line.top, run.top);
+              line.bottom = Math.min(line.bottom, run.bottom);
+              line.baselines.push(run.baseline);
+            }
+            const spread = Math.max(...lines.map((line) => Math.max(...line.baselines) - Math.min(...line.baselines)));
+            // Same tolerance as v2/row-baseline.browser.test.ts: a one-pixel drift is already visible.
+            if (spread > 0.5)
+              findings.push(
+                `in "${name}" text baselines differ by ${spread.toFixed(2)} px; share one baseline per line and centre icons on its text`,
+              );
+            const styles = new Set(runs.map((run) => run.style));
+            if (styles.size > 2)
+              findings.push(
+                `in "${name}" ${styles.size} type styles (family, size, weight); keep two: codes in the row font, units in its size, an accent by colour OR weight`,
+              );
+          }
+          return findings;
+        });
+        for (const finding of rowType) console.warn(`${label} ${width}: row type: ${finding}`);
         await page.screenshot({ path: `${out}/${label}-${theme}-${width}.png` });
       }
       await page.close();

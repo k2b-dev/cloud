@@ -201,7 +201,10 @@ A bar of fixed height with one line below: `start`, `end`. Height comes
 from the place: 56 as a head, 52 as a status row, 40 inside a pane. Its
 controls take their size from it too: 28 px inside a pane (also a bar in
 markup ported from a mockup, such as a head's edge row with "‹ ›"), with
-a hit area of 44 px on a touch screen; there is no size prop. Put
+a hit area of 44 px on a touch screen. Below 768 px, text-entry fields
+are 44 px high with 16 px text. A bar in the content flow makes room for them;
+heads, status rows and footers keep their frame heights. A folded search keeps
+its 36 px icon width. Button-only bars keep their height. There is no size prop. Put
 `Text`, `Tabs`, `RecordHead`, `Inline`, `Button`s, `Avatar` in it. Text in
 a bar is cut to one line. Inside a pane a bar stands at the top (a line of
 state under the head, as in `mail.tsx`) or directly after the fields it
@@ -603,6 +606,13 @@ one.
 
 ### Text
 
+In a row, keep one shared baseline per line and at most two type styles
+(font, size, weight); an accent is colour OR weight, never both. Codes such as `B-05-1` use the row
+font with tabular figures; units keep its size, only quiet. Quiet is an
+`mono` belongs in a
+`Facts` value for sign-by-sign reading/copying. Names and codes are never
+cut mid-word: give their column room, wrap or drop a lesser column.
+
 `type`: `meta` 12/16, `row` 13/20 (default), `body` 14/20, `lead` 18/24.
 `weight` (`"strong"` 600, `"medium"` 500 for a state or amount that stands
 out a little), `muted`, `tone` (`ok`, `warn`, `bad`, `ai`, `draft`, and
@@ -735,6 +745,39 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
   one shared tip shows day and count on hover and focus. As a
   `detailEmpty` `hero`, made once in the component.
 
+### Reactions
+
+`Reactions label reactions={[{ key, emoji, count, own?, label? }]} onToggle? add?`:
+reactions to a comment or message, a framed round chip per emoji with its
+count, pressed (app tint) where the reader reacted; `label` on a reaction
+says who reacted (its hint). A press calls `onToggle(key)`; the app adds or
+takes back the reader's own and passes the new list; the chip keeps its
+place and the focus. `add: { onPick }` opens the searchable emoji picker,
+a popover on a wide screen and a sheet on the phone. Its `label` is optional
+and defaults to "Add reaction" in the inherited locale. `add: { label,
+choices, onPick }` offers a short list instead; `add: { label, onOpen }`
+opens the app's own picker at the button. A pick closes the built-in panel
+and calls `onPick(emoji)`. The app owns counts, distinct-emoji limits and
+save errors; at a limit, allow existing emoji and reject new ones in that
+callback. Without `onToggle` the chips are no controls. In a column the
+group stands on the text edge. Emoji and count stand 4 px apart. On a
+coarse pointer, chips and the add button stay visibly 36 px high, with
+8 px gaps; their hit areas reach 44 px high and meet without overlapping.
+
+### EmojiPicker
+
+`Reactions` loads the picker module and its data only after the first open of
+“+”. Loading and retry states keep the panel in place while they arrive.
+
+`EmojiPicker onPick` is a labelled search and an emoji grid for a v2
+`Popover` or `Dialog`. Mount it only while open: it loads the shared emoji
+data then, with visible loading, no matches, and failure with retry. Search
+matches English and German names, keywords and shortcodes. Enter in search
+picks the first match. Arrow Down from
+search enters the grid, arrows move by cell or row, Enter picks, and typing
+returns to search. The containing overlay owns Escape and focus return;
+close it in `onPick(emoji)` when the pick completes the task.
+
 ### PaneName
 
 `PaneName name="…"` in the head `Bar`'s `start` of a `Pane detail`, with
@@ -745,6 +788,13 @@ detail keeps saying what is open. Both share one place: the head keeps its
 height and line. Only the shown words are there for assistive technology.
 
 ## Controls
+
+Text-entry fields are 44 px high with 16 px input text below 768 px,
+from the server page onward, in every focus, error, disabled or filled state.
+This includes selects, dates, times, colour codes, one-time codes and searches,
+also in compact bars and filter editors. Textareas keep their rows and growth;
+tags can wrap. From 768 px, fields keep 36 px and 13 px text, also on touch
+screens. Compact buttons keep 28 px.
 
 - `Button`: `variant` `primary` (one per page), default (framed), `ghost`,
   `text` (quiet, in heads and at row ends); `icon`, `avatar` (an
@@ -775,8 +825,7 @@ height and line. Only the shown words are there for assistive technology.
   narrower than 600 px (by the pane, not the window). Never stack `Field`s
   as a settings page. Every control of a group of settings starts on one
   edge, and every word in it (a value, a placeholder, a chip of
-  `TagsInput`, a chosen entry, a date) stands in the row type, 13 px like
-  the name; a placeholder differs only by its quiet colour. Do not set type
+  `TagsInput`, a chosen entry, a date) stands in the row type, 13 px on a wide screen and 16 px below 768 px; a placeholder differs only by its quiet colour. Do not set type
   on a control's parts: the rule `v2-field-type` reports it.
 - `Field`: `label`, `name`, `hint`, `error` (replaces the hint, marks the
   control), `optional` (one quiet word at the end of the label line: a unit
@@ -841,6 +890,7 @@ height and line. Only the shown words are there for assistive technology.
   server addresses): `value`, `onChange`, `suggestions` (values to pick
   while typing; any other text is taken on Enter), `placeholder`,
   `disabled`. Backspace in the empty field takes the last chip back.
+  Long values wrap inside their chip, leaving its remove button visible.
 - `ImageInput`: one image: `value` (its address), `onChange` (the new
   address, or `null` when removed), `transform` (file to address; by
   default a square picture as a data URL; upload and return a URL for
@@ -902,6 +952,7 @@ height and line. Only the shown words are there for assistive technology.
   month's short name, keys move the weeks, the arrows by six. Use it inside a
   popover or sheet; a form field is `DateInput`.
 - `Check`: `label`, `checked` (`true`, `false`, `"mixed"`), `switch`,
+  `labelHidden` (words for assistive technology only, no gap, as wide as the mark),
   `onChange`, `disabled` (dimmed), `description` (a quiet line under the
   words, such as what turning it on does; it describes the box and is no
   part of its name).
@@ -994,7 +1045,7 @@ height and line. Only the shown words are there for assistive technology.
 - Counts of `Nav` and `Tabs`: a number is written in the page's language and
   in full (12.345 in German, 12,345 in English), never cut to "9.999+"; words
   you give (`"99+"`, `"+8"`) stay as they are.
-- `Tabs`: `label`, `items: { label, icon?, count?, href?, onClick?,
+- `Tabs`: `label`, `items: { label, icon?, count?, endIcon?, iconLabel?, href?, onClick?,
   current?, menu? }[]`. In a head `Bar start` they share the bar with actions; as a `Pane`
   head they are their own 44 px bar. `menu` takes the entries of a `Menu`:
   the tab ("Weitere +8") opens the views that have no tab of their own; it
@@ -1004,9 +1055,15 @@ height and line. Only the shown words are there for assistive technology.
   holds them. The first tab hides too where it has no room. The open tab
   stays: where it would hide, it stands right after the tabs that leave it
   room; only without room even for it does the menu tab stand for it, marked
-  as open. A tab that holds the focus and hides hands it to the menu tab,
+  as open. The 2 px line uses the app's readable ink in each theme, with the
+  original blue as fallback without an app colour. A tab that holds the
+  focus and hides hands it to the menu tab,
   and a "Mehr" that goes hands it to the last tab. Known: while tabs hide, a
-  gap of less than one tab may stand before the menu tab.
+  gap of less than one tab may stand before the menu tab. For a tab that leads
+  to another page, use `endIcon: "arrow-up-right", iconLabel: "opens another page"`:
+  a symbol in the label's colour after the label and count, also in its menu entry; without
+  `iconLabel` it is decorative. The app supplies the words in its language;
+  `icon` keeps its leading place and `href` alone adds nothing.
 - `StatusRow`: `lead` (the one statement, "7 ungelesen"; cut with "…"
   first where it does not fit, its whole words as a hint on hover),
   `status` (`ok`, `warn`, `bad`: the sign of the state before the lead in
@@ -1049,6 +1106,7 @@ height and line. Only the shown words are there for assistive technology.
   and on the phone it gives way there too while the chip stays.
 - `Steps`: `label`, `items: { label, meta?, state: "done" | "now" | "next"
   }[]`; a way of a few steps, such as a delivery's way inside its `Group`.
+  Measures and picture: [Steps in the look](look.md#steps-a-things-way).
 - `Notice`: `tone` `note`, `ai`, `bad`, `warn`; `title`, `meta`, `icon`,
   `actions` (≤ 2 text buttons; `disabled` on one that cannot be taken
   now, and the sentence says why), `primary` (the one thing to do, such as
@@ -1192,10 +1250,10 @@ For a button whose only deed is its menu, use `Menu` with words or an
   press outside does nothing. Call it from a menu entry with `void`, so the
   menu closes while it asks. Opened while a modal `<dialog>` is open (a v1
   settings dialog), it stands inside that dialog, where it takes input.
+  From a native popover, it preserves the draft and returns focus there; Escape closes only the question.
 - `overlayParent()`: where an overlay that brings its own host mounts, such as
-  a dialog opened from code: the topmost open modal `<dialog>`, else `<body>`.
-  Everything outside a modal dialog is inert, so a host elsewhere takes no
-  input.
+  a dialog opened from code: the focused control's nearest open auto or hint popover within the current native modal, otherwise that modal, else `<body>`; temporary manual popovers such as menus are skipped.
+  Nesting keeps a native auto popover's draft open; staying inside the native modal keeps the overlay interactive.
 
 - `Menu`: `items`, the button's look like `Button` (`label`, `icon`,
   `variant`, `disabled`; children are the words). Without words it is the
@@ -1257,6 +1315,7 @@ For a button whose only deed is its menu, use `Menu` with words or an
   (`UnsavedBar`).
 - `useToast()`: call it in the component, then
   `toast("In „Lieferanten“ verschoben", { undo: moveBack, status: "ok" })`.
+  The returned id goes to `toast.dismiss(id)` to close only that toast without running its action, even before the Workspace loads; gone or unknown ids do nothing.
   One sentence at the bottom in the middle, five seconds, "Rückgängig" with
   `undo`, or "Erneut versuchen" with `retry` for a deed that failed; `action`
   offers a deed of its own words (`{ label, onClick }`) or a link to what the

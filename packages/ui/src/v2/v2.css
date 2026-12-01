@@ -124,6 +124,7 @@
 
   /* the four type roles and three weights */
   --k2-font: "IBM Plex Sans", system-ui, sans-serif;
+  --k2-font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   --k2-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --k2-t-meta: 400 12px/16px var(--k2-font);
   --k2-t-row: 400 13px/20px var(--k2-font);
@@ -2497,11 +2498,12 @@
 }
 .k2-ui .k2-row {
   display: grid;
+  font-variant-numeric: tabular-nums;
   grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-areas: "lead l1 time" "lead l2 end" "lead l3 marks";
   column-gap: 8px;
   align-content: center;
-  align-items: center;
+  align-items: first baseline;
   min-height: var(--k2-h-row);
   padding: 8px var(--k2-edge);
   border-bottom: var(--k2-hairline-subtle);
@@ -2644,8 +2646,16 @@
   grid-area: end;
   display: flex;
   justify-content: flex-end;
-  align-items: center;
+  align-items: first baseline;
   gap: 8px;
+}
+/* A control-only end has no text baseline to share. Keep its box centred and outside baseline sizing, also beside
+   the second line of a multi-line row. With text at the end, its first baseline joins the other text in that line. */
+.k2-ui .k2-row-end:has(> .k2-btn):not(:has(> :not(.k2-btn, [popover]))) {
+  align-self: center;
+}
+.k2-ui .k2-row-end > .k2-btn[data-icon-only] {
+  align-self: center;
 }
 .k2-ui .k2-row:not([data-time]) > .k2-row-end {
   grid-area: time;
@@ -2673,6 +2683,14 @@
    stands in its line of 16 or 20 px and reaches 6 px into the lines around it instead of growing the row (52 and
    72 px). A deed with its words (Row action) keeps the mockup's taller row (60 px for two lines). */
 .k2-ui .k2-row:not([data-lines="1"], [data-action]) > .k2-row-end {
+  margin-block: calc((16px - var(--k2-h-control-small)) / 2);
+}
+/* With text beside a control, its text supplies the baseline. The control reaches into the surrounding air
+   itself; shrinking the end's margin box still leaves the control's descent in the grid's baseline sizing. */
+.k2-ui .k2-row:not([data-action]) > .k2-row-end:has(> :not(.k2-btn, [popover])) {
+  margin-block: 0;
+}
+.k2-ui .k2-row:not([data-action]) > .k2-row-end:has(> :not(.k2-btn, [popover])) > .k2-btn {
   margin-block: calc((16px - var(--k2-h-control-small)) / 2);
 }
 .k2-ui .k2-row-marks {
@@ -3011,6 +3029,7 @@
 /* separate borders, so a row of 40 px is 40 px with its line, as in the large table of the mockup */
 .k2-ui .k2-table {
   width: 100%;
+  font-variant-numeric: tabular-nums;
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
@@ -3032,12 +3051,14 @@
   height: var(--k2-h-row);
   padding: 0 12px;
   border-bottom: var(--k2-hairline-subtle);
-  vertical-align: middle;
+  vertical-align: baseline;
+  padding-top: calc((var(--k2-h-row) - 20px - 1px) / 2);
   min-width: 0;
 }
 /* a table whose rows lead with a thing's mark: 44 px rows, as a list's */
 .k2-ui .k2-table[data-marks]:not([data-lines="2"]) td {
   height: var(--k2-h-row-mark);
+  padding-top: calc((var(--k2-h-row-mark) - var(--k2-lead, 24px) - 1px) / 2);
 }
 /* the mark keeps its 24 in a cell, and 32 in a table that shows pictures of its things, as a list does */
 .k2-ui .k2-table:has(td > .k2-cell-lead > .k2-mk[data-preview]) {
@@ -3233,9 +3254,24 @@
 /* a cell that leads with the thing's mark or a person: the lead beside the lines, centred on them */
 .k2-ui .k2-table td > .k2-cell-lead {
   display: flex;
-  align-items: center;
+  align-items: first baseline;
   gap: 10px;
   min-width: 0;
+}
+.k2-ui .k2-cell-lead > :is(.k2-mk, .k2-av) {
+  align-self: center;
+}
+/* Inline symbols centre on the text's x-height; controls reach into the air around its 20 px line instead of
+   supplying a taller line box or a synthetic text baseline. Text cells still share their first baseline. */
+.k2-ui :is(.k2-row-title, .k2-cell-line) .k2-icon {
+  vertical-align: middle;
+}
+.k2-ui .k2-cell-line > .k2-btn {
+  vertical-align: middle;
+  margin-block: calc((20px - var(--k2-h-control)) / 2);
+}
+.k2-ui .k2-cell-line > .k2-btn[data-variant="text"] {
+  margin-block: calc((20px - var(--k2-h-control-small)) / 2);
 }
 .k2-ui .k2-cell-lead > .k2-cell-lines {
   flex: 1;
@@ -5172,6 +5208,11 @@
 .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > :is(.k2-choice, .k2-choices) {
   padding-inline: var(--k2-edge);
 }
+.k2-ui .k2-choice[data-label-hidden] {
+  width: max-content;
+  gap: 0;
+  padding-inline: 0;
+}
 .k2-ui .k2-input {
   height: var(--k2-h-control);
   border: 1px solid var(--k2-line-control);
@@ -5653,6 +5694,13 @@
   padding-right: 2px;
   background: var(--k2-n100);
   max-width: 100%;
+  /* A long value wraps inside the field, leaving its remove button in reach even at phone text size. */
+  height: auto;
+  min-height: 24px;
+  /* Keep the single-line pill's 12 px corners when several lines make the chip taller. */
+  border-radius: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
   font: var(--k2-t-row);
   color: var(--k2-text);
 }
@@ -5662,6 +5710,7 @@
 }
 .k2-ui .k2-chip-x {
   display: grid;
+  flex: none;
   place-items: center;
   padding: 0;
   border: 0;
@@ -6651,10 +6700,17 @@
 }
 .k2-ui .k2-tab[aria-current] {
   color: var(--k2-text);
-  border-bottom-color: var(--k2-app, var(--k2-blue));
+  /* The text's readable app ink, with the original indicator blue when no app colour is set. */
+  border-bottom-color: var(--k2-app-ink, var(--k2-app-ink-mix, var(--k2-blue)));
 }
 .k2-ui .k2-tab[aria-current] > .k2-icon {
   color: var(--k2-app-text);
+}
+/* End symbols inherit the label's colour; direct leading icons keep their own colour. */
+.k2-ui :is(.k2-tab, .k2-mi) > [data-end] {
+  display: inline-flex;
+  flex: none;
+  color: inherit;
 }
 .k2-ui .k2-tab:focus-visible {
   outline: none;
@@ -6944,7 +7000,7 @@
   .k2-ui .k2-bar[data-status-row] > .k2-bar-end > .k2-input[data-search] {
     display: flex;
     position: relative;
-    width: var(--k2-h-control);
+    width: 36px;
     padding: 0;
     justify-content: center;
     border-color: transparent;
@@ -6964,7 +7020,7 @@
   .k2-ui .k2-bar[data-status-row] > .k2-bar-end > .k2-input[data-search]:is(:focus-within, [data-filled], [data-held]) {
     position: absolute;
     z-index: 2;
-    top: calc((100% - var(--k2-h-control)) / 2);
+    top: max(0px, calc((100% - var(--k2-h-control)) / 2));
     left: var(--k2-edge);
     right: var(--k2-edge);
     width: auto;
@@ -8653,6 +8709,130 @@
   display: none;
 }
 
+/* Reactions: a chip per emoji with its count, closer than a word chip; the "+" is framed and round like them, one
+   height for all; they wrap in a narrow place. Emoji and count stand 4 px apart; digits use tabular figures. The quick
+   choices stand in a grid of six. */
+.k2-ui .k2-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+/* in a column the group carries the text edge itself, as a line of things does */
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > .k2-reactions {
+  padding: 0 var(--k2-edge);
+}
+.k2-ui .k2-reaction-emoji {
+  font-family: var(--k2-font-emoji);
+  margin-inline-end: 4px;
+}
+.k2-ui .k2-reaction-count {
+  font-variant-numeric: tabular-nums;
+}
+.k2-ui .k2-reactions > .k2-chip[data-kind="control"] {
+  padding: 0 8px;
+}
+.k2-ui .k2-reactions > .k2-btn {
+  width: 36px;
+  height: var(--k2-h-control-small);
+  border: 1px solid var(--k2-line-control);
+  border-radius: var(--k2-r-round);
+  background: var(--k2-surface);
+}
+.k2-ui .k2-reaction-choices {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+}
+/* A picker's search stays above eight columns. The finite shared dataset scrolls inside eight rows, so a search
+   never moves its panel. A row outside the view need not lay out its cells until it comes into view. */
+.k2-ui .k2-emoji {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 var(--k2-edge);
+}
+/* Reserve the labelled search (20 px label, two 4 px gaps, control) while its module loads. */
+.k2-ui .k2-emoji-search-space {
+  height: calc(28px + var(--k2-h-control));
+  flex-shrink: 0;
+}
+.k2-ui .k2-emoji-grid,
+.k2-ui .k2-emoji-state {
+  height: 256px;
+  max-height: 40dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.k2-ui .k2-emoji-state {
+  padding-block: 16px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-emoji-row {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  content-visibility: auto;
+  contain-intrinsic-size: auto 32px;
+}
+.k2-ui .k2-emoji-cell {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--k2-r-round);
+  background: transparent;
+  color: var(--k2-text);
+  font: var(--k2-t-body);
+  font-size: 20px;
+  font-family: var(--k2-font-emoji);
+  font-variant-emoji: emoji;
+  cursor: pointer;
+}
+.k2-ui .k2-emoji-cell:hover,
+.k2-ui .k2-emoji-cell:focus-visible {
+  background: var(--k2-n100);
+}
+.k2-ui .k2-emoji-cell:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+/* Reactions stay visibly 36 px on touch, with 8 px between them. The 1 px control border means an inset of -5 px
+   reaches 4 px past each edge: 44 px high, and no further than the middle of the gap on either side. */
+@media (any-pointer: coarse) {
+  .k2-ui .k2-reactions {
+    gap: 8px;
+  }
+  .k2-ui .k2-reactions > :is(.k2-btn, .k2-chip) {
+    height: var(--k2-h-control);
+  }
+  .k2-ui .k2-reactions > :is(.k2-btn, .k2-chip[data-kind="control"]) {
+    position: relative;
+  }
+  .k2-ui .k2-reactions > :is(.k2-btn, .k2-chip[data-kind="control"])::after {
+    content: "";
+    position: absolute;
+    inset: -5px;
+  }
+  .k2-ui .k2-pop:where([data-presentation="popover"]):has(> .k2-pop-body > .k2-emoji) {
+    width: 416px;
+  }
+  .k2-ui .k2-emoji-cell {
+    height: 44px;
+  }
+  .k2-ui .k2-emoji-row {
+    contain-intrinsic-size: auto 44px;
+  }
+  .k2-ui .k2-emoji-grid,
+  .k2-ui .k2-emoji-state {
+    height: 352px;
+  }
+}
+
 /* ── Phone: below 768 px. Columns become pages; rows ≥ 60; the main action floats ───────────────────────────── */
 /* The search of a head (`HeadSearch`, which marks its field `data-head-search`) is its symbol on every width (look
    rule 31, Valentin 27.11.: "die Suchleiste könnte auch einfach nur ein Icon sein"): 36 px like an icon button, the
@@ -8663,7 +8843,7 @@
    keeps its field from 768 px and folds on the phone only, as below. */
 .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-end > .k2-input[data-head-search]:not([data-filled], [data-held], [data-with-end], :focus-within) {
   position: relative;
-  width: var(--k2-h-control);
+  width: 36px;
   padding: 0;
   justify-content: center;
   border-color: transparent;
@@ -8934,7 +9114,7 @@
   .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-end > .k2-input[data-search] {
     display: flex;
     position: relative;
-    width: var(--k2-h-control);
+    width: 36px;
     padding: 0;
     justify-content: center;
     border-color: transparent;
@@ -8967,13 +9147,14 @@
   .k2-ui [data-slot="head"] > .k2-bar:has(> .k2-bar-end > .k2-input[data-search]:is(:focus-within, [data-filled], [data-held])) .k2-tab[aria-current] {
     border-bottom-color: transparent;
   }
-  /* as heavy as the wide screen's open field, and after it: on the phone the field stands over the head */
+  /* as heavy as the wide screen's open field, and after it: on the phone the field stands over the head.
+     A 44 px tab head's hairline leaves 43 px inside: never centre its 44 px field above the head's top. */
   .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-end > .k2-input[data-search]:is(:focus-within, [data-filled], [data-held]):not([data-with-end]),
   .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-end > .k2-input[data-search][data-with-end]:is(:focus-within, [data-filled], [data-held]) {
     position: absolute;
     z-index: 2;
     margin-left: 0;
-    top: calc((100% - var(--k2-h-control)) / 2);
+    top: max(0px, calc((100% - var(--k2-h-control)) / 2));
     left: var(--k2-edge);
     right: var(--k2-edge);
     width: auto;
@@ -9852,6 +10033,68 @@
   margin-left: 4px;
   color: var(--k2-app-text);
   font-weight: 600;
+}
+.k2-ui .k2-fbar[data-variant="toolbar"] {
+  padding: 0;
+  border: 0;
+  min-height: var(--k2-h-control-small);
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+}
+.k2-ui .k2-fbar[data-variant="toolbar"] > .k2-fbar-flow {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+}
+.k2-ui .k2-fbar[data-variant="toolbar"] > .k2-fbar-tail {
+  flex-wrap: nowrap;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.k2-ui .k2-fbar[data-variant="toolbar"] .k2-fbar-results {
+  flex: 0 1 14ch;
+  width: 14ch;
+}
+.k2-ui .k2-fbar[data-variant="toolbar"] > .k2-fbar-tail > :not(.k2-fbar-results) {
+  flex: none;
+}
+.k2-ui .k2-fbar-phone-filter {
+  display: none;
+  flex: none;
+  position: relative;
+}
+.k2-ui .k2-fbar-host-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.k2-ui .k2-fbar-active {
+  position: absolute;
+  right: 3px;
+  top: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--k2-app-text);
+  pointer-events: none;
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-fbar[data-variant="toolbar"] {
+    gap: 0;
+    overflow: visible;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .k2-ui .k2-fbar[data-variant="toolbar"] > .k2-fbar-flow,
+  .k2-ui .k2-fbar[data-variant="toolbar"] > .k2-fbar-tail > span.k2-fbar-results {
+    display: none;
+  }
+  .k2-ui .k2-fbar[data-variant="toolbar"] > .k2-fbar-tail,
+  .k2-ui .k2-fbar[data-variant="toolbar"] > .k2-fbar-phone-filter,
+  .k2-ui .k2-fbar[data-variant="toolbar"] > .k2-fbar-tail > .k2-fbar-host-end {
+    display: inline-flex;
+  }
 }
 
 /* Statement: ONE surface, tinted in the app colour: field · word · values, and a small round × inside it.
@@ -10991,6 +11234,39 @@
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.08em;
   color: var(--k2-text);
+}
+
+/* Phone fields use the same below-768 query as the slider and the phone layout, including fractional widths.
+   Keep the token local: buttons, bars and their folding geometry still use 36/28 px. A coarse pointer alone
+   only enlarges the small buttons' hit areas (above); it does not turn a wide touch screen into a phone form.
+   A folded search keeps its 36 px icon width; the field height does not set the head's folding geometry. */
+@media not all and (min-width: 768px) {
+  /* A lazy field's reserved space uses the same height as the field it replaces. */
+  .k2-ui :is(.k2-input, .k2-code, .k2-emoji-search-space) {
+    --k2-h-control: 44px;
+  }
+  /* A field in a compact bar, a filter editor or the picker still takes a finger. Tags may wrap; a textarea
+     keeps its rows and growth. Focus, errors, disabled and filled never choose a different height. */
+  .k2-ui .k2-input:not([data-multiline]) {
+    min-height: var(--k2-h-control);
+  }
+  .k2-ui .k2-input[data-select],
+  .k2-ui .k2-fed-field > .k2-input > input,
+  .k2-ui .k2-input[data-tags] > .k2-chip,
+  .k2-ui .k2-input > :is(input, textarea, .k2-time-seg, .k2-time-sep),
+  .k2-ui .k2-code > input,
+  .k2-ui .k2-code-box {
+    font-size: 16px;
+  }
+  /* Only flow bars grow around a field. Head/status/foot slots keep their frame and collapse contracts. */
+  .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > .k2-bar:has(.k2-input) {
+    min-height: 52px;
+  }
+  /* Keep one text line above the foot when a control scrolls into view. Native focus must not scroll a radio
+     out from under a press between pointerdown and pointerup at the body's bottom edge. */
+  .k2-ui .k2-dialog-body {
+    scroll-padding-block: 20px;
+  }
 }
 
 /* ── Paper: what a page marks with `Band print` prints alone ───────────────────────────────────────────────────── */

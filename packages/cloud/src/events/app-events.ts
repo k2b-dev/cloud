@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { SQL } from "bun";
 import { z } from "zod";
@@ -76,15 +77,31 @@ export const buildAppEventEnvelope = <const T extends CapabilityDefinitions, Key
   return envelope;
 };
 
-/** Writes in the domain transaction; wake only after commit. Delivery is at least once. */
+/**
+ * The event ID for an ID an app supplies: a UUID (version 8, by SHA-256) of the app and its ID, so a supplied ID is
+ * unique per app and two apps that happen to pick the same one never share an event.
+ */
+export const scopedAppEventId = (appId: string, id: string) => {
+  const bytes = createHash("sha256").update(`cloud.app-event\0${appId}\0${id}`).digest();
+  bytes[6] = (bytes[6]! & 0x0f) | 0x80;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = bytes.subarray(0, 16).toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+};
+
+/**
+ * Writes in the domain transaction; wake only after commit. Delivery is at least once. `options.id` names the event,
+ * unique per app: publishing the same fact again with the same ID (a retry after a crash) adds no second event.
+ */
 export const appEvents = <const T extends CapabilityDefinitions>(definitions: T | string) => ({
   publish: async <Key extends Extract<keyof EventDeclarations<T>, string>>(
     tx: SQL,
     localId: Key,
     input: AppEventPublishInput<T, Key>,
+    options: { id?: string } = {},
   ): Promise<AppEventEnvelope> => {
     const original = buildAppEventEnvelope<T, Key>(definitions, localId, input, {
-      id: crypto.randomUUID(),
+      id: options.id === undefined ? crypto.randomUUID() : scopedAppEventId(appEventBinding(definitions).appId, options.id),
       time: new Date().toISOString(),
     });
     // Registration cutoffs use the same PostgreSQL clock. Process clock skew must not drop fresh resource events.
@@ -95,7 +112,13 @@ export const appEvents = <const T extends CapabilityDefinitions>(definitions: T 
     assertAppEventSize(envelope);
     // A full valid resource ref can exceed the existing outbox's 600-character key bound.
     const orderingKey = capabilityHash(envelope.subject);
-    await tx`SELECT events.enqueue(${envelope.id}::uuid, ${envelope.source}, 'event', ${orderingKey}, ${JSON.stringify(envelope)}::text::jsonb)`;
+    if (options.id === undefined)
+      await tx`SELECT events.enqueue(${envelope.id}::uuid, ${envelope.source}, 'event', ${orderingKey}, ${JSON.stringify(envelope)}::text::jsonb)`;
+    // A named event still waiting in the outbox stays as it is; one already sent is dropped again at acceptance.
+    else
+      await tx`INSERT INTO events.outbox (id, app_id, kind, ordering_key, payload)
+        VALUES (${envelope.id}::uuid, ${envelope.source}, 'event', ${orderingKey}, ${JSON.stringify(envelope)}::text::jsonb)
+        ON CONFLICT (id) DO NOTHING`;
     return envelope;
   },
   wake: (): void => {

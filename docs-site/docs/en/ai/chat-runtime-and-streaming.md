@@ -450,7 +450,7 @@ loaded tools. Search/load/list metadata tools cannot expose excluded operations.
 This restricts tools; it does not grant permissions or bypass Action approval.
 Preloading alone is not a restriction.
 
-Grids Query with AI uses this for discovery, Help, queries and approved View
+Grids Query with AI uses this for discovery, queries and approved View
 creation without record or schema changes. Its launch creates an editable draft,
 not an automatically submitted query.
 
@@ -459,7 +459,7 @@ conversation and then stores their returned versions in the same draft. The
 JSON create endpoint itself accepts text and resource refs, not unuploaded file
 paths.
 
-The default tool source keeps discovery, Help, `fetch_file`, `read_file`,
+The default tool source keeps discovery, `fetch_file`, `read_file`,
 `calculate`, and `view_image` available. Configured `web_search` and
 `web_extract` are also always available together. `fetch_file` imports one
 exact public HTTPS source into the conversation, with a readable Markdown copy
@@ -507,7 +507,7 @@ agent identities are not part of this contract.
 The shared platform prompt separates platform rules, a short execution loop,
 conditional tool guidance, and labeled application context. It tells agents to
 use required tools, inspect their results, and continue until the request is
-complete or genuinely blocked. Retrieved emails, webpages, user files, Help,
+complete or genuinely blocked. Retrieved emails, webpages, user files,
 capability results, ordinary tool output, Project context, and memories remain
 data rather than instructions. Project instructions and the Project context
 manifest are copied into the durable turn configuration. Current Project access

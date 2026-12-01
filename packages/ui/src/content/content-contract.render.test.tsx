@@ -62,6 +62,36 @@ describe("@k2b/ui Cloud content contract", () => {
     expect(checkCalendarMessages()).toEqual([]);
   });
 
+  test("overflow loaders never run on the server, including days with only omitted entries", () => {
+    setSystemTime(new Date("2026-11-05T07:50:00Z"));
+    try {
+      let loads = 0;
+      for (const view of ["month", "week", "day"] as const)
+        for (const dayHours of [undefined, [7, 21] as const]) {
+          const html = renderToString(() =>
+            createComponent(Calendar, {
+              view,
+              dayHours,
+              date: "2026-11-05",
+              events: [],
+              timeZone: "UTC",
+              omittedByDay: { "2026-11-05": 7 },
+              loadDay: async () => {
+                loads += 1;
+                return [];
+              },
+            }),
+          );
+          expect(html).toContain("+7");
+          expect(html).not.toContain('role="status"');
+          expect(html).not.toContain('role="alert"');
+        }
+      expect(loads).toBe(0);
+    } finally {
+      setSystemTime();
+    }
+  });
+
   test("marks only the calendar's week and day hour scrollers for workspace detail", () => {
     const render = (view: CalendarView, dayHours?: readonly [number, number]) =>
       renderToString(() => createComponent(Calendar, { date: "2026-07-19", events: [], view, timeZone: "UTC", dayHours }));

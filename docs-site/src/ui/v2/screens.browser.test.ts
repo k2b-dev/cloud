@@ -481,7 +481,8 @@ describe("v2 demo screens keep the mockup", () => {
           atEnd: Math.round(box.right - Number.parseFloat(getComputedStyle(bar).paddingRight) - search.right),
         };
       });
-      expect(found).toEqual({ path: 0, search: [36, 36], atEnd: 0 });
+      // Phone fields grow to 44 px high; the folded icon keeps its 36 px place in the head.
+      expect(found).toEqual({ path: 0, search: [36, 44], atEnd: 0 });
     } finally {
       await page.close();
     }

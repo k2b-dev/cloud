@@ -1490,7 +1490,7 @@ affected workspaces: the changed ones, every workspace that depends on them
 through its `package.json`, and every workspace whose source names a path in
 them. A workspace whose tests walk every workspace (through `packageIds()`,
 `appIds()`, `workspacePackages()` or a `packages/*` glob), such as Cloud's
-help corpus test, runs with every selection. A moved file counts at its old and
+capability catalog test, runs with every selection. A moved file counts at its old and
 its new path. WebKit also runs when the selection holds a workspace with
 browser tests. The workspace root suites under `tests/` and `scripts/` always run.
 The full set runs when a change touches a shared workspace (`packages/cloud`,
@@ -1604,6 +1604,12 @@ refreshed weights and adjust the matrix together; keep the 20-minute execution
 budget unchanged. Refresh after browser suites grow or timings drift, even
 when the jobs still pass. An outdated table can balance predicted times while
 leaving actual times far apart.
+
+Each completed green suite immediately reports when it exceeds its planning
+weight by more than 20%, including the median estimate used for a new or
+renamed suite. The annotation remains available if a later suite exhausts the
+shard budget. Refresh those measurements before queueing the change; a new
+suite's median estimate is not evidence that a long browser flow fits it.
 
 The runner tests check that every unit, WebKit, and integration suite is
 assigned exactly once and each predicted shard fits its target. WebKit must

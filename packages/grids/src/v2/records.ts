@@ -5,6 +5,7 @@ import { type Page, type PageQuery, tablePage } from "../engine/page";
 import { GridsDbError } from "../engine/store";
 import type { BaseCaller } from "./access";
 import { openBase } from "./bases";
+import { notifyChanges } from "./changes";
 import { actorIdOf, people, type V2Person } from "./people";
 
 /**
@@ -117,7 +118,9 @@ export const createRecord = async (
   if (!opened.ok) return opened;
   try {
     const id = await opened.data.base.insert({ id: actorIdOf(caller.accessSubject) }, table, values);
-    return ok({ record: (await opened.data.base.get(table, id))! });
+    const record = (await opened.data.base.get(table, id))!;
+    notifyChanges(baseId);
+    return ok({ record });
   } catch (error) {
     return refused(error);
   }
@@ -137,7 +140,9 @@ export const updateRecord = async (
   const { base } = opened.data;
   try {
     await base.update({ id: actorIdOf(caller.accessSubject) }, table, Number(record), input.values, { expectRevision: input.revision });
-    return ok({ record: (await base.get(table, Number(record)))! });
+    const row = (await base.get(table, Number(record)))!;
+    notifyChanges(baseId);
+    return ok({ record: row });
   } catch (error) {
     const answer = refused(error);
     if (!answer.ok && answer.error.code === "RECORD_CHANGED") {
@@ -161,6 +166,7 @@ export const deleteRecord = async (
   const { base } = opened.data;
   try {
     await base.delete({ id: actorIdOf(caller.accessSubject) }, table, Number(record), { expectRevision: input.revision });
+    notifyChanges(baseId);
     return ok();
   } catch (error) {
     const answer = refused(error);

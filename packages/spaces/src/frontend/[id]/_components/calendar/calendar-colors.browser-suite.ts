@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -7,7 +7,7 @@ import type { Browser, Locator, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import type { CalendarItem, SpaceColumn, SpaceItemAssignee, SpaceTag } from "@/contracts";
-import { browserName, hoverInPlace, launchBrowser } from "../../../../../../ui/test/browser";
+import { browserName, hoverInPlace, launchBrowser, settled } from "../../../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../../ui/test/ssr-test-plugin";
 import { defaultFilter } from "../filter/types";
 import { buildSpacesItemLinkBaseUrl } from "../workspace/workspace-types";
@@ -119,7 +119,7 @@ const query = (scenario: Scenario) =>
   scenario.search ?? `?view=calendar&cv=${scenario.view}&cd=2026-10-12${scenario.colorBy ? `&ccolor=${scenario.colorBy}` : ""}`;
 /** The route as the workspace page renders it for a URL, with the island's base URL from the page's own builder. */
 const serverBody = (url: URL, locale: "en" | "de") => {
-  const dateConfig = { locale, timeZone: "UTC", weekStartsOn: 1 } as const;
+  const dateConfig = { locale, timeZone: "UTC", weekStartsOn: url.searchParams.get("testWeekStarts") === "sun" ? 0 : 1 } as const;
   const route = parseCalendarRoute(url, dateConfig);
   // The view the route itself resolves, so an old link shows the fallback the page gives it.
   const { view } = route;
@@ -147,6 +147,7 @@ const serverBody = (url: URL, locale: "en" | "de") => {
         range: calendarWindow(view === "year" ? "month" : view, new Date(route.date), dateConfig),
         items,
         tray: null,
+        overdue: { total: 3, firstTitle: "Order banners" },
       },
       selectedItemId: url.searchParams.get("item") ?? "",
       dateConfig,
@@ -157,6 +158,7 @@ const serverBody = (url: URL, locale: "en" | "de") => {
 };
 
 let css = "";
+let shortcutScript = "";
 let server: ReturnType<typeof Bun.serve>;
 const viewRequests: string[] = [];
 let browser: Browser;
@@ -190,6 +192,17 @@ beforeAll(async () => {
     "@layer properties, theme, base, components, utilities;",
     ...(await Promise.all(built.map((build) => build.outputs[0]!.text()))),
   ].join("\n");
+  // This fixture omits the shell. Mount its real dispatcher to verify the app's published ? command.
+  const shortcutEntry = resolve(import.meta.dir, "calendar-shortcuts.fixture.ts");
+  const shortcutBuild = await Bun.build({
+    entrypoints: [shortcutEntry],
+    files: {
+      [shortcutEntry]: `import { attachCommandShortcuts } from ${JSON.stringify(resolve(import.meta.dir, "../../../../../../cloud/src/browser/command-shortcuts.ts"))}; attachCommandShortcuts(command => { if (typeof command.action === "function") void command.action(); });`,
+    },
+    target: "browser",
+  });
+  if (!shortcutBuild.success) throw new AggregateError(shortcutBuild.logs, "Could not compile the shortcut dispatcher.");
+  shortcutScript = await shortcutBuild.outputs[0]!.text();
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -197,6 +210,7 @@ beforeAll(async () => {
       const url = new URL(request.url);
       if (url.pathname.startsWith("/_ssr/")) return new Response(Bun.file(join(root, url.pathname)));
       if (url.pathname.startsWith("/ui/")) return new Response(Bun.file(join(ui, url.pathname.slice(4))));
+      if (url.pathname === "/test-shortcuts.js") return new Response(shortcutScript, { headers: { "content-type": "text/javascript" } });
       if (url.pathname === "/api/spaces/workspace/view") {
         viewRequests.push(url.searchParams.get("href") ?? "");
         return Response.json({ message: "The color choice must not load calendar data" }, { status: 500 });
@@ -217,6 +231,10 @@ beforeAll(async () => {
   browser = await launchBrowser();
 }, 120_000);
 
+beforeEach(() => {
+  viewRequests.length = 0;
+});
+
 afterAll(async () => {
   setSystemTime();
   await browser?.close();
@@ -228,8 +246,8 @@ const pageHtml = (url: URL, locale: "en" | "de", theme: "light" | "dark") =>
   `<link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/ui/tabler.css"><style>${css}</style>` +
   "<style>solid-client,solid-island{display:contents}</style></head>" +
   // The workspace main area: a padded flex column the route fills.
-  `<body class="k2b-ui" style="margin:0"><main class="k2-ui" style="display:flex;flex-direction:column;height:100dvh;box-sizing:border-box">${serverBody(url, locale)}</main>` +
-  `<script type="module">document.querySelectorAll('solid-island').forEach((e)=>import('/_ssr/'+e.dataset.id+'.js'))</script></body></html>`;
+  `<body class="k2b-ui" style="margin:0"><main class="k2-ui" data-k2-host-menu style="display:flex;flex-direction:column;height:100dvh;box-sizing:border-box">${serverBody(url, locale)}</main>` +
+  `<script type="module" src="/test-shortcuts.js"></script><script type="module">document.querySelectorAll('solid-island').forEach((e)=>import('/_ssr/'+e.dataset.id+'.js'))</script></body></html>`;
 
 type View = { width: number; height: number; touch: boolean };
 const phone: View = { width: 390, height: 844, touch: true };
@@ -260,7 +278,6 @@ const hydrated = async (page: Page) => {
     },
   );
 };
-const settle = (page: Page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 50))));
 
 /** Every item's box, accent, and fill, and the boxes of the calendar's fixed parts, rounded to whole pixels. */
 const layout = (page: Page) =>
@@ -291,7 +308,7 @@ const settledLayout = async (page: Page) => {
     undefined,
     { timeout: 15_000 },
   );
-  await settle(page);
+  await settled(page);
   return layout(page);
 };
 type Look = { accent: string; fill: string; marker: boolean; flag: boolean; dots: number };
@@ -329,31 +346,235 @@ const openMenu = (page: Page) =>
     };
   });
 /** The colour choice at the end of the page's filter bar, in words ("Tag ▾", mockup v7). */
-const colorMenu = (page: Page) => page.locator('[data-k2-part="FilterBar"] .sp-cal-color').getByRole("button");
+const colorMenu = (page: Page) => page.locator(".sp-cal-color").getByRole("button");
 /** Opens the colour choice and picks a colour by its visible label; choosing closes the menu. */
 const chooseColor = async (page: Page, label: string) => {
   await colorMenu(page).click();
   await page.getByRole("menuitemradio", { name: label }).click();
   await page.getByRole("menu").waitFor({ state: "detached" });
-  await settle(page);
+  await settled(page);
 };
 const shoot = async (page: Page, name: string) => {
   mkdirSync(shots, { recursive: true });
   // Away from the items, so no hover tint shows in the picture.
   await page.mouse.move(0, 0);
-  await settle(page);
+  await settled(page);
   await page.screenshot({ path: join(shots, `${name}.png`) });
 };
 
 describe(`Spaces calendar colors in ${browserName}`, () => {
+  for (const width of [1024, 1280, 1440])
+    for (const locale of ["en", "de"] as const)
+      test(`${width} ${locale}: the live week number is stable across the longest year-boundary title with a filter`, async () => {
+        const page = await open(
+          { ...desktop, width },
+          { locale, view: "week", search: "?view=calendar&cv=week&cd=2026-12-28&cpriority=high" },
+        );
+        try {
+          const head = page.locator(".k2b-calendar-header");
+          const badge = head.locator(".sp-cal-week-label");
+          const corner = page.locator(".k2b-calendar-week__corner");
+          const prefix = locale === "de" ? "KW" : "W";
+          await page.waitForFunction(
+            () =>
+              document.querySelector(".sp-cal-week-label")?.textContent ===
+              document.querySelector(".k2b-calendar-week__corner")?.textContent,
+          );
+          expect(await badge.textContent()).toBe(`${prefix} 53`);
+          const before = (await badge.boundingBox())!.x;
+          const header = (await head.boundingBox())!;
+          const group = (await head.locator(".sp-cal-group").boundingBox())!;
+          expect(group.height).toBeLessThanOrEqual(52);
+          const title = (await head.locator(".k2b-calendar-header__title").boundingBox())!;
+          expect(title.width).toBeGreaterThan(0);
+          expect(title.x + title.width).toBeLessThanOrEqual(before);
+          const overflow = await head.locator("button:visible, .k2-stmt, .sp-cal-exc").evaluateAll((elements) =>
+            elements.some((element) => {
+              const rect = element.getBoundingClientRect();
+              const row = element.closest("header")!.getBoundingClientRect();
+              return rect.left < row.left - 1 || rect.right > row.right + 1;
+            }),
+          );
+          expect(overflow).toBe(false);
+          expect(group.x + group.width).toBeLessThanOrEqual(header.x + header.width);
+          await head.locator(".k2b-calendar-header__nav-button").last().click();
+          await page.waitForFunction((label) => document.querySelector(".k2b-calendar-week__corner")?.textContent === label, `${prefix} 1`);
+          expect(await badge.textContent()).toBe(await corner.textContent());
+          expect(Math.abs((await badge.boundingBox())!.x - before)).toBeLessThanOrEqual(1);
+        } finally {
+          await page.context().close();
+        }
+      }, 60_000);
+
+  test("Sunday-first: the head follows the first visible day rather than the focus day's week start", async () => {
+    const page = await open(
+      { ...desktop, width: 1440 },
+      { locale: "de", view: "week", search: "?view=calendar&cv=week&cd=2026-12-28&testWeekStarts=sun" },
+    );
+    try {
+      await settled(page);
+      const scroll = page.locator(".k2b-calendar-week__scroll");
+      await scroll.evaluate((element) => {
+        const column = element.querySelector<HTMLElement>("[data-calendar-column]")!;
+        element.scrollLeft += column.getBoundingClientRect().width;
+      });
+      await page.waitForFunction(() => document.querySelector(".k2b-calendar-week__corner")?.textContent === "KW 53");
+      expect(await page.locator(".sp-cal-week-label").textContent()).toBe("KW 53");
+      await page.waitForURL(/cd=2026-12-28/);
+      expect(await page.locator(".sp-cal-week-label").textContent()).toBe(await page.locator(".k2b-calendar-week__corner").textContent());
+    } finally {
+      await page.context().close();
+    }
+  }, 60_000);
+
+  for (const locale of ["en", "de"] as const)
+    test(`${locale}: calendar shortcuts live in the page menu and return focus there`, async () => {
+      const page = await open({ ...desktop, width: 1440 }, { locale, view: "week" });
+      try {
+        const label = locale === "de" ? "Tastenkürzel" : "Keyboard shortcuts";
+        expect(await page.locator(".k2b-calendar-header").getByRole("button", { name: label, exact: true }).count()).toBe(0);
+        const menu = page.getByRole("button", { name: locale === "de" ? "Space-Menü" : "Space menu", exact: true });
+        await menu.focus();
+        await page.keyboard.press("Enter");
+        await page.getByRole("menuitem", { name: label, exact: true }).click();
+        await page.getByRole("dialog", { name: label, exact: true }).waitFor();
+        await page.keyboard.press("Escape");
+        await page.getByRole("dialog", { name: label, exact: true }).waitFor({ state: "hidden" });
+        expect(await menu.evaluate((button) => button === document.activeElement)).toBe(true);
+        await page.keyboard.press("Shift+?");
+        await page.getByRole("dialog", { name: label, exact: true }).waitFor();
+        await page.keyboard.press("Escape");
+        await page.getByRole("dialog", { name: label, exact: true }).waitFor({ state: "hidden" });
+        expect(await menu.evaluate((button) => button === document.activeElement)).toBe(true);
+      } finally {
+        await page.context().close();
+      }
+    }, 60_000);
+
+  test("phone: Filter is a named icon button and follows the view in Tab order", async () => {
+    const page = await open(phone, { locale: "de", view: "week", search: "?view=calendar&cv=week&cd=2026-10-12&cpriority=high" });
+    try {
+      const head = page.locator(".k2b-calendar-header");
+      const filter = head.getByRole("button", { name: "Filter", exact: true });
+      expect(await filter.getAttribute("data-icon-only")).toBe("");
+      expect((await filter.innerText()).trim()).toBe("");
+      expect(await filter.locator("..").getAttribute("data-active")).toBe("");
+      await filter.locator("..").locator("span[aria-hidden=true]").waitFor({ state: "visible" });
+      expect(await filter.locator('.ti-filter, [data-icon="filter"]').count()).toBe(1);
+      const view = head.locator(".sp-cal-view button");
+      await view.focus();
+      await page.keyboard.press("Tab");
+      expect(await filter.evaluate((button) => button === document.activeElement)).toBe(true);
+      const viewBox = (await view.boundingBox())!;
+      const filterBox = (await filter.boundingBox())!;
+      expect(viewBox.x + viewBox.width).toBeLessThanOrEqual(filterBox.x);
+      await filter.click();
+      await page.getByRole("dialog").waitFor();
+    } finally {
+      await page.context().close();
+    }
+  }, 60_000);
+
+  for (const locale of ["en", "de"] as const)
+    test(`${locale} day: the day view and colouring by tags have distinct names`, async () => {
+      const page = await open(
+        { ...desktop, width: 1440 },
+        {
+          locale,
+          view: "week",
+          search: "?view=calendar&cv=day&cd=2026-10-12",
+        },
+      );
+      try {
+        const head = page.locator(".k2b-calendar-header");
+        expect(await head.getByRole("button", { name: locale === "de" ? "Tag" : "Day", exact: true }).count()).toBe(1);
+        const colour = head.getByRole("button", { name: locale === "de" ? "Tags (Farbe nach)" : "Tags (Color by)", exact: true });
+        await colour.focus();
+        await page.keyboard.press("Enter");
+        await page.getByRole("menuitemradio", { name: "Tags", exact: true }).waitFor();
+        await page.keyboard.press("Escape");
+        expect(await colour.evaluate((button) => button === document.activeElement)).toBe(true);
+      } finally {
+        await page.context().close();
+      }
+    }, 60_000);
+
+  for (const width of [1440, 390])
+    for (const view of ["week", "month"] as const)
+      for (const locale of ["en", "de"] as const)
+        test(`${width} ${locale} ${view}: the calendar head has one view choice, distinct colour choice and overdue link`, async () => {
+          const page = await open({ width, height: width === 390 ? 844 : 900, touch: width === 390 }, { locale, view });
+          try {
+            await settled(page);
+            const head = page.locator(".k2b-calendar-header");
+            const label = locale === "de" ? (view === "week" ? "Woche" : "Monat") : view === "week" ? "Week" : "Month";
+            const views = head.locator(".sp-cal-view").getByRole("button");
+            expect(await head.locator(".sp-cal-view button").count()).toBe(1);
+            expect(await views.count()).toBe(1);
+            expect(await views.textContent()).toContain(label);
+            expect(await head.getByRole("button", { name: locale === "de" ? "Tag" : "Day", exact: true }).count()).toBe(0);
+            const overdue = page.locator(width === 390 ? ".sp-cal-excl" : ".sp-cal-exc");
+            await overdue.waitFor({ state: "visible" });
+            expect(await overdue.textContent()).toContain(locale === "de" ? "3 überfällig" : "3 overdue");
+            const target = new URL((await overdue.getAttribute("href"))!, page.url());
+            expect(target.searchParams.get("view")).toBe("list");
+            expect(target.searchParams.get("deadline")).toBe("overdue");
+            if (width === 1440) {
+              const group = await head.locator(".sp-cal-group").boundingBox();
+              const header = await head.boundingBox();
+              expect(group && header).toBeTruthy();
+              expect(group!.width).toBeLessThanOrEqual(510);
+              expect(header!.x + header!.width - group!.x - group!.width).toBeLessThanOrEqual(64);
+              expect(await head.locator(".sp-cal-group").evaluate((element) => getComputedStyle(element).gap)).toBe("8px");
+              const week = head.locator(".sp-cal-week-label");
+              expect(await week.count()).toBe(view === "week" ? 1 : 0);
+              if (view === "week") {
+                expect(await week.textContent()).toBe(await page.locator(".k2b-calendar-week__corner").textContent());
+                expect(await week.textContent()).toBe(locale === "de" ? "KW 42" : "W 42");
+              }
+              expect(
+                await head.getByRole("button", { name: locale === "de" ? "Tastenkürzel" : "Keyboard shortcuts", exact: true }).count(),
+              ).toBe(0);
+              const colour = head.getByRole("button", { name: locale === "de" ? "Tags (Farbe nach)" : "Tags (Color by)", exact: true });
+              await colour.waitFor({ state: "visible" });
+              const count = head.locator('[data-slot="end"] > span:first-child');
+              await count.waitFor({ state: "visible" });
+              expect(await count.textContent()).toMatch(locale === "de" ? /\d+ Einträge/ : /\d+ entries/);
+              const boxes = await head
+                .locator(
+                  '.sp-cal-exc, [data-slot="statements"] > span button:visible, [data-slot="end"] > span:first-child, .sp-cal-view, .sp-cal-color',
+                )
+                .evaluateAll((all) =>
+                  all.map((element) => {
+                    const r = element.getBoundingClientRect();
+                    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+                  }),
+                );
+              expect(boxes.length).toBe(5);
+              expect(boxes.every((box) => box.right <= width && box.right > box.left)).toBe(true);
+              expect(Math.max(...boxes.map((box) => box.top)) < Math.min(...boxes.map((box) => box.bottom))).toBe(true);
+              expect(boxes.map((box) => box.left)).toEqual(boxes.map((box) => box.left).toSorted((a, b) => a - b));
+            } else {
+              const tabs = page.getByRole("navigation", { name: locale === "de" ? "Ansichten" : "Views", exact: true });
+              const labels = await tabs.getByRole("link").allTextContents();
+              expect(labels.map((label) => label.trim())).toEqual(
+                locale === "de" ? ["Liste", "Tabelle", "Kanban", "Kalender"] : ["List", "Table", "Kanban", "Calendar"],
+              );
+              expect(await tabs.getByRole("button").count()).toBe(0);
+            }
+          } finally {
+            await page.context().close();
+          }
+        }, 60_000);
+
   test("desktop month: tag colors, task markers, flags, and dots; another color moves nothing and survives a reload", async () => {
     const page = await open(desktop, { locale: "en", view: "month" });
     try {
       await shoot(page, "01-month-by-tag");
       const before = await layout(page);
       // The colour choice shows its colour in words (mockup v7: "Tags ▾"), at the width of its widest word; its name
-      // starts with that word and says what it chooses, so a screen reader does not read it as a tag.
-      expect(await page.locator('[data-k2-part="FilterBar"]').getByRole("button", { name: "Tag (color by)", exact: true }).count()).toBe(1);
+      // says what it chooses, so a screen reader can distinguish it from the day view.
+      expect(await page.getByRole("button", { name: "Tags (Color by)", exact: true }).count()).toBe(1);
       const tagged = await looks(page);
       // Events and tasks take their first tag's color; untagged items their status color, then neutral gray.
       expect(tagged.Item03).toMatchObject({ accent: "#0ea5e9", marker: false, dots: 1 });
@@ -364,14 +585,14 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
       expect(tagged.Item03!.fill).not.toBe("rgba(0, 0, 0, 0)");
       // A task is a marker on the plain surface; hovering it tints it and moves nothing.
       await hoverInPlace(page.locator('[data-space-item-id="Item05"]'));
-      await settle(page);
+      await settled(page);
       expect((await looks(page)).Item05!.fill).not.toBe("rgba(0, 0, 0, 0)");
       expect(await layout(page)).toEqual(before);
       await page.mouse.move(0, 0);
 
       // The choice is one menu at the end of the filter bar, so the bar keeps its row.
       await colorMenu(page).click();
-      expect(await page.getByRole("menuitemradio", { name: "Tag" }).getAttribute("aria-checked")).toBe("true");
+      expect(await page.getByRole("menuitemradio", { name: "Tags" }).getAttribute("aria-checked")).toBe("true");
       expect(await openMenu(page)).toEqual({ scrolls: false, choices: 4, wrapped: 0, resets: 0 });
       await shoot(page, "07-color-menu");
       await page.keyboard.press("Escape");
@@ -413,7 +634,7 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
       expect((await looks(page)).Item04!.accent).toBe("#ef4444");
       await shoot(page, "04-month-by-priority");
       // Picking Tag again returns to the default URL.
-      await chooseColor(page, "Tag");
+      await chooseColor(page, "Tags");
       await page.waitForURL((url) => !url.searchParams.has("ccolor"));
       expect(await looks(page)).toEqual(tagged);
       expect(viewRequests).toEqual([]);
@@ -429,7 +650,7 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
     try {
       // The open item's detail stands beside the calendar; the place it leaves the calendar is the one to keep.
       await page.locator(".k2-pane[data-detail]").waitFor();
-      await settle(page);
+      await settled(page);
       const before = await layout(page);
       expect(await page.locator('[data-space-item-id="Item03"]').getAttribute("data-selected")).toBe("true");
       await chooseColor(page, "Person");

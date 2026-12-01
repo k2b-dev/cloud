@@ -8,7 +8,7 @@ For compact forms, set `width: "compact"` on each selected user-input or compute
 
 Published private App pages send signed-out visitors to login and return to the same path and query. Public Apps stay public; signed-in visitors without a grant still receive 404. This does not change API or download authentication.
 
-For draft PDF previews in a Custom App, opt in with `record.documents: {templateIds: [...], preview: true}`. This grants the template's queried data to app readers. Only saved, unfinalized records can be previewed; no document or number is issued. Source interpolation permits only `{{ record.id }}` and `{{ record.shortId }}`, without Liquid filters or tags. Republish after template or base schema changes. See the installed Custom App API help for the complete contract.
+For draft PDF previews in a Custom App, opt in with `record.documents: {templateIds: [...], preview: true}`. This grants the template's queried data to app readers. Only saved, unfinalized records can be previewed; no document or number is issued. Source interpolation permits only `{{ record.id }}` and `{{ record.shortId }}`, without Liquid filters or tags. Republish after template or base schema changes.
 
 Keep editing and issuance on separate pages: a workflow uses saved records, not unsaved form inputs. The billing template returns from its edit form to a read-only review page using `onSuccessNavigate`; preview and issuance live there.
 

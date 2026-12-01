@@ -143,6 +143,10 @@ const archiveWormhole: SpaceWormhole = {
   updatedAt: NOW,
 };
 
+/** The board's error toasts (v2 `useToast`, `status: "bad"`) as the page shows them. */
+const errorToasts = (document: Document) =>
+  [...document.querySelectorAll('.k2-toast[data-type="error"] .k2-toast-text')].map((text) => text.textContent);
+
 // The first import of the board runs the Solid DOM transform over its whole source graph, 5–7 s, longer than a test's
 // 5 s timeout. Load it once, after the module mocks and outside any test, so the timeout measures behavior; the @k2b/ui
 // browser build needs a document while its modules evaluate.
@@ -150,7 +154,7 @@ const load = async () => {
   const dom = createDomTestHarness();
   try {
     return {
-      KanbanBoard: (await import("../src/frontend/[id]/_components/kanban/KanbanBoard")).default,
+      KanbanBoard: (await import("../src/frontend/[id]/_components/kanban/KanbanBoard.port")).default,
       defaultFilter: (await import("../src/frontend/[id]/_components/filter/types")).defaultFilter,
     };
   } finally {
@@ -289,12 +293,14 @@ describe("Spaces Kanban drop indicator", () => {
     expect(line.outerHTML).toContain("bg-[var(--ui-app-accent-border)]");
     expect(line.outerHTML).not.toContain("--ui-focus");
 
-    // The active wormhole ring is `--ui-focus` as its own box-shadow; a drop target casts no inner shade (layers and shadows).
+    // The active wormhole is the target: board.port.css rings it with `--ui-focus` as its own box-shadow, so a drop
+    // target casts no inner shade (layers and shadows); its markup carries no style of its own.
     const wormhole = dom.document.querySelector<HTMLElement>(WORMHOLE_TARGET)!;
-    expect(wormhole.style.boxShadow).not.toContain("--ui-focus");
+    expect(wormhole.classList.contains("sp-target")).toBe(false);
     await moveTo(3, 70);
     expect(slots()).toEqual(["Open: A B C D", "Review: X Y", "Later: empty"]);
-    expect(wormhole.style.boxShadow).toBe("var(--ui-focus)");
+    expect(wormhole.classList.contains("sp-target")).toBe(true);
+    expect(wormhole.getAttribute("style")).toBeNull();
 
     // Dropping where the line points puts the card exactly there.
     await moveTo(0, cardCenter(2) + 10);
@@ -341,8 +347,8 @@ describe("Spaces Kanban drop indicator", () => {
       ],
       [archiveWormhole],
     );
+    // the wormhole's own toast (with its link to the destination) is still the shared v1 one
     const { toast } = await import("@k2b/ui");
-    const errors = spyOn(toast, "error").mockImplementation(() => ({ dismiss: () => {}, update: () => {} }));
     const successes = spyOn(toast, "success").mockImplementation(() => ({ dismiss: () => {}, update: () => {} }));
     Object.assign(globalThis, { HTMLInputElement: dom.window.HTMLInputElement, HTMLSlotElement: dom.window.HTMLSlotElement });
     const dialog = () => dom.document.querySelector<HTMLElement>('[role="alertdialog"]');
@@ -380,12 +386,11 @@ describe("Spaces Kanban drop indicator", () => {
     expect(dialog()).toBeNull();
     expect(transfers[1]).toEqual({ itemId: "B", wormholeId: "Worm01", json: { claimId: own.id } });
     await settle(() => successes.mock.calls.length === 2);
-    expect(errors).not.toHaveBeenCalled();
+    expect(errorToasts(dom.document)).toEqual([]);
 
     answerTransfer = pending;
     dispose();
     await flush();
-    errors.mockRestore();
     successes.mockRestore();
     // A popup that held the focus checks it again one task after it closes, also one of an earlier test of this file; the
     // check needs the DOM still standing, so the test lets that task run before the cleanup removes it.
@@ -407,9 +412,6 @@ describe("Spaces Kanban drop indicator", () => {
       bucket("Col002", "Review", [item("X", "Col002", "1024"), item("Y", "Col002", "2048"), item("Z", "Col002", "3072")]),
       bucket("Col003", "Later", []),
     ]);
-    // Unmounting aborts the pending canonical refreshes, which the board reports after the DOM is gone.
-    const { toast } = await import("@k2b/ui");
-    const errors = spyOn(toast, "error").mockImplementation(() => ({ dismiss: () => {}, update: () => {} }));
 
     await drop("X", 0, cardCenter(0) - 10);
     expect(slots()).toEqual(["Open: X A B C D", "Review: Y Z", "Later: empty"]);
@@ -429,11 +431,12 @@ describe("Spaces Kanban drop indicator", () => {
       { itemId: "B", json: { columnId: "Col003" } },
       { itemId: "X", json: { columnId: "Col001", afterItemId: "Z" } },
     ]);
-    expect(errors).not.toHaveBeenCalled();
+    expect(errorToasts(dom.document)).toEqual([]);
 
+    // Unmounting aborts the pending canonical refreshes; a failure after the board is gone shows no toast.
     dispose();
     await flush();
-    errors.mockRestore();
+    expect(errorToasts(dom.document)).toEqual([]);
     // A popup that held the focus checks it again one task after it closes, also one of an earlier test of this file; the
     // check needs the DOM still standing, so the test lets that task run before the cleanup removes it.
     await Bun.sleep(0);
@@ -465,8 +468,6 @@ describe("Spaces Kanban drop indicator", () => {
       bucket("Col002", "Review", [item("X", "Col002", "1024"), item("Y", "Col002", "2048")]),
       bucket("Col003", "Later", []),
     ]);
-    const { toast } = await import("@k2b/ui");
-    const errors = spyOn(toast, "error").mockImplementation(() => ({ dismiss: () => {}, update: () => {} }));
     const settle = async (expected: string[]) => {
       for (let attempt = 0; attempt < 20 && JSON.stringify(slots()) !== JSON.stringify(expected); attempt++) await flush();
       expect(slots()).toEqual(expected);
@@ -474,18 +475,19 @@ describe("Spaces Kanban drop indicator", () => {
 
     await drop("Y", 0, cardCenter(2) + 10);
     expect(moves.at(-1)).toEqual({ itemId: "Y", json: { columnId: "Col001", afterItemId: "C" } });
-    expect(errors).toHaveBeenCalledWith("The neighboring item is no longer in the target column; reload and try again");
+    // the refusal stands as the board's v2 error toast
+    for (let attempt = 0; attempt < 20 && errorToasts(dom.document).length === 0; attempt++) await flush();
+    expect(errorToasts(dom.document)).toEqual(["The neighboring item is no longer in the target column; reload and try again"]);
     await settle(["Open: A B", "Review: X Y", "Later: C"]);
 
     await drop("Y", 0, cardCenter(1) + 10);
     expect(moves.at(-1)).toEqual({ itemId: "Y", json: { columnId: "Col001", afterItemId: "B" } });
     await settle(["Open: A B Y", "Review: X", "Later: C"]);
-    expect(errors).toHaveBeenCalledTimes(1);
+    expect(errorToasts(dom.document)).toHaveLength(1);
 
     answerFilter = pending;
     dispose();
     await flush();
-    errors.mockRestore();
     // A popup that held the focus checks it again one task after it closes, also one of an earlier test of this file; the
     // check needs the DOM still standing, so the test lets that task run before the cleanup removes it.
     await Bun.sleep(0);

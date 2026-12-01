@@ -9,7 +9,6 @@ const shell = {
     { id: "files", label: "Files", href: "/app/files" },
   ],
   announcements: 3,
-  help: "help-hash",
 };
 const parts: PageSwapParts = {
   app: "mail",
@@ -41,7 +40,6 @@ test("every persistent document boundary changes the opaque signature", () => {
     { shell: { ...shell, apps: [shell.apps[0]] } },
     { shell: { ...shell, apps: [{ ...shell.apps[0], href: "/app/mail/inbox" }, shell.apps[1]] } },
     { shell: { ...shell, announcements: 4 } },
-    { shell: { ...shell, help: "failed" } },
     { shell: { ...shell, themePreference: "dark" } },
   ];
   const signature = pageSwapSignature(parts);
@@ -50,7 +48,7 @@ test("every persistent document boundary changes the opaque signature", () => {
 });
 
 test("column presentation and context do not change the signature", () => {
-  const column = { ...parts, fullPage: true, fullWidth: true, title: "Other", help: ["topic"], scope: { type: "mail", id: "42" } };
+  const column = { ...parts, fullPage: true, fullWidth: true, title: "Other", scope: { type: "mail", id: "42" } };
   expect(pageSwapSignature(column)).toBe(pageSwapSignature(parts));
 });
 
