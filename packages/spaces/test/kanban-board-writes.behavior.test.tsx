@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import { createComponent, createSignal, Show } from "solid-js";
+import { createComponent, createMemo, createSignal, untrack } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import type { SpaceColumn, SpaceItem } from "@/contracts";
 import { createDomTestHarness } from "../../ui/test/dom";
@@ -226,31 +226,31 @@ describe("Spaces Kanban writes", () => {
       () =>
         createComponent(Workspace, {
           get children() {
-            return createComponent(Show, {
-              get when() {
-                return shown();
-              },
-              get children() {
-                return createComponent(KanbanBoard, {
-                  spaceId: "Space1",
-                  baseUrl: "/app/spaces/Space1?view=kanban",
-                  columns: twoColumns,
-                  tags: [],
-                  filter: defaultFilter,
-                  folded: new Set<string>(),
-                  onToggleFolded: () => undefined,
-                  selectedItemId: "",
-                  initialBuckets: [
-                    bucket("column:Col001", "Open", "column", "Col001", false, [card]),
-                    bucket("column:Col002", "Later", "column", "Col002", false, []),
-                  ],
-                  pageSize: 30,
-                  canWrite: true,
-                  currentUserId: USER_ID,
-                  wormholes: [],
-                });
-              },
-            });
+            // the board stands while `shown`; when it leaves, its owner is disposed, as a remount does
+            return createMemo(() =>
+              shown()
+                ? untrack(() =>
+                    createComponent(KanbanBoard, {
+                      spaceId: "Space1",
+                      baseUrl: "/app/spaces/Space1?view=kanban",
+                      columns: twoColumns,
+                      tags: [],
+                      filter: defaultFilter,
+                      folded: new Set<string>(),
+                      onToggleFolded: () => undefined,
+                      selectedItemId: "",
+                      initialBuckets: [
+                        bucket("column:Col001", "Open", "column", "Col001", false, [card]),
+                        bucket("column:Col002", "Later", "column", "Col002", false, []),
+                      ],
+                      pageSize: 30,
+                      canWrite: true,
+                      currentUserId: USER_ID,
+                      wormholes: [],
+                    }),
+                  )
+                : null,
+            );
           },
         }),
       dom.root,
