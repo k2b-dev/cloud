@@ -150,12 +150,12 @@ describe("generated props", () => {
     expect(table?.groups.map((group) => group.title)).toEqual(["With `rowKey`"]);
   });
 
-  test("virtual lists and keyset paging have generated API coverage", () => {
+  test("virtual lists and query paging have generated API coverage", () => {
     expect(v2Props.VirtualList?.rows.map((row) => row.name)).toEqual(
       expect.arrayContaining(["items", "rowKey", "paging", "restoreKey", "children"]),
     );
     expect(v2Props.Table?.rows.map((row) => row.name)).toEqual(expect.arrayContaining(["virtual", "paging"]));
-    for (const name of ["VirtualList", "VirtualOptions", "VirtualPaging", "VirtualPage"])
+    for (const name of ["VirtualList", "VirtualOptions", "VirtualPaging"])
       expect(topics.find((topic) => topic.slug === "lists-and-tables")?.markdown).toContain(`#### \`${v2Props[name]?.title}\``);
   });
 

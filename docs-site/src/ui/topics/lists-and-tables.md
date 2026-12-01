@@ -58,34 +58,47 @@ A long list in parts of one kind, such as an activity by day or the members of a
 
 ### VirtualList
 
-For an unbounded list, replace `List` and its `For` with `VirtualList`. Pass the authorized first page as `items`, a stable `rowKey`, the row's `lines` (and `marked` for a one-line mark or avatar), and a `restoreKey` unique within the URL. Its children make one `Row`. `group(row)` supplies consecutive groups with `{ key, label, count? }`; their heads stick while their rows scroll. A table uses `virtual={{ restoreKey, lines? }}` instead, alongside its existing `group` or `tree`.
+For an unbounded list, replace `List` and its `For` with `VirtualList`. Pass the app's flattened rows, including the authorized server page, as `items`, a stable `rowKey`, the row's `lines` (and `marked` for a one-line mark or avatar), and a `restoreKey` unique within the URL. Its children make one `Row`. `group(row)` supplies consecutive groups with `{ key, label, count? }`; their heads stick while their rows scroll. A table uses `virtual={{ restoreKey, lines? }}` instead, alongside its existing `group` or `tree`.
 
 ```tsx
-<VirtualList
+import { query } from "@k2b/stdlib/solid";
+import { createMemo } from "solid-js";
+
+const q = query.createInfinite({
+  source: () => props.filter,
+  initial: { source: props.filter, pages: [props.firstPage] },
+  loadPage: (filter, { cursor, abortSignal }) => readInvoices({ filter, cursor, signal: abortSignal }),
+  getNextCursor: (page) => page.nextCursor,
+});
+const rows = createMemo(() => q.pages().flatMap((page) => page.items));
+
+<Table
   label="Invoices"
-  items={firstPage.items}
+  rows={rows()}
   rowKey={(invoice) => invoice.id}
-  restoreKey="invoices"
-  paging={{
-    cursor: firstPage.nextCursor,
-    onLoadMore: ({ cursor, signal }) => readInvoices({ cursor, signal }),
-  }}
->
+  columns={columns}
+  virtual={{ restoreKey: "invoices" }}
+  paging={q}
+/>
+// A list uses the same query:
+<VirtualList label="Invoices" items={rows()} rowKey={(invoice) => invoice.id} restoreKey="invoices" paging={q}>
   {(invoice) => <Row lines={[invoice.name]} href={`/invoices/${invoice.id}`} />}
 </VirtualList>
 ```
 
-`onLoadMore({ cursor, signal })` returns `{ items, nextCursor }`, directly or as a promise. The cursor is an opaque keyset token; `null` ends loading. Return data rather than appending it to `items`: the component appends successful pages. Replacing the first-page array starts a new query and aborts its old request. Forward the signal to the transport. A non-final page must advance its cursor; otherwise the inline failure offers retry. Permission-filtered pages may be empty: their advancing cursor continues loading. Only one request runs at a time; unmount aborts it. Loading starts 600 px before the end, with three placeholders of the real row shape. Successful pages are announced politely in the inherited locale.
+`paging` is `Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore">` from `@k2b/stdlib/solid`. The app flattens `q.pages()` into `rows` or `items`, owns deduplication and can update any loaded row. The UI neither stores pages nor owns a cursor. Use `query.createInfinite` for SSR `initial.pages`, cancellation, source changes, coalesced requests and atomic rebuilding on invalidation.
+
+Loading starts 600 px before the end and is checked again after every page, including empty permission-filtered pages. The UI keeps three placeholders of the real row shape at the end, shows `Failed` with retry while `error()` is set, and never retries automatically. Retry calls `loadMore()`. Successful pages announce the increase in row count politely in the inherited locale. The query owns cursor progress validation and aborts its requests when its owner unmounts.
 
 The server renders the complete first page and the same placeholders as the first client render. Hydration retains the existing visible row elements. After mounting, only the visible rows, four overscan rows on either side, one focused row and one current group head stay mounted. Native table/treegrid roles and row indices, or list positions and total size, describe the full loaded sequence; unknown totals are `-1`. Arrow keys, Home and End reach recycled rows, and scrolling keeps the focused row mounted.
 
-Reload and back store the scroll offset and loaded row count in session storage under the URL and `restoreKey`. They re-request pages sequentially up to that count, reserve the needed scroll space, and restore the offset. No row data or credentials are stored. Entries of the same URL/key share the latest saved position. If the dataset shrank, restoration stops at its new end. Use a new key for a different dataset; ordinary URL filters already have separate positions.
+Reload and back store the scroll offset and loaded row count in session storage under the URL and `restoreKey`. They re-request pages sequentially up to that count, reserve the needed scroll space, and restore the offset. No row data or credentials are stored. Entries of the same URL/key share the latest saved position. If the dataset shrank, restoration stops at its new end. If a page fails, restoration stops at the loaded range with the retry row in view. Use a new key for a different dataset; ordinary URL filters already have separate positions.
 
 Browser find-in-page searches only mounted rows. Offer server-side search or filtering for the whole dataset. Printing and exports must read the full dataset rather than the virtualized DOM. Fixed row shapes are required; do not use wrapping cells or content that grows beyond the declared lines.
 
 The browser budget suite scrolls 10,000 rows in Chromium with 4× CPU throttling and in WebKit without throttling (WebKit has no corresponding CDP control). In an 800 px viewport with 40 px rows the hard bound is 31 mounted rows, including overscan, a partial row, focus and a sticky head. The suite advances five rows per frame (at least 200 px per frame); its p95 scroll update including forced layout must fit 16.7 ms. Page arrival preserves visible boxes in both engines and adds zero CLS in Chromium. Returning to the start may add at most two DOM elements, 64 total DOM nodes (including Solid markers), and 2 MiB of retained JavaScript heap after collection in Chromium; WebKit pins the DOM count because it exposes no comparable heap API. These are fixture budgets, not a guarantee for arbitrarily expensive application row renderers.
 
-<Props of="VirtualList VirtualOptions VirtualPaging VirtualPage" />
+<Props of="VirtualList VirtualOptions VirtualPaging" />
 
 ### Row
 
@@ -105,7 +118,7 @@ Columns of like things: fixed widths, cut text, dropped columns and two-line row
 
 <Props of="Table Column" />
 
-With `virtual`, cells are made only for mounted rows. Declare `virtual.lines: 2` for two-line cells; the virtual phone form uses uniform 56 px two-line rows, including marks, and retains its selection and open actions. `paging` takes the same keyset contract as `VirtualList`. Existing small tables keep their ordinary rendering.
+With `virtual`, cells are made only for mounted rows. Declare `virtual.lines: 2` for two-line cells; the virtual phone form uses uniform 56 px two-line rows, including marks, and retains its selection and open actions. `paging` takes the same query result slice as `VirtualList`. Existing small tables keep their ordinary rendering. Selection covers loaded rows only; selecting all loaded rows shows a mixed header checkbox while another page exists.
 
 ### Trees
 
@@ -113,7 +126,7 @@ Places in levels: a `Nav` group's `tree` (each place a `NavTreeNode`) and a tabl
 
 <Props of="NavTree NavTreeNode TableTree" />
 
-`Table tree` with `loadMore` uses the same virtualizer automatically. Its existing `more(row | null)` and `loadMore(row | null, { signal })` remain app-owned: append the returned children to the authoritative tree. There is one page request at a time across levels. The end of each visible level loads as it approaches; it shows placeholders or `Failed` with retry instead of a load-more action. Give `virtual.restoreKey` to restore paged ranges on return. Tree expansion stays app-owned, so restore expanded keys through the route or `tree.expanded` when they must survive a reload.
+`Table tree` uses the same virtualizer when given `virtual`. Paging alone loads endlessly while keeping all loaded rows mounted. Top-level pages use the same `paging={q}` and app-owned `rows` as other tables. A branch uses `tree.more(row)` and `tree.loadMore(row, { signal })`; append its children to the authoritative tree. Each branch page must add rows or end its level: it has no cursor to prove progress, and a page that does neither shows the retry state. Only tails inside the viewport or its 600 px prefetch range load. Failed tails require retry. Give `virtual.restoreKey` to restore paged ranges on return. Tree expansion stays app-owned, so restore expanded keys through the route or `tree.expanded` when they must survive a reload.
 
 ### StatusRow
 

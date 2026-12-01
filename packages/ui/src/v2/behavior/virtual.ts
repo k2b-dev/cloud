@@ -1,71 +1,26 @@
+import type { InfiniteQueryResult } from "@k2b/stdlib/solid";
 import { createVirtualizer, type VirtualItem } from "@ui-sdk/core";
-import { createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import { announce } from "../announce";
 
-/** A keyset page. A null cursor ends the sequence. Cursors stay opaque to the UI. */
-export type VirtualPage<T> = { items: readonly T[]; nextCursor: string | null };
+/** The app owns query pages and rows; UI consumes only its continuation state. */
+export type VirtualPaging = Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore">;
 
-/** The server supplies the first page; only subsequent pages are requested in the browser. */
-export type VirtualPaging<T> = {
-  cursor: string | null;
-  onLoadMore: (context: { cursor: string; signal: AbortSignal }) => VirtualPage<T> | Promise<VirtualPage<T>>;
-};
-
-/** The app supplies data, never previously rendered row elements. No JSX is retained for recycled rows. */
-export const useVirtualPages = <T>(options: {
-  initial: () => readonly T[];
-  paging: () => VirtualPaging<T> | undefined;
+/** Announce successful page arrivals without retaining or owning application data. */
+export const useVirtualAnnouncement = (options: {
+  count: () => number;
+  paging: () => VirtualPaging | undefined;
   loaded: (count: number) => string;
 }) => {
-  const [extra, setExtra] = createSignal<readonly T[]>([]);
-  const [cursor, setCursor] = createSignal<string | null>(untrack(() => options.paging()?.cursor ?? null));
-  const [loading, setLoading] = createSignal(false);
-  const [failed, setFailed] = createSignal(false);
-  const items = createMemo(() => [...options.initial(), ...extra()]);
-  let request: AbortController | undefined;
-  onCleanup(() => request?.abort());
-  // A new server snapshot/query replaces the sequence, including requests from the previous query.
-  let seed = untrack(options.initial);
+  let count = untrack(options.count);
+  let loading = false;
   createEffect(() => {
-    const next = options.initial();
-    const paging = options.paging();
-    if (next === seed) return;
-    seed = next;
-    request?.abort();
-    request = undefined;
-    setExtra([]);
-    setCursor(paging?.cursor ?? null);
-    setLoading(false);
-    setFailed(false);
+    const next = options.count();
+    const pending = options.paging()?.loadingMore() ?? false;
+    if (loading && !pending && next > count) announce(options.loaded(next - count));
+    if (!pending) count = next;
+    loading = pending;
   });
-  const load = async (retry = false) => {
-    const paging = options.paging();
-    const after = cursor();
-    if (!paging || after === null || loading() || request || (failed() && !retry)) return;
-    const active = new AbortController();
-    request = active;
-    setFailed(false);
-    setLoading(true);
-    try {
-      const page = await paging.onLoadMore({ cursor: after, signal: active.signal });
-      if (active.signal.aborted) return;
-      // A server that makes no progress must not spin an unbounded load loop.
-      // Permission-filtered pages can be empty while their opaque cursor still advances.
-      if (page.nextCursor !== null && page.nextCursor === after)
-        throw new Error("A virtual page must advance its cursor or end the sequence");
-      setExtra((before) => [...before, ...page.items]);
-      setCursor(page.nextCursor);
-      if (page.items.length > 0) announce(options.loaded(page.items.length));
-    } catch {
-      if (!active.signal.aborted) setFailed(true);
-    } finally {
-      if (request === active) {
-        request = undefined;
-        setLoading(false);
-      }
-    }
-  };
-  return { items, loading, failed, more: () => cursor() !== null, load };
 };
 
 // Four rows each side bound row creation per scroll. One focused row and one sticky head may be retained outside it.
@@ -84,10 +39,14 @@ export const useVirtualRows = (options: {
   height: (index: number) => number;
   root: () => HTMLElement | undefined;
   enabled?: () => boolean;
+  /** Observe the viewport for endless trees that keep all their loaded rows mounted. */
+  observe?: () => boolean;
   sticky?: (index: number) => boolean;
   restoreKey?: () => string | undefined;
   more?: () => boolean;
   load?: () => void;
+  failed?: () => boolean;
+  loading?: () => boolean;
   measure?: () => void;
 }) => {
   const [client, setClient] = createSignal(false);
@@ -210,26 +169,42 @@ export const useVirtualRows = (options: {
   createEffect(() => {
     if (!client()) return;
     const root = options.root();
-    if (!root || !enabled()) return;
+    if (!root || (!enabled() && !options.observe?.())) return;
     untrack(() => {
       let parent = root.parentElement;
-      while (parent && !/(auto|scroll)/.test(getComputedStyle(parent).overflowY)) parent = parent.parentElement;
+      // overflow-x:auto also computes overflow-y:auto. A horizontal table wrapper is not a viewport.
+      // The flex scrollports also own later overflow when the initial page fits.
+      while (parent) {
+        const scrolls = /(auto|scroll)/.test(getComputedStyle(parent).overflowY);
+        if (
+          scrolls &&
+          (parent.scrollHeight > parent.clientHeight ||
+            parent.matches(".k2-scroll, .k2-dialog-body, .k2-scroll > .k2-table-scroll:is([data-virtual], [data-grid])"))
+        )
+          break;
+        parent = parent.parentElement;
+      }
       scroller = parent ?? document.documentElement;
-      core = createVirtualizer({
-        count: options.count,
-        estimate: options.height,
-        overscan: VIRTUAL_OVERSCAN,
-        get scrollMargin() {
-          return origin;
-        },
-        keep: () => [focus(), sticky()].filter((index): index is number => index !== undefined),
-      });
+      core = enabled()
+        ? createVirtualizer({
+            count: options.count,
+            estimate: options.height,
+            overscan: VIRTUAL_OVERSCAN,
+            get scrollMargin() {
+              return origin;
+            },
+            keep: () => [focus(), sticky()].filter((index): index is number => index !== undefined),
+          })
+        : undefined;
       const measure = () => {
         const shown = root.getClientRects().length > 0;
         setVisible(shown);
         if (!shown || !scroller) return;
         options.measure?.();
-        origin = root.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+        origin =
+          root.getBoundingClientRect().top +
+          scroller.scrollTop -
+          (scroller === document.documentElement ? 0 : scroller.getBoundingClientRect().top);
         core?.refresh();
         read();
       };
@@ -255,12 +230,17 @@ export const useVirtualRows = (options: {
           /* An unavailable snapshot starts at the server's first page. */
         }
       }
-      const stop = core.subscribe(sync);
-      const disconnect = core.connect(scroller);
+      const stop = core?.subscribe(sync);
+      const disconnect = core?.connect(scroller);
       measure();
       setMounted(true);
       const target = scroller === document.documentElement ? window : scroller;
-      target.addEventListener("scroll", schedule, { passive: true });
+      // ui-sdk connects to element scroll events; document scrolling emits on window.
+      const onScroll = () => {
+        if (target === window) scroller?.dispatchEvent(new Event("scroll"));
+        schedule();
+      };
+      target.addEventListener("scroll", onScroll, { passive: true });
       target.addEventListener("scrollend", save);
       window.addEventListener("pagehide", save);
       document.addEventListener("click", save, true);
@@ -286,9 +266,9 @@ export const useVirtualRows = (options: {
         save();
         if (frame) cancelAnimationFrame(frame);
         observer.disconnect();
-        disconnect();
-        stop();
-        target.removeEventListener("scroll", schedule);
+        disconnect?.();
+        stop?.();
+        target.removeEventListener("scroll", onScroll);
         target.removeEventListener("scrollend", save);
         window.removeEventListener("pagehide", save);
         document.removeEventListener("click", save, true);
@@ -313,26 +293,40 @@ export const useVirtualRows = (options: {
     if (mounted()) untrack(sync);
   });
   createEffect(() => {
-    if (!mounted() || !enabled() || !visible()) return;
+    if (!mounted() || !visible()) return;
+    const failed = options.failed?.();
+    const loading = options.loading?.();
+    if (loading) return;
     const restoring = restore();
     if (restoring) {
-      if (options.count() < restoring.count && options.more?.()) options.load?.();
+      // Replay at the loaded edge so tree tails are requested only while actually in the viewport.
+      if (scroller && options.count() < restoring.count && !failed) {
+        const edge = Math.min(restoring.offset, Math.max(0, origin + total() - view().height));
+        if (scroller.scrollTop !== edge) {
+          scroller.scrollTop = edge;
+          untrack(read);
+        }
+      }
+      if (options.count() < restoring.count && !failed && options.more?.()) untrack(() => batch(() => options.load?.()));
       else {
-        if (scroller) scroller.scrollTop = restoring.offset;
+        const offset = Math.min(restoring.offset, origin + total());
         setRestore(undefined);
+        if (scroller) scroller.scrollTop = offset;
         untrack(() => {
           core?.refresh();
           read();
-          retainedOffset = restoring.offset;
+          retainedOffset = scroller?.scrollTop;
         });
       }
-    } else if (total() - view().top - view().height <= VIRTUAL_PREFETCH_PX && options.more?.()) options.load?.();
+    } else if (total() - view().top - view().height <= VIRTUAL_PREFETCH_PX && !failed && options.more?.())
+      untrack(() => batch(() => options.load?.()));
   });
   return {
     indices,
     tail,
     sticky,
     ready: () => mounted() && visible(),
+    startsAt: () => view().top,
     approaching: () => view().top + view().height + VIRTUAL_PREFETCH_PX,
     gap: (index: number) => gaps().get(index) ?? 0,
     scrollToIndex: (index: number) => {

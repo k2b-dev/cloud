@@ -1,5 +1,6 @@
 import { Link } from "@k2b/ssr/nav";
 import {
+  batch,
   createComputed,
   createContext,
   createEffect,
@@ -25,7 +26,7 @@ import { announce } from "./announce";
 import { useBehaviorMessages } from "./behavior/messages";
 import { useGrip } from "./behavior/resize";
 import { announceBranch, announceText, type TreegridRow, treegridStep } from "./behavior/treegrid";
-import { useVirtualPages, useVirtualRows, type VirtualOptions, type VirtualPaging } from "./behavior/virtual";
+import { useVirtualAnnouncement, useVirtualRows, type VirtualOptions, type VirtualPaging } from "./behavior/virtual";
 import { ActionButton, CopyButton } from "./button";
 import { MarkCheck } from "./controls";
 import { Failed } from "./failed";
@@ -838,8 +839,8 @@ type TableBase<T> = {
   rows: readonly T[];
   /** Window unbounded rows, keeping the native table and treegrid. Row height follows the declared line count. */
   virtual?: VirtualOptions & { lines?: 1 | 2 };
-  /** Keyset continuation of `rows`, the server's first page; use together with `virtual`. */
-  paging?: VirtualPaging<T>;
+  /** The app's createInfinite continuation state; rows stay app-owned. */
+  paging?: VirtualPaging;
   /** A name for the table, for assistive technology. */
   label?: string;
   /**
@@ -918,10 +919,10 @@ export type TableTree<T> = {
    * `children`. While it runs the arrow turns; a rejection shows a red mark, and opening the row again tries again.
    */
   load?: (row: T, context: { signal: AbortSignal }) => Promise<unknown>;
-  /** More children exist than are loaded (`null`: more top rows): `true` or how many. A placeholder tail loads them automatically. */
-  more?: (row: T | null) => true | number | undefined;
-  /** Loads the next page of the children of `row` (`null`: of the top level); the app adds them. */
-  loadMore?: (row: T | null, context: { signal: AbortSignal }) => Promise<unknown>;
+  /** More children exist than are loaded; top-level continuation uses `paging`: `true` or how many. A placeholder tail loads them automatically. */
+  more?: (row: T) => true | number | undefined;
+  /** Loads the next page of a branch; the app adds its children. Top rows use `paging`. */
+  loadMore?: (row: T, context: { signal: AbortSignal }) => Promise<unknown>;
 };
 
 export type TableProps<T> = TableBase<T> & (KeyedTable<T> | PlainTable);
@@ -993,13 +994,13 @@ const MORE_ROW = "\u2060more:";
  */
 export const Table = <T,>(props: TableProps<T>) => {
   const virtualWords = useVirtualMessages();
-  const pages = useVirtualPages({
-    initial: () => props.rows,
+  useVirtualAnnouncement({
+    count: () => props.rows.length,
     paging: () => props.paging,
     loaded: (count) => virtualWords().loaded({ count }),
   });
-  const pageRows = () => (props.paging ? pages.items() : props.rows);
-  const virtualized = () => props.virtual !== undefined || props.paging !== undefined || props.tree?.loadMore !== undefined;
+  const pageRows = () => props.rows;
+  const virtualized = () => props.virtual !== undefined || (!props.tree && props.paging !== undefined);
   // The phone form (a column narrower than 480 px) stands in the server's markup beside the table, so the first
   // picture is right at any width. In the browser its rows are built only once it shows: a wide table would build
   // about ten hidden elements a row for it (#4942). Its frame is always there, so the stylesheet still knows the table
@@ -1100,7 +1101,7 @@ export const Table = <T,>(props: TableProps<T>) => {
     const open = new Set(expanded());
     const out: ({ row: T; tree: TreePlace } | { more: MoreRow })[] = [];
     const walk = (list: readonly T[], parent: T | null, parentKey: string | null, level: number) => {
-      const more = tree.loadMore ? tree.more?.(parent) : undefined;
+      const more = parent === null ? (props.paging?.hasMore() ? true : undefined) : tree.loadMore ? tree.more?.(parent) : undefined;
       // a level that pages says its whole size: the loaded rows and those still to come, -1 while nobody knows it
       const size = more === undefined ? list.length : more === true ? -1 : list.length + more;
       list.forEach((row, index) => {
@@ -1145,7 +1146,7 @@ export const Table = <T,>(props: TableProps<T>) => {
     const shape = props.loading;
     return shape === true ? { rows: 3, lines: 1 as const } : shape ? { rows: shape.rows ?? 3, lines: shape.lines ?? 1 } : undefined;
   };
-  const empty = () => (loading() || pageRows().length > 0 ? undefined : props.empty);
+  const empty = () => (loading() || flat().length > 0 || props.paging?.hasMore() ? undefined : props.empty);
   const lines = () => (props.virtual?.lines === 2 || loading()?.lines === 2 || values().some((row) => row.some(isPair)) ? "2" : "1");
 
   // the row object of each key of the tree now, so an item made once reads the newest one
@@ -1220,14 +1221,24 @@ export const Table = <T,>(props: TableProps<T>) => {
     height: (index) => itemHeight(items()[index]!),
     root: desktopRoot,
     enabled: virtualized,
+    observe: () => props.tree !== undefined && (props.tree.loadMore !== undefined || props.paging !== undefined),
     sticky: (index) => "group" in items()[index]!,
     restoreKey: () => props.virtual?.restoreKey,
-    more: () => (props.tree ? morePositions().length > 0 : pages.more()),
+    more: () =>
+      props.tree
+        ? morePositions().some(
+            (item) => item.start >= windowed.startsAt() && item.start <= windowed.approaching() && !moreFailed(item.more),
+          )
+        : (props.paging?.hasMore() ?? false),
+    failed: () => Boolean(props.paging?.error()) || (props.tree ? failedMore().length > 0 : false),
+    loading: () => Boolean(props.paging?.loadingMore()) || loadingMore().length > 0,
     load: () => {
       if (props.tree) {
-        const next = morePositions().find((item) => !failedMore().includes(`${MORE_ROW}${item.more.parent ?? ""}`));
+        const next = morePositions().find(
+          (item) => item.start >= windowed.startsAt() && item.start <= windowed.approaching() && !moreFailed(item.more),
+        );
         if (next) loadMore(next.more);
-      } else void pages.load();
+      } else void batch(() => props.paging?.loadMore());
     },
   });
   const itemPositions = createMemo(() => new Map(items().map((item, index) => [item, index])));
@@ -1248,6 +1259,14 @@ export const Table = <T,>(props: TableProps<T>) => {
         1,
     ),
   );
+  const phoneMoreStart = createMemo(() => {
+    let start = 0;
+    for (const item of phoneItems()) {
+      if ("more" in item) return start;
+      start += "group" in item ? 36 : 56;
+    }
+    return Number.POSITIVE_INFINITY;
+  });
   const phonePositions = createMemo(() => new Map(phoneItems().map((item, index) => [item, index])));
   let phoneBody: HTMLDivElement | undefined;
   const [phoneRoot, setPhoneRoot] = createSignal<HTMLElement>();
@@ -1256,16 +1275,32 @@ export const Table = <T,>(props: TableProps<T>) => {
     height: (index) => ("more" in phoneItems()[index]! ? 168 : "group" in phoneItems()[index]! ? 36 : 56),
     root: phoneRoot,
     enabled: virtualized,
+    observe: () => props.tree !== undefined && (props.tree.loadMore !== undefined || props.paging !== undefined),
     sticky: (index) => "group" in phoneItems()[index]!,
     restoreKey: () => (props.virtual ? `${props.virtual.restoreKey}:phone` : undefined),
-    more: () => (props.tree ? morePositions().some((item) => item.more.parent === null) : pages.more()),
+    more: () =>
+      props.tree
+        ? morePositions().some(
+            (item) =>
+              item.more.parent === null &&
+              phoneMoreStart() >= phoneWindow.startsAt() &&
+              phoneMoreStart() <= phoneWindow.approaching() &&
+              !Boolean(props.paging?.error()),
+          )
+        : (props.paging?.hasMore() ?? false),
+    failed: () => Boolean(props.paging?.error()),
+    loading: () => Boolean(props.paging?.loadingMore()) || loadingMore().length > 0,
     load: () => {
       if (props.tree) {
         const next = morePositions().find(
-          (item) => item.more.parent === null && !failedMore().includes(`${MORE_ROW}${item.more.parent ?? ""}`),
+          (item) =>
+            item.more.parent === null &&
+            phoneMoreStart() >= phoneWindow.startsAt() &&
+            phoneMoreStart() <= phoneWindow.approaching() &&
+            !moreFailed(item.more),
         );
         if (next) loadMore(next.more);
-      } else void pages.load();
+      } else void batch(() => props.paging?.loadMore());
     },
   });
   const treeRows = createMemo((): TreegridRow[] =>
@@ -1376,14 +1411,30 @@ export const Table = <T,>(props: TableProps<T>) => {
     expanded().includes(rowKey) || busy().includes(rowKey) ? collapse(rowKey) : expand(rowKey, label);
   const [loadingMore, setLoadingMore] = createSignal<readonly string[]>([]);
   const [failedMore, setFailedMore] = createSignal<readonly string[]>([]);
+  const moreFailed = (more: { parent: string | null }) =>
+    more.parent === null ? Boolean(props.paging?.error()) : failedMore().includes(`${MORE_ROW}${more.parent}`);
   const loadMore = (more: { parent: string | null }) => {
     const tree = props.tree;
-    const moreKey = `${MORE_ROW}${more.parent ?? ""}`;
-    if (!tree?.loadMore || loadingMore().length > 0) return;
+    const parentKey = more.parent;
+    const moreKey = `${MORE_ROW}${parentKey ?? ""}`;
+    if (loadingMore().length > 0 || props.paging?.loadingMore()) return;
+    if (parentKey === null) {
+      const count = props.rows.length;
+      const index = treeRows().findIndex((row) => row.key === moreKey);
+      const waiting = () =>
+        focused() === moreKey && (rowElements.get(moreKey)?.contains(document.activeElement) || document.activeElement === document.body);
+      void batch(() => props.paging?.loadMore())?.then(() => {
+        const next = treeRows()[index];
+        if (props.rows.length > count && next && waiting()) focusRow(next.key);
+      });
+      return;
+    }
+    if (!tree?.loadMore) return;
+    const parent = rowsByKey().get(parentKey);
+    if (parent === undefined) return;
     const request = new AbortController();
     loads.set(moreKey, request);
-    const parent = more.parent === null ? null : (shownRows().find((shown, index) => key(shown.row, index) === more.parent)?.row ?? null);
-    const countBefore = parent === null ? pageRows().length : (tree.children(parent)?.length ?? 0);
+    const countBefore = tree.children(parent)?.length ?? 0;
     const before = treeRows().findIndex((row) => row.key === moreKey);
     // Whether the person waits on this row: only then does the focus follow the rows that come.
     const stillWaiting = () => {
@@ -1396,8 +1447,8 @@ export const Table = <T,>(props: TableProps<T>) => {
     const settle = (ok: boolean) => {
       if (request.signal.aborted) return;
       loads.delete(moreKey);
-      const currentParent = more.parent === null ? null : (rowsByKey().get(more.parent) ?? parent);
-      const countAfter = currentParent === null ? pageRows().length : (tree.children(currentParent)?.length ?? 0);
+      const currentParent = rowsByKey().get(parentKey) ?? parent;
+      const countAfter = tree.children(currentParent)?.length ?? 0;
       if (ok && tree.more?.(currentParent) !== undefined && countAfter <= countBefore) ok = false;
       if (!ok) {
         // Mark failure before releasing the slot: the prefetch effect must never retry it automatically.
@@ -1413,20 +1464,24 @@ export const Table = <T,>(props: TableProps<T>) => {
       if (next && stillWaiting()) focusRow(next.key);
     };
     Promise.resolve()
-      .then(() => tree.loadMore?.(more.parent === null ? null : parent, { signal: request.signal }))
+      .then(() => tree.loadMore?.(parent, { signal: request.signal }))
       .then(
         () => settle(true),
         () => settle(false),
       );
   };
   createEffect(() => {
-    if (!virtualized() || !props.tree?.loadMore) return;
+    if (!props.tree || (!props.tree.loadMore && !props.paging)) return;
     loadingMore();
+    props.paging?.loadingMore();
     const next = morePositions().find(
       (item) =>
-        !failedMore().includes(`${MORE_ROW}${item.more.parent ?? ""}`) &&
-        ((windowed.ready() && item.start <= windowed.approaching()) ||
-          (phoneWindow.ready() && item.more.parent === null && phoneItems().length * 56 <= phoneWindow.approaching())),
+        !moreFailed(item.more) &&
+        ((windowed.ready() && item.start >= windowed.startsAt() && item.start <= windowed.approaching()) ||
+          (phoneWindow.ready() &&
+            item.more.parent === null &&
+            phoneMoreStart() >= phoneWindow.startsAt() &&
+            phoneMoreStart() <= phoneWindow.approaching())),
     );
     if (next) untrack(() => loadMore(next.more));
   });
@@ -1501,7 +1556,7 @@ export const Table = <T,>(props: TableProps<T>) => {
   };
   const all = (): boolean | "mixed" => {
     const count = props.select?.selected.length ?? 0;
-    return count === 0 ? false : count === shownRows().length ? true : "mixed";
+    return count === 0 ? false : count === shownRows().length && !props.paging?.hasMore() ? true : "mixed";
   };
   const toggle = (rowKey: string, on: boolean) => {
     const select = props.select;
@@ -1586,7 +1641,7 @@ export const Table = <T,>(props: TableProps<T>) => {
           style={custom({ "--k2-table-least": least() })}
           aria-label={props.label}
           aria-busy={loading() ? "true" : undefined}
-          aria-rowcount={virtualized() ? (pages.more() || morePositions().length > 0 ? -1 : items().length + 1) : undefined}
+          aria-rowcount={virtualized() ? (props.paging?.hasMore() || morePositions().length > 0 ? -1 : items().length + 1) : undefined}
           role={props.tree ? "treegrid" : undefined}
           data-tree={props.tree ? "" : undefined}
         >
@@ -1623,7 +1678,20 @@ export const Table = <T,>(props: TableProps<T>) => {
             <tr>
               <Show when={props.select}>
                 {(select) => (
-                  <th scope="col" data-select="" data-sticky={props.sticky ? "" : undefined}>
+                  <th
+                    scope="col"
+                    data-select=""
+                    data-sticky={props.sticky ? "" : undefined}
+                    ref={(element) =>
+                      createEffect(() => {
+                        // Native indeterminate conveys mixed selection; keep the paged header explicit too.
+                        const state = all();
+                        const input = element.querySelector("input");
+                        if (state === "mixed") input?.setAttribute("aria-checked", "mixed");
+                        else input?.removeAttribute("aria-checked");
+                      })
+                    }
+                  >
                     <MarkCheck
                       label={select().all}
                       checked={all()}
@@ -1763,18 +1831,22 @@ export const Table = <T,>(props: TableProps<T>) => {
                             data-more=""
                             data-tree-row=""
                             data-virtual-index={itemPositions().get(item)}
-                            data-failed={failedMore().includes(moreKey) ? "" : undefined}
+                            data-failed={moreFailed(item.more) ? "" : undefined}
                             tabindex={isTabStop(moreKey) ? 0 : -1}
                             aria-level={item.more.level}
                             aria-posinset={item.more.position}
                             aria-setsize={item.more.size}
                             aria-rowindex={(itemPositions().get(item) ?? 0) + 2}
-                            aria-busy={loadingMore().includes(moreKey) ? "true" : undefined}
+                            aria-busy={
+                              loadingMore().includes(moreKey) || (item.more.parent === null && props.paging?.loadingMore())
+                                ? "true"
+                                : undefined
+                            }
                             onKeyDown={(event) => treeKey(event, moreKey)}
                             onFocusIn={() => setFocused(moreKey)}
                           >
                             <td colSpan={span()} style={{ height: `${3 * rowHeight()}px` }}>
-                              <Show when={failedMore().includes(moreKey)} fallback={<Loading rows={3} lines={lines() === "2" ? 2 : 1} />}>
+                              <Show when={moreFailed(item.more)} fallback={<Loading rows={3} lines={lines() === "2" ? 2 : 1} />}>
                                 <Failed text={virtualWords().failed} onRetry={() => loadMore(item.more)} />
                               </Show>
                             </td>
@@ -1876,11 +1948,11 @@ export const Table = <T,>(props: TableProps<T>) => {
                 <td colSpan={span()} style={{ height: `${windowed.tail()}px` }} />
               </tr>
             </Show>
-            <Show when={pages.more()}>
-              <tr data-more="" aria-busy={pages.loading() ? "true" : undefined}>
+            <Show when={!props.tree && props.paging?.hasMore()}>
+              <tr data-more="" aria-busy={props.paging?.loadingMore() ? "true" : undefined}>
                 <td colSpan={span()} style={{ height: `${3 * rowHeight()}px` }}>
-                  <Show when={pages.failed()} fallback={<Loading rows={3} lines={props.virtual?.lines ?? 1} />}>
-                    <Failed text={virtualWords().failed} onRetry={() => void pages.load(true)} />
+                  <Show when={Boolean(props.paging?.error())} fallback={<Loading rows={3} lines={props.virtual?.lines ?? 1} />}>
+                    <Failed text={virtualWords().failed} onRetry={() => void batch(() => props.paging?.loadMore())} />
                   </Show>
                 </td>
               </tr>
@@ -1938,10 +2010,7 @@ export const Table = <T,>(props: TableProps<T>) => {
                               </div>
                             </div>
                           ) : "more" in item ? (
-                            <Show
-                              when={failedMore().includes(`${MORE_ROW}${item.more.parent ?? ""}`)}
-                              fallback={<Loading rows={3} lines={2} />}
-                            >
+                            <Show when={moreFailed(item.more)} fallback={<Loading rows={3} lines={2} />}>
                               <Failed text={virtualWords().failed} onRetry={() => loadMore(item.more)} />
                             </Show>
                           ) : (
@@ -1983,7 +2052,11 @@ export const Table = <T,>(props: TableProps<T>) => {
                                       data-virtual-index={phonePositions().get(item)}
                                       aria-posinset={item.tree ? places().get(key(item.row, item.index))?.position : item.index + 1}
                                       aria-setsize={
-                                        item.tree ? places().get(key(item.row, item.index))?.size : pages.more() ? -1 : pageRows().length
+                                        item.tree
+                                          ? places().get(key(item.row, item.index))?.size
+                                          : props.paging?.hasMore()
+                                            ? -1
+                                            : pageRows().length
                                       }
                                       style={{ height: "56px" }}
                                     >
@@ -2001,9 +2074,9 @@ export const Table = <T,>(props: TableProps<T>) => {
                   <Show when={phoneWindow.tail() > 0}>
                     <div class="k2-virtual-gap" aria-hidden="true" style={{ height: `${phoneWindow.tail()}px` }} />
                   </Show>
-                  <Show when={pages.more()}>
-                    <Show when={pages.failed()} fallback={<Loading rows={3} lines={2} />}>
-                      <Failed text={virtualWords().failed} onRetry={() => void pages.load(true)} />
+                  <Show when={!props.tree && props.paging?.hasMore()}>
+                    <Show when={Boolean(props.paging?.error())} fallback={<Loading rows={3} lines={2} />}>
+                      <Failed text={virtualWords().failed} onRetry={() => void batch(() => props.paging?.loadMore())} />
                     </Show>
                   </Show>
                 </List>

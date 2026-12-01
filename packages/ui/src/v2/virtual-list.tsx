@@ -1,5 +1,5 @@
-import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
-import { useVirtualPages, useVirtualRows, type VirtualOptions, type VirtualPaging } from "./behavior/virtual";
+import { batch, createMemo, createSignal, For, type JSX, Show } from "solid-js";
+import { useVirtualAnnouncement, useVirtualRows, type VirtualOptions, type VirtualPaging } from "./behavior/virtual";
 import { chooseInRange } from "./content";
 import { Failed } from "./failed";
 import { ListGroup, type ListGroupProps } from "./list-group";
@@ -7,7 +7,7 @@ import { Loading } from "./states";
 import { useVirtualMessages } from "./virtual-messages";
 
 export type VirtualListProps<T> = VirtualOptions & {
-  /** The authorized first page from the server. Replace the array to reset a query. */
+  /** The app flattens query.pages() into rows and owns updates and deduplication. */
   items: readonly T[];
   /** Stable row identity; never an array index or an already rendered element. */
   rowKey: (item: T) => string;
@@ -18,8 +18,8 @@ export type VirtualListProps<T> = VirtualOptions & {
   label: string;
   /** Rows of each group must be consecutive. The current head sticks while its rows scroll. */
   group?: (item: T) => ListGroupProps & { key: string };
-  /** Keyset continuation; null means that the first page is also the last. */
-  paging?: VirtualPaging<T>;
+  /** The app's createInfinite continuation state; items stay app-owned. */
+  paging?: VirtualPaging;
   /** Makes only mounted rows; recycled rows keep no JSX or DOM cache. */
   children: (item: T, index: number) => JSX.Element;
 };
@@ -27,14 +27,14 @@ export type VirtualListProps<T> = VirtualOptions & {
 /** A List for unbounded data. The ordinary List loads none of this component or its behaviour. */
 export const VirtualList = <T,>(props: VirtualListProps<T>) => {
   const t = useVirtualMessages();
-  const pages = useVirtualPages({ initial: () => props.items, paging: () => props.paging, loaded: (count) => t().loaded({ count }) });
+  useVirtualAnnouncement({ count: () => props.items.length, paging: () => props.paging, loaded: (count) => t().loaded({ count }) });
   type Entry = { row: T; position: number; key: string } | { group: ListGroupProps & { key: string } };
   let previousEntries = new Map<string, Entry>();
   const entries = createMemo(() => {
     const out: Entry[] = [];
     const kept = new Map<string, Entry>();
     let previous: string | undefined;
-    pages.items().forEach((row, position) => {
+    props.items.forEach((row, position) => {
       const group = props.group?.(row);
       if (group && group.key !== previous) {
         const key = `group:${group.key}`;
@@ -63,8 +63,10 @@ export const VirtualList = <T,>(props: VirtualListProps<T>) => {
     root: () => root,
     sticky: (index) => "group" in entries()[index]!,
     restoreKey: () => props.restoreKey,
-    more: pages.more,
-    load: () => void pages.load(),
+    more: () => props.paging?.hasMore() ?? false,
+    failed: () => Boolean(props.paging?.error()),
+    loading: () => props.paging?.loadingMore() ?? false,
+    load: () => void batch(() => props.paging?.loadMore()),
     measure: () => {
       const sample = root?.querySelector<HTMLElement>(".k2-virtual-item:not([data-group])");
       if (sample) setMeasuredHeight(sample.getBoundingClientRect().height);
@@ -130,7 +132,7 @@ export const VirtualList = <T,>(props: VirtualListProps<T>) => {
                 data-virtual-key={row()?.key}
                 data-group={group() ? "" : undefined}
                 aria-posinset={row() ? row()!.position + 1 : undefined}
-                aria-setsize={row() ? (pages.more() ? -1 : pages.items().length) : undefined}
+                aria-setsize={row() ? (props.paging?.hasMore() ? -1 : props.items.length) : undefined}
                 tabindex={-1}
               >
                 <Show when={group()}>{(head) => <ListGroup label={head().label} count={head().count} />}</Show>
@@ -145,10 +147,10 @@ export const VirtualList = <T,>(props: VirtualListProps<T>) => {
       <Show when={windowed.tail() > 0}>
         <div class="k2-virtual-gap" role="presentation" aria-hidden="true" style={{ height: `${windowed.tail()}px` }} />
       </Show>
-      <Show when={pages.more()}>
-        <div class="k2-virtual-end" role="presentation" aria-busy={pages.loading() ? "true" : undefined}>
-          <Show when={pages.failed()} fallback={<Loading rows={3} lines={props.lines ?? 1} />}>
-            <Failed text={t().failed} onRetry={() => void pages.load(true)} />
+      <Show when={props.paging?.hasMore()}>
+        <div class="k2-virtual-end" role="presentation" aria-busy={props.paging?.loadingMore() ? "true" : undefined}>
+          <Show when={props.paging?.error()} fallback={<Loading rows={3} lines={props.lines ?? 1} />}>
+            <Failed text={t().failed} onRetry={() => void batch(() => props.paging?.loadMore())} />
           </Show>
         </div>
       </Show>

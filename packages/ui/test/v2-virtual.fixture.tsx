@@ -1,5 +1,6 @@
-import { createSignal, onMount, Show } from "solid-js";
-import { Pane, Row, Table, VirtualList, type VirtualPage, Workspace } from "../src/v2";
+import { query } from "@k2b/stdlib/solid";
+import { createMemo, createSignal, onMount, Show } from "solid-js";
+import { Dialog, Pane, Row, Section, Table, VirtualList, Workspace } from "../src/v2";
 
 export type VirtualScene = {
   mode: "list" | "group" | "table" | "tree";
@@ -9,6 +10,9 @@ export type VirtualScene = {
   lines?: 1 | 2;
   grouped?: boolean;
   selectable?: boolean;
+  layout?: "section" | "dialog" | "document";
+  pastTree?: boolean;
+  nonVirtual?: boolean;
 };
 type Entry = { id: string; name: string; index: number };
 const entry = (index: number): Entry => ({ id: `row-${index}`, name: `Entry ${index}`, index });
@@ -24,10 +28,13 @@ declare global {
       invalid: boolean;
       emptyPage: boolean;
       renderedCells: number;
+      cursors: string[];
+      resetQuery: () => Promise<void>;
       selected: () => readonly string[];
       release: () => void;
       replace: (count: number) => void;
       remove: () => void;
+      update: (index: number, name: string) => void;
     };
     __virtualHydrated: boolean;
     __virtualSSRFirst?: Element;
@@ -35,10 +42,16 @@ declare global {
   }
 }
 
-export const VirtualFixture = (props: VirtualScene) => {
-  const [rows, setRows] = createSignal(range(0, props.initial));
-  const [shown, setShown] = createSignal(true);
+type Page = { items: readonly Entry[]; nextCursor: string | null };
+
+const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
+  const [source, setSource] = createSignal(0);
+  const [override, setOverride] = createSignal<readonly Entry[]>();
   const [selected, setSelected] = createSignal<readonly string[]>([]);
+  const [patches, setPatches] = createSignal<ReadonlyMap<number, string>>(new Map());
+  const [fakeError, setFakeError] = createSignal<Error | null>(null);
+  const children = range(1, props.pastTree ? 5001 : 1);
+  const cursors: string[] = [];
   let release = () => {};
   const state = {
     calls: 0,
@@ -47,132 +60,183 @@ export const VirtualFixture = (props: VirtualScene) => {
     invalid: false,
     emptyPage: false,
     renderedCells: 0,
+    cursors,
+    resetQuery: async () => {
+      await Promise.resolve();
+      setOverride(undefined);
+      setSource(500);
+    },
     selected,
     release: () => release(),
-    replace: (count: number) => setRows(range(0, count)),
-    remove: () => setShown(false),
+    replace: (count: number) => setOverride(range(0, count)),
+    update: (index: number, name: string) => setPatches((before) => new Map([...before, [index, name]])),
+    remove: props.remove,
   };
-  onMount(() => {
-    window.__virtual = state;
+  const initial = props.pastTree ? [entry(0), ...range(6000, 6200)] : range(0, props.initial);
+  const q = query.createInfinite<number, Page, string>({
+    source,
+    initial: { source: 0, pages: [{ items: initial, nextCursor: props.paging ? String(props.initial) : null }] },
+    getNextCursor: (page) => page.nextCursor,
+    loadPage: async (start, { cursor, abortSignal: signal }) => {
+      if (cursor === undefined) return { items: range(start, start + 50), nextCursor: String(start + 50) };
+      state.calls++;
+      state.cursors.push(cursor);
+      return new Promise<Page>((resolve, reject) => {
+        signal.addEventListener(
+          "abort",
+          () => {
+            state.aborted++;
+            reject(new Error("aborted"));
+          },
+          { once: true },
+        );
+        release = () => {
+          if (state.fail) {
+            state.fail = false;
+            reject(new Error("offline"));
+            return;
+          }
+          const end = Math.min(Number(cursor) + 30, props.total);
+          const items = state.emptyPage ? [] : range(Number(cursor), end);
+          state.emptyPage = false;
+          resolve({ items, nextCursor: end < props.total ? String(end) : null });
+        };
+      });
+    },
   });
+  const rows = createMemo(() =>
+    (override() ?? q.pages().flatMap((page) => page.items)).map((row) => {
+      const name = patches().get(row.index);
+      return name === undefined ? row : { ...row, name };
+    }),
+  );
+  // A query-owned error (including a cursor-progress failure) must show recovery without a UI retry loop.
   const paging = props.paging
     ? {
-        cursor: String(props.initial),
-        onLoadMore: ({ cursor, signal }: { cursor: string; signal: AbortSignal }): Promise<VirtualPage<Entry>> => {
-          state.calls++;
-          return new Promise((resolve, reject) => {
-            signal.addEventListener(
-              "abort",
-              () => {
-                state.aborted++;
-                reject(new Error("aborted"));
-              },
-              { once: true },
-            );
-            release = () => {
-              if (state.fail) {
-                state.fail = false;
-                reject(new Error("offline"));
-                return;
-              }
-              if (state.invalid) {
-                state.invalid = false;
-                resolve({ items: [], nextCursor: cursor });
-                return;
-              }
-              const end = Math.min(Number(cursor) + 30, props.total);
-              const items = state.emptyPage ? [] : range(Number(cursor), end);
-              state.emptyPage = false;
-              resolve({ items, nextCursor: end < props.total ? String(end) : null });
-            };
-          });
+        hasMore: q.hasMore,
+        loadingMore: q.loadingMore,
+        error: () => fakeError() ?? q.error(),
+        loadMore: () => {
+          if (state.invalid) {
+            state.invalid = false;
+            state.calls++;
+            setFakeError(new Error("cursor did not advance"));
+            return Promise.resolve();
+          }
+          setFakeError(null);
+          return q.loadMore();
         },
       }
     : undefined;
-  const [treeCount, setTreeCount] = createSignal(props.initial);
-  return (
-    <Workspace>
-      <Pane label="Entries" scrollKey="virtual-scene">
-        <Show when={shown()}>
-          <Show
-            when={props.mode === "table" || props.mode === "tree"}
-            fallback={
-              <VirtualList
-                items={rows()}
-                rowKey={(row) => row.id}
-                label="Entries"
-                restoreKey="entries"
-                lines={props.lines}
-                marked={props.selectable}
-                paging={paging}
-                group={
-                  props.mode === "group"
-                    ? (row) => ({ key: String(Math.floor(row.index / 10)), label: `Group ${Math.floor(row.index / 10)}` })
-                    : undefined
-                }
-              >
-                {(row) => (
-                  <Row
-                    lines={props.lines === 2 ? [row.name, "Second line"] : [row.name]}
-                    onOpen={() => {}}
-                    select={
-                      props.selectable
-                        ? {
-                            selected: selected().includes(row.id),
-                            onChange: (on) => setSelected((before) => [...before.filter((id) => id !== row.id), ...(on ? [row.id] : [])]),
-                          }
-                        : undefined
-                    }
-                  />
-                )}
-              </VirtualList>
+  onMount(() => {
+    window.__virtual = state;
+  });
+  const content = () => (
+    <>
+      <Show
+        when={props.mode === "table" || props.mode === "tree"}
+        fallback={
+          <VirtualList
+            items={rows()}
+            rowKey={(row) => row.id}
+            label="Entries"
+            restoreKey="entries"
+            lines={props.lines}
+            marked={props.selectable}
+            paging={paging}
+            group={
+              props.mode === "group"
+                ? (row) => ({ key: String(Math.floor(row.index / 10)), label: `Group ${Math.floor(row.index / 10)}` })
+                : undefined
             }
           >
-            <Table
-              rows={rows()}
-              rowKey={(row) => row.id}
-              columns={[
-                {
-                  title: "Name",
-                  width: { fixed: 300 },
-                  cell: (row) => {
-                    state.renderedCells++;
-                    return row.name;
+            {(row) => (
+              <Row
+                lines={props.lines === 2 ? [row.name, "Second line"] : [row.name]}
+                onOpen={() => {}}
+                select={
+                  props.selectable
+                    ? {
+                        selected: selected().includes(row.id),
+                        onChange: (on) => setSelected((before) => [...before.filter((id) => id !== row.id), ...(on ? [row.id] : [])]),
+                      }
+                    : undefined
+                }
+              />
+            )}
+          </VirtualList>
+        }
+      >
+        <Table
+          rows={rows()}
+          rowKey={(row) => row.id}
+          columns={[
+            {
+              title: "Name",
+              width: { fixed: 300 },
+              cell: (row) => {
+                state.renderedCells++;
+                return props.lines === 2 ? { lines: [row.name, "Second line"] } : row.name;
+              },
+            },
+          ]}
+          empty={{ icon: "list", text: "No entries" }}
+          label="Entries"
+          virtual={props.nonVirtual ? undefined : { restoreKey: "entries", lines: props.lines }}
+          paging={props.pastTree ? undefined : paging}
+          group={
+            props.grouped
+              ? (row) => ({ key: String(Math.floor(row.index / 10)), head: () => `Group ${Math.floor(row.index / 10)}` })
+              : undefined
+          }
+          open={() => ({ onOpen: () => {} })}
+          select={
+            props.selectable ? { selected: selected(), onChange: setSelected, all: "All entries", row: (row) => row.name } : undefined
+          }
+          phone={(row) => ({ lines: [row.name, "Second line"] })}
+          tree={
+            props.mode === "tree"
+              ? {
+                  children: (row) => (props.pastTree && row.index === 0 ? children : undefined),
+                  branch: (row) => props.pastTree === true && row.index === 0,
+                  expanded: props.pastTree ? ["row-0"] : undefined,
+                  more: (row) => (props.pastTree && row.index === 0 ? true : undefined),
+                  loadMore: async (_parent, { signal }) => {
+                    state.calls++;
+                    await new Promise<void>((resolve, reject) => {
+                      signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+                      release = resolve;
+                    });
                   },
-                },
-              ]}
-              empty={{ icon: "list", text: "No entries" }}
-              label="Entries"
-              virtual={{ restoreKey: "entries" }}
-              paging={props.mode === "table" ? paging : undefined}
-              group={
-                props.grouped
-                  ? (row) => ({ key: String(Math.floor(row.index / 10)), head: () => `Group ${Math.floor(row.index / 10)}` })
-                  : undefined
-              }
-              open={() => ({ onOpen: () => {} })}
-              select={
-                props.selectable ? { selected: selected(), onChange: setSelected, all: "All entries", row: (row) => row.name } : undefined
-              }
-              phone={(row) => ({ lines: [row.name, "Second line"] })}
-              tree={
-                props.mode === "tree"
-                  ? {
-                      children: () => undefined,
-                      branch: () => false,
-                      more: () => (treeCount() < props.total ? true : undefined),
-                      loadMore: async (_parent, { signal }) => {
-                        const page = await paging!.onLoadMore({ cursor: String(treeCount()), signal });
-                        setRows((before) => [...before, ...page.items]);
-                        setTreeCount((before) => before + page.items.length);
-                      },
-                    }
-                  : undefined
-              }
-            />
-          </Show>
-        </Show>
-      </Pane>
+                }
+              : undefined
+          }
+        />
+      </Show>
+    </>
+  );
+  return props.layout === "document" ? (
+    content()
+  ) : (
+    <Workspace>
+      {props.layout === "dialog" ? (
+        <Dialog title="Entries" foot={null} wide open onOpenChange={() => {}}>
+          {content()}
+        </Dialog>
+      ) : (
+        <Pane label="Entries" scrollKey="virtual-scene">
+          {props.layout === "section" ? <Section title="Entries">{content()}</Section> : content()}
+        </Pane>
+      )}
     </Workspace>
+  );
+};
+
+export const VirtualFixture = (props: VirtualScene) => {
+  const [shown, setShown] = createSignal(true);
+  return (
+    <Show when={shown()}>
+      <VirtualContent {...props} remove={() => setShown(false)} />
+    </Show>
   );
 };

@@ -33,7 +33,7 @@ const withPage = async (scene: VirtualScene, run: (page: Page) => Promise<void>,
     await page.route("https://virtual.test/**", (route) =>
       route.fulfill({
         contentType: "text/html",
-        body: `<!doctype html><html lang="en"><head>${markup.script}<style>${css}${testCss}</style></head><body class="k2-ui"><div id="root">${markup.html}</div><script>window.__virtualConfig=${JSON.stringify(scene)};${probe ? 'window.__virtualSSRFirst=document.querySelector("[data-virtual-index]");const box=window.__virtualSSRFirst.getBoundingClientRect();window.__virtualSSRBox={top:box.top,height:box.height};' : ""}</script><script>${client.replaceAll("</script", "<\\/script")}</script></body></html>`,
+        body: `<!doctype html><html lang="en"><head>${markup.script}<style>${css}${testCss}${scene.layout === "document" ? "#root{position:static;display:block}html,body{height:auto}" : ""}</style></head><body class="k2-ui"><div id="root">${markup.html}</div><script>window.__virtualConfig=${JSON.stringify(scene)};${probe ? 'window.__virtualSSRFirst=document.querySelector("[data-virtual-index]");const box=window.__virtualSSRFirst.getBoundingClientRect();window.__virtualSSRBox={top:box.top,height:box.height};' : ""}</script><script>${client.replaceAll("</script", "<\\/script")}</script></body></html>`,
       }),
     );
     await page.goto("https://virtual.test/list");
@@ -143,24 +143,20 @@ test("permission-filtered empty pages continue when their keyset cursor advances
   });
 });
 
-test("a non-advancing page fails once; replacing the initial query cancels its pending page", async () => {
-  await withPage({ mode: "list", initial: 20, total: 80, paging: true }, async (page) => {
-    await page.waitForFunction(() => window.__virtual.calls === 1);
+test("a query-owned paging error shows retry and never retries automatically", async () => {
+  await withPage({ mode: "list", initial: 50, total: 80, paging: true }, async (page) => {
     await page.evaluate(() => {
       window.__virtual.invalid = true;
-      window.__virtual.release();
     });
+    await scroll(page, 1000);
     await page.getByRole("button", { name: "Retry" }).waitFor();
+    await scroll(page, 1200);
     expect(await page.evaluate(() => window.__virtual.calls)).toBe(1);
     await page.getByRole("button", { name: "Retry" }).click();
     await page.waitForFunction(() => window.__virtual.calls === 2);
-    await page.evaluate(() => window.__virtual.replace(50));
-    await page.waitForFunction(() => window.__virtual.aborted === 1);
-    expect(await page.evaluate(() => window.__virtual.calls)).toBe(2);
-    const before = await page.locator(".k2-virtual").boundingBox();
     await page.evaluate(() => window.__virtual.release());
-    await settled(page);
-    expect(await page.locator(".k2-virtual").boundingBox()).toEqual(before);
+    await page.waitForFunction(() => !document.querySelector(".k2-virtual-end"));
+    expect(await page.evaluate(() => window.__virtual.calls)).toBe(2);
   });
 });
 
@@ -208,6 +204,132 @@ test("table group heads stick below the column heads", async () => {
   });
 });
 
+for (const layout of ["section", "dialog", "document"] as const)
+  test(`review: Table in ${layout} uses its vertical viewport`, async () => {
+    await withPage({ mode: "table", initial: 50, total: 110, paging: true, layout }, async (page) => {
+      expect(await page.locator("tbody tr[data-virtual-index]").count()).toBeLessThanOrEqual(31);
+      expect(await page.evaluate(() => window.__virtual.calls)).toBe(0);
+      await page.evaluate((layout) => {
+        const element =
+          layout === "document"
+            ? document.documentElement
+            : document.querySelector<HTMLElement>(layout === "dialog" ? ".k2-dialog-body" : ".k2-pane > .k2-scroll")!;
+        element.scrollTop = element.scrollHeight;
+      }, layout);
+      await page.waitForFunction(() => window.__virtual.calls === 1);
+      await page.evaluate(() => window.__virtual.release());
+      await settled(page);
+      expect(await page.evaluate(() => window.__virtual.calls)).toBe(1);
+      expect(await page.locator("tbody tr[data-virtual-index]").count()).toBeLessThanOrEqual(31);
+      expect(await page.getByText("Entry 49", { exact: true }).isVisible()).toBe(true);
+    });
+  });
+
+test("review: a query source replaces old pages and resets the row window", async () => {
+  await withPage({ mode: "table", initial: 50, total: 1000, paging: true }, async (page) => {
+    await scroll(page, 1600, true);
+    await page.waitForFunction(() => window.__virtual.calls === 1);
+    await page.evaluate(() => window.__virtual.release());
+    await page.evaluate(() => window.__virtual.resetQuery());
+    await scroll(page, 1600, true);
+    await page.waitForFunction(() => window.__virtual.calls >= 2);
+    expect(await page.evaluate(() => window.__virtual.cursors.at(-1))).toBe("550");
+    expect(await page.getByRole("table").getAttribute("aria-rowcount")).toBe("-1");
+    await page.evaluate(() => window.__virtual.release());
+    await settled(page);
+    expect(
+      await page
+        .locator("tbody [data-virtual-index]")
+        .evaluateAll((rows) => rows.every((row) => Number(row.getAttribute("aria-rowindex")) <= 81)),
+    ).toBe(true);
+    expect(await page.getByText("Entry 50", { exact: true }).count()).toBe(0);
+    expect(await page.getByText("Entry 550", { exact: true }).count()).toBe(1);
+  });
+});
+
+test("app-owned rows on page five update without resetting the loaded range", async () => {
+  await withPage({ mode: "table", initial: 50, total: 170, paging: true }, async (page) => {
+    for (let call = 1; call <= 4; call++) {
+      await scroll(page, 100000, true);
+      await page.waitForFunction((expected) => window.__virtual.calls === expected, call);
+      await page.evaluate(() => window.__virtual.release());
+      await settled(page);
+    }
+    await scroll(page, 140 * 40, true);
+    await page.evaluate(() => window.__virtual.update(145, "Edited on page five"));
+    await page.getByText("Edited on page five", { exact: true }).waitFor();
+    expect(await page.getByRole("table").getAttribute("aria-rowcount")).toBe("171");
+    expect(await page.evaluate(() => window.__virtual.calls)).toBe(4);
+  });
+});
+
+for (const mode of ["list", "table", "tree"] as const)
+  test(`review: ${mode} restore failure leaves retry in the viewport`, async () => {
+    await withPage({ mode, initial: 50, total: 110, paging: true }, async (page) => {
+      await page.addInitScript(() => sessionStorage.setItem("k2-virtual:/list:entries", JSON.stringify({ offset: 3000, count: 110 })));
+      await page.reload();
+      await page.waitForFunction(() => window.__virtual.calls === 1);
+      await page.evaluate(() => window.__virtual.release());
+      await page.waitForFunction(() => window.__virtual.calls === 2);
+      await page.evaluate(() => {
+        window.__virtual.fail = true;
+        window.__virtual.release();
+      });
+      const retry = page.getByRole("button", { name: "Retry" });
+      await retry.waitFor();
+      await settled(page);
+      const box = await retry.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.y).toBeGreaterThanOrEqual(0);
+      expect(box!.y + box!.height).toBeLessThanOrEqual(800);
+      expect(await (mode === "list" ? scroller(page) : scroller(page, true)).evaluate((element) => element.scrollHeight)).toBeLessThan(
+        3500,
+      );
+    });
+  });
+
+test("review: an empty Table first page continues its cursor", async () => {
+  await withPage({ mode: "table", initial: 0, total: 30, paging: true }, async (page) => {
+    await page.waitForFunction(() => window.__virtual.calls === 1);
+    expect(await page.getByText("No entries", { exact: true }).count()).toBe(0);
+    await page.evaluate(() => window.__virtual.release());
+    await page.getByText("Entry 0", { exact: true }).waitFor();
+    expect(await page.evaluate(() => window.__virtual.calls)).toBe(1);
+  });
+});
+
+test("review: a tree never pages a more row above the viewport", async () => {
+  await withPage({ mode: "tree", initial: 50, total: 10000, paging: true, pastTree: true }, async (page) => {
+    await scroll(page, 201200, true);
+    const row = page.getByText("Entry 6030", { exact: true });
+    const before = await row.boundingBox();
+    expect(await page.evaluate(() => window.__virtual.calls)).toBe(0);
+    await settled(page);
+    expect(await row.boundingBox()).toEqual(before);
+  });
+});
+
+test("review: tree paging without virtual preserves its two-line rows", async () => {
+  await withPage({ mode: "tree", initial: 50, total: 80, paging: true, nonVirtual: true, lines: 2 }, async (page) => {
+    expect(await page.locator(".k2-table-scroll").getAttribute("data-virtual")).toBeNull();
+    expect(await page.getByRole("treegrid").getAttribute("data-lines")).toBe("2");
+    expect(await page.locator("tr[data-tree-row]:not([data-more])").count()).toBe(50);
+    await scroll(page, 2500);
+    await page.waitForFunction(() => window.__virtual.calls === 1);
+    await page.evaluate(() => window.__virtual.release());
+    await page.locator("tbody").getByText("Entry 79", { exact: true }).waitFor();
+  });
+});
+
+test("review: select all is mixed while another page exists", async () => {
+  await withPage({ mode: "table", initial: 50, total: 80, paging: true, selectable: true }, async (page) => {
+    const all = page.getByRole("checkbox", { name: "All entries", exact: true });
+    await all.click();
+    expect(await all.getAttribute("aria-checked")).toBe("mixed");
+    expect(await page.evaluate(() => window.__virtual.selected().length)).toBe(50);
+  });
+});
+
 for (const width of [1440, 390])
   test(`Table endless loading and the phone form at ${width}`, async () => {
     await withPage(
@@ -247,6 +369,21 @@ for (const width of [1440, 390])
       width,
     );
   });
+
+test("tree root paging uses the query slice on the phone", async () => {
+  await withPage(
+    { mode: "tree", initial: 50, total: 80, paging: true },
+    async (page) => {
+      await scroll(page, 1800);
+      await page.waitForFunction(() => window.__virtual.calls === 1);
+      await page.evaluate(() => window.__virtual.release());
+      await scroll(page, 100000);
+      await page.locator(".k2-table-phone").getByText("Entry 79", { exact: true }).waitFor();
+      expect(await page.evaluate(() => window.__virtual.calls)).toBe(1);
+    },
+    390,
+  );
+});
 
 test("a virtual Table becomes bounded when rows replace its empty state", async () => {
   await withPage({ mode: "table", initial: 0, total: 10000 }, async (page) => {
@@ -358,6 +495,7 @@ for (const width of [1440, 390])
           // Measured 2026-12-01, five rows/frame: Chromium 4x at 1440 List 7.5 ms/Table 5.7 ms,
           // at 390 List 8.3 ms/Table 9.5 ms. WebKit: 9/4 ms and 8/5 ms respectively.
           // Work per scroll + Solid update + forced layout is the robust closest measure to a 16.7 ms frame budget.
+          // Allow two minutes for 2,000 scheduled frames on a busy runner; work thresholds stay fixed.
           // rAF timestamp deltas include the shared runner's scheduling and refresh quantization, unrelated to our work.
           // WebKit exposes no CPU-throttle/heap CDP API: it runs the same sequence without throttling and pins DOM memory.
           const measurement = await page.evaluate(
@@ -423,4 +561,4 @@ for (const width of [1440, 390])
         },
         width,
       );
-    }, 60_000);
+    }, 120_000);
