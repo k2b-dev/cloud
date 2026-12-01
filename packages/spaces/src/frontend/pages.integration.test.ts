@@ -7,7 +7,6 @@ import { CALENDAR_SOURCE_MAX_RANGE_MS, CalendarEventsDataSchema, CalendarListDat
 import type { AuthContext } from "@k2b/cloud/server";
 import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
-import * as layoutHelp from "@k2b/cloud/ssr/help";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { islandProps } from "../../../../scripts/fixtures/island-props";
@@ -270,45 +269,46 @@ const CALENDAR_PAGES = {
  * (840,552 B with four weeks of whole entries; 143,769 B when the stand-in read only the first 100 entries). Fewer
  * entries per day need the shared month's public layout budget and a way to load the full +N day list (#4996).
  * Until those exist, the compact snapshot restores the same complete drawn items before SSR and client mount.
+ * The shell no longer serializes the removed Help prop: each page carries 21 B less.
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
   usual: {
-    home: 11_423,
-    "home today": 10_573,
-    "home upcoming": 16_291,
-    list: 67_135,
-    table: 66_560,
-    kanban: 55_294,
-    "kanban filtered": 34_208,
-    "kanban one column": 8_810,
-    "kanban one column filtered": 5_925,
-    month: 51_036,
-    week: 46_975,
-    day: 47_363,
-    "list with item": 73_275,
-    settings: 7_413,
-    calendar: 9_684,
-    "calendar month": 16_218,
-    admin: 6_681,
+    home: 11_402,
+    "home today": 10_552,
+    "home upcoming": 16_270,
+    list: 67_114,
+    table: 66_539,
+    kanban: 55_273,
+    "kanban filtered": 34_187,
+    "kanban one column": 8_789,
+    "kanban one column filtered": 5_904,
+    month: 51_015,
+    week: 46_954,
+    day: 47_342,
+    "list with item": 73_254,
+    settings: 7_392,
+    calendar: 9_663,
+    "calendar month": 16_197,
+    admin: 6_660,
   },
   worst: {
-    home: 60_779,
-    "home today": 26_691,
-    "home upcoming": 27_008,
-    list: 86_078,
-    table: 89_489,
-    kanban: 79_072,
-    "kanban filtered": 63_543,
-    "kanban one column": 12_609,
-    "kanban one column filtered": 9_421,
-    month: 808_119,
-    week: 705_486,
-    day: 674_539,
-    "list with item": 137_265,
-    settings: 31_571,
-    calendar: 179_064,
-    "calendar month": 316_206,
-    admin: 73_787,
+    home: 60_758,
+    "home today": 26_670,
+    "home upcoming": 26_987,
+    list: 86_057,
+    table: 89_468,
+    kanban: 79_051,
+    "kanban filtered": 63_522,
+    "kanban one column": 12_588,
+    "kanban one column filtered": 9_400,
+    month: 808_098,
+    week: 705_465,
+    day: 674_518,
+    "list with item": 137_244,
+    settings: 31_550,
+    calendar: 179_043,
+    "calendar month": 316_185,
+    admin: 73_766,
   },
 };
 
@@ -417,7 +417,6 @@ suite("every Spaces page's first view (integration)", () => {
     setSystemTime(new Date(NOW));
     stubs.push(
       stubRailSnapshot(),
-      spyOn(layoutHelp, "preloadLayoutHelp").mockResolvedValue(null),
       // Other apps answer these over HTTP; they read nothing of Spaces.
       spyOn(mailIntegration, "isMailInvitationIntegrationAvailable").mockResolvedValue(false),
       spyOn(estimate, "isEstimateSuggestionAvailable").mockResolvedValue(false),

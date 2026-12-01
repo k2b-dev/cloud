@@ -41,7 +41,6 @@ import { createCodeHostingRoutes } from "./code/hosting";
 import { codeLiveChannels } from "./code/live";
 import { createCodeBridgeRoutes, createCodeRunnerRoutes } from "./code/runner-routes";
 import { app } from "./config";
-import { coreHelp } from "./help";
 import { buildSearchIndexes as buildOutgoingMailSearchIndexes } from "./migrate/core/outgoing-mail";
 import { createCoreNotificationSender } from "./notifications";
 import { createAdminAppStatusRoutes } from "./pages/admin/apps/status-api";
@@ -106,7 +105,6 @@ const router = new Hono<AuthContext>()
 const result = await app.start({
   fetch: router.fetch,
   capabilities: aiCapabilities,
-  help: coreHelp,
   openapi: coreApi,
   lifecycle: {
     setup: async () => {

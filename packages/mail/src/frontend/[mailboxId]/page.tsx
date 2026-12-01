@@ -4,7 +4,6 @@ import { appAccessAuthority, coreSettings } from "@k2b/cloud/services";
 import { publicCloudOrigin, readThemePreferenceFromCookieHeader } from "@k2b/cloud/shared";
 import { Layout, requestPath } from "@k2b/cloud/ssr";
 import { ssr } from "../../config";
-import { mailPageHelp } from "../../help";
 import { type MailRequestContext, mailboxAccess } from "../../service";
 import { getSpacesMailIntegrationAvailability } from "../../service/app-integrations";
 import { startMailboxCodeAttention } from "../../service/code-attention";
@@ -118,7 +117,6 @@ export default ssr<AuthContext>(async (c) => {
       <Layout
         c={c}
         context={{ scope: { type: "mail.mailbox", id: data.mailbox.id } }}
-        help={mailPageHelp.mailbox}
         printHint={t.printHint}
         fullPage
         ui={ui}

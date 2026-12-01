@@ -3,7 +3,6 @@ import { appAccessAuthority } from "@k2b/cloud/services";
 import { Layout } from "@k2b/cloud/ssr";
 import { ssr } from "../../config";
 import { ResourceShortIdSchema } from "../../contracts";
-import { spacesPageHelp } from "../../help";
 import { spacesService } from "../../service";
 import { isEstimateSuggestionAvailable } from "../../service/estimate-suggestion";
 import { isMailInvitationIntegrationAvailable } from "../../service/mail-integration";
@@ -62,7 +61,6 @@ export default ssr<AuthContext>(async (c) => {
     <Layout
       context={{ scope: { type: "spaces.space", id: state.space.id } }}
       c={c}
-      help={spacesPageHelp.workspace}
       fullWidth
       ui="v2"
       // The phone bar names the open Space, not the app.

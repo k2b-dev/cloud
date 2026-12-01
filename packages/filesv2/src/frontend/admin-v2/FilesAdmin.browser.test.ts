@@ -23,12 +23,7 @@ const { default: FilesAdmin } = await import("./FilesAdmin.island");
 const { filesAdminNav } = await import("./nav");
 const fixtures = await import("./files-admin.fixture");
 const settings = await import("@k2b/cloud/server/middleware/settings");
-const help = await import("@k2b/cloud/ssr/help");
-const spies = [
-  stubRailSnapshot(),
-  spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-  spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
-];
+const spies = [stubRailSnapshot(), spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined)];
 
 const app = defineApp({
   id: "filesv2",

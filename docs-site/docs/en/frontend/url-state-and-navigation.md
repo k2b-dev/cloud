@@ -444,7 +444,7 @@ browser tests described in [Swap stability](#swap-stability).
 Cloud keeps the rail, panel slot, and provider document. Links in the app menu
 behind the page title on phones swap like links in the column.
 It replaces the header, banners, warnings, page trail, main content, footer,
-and the page's shell data and Help ids. Regular and full-page layouts can
+and the page's shell data. Regular and full-page layouts can
 swap between each other.
 
 Cloud starts the request of a swapping link when it is pressed, as described
@@ -471,7 +471,7 @@ tab bar follow its rail preferences.
 document. So does a page whose kept shell would differ from a reload: another
 user, session kind, locale, theme preference, page theme, or build, other panel providers,
 navigation entries, legal or search links, or profile, a new announcement, or
-other Help. Every swap fetch passes through the same server route policies as a
+other shell state. Every swap fetch passes through the same server route policies as a
 reload.
 
 Column islands use `listenPopState()` and `navigate()` for their own URL state.

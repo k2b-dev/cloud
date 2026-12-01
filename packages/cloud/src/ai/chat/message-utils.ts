@@ -388,8 +388,6 @@ const BUILT_IN_TOOL_ICONS = new Map<string, string>([
   ["memory", "ti ti-brain"],
   ["search_project", "ti ti-folder-search"],
   ["read_project_knowledge", "ti ti-notebook"],
-  ["search_help", "ti ti-help-hexagon"],
-  ["read_help", "ti ti-help-hexagon"],
   ["search_tools", "ti ti-ai-gateway"],
   ["load_tools", "ti ti-ai-gateway"],
   ["load_skill", "ti ti-sparkles"],

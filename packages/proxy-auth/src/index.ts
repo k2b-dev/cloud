@@ -3,7 +3,6 @@ import { Hono } from "hono";
 import apiRoutes from "./api";
 import { app, ssr } from "./config";
 import adminPageRoutes from "./frontend";
-import { proxyAuthHelp } from "./help";
 import { migrate } from "./migrate";
 import { proxyAuthService } from "./service";
 import verifyRoutes from "./verify";
@@ -21,7 +20,6 @@ router.get("/admin/proxy-auth/*", auth.requireRole("*"), (c) => ssr.error(c, 404
 
 export default await app.start({
   fetch: router.fetch,
-  help: proxyAuthHelp,
   openapi: apiRoutes,
   lifecycle: {
     setup: async () => {

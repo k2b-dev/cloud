@@ -17,7 +17,6 @@ setDefaultTimeout(30_000);
 const railSnapshot = await import("../services/rail-snapshot");
 const screenService = await import("../services/screen-preferences");
 const settingsMiddleware = await import("./../server/middleware/settings");
-const help = await import("./help");
 const { defaultRailPreferences } = await import("../contracts/rail-preferences");
 const { server } = await import("./privacy-screen.browser-harness");
 
@@ -51,7 +50,6 @@ beforeAll(async () => {
     spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
     spyOn(screenService.screenPreferences, "get").mockImplementation(async () => ({ privacyTimerSeconds: timer })),
     spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-    spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
   );
   const build = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../styles.css")], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, "Could not compile the global stylesheet");
@@ -191,7 +189,7 @@ describe("privacy screen", () => {
         true,
       );
       expect(await page.locator("#reply").evaluate((element) => Boolean(element.closest("[inert]")))).toBe(true);
-      // The whole screen blurs and rests, the app bar with its icons, search, help and avatar included.
+      // The whole screen blurs and rests, the app bar with its icons, search, panel and avatar included.
       // settled: transitions are off and the fake clock holds animation frames; the filter applies with the attribute.
       const bar = await page.evaluate(() =>
         [".layout-rail [data-cloud-rail-apps] .rail-item", ".layout-rail .layout-profile-preferences", ".layout-rail-logo"].map(

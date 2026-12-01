@@ -214,8 +214,6 @@ test("a moved file counts at both paths: the changes job's diff lists the deleti
 });
 
 test("a workspace whose source loops over every workspace references all of them (#4672 review 2)", () => {
-  // Cloud's help corpus test reads every app's help; Core's capability tests import every app's declaration.
-  expect(affectedWorkspaces(["packages/contacts/src/help/documents/en/contacts.help.md"], real)).toContain("packages/cloud");
   expect(affectedWorkspaces(["packages/notebooks/src/index.ts"], real)).toContain("packages/core");
   // A glob over the packages directory (`*/src/skills.ts`) walks every app too (#4672 delta review): Assistant's menu copy
   // test reads every app's skills, and Mail's rule-retirement test every package's source.
