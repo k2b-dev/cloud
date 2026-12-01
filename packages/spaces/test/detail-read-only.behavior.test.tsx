@@ -233,7 +233,7 @@ describe("Spaces detail for readers and occurrences", () => {
     }
     expect(await itemMenu(generated)).toEqual([]);
     // No reactions of its own: not even the ones of the series show.
-    expect(generated.root.querySelector('[aria-label^="👍"]')).toBeNull();
+    expect(generated.root.querySelector('[data-k2-part="Reactions"]')).toBeNull();
     const text = generated.root.textContent ?? "";
     expect(text).toContain("This occurrence");
     expect(text).toContain("View series");
@@ -249,7 +249,7 @@ describe("Spaces detail for readers and occurrences", () => {
       detail: detailOf(event, { recurringContext: { ...occurrence, isOverride: true } }),
     });
     expect(controls(override)).toEqual(expect.arrayContaining(["Add reaction"]));
-    expect(override.root.querySelector('[aria-pressed="true"][aria-label^="👍"]')).not.toBeNull();
+    expect(override.root.querySelector('[data-reaction-key="👍"][aria-pressed="true"]')).not.toBeNull();
     disposeOverride();
     override.cleanup();
   });

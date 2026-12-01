@@ -521,8 +521,7 @@ export const spaceMessages = i18n.define({
       commentRefreshAfterSaveFailed: "Comment saved, but comments could not be refreshed.",
       reactionSaveFailed: "The reaction could not be saved.",
       reactionRetry: "Try again",
-      reactionLimitReached: ({ count }: { count: number }) =>
-        `An item can have up to ${count} different reactions. React with one that is already there.`,
+      reactionLimitReached: ({ count }: { count: number }) => `An item can have up to ${count} different reactions.`,
       moreReactionsInItem: ({ count }: { count: number }) => `${count} more ${count === 1 ? "reaction" : "reactions"}, shown in the item`,
       reactionTotal: ({ count, emoji }: { count: number; emoji: string }) =>
         `${count} ${count === 1 ? "reaction" : "reactions"}, most of them ${emoji}`,
@@ -1455,8 +1454,7 @@ export const spaceMessages = i18n.define({
       reactionSaveFailed: "Reaktion konnte nicht gespeichert werden.",
       reactionTotal: ({ count, emoji }) => `${count} ${count === 1 ? "Reaktion" : "Reaktionen"}, meist ${emoji}`,
       reactionRetry: "Erneut versuchen",
-      reactionLimitReached: ({ count }) =>
-        `Ein Eintrag kann bis zu ${count} verschiedene Reaktionen haben. Reagiere mit einer, die schon da ist.`,
+      reactionLimitReached: ({ count }) => `Ein Eintrag kann bis zu ${count} verschiedene Reaktionen haben.`,
       moreReactionsInItem: ({ count }) => `${count} ${count === 1 ? "weitere Reaktion" : "weitere Reaktionen"}, im Eintrag sichtbar`,
       addCommentFailed: "Der Kommentar konnte nicht hinzugefügt werden",
       deleteCommentFailed: "Der Kommentar konnte nicht gelöscht werden",

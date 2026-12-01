@@ -4,6 +4,7 @@ import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness, type DomTestHarness } from "../../ui/test/dom";
 import type { SpaceItemReaction } from "../src/contracts";
 import { subscribeToSpacesDataInvalidation } from "../src/frontend/[id]/_components/workspace/workspace-events";
+import { fieldControl, installV2Globals } from "./v2-dom";
 
 const reaction = (emoji = "👍", own = false, count = own ? 2 : 1): SpaceItemReaction => ({
   emoji,
@@ -58,6 +59,7 @@ describe("Spaces item reactions", () => {
     delegateEvents(["click", "focusin", "focusout"], dom.document);
     previousCss = Object.getOwnPropertyDescriptor(globalThis, "CSS");
     Object.defineProperty(globalThis, "CSS", { configurable: true, value: dom.window.CSS });
+    installV2Globals(dom);
     // Happy DOM has no popover top layer. Keep the real picker DOM and emulate only the platform API.
     const prototype = HTMLElement.prototype;
     const matches = prototype.matches;
@@ -93,29 +95,14 @@ describe("Spaces item reactions", () => {
     });
     requests = [];
     const { LocaleProvider } = await import("@k2b/ui");
-    const { default: ItemReactions, createReactionPicker } = await import(
-      "../src/frontend/[id]/_components/shared/reactions/ItemReactions"
-    );
-    const { createRetryToasts } = await import("../src/frontend/lib/feedback");
+    const { default: ItemReactions } = await import("../src/frontend/[id]/_components/shared/reactions/ItemReactions.port");
     const [snapshot, setSnapshot] = createSignal(initial);
     const itemId = `ReactionItem${++itemNumber}`;
+    const [currentItemId, setItemId] = createSignal(itemId);
     const Surface = () => {
-      const retryToast = createRetryToasts();
-      const picker = createReactionPicker();
       return (
         <LocaleProvider locale="en">
-          <ItemReactions
-            spaceId="Space1"
-            itemId={itemId}
-            reactions={snapshot()}
-            canReact
-            picker={picker}
-            retryToast={retryToast}
-            density="default"
-            add="always"
-            focusFallback={focusFallback}
-          />
-          {picker.popover()}
+          <ItemReactions spaceId="Space1" itemId={currentItemId()} reactions={snapshot()} canReact focusFallback={focusFallback} />
         </LocaleProvider>
       );
     };
@@ -137,18 +124,22 @@ describe("Spaces item reactions", () => {
       extraSurfaces.push(unmount);
       return { root, unmount };
     };
-    return { setSnapshot, remount, itemId, addSurface };
+    return { setSnapshot, setItemId, remount, itemId, addSurface };
   };
   const chip = (emoji = "👍") => dom.root.querySelector<HTMLButtonElement>(`[data-reaction-key="${emoji}"]`)!;
   const pick = async (emoji: string) => {
     dom.root.querySelector<HTMLButtonElement>('button[aria-label="Add reaction"]')!.click();
     await until(() =>
-      [...dom.root.querySelectorAll<HTMLButtonElement>(".k2b-emoji-picker button")].some((button) => button.textContent === emoji),
+      [...dom.document.querySelectorAll<HTMLButtonElement>("[data-k2-part=EmojiPicker] [role=gridcell]")].some(
+        (button) => button.textContent === emoji,
+      ),
     );
-    [...dom.root.querySelectorAll<HTMLButtonElement>(".k2b-emoji-picker button")].find((button) => button.textContent === emoji)!.click();
+    [...dom.document.querySelectorAll<HTMLButtonElement>("[data-k2-part=EmojiPicker] [role=gridcell]")]
+      .find((button) => button.textContent === emoji)!
+      .click();
     await flush();
   };
-  const rail = () => dom.document.querySelector<HTMLElement>("[data-k2b-toast-container]");
+  const rail = () => dom.document.querySelector<HTMLElement>("[data-k2-part=Toast]");
 
   afterEach(async () => {
     for (const unmount of extraSurfaces.splice(0)) unmount();
@@ -162,14 +153,59 @@ describe("Spaces item reactions", () => {
       if (!request.answered) request.resolve(Response.json({ reactions: [] }));
       await flush();
     }
-    const { toast } = await import("@k2b/ui");
-    toast.dismissAll();
     await new Promise((resolve) => setTimeout(resolve, 250));
     restorePopover?.();
     restorePopover = undefined;
     if (previousCss) Object.defineProperty(globalThis, "CSS", previousCss);
     else Reflect.deleteProperty(globalThis, "CSS");
     dom?.cleanup();
+  });
+
+  test("the v2 reaction group toggles a chip and opens the searchable lazy picker", async () => {
+    await mount();
+    expect(dom.root.querySelector('[data-k2-part="Reactions"][aria-label="Reactions"]')).not.toBeNull();
+    chip().click();
+    expect(requests[0]?.method).toBe("PUT");
+    expect(chip().getAttribute("aria-pressed")).toBe("true");
+    dom.root.querySelector<HTMLButtonElement>('button[aria-label="Add reaction"]')!.click();
+    await until(() => Boolean(dom.document.querySelector('[data-k2-part="EmojiPicker"] input[type="search"]')));
+    expect(fieldControl(dom, "Search emoji")).not.toBeNull();
+  });
+
+  test.each(["before", "after"])("Retry keeps its item when the detail changes %s the failure", async (when) => {
+    const { itemId, setItemId } = await mount();
+    chip().click();
+    if (when === "before") setItemId(`ReactionItem${++itemNumber}`);
+    answer(0, [], 500);
+    await until(() => Boolean(rail()?.textContent?.includes("Try again")));
+    if (when === "after") setItemId(`ReactionItem${++itemNumber}`);
+    [...rail()!.querySelectorAll("button")].find((button) => button.textContent === "Try again")!.click();
+    await until(() => requests.length === 2);
+    expect(requests[1]?.itemId).toBe(itemId);
+    expect(requests[1]?.method).toBe("PUT");
+  });
+
+  test("closing a detail removes queued Retry toasts and ignores late failures on the page rail", async () => {
+    await mount(defaults.slice(0, 5).map((emoji) => reaction(emoji)));
+    const { Workspace } = await import("@k2b/ui/v2");
+    const page = dom.document.createElement("div");
+    dom.document.body.append(page);
+    const stop = render(() => <Workspace>{null}</Workspace>, page);
+    extraSurfaces.push(() => {
+      stop();
+      page.remove();
+    });
+    for (const [index, emoji] of defaults.slice(0, 4).entries()) {
+      chip(emoji).click();
+      answer(index, [], 500);
+      await flush();
+    }
+    chip(defaults[4]!).click();
+    dispose!();
+    dispose = undefined;
+    answer(4, [], 500);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(rail()?.textContent ?? "").toBe("");
   });
 
   test.each([
@@ -197,7 +233,7 @@ describe("Spaces item reactions", () => {
     removed.click();
     await flush();
     expect(removed.isConnected).toBe(false);
-    expect(dom.document.activeElement === dom.root.querySelector(".k2b-reaction-bar__add button")).toBe(true);
+    expect(dom.document.activeElement === dom.root.querySelector("[data-k2-part=Reactions] > button[aria-label]")).toBe(true);
   });
 
   test("removing the only focused own chip uses the fallback when Add reaction cannot take focus", async () => {
@@ -206,7 +242,7 @@ describe("Spaces item reactions", () => {
     link.href = "#item";
     link.textContent = "Open item";
     dom.root.append(link);
-    const add = dom.root.querySelector<HTMLButtonElement>(".k2b-reaction-bar__add button")!;
+    const add = dom.root.querySelector<HTMLButtonElement>("[data-k2-part=Reactions] > button[aria-label]")!;
     // Happy DOM does not enforce display:none focus rules; emulate a hidden touch add button refusing focus.
     add.style.display = "none";
     const focus = mock(() => {});
@@ -287,7 +323,7 @@ describe("Spaces item reactions", () => {
     // The dismissed notice keeps its text during its exit. Wait for the new
     // active notice before unmounting the surface that owns this retry.
     await until(() =>
-      Boolean(rail()?.querySelector(".k2b-toast:not([data-closing])")?.textContent?.includes("The reaction could not be saved.")),
+      Boolean(rail()?.querySelector(".k2-toast:not([data-closing])")?.textContent?.includes("The reaction could not be saved.")),
     );
     remaining.unmount();
     await new Promise((resolve) => setTimeout(resolve, 250));

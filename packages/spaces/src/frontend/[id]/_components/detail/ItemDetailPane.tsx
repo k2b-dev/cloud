@@ -55,7 +55,7 @@ import {
 } from "../shared/claim/claim";
 import { setItemCompleted } from "../shared/completion";
 import { openEditItemDialog } from "../shared/editItem";
-import ItemReactions, { createReactionPicker } from "../shared/reactions/ItemReactions";
+import ItemReactions from "../shared/reactions/ItemReactions.port";
 import {
   invalidateSpacesData,
   requestSpacesRouteNavigation,
@@ -214,7 +214,6 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   const t = useSpaceMessages();
   const toast = useToast();
   const retryToast = createRetryToasts();
-  const reactionPicker = createReactionPicker();
   const item = () => props.detail.item;
   const spaceId = props.space.id;
   const baseHref = () => props.route.baseHref();
@@ -1249,20 +1248,10 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
               </For>
             </dl>
             {/* The discussion starts with the reactions; a generated occurrence of a series has none of its own. The chips
-              and their emoji picker draw themselves, as on the cards of the board. */}
+              and their lazy emoji picker come from the shared v2 Reactions part. */}
             <Show when={!isGeneratedOccurrence() && (canEditItem() || (item().reactions?.length ?? 0) > 0)}>
               <div class="it-reacts">
-                <ItemReactions
-                  spaceId={spaceId}
-                  itemId={item().id}
-                  reactions={item().reactions}
-                  canReact={canEditItem()}
-                  picker={reactionPicker}
-                  retryToast={retryToast}
-                  density="default"
-                  add="always"
-                />
-                {reactionPicker.popover()}
+                <ItemReactions spaceId={spaceId} itemId={item().id} reactions={item().reactions} canReact={canEditItem()} />
               </div>
             </Show>
           </section>

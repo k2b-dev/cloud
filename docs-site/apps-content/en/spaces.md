@@ -5,7 +5,7 @@ section: Work
 order: 130
 description: Shared boards for tasks, events, comments, views, and calendar planning.
 tags: [spaces, tasks, calendar]
-updated: 2026-11-05
+updated: 2026-12-01
 ---
 
 # Spaces
@@ -73,6 +73,18 @@ to the same item are grouped to keep the feed useful.
 
 Use one Space for work that shares a team and access boundary. Create another
 when the audience or lifecycle is different.
+
+## React to an item
+
+Open a task or event to see its reactions below **Properties**. Each emoji
+shows how many people reacted; hover it to see their names. If you can edit
+the item, you can also focus a chip to see names. Press an emoji to add or
+remove your reaction, or choose **Add reaction** to search for another emoji
+in English or German.
+
+An item can have up to 20 different emoji. At that limit, choose an emoji
+already on the item. If saving fails, the reaction returns to its previous
+state and **Try again** repeats the failed change.
 
 ## Check off tasks in the Cloud app
 

@@ -254,7 +254,6 @@ packages/spaces/src/frontend/[id]/_components/calendar/index.tsx | untitled | er
 packages/spaces/src/frontend/[id]/_components/calendar/index.tsx | untitled | t.taskScheduled({ title: item.title, when: `${day}, ${time(slot.start)}–${time(slot.end)}` })
 packages/spaces/src/frontend/[id]/_components/shared/completion.ts | untitled | error.message
 packages/spaces/src/frontend/[id]/_components/shared/completion.ts | untitled | t.listRefreshFailed
-packages/spaces/src/frontend/[id]/_components/shared/reactions/ItemReactions.tsx | untitled | t.reactionLimitReached({ count: MAX_ITEM_REACTION_EMOJI })
 packages/spaces/src/frontend/lib/feedback.ts | untitled | message
 packages/spaces/src/pwa/SpacesPwa.island.tsx | untitled | t().createdHidden
 packages/spaces/src/pwa/SpacesPwa.island.tsx | untitled | t().linkCopyFailed
