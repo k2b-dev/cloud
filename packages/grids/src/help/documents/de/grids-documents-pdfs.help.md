@@ -505,7 +505,7 @@ Eine Person, die eine Grids App verwendet, kann nur ein Dokument für den aktuel
 
 ### Ein Dokument mit einem öffentlichen Link teilen
 
-Um ein erzeugtes Dokument ohne Cloud-Anmeldung zu teilen, erstelle einen öffentlichen Link für 1, 7, 30 oder 90 Tage. Die Seite zeigt Dateiname, Dateigröße, Ausstellungsdatum und verbleibende Gültigkeit. Wenn vorhanden, nennt sie auch den Anzeigenamen der Person, die das Dokument geteilt hat. Eine Schaltfläche lädt die gespeicherte Hauptdatei im Originalformat herunter. Der Link gibt nie Zugriff auf andere Dokumente oder Datensätze. Ein optionaler Kommentar erklärt Personen, die Dokumente bearbeiten, den Zweck des Links. Die erstellende Person oder eine Person, die Dokumente bearbeiten kann, kann den Link vor Ablauf widerrufen.
+Um ein erzeugtes Dokument ohne Cloud-Anmeldung zu teilen, erstelle einen öffentlichen Link für 1, 7, 30 oder 90 Tage. Die Seite zeigt Dateiname, Dateigröße, Ausstellungsdatum und verbleibende Gültigkeit. Eine Schaltfläche lädt die gespeicherte Hauptdatei im Originalformat herunter. Der Link gibt nie Zugriff auf andere Dokumente oder Datensätze. Ein optionaler Kommentar erklärt Personen, die Dokumente bearbeiten, den Zweck des Links. Die erstellende Person oder eine Person, die Dokumente bearbeiten kann, kann den Link vor Ablauf widerrufen.
 
 ## Sich auf Snapshots und gespeicherte Dokumente verlassen {icon="point"}
 

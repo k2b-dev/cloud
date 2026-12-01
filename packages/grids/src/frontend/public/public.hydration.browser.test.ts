@@ -30,7 +30,7 @@ const fields = [field("F1", "Name", "text"), field("F2", "Wunschtermin", "date")
   field("F6", "Notiz", "longtext")];
 export function Fixture() {
   return <LocaleProvider locale="de"><main class="k2-ui minimal-layout-main">
-    <PublicDocumentShare document={{ filename: "RE-2026-0182.pdf", kind: "PDF", sentence: "Rechnung · geteilt von Jonas Kern",
+    <PublicDocumentShare document={{ filename: "RE-2026-0182.pdf", kind: "PDF",
       size: "84 KB", issued: "Fr., 27.11.2026", validUntil: "Mi., 02.12.", left: "noch 4 Tage", endsToday: false,
       downloadHref: "/share/grids/documents/gdl_test/download" }} />
     <PublicFormScreen org={org} publicToken="frm_test" fields={fields} dateConfig={{ locale: "de", timeZone: "Europe/Berlin" }}

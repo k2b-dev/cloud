@@ -504,7 +504,7 @@ A person who uses a Grids App can download only a document for the current page 
 
 ### Share a document with a public link
 
-To share one generated document without a Cloud sign-in, create a public link for 1, 7, 30, or 90 days. The page shows the filename, file size, issue date, and remaining validity. When available, it also names the person who shared the document by their display name. A button downloads the stored primary file in its original format. It never gives access to other documents or records. An optional comment explains the purpose of the link to people who edit documents. The creator, or a person who can edit documents, can revoke the link before it expires.
+To share one generated document without a Cloud sign-in, create a public link for 1, 7, 30, or 90 days. The page shows the filename, file size, issue date, and remaining validity. A button downloads the stored primary file in its original format. It never gives access to other documents or records. An optional comment explains the purpose of the link to people who edit documents. The creator, or a person who can edit documents, can revoke the link before it expires.
 
 ## Rely on snapshots and stored documents {icon="point"}
 

@@ -331,6 +331,31 @@ describe("the public pages of Grids on v2", () => {
     }
   }, 60_000);
 
+  test("an optional choice can be cleared; a datetime uses the shared zoned date/time control", async () => {
+    submissions.length = 0;
+    const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test?rich");
+    try {
+      await tab.getByRole("textbox", { name: /^Name/ }).fill("Mia Lindqvist");
+      await tab.getByRole("textbox", { name: /^E-Mail/ }).fill("mia.lindqvist@example.org");
+      const bike = tab.getByRole("combobox", { name: "Fahrrad" });
+      await bike.click();
+      await tab.getByRole("option", { name: "Gazelle Orange C7" }).click();
+      await bike.click();
+      await tab.getByRole("option", { name: "Keine Auswahl" }).click();
+      const pickup = tab.getByRole("group", { name: "Abholung" });
+      await pickup.getByRole("textbox", { name: "Tag", exact: true }).fill("03.12.2026");
+      await pickup.getByRole("textbox", { name: "Tag", exact: true }).press("Tab");
+      await pickup.getByRole("textbox", { name: "Uhrzeit", exact: true }).fill("9:30");
+      await pickup.getByRole("textbox", { name: "Uhrzeit", exact: true }).press("Tab");
+      await tab.getByRole("button", { name: "Absenden" }).click();
+      await tab.getByText("Danke, deine Angaben sind angekommen.").waitFor();
+      expect(submissions).toHaveLength(1);
+      expect(submissions[0]).toMatchObject({ data: { F3: null, F7: "2026-12-03T08:30:00.000Z" } });
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("an empty send shows each error at its field, on the phone too", async () => {
     const { context, tab } = await open(views[2]!, "/share/grids/forms/frm_test");
     try {

@@ -1,6 +1,5 @@
 import { beforeAll, describe, expect } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { testFor, testInfra } from "../../../../scripts/fixtures/test-infra";
 import { insertTestDocumentArtifact, testShortId } from "../integration-test-utils";
 import { migrate } from "../migrate";
@@ -126,13 +125,10 @@ describe("document links integration", () => {
       });
       expect(csvExport.ok).toBe(true);
 
-      const sharerId = uuid();
-      await sql`INSERT INTO auth.users (id, uid, provider, profile, display_name)
-        VALUES (${sharerId}::uuid, ${`share-${sharerId}`}, 'local', 'user', '  Mia Lindqvist  ')`;
       const created = await createDocumentLink({
         document,
         input: { expiresIn: "30d", comment: "Customer copy" },
-        actorId: sharerId,
+        actorId: null,
       });
       expect(created.ok).toBe(true);
       if (!created.ok) throw new Error(created.error.message);
@@ -151,21 +147,11 @@ describe("document links integration", () => {
       const listed = await listDocumentLinksForDocument(document.id);
       expect(listed.map((link) => link.id)).toContain(created.data.link.id);
 
-      const meter = await meterSql();
-      try {
-        const statements = await meter.during(async () => {
-          const resolved = await resolveDocumentLinkDownload(created.data.token);
-          expect(resolved.ok).toBe(true);
-          if (resolved.ok) {
-            expect(resolved.data.document.id).toBe(document.id);
-            expect(resolved.data.link.accessCount).toBe(0);
-            expect(resolved.data.sharedBy).toBe("Mia Lindqvist");
-          }
-        });
-        // Token (with the sharer's display name), document, and artifacts: no extra identity lookup.
-        expect(statements).toHaveLength(3);
-      } finally {
-        await meter.close();
+      const resolved = await resolveDocumentLinkDownload(created.data.token);
+      expect(resolved.ok).toBe(true);
+      if (resolved.ok) {
+        expect(resolved.data.document.id).toBe(document.id);
+        expect(resolved.data.link.accessCount).toBe(0);
       }
 
       const accessed = await recordDocumentLinkAccess(created.data.link.id);

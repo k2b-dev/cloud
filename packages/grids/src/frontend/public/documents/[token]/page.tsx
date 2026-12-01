@@ -24,17 +24,16 @@ export default ssr<AuthContext>(async (c) => {
     );
   }
 
-  const { document, link, sharedBy } = resolved.data;
+  const { document, link } = resolved.data;
   const facts = sharedDocumentFacts({
     document,
     expiresAt: link.expiresAt,
-    sharedBy,
     downloadHref: `/share/grids/documents/${encodeURIComponent(token)}/download`,
     dateConfig: await getDateConfig(c),
     now: new Date(),
   });
   c.get("page").title = document.filename;
-  c.get("page").description = facts.sentence ?? resolveGridsMessages(locale).t.sharedDocumentDescription;
+  c.get("page").description = resolveGridsMessages(locale).t.sharedDocumentDescription;
 
   return () => (
     <MinimalLayout c={c} ui="v2" reception={{ width: "document" }}>

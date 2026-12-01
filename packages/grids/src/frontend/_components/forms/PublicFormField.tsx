@@ -1,5 +1,5 @@
 import { type DateContext, instantToZonedInput, zonedDateTimeToInstant } from "@k2b/stdlib";
-import { Button, Check, Choice, DateInput, Field, Input, Lookup, Select, useLocale } from "@k2b/ui/v2";
+import { Button, Check, Choice, DateInput, DateTimeInput, Field, Input, Lookup, Select, useLocale } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Index, type JSX, Match, onMount, Show, Switch } from "solid-js";
 import { apiClient } from "@/api/client";
 import { resolvePublicMessages } from "../../public/messages";
@@ -9,14 +9,7 @@ import { formFieldError } from "./form-input-validation";
 import type { InlineCreateDraft, InlineCreateState } from "./form-submit-payload";
 import { gridsFormMessages } from "./messages";
 import { displayNumberInput, normalizeNumberInput } from "./number-input";
-import {
-  PublicFieldCell,
-  PublicFieldDeed,
-  PublicFieldGrid,
-  PublicFieldPair,
-  PublicFormLine,
-  PublicInlineRecord,
-} from "./public-form-parts";
+import { PublicFieldCell, PublicFieldDeed, PublicFieldGrid, PublicFormLine, PublicInlineRecord } from "./public-form-parts";
 
 type Props = {
   field: Pick<FrontendField, "id" | "name" | "type" | "config" | "required">;
@@ -74,13 +67,26 @@ export function PublicFormField(props: Props): JSX.Element {
       {control()}
     </Field>
   );
+  // Keep the existing rich controls until their v2 counterparts exist; the page loads their stylesheet with v1Islands.
+  const legacyInput = () => (
+    <FieldInput
+      field={props.field}
+      entry={props.entry}
+      value={props.value}
+      onChange={props.onChange}
+      error={() => props.error}
+      validate={props.validate}
+      dateConfig={props.dateConfig}
+    />
+  );
 
   switch (props.field.type) {
     case "longtext":
-      return field(
-        () => <Input multiline rows={config().markdown ? 8 : 4} value={text(props.value)} onInput={(value) => props.onChange(value)} />,
-        { name: props.field.id },
-      );
+      // k2b-ui gap: preserve the Markdown editor, including its toolbar and keyboard behavior.
+      if (config().markdown) return legacyInput();
+      return field(() => <Input multiline rows={4} value={text(props.value)} onInput={(value) => props.onChange(value)} />, {
+        name: props.field.id,
+      });
     case "json":
       return field(
         () => <Input multiline rows={6} spellcheck={false} value={text(props.value)} onInput={(value) => props.onChange(value)} />,
@@ -151,56 +157,30 @@ export function PublicFormField(props: Props): JSX.Element {
             onInput={(value) => props.onChange(value)}
           />
         ));
-      // a point in time: its day in the calendar field and its time beside it, in the visitor's zone
-      // (k2b-ui gap: no v2 field for a date with a time; the DatePicker's time stands only in a popover)
-      const initial = () => {
+      // The control owns partial and invalid date/time input; only complete wall times cross the timezone boundary.
+      const wallTime = () => {
         const stored = text(props.value);
-        if (!stored) return ["", ""];
+        if (!stored) return "";
         try {
-          return instantToZonedInput(stored, zone()).split("T");
+          return instantToZonedInput(stored, zone());
         } catch {
-          return [stored, ""];
+          return stored;
         }
       };
-      const [day, setDay] = createSignal(initial()[0] ?? "");
-      const [time, setTime] = createSignal(initial()[1] ?? "");
-      const commit = () => {
-        if (!day()) return props.onChange("");
-        const wall = `${day()}T${time() || "00:00"}`;
-        try {
-          props.onChange(zonedDateTimeToInstant(wall, zone(), { disambiguation: "earlier" }));
-        } catch {
-          // not a time of that day: the check marks the field
-          props.onChange(wall);
-        }
-      };
-      return (
-        <PublicFieldPair>
-          {field(() => (
-            <DateInput
-              placeholder={p().datePlaceholder}
-              value={day()}
-              timeZone={zone()}
-              onInput={(value) => {
-                setDay(value);
-                commit();
-              }}
-            />
-          ))}
-          <Field label={p().timeLabel}>
-            <Input
-              inputMode="numeric"
-              placeholder={p().timePlaceholder}
-              maxLength={5}
-              value={time()}
-              onInput={(value) => {
-                setTime(value);
-                commit();
-              }}
-            />
-          </Field>
-        </PublicFieldPair>
-      );
+      return field(() => (
+        <DateTimeInput
+          value={wallTime()}
+          timeZone={zone()}
+          onInput={(wall) => {
+            if (!wall) return props.onChange("");
+            try {
+              props.onChange(zonedDateTimeToInstant(wall, zone(), { disambiguation: "earlier" }));
+            } catch {
+              props.onChange(wall);
+            }
+          }}
+        />
+      ));
     }
     case "select": {
       const options = () =>
@@ -219,7 +199,11 @@ export function PublicFormField(props: Props): JSX.Element {
           />
         ));
       return field(() => (
-        <Select options={options()} value={list(props.value)[0] ?? ""} onChange={(value) => props.onChange(value ? [value] : null)} />
+        <Select
+          options={required() ? options() : [{ value: "", label: p().noSelection }, ...options()]}
+          value={list(props.value)[0] ?? ""}
+          onChange={(value) => props.onChange(value ? [value] : null)}
+        />
       ));
     }
     case "relation":
@@ -228,17 +212,7 @@ export function PublicFormField(props: Props): JSX.Element {
     case "resource":
     case "principal":
       // k2b-ui gap: no v2 table editor, resource picker or directory lookup yet; these keep the shared renderer
-      return (
-        <FieldInput
-          field={props.field}
-          entry={props.entry}
-          value={props.value}
-          onChange={props.onChange}
-          error={() => props.error}
-          validate={props.validate}
-          dateConfig={props.dateConfig}
-        />
-      );
+      return legacyInput();
     default:
       return field(() => <Input value={text(props.value)} onInput={(value) => props.onChange(value)} />, { name: props.field.id });
   }

@@ -18,11 +18,10 @@ const facts = (overrides: Partial<Parameters<typeof sharedDocumentFacts>[0]> = {
   sharedDocumentFacts({ document, expiresAt: "2026-12-02T17:00:00.000Z", downloadHref: "/d", dateConfig, now, ...overrides });
 
 describe("what the shared document page says", () => {
-  test("the file in words: what it is and from whom, its size, the day it was issued and how long the link lasts", () => {
-    expect(facts({ sharedBy: "Jonas Kern" })).toEqual({
+  test("the public file facts: its size, the day it was issued and how long the link lasts", () => {
+    expect(facts()).toEqual({
       filename: "RE-2026-0182.pdf",
       kind: "PDF",
-      sentence: "Rechnung · geteilt von Jonas Kern",
       size: "84 KB",
       issued: "Fr., 27.11.2026",
       validUntil: "Mi., 02.12.",
@@ -42,9 +41,9 @@ describe("what the shared document page says", () => {
     expect(today.endsToday).toBe(true);
   });
 
-  test("without a template or a sharer the sentence says only what is known", () => {
-    expect(facts({ sharedBy: "Jonas Kern", document: { ...document, templateSnapshot: {} } }).sentence).toBe("Geteilt von Jonas Kern");
-    expect(facts().sentence).toBe("Rechnung");
-    expect(facts({ document: { ...document, templateSnapshot: {} } }).sentence).toBeUndefined();
+  test("the internal template snapshot never becomes public page data", () => {
+    const privateDocument = { ...document, templateSnapshot: { name: "Private internal template" } };
+    expect(JSON.stringify(facts({ document: privateDocument }))).not.toContain("Private internal template");
+    expect(facts({ document: privateDocument })).not.toHaveProperty("sentence");
   });
 });

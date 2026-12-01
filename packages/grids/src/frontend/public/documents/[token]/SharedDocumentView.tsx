@@ -5,8 +5,6 @@ export type SharedDocument = {
   filename: string;
   /** The format in two to four letters, such as `PDF`; it picks the sign. */
   kind?: string;
-  /** One sentence: what it is and who shared it ("Rechnung · geteilt von Jonas Kern"). */
-  sentence?: string;
   /** "84 kB" */
   size: string;
   /** The day it was issued, "Fr., 27.11.2026". */
@@ -31,7 +29,7 @@ const signOf = (kind: string | undefined) => SIGNS[kind ?? ""] ?? { icon: "file"
 
 /**
  * The shared file in the Empfang column (cloud-dev/core-besucherseiten-v2 v3, motif 29, ported in
- * `styles/public.port.css` under `.gp-pubdoc`): the file with its sign, its name and one sentence, three facts in
+ * `styles/public.port.css` under `.gp-pubdoc`): the file with its sign, its name, three facts in
  * words, its first page and the one task, downloading. The frame (the operator's plate, the column, the footer) is
  * `MinimalLayout reception`'s; this is the column's content and nothing else. `download` draws the one action, at the
  * end of the head from 560 px of column and across the column under the head below.
@@ -50,9 +48,6 @@ export function SharedDocumentView(props: {
         </span>
         <div>
           <h1>{props.file.filename}</h1>
-          <Show when={props.file.sentence}>
-            <p>{props.file.sentence}</p>
-          </Show>
         </div>
         <div class="gp-pub-acts">{props.download()}</div>
       </header>

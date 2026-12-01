@@ -15,6 +15,7 @@ if (!host) throw new Error("Missing harness root");
 const search = new URLSearchParams(location.search);
 const worst = search.has("worst");
 const today = search.has("today");
+const rich = search.has("rich");
 const org = {
   name: worst ? "Fahrradwerkstatt Kern & Solberg – Reparatur, Verleih und Ersatzteile" : "Werkstatt Kern",
   logo: "/branding/logo",
@@ -55,6 +56,7 @@ const fields = [
   field("F4", "Wunschtermin", "date", 3),
   field("F5", "Was ist zu tun?", "longtext", 4),
   field("F6", "Anzahl Räder", "number", 5, { config: { decimalPlaces: 0 } }),
+  ...(rich ? [field("F7", "Abholung", "datetime", 6), field("F8", "Beschreibung", "longtext", 7, { config: { markdown: true } })] : []),
 ];
 const entries = [
   { kind: "user_input" as const, fieldId: "F1", width: "compact" as const },
@@ -63,6 +65,12 @@ const entries = [
   { kind: "user_input" as const, fieldId: "F4", width: "compact" as const },
   { kind: "user_input" as const, fieldId: "F5", helpText: "Je genauer, desto schneller der Termin." },
   { kind: "user_input" as const, fieldId: "F6", width: "compact" as const },
+  ...(rich
+    ? [
+        { kind: "user_input" as const, fieldId: "F7" },
+        { kind: "user_input" as const, fieldId: "F8" },
+      ]
+    : []),
 ];
 
 render(
@@ -77,9 +85,6 @@ render(
           document={{
             filename: worst ? "Rechnung-2026-11-0042-Werkstatt-Nordhausen-Ersatzteile-Druckluftanlage-final-v3.pdf" : "RE-2026-0182.pdf",
             kind: "PDF",
-            sentence: worst
-              ? "Rechnung mit Leistungsnachweis und Ersatzteilliste · geteilt von Mira-Charlotte Solberg-Lindqvist"
-              : "Rechnung · geteilt von Jonas Kern",
             size: "84 KB",
             issued: "Fr., 27.11.2026",
             validUntil: today ? "Sa., 28.11." : "Mi., 02.12.",

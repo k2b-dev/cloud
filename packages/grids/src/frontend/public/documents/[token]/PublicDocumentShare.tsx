@@ -8,7 +8,7 @@ export type { SharedDocument } from "./SharedDocumentView";
 /**
  * A document someone shared by link, for a visitor without an account, as the content of the Empfang column
  * (`MinimalLayout reception`, whose plate names the installation that shares it): the file with its sign, its name
- * and one sentence, three facts in words, its first page and the one task, downloading. A link that expired or was
+ * three facts in words, its first page and the one task, downloading. A link that expired or was
  * revoked says so in one sentence, without a download.
  */
 export function PublicDocumentShare(props: { document?: SharedDocument }): JSX.Element {

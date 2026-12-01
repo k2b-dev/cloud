@@ -16,7 +16,6 @@ const { PublicDocumentShare } = await import("./PublicDocumentShare");
 const file = {
   filename: "RE-2026-0182.pdf",
   kind: "PDF",
-  sentence: "Rechnung · shared by Jonas Kern",
   size: "84 kB",
   issued: "Fri, 11/27/2026",
   validUntil: "Wed, 12/02",
@@ -36,7 +35,7 @@ describe("public document share page", () => {
     expect(source).not.toContain("<LocaleProvider");
   });
 
-  test("is the column's content: the file with its sentence, three facts, its first page and the download", () => {
+  test("is the column's content: the file, three facts, its first page and the download", () => {
     const html = renderToString(() => createComponent(PublicDocumentShare, { document: file }));
     // no frame, head or footer of its own: the plate, the column and the footer are MinimalLayout's
     expect(html).not.toContain('data-k2-part="Workspace"');
@@ -44,7 +43,7 @@ describe("public document share page", () => {
     expect(html).not.toContain("<main");
     expect(html).toContain('<article class="gp-pubdoc"');
     expect(html).toContain(">RE-2026-0182.pdf</h1>");
-    expect(html).toContain("Rechnung · shared by Jonas Kern");
+    expect(html).not.toContain("shared by");
     expect(html).toContain("ti-file-type-pdf");
     expect(html).toContain("gp-pub-a4");
     for (const fact of ["Size", "84 kB", "Issued", "Fri, 11/27/2026", "Link valid until", "Wed, 12/02", " · 4 days left"])

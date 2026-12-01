@@ -88,9 +88,15 @@ export default ssr<AuthContext>(async (c) => {
   // Mirrors the public API DTO: only form render config, no table ids,
   // share tokens, owner metadata, timestamps, or server-applied values.
   const safeForm = await toPublicForm(materializeFormRenderDefaults(form, internalFields, { dateConfig }));
+  // These existing rich controls still need the legacy island stylesheet, including inside inline-created records.
+  const v1Islands = [...fields, ...Object.values(inlineTargetFields).flat()].some(
+    (field) =>
+      ["object_list", "resource", "principal"].includes(field.type) ||
+      (field.type === "longtext" && (field.config as { markdown?: boolean }).markdown === true),
+  );
 
   return () => (
-    <MinimalLayout c={c} ui="v2">
+    <MinimalLayout c={c} ui="v2" v1Islands={v1Islands}>
       <PublicFormScreen
         org={org}
         publicToken={token}

@@ -5,8 +5,7 @@ export const publicMessages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
-      sharedBy: ({ name }: { name: string }) => `shared by ${name}`,
-      sharedByAlone: ({ name }: { name: string }) => `Shared by ${name}`,
+      noSelection: "No selection",
       sizeLabel: "Size",
       issuedLabel: "Issued",
       validUntilLabel: "Link valid until",
@@ -27,8 +26,7 @@ export const publicMessages = i18n.define({
       datePlaceholder: "MM/DD/YYYY",
     },
     de: {
-      sharedBy: ({ name }) => `geteilt von ${name}`,
-      sharedByAlone: ({ name }) => `Geteilt von ${name}`,
+      noSelection: "Keine Auswahl",
       sizeLabel: "Größe",
       issuedLabel: "Ausgestellt",
       validUntilLabel: "Link gilt bis",
