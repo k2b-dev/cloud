@@ -1,0 +1,75 @@
+import { codePageFixture } from "@k2b/cloud/ssr/code-page/code-page.fixture";
+import { DEFAULT_MAIL_CONTACT_DIRECTORY } from "../contact-directory-settings";
+import type { MailFolderView } from "../service/messages";
+import type { MailboxCodePageData } from "../service/workspace";
+import { type MailCodeHistoryState, mailCodeHistoryFixture } from "./MailCodeHistory.fixture";
+import { type MailCodeCatchUpFixtureState, mailCodeCatchUpFixture } from "./MailCodeTools.fixture";
+import type { MailCodeTab } from "./mail-code-head";
+import type { MailSidebarData } from "./mail-sidebar-data";
+
+const folder = (id: string, name: string, role: string, total: number, unread: number): MailFolderView => ({
+  id,
+  parentId: null,
+  name,
+  role,
+  providerRole: role,
+  configuredRole: null,
+  selectable: true,
+  display: "everywhere",
+  effectiveDisplay: "everywhere",
+  displayInheritedFromFolderId: null,
+  displayNeutral: false,
+  namespaceKinds: ["personal"],
+  discoveryState: "active",
+  missingSince: null,
+  syncStatus: "current",
+  total,
+  unread,
+});
+
+/** Invented mailboxes of a small print shop, as the mockup shows them (Kontakt with its folders, three more). */
+export const mailboxCodeV2Mailbox = (locale: "de" | "en"): MailboxCodePageData => ({
+  mailbox: { id: "Mb4kd2", name: "Kontakt", health: "active", healthReason: null } as MailboxCodePageData["mailbox"],
+  access: { scope: "mailbox", permission: "admin" },
+  folders: [
+    folder("Fold01", locale === "de" ? "Posteingang" : "Inbox", "inbox", 120, 7),
+    folder("Fold02", locale === "de" ? "Entwürfe" : "Drafts", "drafts", 2, 0),
+    folder("Fold03", locale === "de" ? "Gesendet" : "Sent", "sent", 410, 0),
+    folder("Fold05", "Lieferanten", "", 48, 0),
+    folder("Fold06", "Reklamationen", "", 12, 0),
+  ],
+  viewCounts: { needs_action: 4, mine: 2, unassigned: 3, waiting: 1, done: 9, snoozed: 0, send_problems: 0, recently_active: 7, kept: 0 },
+  scheduledCount: 1,
+  receivingAddress: "kontakt@druckerei.example",
+});
+
+export const mailboxCodeV2Sidebar: MailSidebarData = {
+  mailboxes: [
+    { id: "Mb4kd2", name: "Kontakt", health: "active", healthReason: null, receivingAddress: "kontakt@druckerei.example" },
+    { id: "Mb7rch", name: "Rechnungen", health: "active", healthReason: null, receivingAddress: null },
+    { id: "Mb9prs", name: "Personal", health: "active", healthReason: null, receivingAddress: null },
+    { id: "Mb2ms1", name: "Mira Solberg", health: "active", healthReason: null, receivingAddress: null },
+    { id: "Mb3old", name: "Archiv 2024", health: "active", healthReason: null, receivingAddress: null },
+  ],
+  pinnedMailboxIds: [],
+  hiddenMailboxIds: ["Mb3old"],
+  focusNoticeOpen: false,
+};
+
+/** The props of the v2 Code page in one of its tabs; the Code itself in one of the shared page's states. */
+export const mailboxCodeV2Props = (options: {
+  locale: "de" | "en";
+  tab: MailCodeTab;
+  code?: Parameters<typeof codePageFixture>[0];
+  history?: MailCodeHistoryState;
+  catchUp?: MailCodeCatchUpFixtureState;
+}) => ({
+  mailbox: mailboxCodeV2Mailbox(options.locale),
+  sidebar: mailboxCodeV2Sidebar,
+  code: codePageFixture(options.code ?? "overview", options.locale, "Kontakt"),
+  currentUserEmail: "ada@example.org",
+  contactDirectory: DEFAULT_MAIL_CONTACT_DIRECTORY,
+  tab: options.tab,
+  history: options.tab === "history" ? mailCodeHistoryFixture(options.history ?? "tag") : undefined,
+  catchUp: options.tab === "catchUp" ? mailCodeCatchUpFixture(options.catchUp ?? "auswahl", options.locale) : undefined,
+});

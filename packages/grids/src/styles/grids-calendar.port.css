@@ -1,0 +1,169 @@
+/* cloud-dev/grids-v2-neu v19, part 3 (p-cal): a table's view as a calendar. The week itself is @k2b/ui `Calendar`
+   (approved calendar v7: entries opaque above the hour lines, only the now line above them); ported here are the
+   legend of its toolbar (neu.css `.legend`) and the phone's day list (neu.css `.agenda`, taste.css `.pstat`). Values
+   map to @k2b/ui v2 tokens where one exists; kept mockup numbers: legend swatch 8 px radius 3, time column 44 px, row
+   min 52 px, dot 8 px. Only tokens are read; no v2 class is named.
+   Scope: `.gc*`, inside the Canvas of `frontend/v2/calendar/CalendarScreen.tsx`. */
+
+.gc {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  font: var(--k2-t-row);
+  color: var(--k2-text-2);
+}
+.gc-week {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.gc-week > * {
+  flex: 1;
+  min-height: 0;
+}
+.gc-list {
+  display: none;
+}
+/* the phone: the week becomes a day list */
+@media not all and (min-width: 768px) {
+  .gc-week {
+    display: none;
+  }
+  .gc-list {
+    display: block;
+  }
+}
+
+.gc-legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  font-size: 12px;
+  color: var(--k2-n600);
+}
+.gc-legend > span {
+  white-space: nowrap;
+}
+.gc-legend i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+  border-radius: 3px;
+  vertical-align: 0;
+}
+
+.gc-agenda :where(h3, ul, p) {
+  margin: 0;
+  padding: 0;
+}
+.gc-agenda ul {
+  list-style: none;
+}
+.gc-weeknav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 16px 4px;
+}
+.gc-weeknav > b {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.gc-range {
+  margin-right: auto;
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+.gc-step {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--k2-r-control);
+  color: var(--k2-n600);
+  font-size: 16px;
+}
+.gc-step:hover {
+  background: var(--k2-n100);
+}
+.gc-day {
+  padding: 12px 16px 6px;
+  font: 500 12px/16px var(--k2-font);
+  color: var(--k2-n500);
+}
+.gc-day b {
+  color: var(--k2-text);
+}
+.gc-row {
+  display: flex;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 16px;
+  color: inherit;
+  text-decoration: none;
+}
+.gc-agenda li + li .gc-row {
+  border-top: var(--k2-hairline-subtle);
+}
+.gc-time {
+  flex: none;
+  align-self: flex-start;
+  width: 44px;
+  padding-top: 2px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--k2-n600);
+  font-variant-numeric: tabular-nums;
+}
+.gc-dot {
+  --c: var(--k2-n500);
+  flex: none;
+  align-self: flex-start;
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--c);
+}
+.gc-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.gc-name {
+  font-weight: 500;
+  color: var(--k2-text);
+  overflow-wrap: anywhere;
+}
+.gc-meta {
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+  overflow-wrap: anywhere;
+}
+.gc-agenda-empty {
+  padding: 24px 16px;
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+.gc-agenda :focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+/* room under the last row for the floating button */
+.gc-agenda {
+  padding-bottom: 88px;
+}
+.gc-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

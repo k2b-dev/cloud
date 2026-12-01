@@ -21,6 +21,7 @@ import { reportPageSwapFallbacks } from "../browser/page-swap-fallbacks";
 import { openPanel, type PanelRequest } from "../browser/panel";
 import { installPrivacyScreen } from "../browser/privacy-screen";
 import { onPrivacyTimer, requestPrivacyScreen } from "../browser/privacy-timer";
+import { installRefreshNotice } from "../browser/refresh-notice";
 import { importOnDemand } from "../browser/reload";
 import { registerGlobalSearchHost } from "../browser/search-bridge";
 import { attachShellFocusControls, readShellFocus, SHELL_FOCUS_CHANGE_EVENT, toggleShellFocus } from "../browser/shell-focus";
@@ -114,6 +115,11 @@ export default function ShellRuntime(props: ShellRuntimeProps) {
   const locale = useLocale();
   const t = () => platformMessages.resolve([locale()]).t;
   onMount(() => syncTimezoneCookie(true));
+  // A soft refresh that waits for unsaved work says so, with a way to try again.
+  onMount(() => {
+    if (!document.querySelector(".cloud-app-canvas[data-nav-shell]")) return;
+    onCleanup(installRefreshNotice(() => ({ title: t().newerDataAvailable, message: t().newerDataWaits, action: t().refreshPage })));
+  });
   onMount(() => {
     if (props.appAccess) onCleanup(installAppAccessRecovery(props.appAccess));
   });

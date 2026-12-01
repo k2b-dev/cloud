@@ -92,10 +92,16 @@ the administrator can read that place; otherwise only its type is available.
 A follow-up version also carries the current administrator's request for changes
 and comments from the directly preceding version; the review shows them on top
 as "You requested changes to version N". After a decision the review reloads with its result at the top
-and moves focus there. A decision cannot be withdrawn. To take an approval back, pause
-the Code: Cloud administrators can pause and resume any Code from its detail
-under **Code in this Cloud**. Resuming checks the active version's approval
-under the current policy again.
+and moves focus there. To take an approval back, revoke the version's approval;
+that permanently stops the version, including its pages. A manual pause only
+stops automations. Cloud administrators can pause and resume automations from
+the Code's detail under **Code in this Cloud**. Resuming checks the active
+version's approval under the current policy again.
+
+The list shows **Automations paused (Name)** / **Automationen pausiert (Name)**
+for a manual pause, naming the person when available, and **Paused: policy** /
+**Pausiert: Richtlinie** for a policy pause. A paused Code keeps that status
+even when a newer version is waiting for approval.
 
 Authors do not approve their own versions. The one exception is an
 installation with exactly one active Cloud administrator: the review then

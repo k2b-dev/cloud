@@ -62,7 +62,7 @@ const text = (state: CodePageFixtureState, locale = "de") => visibleText(html(st
 describe("Code page: overview (Bild 19 to 21)", () => {
   test("the head says the state in one large word, the place and version in one quiet line, and offers Gustav and More", () => {
     const page = text("overview");
-    expect(page).toContain("Eingeschaltet");
+    expect(page).toContain("Automationen laufen · Version 4");
     expect(page).toContain("Postfach info@moebel-beispiel.de · Version 4, eingeschaltet am 28.10. von Ben Schulz");
     expect(page).toContain("Mit Gustav ändern");
     // "View code" and the account line with its handle are gone; the handle lives in the menu.
@@ -194,7 +194,7 @@ describe("Code page: overview (Bild 19 to 21)", () => {
     const page = text("paused");
     expect(page).toContain("Pausiert");
     expect(page).toContain("Version 4 · pausiert am 12.11.");
-    expect(page).toContain("Fortsetzen");
+    expect(page).toContain("Automationen fortsetzen");
     expect(page).toContain("Nächster Lauf pausiert");
     expect(page).toContain("Letzte 30 Läufe vor der Pause");
     expect(page).not.toContain("Jetzt ausführen");
@@ -212,6 +212,70 @@ describe("Code page: overview (Bild 19 to 21)", () => {
     expect(active).toContain("Vorhandene E-Mails nachholen");
   });
 
+  test.each(["de", "en"])("%s: manually paused pages stay open and the pause names automations", (locale) => {
+    const data = codePageFixture("with-pages", locale);
+    if (data.state.kind !== "ready") throw new Error("Expected ready fixture");
+    data.state.code = { ...data.state.code, state: "paused", pauseReason: "manual", pausedAt: "2026-11-12T10:02:00.000Z" };
+    const page = renderMarkup(() =>
+      createComponent(LocaleProvider, {
+        locale,
+        get children() {
+          return createComponent(CodePage, { data });
+        },
+      }),
+    );
+    const words = renderedText(page, " ");
+    expect(words).toContain(locale === "de" ? "Automationen pausiert" : "Automations paused");
+    expect(words).toContain(locale === "de" ? "Automationen fortsetzen" : "Resume automations");
+    expect(words).toContain(locale === "de" ? "Die Seiten bleiben erreichbar." : "Pages remain reachable.");
+    expect(words).toContain(locale === "de" ? "12. Nov. 2026" : "Nov 12, 2026");
+    expect(page).toContain('href="/code/c_3mfa/rueckruf"');
+    expect(words).not.toContain(
+      locale === "de" ? "Du kannst die Seiten nach dem Fortsetzen öffnen" : "Its pages can be opened once it resumes",
+    );
+    expect(words).not.toContain(locale === "de" ? "Jetzt ausführen" : "Run now");
+    expect(words).not.toContain(locale === "de" ? "vor der Pause" : "before the pause");
+  });
+
+  test.each(["de", "en"])("%s: manual pause notice attributes the viewer, another person or an unnamed person", (locale) => {
+    for (const who of ["viewer", "other", "hidden"] as const) {
+      const data = codePageFixture("with-pages", locale);
+      if (data.state.kind !== "ready") throw new Error("Expected ready fixture");
+      Object.assign(data.state.code, {
+        state: "paused",
+        pauseReason: "manual",
+        pausedAt: "2026-11-12T10:02:00.000Z",
+        pausedBy: who === "hidden" ? null : { name: "Lea Muster", isYou: who === "viewer" },
+      });
+      const words = renderedText(
+        renderMarkup(() =>
+          createComponent(LocaleProvider, {
+            locale,
+            get children() {
+              return createComponent(CodePage, { data });
+            },
+          }),
+        ),
+        " ",
+      );
+      const expected =
+        locale === "de"
+          ? who === "viewer"
+            ? "Du hast die Automationen am"
+            : who === "other"
+              ? "Lea Muster hat die Automationen am"
+              : "Die Automationen sind seit"
+          : who === "viewer"
+            ? "You paused the automations on"
+            : who === "other"
+              ? "Lea Muster paused the automations on"
+              : "Automations have been paused since";
+      expect(words).toContain(expected);
+      expect(words).toContain(locale === "de" ? "Die Seiten bleiben erreichbar." : "Pages remain reachable.");
+      if (who !== "viewer") expect(words).not.toContain(locale === "de" ? "Du hast die Automationen" : "You paused the automations");
+      if (who === "hidden") expect(words).not.toContain("Lea Muster");
+    }
+  });
   test("empty, loading and error keep the page's frame and say that nothing changed", () => {
     expect(text("empty")).toContain("Für info@moebel-beispiel.de gibt es noch keine Automation.");
     expect(text("empty")).toContain("Mit Gustav erstellen");
@@ -520,7 +584,7 @@ describe("Code page: secrets (Bild 26)", () => {
 describe("Code page: personal Code (CODE_P)", () => {
   test("its own name with the state, your Code, no counted effects, and runs as you", () => {
     const page = text("personal");
-    expect(page).toContain("Wochenbericht Vertrieb Eingeschaltet");
+    expect(page).toContain("Wochenbericht Vertrieb Automationen laufen · Version 2");
     expect(page).toContain("Dein Code · Version 2");
     expect(page).toContain("Läuft als du, mit deinen Rechten und nicht mehr.");
     expect(page).not.toContain("Dienstkonto");
@@ -560,7 +624,7 @@ test("only fixed lifecycle words are exempt; RunLog metadata and output stay che
 
 test("English copy", () => {
   const page = text("overview", "en");
-  expect(page).toContain("Switched on");
+  expect(page).toContain("Automations running · Version 4");
   expect(page).toContain("What it may do");
   expect(page).toContain("When it runs");
   expect(text("needs-you", "en")).toContain("Switched on, needs you");

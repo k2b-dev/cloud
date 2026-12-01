@@ -15,6 +15,11 @@ export type ErrorScreenProps = {
   actions: JSX.Element;
   /** A quiet invitation at the foot of the page, such as the waiting game; it never moves what stands above. */
   foot?: JSX.Element;
+  /**
+   * The screen in a narrow column of words, such as the Empfang frame of a visitor page: at the column's start, the code
+   * smaller, the title in the lead size, the ways out over the column's whole width.
+   */
+  compact?: boolean;
 };
 
 /**
@@ -30,7 +35,7 @@ export type ErrorScreenProps = {
 const ErrorScreenRoot = (props: ErrorScreenProps) => {
   const title = createUniqueId();
   return (
-    <section class="k2-errorscreen" data-k2-part="ErrorScreen" aria-labelledby={title}>
+    <section class="k2-errorscreen" data-k2-part="ErrorScreen" data-compact={props.compact ? "" : undefined} aria-labelledby={title}>
       {/* the words: where a layer that plays on the screen's stage anchors below them */}
       <div class="k2-es-stack" data-k2-stage-anchor="">
         {/* a drawing of the code, like an avatar's initials: it has no type role of the text around it */}
@@ -57,9 +62,23 @@ export type ErrorScreenInviteProps = {
   label: string;
   /** The invitation on a device with a pointer and keys: "Leertaste drücken, um dir die Zeit zu vertreiben". */
   keys: string;
+  /** The key the invitation names, drawn as a key cap where it stands in `keys`, such as "Leertaste". */
+  keyCap?: string;
   /** The invitation on a touch device: "Tippen, um dir die Zeit zu vertreiben". */
   touch: string;
   onClick: () => void;
+};
+
+/** The words of the invitation, the key they name as a key cap. */
+const InviteKeys = (props: { text: string; name?: string }) => {
+  const at = () => (props.name ? props.text.indexOf(props.name) : -1);
+  return (
+    <Show when={at() >= 0} fallback={props.text}>
+      {props.text.slice(0, at())}
+      <kbd class="k2-es-key">{props.name}</kbd>
+      {props.text.slice(at() + (props.name ?? "").length)}
+    </Show>
+  );
 };
 
 /**
@@ -71,7 +90,7 @@ const ErrorScreenInvite = (props: ErrorScreenInviteProps) => (
   <button type="button" class="k2-es-invite" data-k2-part="ErrorScreen.Invite" aria-label={props.label} onClick={props.onClick}>
     <Icon name={props.icon} />
     <span class="k2-es-invite-keys" aria-hidden="true">
-      {props.keys}
+      <InviteKeys text={props.keys} name={props.keyCap} />
     </span>
     <span class="k2-es-invite-touch" aria-hidden="true">
       {props.touch}
