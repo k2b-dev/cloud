@@ -5124,6 +5124,9 @@
   border-radius: var(--k2-r-round);
   background: var(--k2-blue);
 }
+.k2-ui .k2-mark-input[aria-invalid="true"] + :is(.k2-check, .k2-radio) {
+  border-color: var(--k2-bad);
+}
 .k2-ui .k2-switch {
   display: inline-block;
   vertical-align: top;
@@ -5362,6 +5365,10 @@
   color: var(--k2-subtle);
   opacity: 1;
 }
+.k2-ui .k2-input[data-align="end"] > :is(input, textarea) {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
 /* A text of several lines shows `rows` lines at least (3: 80 px) and grows with its text up to ten lines, then it
    scrolls. The browser sizes it to its text (`field-sizing`); where it cannot, Input sets its height as you type. */
 .k2-ui .k2-input[data-multiline] {
@@ -5431,11 +5438,32 @@
   padding: 0 var(--k2-edge);
   min-width: 0;
 }
+/* Empty rows and rows of standalone controls keep their own height. */
+.k2-ui .k2-frow:where(:has(> .k2-field)) {
+  grid-template-rows: minmax(20px, auto) auto auto;
+  row-gap: 4px;
+}
+/* Every child keeps one column and the full height; only Fields share the inner tracks. */
+.k2-ui .k2-frow > * {
+  grid-row: 1 / -1;
+}
+.k2-ui .k2-frow > .k2-field {
+  grid-template-rows: subgrid;
+}
+.k2-ui .k2-frow > .k2-field:where([data-unlabelled]) {
+  grid-row: 2 / -1;
+}
+.k2-ui .k2-frow > .k2-field > :is(.k2-field-label, .k2-field-action) {
+  align-self: end;
+}
 .k2-ui .k2-field {
   display: grid;
   grid-template-rows: minmax(20px, auto) auto auto;
   row-gap: 4px;
   min-width: 0;
+}
+.k2-ui .k2-field:where([data-unlabelled]) {
+  grid-template-rows: none;
 }
 .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > .k2-field {
   padding: 0 var(--k2-edge);
@@ -9588,6 +9616,24 @@
   }
   .k2-ui .k2-frow {
     grid-auto-flow: row;
+    grid-template-rows: none;
+    row-gap: 12px;
+  }
+  .k2-ui .k2-frow > * {
+    grid-row: auto;
+  }
+  .k2-ui .k2-frow > .k2-field {
+    grid-row: auto;
+    grid-template-rows: minmax(20px, auto) auto auto;
+  }
+  .k2-ui .k2-frow > .k2-field:where([data-unlabelled]) {
+    grid-template-rows: none;
+  }
+  .k2-ui .k2-frow > .k2-field > .k2-field-label {
+    align-self: center;
+  }
+  .k2-ui .k2-frow > .k2-field > .k2-field-action {
+    align-self: auto;
   }
   .k2-ui .k2-steps {
     grid-template-columns: minmax(0, 1fr);
