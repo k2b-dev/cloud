@@ -11,7 +11,6 @@ import {
   HeadSearch,
   Inline,
   ListOrder,
-  Loading,
   Mark,
   Notice,
   Pane,
@@ -151,7 +150,8 @@ export default function UsersScreen(props: UsersScreenProps) {
       return { source: params, entries: body.accounts, total: body.pagination.total, now: new Date().toISOString() };
     },
   });
-  const entries = () => (accounts.error() ? null : accounts.data()?.source === source() ? accounts.data()?.entries : undefined);
+  // the old rows stay, with the status row's loading mark, until the new ones come; a failed load shows Failed
+  const entries = () => (accounts.error() ? null : (accounts.data()?.entries ?? null));
   const total = () => accounts.data()?.total ?? props.total;
   const now = () => new Date(accounts.data()?.now ?? props.now);
   const refreshing = () => accounts.refreshing() || accounts.loading();
@@ -401,12 +401,7 @@ export default function UsersScreen(props: UsersScreenProps) {
             </Notice>
           )}
         </Show>
-        <Show
-          when={entries()}
-          fallback={
-            refreshing() ? <Loading rows={5} lines={2} /> : <Failed text={t().loadFailed} onRetry={() => void accounts.refresh()} />
-          }
-        >
+        <Show when={entries()} fallback={<Failed text={t().loadFailed} onRetry={() => void accounts.refresh()} />}>
           <Table
             label={t().accounts}
             rows={rows()}

@@ -2,7 +2,6 @@
 # This list only shrinks and must be empty to close #5080.
 # The rule never raises counts or adds entries.
 # `bun scripts/check.ts v2-data-pattern --fix` lowers or removes entries whose findings are gone.
-packages/accounts/src/frontend/service-accounts/ApiKeysSection.tsx | 1
 packages/cloud/src/ssr/code-page/v2/CodeProject.tsx | 1
 packages/core/src/pages/admin/_area/CacheSection.tsx | 1
 packages/core/src/pages/admin/_area/LegacySection.tsx | 1
