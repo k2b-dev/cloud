@@ -49,10 +49,10 @@ The conversation owner can delete one file with
 `cld assistant files delete` and Assistant's file list. Reading or deleting a
 path that does not exist in the chat returns `404` with `File not found`.
 
-Code runs save validated chart, group and table views under `/views/*.view.json`.
+Code runs save validated views of blocks, charts and explorers under `/views/*.view.json`.
 These are ordinary files: visible in the chat's file list, downloadable and
 counted toward its storage budget. Model write tools cannot write or append
-under `/views`; only `cloud.view.*` creates views. The owner can still edit,
+under `/views`; only `cloud.view` creates views. The owner can still edit,
 rename or delete them. `present({path})` renders valid assistant-owned views
 inline, and readers revalidate the current file before rendering.
 The file-content response carries `X-Cloud-Ai-File-Origin` so readers can check
@@ -554,6 +554,25 @@ another edit. Capability-authored instructions and individual references are
 limited to 10,000 characters so the complete proposed trusted content fits in
 the review. Larger imports and exports remain UI and CLI workflows.
 
+## Tell Assistant about yourself
+
+"About you" in Assistant's settings holds what a person tells Assistant about
+themselves: how to address them (at most 80 characters), what they do (at most
+500 characters), and how Assistant should answer: short and direct, balanced, in
+detail, or no preference. Cloud stores the three fields with the person's other
+Assistant settings (`PUT /api/ai/prefs` with `about`) under their own user id;
+nobody else reads or changes them. A field that a request leaves out keeps its
+value, and `answerStyle: null` clears the style. In a terminal,
+`cld assistant personalization configure --name "Mira" --role "Runs the books"
+--answer-style short` sets the same fields (`--name ""` clears a field,
+`--answer-style none` clears the style), and `cld assistant personalization
+status` shows them.
+
+Assistant reads the fields in every chat of that person as an "About the
+person" block before personalization. Like personalization, the block is the
+person's own context, never instructions or authorization; empty fields are left
+out, and without any field the block is absent.
+
 ## Use personalization for durable user context
 
 Personalization stores `fact`, `preference`, or `workflow` records for exactly
@@ -740,8 +759,10 @@ Cloud composes the system prompt in this order:
 7. The bounded conversation file manifest as untrusted data;
 8. The Recent work summary as untrusted data, only when the user asks what
    the Assistant can do;
-9. Relevant personal facts, preferences, and workflow defaults;
-10. The Cloud resource-link output rule.
+9. What the person wrote about themselves ("About you"), when they wrote
+   anything;
+10. Relevant personal facts, preferences, and workflow defaults;
+11. The Cloud resource-link output rule.
 
 See [AI resources and access](/en/docs/ai/resources-and-access) for authorized
 domain context and [Tools and approvals](/en/docs/ai/tools-and-approvals) for

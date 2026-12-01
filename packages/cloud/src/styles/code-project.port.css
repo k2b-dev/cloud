@@ -1,0 +1,1157 @@
+/* MOCKUP PORT (30.11.): the Code project view (Gustav › Code › project, later Grids › Base › Code) from the approved
+   mockup cloud-dev/code-projekte v21 (`.rhead`, `.rfacts`, `.tabs`, `.sec`, `.t`, `.ctx`, `.kv`, `.cmd`, `.repo`,
+   `.tree`, `.fbar`, `.code`, `.rsplit`, `.lhead`, `.rrow`, `.rmsg`, `.dsec`, `.calls`, `.empty`, `.sugg`, `.tact`), ported
+   nearly 1:1. Values map to @k2b/ui v2 tokens where one exists; the rest keep the mockup's number: the 20 px name, the
+   40 px fact gap, 22 px tab gap, the 240/320/400 px columns, 32 px rows, 52 px code gutter and 12.5 px code type.
+   The view fills its Canvas: overview scrolls as a whole; on Runs and Files the head stands and list, detail, tree and
+   file each scroll in themselves. Phone (container ≤ 640 px): one column, the run detail as a second step.
+   It reads tokens only and never names a v2 class. Scope: `.cp`. */
+
+.cp {
+  --cp-app: var(--k2-app, var(--k2-ai));
+  --cp-tint: color-mix(in srgb, var(--cp-app) 5%, var(--k2-surface));
+  --cp-tint2: color-mix(in srgb, var(--cp-app) 10%, var(--k2-surface));
+  --cp-ink: var(--k2-app-text, var(--cp-app));
+  --cp-n700: color-mix(in srgb, var(--k2-n600) 50%, var(--k2-n800));
+  --cp-mono: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  container: cp / inline-size;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+  background: var(--k2-surface);
+}
+.cp :where(h1, h2, h3, p, dl, dd, ul, ol, pre) {
+  margin: 0;
+  padding: 0;
+}
+.cp :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.cp :where(button) {
+  font: inherit;
+  color: inherit;
+}
+.cp :focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+.cp i.ti {
+  font-style: normal;
+  line-height: 1;
+}
+.cp-mono {
+  font-family: var(--cp-mono);
+  font-size: 12px;
+}
+.cp-muted {
+  color: var(--k2-n500);
+}
+.cp-sp {
+  flex: 1;
+}
+/* Runs and Files fill the height: the head stands, their panes scroll in themselves. */
+.cp[data-tab="runs"],
+.cp[data-tab="code"] {
+  overflow: hidden;
+}
+
+/* ── record head: tinted, name and actions, the facts, one problem, the tabs on its bottom line ── */
+.cp-head {
+  background: var(--cp-tint);
+  border-bottom: 1px solid var(--k2-line);
+  padding: 18px 24px 0;
+  flex: none;
+}
+.cp-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.cp-head h1 {
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+  color: var(--k2-n950);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.cp-acts {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+.cp-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 40px;
+  margin-top: 14px;
+}
+.cp-facts dt {
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+.cp-facts dd {
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.cp-facts dd[data-tone="bad"] {
+  color: var(--k2-bad);
+}
+.cp-problem {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--k2-warn-ink);
+}
+.cp-problem[data-tone="bad"] {
+  color: var(--k2-bad);
+}
+.cp-tabs {
+  display: flex;
+  gap: 22px;
+  margin-top: 14px;
+  margin-bottom: -1px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.cp-tabs a {
+  padding: 8px 0 10px;
+  color: var(--k2-n600);
+  font-weight: 500;
+  white-space: nowrap;
+  border-bottom: 2px solid transparent;
+  display: flex;
+  gap: 6px;
+}
+.cp-tabs a[aria-current="page"] {
+  color: var(--k2-n950);
+  border-bottom-color: var(--cp-app);
+}
+.cp-tabs .cp-c {
+  color: var(--k2-n500);
+  font-weight: 400;
+}
+
+/* ── state: a dot alone, a word in colour only for what needs someone ── */
+.cp-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.cp-state::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--k2-n400);
+  flex: none;
+}
+.cp-state[data-tone="ok"]::before {
+  background: var(--k2-ok-dot);
+}
+.cp-state[data-tone="warn"]::before {
+  background: var(--k2-warn-dot);
+}
+.cp-state[data-tone="warn"] {
+  color: var(--k2-warn-ink);
+}
+.cp-state[data-tone="bad"]::before {
+  background: var(--k2-bad-dot);
+}
+.cp-state[data-tone="bad"] {
+  color: var(--k2-bad);
+}
+.cp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--k2-line-control);
+  border-radius: 6px;
+  font: var(--k2-t-meta);
+  color: var(--cp-n700);
+  white-space: nowrap;
+  background: var(--k2-surface);
+  vertical-align: middle;
+}
+
+/* ── columns and sections ── */
+.cp-cols {
+  display: flex;
+  flex: 1 0 auto;
+  min-height: 0;
+}
+.cp-main {
+  flex: 1;
+  min-width: 0;
+}
+.cp-ctx {
+  width: 320px;
+  flex: none;
+  border-left: 1px solid var(--k2-line);
+}
+.cp-sec {
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--k2-line);
+}
+.cp-sec:last-child {
+  border-bottom: 0;
+}
+.cp-ctx .cp-sec {
+  padding: 18px 20px;
+}
+.cp-sec h2 {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  margin: 0 0 10px;
+  color: var(--k2-n950);
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.cp-sec h2 .cp-c {
+  font-weight: 400;
+  color: var(--k2-n500);
+  font-size: 13px;
+}
+.cp-h2row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.cp-h2row h2 {
+  margin: 0;
+}
+.cp-readme-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--k2-n500);
+  font: var(--k2-t-meta);
+  margin-bottom: 12px;
+}
+.cp-prose {
+  max-width: 720px;
+  color: var(--k2-n800);
+  white-space: pre-line;
+}
+.cp-link,
+.cp-tact {
+  color: var(--k2-blue-ink);
+  font-weight: 500;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  white-space: nowrap;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.cp-tact {
+  gap: 5px;
+}
+.cp-tact i {
+  font-size: 14px;
+}
+.cp-link:hover,
+.cp-tact:hover {
+  text-decoration: underline;
+}
+.cp-tacts {
+  display: inline-flex;
+  gap: 14px;
+}
+
+/* ── tables ── */
+.cp-t {
+  width: 100%;
+  border-collapse: collapse;
+}
+.cp-t th {
+  font: var(--k2-t-meta);
+  font-weight: 500;
+  color: var(--k2-n500);
+  text-align: left;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--k2-line);
+  white-space: nowrap;
+}
+.cp-t td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  vertical-align: top;
+}
+.cp-t tr:last-child td {
+  border-bottom: 0;
+}
+.cp-t th:first-child,
+.cp-t td:first-child {
+  padding-left: 0;
+}
+.cp-t th:last-child,
+.cp-t td:last-child {
+  padding-right: 0;
+}
+.cp-full .cp-t th:first-child,
+.cp-full .cp-t td:first-child {
+  padding-left: 24px;
+}
+.cp-full .cp-t th:last-child,
+.cp-full .cp-t td:last-child {
+  padding-right: 24px;
+}
+.cp-t .cp-ttl {
+  font-weight: 500;
+  color: var(--k2-n950);
+}
+.cp-t .cp-sub2 {
+  color: var(--k2-n600);
+  margin-top: 2px;
+  max-width: 520px;
+}
+.cp-t .cp-end {
+  text-align: right;
+  white-space: nowrap;
+}
+.cp-t .cp-nw {
+  white-space: nowrap;
+}
+
+/* ── context column: facts, command line ── */
+.cp-kv {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cp-kv dt {
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+.cp-kv dd {
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.cp-kv .cp-mono {
+  overflow-wrap: anywhere;
+}
+.cp-after {
+  margin-top: 12px;
+}
+.cp-ai {
+  display: contents;
+}
+.cp-legacy {
+  flex: 1 0 auto;
+  padding: 20px 24px;
+}
+.cp-prog {
+  display: inline-block;
+  width: 64px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--k2-n100);
+  position: relative;
+  vertical-align: middle;
+  margin-right: 8px;
+  overflow: hidden;
+  flex: none;
+}
+.cp-prog b {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--k2-n500);
+  border-radius: 2px;
+}
+.cp-ib {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--k2-r-control);
+  display: inline-grid;
+  place-items: center;
+  color: var(--k2-n600);
+  font-size: 15px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  flex: none;
+}
+.cp-ib:hover {
+  background: var(--k2-n100);
+}
+.cp-cmd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--k2-line-control);
+  border-radius: var(--k2-r-control);
+  font-family: var(--cp-mono);
+  font-size: 12px;
+  background: var(--k2-n50);
+}
+.cp-cmd span {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cp-hint {
+  color: var(--k2-n600);
+  margin-top: 8px;
+}
+.cp-hint code,
+.cp-prose code {
+  font-family: var(--cp-mono);
+  font-size: 12px;
+  background: var(--k2-n100);
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+/* ── runs: the chart (mockup `.chartsec`, v18 broad bars): a bar fills its column but for 3 px, a hairline baseline,
+   0 and the maximum only, colour only for failures (#8a8a94 ≈ the mix of n400 and n500; failure is the bad dot) ── */
+.cp-chartsec {
+  --cp-bar-ok: color-mix(in srgb, var(--k2-n400) 50%, var(--k2-n500));
+  --cp-bar-bad: var(--k2-bad-dot);
+  padding: 14px 24px 10px;
+  border-bottom: 1px solid var(--k2-line);
+  flex: none;
+}
+.cp-chead {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.cp-chead .cp-ct {
+  font: var(--k2-t-row);
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.cp-chead .cp-cm {
+  color: var(--k2-n500);
+  font: var(--k2-t-meta);
+}
+.cp-legend {
+  display: flex;
+  gap: 12px;
+  font: var(--k2-t-meta);
+  color: var(--k2-n600);
+  margin-left: auto;
+}
+.cp-legend > span,
+.cp-ctip > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.cp-sw {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  display: inline-block;
+  background: var(--cp-bar-ok);
+}
+.cp-sw[data-tone="bad"] {
+  background: var(--cp-bar-bad);
+}
+.cp-chartwrap {
+  display: flex;
+  gap: 8px;
+}
+.cp-ylab {
+  position: relative;
+  width: 14px;
+  height: 72px;
+  flex: none;
+}
+.cp-axy {
+  position: absolute;
+  right: 0;
+  font-size: 11px;
+  color: var(--k2-n400);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.cp-axy[data-at="top"] {
+  top: 0;
+}
+.cp-axy[data-at="bottom"] {
+  bottom: 0;
+}
+.cp-chart {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.cp-bars {
+  display: flex;
+  height: 72px;
+  border-bottom: 1px solid var(--k2-n200);
+  align-items: flex-end;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.cp-day {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 1px;
+  outline: none;
+  border-radius: 3px 3px 0 0;
+}
+.cp-day:hover,
+.cp-day:focus-visible {
+  background: color-mix(in srgb, var(--k2-n50) 50%, var(--k2-n100));
+}
+.cp-day:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
+.cp-day i {
+  display: block;
+  width: calc(100% - 3px);
+  flex: none;
+  background: var(--cp-bar-ok);
+}
+.cp-day i[data-tone="bad"] {
+  background: var(--cp-bar-bad);
+}
+.cp-day i:first-child {
+  border-radius: 2px 2px 0 0;
+}
+.cp-day[data-today]::after {
+  content: "";
+  width: calc(100% - 3px);
+  height: 2px;
+  background: var(--k2-n300);
+  border-radius: 1px;
+  margin-bottom: -4px;
+}
+.cp-xlab {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--k2-n400);
+  padding-top: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.cp-ctip {
+  display: none;
+  position: absolute;
+  bottom: calc(100% - 64px);
+  left: 50%;
+  transform: translate(10px, 0);
+  flex-direction: column;
+  background: var(--k2-surface);
+  border: 1px solid var(--k2-line);
+  border-radius: var(--k2-r-control);
+  box-shadow: var(--k2-float);
+  padding: 6px 9px;
+  font: var(--k2-t-meta);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 4;
+}
+.cp-day[data-side="end"] .cp-ctip {
+  transform: translate(calc(-100% - 14px), 0);
+}
+.cp-day:hover .cp-ctip,
+.cp-day:focus-visible .cp-ctip {
+  display: flex;
+}
+.cp-ctip > span {
+  margin-top: 2px;
+  color: var(--cp-n700);
+}
+.cp-ctip > span b {
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--k2-n950);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── runs: the filter, the list of 32 px rows and the chosen run ── */
+.cp-runs {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 400px 1fr;
+}
+.cp-rleft {
+  border-right: 1px solid var(--k2-line);
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.cp-rright {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+.cp-lhead {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 36px;
+  padding: 0 16px 0 24px;
+  border-bottom: 1px solid var(--k2-line);
+  font: var(--k2-t-meta);
+  flex: none;
+}
+.cp-lhead a {
+  color: var(--k2-n500);
+  font-weight: 500;
+}
+.cp-lhead a[aria-current="true"] {
+  color: var(--k2-n950);
+}
+.cp-rscroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.cp-rrow {
+  display: grid;
+  grid-template-columns: 8px 84px 1fr auto 48px;
+  gap: 10px;
+  align-items: center;
+  height: 32px;
+  padding: 0 16px 0 24px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  font-variant-numeric: tabular-nums;
+}
+a.cp-rrow:hover {
+  background: var(--k2-n50);
+}
+.cp-rrow[aria-current="true"] {
+  background: var(--k2-n100);
+}
+.cp-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--k2-ok-dot);
+}
+.cp-dot[data-tone="bad"] {
+  background: var(--k2-bad-dot);
+}
+.cp-dot[data-tone="none"] {
+  background: var(--k2-n300);
+}
+.cp-dot[data-tone="run"] {
+  background: var(--cp-app);
+}
+.cp-rt {
+  white-space: nowrap;
+  color: var(--k2-text);
+}
+.cp-rg {
+  color: var(--k2-n500);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.cp-rw {
+  color: var(--k2-bad);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.cp-rd {
+  color: var(--k2-n500);
+  text-align: right;
+  white-space: nowrap;
+}
+/* A failed run and its sentence are one entry: no line between them, the line after the sentence. */
+.cp-rrow:has(+ .cp-rmsg) {
+  border-bottom: 0;
+}
+.cp-rmsg {
+  padding: 0 16px 8px 42px;
+  color: var(--k2-bad);
+  font: var(--k2-t-meta);
+  margin-top: -4px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+.cp-inset {
+  border-top: 1px solid var(--k2-line);
+}
+.cp-inset .cp-rrow {
+  padding-left: 0;
+  padding-right: 0;
+}
+.cp-inset .cp-rmsg {
+  padding-left: 18px;
+  padding-right: 0;
+}
+.cp-inset > :last-child,
+.cp-rscroll > :last-child,
+.cp-calls > :last-child {
+  border-bottom: 0;
+}
+.cp-more {
+  display: flex;
+  justify-content: center;
+  padding: 10px 16px;
+}
+.cp-none {
+  padding: 16px 24px;
+  color: var(--k2-n500);
+}
+.cp-dsec {
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--k2-line);
+}
+.cp-dsec:last-child {
+  border-bottom: 0;
+}
+.cp-dsec h3 {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0 0 6px;
+  color: var(--k2-n950);
+}
+.cp-dsec h3 .cp-c {
+  font-weight: 400;
+  color: var(--k2-n500);
+}
+.cp-dtop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cp-dtop h3 {
+  font-size: 15px;
+  margin: 0;
+}
+.cp-dfacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font: var(--k2-t-meta);
+  color: var(--k2-n600);
+  margin-top: 6px;
+}
+.cp-dfacts b {
+  font-weight: 500;
+  color: var(--k2-n800);
+}
+.cp-did {
+  margin-top: 6px;
+  padding-left: 18px;
+  color: var(--k2-n800);
+}
+.cp-calls .cp-rrow {
+  grid-template-columns: 8px 64px 1fr auto;
+  padding: 0;
+}
+.cp-calls .cp-rg {
+  color: var(--k2-n800);
+}
+.cp-back {
+  display: none;
+}
+
+/* ── code: numbered lines, read only ── */
+.cp-code {
+  margin: 0;
+  padding: 12px 0;
+  font-family: var(--cp-mono);
+  font-size: 12.5px;
+  line-height: 1.65;
+  overflow: auto;
+  counter-reset: ln;
+}
+.cp-code > div {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  white-space: pre;
+}
+.cp-code > div::before {
+  counter-increment: ln;
+  content: counter(ln);
+  text-align: right;
+  padding-right: 16px;
+  color: var(--k2-n400);
+  user-select: none;
+}
+.cp-code .hl-keyword {
+  color: #7c3aed;
+}
+.cp-code .hl-string {
+  color: #047857;
+}
+.cp-code .hl-comment {
+  color: var(--k2-n500);
+}
+.cp-code .hl-number {
+  color: #b45309;
+}
+.cp-dsec .cp-code {
+  padding: 0;
+}
+
+/* ── files: the tree and one file ── */
+.cp-repo {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  flex: 1;
+  min-height: 0;
+}
+.cp-tree {
+  border-right: 1px solid var(--k2-line);
+  padding: 10px 8px;
+  overflow: auto;
+}
+.cp-tree a,
+.cp-tree span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 7px;
+  color: var(--k2-n800);
+  white-space: nowrap;
+}
+.cp-tree i {
+  font-size: 15px;
+  color: var(--k2-n500);
+}
+.cp-tree a[aria-current="page"] {
+  background: var(--cp-tint2);
+  color: var(--cp-ink);
+  font-weight: 500;
+}
+.cp-fileview {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.cp-fbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px 8px 20px;
+  border-bottom: 1px solid var(--k2-line);
+  min-height: 48px;
+  flex: none;
+}
+.cp-fbar .cp-path {
+  font-family: var(--cp-mono);
+  font-size: 12px;
+  color: var(--cp-n700);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.cp-fbar .cp-path b {
+  color: var(--k2-n950);
+  font-weight: 500;
+}
+.cp-fileview > .cp-code,
+.cp-fileview > .cp-diff {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.cp-only-phone {
+  display: none;
+}
+
+/* ── empty and failed states ── */
+.cp-empty {
+  padding: 56px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 560px;
+}
+.cp-empty .cp-ic {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--k2-n100);
+  display: grid;
+  place-items: center;
+  font-size: 19px;
+  color: var(--cp-n700);
+}
+.cp-empty[data-tone="bad"] .cp-ic {
+  background: var(--k2-bad-tint);
+  color: var(--k2-bad);
+}
+.cp-empty .cp-t1 {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--k2-n950);
+}
+.cp-empty .cp-t2 {
+  color: var(--k2-n600);
+}
+.cp-sugg {
+  display: flex;
+  flex-direction: column;
+  margin: 4px 0 6px;
+  align-self: stretch;
+}
+.cp-sugg button {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 7px 0;
+  border: 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  background: none;
+  color: var(--k2-n800);
+  cursor: pointer;
+  text-align: left;
+}
+.cp-sugg button:last-child {
+  border-bottom: 0;
+}
+.cp-sugg i {
+  color: var(--k2-n400);
+  font-size: 15px;
+  margin-top: 2px;
+}
+.cp-sugg button:hover {
+  color: var(--k2-blue-ink);
+}
+
+/* ── the list of all Code projects (Gustav › Code) ── */
+.cp-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 24px;
+  border-bottom: 1px solid var(--k2-line);
+  flex: none;
+}
+.cp-bar .cp-stmt {
+  font-weight: 500;
+}
+.cp-grp td {
+  padding-top: 18px;
+  color: var(--k2-n500);
+  font: var(--k2-t-meta);
+  font-weight: 500;
+}
+.cp-grp .cp-c {
+  font-weight: 400;
+}
+.cp-err {
+  color: var(--k2-bad);
+  margin-top: 2px;
+}
+.cp-plist {
+  display: none;
+}
+.cp-plist-h {
+  padding: 14px 16px 4px;
+  color: var(--k2-n500);
+  font: var(--k2-t-meta);
+  font-weight: 500;
+}
+.cp-plist-h .cp-c {
+  font-weight: 400;
+}
+.cp-prow {
+  display: block;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+.cp-prow .cp-ttl {
+  display: block;
+  font-weight: 500;
+  color: var(--k2-n950);
+}
+.cp-block {
+  display: block;
+  margin-top: 2px;
+}
+.cp-prow:last-child {
+  border-bottom: 0;
+}
+.cp-prow-line {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+
+@container cp (max-width: 640px) {
+  .cp-head {
+    padding: 14px 16px 0;
+  }
+  .cp-head h1 {
+    font-size: 18px;
+  }
+  /* The head's buttons keep their sign; their words stay for assistive technology only. */
+  .cp-acts .cp-lb {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .cp-facts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px 16px;
+  }
+  .cp-cols {
+    display: block;
+  }
+  .cp-ctx {
+    width: auto;
+    border-left: 0;
+    border-top: 1px solid var(--k2-line);
+  }
+  .cp-ctx .cp-sec,
+  .cp-sec {
+    padding: 18px 16px;
+  }
+  .cp-bar {
+    padding: 8px 16px;
+  }
+  .cp-full .cp-t {
+    display: none;
+  }
+  .cp-plist {
+    display: block;
+  }
+  .cp-hide-phone {
+    display: none !important;
+  }
+  .cp-only-phone {
+    display: inline-flex;
+  }
+  .cp-repo {
+    display: flex;
+    flex-direction: column;
+  }
+  .cp-tree {
+    display: none;
+  }
+  .cp-fbar {
+    padding: 8px 16px;
+    flex-wrap: wrap;
+  }
+  .cp-code > div {
+    grid-template-columns: 36px 1fr;
+  }
+  .cp-code > div::before {
+    padding-right: 10px;
+  }
+  .cp-empty {
+    padding: 40px 16px;
+  }
+  .cp-runs {
+    display: flex;
+    flex-direction: column;
+  }
+  .cp-rleft {
+    border-right: 0;
+    flex: 1;
+  }
+  .cp-rright {
+    display: none;
+  }
+  .cp-rrow {
+    grid-template-columns: 8px 76px 1fr auto 40px;
+    height: 36px;
+    padding: 0 16px;
+  }
+  .cp-rmsg {
+    padding-left: 34px;
+  }
+  .cp-lhead {
+    padding: 0 16px;
+  }
+  .cp-dsec {
+    padding: 14px 16px;
+  }
+  .cp-calls .cp-rrow {
+    grid-template-columns: 8px 56px 1fr;
+    height: auto;
+    padding: 8px 0;
+    row-gap: 2px;
+    align-items: start;
+  }
+  .cp-calls .cp-rrow .cp-dot {
+    margin-top: 6px;
+  }
+  .cp-calls .cp-rrow .cp-rg {
+    white-space: normal;
+  }
+  .cp-calls .cp-rrow > :last-child {
+    grid-column: 3;
+    text-align: left;
+  }
+  /* A chosen run is the second step: the head and the list step aside, a way back leads to them. */
+  .cp-chartsec {
+    padding: 14px 16px 10px;
+  }
+  .cp-legend {
+    gap: 10px;
+  }
+  .cp[data-step="run"] .cp-head,
+  .cp[data-step="run"] .cp-chartsec,
+  .cp[data-step="run"] .cp-rleft {
+    display: none;
+  }
+  .cp[data-step="run"] .cp-rright {
+    display: block;
+    flex: 1;
+  }
+  .cp[data-step="run"] .cp-back {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 44px;
+    padding: 0 16px;
+    font-weight: 500;
+    border-bottom: 1px solid var(--k2-line);
+  }
+}

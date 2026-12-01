@@ -16,14 +16,23 @@ Open orders of a workshop: the sidebar holds the app's places, the head holds th
 
 The workspace decides from its own width, on the server's page too, so nothing jumps when the page comes alive. Switch the example to 1024 and 390 px to see each.
 
-- **Tablet:** where the sidebar at its default width does not fit beside every column at its minimum, it becomes a drawer behind a button at the start of the head. A declared `detail` counts also while it is closed, so the sidebar does not jump when an entry opens.
+- **Tablet:** where the sidebar at its default width does not fit beside every column at its minimum, it becomes a drawer behind a button at the start of the head. A workspace without a head draws no row for that button: it stands at the start of the first column's head or status row, which moves its content past it. A declared `detail` counts also while it is closed, so the sidebar does not jump when an entry opens.
 - **Context column:** in a split of one main column and a `Pane side` after it, the context stands beside only where the split holds both at their default widths. With less it gives way to the end of the main column at its full width, and the split scrolls in one piece: the main column is never squeezed, and nothing hides. `side={{ from: 1400 }}` asks for a large screen (a table that needs its room). It needs no room of the workspace, so the sidebar never becomes a drawer for it. A list, its reader and an info column stay beside each other as before. Put `side` on the inner column only: an outer `Pane detail` with `side` becomes the list's context column and moves under the list. A split with no measuring place above it (in a dialog, a sidebar, outside a `Workspace`) never gives way.
 - **A split inside a column:** a column whose content is a split (a list of folders beside the files) asks the workspace for what the panes of that split need beside each other, so the sidebar becomes a drawer before the split runs past the window. A detail in it counts through the workspace's `detail`, open or closed (Files: `detail={320}`), so the sidebar does not jump when it opens. What stands in a dialog or a popover asks the workspace behind it for no room.
+- **Across list and detail:** `top` holds what belongs to the page as a whole, such as the figure of a mirror with its last sync and its exceptions. It stands under the head and spans every column, so it keeps its place and its width when an entry opens beside the list; a line parts it from the columns. On the phone it scrolls away with the list and gives way while an open entry is the page.
 - **A detail that grows:** the same part inside a `Pane detail`, under its one head: what it is on the left, who and what happened in a `Pane side` on the right. From a window of ~1680 px beside a list of 640 px it stands in two columns, below that in reading order.
-- **Phone (below 768 px):** the sidebar leaves, and every head action stays (`keep` is deprecated and changes nothing). The main action floats at the bottom right from `Workspace primary`; its twin in the head carries `floats` and leaves the head there. A head gives way only when it holds nothing but where the page stands: its path, its search and that twin. Any other control, such as a menu "…", keeps the head at its height. The list is the page; an open entry is a page of its own.
+- **Phone (below 768 px):** the sidebar leaves, and every head action stays (`keep` is deprecated and changes nothing). The main action floats at the bottom right from `Workspace primary`; its twin in the head or in a status row carries `floats` and leaves there. A head gives way only when it holds nothing but where the page stands: its path, its search and that twin. Any other control, such as a menu "…", keeps the head at its height. The list is the page; an open entry is a page of its own.
 - **One way back:** on the phone, the open entry's `Pane back` is the one way back to the list, with the list's address as `href`. Mark the close × of its head `Button closes`: it gives way there, so there are never two.
+- **Details as a sheet:** a detail that belongs to what stays beside it, such as a note's details, takes `phone="sheet"`: on the phone it opens as a sheet over the note instead of a page of its own. The note stays in sight behind it, dimmed, with its head; the sheet starts 14 px below the top with a grip and scrolls inside. A swipe down, a tap on the dimmed note, Escape and its head's × (`closes`, which stays here) all take its `back`, and while it is open the focus stays inside. It is a sheet from the server's first picture, so nothing moves when the page wakes; on a wide screen it is the detail beside as before.
 - **Narrow head:** below 600 px a head control with a symbol keeps only the symbol; its words stay its name. A menu keeps its chevron.
 - **The bar names the page:** a pane with `back` and no `head` of its own, such as an editor whose name stood in the workspace's head, shows its `label` after the way back on the phone: "‹ Werkstatt  Notizen.md". The way back takes at most half the bar and is cut first; its whole name stays its hint.
+
+## No head without a reason
+
+A head stands above the columns only when it adds something: the views of a list, the identity of a record with its facts or tabs, a list's filters and order. Where it would only say where the page stands, with a search and the main action, leave `head` out: the current row in the sidebar shows the place, and the workspace draws no head row on any width.
+
+- The main action and the app's search stand at the top of the sidebar, as symbols at the end of the app's name: `Nav primary` and `Nav actions`. The search opens Cloud's search with the app as its scope (`requestGlobalSearch({ scope })` from `@k2b/cloud`), never a field of its own.
+- On the phone the sidebar leaves: `Workspace primary` floats, and the shell's search stands for the app's. Pass the main action to both.
 
 ## Tabs or path?
 
@@ -32,6 +41,7 @@ The workspace decides from its own width, on the server's page too, so nothing j
 - Views of the same thing: "Offen", "Diese Woche", "Erledigt", or the areas of a record.
 - They stand in the head `Bar start` beside the actions, or as the `head` of a `Pane`.
 - A tab without room hides whole and joins the menu tab ("Weitere"); its focus moves to the menu tab, never to the page.
+- The open tab stays on the line; it moves up beside the tabs that leave it room. Only where not even it has room does the menu tab stand for it.
 
 ### Path
 
@@ -40,6 +50,7 @@ The workspace decides from its own width, on the server's page too, so nothing j
 - Without room the places before the page shorten first, each down to its own width or 12 characters; the page itself shortens last, with "…".
 - When the places do not fit even at that least, they go into a "…" that opens them as a menu: first the ones between the first place and the parent (from four places on), then all of them. The server sends every place, shortened; only a path without room even so folds, once, in the browser.
 - On the phone the head with a path is hidden, and the shell's bar names the page.
+- In an `Inline` with a chip after it (a folder's sharing) the path behaves the same; on the phone it gives way there too while the chip stays.
 
 ## Parts
 
@@ -57,9 +68,19 @@ With `accent={pageAccent(color)}` the page speaks in a colour from data instead 
 
 A column that scrolls, with no padding: a head, a status that stays, a `width` inside a split, and `detail`, `back` (on a wide screen too with `wideBack`) and `side`.
 
-A pane's `head` and its toolbar (a `StatusRow` or `FilterBar` as its `status`) are one block: the head's `Bar` stands the toolbar between its start and its end, with no line between them, one line under the block, and the two rows close together. Where the pane is 1200 px or wider, they stand in one row: the path, then the filters and how the list shows, then the head's actions; the Tab key follows that order. A head of actions only (a `Bar` without `start`) always shares the toolbar's row. Any other status, such as the state of an open entry, keeps its own row under the head. So give the head of a list's pane to the pane (`Pane head`), not to the workspace, when the pane has a `status`. The head's search is `HeadSearch` in the head's `end`, with a `label`: it stands as its symbol, named by its label, and opens over its neighbours when pressed or with "/". Its words keep it open in the row, and Escape leaves it with its words. Its code comes with it, so a page whose heads have no search loads none of it. A row keeps its height when it carries a deed: on one line the time stands at the end and the deed after it; on the phone the deed takes the row under the text.
+A pane's `head` and its toolbar (a `StatusRow` or `FilterBar` as its `status`) are one block: the head's `Bar` stands the toolbar between its start and its end, with no line between them, one line under the block, and the two rows close together. Where the pane is 1080 px or wider (a window of 1440 px with the sidebar open), they stand in one row: the path, then the filters and how the list shows, then the head's actions; the Tab key follows that order. A head of actions only (a `Bar` without `start`) always shares the toolbar's row. Any other status, such as the state of an open entry, keeps its own row under the head. So give the head of a list's pane to the pane (`Pane head`), not to the workspace, when the pane has a `status`. The head's search is `HeadSearch` in the head's `end`, with a `label`: it stands as its symbol, named by its label, and opens over its neighbours when pressed or with "/". Its words keep it open in the row, and Escape leaves it with its words. Its code comes with it, so a page whose heads have no search loads none of it. A row keeps its height when it carries a deed: on one line the time stands at the end and the deed after it; on the phone the deed takes the row under the text.
+
+`print` makes the pane what the page prints, such as the open conversation of a reader. On paper the pane stands alone at its full length, with its head's title, its status and its content. The page around it does not print, also outside the v2 scope (a shell, toasts, a dialog). Its controls do not print: buttons and menus, fields, the way back, tabs, chips that only act, and the filter bar's deeds. Rows and notices stay whole on a page, and paper is light, also from a dark page: v2's dark theme is for the screen only. Any print prints the pane: an app's "Print" button only calls `window.print()`, and Ctrl+P or the browser's menu do the same. One pane of a page has `print`. It changes nothing on screen. Content that is folded away, such as older messages, does not print by itself: show it from `beforeprint` to `afterprint`. A virtualized list must render all its rows when printing; `VirtualFeed` does not yet ([#4620](https://github.com/k2b-dev/cloud/issues/4620)).
 
 <Props of="Pane" />
+
+### Board
+
+Tiles of an overview that the person arranges, such as the widgets of a start page: each tile a framed block with its mark, name and source in its head, "↗" to its own page, and its content below (a `List`, `Facts`, `Text`, or a state: `Loading`, `Failed`, `Empty`). A tile is `small` (one column), `medium` (two) or `large` (two columns and two rows); a row is 172 px, and the rows of a `List` in a tile are 38 px, so a tile of one row height holds three of them with their actions. The board has four columns from about 960 px, two below; on the phone a medium or large tile takes the whole width, two small ones stand side by side, and each is as high as its content. The board stands directly in its `Pane` and fills it on a quiet ground.
+
+With `arrange` the board is arranged: each tile gets its grip, its sizes (S, M, L, as many as it offers), "Einstellen" where it has `onSettings`, and ← → ×; its content rests. Tiles move by drag at the grip (touch too), or on the keyboard: Space lifts the tile in focus, the arrows move it, Space drops it, Escape puts it back, Delete removes it. Every step is announced. The board holds no order of its own: `onOrder`, `onSize` and `onRemove` report each change, and the page saves. A long press on a tile while it is not arranged calls `onArrange`. Arranging moves no tile. `empty` stands in the board's room when it has no tiles: a sign, a title, one sentence and the way to add. `foot` holds quiet things under the tiles, such as legal links in an `Inline`. `BoardSizes` is the same S M L choice for a place that offers a tile before it stands on the board, such as a row of a widget gallery. Its code comes with it, so a page without a board loads none of its drag and drop.
+
+<Props of="Board BoardTile BoardArrange BoardSizes" />
 
 ### Bar
 
@@ -96,7 +117,7 @@ Until they are fixed, use the nearest part and write `// k2b-ui gap: …` at tha
 
 ### Do
 
-- Put the app's places in `Nav`, its views in `Tabs`, and its main action in the head and in `Workspace primary`.
+- Put the app's places in `Nav` and its views in `Tabs`. The main actions follow one rule: creating something new is `Nav primary` (with `Workspace primary` for the phone), never a button in a head; an open object's main deed is the one filled button in its head with `floats` (and `Workspace primary` while it is the phone's page).
 - Render the detail only while the address names an entry, and give its `back` the list's address.
 - Declare `detail` and `detailEmpty` on the workspace when a detail opens beside the list. While nothing is open, `detailEmpty` may carry a `hero`: a picture of the place as a whole, such as a [`Heat`](/en/ui/v2/content) of the mails received per day with a line that sums it up.
 - Give a long list a `scrollKey`, so back and forward return to where it was.

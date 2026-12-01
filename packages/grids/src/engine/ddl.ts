@@ -1,0 +1,458 @@
+import { conditionSql, formulaSql } from "./formula";
+import { type BaseSchema, type Field, type ListField, stored, type Table } from "./model";
+import type { Statement } from "./store";
+
+/** Running numbers are never deleted by a write; only a schema change removing their table drops them (trusted). */
+export const SEQUENCES_KEEP =
+  "CREATE TRIGGER grids_sequences_keep BEFORE DELETE ON grids_sequences BEGIN SELECT RAISE(ABORT, 'grids:sequence'); END";
+
+/**
+ * Everything Grids needs lives in the base file. rsql reserves "_" names, so
+ * Grids reserves "grids_" and never lets a table or field start with it.
+ */
+export const metaTables: string[] = [
+  `CREATE TABLE grids_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT`,
+  // One row. Each Grids transaction sets the actor first and clears it last, so
+  // triggers know who writes and a write without an actor is refused.
+  `CREATE TABLE grids_context (id INTEGER PRIMARY KEY CHECK (id = 1), actor TEXT, now TEXT) STRICT`,
+  `INSERT INTO grids_context (id) VALUES (1)`,
+  `CREATE TABLE grids_sequences (name TEXT PRIMARY KEY, prefix TEXT NOT NULL, width INTEGER NOT NULL, next INTEGER NOT NULL CHECK (next >= 1)) STRICT`,
+  `CREATE TABLE grids_migrations (version INTEGER PRIMARY KEY, at TEXT NOT NULL, actor TEXT NOT NULL, steps TEXT NOT NULL CHECK (json_valid(steps)), report TEXT NOT NULL CHECK (json_valid(report))) STRICT`,
+  `CREATE TABLE grids_views (id INTEGER PRIMARY KEY CHECK (id > 0), table_name TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('table','tiles','calendar')), config TEXT NOT NULL CHECK (json_valid(config)), UNIQUE (table_name, name)) STRICT`,
+  `CREATE TABLE grids_audit (id INTEGER PRIMARY KEY CHECK (id > 0), at TEXT NOT NULL, actor TEXT NOT NULL, table_name TEXT NOT NULL, row_id INTEGER NOT NULL, op TEXT NOT NULL CHECK (op IN ('insert','update','delete')), before TEXT, after TEXT) STRICT`,
+  `CREATE INDEX grids_audit_row ON grids_audit (table_name, row_id, id)`,
+  // A schema change writes its record first, with a recount taken inside the same transaction.
+  `CREATE TRIGGER grids_migrations_recheck BEFORE INSERT ON grids_migrations WHEN json_extract(NEW.report, '$.recheck.blocked') > 0 BEGIN SELECT RAISE(ABORT, 'grids:blocked'); END`,
+  `CREATE TRIGGER grids_migrations_values BEFORE INSERT ON grids_migrations WHEN json_extract(NEW.report, '$.recheck.failed') > 0 BEGIN SELECT RAISE(ABORT, 'grids:conversion'); END`,
+  `CREATE TRIGGER grids_migrations_rows BEFORE UPDATE ON grids_migrations WHEN json_extract(NEW.report, '$.recheck.rows') > 0 BEGIN SELECT RAISE(ABORT, 'grids:schema_rows'); END`,
+  `CREATE TRIGGER grids_audit_no_replace BEFORE INSERT ON grids_audit WHEN NEW.id > 0 AND EXISTS (SELECT 1 FROM grids_audit WHERE id = NEW.id) BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
+  `CREATE TRIGGER grids_sequences_insert BEFORE INSERT ON grids_sequences WHEN EXISTS (SELECT 1 FROM grids_sequences WHERE name = NEW.name) BEGIN SELECT RAISE(ABORT, 'grids:sequence'); END`,
+  `CREATE TRIGGER grids_sequences_advance BEFORE UPDATE ON grids_sequences WHEN NEW.name IS NOT OLD.name OR NEW.prefix IS NOT OLD.prefix OR NEW.width IS NOT OLD.width OR NEW.next IS NOT OLD.next + 1 BEGIN SELECT RAISE(ABORT, 'grids:sequence'); END`,
+  SEQUENCES_KEEP,
+  `CREATE TRIGGER grids_audit_no_update BEFORE UPDATE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
+  `CREATE TRIGGER grids_audit_no_delete BEFORE DELETE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
+];
+
+const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
+const lit = (text: string) => `'${text.replace(/'/g, "''")}'`;
+const ctx = (col: string) => `(SELECT ${col} FROM grids_context WHERE id = 1)`;
+
+/** Columns every table has. `revision` counts writes, so a write based on an older read is refused. */
+export const systemColumns = ["id", "created_at", "created_by", "updated_at", "updated_by", "revision"];
+const finaliseColumns = ["state", "finalised_at", "finalised_by"];
+
+/**
+ * Column definition: the STRICT type, a reference and the defaults a list needs; nothing else. Every rule a field
+ * carries (required, length, minimum, options, formula, ...) is a generated trigger (`rowRules`), and uniqueness an
+ * index, because SQLite can change a column constraint only by rebuilding the table, which rsql refuses for a table
+ * other tables point to. Triggers and indexes are recreated on every schema change.
+ */
+export function columnDef(f: Field, table: Table): string | null {
+  if (!stored(table, f)) return null;
+  const c = q(f.name);
+  switch (f.type) {
+    case "integer":
+    case "decimal":
+    case "money":
+    case "boolean":
+      return `${c} INTEGER`;
+    case "sum":
+      return `${c} INTEGER NOT NULL DEFAULT 0`;
+    case "reference":
+      return `${c} INTEGER REFERENCES ${q(f.table)} (id) DEFERRABLE INITIALLY DEFERRED`;
+    case "person":
+      return f.multiple ? `${c} TEXT NOT NULL DEFAULT '[]'` : `${c} TEXT`;
+    case "list":
+      return `${c} TEXT NOT NULL DEFAULT '[]'`;
+    case "refsum":
+      return null;
+    default:
+      return `${c} TEXT`;
+  }
+}
+
+/** A JSON array in a column; anything else is no list. */
+const jsonArray = (x: string) => `(json_valid(${x}) AND json_type(${x}) = 'array')`;
+
+/**
+ * Every rule of a row as `bad`, an expression true when the row breaks it, with the code the write is refused
+ * with. Triggers raise them (`row` = NEW) and import counts them over stored rows (`row` = r), from the same text.
+ * As with CHECK, a rule whose expression is NULL (an empty field) does not refuse the row.
+ */
+export function rowRules(t: Table, row: string): { code: string; bad: string }[] {
+  const col = (name: string) => `${row}.${q(name)}`;
+  const out: { code: string; bad: string }[] = [];
+  for (const f of t.fields) {
+    if (!stored(t, f)) continue;
+    const c = col(f.name);
+    if (f.required) out.push({ code: "required", bad: `${c} IS NULL` });
+    switch (f.type) {
+      case "text":
+        if (f.maxLength) out.push({ code: "check", bad: `length(${c}) > ${f.maxLength}` });
+        break;
+      case "integer":
+        if (f.min !== undefined) out.push({ code: "check", bad: `${c} < ${f.min}` });
+        break;
+      case "decimal":
+        if (f.min !== undefined) out.push({ code: "check", bad: `${c} < ${scaled(f.min, f.scale)}` });
+        break;
+      case "date":
+        out.push({
+          code: "check",
+          bad: f.time
+            ? `${c} IS NOT NULL AND ${c} IS NOT strftime('%Y-%m-%dT%H:%M:%SZ', ${c})`
+            : `${c} IS NOT NULL AND ${c} IS NOT date(${c})`,
+        });
+        break;
+      case "boolean":
+        out.push({ code: "check", bad: `${c} NOT IN (0, 1)` });
+        break;
+      case "select":
+        out.push({ code: "check", bad: `${c} IS NOT NULL AND ${c} NOT IN (${f.options.map(lit).join(", ")})` });
+        break;
+      case "person":
+        out.push(
+          f.multiple
+            ? { code: `person_${f.name}`, bad: `CASE WHEN ${jsonArray(c)} THEN ${personListBad(f.name, row)} ELSE 1 END` }
+            : { code: "check", bad: `${c} IS NOT NULL AND NOT ${personOk(c)}` },
+        );
+        break;
+      case "list":
+        out.push({
+          code: `list_${f.name}`,
+          bad: `CASE WHEN ${jsonArray(c)} AND json_array_length(${c}) <= ${f.maxItems} THEN (${listElementChecks(f, row).join(" OR ")}) ELSE 1 END`,
+        });
+        break;
+    }
+    // Same-row formulas compiled to integer SQL: the stored value must equal the formula on every write path.
+    if (f.type !== "list") {
+      const expr = formulaSql(f, t.fields as (Field | ListField)[], col);
+      if (expr) out.push({ code: "check", bad: `${c} IS NOT ${expr}` });
+    }
+  }
+  for (const rule of t.rules.checks ?? [])
+    out.push({ code: `check:rule_${rule.name}`, bad: `NOT ${conditionSql(rule.when, t.fields, col)}` });
+  const fin = t.rules.finalise;
+  if (fin) {
+    const seq = col(fin.sequenceField);
+    const [state, by, at] = [col("state"), col("finalised_by"), col("finalised_at")];
+    out.push({
+      code: "check",
+      bad: `${state} NOT IN ('draft', 'final') OR NOT ((${state} = 'final' AND ${seq} IS NOT NULL AND ${by} IS NOT NULL AND ${at} IS NOT NULL) OR (${state} = 'draft' AND ${seq} IS NULL AND ${by} IS NULL AND ${at} IS NULL))`,
+    });
+  }
+  return out;
+}
+
+/** One JSON-list element check per declared sub-field, evaluated over json_each. */
+function listElementChecks(list: { name: string; fields: ListField[] }, row = "NEW"): string[] {
+  const at = (name: string) => `json_extract(j.value, ${lit(`$.${name}`)})`;
+  // List-row formulas compiled to integer SQL: a wrong or overflowing value is refused.
+  const formulas = list.fields.flatMap((f) => {
+    const expr = formulaSql(f, list.fields, at);
+    return expr ? [`EXISTS (SELECT 1 FROM json_each(${row}.${q(list.name)}) j WHERE ${at(f.name)} IS NOT ${expr})`] : [];
+  });
+  return [
+    ...formulas,
+    ...list.fields.map((f) => {
+      const v = `json_extract(j.value, ${lit(`$.${f.name}`)})`;
+      const t = `json_type(j.value, ${lit(`$.${f.name}`)})`;
+      const req = f.required ? `${t} IS NULL OR ` : `${t} IS NOT NULL AND `;
+      const typed =
+        f.type === "text"
+          ? `${t} IS NOT 'text'${f.maxLength ? ` OR length(${v}) > ${f.maxLength}` : ""}${f.required ? ` OR ${v} = ''` : ""}`
+          : f.type === "select"
+            ? `${v} NOT IN (${f.options.map(lit).join(", ")})`
+            : `${t} IS NOT 'integer'`;
+      return `EXISTS (SELECT 1 FROM json_each(${row}.${q(list.name)}) j WHERE json_type(j.value) IS NOT 'object' OR ${req}(${typed}))`;
+    }),
+  ];
+}
+
+const personOk = (x: string) =>
+  `((${x} GLOB 'account:?*' OR ${x} GLOB 'group:?*') AND length(${x}) <= 80 AND substr(${x}, instr(${x}, ':') + 1) NOT GLOB '*[^A-Za-z0-9_-]*')`;
+const personListBad = (name: string, row: string) =>
+  `(EXISTS (SELECT 1 FROM json_each(${row}.${q(name)}) j WHERE j.type IS NOT 'text' OR NOT ${personOk("j.value")}) OR (SELECT count(*) FROM json_each(${row}.${q(name)})) <> (SELECT count(DISTINCT value) FROM json_each(${row}.${q(name)})))`;
+
+/** A decimal text at a scale, as the stored integer (the schema guarantees it has at most `scale` places). */
+export function scaled(text: string, scale: number): string {
+  const [int, frac = ""] = text.replace(/^-/, "").split(".");
+  const digits = BigInt(`${int}${frac.padEnd(scale, "0")}`);
+  return String(text.startsWith("-") ? -digits : digits);
+}
+
+/** A reversal must point at a finalised original that is not itself a reversal, and negate its declared totals. */
+function reversalBad(t: Table, row: string): string {
+  const T = q(t.name);
+  const negated = t.rules
+    .reversal!.negate.map((f) => `${row}.${q(f)} IS NOT -(SELECT ${q(f)} FROM ${T} WHERE id = ${row}.reverses_id)`)
+    .join(" OR ");
+  return `${row}.reverses_id IS NOT NULL AND ((SELECT state FROM ${T} WHERE id = ${row}.reverses_id) IS NOT 'final' OR (SELECT reverses_id FROM ${T} WHERE id = ${row}.reverses_id) IS NOT NULL OR ${negated})`;
+}
+
+/**
+ * Rows of an imported file never pass through the insert and finalise triggers, so import
+ * re-checks what those triggers enforce, with the same expressions. Each query counts violations.
+ */
+export function importChecks(t: Table): { name: string; sql: string }[] {
+  const T = q(t.name);
+  const count = (name: string, where: string) => ({ name, sql: `SELECT count(*) AS n FROM ${T} r WHERE ${where}` });
+  const out: { name: string; sql: string }[] = [];
+  for (const rule of rowRules(t, "r")) out.push(count(`${t.name} ${rule.code}`, rule.bad));
+  const fin = t.rules.finalise;
+  if (fin) {
+    const seq = q(fin.sequenceField);
+    out.push(
+      count(
+        `${t.name} finalised`,
+        `r.state = 'final' AND (r.finalised_at IS NULL${(fin.requires ?? []).map((x) => ` OR r.${q(x)} IS NULL`).join("")})`,
+      ),
+    );
+    // Gapless: the finalised numbers are exactly prefix + 1 … next - 1, each once.
+    const name = lit(`${t.name}.${fin.sequenceField}`);
+    const s = `(SELECT prefix, width, next FROM grids_sequences WHERE name = ${name})`;
+    out.push({
+      name: `${t.name} numbers`,
+      sql: `SELECT (SELECT count(*) FROM ${T} WHERE state = 'final') IS NOT (SELECT next - 1 FROM ${s}) OR EXISTS (SELECT 1 FROM ${T} r, ${s} g WHERE r.state = 'final' AND r.${seq} IS NOT g.prefix || printf('%0' || g.width || 'd', CAST(substr(r.${seq}, length(g.prefix) + 1) AS INTEGER)) OR CAST(substr(r.${seq}, length(g.prefix) + 1) AS INTEGER) NOT BETWEEN 1 AND g.next - 1) AS n`,
+    });
+  }
+  if (t.rules.reversal) out.push(count(`${t.name} reversals`, reversalBad(t, "r")));
+  return out;
+}
+
+export function tableDdl(t: Table): string {
+  const cols = [
+    `id INTEGER PRIMARY KEY CHECK (id > 0)`,
+    `created_at TEXT NOT NULL`,
+    `created_by TEXT NOT NULL`,
+    `updated_at TEXT NOT NULL`,
+    `updated_by TEXT NOT NULL`,
+    `revision INTEGER NOT NULL DEFAULT 0 CHECK (revision >= 0)`,
+    ...t.fields.map((f) => columnDef(f, t)).filter((x): x is string => x !== null),
+  ];
+  if (t.rules.finalise) {
+    cols.push(`state TEXT NOT NULL DEFAULT 'draft'`, `finalised_at TEXT`, `finalised_by TEXT`);
+  }
+  return `CREATE TABLE ${q(t.name)} (\n  ${cols.join(",\n  ")}\n) STRICT`;
+}
+
+/** All triggers for one table, derived from metadata. Regenerated on every schema change. */
+export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql: string }[] {
+  const T = q(t.name);
+  const out: { name: string; sql: string }[] = [];
+  const add = (purpose: string, sql: string) =>
+    out.push({ name: `grids_${t.name}_${purpose}`, sql: sql.replace("$N", q(`grids_${t.name}_${purpose}`)) });
+  const actor = ctx("actor");
+  const now = ctx("now");
+
+  // Who and when: every write path must declare its actor; stamps cannot be forged.
+  add(
+    "ins_stamp",
+    `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN ${actor} IS NULL OR NEW.created_by IS NOT ${actor} OR NEW.updated_by IS NOT ${actor} OR NEW.created_at IS NOT ${now} OR NEW.updated_at IS NOT ${now} BEGIN SELECT RAISE(ABORT, 'grids:stamp'); END`,
+  );
+  add(
+    "upd_stamp",
+    `CREATE TRIGGER $N BEFORE UPDATE ON ${T} WHEN ${actor} IS NULL OR NEW.id IS NOT OLD.id OR NEW.created_by IS NOT OLD.created_by OR NEW.created_at IS NOT OLD.created_at OR NEW.updated_by IS NOT ${actor} OR NEW.updated_at IS NOT ${now} OR NEW.revision IS NOT OLD.revision + 1 BEGIN SELECT RAISE(ABORT, 'grids:stamp'); END`,
+  );
+  add("del_actor", `CREATE TRIGGER $N BEFORE DELETE ON ${T} WHEN ${actor} IS NULL BEGIN SELECT RAISE(ABORT, 'grids:stamp'); END`);
+
+  // INSERT OR REPLACE and UPDATE OR REPLACE would delete a conflicting row without its delete triggers
+  // (lock, audit). Every conflict is refused before SQLite could resolve it that way.
+  const unique = uniqueColumns(t).map(q);
+  const same = (o: string) => unique.map((c) => ` OR ${o}.${c} = NEW.${c}`).join("");
+  add(
+    "uniq_ins",
+    `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN EXISTS (SELECT 1 FROM ${T} o WHERE (NEW.id > 0 AND o.id = NEW.id)${same("o")}) BEGIN SELECT RAISE(ABORT, 'grids:unique'); END`,
+  );
+  if (unique.length)
+    add(
+      "uniq_upd",
+      `CREATE TRIGGER $N BEFORE UPDATE ON ${T} WHEN EXISTS (SELECT 1 FROM ${T} o WHERE o.id IS NOT OLD.id AND (0${same("o")})) BEGIN SELECT RAISE(ABORT, 'grids:unique'); END`,
+    );
+
+  // Every row rule in one insert and one update trigger: the first broken rule names the refusal.
+  const rules = rowRules(t, "NEW");
+  if (rules.length) {
+    const raise = `SELECT CASE ${rules.map((r) => `WHEN ${r.bad} THEN RAISE(ABORT, ${lit(`grids:${r.code}`)})`).join(" ")} END;`;
+    add("rules_ins", `CREATE TRIGGER $N BEFORE INSERT ON ${T} BEGIN ${raise} END`);
+    add("rules_upd", `CREATE TRIGGER $N BEFORE UPDATE ON ${T} BEGIN ${raise} END`);
+  }
+
+  // Summe über Verweis: the parent keeps a side row; child writes move it by the delta.
+  const refsums = t.fields.filter((f): f is Extract<Field, { type: "refsum" }> => f.type === "refsum");
+  if (refsums.length) {
+    const side = q(`grids_sums_${t.name}`);
+    add("sums_ins", `CREATE TRIGGER $N AFTER INSERT ON ${T} BEGIN INSERT INTO ${side} (id) VALUES (NEW.id); END`);
+    add("sums_del", `CREATE TRIGGER $N AFTER DELETE ON ${T} BEGIN DELETE FROM ${side} WHERE id = OLD.id; END`);
+  }
+  for (const parent of schema.tables)
+    for (const s of parent.fields)
+      if (s.type === "refsum" && s.table === t.name) {
+        const side = q(`grids_sums_${parent.name}`);
+        const col = q(s.name);
+        const move = (row: "NEW" | "OLD", sign: string) =>
+          `UPDATE ${side} SET ${col} = ${col} ${sign} coalesce(${row}.${q(s.of)}, 0) WHERE id = ${row}.${q(s.ref)};`;
+        const p = `${parent.name}_${s.name}`;
+        add(`ref_${p}_ins`, `CREATE TRIGGER $N AFTER INSERT ON ${T} BEGIN ${move("NEW", "+")} END`);
+        add(`ref_${p}_del`, `CREATE TRIGGER $N AFTER DELETE ON ${T} BEGIN ${move("OLD", "-")} END`);
+        add(
+          `ref_${p}_upd`,
+          `CREATE TRIGGER $N AFTER UPDATE OF ${q(s.of)}, ${q(s.ref)} ON ${T} BEGIN ${move("OLD", "-")} ${move("NEW", "+")} END`,
+        );
+      }
+
+  // Summe: the stored total always equals the exact integer sum of its list.
+  const sums = t.fields.filter((f): f is Extract<Field, { type: "sum" }> => f.type === "sum");
+  if (sums.length) {
+    const bad = sums
+      .map(
+        (s) =>
+          `NEW.${q(s.name)} IS NOT coalesce((SELECT sum(json_extract(j.value, ${lit(`$.${s.of}`)})) FROM json_each(NEW.${q(s.list)}) j), 0)`,
+      )
+      .join(" OR ");
+    add("sum_ins", `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN ${bad} BEGIN SELECT RAISE(ABORT, 'grids:sum'); END`);
+    add("sum_upd", `CREATE TRIGGER $N BEFORE UPDATE ON ${T} WHEN ${bad} BEGIN SELECT RAISE(ABORT, 'grids:sum'); END`);
+  }
+
+  const fin = t.rules.finalise;
+  if (fin) {
+    const seqName = lit(`${t.name}.${fin.sequenceField}`);
+    const seq = q(fin.sequenceField);
+    const expected = `(SELECT prefix || printf('%0' || width || 'd', next) FROM grids_sequences WHERE name = ${seqName})`;
+    // Finalised records are locked: no update, no delete, on every write path.
+    add("lock_upd", `CREATE TRIGGER $N BEFORE UPDATE ON ${T} WHEN OLD.state = 'final' BEGIN SELECT RAISE(ABORT, 'grids:locked'); END`);
+    add("lock_del", `CREATE TRIGGER $N BEFORE DELETE ON ${T} WHEN OLD.state = 'final' BEGIN SELECT RAISE(ABORT, 'grids:locked'); END`);
+    add(
+      "ins_draft",
+      `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN NEW.state IS NOT 'draft' OR NEW.${seq} IS NOT NULL BEGIN SELECT RAISE(ABORT, 'grids:insert_final'); END`,
+    );
+    // Finalising takes exactly the next number; the AFTER trigger advances it. No gaps, no reuse.
+    add(
+      "fin_number",
+      `CREATE TRIGGER $N BEFORE UPDATE OF state ON ${T} WHEN OLD.state = 'draft' AND NEW.state = 'final' AND (NEW.${seq} IS NOT ${expected} OR NEW.finalised_by IS NOT ${actor} OR NEW.finalised_at IS NOT ${now}) BEGIN SELECT RAISE(ABORT, 'grids:number'); END`,
+    );
+    if (fin.requires?.length)
+      add(
+        "fin_requires",
+        `CREATE TRIGGER $N BEFORE UPDATE OF state ON ${T} WHEN OLD.state = 'draft' AND NEW.state = 'final' AND (${fin.requires.map((r) => `NEW.${q(r)} IS NULL`).join(" OR ")}) BEGIN SELECT RAISE(ABORT, 'grids:required_before_finalise'); END`,
+      );
+    add(
+      "fin_advance",
+      `CREATE TRIGGER $N AFTER UPDATE OF state ON ${T} WHEN OLD.state = 'draft' AND NEW.state = 'final' BEGIN UPDATE grids_sequences SET next = next + 1 WHERE name = ${seqName}; END`,
+    );
+  }
+
+  const rev = t.rules.reversal;
+  if (rev) {
+    add(
+      "reversal",
+      `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN ${reversalBad(t, "NEW")} BEGIN SELECT RAISE(ABORT, 'grids:reversal'); END`,
+    );
+    add(
+      "reversal_fields",
+      `CREATE TRIGGER $N BEFORE UPDATE ON ${T} WHEN ${reversalBad(t, "NEW")} BEGIN SELECT RAISE(ABORT, 'grids:reversal'); END`,
+    );
+    add(
+      "reversal_upd",
+      `CREATE TRIGGER $N BEFORE UPDATE OF reverses_id ON ${T} WHEN NEW.reverses_id IS NOT OLD.reverses_id BEGIN SELECT RAISE(ABORT, 'grids:reversal'); END`,
+    );
+  }
+
+  // Append-only audit with full before/after images, in the same transaction.
+  const cols = storedColumns(t);
+  const image = (row: "NEW" | "OLD") => `json_object(${cols.map((c) => `${lit(c)}, ${row}.${q(c)}`).join(", ")})`;
+  const audit = (op: string, before: string, after: string, row: "NEW" | "OLD") =>
+    `INSERT INTO grids_audit (at, actor, table_name, row_id, op, before, after) VALUES (${now}, ${actor}, ${lit(t.name)}, ${row}.id, '${op}', ${before}, ${after});`;
+  add("audit_ins", `CREATE TRIGGER $N AFTER INSERT ON ${T} BEGIN ${audit("insert", "NULL", image("NEW"), "NEW")} END`);
+  add("audit_upd", `CREATE TRIGGER $N AFTER UPDATE ON ${T} BEGIN ${audit("update", image("OLD"), image("NEW"), "NEW")} END`);
+  add("audit_del", `CREATE TRIGGER $N AFTER DELETE ON ${T} BEGIN ${audit("delete", image("OLD"), "NULL", "OLD")} END`);
+
+  // Search: one contentless FTS5 index per table, fed by triggers, including list text.
+  const search = searchExpr(t);
+  if (search) {
+    const fts = q(`${t.name}_search`);
+    add("fts_ins", `CREATE TRIGGER $N AFTER INSERT ON ${T} BEGIN INSERT INTO ${fts} (rowid, body) VALUES (NEW.id, ${search("NEW")}); END`);
+    add(
+      "fts_upd",
+      `CREATE TRIGGER $N AFTER UPDATE ON ${T} BEGIN DELETE FROM ${fts} WHERE rowid = OLD.id; INSERT INTO ${fts} (rowid, body) VALUES (NEW.id, ${search("NEW")}); END`,
+    );
+    add("fts_del", `CREATE TRIGGER $N AFTER DELETE ON ${T} BEGIN DELETE FROM ${fts} WHERE rowid = OLD.id; END`);
+  }
+  return out;
+}
+
+export function searchExpr(t: Table): ((row: string) => string) | null {
+  const direct = t.rules.search ?? [];
+  const lists = t.fields.filter((f): f is Extract<Field, { type: "list" }> => f.type === "list" && !!f.search?.length);
+  if (!direct.length && !lists.length) return null;
+  return (row) =>
+    `concat_ws(' ', ${[
+      ...direct.map((c) => `${row}.${q(c)}`),
+      ...lists.flatMap((l) =>
+        l.search!.map((s) => `(SELECT group_concat(json_extract(j.value, ${lit(`$.${s}`)}), ' ') FROM json_each(${row}.${q(l.name)}) j)`),
+      ),
+    ].join(", ")})`;
+}
+
+/** Columns that exist in the table, in order. */
+/** Columns with a UNIQUE constraint besides id. */
+export function uniqueColumns(t: Table): string[] {
+  return t.fields
+    .filter((f) => f.type === "sequence" || (f.type === "text" && f.unique) || (f.type === "reference" && f.table === t.name))
+    .map((f) => f.name);
+}
+
+export function storedColumns(t: Table): string[] {
+  return [...systemColumns, ...t.fields.filter((f) => stored(t, f)).map((f) => f.name), ...(t.rules.finalise ? finaliseColumns : [])];
+}
+
+/**
+ * An index for every reference (lookups and sums over references stay fast), a unique index per unique field, and
+ * one on `updated_at`, so the latest change of a table is a lookup, not a scan.
+ */
+export function tableIndexes(t: Table): string[] {
+  return [
+    `CREATE INDEX ${q(`grids_${t.name}_updated_at`)} ON ${q(t.name)} (updated_at)`,
+    ...t.fields
+      .filter((f) => f.type === "reference" && f.table !== t.name)
+      .map((f) => `CREATE INDEX ${q(`grids_${t.name}_${f.name}_ref`)} ON ${q(t.name)} (${q(f.name)})`),
+    ...uniqueColumns(t).map((name) => `CREATE UNIQUE INDEX ${q(`grids_${t.name}_${name}_unique`)} ON ${q(t.name)} (${q(name)})`),
+  ];
+}
+
+/** Indexes of `tableIndexes` and side tables for Summe über Verweis. */
+export function tableSupport(t: Table): string[] {
+  const out = [...tableIndexes(t)];
+  const refsums = t.fields.filter((f) => f.type === "refsum");
+  if (refsums.length)
+    out.push(
+      `CREATE TABLE ${q(`grids_sums_${t.name}`)} (id INTEGER PRIMARY KEY, ${refsums.map((f) => `${q(f.name)} INTEGER NOT NULL DEFAULT 0`).join(", ")}) STRICT`,
+    );
+  return out;
+}
+
+export function searchDdl(t: Table): string | null {
+  return searchExpr(t)
+    ? `CREATE VIRTUAL TABLE ${q(`${t.name}_search`)} USING fts5(body, content='', contentless_delete=1, tokenize='unicode61 remove_diacritics 2')`
+    : null;
+}
+
+/** Full bootstrap for a new base: metadata tables, user tables, sequences, triggers, FTS. */
+export function bootstrap(schema: BaseSchema): Statement[] {
+  const s: Statement[] = metaTables.map((sql) => ({ sql }));
+  for (const t of schema.tables) s.push({ sql: tableDdl(t) }, ...tableSupport(t).map((sql) => ({ sql })));
+  for (const t of schema.tables) {
+    const fts = searchDdl(t);
+    if (fts) s.push({ sql: fts });
+    if (t.rules.finalise) {
+      const f = t.fields.find((x) => x.name === t.rules.finalise!.sequenceField) as Extract<Field, { type: "sequence" }>;
+      s.push({
+        sql: `INSERT INTO grids_sequences (name, prefix, width, next) VALUES (?, ?, ?, 1)`,
+        params: [`${t.name}.${f.name}`, f.prefix, f.width],
+      });
+    }
+    for (const tr of tableTriggers(t, schema)) s.push({ sql: tr.sql });
+  }
+  s.push({ sql: `INSERT INTO grids_meta (key, value) VALUES ('format', '1'), ('schema', ?)`, params: [JSON.stringify(schema)] });
+  return s;
+}

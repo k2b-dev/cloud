@@ -90,6 +90,8 @@ const colourProperties = (schema: unknown, path: string[] = []): Array<{ path: s
 const constrained = (schema: Record<string, unknown>): boolean => {
   const branches = (schema.anyOf ?? schema.oneOf) as Array<Record<string, unknown>> | undefined;
   if (branches) return branches.every(constrained);
+  // "no colour" (a base's sign without one) writes no colour at all
+  if (schema.type === "null") return true;
   return typeof schema.pattern === "string" || Array.isArray(schema.enum) || schema.const !== undefined;
 };
 

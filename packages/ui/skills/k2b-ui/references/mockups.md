@@ -1,0 +1,167 @@
+# From mockup to screen
+
+Our mockup becomes the product. For a new or rebuilt screen the approved
+mockup is the specification: it is ported 1:1, primitives carry the
+behaviour, and what repeats across apps is lifted into the library later.
+This page says how to build a mockup that ports, how to port it, when the
+screen is done, and how a repeated part reaches `@k2b/ui/v2`.
+
+## 1. Write the brief
+
+One screen brief per screen, before the mockup: who uses it for what, the
+three most important things ranked, the hero, the eye path, and what the
+screen shows at 390, 1024, 1440 and 1920 px. The template is in
+[the look](look.md#1-write-the-screen-brief).
+
+## 2. Build a mockup that ports
+
+A mockup ports mechanically when it already speaks the library's language.
+
+- **Plain HTML and CSS.** One file per screen, or one page with numbered
+  frames. No framework, no build step; a state that needs a click (an open
+  menu, a dialog) is a frame of its own. A small inline script may set a
+  state or repeat markup (many rows, ticks). States are one word each
+  (`#detail`); a combination is a word of its own (`#worst-detail`).
+- **The real tokens.** Load the `@k2b/ui/v2.css` of the version the app
+  uses and put `class="k2-ui"` on `<body>`; set the app's colour on
+  `body.k2-ui` (the starter shows how). The mockup's CSS reads the tokens,
+  never copies their values: type `font: var(--k2-t-meta)` (also `-row`,
+  `-body`, `-lead`), ink `--k2-text`, `--k2-text-2`, `--k2-subtle`, the
+  line colour `--k2-line` (`--k2-hairline` is a whole border:
+  `border-bottom: var(--k2-hairline)`), `--k2-surface`, `--k2-canvas`,
+  the app `--k2-app-tint` and `--k2-app-text`, states `--k2-ok`,
+  `--k2-warn`, `--k2-bad` with their `-dot` and `-tint` (and
+  `--k2-warn-ink`), the edge `--k2-edge`, the heights `--k2-h-head` (56),
+  `--k2-h-status` (52), `--k2-h-bar` (40), `--k2-h-row` (40), the widths
+  `--k2-w-side` and `--k2-w-list`, the radii `--k2-r-control`,
+  `--k2-r-round`. Newer releases add `--k2-t-figure`, `--k2-line-subtle`,
+  `--k2-hairline-subtle`, `--k2-h-row-mark` and `--k2-font-mono`: read
+  them with their value as fallback (`var(--k2-t-figure, 600 30px/34px
+  var(--k2-font))`) until the app's version has them. Check a name in the
+  package's `dist/v2.css` before you use it.
+- **The system's numbers.** Five type steps (12/16, 13/20, 14/20, 18/24,
+  30/34 once per screen), weights 400, 500 and 600, 1 px lines in two
+  weights. A number without a token stays a number: list it with its reason
+  in a comment at the top of the mockup's CSS.
+- **The structure it will have.** One root per screen with a short scope
+  class (`.ao`), short class names for its blocks. Draw the frame at the
+  sizes of `Workspace`, `Nav`, `Pane` and the head `Bar`. Mark every block
+  that will be a primitive with `data-v2="<Part>"` (`data-v2="Menu"`,
+  `data-v2="Avatar"`, `data-v2="Chip"`), with the props that matter after
+  it (`data-v2="Notice tone=note"`, `data-v2="Row yours"`; a list's group
+  heads `data-v2="ListGroup"`, its rows `data-v2="Row"`, which the rhythm
+  check of `shoot.mjs` reads): the port swaps
+  exactly those and keeps the rest as markup.
+- **Behaviour is not designed anew.** Menus, dialogs, popovers, form
+  fields, pickers, toasts, focus rings and long lists are drawn in their v2
+  look (take it from a recipe or the UI pages in Fibel) and marked.
+- **Real, dense data.** Neutral example names (`example.org`), the states
+  the screen has: empty, loading in the shape of what comes, failed, and the
+  worst case (long names, unbreakable addresses, huge counts). Chinese text
+  and emoji draw from the system's fonts: where the images are taken, install
+  Noto Sans CJK and Noto Color Emoji, or name those cases as unchecked.
+- **The real fonts.** Load the font faces (`@k2b/ui/fonts/plex.css`) and
+  the symbols (`@k2b/ui/icons/tabler.css`) beside `v2.css`, as in the
+  starting point below. Take every screenshot only after
+  `await document.fonts.ready`: a mockup in a fallback font measures
+  differently, and its side-by-side proves nothing.
+- **Every width, inside the frame.** Frames at 390, 1024, 1440 and 1920 px,
+  light; dark only where it differs. The screen stands in the app's real
+  frame (its sidebar, its head), never on a bare page.
+- **Only what can be built.** No effect, data or interaction that has no
+  way to be built exactly so. A mockup is a promise.
+- **Published for review.** Put it where the reviewer can open and comment
+  on every frame: number the frames (`01-list`, `02-detail`) and caption
+  each with a title of a few words (at most 60 characters) and at most one
+  sentence (at most 160). Where the gallery reads a `captions.txt`, it is
+  one block per frame, blocks split by a blank line:
+  `01-list: Liste heute` on the first line, the sentence on the second.
+
+Start from the kit beside the skill, not from an empty file:
+
+- `mockup/starter.html`: the frame of an app (sidebar, list with its
+  statement, detail with a tinted head) at the system's numbers, with every
+  state behind a `#hash` (`#empty`, `#loading`, `#failed`, `#worst`,
+  and `#detail` for the open detail on the phone). It loads the
+  styles and fonts from a CDN at a pinned version, so it works in any
+  project; point the links at `node_modules/@k2b/ui/dist/` instead when the
+  package is installed. A token that a published version does not have
+  yet is read with its value as fallback (`var(--k2-t-figure, 600 30px/34px
+  var(--k2-font))`).
+- `mockup/shoot.mjs`: `node shoot.mjs screen.html shots --states
+  01-list=default,02-empty=empty,03-loading=loading,04-failed=failed,05-worst=worst`
+  takes every state at 390, 1024, 1440 and 1920 px after
+  `document.fonts.ready`, named by the frame's number, and stops with exit 1
+  when Plex or the symbols did not load. It needs Playwright, pinned so every
+  agent sees the same rendering:
+  `npm i -D playwright@1.65.1 && npx playwright install chromium`. A state for one width only takes `--widths`:
+  `--states 06-detail=detail --widths 390`.
+
+Before you show it, clear [the 12/10 bar](gold.md) and run its self-review.
+
+## 3. Port it
+
+The port needs the first `@k2b/ui` release after 0.66.0 (`Mark`, `Menu`,
+`Dialog`, `attachWorkspaces`, `Chip quiet`, `@k2b/ui/v2/list-query`). Run
+`node <skill>/port/check.mjs` in the app's folder first: it says "Ready to
+port" or names what the installed version lacks, instead of compile errors
+later. Until then the mockup is the work.
+
+The approved version is the specification. Take its structure, density and
+values as they are; reinterpret nothing and improve nothing on the way. A
+change you think is better goes back into the mockup and through review.
+
+- **Frame from primitives:** `Workspace`, `Nav`, `Pane`, the head `Bar` or
+  `Tabs`, `Pane status`. One rule wins over a mockup: a head that only says
+  where you are (a path, a search) is left out; the active sidebar entry
+  shows the place. Where the main actions stand is one rule in SKILL.md
+  ("The main actions"): creating is the `Nav primary`, the open object's
+  deed the filled button in its head, and `Workspace primary` floats on the
+  phone.
+- **The body is a `Canvas`** with the mockup's markup as JSX, in
+  `<screen>.port.tsx` (or the screen's file), and its CSS in
+  `<screen>.port.css`. The CSS starts with a comment that names the mockup
+  and its version and lists the values without a token. Everything stands
+  under the scope class; it reads `--k2-` tokens only, never names a `k2-`
+  class and never sets a `--k2-` token (the repository's checks fail
+  otherwise).
+- **Marked blocks become primitives:** `Button`, `Menu`, `Popover`,
+  `Dialog`, the fields, `Avatar`, `Mark`, `Icon`, `Chip`.
+  Keyboard, focus and screen-reader behaviour come from them, never from
+  the port.
+- **The server renders the first view** with its data: no loading indicator
+  on first render, no layout shift, the same page after a reload or back.
+  Run axe at 1440 and 390 px: no violations.
+
+## 4. Done is a side-by-side
+
+One image per screen and width (390, 1024, 1440): the approved mockup left,
+the built screen right, same width, light, inside the real frame. There is
+no visible difference; anything left is named and explained in the pull
+request. Without an approved mockup, a new or rebuilt screen does not go
+ready.
+
+## 5. Lift what repeats
+
+Landing never waits for a lift. Afterwards, a block that repeats in the
+ports of three or more apps becomes a primitive or a default of one in
+`@k2b/ui/v2`, and the same change moves those ports onto it, with
+screenshots before and after that are equal to the pixel or explained.
+
+- The usual lift is a leaf that sits inside a port's markup: a state's dot
+  and word, the figures of a statement, a thing's mark. A composite layout
+  (a statement's lead, a row's columns) differs per app and stays port CSS.
+- The library keeps its type roles and semantic tokens: a port's
+  off-system number does not become a default; the difference is named.
+- A primitive is not changed for one port. Name what is missing with a
+  `// k2b-ui gap:` comment instead.
+
+## Without a mockup
+
+- A small change to an existing screen (a field, a column, a state) needs
+  no mockup of its own: build it in the screen's own way, as markup in its
+  look in a port, from primitives elsewhere.
+- A new screen without an approved mockup gets one first. Until then,
+  anything built is a draft: start it from the closest
+  [recipe](recipes.md) and [the look](look.md). A draft can show an idea or
+  serve as the base for the mockup; it does not go ready.

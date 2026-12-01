@@ -63,6 +63,9 @@ const input = (query: Record<string, string>): AiPageInput => ({
   dates: { locale: "de", timeZone: "Europe/Berlin", firstDayOfWeek: 1 },
 });
 
+/** A settings cache fill: the store reads a setting from Postgres only when Valkey does not hold it. */
+const settingsRead = (statement: string) => statement.startsWith("SELECT key, value FROM settings.entries WHERE key = ANY(");
+
 /** What every section of the page reads first, as page.tsx reads it: the overview with its providers and models, and the variants for the sections that show them. */
 const overview = async (variantsShown = true): Promise<AiCatalog> => {
   const [read, variants] = await Promise.all([readAiAdminCatalog(), variantsShown ? aiModelCatalog.variants() : []]);
@@ -176,12 +179,42 @@ databaseSuite()("Administration › KI: statements per section loader (integrati
     return report;
   };
 
+  // A cold settings cache adds only these reads: settings are cache-aside in Valkey, so the pins below leave cache fills
+  // out (#4629), and this test proves a cold load adds nothing else. It sets the cache's state itself (#4727).
+  test("a cold settings cache adds only settings reads to a section, never other statements", async () => {
+    const { invalidateSettingsCache } = await import("@k2b/cloud/services/settings/store");
+    const { SETTINGS_MAP } = await import("@k2b/cloud/services/settings/defaults");
+    const { requestCacheRedis } = await import("@k2b/cloud/services/request-cache-redis");
+    const keys = [...SETTINGS_MAP.keys()];
+    // What a test file that ended mid-read leaves in a Valkey it shared with this one: a fill lease on each key, which
+    // refuses every fill until it runs out, so the warm-up below caches nothing (#4727).
+    const cache = await requestCacheRedis();
+    for (const key of keys) await cache.send("SET", [`settings:${key}`, "!cloud:cache-fill:v1:left-behind", "EX", "60"]);
+    // The measurement owns its starting state: an empty cache, then one warm-up, whatever the cache held before.
+    await invalidateSettingsCache(keys);
+    const catalog = await overview();
+    const budgets = sections.find(([name]) => name === "budgets")![1];
+    await budgets(catalog);
+    const meter = await meterSql();
+    try {
+      const warm = await meter.during(() => budgets(catalog));
+      await invalidateSettingsCache(keys);
+      const cold = await meter.during(() => budgets(catalog));
+      expect(cold.length).toBeGreaterThan(warm.length);
+      // its reads run in parallel, so their order may change; the set and the number of the others stay
+      expect(cold.filter((statement) => !settingsRead(statement)).toSorted()).toEqual(warm.toSorted());
+    } finally {
+      await meter.close();
+    }
+  }, 120_000);
+
   test("each section loader costs a fixed number of statements, with more providers, models and use", async () => {
     const before = await measure();
     await grow(2);
     const after = await measure();
+    // The pins count each loader's own statements; a settings cache fill depends on the shared Valkey (see above).
     const counts = (report: Record<string, string[]>) =>
-      Object.fromEntries(Object.entries(report).map(([name, list]) => [name, list.length]));
+      Object.fromEntries(Object.entries(report).map(([name, list]) => [name, list.filter((statement) => !settingsRead(statement)).length]));
     console.log(JSON.stringify({ before: counts(before), after: counts(after) }));
     // The page reads the overview, providers and models once and passes them on (before: 6 + one per provider, and
     // provider, model and people read the catalog again); Nutzung reads only the open view (before: 22 for every view).
@@ -196,9 +229,10 @@ databaseSuite()("Administration › KI: statements per section loader (integrati
       budgets: 17,
       "budget brake": 18,
       people: 17,
-      general: 2,
-      jobs: 4,
-      tools: 2,
+      // the settings sections also read their form's stored values from settings.entries, which these pins leave out
+      general: 1,
+      jobs: 3,
+      tools: 1,
       skills: 4,
       projects: 3,
       usage: 12,

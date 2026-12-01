@@ -48,7 +48,11 @@ for (const surface of ["linux", "outgoing", "directory", "logs"] as const) {
       expect(preview.requests[1]!.body).toEqual(sent);
       if (surface === "directory") await page.locator("dialog[open]").waitFor({ state: "hidden" });
       else if (surface === "linux") await page.getByText("Stored settings cannot be read", { exact: true }).waitFor({ state: "hidden" });
-      else if (surface === "logs") await page.waitForFunction(() => document.querySelector('.k2b-save-status__state[data-state="saved"]'));
+      else if (surface === "logs")
+        await page
+          .getByText(/^Saved\b/)
+          .first()
+          .waitFor();
       else await page.waitForFunction(() => document.body.dataset.saved === "true");
     } finally {
       await page.close();
@@ -118,7 +122,11 @@ for (const surface of ["linux", "outgoing", "directory", "logs"] as const) {
       await save.click();
       if (surface === "directory") await page.locator("dialog[open]").waitFor({ state: "hidden" });
       else if (surface === "linux") await replacement.waitFor({ state: "hidden" });
-      else if (surface === "logs") await page.waitForFunction(() => document.querySelector('.k2b-save-status__state[data-state="saved"]'));
+      else if (surface === "logs")
+        await page
+          .getByText(/^Saved\b/)
+          .first()
+          .waitFor();
       else await page.waitForFunction(() => document.body.dataset.saved === "true");
       expect(preview.requests).toHaveLength(2);
       expect(preview.requests[1]!.body.replaceUnreadable).toEqual(

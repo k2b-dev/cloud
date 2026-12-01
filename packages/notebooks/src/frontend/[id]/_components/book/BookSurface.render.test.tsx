@@ -60,7 +60,7 @@ describe("Book surface", () => {
   test.each([
     ["en", "Switch notebook"],
     ["de", "Notizbuch wechseln"],
-  ])("names the container and puts its overview only in switcher actions (%s)", async (locale, purpose) => {
+  ])("names the container and leads nowhere to an overview (%s)", async (locale, purpose) => {
     const html = render(false, false, locale);
     const trigger = await selectHtml(html, ".k2b-sidebar-switcher__trigger");
     expect(trigger).toHaveLength(1);
@@ -68,11 +68,9 @@ describe("Book surface", () => {
     expect((await selectHtml(html, ".k2b-sidebar-switcher .k2b-sr-only"))[0]?.text).toContain(purpose);
     const snapshot = (await selectHtml(html, "script[data-cloud-workspace-navigation]"))[0]?.text;
     expect(snapshot).toContain('"switchLabel":"' + purpose + '"');
+    // Notebooks has no overview: /app/notebooks opens the notebook used last, so nothing here leads there
     expect(snapshot).not.toContain('"id":"all"');
-    expect(await selectHtml(html, '.k2b-app-workspace__sidebar-item[href="/app/notebooks"]')).toHaveLength(0);
-    expect((await selectHtml(html, '.k2b-sidebar-switcher__actions a[href="/app/notebooks"]'))[0]?.text).toContain(
-      locale === "en" ? "All notebooks" : "Alle Notizbücher",
-    );
+    expect(await selectHtml(html, '[href="/app/notebooks"]')).toHaveLength(0);
   });
 
   test("loads math styles even when entering through an empty or tag reading surface", () => {
@@ -93,7 +91,7 @@ describe("Book surface", () => {
     expect(html).toContain('class="notebook-book-content"');
     expect(html).toContain("Getting started");
     expect(html).toContain("/app/notebooks/book01/notes/note02?mode=book");
-    expect(html).toContain("/app/notebooks/book01/tags/handbook?mode=book");
+    expect(html).toContain("/app/notebooks/book01/notes?tag=handbook&amp;mode=book");
     expect(html).not.toMatch(/CodeMirror|NoteEditor|NotebookDetailPanel|EditorToolbar|mode=write|mode=readonly/);
     expect(html).not.toContain("sidebar-mobile");
     expect(html).toContain("data-cloud-workspace-navigation");

@@ -2766,7 +2766,7 @@ export default function MailComposer(props: {
                   <Show when={subjectOpen() || composerIntent() === "new"}>
                     <div class="mail-inline-draft-meta">
                       <span class="mail-inline-draft-meta-subject">
-                        <span class="shrink-0 text-dimmed">{t().subject}</span>
+                        <span class="mail-inline-draft-field-label shrink-0">{t().subject}</span>
                         <TextInput
                           class="mail-inline-draft-subject"
                           aria-label={t().subject}
@@ -3107,7 +3107,7 @@ export default function MailComposer(props: {
             <Show when={subjectOpen() || composerIntent() === "new"}>
               <div class="mail-inline-draft-meta">
                 <span class="mail-inline-draft-meta-subject">
-                  <span class="shrink-0 text-dimmed">{t().subject}</span>
+                  <span class="mail-inline-draft-field-label shrink-0">{t().subject}</span>
                   <TextInput
                     class="mail-inline-draft-subject"
                     aria-label={t().subject}
@@ -3519,7 +3519,7 @@ export default function MailComposer(props: {
             {/* The row starts with the subject; the sender stands in the head (in a window, the window's own head). */}
             <div class="mail-inline-draft-meta">
               <span class="mail-inline-draft-meta-subject">
-                <span class="shrink-0 text-dimmed">{t().subject}</span>
+                <span class="mail-inline-draft-field-label shrink-0">{t().subject}</span>
                 <TextInput
                   class="mail-inline-draft-subject"
                   aria-label={t().subject}

@@ -5,13 +5,60 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-11-28
+updated: 2026-11-30
 ---
 
 # Deprecations and migrations
 
+## Code's RSQL connection becomes installation-wide
+
+`core.code.rsql_url`, `core.code.rsql_api_token` and
+`core.code.rsql_allowed_targets` move to `rsql.url`, `rsql.api_token` and
+`rsql.allowed_targets`. Core migrates the stored connection automatically;
+database contents, placement and Code limits stay unchanged. Application
+authors use `connectRsql()` from `@k2b/cloud/services/rsql` rather than creating
+an app-owned connection. See [the upgrade note](/en/docs/operations/runtime-configuration#shared-application-databases).
+
 Studio entries below describe older releases. Studio apps, their APIs and app data
 are now retired without transfer; follow [Studio retirement](/en/docs/operations/studio-retirement).
+
+## Pulse opens a base instead of its base list
+
+`/app/pulse` no longer lists bases. It opens the base used last, else the
+readable base that changed most recently. Only before the first base does it
+show a page of its own, with **New base**.
+
+- Old `/app/pulse?q=` links open a base the same way. The sidebar lists the
+  first 50 bases; to find another one by name, use `GET /api/pulse/bases?q=`.
+- A base in deletion stays in its administrators' sidebar under **Being
+  deleted**. Its page shows the deletion's state and **Retry**.
+- Scripts that read all bases keep using `GET /api/pulse/bases`.
+
+## The Pulse base list returns one page
+
+`GET /api/pulse/bases` returns at most 100 bases per request, newest change
+first. Before, it returned every base the caller could read.
+
+- To read further, page with `limit` (1 to 100, default 100) and `offset`. A
+  page shorter than `limit` is the last one.
+- To find a base by name or description, pass `q`.
+- A `limit` above 100 answers `400`.
+
+`cld pulse list` pages through all bases for you. A command that takes a base
+by name searches for it with `q`.
+
+## The Pulse source list returns one page
+
+`GET /api/pulse/bases/:baseId/sources` returns at most 500 sources per
+request, newest first. Before, it returned every source of the base.
+
+- To read further, page with `limit` (1 to 500, default 500) and `offset`. A
+  page shorter than `limit` is the last one.
+- The order is stable while sources change state, so paging misses none and
+  repeats none. A source added or removed between two pages shifts the next
+  page by one; dedupe by `id`.
+- To find sources by name, pass `q`.
+- A `limit` above 500 answers `400`.
 
 ## The Venue list returns one page
 

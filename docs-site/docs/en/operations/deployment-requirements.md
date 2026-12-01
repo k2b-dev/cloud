@@ -902,9 +902,10 @@ to Chromium. Scheduled chat routines are retired, and Studio RSQL
 `database` grants are unavailable in runner chat scripts. Use application
 capabilities for data access.
 
-Lasting Code can use its own lazy database. Configure RSQL 1.1.0 through Core's
-`core.code.rsql_url`, secret `core.code.rsql_api_token` and
-`core.code.rsql_allowed_targets` settings. No environment variable is needed.
+Lasting Code can use its own lazy database through the shared application
+connection. Configure RSQL 1.1.0 through `rsql.url`, secret `rsql.api_token` and
+`rsql.allowed_targets`. Existing Code connection settings migrate automatically;
+see [Shared application databases](/en/docs/operations/runtime-configuration#shared-application-databases). No environment variable is needed.
 `core.code.database_bytes` limits each Code's storage. Keep the original RSQL
 server reachable for execution and deletion; changing the URL does not migrate
 databases. Code without database calls continues to run without RSQL.
@@ -1020,8 +1021,8 @@ server.
 Administrators can allow internal administrator-configured endpoints with the settings
 `gateway.webhook_allowed_targets` owned by Gateway operations (default empty,
 public targets only),
-`core.code.rsql_allowed_targets` owned by Core (default `rsql`, for the
-Code database URL; edit under **Administration → Code → Limits**), and
+the platform-owned `rsql.allowed_targets` (default `rsql`, for all application
+database connections; edit under **Administration → Code → Limits**), and
 `outgoing_mail.allowed_targets` owned by the platform (default empty, covering both SMTP
 and bounce IMAP). Administrators edit them under **Observability → Health
 check** and under
@@ -1381,11 +1382,17 @@ Spaces adds read-only `calendar.list` and `calendar.events` Queries and
 `GET /api/spaces/calendar/sources` and `GET /api/spaces/calendar/events` for
 unbound user-backed callers, and the read-only page `/app/spaces/calendar`
 (**Calendar** in the Spaces sidebar), which shows every source a person can
-read. The existing Space iCal link and `event.agenda` remain available. No new service, configuration, migration, or subscription is
+read. The existing Space iCal link and `event.agenda` remain available. No new service, configuration, or subscription is
 needed. Verify source discovery and one authorized event read after upgrading;
 a healthy container alone does not prove that the caller can read a calendar.
 The aggregate reader has a 42-day view range, 100-calendar selection,
 60-call/six-concurrent-call budget, 4 MiB page budget, and caller deadline.
+
+Spaces builds two additional per-Space due-date indexes in the background
+after migration. Startup and calendar reads continue while they build;
+reads can take longer until the indexes are ready. Verify a busy week's
+entries on every day after upgrading. The first HTML carries the days in
+view and their display fields; opening an entry loads its details.
 
 ### Enable Code access to Spaces
 
@@ -1970,6 +1977,41 @@ Rolling the Dashboard back keeps the `board` column but shows every widget to
 everyone whose settings were already converted, because their old settings are
 empty. After the rollout, open the dashboard, select **Edit**, move a widget,
 select **Done**, and reload: the widget stays where you put it.
+
+### Render dashboard widgets on the server
+
+The Dashboard's server render now asks Core for the board's widgets with the
+signed-in person's own credentials, through the same `POST /api/widgets/v1`
+the browser uses, and waits at most 160 ms. Widgets that answer in time are in
+the first page; the others load in the browser as before. It needs no
+configuration change. Each dashboard page view now makes one widget request
+from the Dashboard to Core before the page is sent, and the browser then asks
+only for the widgets still missing. A widget that answers within the budget is
+called once per view, as before. A widget that misses it is called twice: Core
+starts it for the server render, which stops waiting after 160 ms, and the
+browser asks for it again. Count that second call when an application's widget
+is slow. A Core without `POST /api/widgets/v1` answers with an error, and
+every widget then loads in the browser.
+
+### Show the start page's new widget kinds
+
+The start page runs on UI v2, and widgets gain block kinds for a day bar, a
+figure with a range, a history in slots, and rows with a time, a colour,
+people, filled places and a deed, plus a headline for the line under the
+greeting. See [Choose a block](/en/docs/platform/dashboard-widgets#choose-a-block).
+It needs no configuration change.
+
+Deploy Core and the Dashboard before Spaces, Venue, Weather, Gateway Ops, and
+Accounts. An older Core rejects the new block kinds, so a widget of a newer app
+shows as failed until Core is updated. Older applications keep working with
+the new Core and Dashboard.
+
+The Gateway Ops platform widget now reads the last 24 hours of traffic from the
+minute rollups in one bounded statement per call. The Weather widget for one
+place reads the cached full forecast instead of the current weather alone, so a
+cache miss makes two provider requests instead of one. The Accounts widget
+reads the first few pending requests in one more bounded statement when there
+are any.
 
 ### Hold back browser notifications during quiet time
 

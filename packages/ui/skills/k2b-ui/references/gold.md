@@ -1,0 +1,153 @@
+# The 12/10 bar and the gold references
+
+A mockup is shown to the maintainer only when it clears this bar. "Clean
+but ordinary" is a 9, an MVP, and does not go out. A 12/10 screen is
+visibly clearer than what exists today, carries its app's identity, and
+is as dense as the references below without being busy.
+
+## The bar, point by point
+
+Check each point against your own images before you show anything. One
+miss means it is not ready. Points 1, 5, 6, 7, 8 and 9 are checks with a
+yes or a no (look at the image, count, measure). Points 2, 3 and 4 and the
+self-review are judgement: your rating prepares the review, the reviewer
+decides.
+
+1. **Brief.** A written screen brief: who uses it for what, the three most
+   important things ranked, the eye path, and what 390, 1024, 1440 and
+   1920 px show ([the look](look.md#1-write-the-screen-brief)).
+2. **One hero with real data.** The one figure or statement that answers
+   the screen's question stands first: at the top of the list column, or of
+   the page when there is no list (a head that only names the place is left
+   out). It comes from data the app really has, with its real trend where
+   one exists (a small chart beside it: about 32 px high in a list column,
+   up to 56 px in a statement across the page); no chart that answers
+   nothing. When its data failed to load
+   it says so ("–", "Stand unbekannt"), never an old number.
+3. **Identity.** The app's colour where it means something (hero, the
+   open object's tinted head, the selected row, the active nav entry);
+   every thing has its sign (a mark in its kind's colour, a person's
+   avatar). Grey only where nothing needs a look. A new app picks its
+   colour away from the state colours (green, amber, red) and from the
+   primary blue, so a sign never reads as a state; apps that already have
+   their colour keep it (Mail's blue, Notebooks' amber in the references).
+   The starter's teal is an example to replace. Each list shows the shape
+   of its data in one column: over time (bars, ticks per day) or as a part
+   of a whole (ticks per item, a meter), never two pictures in a row; in a
+   list row the picture is at most 72 px wide and gives way before the name.
+4. **Density like the references.** The numbers of [the look](look.md)
+   (rules 4, 5, 8, 9): the five type steps, a 20 px edge (16 on the phone),
+   a table row one line, a list beside its open detail two lines (name,
+   then meta), the tinted object head. More information per screen than
+   today. No half-empty pane, no field stretched across a wide page, no
+   card holding a single line.
+5. **Every state, drawn.** Empty (says what comes and how), loading (in
+   the shape of what comes, no spinners), failed (in place, with one way
+   to try again), and the worst case: long names, unbreakable addresses,
+   a thousand rows, huge numbers (a number is never cut: its column takes
+   the width of the largest value it can hold, and the text beside it gives
+   way). Every number on the screen agrees with
+   the state (an empty list has no hero of 6), and with no list there is
+   no open entry: the detail says what comes next instead.
+6. **Rhythm, clean and flat.** 1 px lines in two weights: the clear line
+   (`--k2-line`) between regions, sections and groups, the quiet line
+   (`--k2-line-subtle`, n100) between rows, none under the last row and none
+   inside one thing. A group or section head has clearly more air above it
+   than a row (16 px against 9) and its own weight; see "Rhythm" below.
+   `shoot.mjs` warns when a list's group heads (`data-v2="ListGroup"`) do
+   not part with a visibly stronger line or clearly more air than its rows
+   (`data-v2="Row"`). No box in a
+   box, no shadow except on what floats, no coloured stripe at a box's
+   edge, no gradient. The state colours (green, amber, red) only for
+   state, the filled blue only for the one primary action, the app colour
+   only for identity (point 3):
+   OK is a grey dot and its word, a problem a coloured dot with its word in
+   that colour (a state column in a table is fine as dot and word, a pill in
+   every row is not). Only the open row is tinted.
+7. **Nothing moves.** Within a state nothing jumps: a loaded image, an
+   opened menu or a row's action appearing never shifts the layout, and
+   heads and status rows keep their height. Different data in another state
+   (no exceptions when the list is empty) is not a shift.
+8. **Every width is designed.** 390 is not the desktop squeezed: one pane
+   at a time, two-line rows, the main action reachable. 1920 uses the room
+   for a second detail column or a context column, never a wider list.
+9. **Real fonts.** Screenshots after `document.fonts.ready`; a mockup in a
+   fallback font is not reviewed.
+
+## The self-review before showing
+
+Put your 1440 and 390 images next to today's version of the screen (the
+production screen, or the current version of the mockup; for a new screen,
+the closest screen the app has today; with neither, the starter in the same
+state) and next to the gold references at the same width. Answer honestly:
+
+- Is it **visibly clearer** than today's version? Can a person see in three
+  seconds what the screen is for and what needs them? If not, it is an MVP:
+  rework it, do not show it.
+- (Taste) Next to the gold references at the same width, which one would
+  you rather use? Where the reference wins, name the difference and close
+  it.
+- Rate it: 12 only when every point above holds; clean but ordinary is 9;
+  anything with a broken point is below 9.
+
+## Rhythm: before and after
+
+The same list, flat and with rhythm. Left: every line the same quiet grey
+and group heads with no more air than a row, in small quiet type, so groups
+and rows run together. Right: the group head carries the clear line, 16 px of air
+and its own weight; the rows part with the quiet line; the list's head
+block (statement, exceptions, toolbar) has one clear line under it.
+
+![A flat list: groups and rows part alike](../gold/rhythm-before.png)
+![A list with rhythm: clear lines and air before each group](../gold/rhythm-after.png)
+
+## Gold references
+
+Approved mockups that cleared the bar, from windows of 1440 and 390 px
+(the note shows its frame without the window's edge). Copy their
+rhythm, not their content. Two things in the mailbox are Mail's own and
+are not copied elsewhere: three-line rows (a message needs sender, subject
+and preview) and the edge on the open row.
+
+### A mailbox: list and open conversation
+
+![Mail mailbox at 1440 px](../gold/mail-mailbox-1440.png)
+![Mail mailbox at 390 px](../gold/mail-mailbox-390.png)
+
+- **The hero answers the question.** "5 brauchen dich heute" with the
+  incoming mail of 14 days as a small chart. That is the first thing the
+  eye lands on, and it is a number the person acts on.
+- **Rows carry identity and only the exceptions.** An avatar in the
+  sender's colour, a bold name for unread mail, a quiet preview, and a
+  word at the end only where it matters ("Wartet 2 T.", "Entwurf").
+- **The open item has a tinted head with facts.** State, assignee, link
+  and tags stand as label and value pairs, with the actions in reach. The
+  AI summary and the internal note are quiet toned boxes, not cards in
+  cards.
+
+### Settings of a policy: rows, a default, a context column
+
+![Code policy settings at 1440 px](../gold/code-policy-1440.png)
+![Code policy settings at 390 px](../gold/code-policy-390.png)
+
+- **Settings are rows, not a form letter.** The label and a one-line
+  explanation stand on the left, the value on the right at a fixed width
+  as one connected choice. The page reads in seconds.
+- **The default is one connected row of choices with hints.** Exceptions
+  per group are one quiet line with a link, not a second form.
+- **The side column earns its place.** "Zuletzt geändert" says who changed
+  what and when; sections are split by one line, and nothing is boxed.
+
+### A note: room for the content, one floating tool
+
+![A note at 1440 px](../gold/notebooks-note-1440.png)
+![A note at 390 px](../gold/notebooks-note-390.png)
+
+- **Maximum room for the content.** There is no head that only repeats the
+  place: the note starts with its title, and the sidebar shows where you
+  are.
+- **One floating pill instead of toolbars.** Format, mode, who is here
+  and details sit in one pill over the bottom edge, and the text keeps room
+  so its last line never hides under it.
+- **Quiet identity.** The app colour appears only in the active nav entry
+  and in links; tables and checklists read as content, not as chrome.

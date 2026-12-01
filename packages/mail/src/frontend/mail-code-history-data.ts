@@ -11,7 +11,8 @@ const dayKey = z.iso.date();
  * The history step of the mailbox's Code page as its address asks for it: one day of the retired rules' log (`day`,
  * `before`), the entry it opens (`entry`), and the earlier runs (`runAfter`, `run` with its steps). Bounded: one page
  * of the log, 50 runs and 50 steps of the opened run. A day that is not a date shows today with a field error; runs
- * that cannot be read show an error in their section, not an error page.
+ * that cannot be read show an error in their section, not an error page. Runs need the export permission
+ * (`readRetiredRuleRuns`); without it the step has no runs section.
  */
 export const loadMailCodeHistory = async (
   /** The page's context; it reads the grants once for the whole page (`withOneAccessRead`). */
@@ -41,6 +42,8 @@ export const loadMailCodeHistory = async (
     openRun ? readRetiredRunSteps(context, mailboxId, openRun) : null,
   ]);
   if (!log.ok) return log;
+  // runs carry what the mailbox export carries and need its permission; without it the step shows no runs
+  const runsForbidden = !runs.ok && runs.error.status === 403;
   return ok({
     codeHref,
     day: log.data.day,
@@ -53,12 +56,11 @@ export const loadMailCodeHistory = async (
     runAfter: runsQuery.after ?? null,
     runs: runs.ok
       ? {
-          items: runs.data.items.map(({ id, createdAt, name, state }) => ({ id, createdAt, name, state })),
+          items: runs.data.items.map(({ id, createdAt, name, state, failure }) => ({ id, createdAt, name, state, failure })),
           nextCursor: runs.data.nextCursor,
         }
       : null,
-    // runs span the whole mailbox: a reader of only their assigned conversations may never read them
-    runsForbidden: !runs.ok && runs.error.status === 403,
-    run: openRun && opened ? (opened.ok ? opened.data : { id: openRun, failed: true as const }) : null,
+    runsForbidden,
+    run: openRun && opened && !runsForbidden ? (opened.ok ? opened.data : { id: openRun, failed: true as const }) : null,
   });
 };

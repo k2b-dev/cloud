@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { Hono } from "hono";
 import { createComponent } from "solid-js";
+import { islandProps } from "../../../../scripts/fixtures/island-props";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import type { PageOptions } from "../_internal/define-app";
 import type { AnnouncementDisplayEntry } from "../contracts/announcements";
@@ -126,8 +127,6 @@ const server = new Hono<Environment>()
   )
   .get("/pwa", ...app.ssr<Environment>((c) => () => createComponent(PwaLayout, { c, title: "Projects", children: "Phone page" })));
 
-const decodedProps = (html: string) => [...html.matchAll(/<!--ssr-props:([^>]*)-->/g)].map((match) => match[1] ?? "");
-
 for (const path of [
   "/admin/app-0?signed=true",
   "/app/app-0?signed=true",
@@ -153,9 +152,10 @@ for (const path of [
       const response = await server.request(path);
       const html = await response.text();
       expect(response.status).toBe(200);
-      const instances = [...html.matchAll(/<solid-(?:island|client)\b/g)].length;
+      const { islands, total } = islandProps(html);
+      const instances = islands.length;
       const sources = [...html.matchAll(/<script id="cloud-shell-data" type="application\/json">([^<]*)<\/script>/g)];
-      const bytes = new TextEncoder().encode([...decodedProps(html), ...sources.map((match) => match[1] ?? "")].join("")).byteLength;
+      const bytes = total + sources.reduce((sum, match) => sum + Buffer.byteLength(match[1] ?? ""), 0);
       expect(instances).toBeLessThanOrEqual(4);
       expect(bytes).toBeLessThanOrEqual(20 * 1024);
       if (path.startsWith("/app/") || path.startsWith("/admin/")) {

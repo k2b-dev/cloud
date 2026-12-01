@@ -5,7 +5,7 @@ import { colorStyle, safeColor, safeValue } from "./colors";
 import { useControlMessages } from "./control-messages";
 import { Icon } from "./icon";
 import { linkOr } from "./link";
-import { initialsOf, type OnNavigate, type Person, type Status } from "./types";
+import { initialsOf, type OnNavigate, type Person, type State } from "./types";
 
 /** Inline custom properties are the primitive's own business: data colours and measured widths, never layout. */
 export const custom = (values: Record<string, string | undefined>): JSX.CSSProperties | undefined => {
@@ -113,34 +113,42 @@ export type AvatarStackProps = {
   people: readonly Person[];
   /** How many show before "+n" takes the rest: 3 when not set. */
   max?: number;
+  /**
+   * How many people there are in all, when `people` holds only the first of them (the ones a page loaded): "+n" then
+   * counts the rest of the total. Give a `label` with the total too, such as "Felix, Jonas und 238 weitere".
+   */
+  total?: number;
   /** A name for the whole stack, for assistive technology; without one the names of all the people. */
   label?: string;
 };
 
 /**
  * People side by side, each over the one before it with a ring of the surface, and "+n" for the rest. The stack is
- * one picture with one name; the avatars in it are decoration. 20 px in a row, a tile and a cell, 24 px elsewhere.
+ * one picture with one name; the avatars in it are decoration. 20 px everywhere, each over the one before by 2 px.
  */
 const AvatarStack = (props: AvatarStackProps) => {
   // at most five faces; fewer when the place is narrow (the stylesheet decides by the stack's own width)
   const shown = () => props.people.slice(0, Math.min(5, Math.max(1, props.max ?? 3)));
+  const everyone = () => Math.max(props.people.length, Math.floor(props.total ?? 0));
   // "+n" for each number of faces the place may leave visible: the stylesheet shows the one that matches, so the count
   // is always right and always whole, from the server's first render on
   const counts = () =>
     shown()
-      .map((_, index) => ({ visible: index + 1, rest: props.people.length - (index + 1) }))
+      .map((_, index) => ({ visible: index + 1, rest: everyone() - (index + 1) }))
       .filter((count) => count.rest > 0);
-  // The stack's room when nothing is narrow: its faces (24 px, each over the one before by 4 px) and a count of up to
-  // three signs, the measure the stylesheet hides faces by; one face alone needs no room for a count.
-  const room = () => (shown().length === 1 ? 24 + (props.people.length > 1 ? 30 : 0) : 54 + 20 * (shown().length - 1));
+  // everyone shows: the stack needs no room for a count while its faces fit (the stylesheet works out its width)
+  const all = () => everyone() <= shown().length;
+  // the room of the widest count (beside one face) in signs: its digits, the "+" and half a sign to spare
+  const room = () => (all() ? 0 : String(everyone() - 1).length + 1.5);
   return (
     <span
       class="k2-avs"
       data-k2-part="Avatar.Stack"
       data-k={String(shown().length)}
+      data-all={all() ? "" : undefined}
       role="img"
       aria-label={props.label ?? props.people.map((person) => person.name).join(", ")}
-      style={custom({ "--k2-avs-w": `${room()}px` })}
+      style={custom({ "--k2-avs-n": String(shown().length), "--k2-avs-rest": String(room()) })}
     >
       <For each={shown()}>{(person, index) => <Face {...person} decorative place={index() + 1} />}</For>
       <For each={counts()}>
@@ -178,8 +186,9 @@ export type MarkProps = {
 /**
  * What a thing looks like: its symbol on a tint of its colour, or its picture, in one square place. Every row, tile
  * and sidebar entry that stands for a thing leads with it (rule: each thing carries its mark). The place sets the
- * size: 20 px in the sidebar and in a sentence, 24 px leading a row of one line, 32 px leading a row of two or three
- * lines, 36 px on a tile.
+ * size: 20 px in the sidebar and in a sentence, 24 px leading a row or a table's cell, and 32 px there when the list
+ * shows pictures of its things (a mark with `image` or `kind`, as files and media are; folders beside them take the
+ * same 32). A row that leads with a mark is 44 px; on the phone 56 with a mark of 40. 36 px on a tile.
  */
 export const Mark = (props: MarkProps) => <MarkFace {...props} />;
 
@@ -197,6 +206,7 @@ const MarkFace = (props: MarkProps & { record?: boolean }) => {
       data-k2-part="Mark"
       data-record={props.record ? "" : undefined}
       data-image={props.image ? (picture.state() ?? "") : undefined}
+      data-preview={props.image || props.kind ? "" : undefined}
       role="img"
       aria-label={props.label}
       aria-hidden={props.label ? undefined : "true"}
@@ -214,6 +224,104 @@ const MarkFace = (props: MarkProps & { record?: boolean }) => {
   );
 };
 
+export type PreviewProps = {
+  /** What the picture shows, for assistive technology, such as "Vorschau von Ansicht Front Eiche.jpg". */
+  label: string;
+  /** The thing's symbol, which stands while the picture loads, when it fails, and for a thing without a picture. */
+  icon: string;
+  /** The data colour of the thing or of its kind, as on its `Mark`. */
+  color?: string;
+  /** The address of the picture: a photo, the first page of a PDF, a frame of a video. */
+  image?: string;
+  /** The type on the corner, such as `PDF`, or the length of a video, such as `2:14`. */
+  kind?: string;
+};
+
+/**
+ * A large picture of the open thing at the top of its detail: 4:3 from text edge to text edge, round like the thing's
+ * mark. Without a picture, or while it loads or fails, the thing's symbol stands large on the
+ * tint of its colour in the same place, so nothing moves. It stands where the detail's text starts; it is never a
+ * box inside a box.
+ */
+export const Preview = (props: PreviewProps) => {
+  const picture = createPicture(() => props.image);
+  return (
+    <div
+      class="k2-mk k2-preview"
+      data-k2-part="Preview"
+      data-image={props.image ? (picture.state() ?? "") : undefined}
+      role="img"
+      aria-label={props.label}
+      style={custom({ "--k2-c": props.color })}
+    >
+      <Icon name={props.icon} />
+      <picture.Picture />
+      <Show when={props.kind}>
+        <span class="k2-mk-kind" data-k2-glyph="">
+          {props.kind}
+        </span>
+      </Show>
+    </div>
+  );
+};
+
+export type CoverProps = {
+  /** The address of the picture, such as the banner of a place. Without one there is no cover, and no empty band. */
+  src?: string;
+  /**
+   * What the picture shows, for people who cannot see it; `""` when it is decoration, such as a banner right above the
+   * name of its place.
+   */
+  alt: string;
+  /**
+   * The cover stands above a task, such as a form, and only says where the person is: 72 to 88 px high instead of 120
+   * to 180 px.
+   */
+  slim?: boolean;
+};
+
+/**
+ * A picture across its place, such as a place's banner at the top of its page or detail: from edge to edge, cut to its
+ * height. The height follows the width of the place alone (a third of it, 120 to 180 px; `slim` a sixth, 72 to 88 px),
+ * so the server's page already holds the room and nothing moves when the picture comes. While it loads, and when it
+ * fails, a quiet tint fills the room. Without a picture the cover is not there at all.
+ */
+export const Cover = (props: CoverProps) => {
+  const picture = createPicture(() => props.src);
+  return (
+    <Show when={props.src}>
+      {/* with words the cover is one picture named by them; as decoration it is hidden and has no role */}
+      <Show
+        when={props.alt}
+        fallback={
+          <div
+            class="k2-cover"
+            data-k2-part="Cover"
+            data-slim={props.slim ? "" : undefined}
+            data-image={picture.state() ?? ""}
+            aria-hidden="true"
+          >
+            <picture.Picture />
+          </div>
+        }
+      >
+        {(alt) => (
+          <div
+            class="k2-cover"
+            data-k2-part="Cover"
+            data-slim={props.slim ? "" : undefined}
+            data-image={picture.state() ?? ""}
+            role="img"
+            aria-label={alt()}
+          >
+            <picture.Picture />
+          </div>
+        )}
+      </Show>
+    </Show>
+  );
+};
+
 export type SparkProps = {
   /** The values in their order, oldest first; the last one (today, this hour) stands in full colour. */
   values: readonly number[];
@@ -228,6 +336,11 @@ export type SparkProps = {
    * same height in each; a value above it stands at the top. Without it a spark scales to its own highest value.
    */
   max?: number;
+  /**
+   * The data colour of the thing the history belongs to, where it is not the colour around it: a hex colour, an
+   * `oklch()` or `var(--…)`. The bars take its soft tone and the last one its ink.
+   */
+  color?: string;
 };
 
 /**
@@ -237,7 +350,7 @@ export type SparkProps = {
 export const Spark = (props: SparkProps) => {
   const top = () => props.max ?? Math.max(...props.values, 0);
   return (
-    <span class="k2-spark" data-k2-part="Spark" role="img" aria-label={props.label}>
+    <span class="k2-spark" data-k2-part="Spark" role="img" aria-label={props.label} style={custom({ "--k2-c": props.color })}>
       <For each={props.values}>
         {(value) => (
           <i style={custom({ "--k2-v": `${top() > 0 ? Math.max(8, Math.round((Math.min(value, top()) / top()) * 100)) : 8}%` })} />
@@ -279,12 +392,15 @@ export type ChipProps = {
 ) &
   (
     | {
-        /** A state with a dot and a word: ok, waiting or wrong. */
-        status: Status;
+        /**
+         * A state with a dot and a word: ok, waiting or wrong; or one that asks for nothing: `neutral` (a grey dot),
+         * `open` (a hollow ring), `running` (a ring that turns, still where the person asks for less motion).
+         */
+        status: State;
         /**
          * The state as its dot and its word only, without the tinted round: for a column of states in a dense table or
-         * list, where a chip on every line is too loud. The colour stays on the dot; the word, in the ink of the text,
-         * carries the meaning.
+         * list, where a chip on every line is too loud. A state that asks for nothing keeps its word in the ink of the
+         * text; `warn` and `bad` colour their word too, in 500, as an urgency reads ("● Dringend").
          */
         quiet?: boolean;
         yours?: never;
@@ -365,7 +481,8 @@ export const Chip = (props: ChipProps) => {
       </Show>
       <Show when={props.amount}>{(amount) => <Icon name={amount() === "out" ? "arrow-up-right" : "arrow-down-left"} />}</Show>
       <Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>
-      {props.children}
+      {/* the words in a box of their own, so a chip longer than its line ends them with "…" */}
+      <span class="k2-chip-text">{props.children}</span>
       <Show when={props.remove}>
         {(remove) => (
           <button
@@ -396,12 +513,15 @@ export const Chip = (props: ChipProps) => {
 };
 
 /** A small round dot of a state (internal: a row marks "unread" with it, the sidebar "new"). */
-export const Dot = (props: { status?: Status | "app"; label?: string }) => (
+export const Dot = (props: { status?: State | "app"; label?: string }) => (
   <span class="k2-dot" data-status={props.status} role="img" aria-label={props.label} aria-hidden={props.label ? undefined : "true"} />
 );
 
-/** The state of one time slot of `Ticks`: it went well, it failed, or there is no data for it. */
-export type TickState = "ok" | "bad" | "none";
+/**
+ * The state of one slot of `Ticks`: it went well, it was slow or waiting (`warn`), it failed, there is no data for
+ * it, or, for slots that count places (the staff of a shift), a place not filled (`open`, an amber outline).
+ */
+export type TickState = "ok" | "warn" | "bad" | "none" | "open";
 
 export type TicksProps = {
   /**

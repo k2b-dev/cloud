@@ -5,7 +5,7 @@ import { announce, type DropdownItem, useLocale } from "@k2b/ui";
 import {
   type Action,
   Bar,
-  Button,
+  Canvas,
   Heat,
   Input,
   Menu,
@@ -20,9 +20,8 @@ import {
   Tabs,
   Workspace,
 } from "@k2b/ui/v2";
-import { type Accessor, createComputed, createEffect, createMemo, createSignal, on, Show } from "solid-js";
+import { type Accessor, createComputed, createEffect, createMemo, createSignal, Match, on, Show, Switch } from "solid-js";
 import { apiClient } from "../../../api/client";
-import { mailFolderNames } from "../../../folder-names";
 import type { MailReceivedPerDay } from "../../../service/received-per-day";
 import type { MailListItem } from "../../../service/workspace";
 import { mailOverviewMessages } from "../../mail-overview-messages";
@@ -30,28 +29,31 @@ import type { MailboxController, MailWorkspaceDom } from "../../mail-workspace";
 import { mailBulkActionLabel, mailLaterPresets } from "../MailBulkActionBar";
 import type { MailSidebarMailbox } from "../MailSidebar";
 import { createMailSearchFilterMenu } from "../MailWorkspaceHead";
-import { getMailAction, type MailActionId } from "../mail-actions";
+import { getMailAction, type MailActionId, spamActionForConversation } from "../mail-actions";
+import { useMailCloudId } from "../mail-cloud-id";
+import { mailCodeEntry } from "../mail-code-entry";
 import { useMailContactDirectory } from "../mail-contact-directory-context";
+import { mailConversationRowMenuItems } from "../mail-conversation-menu";
 import { buildVisibleMailFolderTree, flattenMailFolderTree } from "../mail-folder-tree";
 import { mailListRowKey } from "../mail-list-projection";
 import { createMailboxManagement } from "../mail-mailbox-management";
 import type { MailboxPreferences } from "../mail-mailbox-preferences";
-import { orderMailboxes } from "../mail-mailbox-preferences";
 import { mailMailboxViewMessages } from "../mail-mailbox-view-messages";
 import { buildMailListHref, buildMailSearchHref, buildMailSelectionHref, mailRouteUrl } from "../mail-navigation";
+import { ListHero } from "./MailboxPort";
+import { type MailDraftReaderData, MailDraftReaderV2 } from "./MailDraftReaderV2";
+import MailDraftsListV2 from "./MailDraftsListV2";
 import MailListV2 from "./MailListV2";
 import MailReaderV2 from "./MailReaderV2";
 import type { MailV2Session } from "./MailReplyV2";
+import MailScheduledListV2 from "./MailScheduledListV2";
+import { copyMailAsText, loadConversationMessages } from "./mail-copy-text-action";
 import { mailV2MenuEntries } from "./mail-v2-menu";
 import { mailV2Messages } from "./mail-v2-messages";
+import { mailV2NavFoot, mailV2NavItems } from "./mail-v2-nav";
 
 /** The head shows these views as tabs; the others wait under "More". */
 const HEAD_TABS = new Set(["all", "needs_action", "mine", "waiting"]);
-const PRIMARY_ROLES = ["inbox", "drafts", "sent"] as const;
-const SECONDARY_ROLES = new Set(["archive", "trash", "junk"]);
-
-const folderIcon = (role: string): string =>
-  ({ inbox: "inbox", drafts: "file-pencil", sent: "send", archive: "archive", trash: "trash", junk: "alert-octagon" })[role] ?? "folder";
 
 /**
  * Where the v2 rows stand in the DOM, for the controller's focus and keys. A row opens its conversation through its
@@ -97,6 +99,8 @@ export default function MailWorkspaceV2(props: {
   shell: MailV2Shell;
   dateConfig: DateContext;
   session: MailV2Session;
+  /** The draft the address reads in the reader place (`draftView`), beside the Drafts list. */
+  draft?: MailDraftReaderData;
 }) {
   const locale = useLocale();
   const text = createMemo(() => mailV2Messages.resolve([locale()]).t);
@@ -117,6 +121,57 @@ export default function MailWorkspaceV2(props: {
   // Rows, tabs and sidebar entries are real links (a new tab, a page before hydration); a plain click opens them in
   // place through the same controller paths as v1's rows, tabs and sidebar.
   const openView: OnNavigate = (nav) => c().navigateWorkspace(nav);
+  // A row's "…" and right-click menu: v1's row menu (`mailConversationRowMenuItems`) with the same controller deeds.
+  const cloudId = useMailCloudId();
+  // "Als Text kopieren": the whole conversation, oldest first, from the reader's own read-only detail.
+  const copyConversation = (item: MailListItem) => {
+    const conversationId = item.conversationId;
+    if (!conversationId) return [];
+    return [
+      {
+        label: text().copyAsText,
+        icon: "ti ti-clipboard-text",
+        action: () =>
+          copyMailAsText({
+            messages: () => loadConversationMessages(c().data.mailbox.id, conversationId),
+            text: text(),
+            dateConfig: props.dateConfig,
+          }),
+      },
+    ];
+  };
+  const conversationMenu = (item: MailListItem): MenuEntry[] =>
+    mailV2MenuEntries(
+      mailConversationRowMenuItems({
+        t: c().conversationText(),
+        item,
+        canWrite: c().canWrite(),
+        currentUserId: props.session.currentUserId,
+        spamAction: spamActionForConversation({
+          viewFolderId: c().data.folderId,
+          activeFolderIds: item.activeFolderIds,
+          folders: c().data.folders,
+        }),
+        actions: {
+          itemAction: (target, actionId) => {
+            const resolved = c().actionTargetForItem(target, actionId);
+            if (resolved) void c().runAction(actionId, { targets: [resolved] });
+          },
+          manageTags: c().manageConversationTags,
+          merge: c().assignedOnly()
+            ? undefined
+            : (target) => {
+                if (target.conversationId)
+                  void c().mergeConversation({ conversationId: target.conversationId, revision: target.revision, subject: target.subject });
+              },
+          respond: (target, intent, options) => void c().respondToItem(target, intent, options),
+          assignToMe: c().canAssign() && c().sharedMailbox() && props.session.currentUserId ? c().assignItemToMe : undefined,
+          assigneeNames: c().assigneeNames,
+          setCompletion: c().setItemCompletion,
+        },
+        other: [...copyConversation(item), ...cloudId.actions({ conversationId: item.conversationId })],
+      }),
+    );
   const openRow = (nav: LinkNavigateEvent, item: MailListItem) =>
     c().navigateConversation(nav.href, item, nav.event.detail === 0 ? "keyboard" : "pointer");
   // The head's "…": the open mailbox's rare deeds, v1's mailbox menu (settings, health, details, …), led by pinning and
@@ -208,83 +263,32 @@ export default function MailWorkspaceV2(props: {
     },
     contactDirectory,
   });
-  // A pinned mailbox wears its flag, as in the mockup.
-  const mailboxIcon = (id: string) => (props.shell.preferences.isPinned(id) ? "flag" : "mail");
   const navItems = createMemo((): NavItem[] => {
     const data = c().data;
-    const openId = data.mailbox.id;
-    const folders = c().listCounts().folders;
-    const atRoot = !data.folderId && !data.scheduledMode && !data.query && !data.activeView;
-    const folderItem = (folder: (typeof folders)[number]): NavItem => ({
-      label: mailFolderNames(locale())(folder),
-      icon: folderIcon(folder.role),
-      href: folder.selectable ? `/app/mail/${openId}?folder=${encodeURIComponent(folder.id)}` : undefined,
-      onNavigate: openView,
-      nested: true,
-      current: data.folderId === folder.id,
-      count:
-        folder.role === "drafts"
-          ? folder.total > 0
-            ? formatCount(folder.total)
-            : undefined
-          : folder.unread > 0
-            ? formatCount(folder.unread)
-            : undefined,
-    });
-    const tree = flattenMailFolderTree(buildVisibleMailFolderTree(folders))
-      .filter((entry) => !entry.hiddenByParent)
-      .map((entry) => entry.folder);
-    const primary = PRIMARY_ROLES.flatMap((role) => tree.filter((folder) => folder.role === role)).map(folderItem);
-    const outbox: NavItem[] = c().canWrite()
-      ? [
-          {
-            label: c().sidebarText().scheduled,
-            icon: "calendar-time",
-            href: `/app/mail/${openId}?scheduled=1`,
-            onNavigate: openView,
-            nested: true,
-            current: data.scheduledMode,
-            count: data.scheduledCount > 0 ? formatCount(data.scheduledCount) : undefined,
-          },
-        ]
-      : [];
-    const secondary = tree.filter((folder) => SECONDARY_ROLES.has(folder.role)).map(folderItem);
-    const own = tree.filter((folder) => !SECONDARY_ROLES.has(folder.role) && !(PRIMARY_ROLES as readonly string[]).includes(folder.role));
-    // Archive, bin and spam fold under "Mehr", as in v1's sidebar; the fold opens by itself while one of them is open.
-    const more: NavItem[] = secondary.length > 0 ? [{ label: c().sidebarText().more, nested: true, items: secondary }] : [];
-    const opened: NavItem[] = [
-      {
-        label: data.mailbox.name,
-        icon: mailboxIcon(data.mailbox.id),
-        href: `/app/mail/${openId}`,
-        onNavigate: props.shell.openMailbox,
-        current: atRoot,
-        menu: rowMenu(data.mailbox.id, data.mailbox.name),
+    return mailV2NavItems({
+      locale: locale(),
+      open: {
+        id: data.mailbox.id,
+        name: data.mailbox.name,
+        folders: flattenMailFolderTree(buildVisibleMailFolderTree(c().listCounts().folders))
+          .filter((entry) => !entry.hiddenByParent)
+          .map((entry) => entry.folder),
+        canWrite: c().canWrite(),
+        scheduledCount: data.scheduledCount,
+        current: {
+          root: !data.folderId && !data.scheduledMode && !data.query && !data.activeView,
+          folderId: data.folderId,
+          scheduled: data.scheduledMode,
+        },
       },
-      ...primary.slice(0, 2),
-      ...outbox,
-      ...primary.slice(2),
-      ...more,
-      ...own.map(folderItem),
-    ];
-    const ordered = orderMailboxes(props.shell.mailboxes, props.shell.preferences.pinnedMailboxIds());
-    const visible = ordered.filter((mailbox) => mailbox.id === openId || !props.shell.preferences.isHidden(mailbox.id));
-    if (!visible.some((mailbox) => mailbox.id === openId)) return opened;
-    return visible.flatMap((mailbox) =>
-      mailbox.id === openId
-        ? opened
-        : [
-            {
-              label: mailbox.name,
-              icon: mailboxIcon(mailbox.id),
-              href: `/app/mail/${mailbox.id}`,
-              onNavigate: props.shell.openMailbox,
-              menu: rowMenu(mailbox.id, mailbox.name),
-            } satisfies NavItem,
-          ],
-    );
+      mailboxes: props.shell.mailboxes,
+      preferences: props.shell.preferences,
+      labels: { scheduled: c().sidebarText().scheduled, more: c().sidebarText().more },
+      openView,
+      openMailbox: props.shell.openMailbox,
+      rowMenu,
+    });
   });
-  const hiddenCount = () => props.shell.mailboxes.filter((mailbox) => props.shell.preferences.isHidden(mailbox.id)).length;
   // The sidebar's entries, also in the shell's phone menu ("Mail ⌄"), where the sidebar gives way.
   const navGroups = createMemo((): NavGroup[] => [
     {
@@ -313,27 +317,23 @@ export default function MailWorkspaceV2(props: {
       items: navItems(),
     },
   ]);
-  // Hidden mailboxes fold into one quiet entry at the foot, as in v1's sidebar: it opens them below itself.
-  const navFoot = createMemo((): NavItem[] | undefined => {
-    if (hiddenCount() === 0) return undefined;
-    const hidden = orderMailboxes(props.shell.mailboxes, props.shell.preferences.pinnedMailboxIds()).filter(
-      (mailbox) => mailbox.id !== c().data.mailbox.id && props.shell.preferences.isHidden(mailbox.id),
-    );
-    return [
-      {
-        label: text().hidden({ count: hiddenCount() }),
-        items: hidden.map(
-          (mailbox): NavItem => ({
-            label: mailbox.name,
-            icon: "mail",
-            href: `/app/mail/${mailbox.id}`,
-            onNavigate: props.shell.openMailbox,
-            menu: rowMenu(mailbox.id, mailbox.name),
-          }),
-        ),
-      },
-    ];
-  });
+  // The open mailbox's Code (administrators always, others once Core said they may see it), then the hidden mailboxes.
+  const navFoot = createMemo(() =>
+    mailV2NavFoot({
+      open: { id: c().data.mailbox.id, name: c().data.mailbox.name },
+      code: mailCodeEntry({
+        mailboxAdmin: c().canAdmin() && !c().assignedOnly(),
+        attention: c().data.codeAttention ?? null,
+        active: false,
+      }),
+      codeLabel: text().codeOf({ name: c().data.mailbox.name }),
+      mailboxes: props.shell.mailboxes,
+      preferences: props.shell.preferences,
+      hiddenLabel: (count) => text().hidden({ count }),
+      openMailbox: props.shell.openMailbox,
+      rowMenu,
+    }),
+  );
 
   // ── Head ───────────────────────────────────────────────────────────────────────────────────────────────────────
   const tabs = createMemo((): Tab[] => {
@@ -363,13 +363,18 @@ export default function MailWorkspaceV2(props: {
         : []),
     ];
   });
+  /** Drafts and the Outbox: entries of their own, not conversations. */
   const composeHref = () => `/app/mail/compose?mailbox=${c().data.mailbox.id}&autostart=1`;
-  const compose = (event: MouseEvent) => {
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
+  // a new message starts in place, with the progress said for screen readers; the compose page is the way without script
+  const startComposeHere = () => {
     if (!c().composeStarting()) announce(c().t().preparingMessage);
     void c().startCompose({ fallback: () => window.location.assign(composeHref()), progressToast: false });
   };
+  // the main action at the top of the sidebar (HEAD RULE): a plain click starts it in place, any other opens the page
+  const newMessage = () =>
+    c().canWrite() && !c().assignedOnly()
+      ? { label: c().sidebarText().compose, icon: "pencil", href: composeHref(), onNavigate: () => startComposeHere() }
+      : undefined;
 
   // ── List ───────────────────────────────────────────────────────────────────────────────────────────────────────
   const items = () => c().listView().items;
@@ -491,10 +496,17 @@ export default function MailWorkspaceV2(props: {
         // moves the sidebar between column and drawer, and its place says so while none is open (#4123).
         detail
         detailEmpty={{ icon: "mail", text: text().noneOpen, hero: receivedHero() }}
-        primary={c().canWrite() && !c().assignedOnly() ? { label: text().newShort, icon: "pencil", href: composeHref() } : undefined}
-        sidebar={<Nav title="Mail" icon="mail" groups={navGroups()} foot={navFoot()} />}
+        // the floating New on the phone belongs to the list: an open conversation has its own foot (the mockup)
+        primary={
+          c().canWrite() && !c().assignedOnly() && !c().data.selectedConversationId && !props.draft
+            ? { label: text().newShort, icon: "pencil", href: composeHref() }
+            : undefined
+        }
+        sidebar={<Nav title="Mail" icon="mail" primary={newMessage()} groups={navGroups()} foot={navFoot()} />}
         head={
           <Bar
+            // the same head in every folder (mockup 05: Drafts too): the views and the search lead on from here; the list's
+            // own head names the place, so the head never repeats it (head only with real value)
             start={<Tabs label={text().views} items={tabs()} />}
             end={
               <>
@@ -509,11 +521,6 @@ export default function MailWorkspaceV2(props: {
                   end={<Menu icon="adjustments-horizontal" label={filter.label()} items={mailV2MenuEntries(filter.items())} />}
                 />
                 <Menu items={mailboxMenu()} />
-                <Show when={c().canWrite() && !c().assignedOnly()}>
-                  <Button variant="primary" floats icon="pencil" href={composeHref()} onClick={compose}>
-                    {c().sidebarText().compose}
-                  </Button>
-                </Show>
               </>
             }
           />
@@ -525,10 +532,26 @@ export default function MailWorkspaceV2(props: {
             // The list keeps its width, open mail or not: the reader's empty place holds the rest.
             width={{ min: 320, default: 432 }}
             scrollKey={`mail-list-${c().data.mailbox.id}`}
+            // the mockup's figure above a list of conversations: who needs the person today, who waits (PORT, mailbox screen)
+            head={
+              c().data.listMode === "conversations" && !c().data.draftsMode && !c().data.scheduledMode ? (
+                <Canvas label={text().needYouToday}>
+                  <ListHero
+                    figure={c().data.viewCountsPending ? "–" : formatCount(c().data.viewCounts.needs_action)}
+                    title={text().needYouToday}
+                    line={
+                      !c().data.viewCountsPending && c().data.viewCounts.waiting > 0
+                        ? text().waitingCount({ count: c().data.viewCounts.waiting })
+                        : undefined
+                    }
+                  />
+                </Canvas>
+              ) : undefined
+            }
             status={
               <StatusRow
                 select={
-                  c().canWrite() && items().some((item) => item.conversationId)
+                  c().canWrite() && !c().data.draftsMode && !c().data.scheduledMode && items().some((item) => item.conversationId)
                     ? {
                         label: c().t().selectAllConversations,
                         checked: selectionCount() === 0 ? false : selectionCount() >= items().length ? true : "mixed",
@@ -536,9 +559,18 @@ export default function MailWorkspaceV2(props: {
                       }
                     : undefined
                 }
-                lead={text().unread({ count: formatCount(unreadCount()) })}
+                lead={
+                  // Drafts name their place and count once (mockup 05: "Entwürfe · 2"); the Outbox says what waits
+                  c().data.draftsMode
+                    ? `${c().data.listTitle} · ${formatCount(c().data.draftsPage?.total ?? 0)}`
+                    : c().data.scheduledMode
+                      ? c()
+                          .conversationText()
+                          .waitingForDelivery({ count: c().data.scheduledPage?.total ?? c().data.scheduledCount })
+                      : text().unread({ count: formatCount(unreadCount()) })
+                }
                 facts={
-                  c().data.listMode === "conversations"
+                  c().data.listMode === "conversations" && !c().data.draftsMode && !c().data.scheduledMode
                     ? [
                         {
                           before: text().today,
@@ -560,31 +592,71 @@ export default function MailWorkspaceV2(props: {
               />
             }
           >
-            <MailListV2
-              items={items()}
-              requestPath={c().requestPath()}
-              selectedConversationId={c().data.selectedConversationId}
-              selectedMessageId={c().data.selectedMessageId}
-              dateConfig={props.dateConfig}
-              error={c().data.listError}
-              nextCursor={c().data.nextListCursor}
-              assigneeNames={c().assigneeNames}
-              text={text()}
-              label={c().t().conversationList}
-              onOpen={openRow}
-              selection={
-                selecting()
-                  ? {
-                      selected: (item) => Boolean(item.conversationId && c().selectedConversationIds().has(item.conversationId)),
-                      toggle: (item) => c().toggleConversationSelection(item, false),
-                    }
-                  : undefined
+            <Switch
+              fallback={
+                <MailListV2
+                  items={items()}
+                  requestPath={c().requestPath()}
+                  selectedConversationId={c().data.selectedConversationId}
+                  selectedMessageId={c().data.selectedMessageId}
+                  dateConfig={props.dateConfig}
+                  error={c().data.listError}
+                  nextCursor={c().data.nextListCursor}
+                  assigneeNames={c().assigneeNames}
+                  text={text()}
+                  label={c().t().conversationList}
+                  menu={conversationMenu}
+                  onOpen={openRow}
+                  selection={
+                    selecting()
+                      ? {
+                          selected: (item) => Boolean(item.conversationId && c().selectedConversationIds().has(item.conversationId)),
+                          toggle: (item) => c().toggleConversationSelection(item, false),
+                        }
+                      : undefined
+                  }
+                  onRetry={() => void c().refreshList()}
+                  onLoadMore={() => void c().loadMoreConversations(c().requestPath())}
+                />
               }
-              onRetry={() => void c().refreshList()}
-              onLoadMore={() => void c().loadMoreConversations(c().requestPath())}
-            />
+            >
+              <Match when={c().data.draftsMode}>
+                <MailDraftsListV2
+                  mailboxId={c().data.mailbox.id}
+                  openDraftId={props.draft?.draftId ?? null}
+                  canWrite={c().canWrite()}
+                  requestPath={c().requestPath()}
+                  page={c().data.draftsPage ?? { items: [], nextCursor: null, total: 0 }}
+                  error={c().data.draftsError}
+                  dateConfig={props.dateConfig}
+                  label={c().conversationText().draftListLabel({ title: c().data.listTitle })}
+                  text={text()}
+                  onOpenWindow={openView}
+                  onRefresh={c().requireWorkspaceReconcile}
+                  onRetry={() => void c().refreshList()}
+                  onLoadMore={() => void c().loadMoreConversations(c().requestPath())}
+                />
+              </Match>
+              <Match when={c().data.scheduledMode}>
+                <MailScheduledListV2
+                  mailboxId={c().data.mailbox.id}
+                  canWrite={c().canWrite()}
+                  page={c().data.scheduledPage ?? { items: [], nextCursor: null, total: c().data.scheduledCount }}
+                  error={c().data.scheduledError}
+                  dateConfig={props.dateConfig}
+                  label={c().conversationText().scheduled}
+                  text={text()}
+                  onRefresh={c().requireWorkspaceReconcile}
+                  onRetry={() => void c().refreshList()}
+                  onLoadMore={() => void c().loadMoreConversations(c().requestPath())}
+                />
+              </Match>
+            </Switch>
           </Pane>
-          <Show when={c().readerOpen()}>
+          <Show
+            when={c().readerOpen()}
+            fallback={<Show when={props.draft}>{(draft) => <MailDraftReaderV2 draft={draft()} mailboxId={c().data.mailbox.id} />}</Show>}
+          >
             <MailReaderV2 controller={c()} dateConfig={props.dateConfig} text={text()} session={props.session} />
           </Show>
         </Pane.Split>

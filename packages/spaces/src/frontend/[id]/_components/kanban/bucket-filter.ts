@@ -2,6 +2,13 @@ import type { ItemFilter, SpaceVirtualColumnKind } from "@/contracts";
 import type { FilterState } from "../filter/types";
 import type { KanbanBucketInitial } from "./types";
 
+/**
+ * A board column's page: its first page is what the approved frame shows (spaces-v2-mockup v6, "kanban": Backlog holds 8
+ * and shows 5 cards and "Show 3 more"); "Show n more" loads the next page of the same size. The server's first read and
+ * the column's paging use it alike, so pages stay aligned.
+ */
+export const KANBAN_PAGE_SIZE = 5;
+
 const nonEmpty = <T>(values: T[]) => (values.length > 0 ? values : undefined);
 
 /**

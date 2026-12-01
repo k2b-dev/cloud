@@ -49,6 +49,7 @@ export default function WorkshopOrders(props: Props) {
       sidebarLabel="Breite der Seitenleiste"
       sidebar={
         <Nav
+          primary={{ label: "Neuer Auftrag", icon: "plus", href: "#neu" }}
           title="Werkstatt"
           icon="tool"
           groups={[
@@ -98,11 +99,6 @@ export default function WorkshopOrders(props: Props) {
                 },
               ]}
             />
-          }
-          end={
-            <Button variant="primary" floats icon="plus" href="#neu">
-              Neuer Auftrag
-            </Button>
           }
         />
       }

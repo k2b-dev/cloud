@@ -5,7 +5,7 @@ section: Work
 order: 110
 description: Connected mailboxes with search, team context, reliable sending, and automation.
 tags: [mail, email, collaboration]
-updated: 2026-11-19
+updated: 2026-11-28
 ---
 
 # Mail
@@ -1008,6 +1008,53 @@ it through `mail.draft.consolidation.acknowledge` or
 Only people with write access can acknowledge an open draft's notice.
 See [F6 operator guidance](/en/docs/operations/mail-reply-draft-consolidation)
 for the irreversible migration and its logged counts.
+
+### Move a draft to another mailbox
+
+In a new message, "From" offers the senders of every mailbox where the person
+has mailbox-wide write. `GET /api/mail/sender-identities` returns them in one
+read: each sender with its `mailboxId`, `mailboxName` and `status`, ordered by
+mailbox name, then the default sender, then label. Unverified senders are
+listed with their status; disabled senders are not. The list covers at most
+200 mailboxes with write access. Mailboxes where the person can write only to
+assigned conversations count toward that limit, but their senders are not
+listed.
+
+Picking a sender of another mailbox moves the draft there:
+`POST /api/mail/mailboxes/:mailboxId/drafts/:draftId/move` with
+`targetMailboxId`, `targetSenderIdentityId` and the current
+`expectedRevision`. The response is the draft in the target mailbox. Its ID
+stays the same, and its revision goes up by one.
+
+- The caller needs mailbox-wide write in both mailboxes. Write on assigned
+  conversations only is not enough (403 `FORBIDDEN`).
+- Only a new message in the draft state can move. A reply, a forward, a
+  scheduled or sending draft, or a draft with a pending send returns 409
+  `DRAFT_MOVE_NOT_ALLOWED`. Its `reason` is `not_new_message`,
+  `not_draft_state`, `send_pending` or `same_mailbox`.
+- The target sender must be verified (409 `SENDER_IDENTITY_UNVERIFIED`). A
+  lease that another person holds returns 409 `DRAFT_LEASE_HELD`. A stale
+  revision returns 409 with the current `revision`.
+- Attachments move with the draft. If an attachment was copied from a message
+  whose attachments a security policy blocks, the move returns 403
+  `ATTACHMENTS_BLOCKED` and nothing changes.
+- The source mailbox's signature leaves the body. The target sender's default
+  signature takes its place, if there is one.
+- In a shared draft, save pending edits first. The move starts a new document
+  generation, so editors in the source mailbox are disconnected.
+- Each mailbox's events show the move: "Draft moved to another mailbox" in
+  the source and "Draft moved in from another mailbox" in the target. They do
+  not name the other mailbox, so its readers do not learn it.
+- The draft leaves the source mailbox's Drafts and appears in the target's. A
+  copy in the source provider's Drafts folder is removed, and the draft is
+  saved to the target provider's Drafts folder.
+- A repeat with the same `expectedRevision` after a successful move returns
+  the moved draft.
+
+Public links to the draft's attachments that were made in the source mailbox
+stop working after the move. The draft's recovery copies stay behind: the move
+deletes them, so the target mailbox never sees text that was removed in the
+source mailbox.
 
 ### Draft capability rejections
 

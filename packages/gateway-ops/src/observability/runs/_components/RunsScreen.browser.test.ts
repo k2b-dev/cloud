@@ -48,6 +48,7 @@ let browser: Browser;
 let css: string;
 let harness: string;
 let icons: { css: string; font: string };
+let fonts: string;
 beforeAll(async () => {
   harness = await buildHarness();
   const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
@@ -55,6 +56,15 @@ beforeAll(async () => {
   const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
   if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
   icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
+  // the page's fonts as Cloud serves them (IBM Plex), the Latin faces inlined so the page needs no more files
+  const plexUrl = import.meta.resolve("@k2b/ui/fonts/plex.css");
+  fonts = (await Bun.file(fileURLToPath(plexUrl)).text()).replace(/@font-face\{[^}]*\}/g, (face) =>
+    face.includes("plex") && !face.includes("-latin-") ? "" : face,
+  );
+  for (const match of new Set(fonts.match(/\.\/[^)"'?]+\.woff2(?:\?[^)"']*)?/g) ?? [])) {
+    const file = fileURLToPath(new URL(match.replace(/\?.*$/, ""), plexUrl));
+    fonts = fonts.replaceAll(match, `data:font/woff2;base64,${Buffer.from(await Bun.file(file).arrayBuffer()).toString("base64")}`);
+  }
   const styles = [resolve(import.meta.dir, "../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")];
   const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
@@ -71,6 +81,7 @@ afterAll(async () => {
 const document = (locale: string, state: string) =>
   `<!doctype html><html lang="${locale}" class="light" data-state="${state}"><head><meta charset="utf-8">` +
   `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${origin}/tabler-icons.css">` +
+  `<link rel="stylesheet" href="${origin}/fonts.css">` +
   `<style>${css}</style><style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
   `<body class="k2b-ui k2-ui"><div id="root"></div><script src="/harness.js"></script></body></html>`;
 
@@ -112,6 +123,7 @@ const open = async (view: View, address: string, options: { locale?: string; sta
       return route.fulfill({ contentType: "text/html; charset=utf-8", body: document(options.locale ?? "en", options.state ?? "normal") });
     if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
     if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
+    if (url.pathname === "/fonts.css") return route.fulfill({ contentType: "text/css", body: fonts });
     if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
     if (/^\/api\/gateway\/runs(\/minutes)?\/?$/.test(url.pathname)) {
       calls.push(url.search);
@@ -132,7 +144,8 @@ const open = async (view: View, address: string, options: { locale?: string; sta
 };
 
 const listRequest = (request: { url(): string }) => new URL(request.url()).pathname.replace(/\/$/, "") === "/api/gateway/runs";
-const rowTexts = (tab: Page) => tab.locator('[data-k2-part="Table"] tbody tr, [data-k2-part="Table"] [role="row"]').allInnerTexts();
+const rowTexts = (tab: Page) =>
+  tab.locator('.gw-rn-tbl tbody tr:not(.gw-rn-grp), [data-k2-part="Table"] tbody tr, [data-k2-part="Table"] [role="row"]').allInnerTexts();
 const shoot = async (tab: Page, name: string) => {
   if (shots) await tab.screenshot({ path: join(shots, `${name}.png`) });
 };
@@ -141,7 +154,7 @@ describe("the runs list on v2", () => {
   test("a kind filter writes the address, loads the list in place, and a reload shows the same runs", async () => {
     const { context, tab, errors, calls } = await open(desktop, "/admin/observability/runs");
     try {
-      expect(await tab.getByText("Show all 48 Jobs").isVisible()).toBe(true);
+      await tab.getByText("Show all 48 Jobs").waitFor({ state: "visible" });
       await tab.getByRole("button", { name: "Filter", exact: true }).click();
       await tab.getByRole("menuitem", { name: "Kind" }).click();
       await tab.getByRole("option", { name: "Jobs" }).click();
@@ -167,17 +180,18 @@ describe("the runs list on v2", () => {
       await tab.getByRole("link", { name: "Show all 30 Deliveries" }).click();
       await tab.waitForURL(/kind=delivery/);
       await tab.waitForSelector('body[data-ready="true"]');
-      expect(await tab.getByText("30 of 30 runs").isVisible()).toBe(true);
+      await tab.getByText("30 of 30 runs").waitFor({ state: "visible" });
 
       const jobs = await open(desktop, "/admin/observability/runs?kind=job");
       try {
         await jobs.tab
+          .locator(".gw-rn-tbl")
           .getByRole("link", { name: /Postfach abgleichen/ })
           .first()
           .click();
         await jobs.tab.waitForURL(/run=job%3A|run=job:/);
         await jobs.tab.waitForSelector('body[data-ready="true"]');
-        expect(await jobs.tab.getByText("index.timeout").isVisible()).toBe(true);
+        await jobs.tab.getByText("index.timeout").waitFor({ state: "visible" });
         await jobs.tab.getByRole("link", { name: "Close" }).click();
         await jobs.tab.waitForURL((url) => !url.search.includes("run="));
         expect(jobs.errors).toEqual([]);
@@ -203,6 +217,9 @@ describe("the runs list on v2", () => {
       ["runs-minutes-1440", "tab=minutes", desktop],
       ["runs-minutes-390", "tab=minutes", { width: 390, height: 844, touch: true }],
       ["runs-job-record-1440", `kind=job&run=job:${"0".repeat(32)}:${"3".repeat(16)}`, desktop],
+      // the open run beside the list of every kind, with its group heads, as the mockup shows it
+      ["runs-all-record-1440", `run=job:${"0".repeat(32)}:${"3".repeat(16)}`, desktop],
+      ["runs-all-record-390", `run=job:${"0".repeat(32)}:${"3".repeat(16)}`, { width: 390, height: 844, touch: true }],
       ["runs-job-record-390", `kind=job&run=job:${"0".repeat(32)}:${"3".repeat(16)}`, { width: 390, height: 844, touch: true }],
       ["runs-empty-1440", "q=gibtesnicht", desktop],
       ["runs-schedules-1440", "tab=schedules", desktop],
@@ -226,11 +243,11 @@ describe("the runs list on v2", () => {
   test("per minute: a filter loads the counts in place and keeps the view; a reload shows the same counts", async () => {
     const { context, tab, errors, calls } = await open(desktop, "/admin/observability/runs?tab=minutes", { locale: "de" });
     try {
-      expect(await tab.getByText("Seite 1 von 3").isVisible()).toBe(true);
+      await tab.getByText("Seite 1 von 3").waitFor({ state: "visible" });
       await tab.getByRole("link", { name: "Weiter" }).click();
       await tab.waitForURL(/page=2/);
       await tab.waitForSelector('body[data-ready="true"]');
-      expect(await tab.getByText("Seite 2 von 3").isVisible()).toBe(true);
+      await tab.getByText("Seite 2 von 3").waitFor({ state: "visible" });
       expect(new URL(tab.url()).searchParams.get("tab")).toBe("minutes");
       const searchbox = tab.getByRole("searchbox", { name: "Läufe durchsuchen" });
       await searchbox.fill("Postfach");
@@ -302,8 +319,8 @@ describe("the runs list on v2", () => {
     const { context, tab, errors } = await open(desktop, "/admin/observability/runs?kind=job", { locale: "de", state: "huge" });
     try {
       const ready = performance.now() - started;
-      expect(await tab.getByText("100 von 1.000 Läufen").isVisible()).toBe(true);
-      expect(await tab.getByText("Seite 1 von 10").isVisible()).toBe(true);
+      await tab.getByText("100 von 1.000 Läufen").waitFor({ state: "visible" });
+      await tab.getByText("Seite 1 von 10").waitFor({ state: "visible" });
       expect(await tab.locator('[data-k2-part="Table"] tbody tr').count()).toBeLessThanOrEqual(101);
       expect(await tab.locator("#root *").count()).toBeLessThan(6000);
       // from a fresh browser context to a settled page, including the harness's own setup

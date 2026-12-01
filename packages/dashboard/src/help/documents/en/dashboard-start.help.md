@@ -20,15 +20,15 @@ Dashboard is your personal start page and overview across Cloud. It shows widget
 ## Arrange your board {icon="settings"}
 
 :::reference
-- **Edit:** Choose **Edit**, or touch and hold a widget, to arrange the board. Choose **Done** to save it, or **Cancel** to keep the board as it was.
-- **Move:** Choose **Move forward** or **Move back** to move a widget one place. You can also drag a widget to its new place. On a touch screen, hold it briefly first. With a keyboard, focus a widget and use the arrow keys.
-- **Size:** Choose **Small**, **Medium**, or **Large** at the bottom of a widget. A widget offers only the sizes its app supports.
-- **Remove:** Choose × on a widget, or focus it and press **Delete**.
-- **Add:** Choose **Widget** or **Add widget** to open the gallery. It shows the widgets you may use, grouped by app, with a preview of your own data in the size you choose. **Suggested for you** lists suggestions that are not on your board yet.
-- **Customize:** Widgets with settings offer **Customize**, small widgets as an icon. Choose values, then **Apply**. These values apply only to that widget. **Reset** clears your choices. **Done** saves them; **Cancel** in edit mode restores your previous choices.
-- **Several widgets:** You can add a widget with settings more than once, with different choices for each. Other widgets appear once.
-- **Default:** Returns to the default board. After **Done**, new suggestions appear on your board again by themselves.
-- **Shortcuts:** While editing, choose × on a shortcut to remove it, or **Shortcut** to add one.
+- **Arrange:** Choose **Arrange**, or touch and hold a widget, to arrange the board. Choose **Done** to save it, or **Cancel** to keep the board as it was.
+- **Move:** Drag a widget by its grip at the top left to its new place, also on a touch screen. The arrow buttons at the bottom of a widget move it one place. With the keyboard, focus a widget, pick it up with Space, move it with the arrow keys, and put it down with Space; Escape puts it back.
+- **Size:** Choose **S**, **M**, or **L** (small, medium, large) at the bottom of the widget. A widget offers only the sizes its app supports.
+- **Remove:** Choose × on the widget, or focus it and press **Delete**.
+- **Add:** **Widget** or **Add widget** opens the gallery. It lists the widgets you may use: **Suggested for you** first, then **All widgets**, each with its app and purpose. Choose a size and **Add**; a widget already on the board says **On the board**.
+- **Settings:** Widgets with settings offer **Settings**, small widgets as an icon. Choose values, then **Apply**. These values apply only to that widget. **Reset** clears your choices. **Done** saves them; **Cancel** restores your previous choices.
+- **Several widgets:** You can add a widget with settings more than once and set each one on its own. Other widgets appear only once.
+- **Reset:** While arranging, returns to the default board. After **Done**, new suggestions appear on your board again by themselves.
+- **Shortcuts:** **Shortcut** adds one. While arranging, × on a shortcut removes it.
 :::
 
 :::info Settings scope

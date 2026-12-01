@@ -67,7 +67,7 @@ describe("My apps & automations", () => {
     const html = apps("normal", "de");
     const text = visible(html);
     for (const part of [
-      "Meine Apps & Automationen",
+      "Code",
       "Dein Code läuft als du, mit deinen Rechten und nicht mehr.",
       "Im Chat erstellen",
       "Heute",
@@ -125,7 +125,7 @@ describe("My apps & automations", () => {
   test("English names the same parts", () => {
     const text = visible(apps("normal", "en"));
     for (const part of [
-      "My apps & automations",
+      "Code",
       "Your Code runs as you, with your rights and no more.",
       "Create in chat",
       "Today",
@@ -260,8 +260,8 @@ describe("Waiting for you", () => {
     const html = waiting("automation", "de");
     const text = visible(html);
     expect(text).toContain("Freigaben 1");
-    expect(text).toContain("Aus der Automation „Morgenbriefing“ · im Chat „Morgenbriefing“ ·");
-    expect(html).toContain('<a href="/app/assistant/code/c_brief1">Aus der Automation „Morgenbriefing“</a>');
+    expect(text).toContain("Aus Code „Morgenbriefing“ · im Chat „Morgenbriefing“ ·");
+    expect(html).toContain('<a href="/app/assistant/code/c_brief1">Aus Code „Morgenbriefing“</a>');
     expect(html).toContain('<a href="/app/assistant?conversation=Brief1">im Chat „Morgenbriefing“</a>');
     // The server renders the section with the page, after the approvals, so nothing appears later and moves.
     for (const part of [
@@ -272,7 +272,7 @@ describe("Waiting for you", () => {
     ])
       expect(text).toContain(part);
     expect(html.indexOf("assistant-waiting-automations")).toBeGreaterThan(html.indexOf('class="cloud-approval"'));
-    expect(visible(waiting("automation", "en"))).toContain("From the automation “Morgenbriefing” · in the chat “Morgenbriefing”");
+    expect(visible(waiting("automation", "en"))).toContain("From Code “Morgenbriefing” · in the chat “Morgenbriefing”");
     // Nothing else waits: the page is not empty while an automation needs the person.
     const onlyAutomation = visible(
       inLocale("de", () =>

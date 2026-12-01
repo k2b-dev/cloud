@@ -281,6 +281,9 @@ On Safari, diagrams need Safari 17.4 or later.
   columns, panels, and controls are flat, and the inside of an island is flat
   too. Shared components choose their layer themselves; app code never adds a
   shadow of its own (UI-30, `bun scripts/check.ts shadow-tokens`).
+- Set a box off by its tint, a dot, or a symbol, never by a coloured stripe
+  of 2 px or more at its start. A quote keeps its thin neutral rule of
+  exactly 2 px (UI-31, `bun scripts/check.ts accent-stripes`).
 - Keep one visible dialog frame. With `PanelDialog`, the header and footer stay
   fixed while `PanelDialog.Body` owns scrolling.
 - Inputs are quiet wells with a clear focus state, not permanently emphasized

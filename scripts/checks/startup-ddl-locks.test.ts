@@ -16,6 +16,19 @@ test("finds IF NOT EXISTS columns and indexes with their lines, but not concurre
   expect(lockingStatements(source)).toEqual([1, 2, 6]);
 });
 
+test("finds IF EXISTS drops and column changes in ungated ALTER TABLE templates, not behind a catalog check", () => {
+  const source = [
+    "await sql`ALTER TABLE a.b DROP COLUMN IF EXISTS c`;",
+    "await tx`ALTER TABLE a.b ALTER COLUMN c SET NOT NULL, ALTER COLUMN d TYPE TEXT USING d::text`;",
+    "await db.unsafe(`ALTER TABLE a.b",
+    "  ALTER COLUMN c DROP NOT NULL`);",
+    "await sql`DO $$ BEGIN IF true THEN ALTER TABLE a.b ALTER COLUMN c SET NOT NULL; END IF; END $$`;",
+    'const change = "ALTER TABLE a.b ALTER COLUMN c TYPE TEXT";',
+    "await sql`ALTER TABLE a.b ADD COLUMN type TEXT`;",
+  ].join("\n");
+  expect(lockingStatements(source)).toEqual([1, 2, 2, 4]);
+});
+
 test("allows the baseline, reports growth and stale entries, ignores the helper and tests, and --fix only lowers", async () => {
   const root = await mkdtemp(join(tmpdir(), "startup-ddl-locks-"));
   try {

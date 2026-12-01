@@ -6,12 +6,11 @@ import {
   installInputModeController,
   installPageTitleController,
   keyboardPlatform,
-  serializeAppWorkspaceLayoutState,
   useLocale,
 } from "@k2b/ui";
 import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { isServer } from "solid-js/web";
-import { appWorkspaceCookieName, readAppWorkspaceLayoutCookie } from "../_internal/app-workspace-state";
+import { readAppWorkspaceLayoutCookie, writeAppWorkspaceLayoutCookie } from "../_internal/app-workspace-state";
 import { installAppAccessRecovery } from "../browser/app-access-recovery";
 import { registerContextAwareCommand } from "../browser/command-bridge";
 import { attachCommandShortcuts } from "../browser/command-shortcuts";
@@ -22,6 +21,7 @@ import { reportPageSwapFallbacks } from "../browser/page-swap-fallbacks";
 import { openPanel, type PanelRequest } from "../browser/panel";
 import { installPrivacyScreen } from "../browser/privacy-screen";
 import { onPrivacyTimer, requestPrivacyScreen } from "../browser/privacy-timer";
+import { installRefreshNotice } from "../browser/refresh-notice";
 import { importOnDemand } from "../browser/reload";
 import { registerGlobalSearchHost } from "../browser/search-bridge";
 import { attachShellFocusControls, readShellFocus, SHELL_FOCUS_CHANGE_EVENT, toggleShellFocus } from "../browser/shell-focus";
@@ -34,6 +34,7 @@ import {
 } from "../contracts/announcement-cookie";
 import type { AnnouncementDisplayEntry } from "../contracts/announcements";
 import type { PrivacyTimerSeconds } from "../contracts/privacy-timer";
+import { SESSION_GENERATION_COOKIE } from "../contracts/session-generation";
 import { REQUEST_IDLE_TIMEOUT_SECONDS } from "../server/request-timeout";
 import { createGlobalSearchHost } from "./global-search-host";
 import { LayoutHelpDocuments } from "./layout-help-registry";
@@ -56,7 +57,8 @@ export type ShellRuntimeProps = {
   /** The current app's Help documents. */
   help?: { documents: readonly HelpDocumentManifest[]; pageBase: string };
   /** Layout pages outside focus mode: the search host, Cmd/Ctrl+K, the Help command (Shift+/) and command shortcuts. */
-  commands?: { searchResources: boolean };
+  /** The global search: whether it searches resources, and the result list's width from `k2b-search-layout`. */
+  commands?: { searchResources: boolean; listWidth?: number };
   /** Signed-in Layout pages: the sidebar buttons, Cmd/Ctrl+\ and the left-edge drag hide and show the app bar and the app's navigation. */
   focus?: boolean;
   /** Signed-in pages: refresh this browser's push endpoint. */
@@ -99,13 +101,25 @@ const searchItems = () => {
 export default function ShellRuntime(props: ShellRuntimeProps) {
   if (!isServer && document.querySelector(".cloud-app-canvas[data-nav-shell]")) {
     // A page the gateway would not answer within its idle timeout loads as a document rather than staying pending.
-    onCleanup(installPageSwap({ timeout: REQUEST_IDLE_TIMEOUT_SECONDS * 1000 }));
+    // A pressed link starts its request early; the session generation cookie keeps every page of an earlier session out.
+    onCleanup(
+      installPageSwap({
+        timeout: REQUEST_IDLE_TIMEOUT_SECONDS * 1000,
+        generationCookie: SESSION_GENERATION_COOKIE,
+        prefetch: true,
+      }),
+    );
     const shell = readShellData();
     if (shell?.profile && shell.appId) onCleanup(reportPageSwapFallbacks(shell.appId));
   }
   const locale = useLocale();
   const t = () => platformMessages.resolve([locale()]).t;
   onMount(() => syncTimezoneCookie(true));
+  // A soft refresh that waits for unsaved work says so, with a way to try again.
+  onMount(() => {
+    if (!document.querySelector(".cloud-app-canvas[data-nav-shell]")) return;
+    onCleanup(installRefreshNotice(() => ({ title: t().newerDataAvailable, message: t().newerDataWaits, action: t().refreshPage })));
+  });
   onMount(() => {
     if (props.appAccess) onCleanup(installAppAccessRecovery(props.appAccess));
   });
@@ -251,9 +265,7 @@ export default function ShellRuntime(props: ShellRuntimeProps) {
         installAppWorkspaceController({
           readState: () => readAppWorkspaceLayoutCookie(document.cookie, appId),
           writeState: (state) => {
-            if (!appId) return;
-            const secure = window.location.protocol === "https:" ? "; Secure" : "";
-            document.cookie = `${appWorkspaceCookieName(appId)}=${serializeAppWorkspaceLayoutState(state)}; Path=/; Max-Age=31536000; SameSite=Lax${secure}`;
+            if (appId) writeAppWorkspaceLayoutCookie(appId, state);
           },
         });
       let dispose = install();
@@ -318,7 +330,7 @@ export default function ShellRuntime(props: ShellRuntimeProps) {
     });
   }
   if (props.commands) {
-    const host = createGlobalSearchHost(searchItems, props.commands.searchResources);
+    const host = createGlobalSearchHost(searchItems, props.commands.searchResources, props.commands.listWidth);
     onMount(() => onCleanup(registerGlobalSearchHost(host.open, host.dispose)));
     // Command schemas and the capability client load with the first shortcut.
     onMount(() =>

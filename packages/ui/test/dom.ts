@@ -29,6 +29,15 @@ const globalBindings = (window: Window): Record<string, unknown> => ({
   HTMLHeadElement: window.HTMLHeadElement,
   // A v2 field asks whether a fieldset around it is disabled, as a browser lets it.
   HTMLFieldSetElement: window.HTMLFieldSetElement,
+  // A v2 form control finds its native input by its class (a slider's range input), as in a browser.
+  HTMLInputElement: window.HTMLInputElement,
+  // Core asks whether a control can be labelled natively (the items of a segmented control are not), as a browser lets it.
+  HTMLButtonElement: window.HTMLButtonElement,
+  HTMLSelectElement: window.HTMLSelectElement,
+  HTMLTextAreaElement: window.HTMLTextAreaElement,
+  HTMLMeterElement: window.HTMLMeterElement,
+  HTMLOutputElement: window.HTMLOutputElement,
+  HTMLProgressElement: window.HTMLProgressElement,
   SVGElement: window.SVGElement,
   DocumentFragment: window.DocumentFragment,
   ShadowRoot: window.ShadowRoot,
@@ -47,9 +56,24 @@ const globalBindings = (window: Window): Record<string, unknown> => ({
   cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
 });
 
+// A browser marks the finished promise of a cancelled animation as handled (Web Animations: cancel). This DOM rejects
+// it unhandled, so a sheet on the phone that stops its move when it opens or closes would fail the test around it.
+const handledCancel = new WeakSet<object>();
+const handleCancelledAnimations = (window: Window) => {
+  const prototype = window.Animation.prototype;
+  if (handledCancel.has(prototype)) return;
+  handledCancel.add(prototype);
+  const cancel = prototype.cancel;
+  prototype.cancel = function (this: InstanceType<Window["Animation"]>) {
+    this.finished?.catch(() => {});
+    cancel.call(this);
+  };
+};
+
 export function createDomTestHarness(): DomTestHarness {
   unfinished?.();
   const window = new Window({ url: "http://localhost/" });
+  handleCancelledAnimations(window);
   const bindings = globalBindings(window);
   const previous = new Map<string, PropertyDescriptor | undefined>();
   const globals = globalThis as unknown as Record<string, unknown>;

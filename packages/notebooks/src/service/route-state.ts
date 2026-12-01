@@ -1,5 +1,6 @@
 import { extractNamedBlockSummaries, type NamedBlockSummary } from "@k2b/editor/markdown/lib/named-blocks";
 import type { NoteAuthors } from "../lib/activity-actions";
+import type { NoteCover, NoteLook } from "../lib/note-appearance";
 import { extractTaskProgress, extractTocFromMarkdown, type TaskProgress, type TocItem } from "../lib/note-insights";
 import { type PresentationMode, resolvePresentationMode } from "../lib/presentation-mode";
 import { requestedPresentationMode, withPresentationMode } from "../lib/presentation-url";
@@ -23,6 +24,9 @@ export type SelectedNoteRouteState = {
     createdAt: string;
     updatedAt: string;
     createdBy: string | null;
+    /** The note's symbol and cover (lib/note-appearance.ts). */
+    icon?: string | null;
+    cover?: NoteCover | null;
   };
   noteAuthors: NoteAuthors;
   readonlyMode: boolean;
@@ -77,6 +81,8 @@ export type EditableNoteRouteData = {
     backlinksTotal: number;
     relations: NoteDetailRelations;
     namedBlocks: NamedBlockSummary[];
+    /** The note's symbol and cover, for the look above its title and the details head. */
+    look: NoteLook;
   };
 };
 
@@ -91,6 +97,8 @@ type LoadSelectedNoteParams = {
   canWrite: boolean;
   userId: string;
   bypassAccess: boolean;
+  /** The note when the caller has read it already (the page loader), so it is read once per request. */
+  note?: Note | null;
 };
 
 const toSelectedNote = async (note: Note): Promise<SelectedNoteRouteState["note"]> => ({
@@ -105,11 +113,13 @@ const toSelectedNote = async (note: Note): Promise<SelectedNoteRouteState["note"
   createdAt: note.createdAt,
   updatedAt: note.updatedAt,
   createdBy: note.createdBy,
+  icon: note.icon ?? null,
+  cover: note.cover ?? null,
 });
 
 export const loadSelectedNoteRouteState = async (params: LoadSelectedNoteParams): Promise<SelectedNoteRouteState | null> => {
   // The saved Markdown is all a note needs to open; its Yjs state loads only when someone edits it.
-  const note = await notebooksService.note.getByShortId({ shortId: params.noteId });
+  const note = params.note !== undefined ? params.note : await notebooksService.note.getByShortId({ shortId: params.noteId });
   if (!note || note.notebookId !== params.notebookId) return null;
 
   const readonlyMode = !params.canWrite || !!note.lockedAt;
@@ -249,6 +259,7 @@ export const loadEditableNoteRouteData = async (params: ResolveEditableRoutePara
         backlinksTotal: state.backlinksTotal,
         relations: state.relations,
         namedBlocks: state.namedBlocks,
+        look: { icon: state.note.icon ?? null, cover: state.note.cover ?? null },
       },
     },
   };

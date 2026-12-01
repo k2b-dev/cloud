@@ -140,7 +140,8 @@ export async function resolveCodeChatDestination(
   const [current] = await db<{ id: string }[]>`SELECT code.id FROM code.codes code JOIN code.runs run ON run.code_id=code.id
     WHERE run.id=${run.runId}::uuid AND run.version_id=${run.versionId}::uuid
     AND code.owner_kind='person' AND code.owner_user_id=${run.userId}::uuid
-    AND code.state='active' AND code.active_version_id=run.version_id AND run.state='running'`;
+    AND (code.state='active' OR (code.state='paused' AND code.pause_reason='manual' AND run.trigger='path'))
+    AND code.active_version_id=run.version_id AND run.state='running'`;
   if (!current) return fail(err.forbidden("The personal Code run is no longer current."));
   const binding = await readCodeChatBinding(current.id, db);
   if (!binding || binding.code.owner_kind !== "person" || binding.code.owner_user_id !== run.userId)

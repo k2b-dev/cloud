@@ -68,7 +68,7 @@ ol ol ol ol ol ol { list-style-type: lower-roman; }
 .notebook-book-toc li[data-depth="4"], .notebook-book-toc li[data-depth="5"], .notebook-book-toc li[data-depth="6"] { padding-left: 3.6em; }
 a.notebook-book-tag { color: #047857; text-decoration: none; }
 i.ti { display: none; }
-.notebook-book-diagnostic { padding: .5em .8em; border-left: 3px solid #cbd5e1; color: #475569; }
+.notebook-book-diagnostic { padding: .5em .8em; border-radius: 4px; background: #f1f5f9; color: #475569; }
 .notebook-book-empty, .notebook-book-mermaid figcaption { color: #64748b; }
 .notebook-book-mermaid { margin: 0 0 1em; }
 .notebook-book-mermaid figcaption { margin-bottom: .3em; font-size: .85em; }

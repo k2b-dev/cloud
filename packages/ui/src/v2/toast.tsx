@@ -11,6 +11,12 @@ export type ToastOptions = {
   status?: "ok" | "bad";
   /** Runs a failed deed again: the toast offers "Erneut versuchen" instead of "Undo". Give it with `status: "bad"`. */
   retry?: () => unknown;
+  /**
+   * Another deed the toast offers under its own words: `onClick` runs it, such as "Anzeigen"; `href` makes it a link
+   * that leads to what the deed made, such as "Zum Ziel" after a move to another space. Pressing either closes the
+   * toast. A toast has one button: `retry` comes first, then `undo`, then this.
+   */
+  action?: { label: string; onClick: () => unknown; href?: never } | { label: string; href: string; onClick?: never };
 };
 
 /** Shows a toast; returns its id. */
@@ -50,6 +56,9 @@ const openWhileShowing = (region: HTMLElement) => {
   new MutationObserver(sync).observe(region, { childList: true, subtree: true, attributes: true, attributeFilter: ["popover"] });
 };
 
+/** An action's address as something `Show` holds: an empty address is one too (this page), so it never becomes a button. */
+const linkOf = (href: string | undefined) => (href === undefined ? undefined : { href });
+
 /** The toasts of one owner at the bottom in the middle, newest on top, at most three; nothing moves when one comes. */
 const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement) => void }) => {
   const { Region, Toast, Title, Action } = props.parts;
@@ -73,9 +82,21 @@ const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement)
           </Title>
           <Show when={view().actionLabel}>
             {(label) => (
-              <Action id={view().id} class="k2-btn" data-variant="text">
-                <span class="k2-btn-label">{label()}</span>
-              </Action>
+              <Show
+                when={linkOf(view().actionHref)}
+                fallback={
+                  <Action id={view().id} class="k2-btn" data-variant="text">
+                    <span class="k2-btn-label">{label()}</span>
+                  </Action>
+                }
+              >
+                {/* a way somewhere is a link (opens in a new tab, shows its address); it closes the toast it leaves */}
+                {(link) => (
+                  <a class="k2-btn" data-variant="text" href={link().href} onClick={() => props.parts.toaster.dismiss(view().id)}>
+                    <span class="k2-btn-label">{label()}</span>
+                  </a>
+                )}
+              </Show>
             )}
           </Show>
         </Toast>
@@ -84,15 +105,22 @@ const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement)
   );
 };
 
+/** `id` (internal): the id a toast shown before the toaster loaded was promised (see `attachWorkspace`). */
 const showOf =
-  (parts: ToasterParts, t: () => OverlayMessages): ShowToast =>
-  (message, options = {}) => {
+  (parts: ToasterParts, t: () => OverlayMessages) =>
+  (message: string, options: ToastOptions = {}, id?: string): string => {
     const undo = options.undo;
     const retry = options.retry;
+    const other = options.action;
     return parts.toaster.show({
+      id,
       title: message,
       type: options.status === "bad" ? "error" : options.status === "ok" ? "success" : "default",
-      action: retry ? { label: t().retry, onAction: retry } : undo && { label: t().undo, onAction: undo },
+      action: retry
+        ? { label: t().retry, onAction: retry }
+        : undo
+          ? { label: t().undo, onAction: undo }
+          : other && ("href" in other ? { label: other.label, href: other.href } : { label: other.label, onAction: other.onClick }),
     });
   };
 
@@ -123,8 +151,9 @@ export const Toasts = () => {
 
 /**
  * The toast of the page: one sentence at the bottom for five seconds; hovering or focusing it pauses the time, a swipe
- * or Escape closes it, `undo` adds "Undo". A toast reports a deed; it never replaces an error at its place (something
- * that failed to load is `Failed`, something to fix is a `Notice`).
+ * or Escape closes it. `undo` adds "Undo", `retry` "Try again", `action` a deed or a link of its own. A toast reports
+ * a deed; it never replaces an error at its place (something that failed to load is `Failed`, something to fix is a
+ * `Notice`).
  *
  * It shows in the region of the page's `Workspace`. Without one, the caller owns a toaster of its own, and its
  * region goes to the end of the page with the first toast, in a v2 scope of its own, until the caller goes.

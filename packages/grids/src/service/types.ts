@@ -150,10 +150,18 @@ export type GridFileContent = GridFile & {
   bytes: Uint8Array;
 };
 
-export type CreateBaseInput = { name: string; description?: string | null; documentDefaults?: DocumentDefaults };
+export type CreateBaseInput = {
+  name: string;
+  description?: string | null;
+  icon?: string | null;
+  color?: string | null;
+  documentDefaults?: DocumentDefaults;
+};
 export type UpdateBaseInput = {
   name?: string;
   description?: string | null;
+  icon?: string | null;
+  color?: string | null;
   documentDefaults?: DocumentDefaults;
 };
 

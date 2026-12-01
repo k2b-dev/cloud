@@ -2,6 +2,11 @@
 
 Every application view either prints its content (mark it with `data-print-region`) or shows the print fallback with the app's export hint (Cloud Layout `printHint`).
 
+
+On a page built with `@k2b/ui/v2`, mark the part that prints with `Band print`: the band carries `data-print-region`,
+and v2.css prints it alone, without the page's head, panes and footer, at its full length. A visitor page whose body
+is the v2 scope (Core's v2.css) prints the same way.
+
 ## Use browser printing
 
 Use the `@k2b/ui` stylesheet contract for complete readable content. For an app overview, graph, or virtualized list without a printable copy, supply the fallback.
@@ -25,6 +30,10 @@ Add `data-print-region=""` to the element that holds the complete readable conte
 ```
 
 With a region, everything else inside `.k2b-ui` is hidden on paper, including Cloud's app bar, header, page trail, sidebars, and detail panels. A region inside a detail panel still prints. Ancestors become plain blocks without fixed height, clipping, or padding; workspace and scroll-area containers inside a region grow to their full content, and a `ScrollArea` positioned to fill an overflow-hidden frame joins the flow. A custom scroll container of the application (`overflow-auto` with a fixed height) still clips; release it with `print:` utilities or keep it out of the region. Use Tailwind `print:hidden` for controls **inside** a region. Links are underlined; their destination is not appended.
+
+## Print a pane on UI v2
+
+On a page built with `@k2b/ui/v2`, the `Pane` with `print` is what the page prints: it is the region, it marks its way up to the page from `beforeprint` to `afterprint`, and `v2.css` prints it alone at full length without its controls and on light paper. Any print does this, also Ctrl+P and the browser's menu, so an app's "Print" button only calls `window.print()`. This also works on a v2 page that loads `v2.css` alone, without the v1 stylesheet. A virtualized list must render all its rows when printing; `VirtualFeed` does not yet ([#4620](https://github.com/k2b-dev/cloud/issues/4620)), so a view whose list is virtualized supplies the fallback instead. See `Pane` in [Frame](/en/ui/v2/frame).
 
 ## Provide an export hint
 

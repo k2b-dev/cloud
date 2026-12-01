@@ -143,12 +143,17 @@ follow, the hour gutter stays in view, and the vertical scrollbar stays at the
 frame's edge. An event or day that is selected or focused at the start edge
 stops beside the hour gutter, not under it.
 
+The head starts with "Today ‹ › title": the title comes last, so a longer
+month or week name never moves Today or the arrows. `toolbarContent` follows
+the title, and the views and `toolbarActions` end the row.
+
 Limit the switcher with `views`, or leave it out with `viewSwitcher={false}`
 when the page shows the views elsewhere, such as tabs in its head; the view
 commands stay. Below a 40 rem wide head, such as on a phone, the head is one
-row: the arrows, the title, which ends in "…" before anything moves to a
-second row, Today, and the views as a menu that names the view on screen
-("Week ▾"), never a segmented control. The button opens its list through
+row: Today, the arrows, the title, which ends in "…" before anything moves to a
+second row, and the views as a menu that names the view on screen
+("Week ▾"), never a segmented control. `toolbarContent` that does not fit
+beside them takes a second row; it never covers an arrow. The button opens its list through
 `popovertarget`, and the views in it are the switcher's links, so the server's page
 switches views before any script runs. `getDateHref`, `getViewHref`, and
 `getEventHref` keep navigation functional in the server response.
@@ -198,8 +203,9 @@ Without `range`, the month view shows one month and pages: the arrow keys
 page at the edge of the grid, and a new month starts without a selection.
 
 With `range`, the month view scrolls through the weeks of `range` from top to
-bottom, without stops. Five rows share the height below the weekday row,
-which stays in place. The week in the middle of the view sets the month in
+bottom, without stops. Six rows share the height below the weekday row,
+which stays in place, so a month shows all of its weeks when it opens, also
+when it needs six. The week in the middle of the view sets the month in
 focus by its middle day (Thursday when weeks start on Monday): the header
 names that month, and the days of other months are dimmed. Each 1st names its
 month, such as “Nov 1” or “1. Nov”. While the weeks glide by, a label names the
@@ -296,14 +302,16 @@ of an event highlights its bars in the other rows. One-day events stack below
 the bars of their day in start-time order and show the start time before the
 title, which `renderEvent` receives as `context.leadingTime`.
 
-Each cell draws as many rows as fit its measured height. A day with more
+Each cell draws as many rows as fit its height. A day with more
 entries gives its last row to “+N more”, which counts every entry of the day
 that is not drawn, hidden bars included; days that fit keep all their rows.
 A bar is drawn only when it fits on every day it covers, so a count never
 cuts it. “+N more” and Space open the day list: every entry of the day, “Open
 day”, and, with `renderQuickCreate`, “New event”. The cells' size depends
 only on the grid, never on their content, so resizing changes the counts and
-moves nothing. The server renders three rows until the browser has measured.
+moves nothing. The stylesheet picks the row count from the cell's height
+with container queries, so the server's picture is already the final one and
+hydrating changes no entry and no count.
 On a narrow screen the entries keep their titles at a tighter padding, and
 the count shows only “+N”. Dragging a bar with `onEventDrop` moves the event
 by as many days as the pointer moved and highlights the days it would cover.
@@ -357,9 +365,10 @@ and the visible hours.
   empty row. It opens at the start of the week of `date`, or on a phone
   at that day within its week.
 - **Entries.** Timed events are bands as long as they last, filled in their
-  color with a 3 px edge at their start, with their time; the running one fills up with the time that
-  passed, draws its edge twice as strong, and says what is left, such as
-  "27 min left". A past entry keeps its edge and mutes its text. `display:
+  color with a fine 1 px edge of the same hue all around and no stripe at
+  their start, with their time; the running one keeps its one even tint,
+  draws its edge stronger, and says what is left, such as "27 min left",
+  while the now line crosses it. A past entry keeps its edge and mutes its text. `display:
   "marker"` draws a deadline with a time as a dashed line with a pill, red with
   a soft red fill once an unchecked one is overdue; pills that
   would cover each other, such as two to-dos due at 17:00, sit side by side,
@@ -396,15 +405,22 @@ and the visible hours.
   off the last open entry due today, today's heading says "All done for
   today" for about two seconds, in the place of its note, so nothing moves.
 - **Free time** between the timed entries of the waking hours is labelled
-  from an hour on, such as "1 hr 15 min free", and stands out from three
+  from an hour on with a quiet tinted pill of text only, such as "1 hr 15 min free", and stands out from three
   hours on. Shorter free time shows only while something is dragged into it. Activating it opens `renderQuickCreate` with that time, or calls
   `onSlotActivate` without it: a gap up to two hours whole, a longer one for
   an hour from its start, and a free morning from 09:00. In the week view
   free time shows in the column under the pointer or the focus, or after a
   tap on a touch screen. A click on empty time selects an hour, a
   double-click or a drag creates; a second tap on a touch screen proposes an
-  hour with handles for its start and end. Drawing shows the live length,
-  such as "14:00–15:30 · 1 hr 30 min", on 15 minutes, with Shift on 5.
+  hour with handles for its start and end. A finger draws after a long
+  press, so a swipe still scrolls; the edges scroll while it draws. Drawing
+  shows the live length, such as "14:00–15:30 · 1 hr 30 min", as a ghost
+  entry on 15 minutes, with Shift on 5, and moves nothing; releasing opens
+  the quick create at that range, and Escape cancels. On focused free time,
+  Shift+Down and Shift+Up move the end of its proposal by 15 minutes; the
+  ghost shows the range, a screen reader hears it ("Tuesday, October 6,
+  10:00–11:30"), and Enter creates it. Drawing needs `renderQuickCreate` or
+  `onSlotActivate`, the same contract as the rest of creating.
 - **Dragging in.** `controller.dragIn(event, item, onDrop)` follows a pointer
   that pressed an entry outside the calendar, such as a task in a list below
   the day view: the entry follows the pointer, the free time under it says
@@ -491,6 +507,13 @@ Day and week views accept `startHour`, `endHour`, `visibleStartHour`, and
 `visibleEndHour`. `hideAllDay` and `allDayMaxHeightRem` control the all-day
 lane. `selectedDate`, `selectedEventId`, and `dayBadges` add host-owned
 selection and compact status context.
+
+When the host sends only part of each day's events, `omittedByDay` supplies
+the number of entries it left out, keyed by `YYYY-MM-DD` like `dayBadges`.
+Month and mobile-month overflow counts add these to the supplied events that
+do not fit. A day with omitted entries shows "+N" even if every supplied
+event fits or none were supplied. Only positive integers count; other values
+are ignored. Day and week views still use the supplied events alone.
 
 The day and week views mark their own scroller with `k2b-detail-trail`, so
 applications add nothing beside an
@@ -652,6 +675,7 @@ type CalendarProps<V extends string = never> = {
   visibleStartHour?: number;
   visibleEndHour?: number; allDayMaxHeightRem?: number; hideAllDay?: boolean; selectedDate?: Date | string;
   selectedEventId?: string; dayBadges?: Record<string, CalendarDayBadge>;
+  omittedByDay?: Record<string, number>;
   getViewHref?(view: CalendarView | V): string; getDateHref?(date: Date, view: CalendarView | V): string;
   getEventHref?: (event: CalendarEvent) => string | undefined;
   renderEvent?: (event: CalendarEvent, context: CalendarEventRenderContext) => JSX.Element;
@@ -672,7 +696,7 @@ type CalendarProps<V extends string = never> = {
 };
 ```
 
-Dates accept `Date` or parseable strings. Prefer date-only strings for calendar days and offset-bearing ISO instants for timed events. Recurrence is metadata; the host supplies the occurrences to display. `dayBadges` is keyed by `YYYY-MM-DD`. `dateConfig` uses [DateContext](/en/ui/content/intl#date-and-locale-options).
+Dates accept `Date` or parseable strings. Prefer date-only strings for calendar days and offset-bearing ISO instants for timed events. Recurrence is metadata; the host supplies the occurrences to display. `dayBadges` and `omittedByDay` are keyed by `YYYY-MM-DD`. `dateConfig` uses [DateContext](/en/ui/content/intl#date-and-locale-options).
 
 Defaults: `view="month"`, week starts Monday unless overridden, `visibleStartHour=0`, `visibleEndHour=24`, `startHour=8`, `endHour=18`, and `allDayMaxHeightRem=7`. Visible hours bound the grid; start/endHour mark business hours. Boolean features are opt-in except the single-click activation defaults described above. `onNavigate` uses [LinkNavigateEvent](/en/ui/getting-started#icons-tones-and-navigation); `onNavigateHref` is the separate string callback without a document view transition. `onPrefetch` receives the canonical URL to preload. Callbacks do not persist edits.
 

@@ -1,0 +1,236 @@
+/* PORT (29.11., mockup-port standard): All chats, from the approved mockup cloud-dev/v2-assistant-mockup v2, screen 6
+   (gustav.css `.dlg`, `.dtool`, `.grp2`; taste.css `.tabs`, `.rows`, `.r`, `.mark`, `.badge`). Values map to @k2b/ui v2
+   tokens where one exists; the rest keep the mockup's number: tabs 24 px apart with a 2 px line, the tool row's 12 px,
+   day heads of 12 px with 14/4 px around, rows of 44 px with a 28 px mark. The dialog's frame, foot and focus are v2's
+   `Dialog`; v2's dialog is 480 px wide where the mockup's is 720 (k2b-ui gap, reported). Scope: `.gc`. */
+
+.gc {
+  padding: 4px 20px 8px;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.gc :where(h3, ul) {
+  margin: 0;
+  padding: 0;
+}
+.gc :where(ul) {
+  list-style: none;
+}
+.gc :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.gc :where(button) {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.gc :focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+
+/* ── the views (taste.css .tabs) ── */
+.gc-tabs {
+  display: flex;
+  gap: 24px;
+  border-bottom: 1px solid var(--k2-line);
+}
+.gc-tabs > button {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 0 0 10px;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--k2-n600);
+  white-space: nowrap;
+}
+.gc-tabs > button[aria-current="page"] {
+  color: var(--k2-n950);
+  border-color: var(--k2-app, var(--k2-blue));
+}
+.gc-tabs em {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--k2-n500);
+}
+
+/* ── search and the one filter (gustav.css .dtool) ── */
+.gc-tool {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--k2-line);
+}
+.gc-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--k2-line-control);
+  border-radius: var(--k2-r-control);
+  background: var(--k2-surface);
+  color: var(--k2-n400);
+}
+.gc-search:focus-within {
+  border-color: var(--k2-blue);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--k2-blue) 16%, transparent);
+}
+.gc-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  font: var(--k2-t-row);
+  color: var(--k2-n950);
+}
+
+/* ── days and rows (gustav.css .grp2; taste.css .rows/.r/.mark) ── */
+/* the scrolling list (Cloud's VirtualFeed): its own height inside the dialog, so the rows it renders stay few */
+.gc .gc-list {
+  height: min(520px, 60dvh);
+}
+.gc .gc-day,
+.gc-grp h3 {
+  padding: 14px 0 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--k2-n500);
+}
+.gc-r {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.gc-rows > .gc-r:first-child {
+  border-top: 0;
+}
+.gc .gc-r__main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  padding: 7px 0;
+}
+.gc-mark {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 8px;
+  font-size: 16px;
+  color: var(--k2-n600);
+  background: var(--k2-n100);
+}
+.gc-mark[data-project] {
+  color: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 88%, var(--k2-ink-mix));
+  background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 13%, var(--k2-surface));
+}
+.gc-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+.gc-nm {
+  min-width: 0;
+  font-weight: 500;
+  color: var(--k2-n950);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gc-meta {
+  flex: none;
+  max-width: 40%;
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gc-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.gc-time {
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+  font-variant-numeric: tabular-nums;
+}
+.gc .gc-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  flex: none;
+  border: 1px solid var(--k2-line-control);
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.gc .gc-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* a chat's state at its row's end (the Project's parts: port-parts.tsx) */
+.gc .gp-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.gc .gp-badge[data-tone="warn"] {
+  background: var(--k2-warn-tint);
+  color: var(--k2-warn-ink);
+}
+.gc .gp-badge[data-tone="bad"] {
+  background: var(--k2-bad-tint);
+  color: var(--k2-bad);
+}
+.gc .gp-spin {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--k2-app, var(--k2-blue)) 30%, var(--k2-surface));
+  border-top-color: var(--k2-app, var(--k2-blue));
+  animation: gc-spin 0.9s linear infinite;
+}
+@keyframes gc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gc .gp-spin {
+    animation: none;
+  }
+}

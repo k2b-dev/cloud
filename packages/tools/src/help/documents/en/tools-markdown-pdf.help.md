@@ -10,7 +10,7 @@ Use **Markdown to PDF** to turn Markdown into a downloadable A4 PDF. You must be
 
 :::steps
 1. Enter or paste Markdown.
-2. Choose a print template under **Template**.
+2. Choose a print template next to **Generate PDF**.
 3. Choose **Generate PDF**.
 4. Review the resulting pages before you download them.
 :::

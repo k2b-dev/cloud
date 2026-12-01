@@ -37,7 +37,6 @@ import {
   createTimeView,
   dayBands,
   dayGaps,
-  dayLoad,
   eventAccent,
   foldedEntries,
   gapAside,
@@ -63,6 +62,9 @@ import {
 
 /** Room a bar keeps beside its title and date hint: padding, torn edge, gap, and an icon such as a task box. */
 const HINT_SLACK_PX = 36;
+
+/** The hour a week without timed entries starts at on screen, the start of a working day. */
+const EMPTY_WEEK_HOUR = 8;
 
 /**
  * The week view with `dayHours`: the loaded days side by side in one strip, seven on a wide screen and three on a
@@ -133,15 +135,37 @@ export const CalendarWeekView = (props: TimeViewProps) => {
     }, 1600);
     scroller.scrollTo({ left: target, ...(top === undefined ? {} : { top }), behavior: prefersReducedMotion() ? "instant" : "smooth" });
   };
-  /** The scroll position of a minute in the timeline, with now in the upper third. */
-  const topFor = (minute: number) => {
+  /** The scroll position of a minute in the timeline: in the upper third (now), or at the top under the day heads. */
+  const topFor = (minute: number, place: "third" | "top" = "third") => {
     if (!scroller) return 0;
     const body = scroller.querySelector<HTMLElement>("[data-calendar-body]");
     const head = scroller.querySelector<HTMLElement>(".k2b-calendar-week__top");
     if (!body || !head) return 0;
     const geometry = readDayGeometry(body, wake(), nightsOpen());
     const offset = body.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - head.offsetHeight;
-    return Math.max(0, offset + dayY(geometry, minute) - (scroller.clientHeight - head.offsetHeight) / 3);
+    const third = place === "third" ? (scroller.clientHeight - head.offsetHeight) / 3 : 0;
+    return Math.max(0, offset + dayY(geometry, minute) - third);
+  };
+  /**
+   * Where a week starts on screen: the full hour of its earliest entry near the top, or 08:00 in a week without one, so
+   * the working day fills the view and earlier hours are a scroll up. In the week of today, now stays in sight: when
+   * it lies before that hour or below the view's upper two thirds, it stands in the upper third instead.
+   */
+  const weekTop = (key: string) => {
+    if (!scroller) return 0;
+    let first = Number.POSITIVE_INFINITY;
+    for (const day of weekKeysOf(view, key)) {
+      const model = view.dayOf(day);
+      for (const band of model.bands) first = Math.min(first, band.start);
+      for (const marker of model.markers) first = Math.min(first, marker.minute);
+    }
+    const hour = Number.isFinite(first) ? Math.floor(first / 60) * 60 : view.dayStartMinute(EMPTY_WEEK_HOUR);
+    // half an hour of room above it, as mockup v7 draws it: its label stands whole below the day heads
+    const top = topFor(Math.max(0, hour - 30), "top");
+    const head = scroller.querySelector<HTMLElement>(".k2b-calendar-week__top")?.offsetHeight ?? 0;
+    if (!weekKeysOf(view, key).includes(view.nowKey())) return top;
+    const now = topFor(view.nowMinute(), "top");
+    return now >= top && now - top <= ((scroller.clientHeight - head) * 2) / 3 ? top : topFor(view.nowMinute());
   };
   /** The first column of a week: its first day, or on a phone a day of it kept inside the week. */
   const columnFor = (key: string, phoneDay?: string) => {
@@ -153,10 +177,8 @@ export const CalendarWeekView = (props: TimeViewProps) => {
   const positionAt = (key: string) => {
     if (!scroller) return;
     measureCount();
-    const today = view.nowKey();
-    const inWeek = weekKeysOf(view, key).includes(today);
     scroller.scrollLeft = leftOf(columnFor(key, key));
-    scroller.scrollTop = inWeek ? topFor(view.nowMinute()) : topFor(60);
+    scroller.scrollTop = weekTop(key);
     lastLeft = scroller.scrollLeft;
     syncFirst();
   };
@@ -437,7 +459,7 @@ export const CalendarWeekView = (props: TimeViewProps) => {
       const week = weekKeysOf(view, today);
       if (!loaded(week[0]!) || !loaded(week[6]!)) return false;
       setNightWeek(today);
-      queueMicrotask(() => glideTo(leftOf(columnFor(today, today)), topFor(view.nowMinute())));
+      queueMicrotask(() => glideTo(leftOf(columnFor(today, today)), weekTop(today)));
       return true;
     },
     todayDirection: () => {
@@ -669,7 +691,6 @@ export const CalendarWeekView = (props: TimeViewProps) => {
                   return Boolean(current && current.key === key && current.start === undefined);
                 };
                 const badge = () => props.owner.dayBadges?.[key];
-                const load = () => dayLoad(view, key);
                 const date = () => view.parseKey(key);
                 return (
                   <button
@@ -721,11 +742,6 @@ export const CalendarWeekView = (props: TimeViewProps) => {
                           </span>
                         )}
                       </Show>
-                    </span>
-                    <span class="k2b-calendar-week__load" aria-hidden="true">
-                      <For each={load()}>
-                        {(piece) => <span style={{ width: `${((piece.end - piece.start) / wake()) * 100}%`, background: piece.color }} />}
-                      </For>
                     </span>
                     <span class="k2b-calendar-week__cheer" aria-hidden="true">
                       <i class="ti ti-confetti" aria-hidden="true" />
