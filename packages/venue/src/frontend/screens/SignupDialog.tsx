@@ -1,12 +1,11 @@
 import { dates } from "@k2b/stdlib";
 import { query } from "@k2b/stdlib/solid";
-import { DateRangePicker, type DateRangeValue, useLocale } from "@k2b/ui";
+import { useLocale } from "@k2b/ui";
 import {
   Bar,
   Button,
-  Canvas,
   Check,
-  Choice,
+  DateTimeInput,
   Dialog,
   Empty,
   Failed,
@@ -17,6 +16,7 @@ import {
   Notice,
   Row,
   Section,
+  SegmentedControl,
   Text,
   useToast,
 } from "@k2b/ui/v2";
@@ -28,12 +28,33 @@ import { slotStaffingLabel } from "../_components/venue-workspace/schedule";
 import { announceTaken, cancelAssignment, createActionKeys, leaveQuestion, takeShift } from "../_components/venue-workspace/shift-actions";
 import { assignmentActionKey, FOLLOWING_WEEKS, slotActionKey } from "../_components/venue-workspace/shift-detail";
 import { SIGNUP_PAGE_DAYS, visibleSignupSlots } from "../_components/venue-workspace/signup-slots";
-import { defaultShiftRange, groupSlotsByDay, isSlotActive, readError, timeZoneDateConfig } from "../_components/venue-workspace/utils";
+import { defaultShiftRange, groupSlotsByDay, isSlotActive, readError } from "../_components/venue-workspace/utils";
 import { shiftDate } from "../dashboard-query";
 import { useVenueWords } from "./messages";
 import { slotChip } from "./ShiftDetailPane";
 
 type SlotPage = { startDate: string; slots: UpcomingSlot[] };
+
+/** A moment as the venue's clock reads it: "2026-11-30T14:00". */
+const clockAt = (instant: string, timeZone: string): string =>
+  `${dates.formatDateKey(new Date(instant), { timeZone })}T${new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone,
+  }).format(new Date(instant))}`;
+
+/** The instant of a moment in the venue's clock, or `null` while its day or time is missing. */
+const instantAt = (clock: string, timeZone: string): Date | null =>
+  clock ? new Date(dates.zonedDateTimeToInstant(clock, timeZone, { disambiguation: "compatible" })) : null;
+
+const spanAt = (range: { start: string | null; end: string | null }, timeZone: string) => ({
+  from: range.start ? clockAt(range.start, timeZone) : "",
+  until: range.end ? clockAt(range.end, timeZone) : "",
+});
+
+/** The lengths "Dauer" offers: the end that many hours after the start. */
+const DURATION_HOURS = [2, 4, 8] as const;
 
 /**
  * Signing up: a shift from the list (14 days at a time, from today in the venue's time zone) or free time with a
@@ -58,7 +79,7 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
   const toast = useToast();
   const venue = () => props.dashboard.venue;
   const [mode, setMode] = createSignal<"shifts" | "free">(venue().signupMode === "free" ? "free" : "shifts");
-  const [range, setRange] = createSignal<DateRangeValue>(defaultShiftRange());
+  const [span, setSpan] = createSignal(spanAt(defaultShiftRange(), venue().timezone));
   const [note, setNote] = createSignal("");
   const [onlyFree, setOnlyFree] = createSignal(true);
   const [followingWeeks, setFollowingWeeks] = createSignal(false);
@@ -120,9 +141,23 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
       await pages.refresh();
     });
   };
+  /** The end a few hours after the start, in the venue's clock. */
+  const endAfter = (hours: number) => {
+    const start = instantAt(span().from, venue().timezone);
+    if (start) setSpan({ ...span(), until: clockAt(new Date(start.getTime() + hours * 60 * 60_000).toISOString(), venue().timezone) });
+  };
+  /** The length "Dauer" shows as chosen: the one the span has now, if it is one of them. */
+  const duration = () => {
+    const start = instantAt(span().from, venue().timezone);
+    const end = instantAt(span().until, venue().timezone);
+    const hours = start && end ? (end.getTime() - start.getTime()) / (60 * 60_000) : 0;
+    return DURATION_HOURS.find((each) => each === hours);
+  };
   const signUpFree = async () => {
-    const value = range();
-    if (!value.start || !value.end) return setError(t().pickStartEnd);
+    const start = instantAt(span().from, venue().timezone);
+    const end = instantAt(span().until, venue().timezone);
+    if (!start || !end || end <= start) return setError(t().pickStartEnd);
+    const value = { start: start.toISOString(), end: end.toISOString() };
     setSaving(true);
     setError(null);
     try {
@@ -158,16 +193,16 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
       }
     >
       <Show when={venue().signupMode === "both"}>
-        <Choice
-          name="signup-kind"
-          label={words().kind}
-          options={[
-            { value: "shifts", label: t().shiftSlots },
-            { value: "free", label: t().freeTime },
-          ]}
-          value={mode()}
-          onChange={(value) => setMode(value === "free" ? "free" : "shifts")}
-        />
+        <Field name="signup-kind" label={words().kind}>
+          <SegmentedControl
+            options={[
+              { value: "shifts", label: t().shiftSlots, icon: "calendar-event" },
+              { value: "free", label: t().freeTime, icon: "clock-plus" },
+            ]}
+            value={mode()}
+            onChange={(value) => setMode(value === "free" ? "free" : "shifts")}
+          />
+        </Field>
       </Show>
       <Show
         when={mode() === "shifts"}
@@ -180,20 +215,23 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
                 </Notice>
               )}
             </Show>
-            {/* k2b-ui gap (lane K): v2 has DatePicker with a time (#4224) only as a calendar panel, no field for a span of day and time with durations; the v1 picker keeps its behaviour in a canvas. */}
-            <Canvas label={t().time}>
-              <DateRangePicker
-                label={t().time}
-                value={range}
-                onValueChange={setRange}
-                withTime
-                dateConfig={timeZoneDateConfig(venue().timezone, locale())}
-                durationPresets={[2, 4, 8].map((hours) => ({
-                  label: new Intl.NumberFormat(locale(), { style: "unit", unit: "hour", unitDisplay: "narrow" }).format(hours),
-                  minutes: hours * 60,
+            {/* the span in the venue's clock: its start, how long it lasts, its end */}
+            <Field name="from" label={t().freeFrom} required>
+              <DateTimeInput value={span().from} onInput={(from) => setSpan({ ...span(), from })} timeZone={venue().timezone} />
+            </Field>
+            <Field name="duration" label={t().duration}>
+              <SegmentedControl
+                options={DURATION_HOURS.map((hours) => ({
+                  value: String(hours),
+                  label: new Intl.NumberFormat(locale(), { style: "unit", unit: "hour", unitDisplay: "short" }).format(hours),
                 }))}
+                value={duration() === undefined ? undefined : String(duration())}
+                onChange={(value) => endAfter(Number(value))}
               />
-            </Canvas>
+            </Field>
+            <Field name="until" label={t().freeUntil} required>
+              <DateTimeInput value={span().until} onInput={(until) => setSpan({ ...span(), until })} timeZone={venue().timezone} />
+            </Field>
             <Field name="note" label={t().note} optional={words().optional}>
               <Input multiline value={note()} onInput={setNote} />
             </Field>

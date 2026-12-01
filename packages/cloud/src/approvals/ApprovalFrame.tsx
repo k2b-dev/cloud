@@ -44,6 +44,11 @@ export type ApprovalFrameProps = {
   };
   notes?: readonly ChatDecisionReason[];
   meta?: readonly ChatDecisionFact[];
+  /**
+   * A head line above the sentence that names the kind and the app ("Freigabe · Grids") in every state, and when the
+   * open request expires ("Läuft ab in 10 Min.") at its end. Without it the frame keeps the pause row's form.
+   */
+  head?: { expires?: string };
   confirm?: ApprovalFrameAction;
   decline?: ChatDecisionAnswer;
   /** A direct secondary decision; `shortLabel` is used in narrow containers. It never requires the proposal. */
@@ -206,6 +211,12 @@ export function ApprovalFrame(props: ApprovalFrameProps): JSX.Element {
         data-review-result={props.resultAnchor ? "" : undefined}
         tabIndex={-1}
         aria-label={`${t().approvalKind} · ${props.source.name}`}
+        // the head names the kind and the app in every state, so the row keeps its height when the state changes
+        eyebrow={
+          props.head
+            ? { label: `${t().approvalKind} · ${props.source.name}`, ...(props.head.expires ? { end: props.head.expires } : {}) }
+            : undefined
+        }
         aria-busy={props.state === "loading" || props.state === "sending" || undefined}
         reserve={props.state === "loading" || props.reserve !== false}
         children={

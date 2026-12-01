@@ -11,6 +11,7 @@ import { renderToString } from "solid-js/web";
 import { stubConnections } from "../../../../scripts/fixtures/platform";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import type { CodePageLabel } from "./page-provenance-contracts";
+import type { CodeRequestOwner } from "./requests";
 
 const root = mkdtempSync(join(tmpdir(), "core-code-page-host-render-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
@@ -19,6 +20,7 @@ const { CODE_INITIAL_PAGE_SOURCE } = await import("./authoring-contracts");
 const { buildCodePage } = await import("./page.test-source");
 const { CodeRequestError } = await import("./requests");
 const { Layout } = await import("@k2b/cloud/ssr");
+const { withCoreStylesheet } = await import("@k2b/cloud/ssr/testing");
 const { ssr } = await import("../config");
 const railSnapshot = await import("@k2b/cloud/services/rail-snapshot");
 const settingsMiddleware = await import("@k2b/cloud/server/middleware/settings");
@@ -222,7 +224,12 @@ describe("Code pages in the Cloud layout", () => {
   const host = (
     signedIn: boolean,
     layout?: "plain",
-    options: { viewer?: typeof person; isPublic?: boolean; fails?: { code: string; status: 404 | 503 } } = {},
+    options: {
+      viewer?: typeof person;
+      isPublic?: boolean;
+      fails?: { code: string; status: 404 | 503 };
+      owner?: CodeRequestOwner;
+    } = {},
   ) => {
     const viewer = options.viewer ?? person;
     const manifest: CodeCheckedVersionManifest = {
@@ -260,7 +267,7 @@ describe("Code pages in the Cloud layout", () => {
             return {
               versionId: "v_hidden",
               manifest,
-              owner: { kind: "person" as const, userId: "22222222-2222-4222-8222-222222222222", name: "owner-hidden" },
+              owner: options.owner ?? { kind: "person" as const, userId: "22222222-2222-4222-8222-222222222222", name: "owner-hidden" },
             };
           },
           request: async () => ({ kind: "html", status: 200, body, reads: [] }),
@@ -278,6 +285,8 @@ describe("Code pages in the Cloud layout", () => {
         check: async () => ({ limited: false, remaining: 1, resetIn: 1 }),
         checkOrThrow: async () => ({ limited: false, remaining: 1, resetIn: 1 }),
       })),
+      // A members' route reads the member's groups for the page's `c.user`.
+      spyOn(server, "getEffectiveGroups").mockResolvedValue([]),
       spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
       spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
       spyOn(layoutHelp, "preloadLayoutHelp").mockResolvedValue(null),
@@ -285,7 +294,8 @@ describe("Code pages in the Cloud layout", () => {
       spyOn(adminStatus, "preloadAdminCodeApprovals").mockResolvedValue(undefined),
     ];
     try {
-      await run();
+      // Beside a current Core, which serves v2.css, as in production: the Empfang frame, never its older-Core fallback.
+      await withCoreStylesheet(run);
     } finally {
       for (const spy of spies) spy.mockRestore();
     }
@@ -293,8 +303,9 @@ describe("Code pages in the Cloud layout", () => {
 
   /** The feat/code label: the footer right after the frame, never inside it, with the pill in the first HTML. */
   const expectLabelOutsideFrame = (html: string, pill = "Self-built page", madeWith = "Made with") => {
+    // After the frame and its bridge; in the visitor frame, the card's head row before the frame.
     expect(html).toMatch(
-      /<\/iframe><solid-island[^>]*data-file="PageFrame\.island\.tsx"[^>]*>[\s\S]*?<\/solid-island><div class="code-page-provenance" data-code-provenance><solid-island/,
+      /<\/iframe><solid-island[^>]*data-file="PageFrame\.island\.tsx"[^>]*>[\s\S]*?<\/solid-island><div class="code-page-provenance" data-code-provenance><solid-island|data-frame="reception"[^>]*><div class="code-page-provenance" data-code-provenance><solid-island[^>]*data-file="PageProvenance\.island\.tsx"[\s\S]*?<\/solid-island><\/div><iframe/,
     );
     expect(srcdoc(html)).not.toContain("code-page-provenance");
     expect(html.match(/data-code-provenance(?![-\w])/g)).toHaveLength(1);
@@ -319,13 +330,14 @@ describe("Code pages in the Cloud layout", () => {
 
   test("every variant carries the feat/code label outside the frame, in the reader's language", () =>
     withRateLimit(async () => {
-      for (const [signedIn, layout] of [
-        [true, undefined],
-        [false, undefined],
-        [false, "plain"],
-        [true, "plain"],
+      for (const [signedIn, layout, isPublic] of [
+        [true, undefined, false],
+        [true, undefined, true],
+        [false, undefined, true],
+        [false, "plain", true],
+        [true, "plain", true],
       ] as const) {
-        const html = await (await host(signedIn, layout).request("https://cloud.test/code/c_page/")).text();
+        const html = await (await host(signedIn, layout, { isPublic }).request("https://cloud.test/code/c_page/")).text();
         // A member reads whose page it is (F26); a visitor without an account only that someone built it.
         expectLabelOutsideFrame(html, signedIn ? "Page of " : "Self-built page");
       }
@@ -334,9 +346,11 @@ describe("Code pages in the Cloud layout", () => {
       expect(german).toContain("Gib hier nie ein Passwort oder einen Wiederherstellungscode ein.");
     }));
 
-  test("signed-in people see the page in the workspace with their rail and profile", () =>
+  test("a members' route shows the page in the workspace with the member's rail and profile", () =>
     withRateLimit(async () => {
-      const html = await (await host(true).request("https://cloud.test/code/c_page/")).text();
+      const html = await (await host(true, undefined, { isPublic: false }).request("https://cloud.test/code/c_page/")).text();
+      expect(html).not.toContain("data-reception");
+      expect(html).toContain('data-frame="workspace"');
       expect(html).toContain('data-layout-authenticated="true"');
       expect(html).toContain("layout-rail");
       expect(html).toContain("data-code-page-frame");
@@ -348,31 +362,57 @@ describe("Code pages in the Cloud layout", () => {
   test("the phone header names the page, or the Cloud without a title, never the hosting app (Rundgang #64)", () =>
     withRateLimit(async () => {
       const headerTitle = (html: string) => html.match(/<span class="layout-header-title[^"]*"[^>]*>([^<]*)</)?.[1];
-      const html = await (await host(true).request("https://cloud.test/code/c_page/")).text();
+      const html = await (await host(true, undefined, { isPublic: false }).request("https://cloud.test/code/c_page/")).text();
       expect(headerTitle(html)).toBe("&lt;script>Workshop&lt;/script>");
       expect(headerTitle(html)).not.toBe("Core");
     }));
 
-  test("anonymous visitors get the signed-out layout that reveals nothing beyond the legal pages, and sign-in returns", () =>
+  /** The Empfang frame of the visitor pages: the operator's plate, the page as a card in the document column. */
+  const expectReception = (html: string) => {
+    expect(html).toMatch(/<main class="minimal-layout-main ?" data-reception="document" data-align="start"/);
+    expect(html).toContain('<p class="minimal-reception-house">Probe Cloud</p>');
+    expect(html).toMatch(/<div class="minimal-reception-task"><div class="code-page-host" data-code-page-host[^>]*data-frame="reception"/);
+    // The label is the card's head row: in the markup before the frame, so it is read and reached first.
+    expect(html.indexOf("data-code-provenance")).toBeLessThan(html.indexOf("data-code-page-frame"));
+    // No Cloud chrome: no header, rail, navigation or shell data; one main landmark, the frame's.
+    for (const chrome of ["data-layout-header", "data-layout-authenticated", "layout-rail", "cloud-shell-data"])
+      expect(html).not.toContain(chrome);
+    expect(cloudMarkup(html).match(/<main\b/g)).toHaveLength(1);
+    // The frame's footer with the legal links, the language and the theme.
+    expect(html).toMatch(/<footer class="minimal-layout-footer" data-ui="v2" data-reception/);
+    expect(html).toContain('href="/impressum"');
+    // The label and the frame's notices are v1 islands: the page links global.css, which holds the frame's v2 rules too.
+    expect(html).toMatch(/<link rel="stylesheet" href="\/public\/global\.css/);
+    expect(html).not.toContain("/public/v2.css");
+  };
+
+  test("a public route stands in the Empfang frame for every viewer: a member sees exactly what a visitor sees", () =>
+    withRateLimit(async () => {
+      const visitor = await (await host(false).request("https://cloud.test/code/c_page/?week=45")).text();
+      const member = await (await host(true).request("https://cloud.test/code/c_page/?week=45")).text();
+      for (const html of [visitor, member]) {
+        expectReception(html);
+        // Neither the member's account nor the installation's members-only apps appear, and nobody is sent to sign in.
+        for (const secret of ["Mia Muster", "mmuster", "Payroll probe", "payroll-probe", "Salaries", "fixture-session", "v_hidden"])
+          expect(html).not.toContain(secret);
+        expect(html).not.toContain("/auth/login");
+      }
+      // The pages differ only in the label: a member reads whose page it is (F26), a visitor that someone built it.
+      const withoutLabel = (html: string) =>
+        html
+          .replace(/<solid-island[^>]*data-file="PageProvenance\.island\.tsx"[\s\S]*?<\/solid-island>/, "")
+          .replace(/<!--ssr-props:[^>]*-->/g, "");
+      expect(withoutLabel(member)).toBe(withoutLabel(visitor));
+    }));
+
+  test("anonymous visitors get the Empfang frame that reveals nothing beyond the label's seed", () =>
     withRateLimit(async () => {
       const router = host(false);
       const html = await (await router.request("https://cloud.test/code/c_page/?week=45")).text();
-      const legal = await (await router.request("https://cloud.test/impressum")).text();
-      expect(html).toContain("data-layout-header");
+      expectReception(html);
       expect(html).toContain("data-code-page-frame");
-      expect(html).not.toContain("data-layout-authenticated");
-      expect(html).not.toContain("layout-rail");
-      expect(html).toContain(`href="/auth/login?redirectTo=${encodeURIComponent("/code/c_page/?week=45")}"`);
       for (const secret of ["Payroll probe", "payroll-probe", "Salaries", "Mia", "fixture-session", "v_hidden", "owner-hidden"])
         expect(html).not.toContain(secret);
-      // The shell data is the legal page's, apart from where it is.
-      const data = shellData(html);
-      const legalData = shellData(legal);
-      expect(data).toBeDefined();
-      expect(Object.keys(data!).sort()).toEqual(Object.keys(legalData!).sort());
-      for (const key of ["apps", "legalLinks", "searchLinks", "profile", "rail", "home", "panel"])
-        expect(data![key]).toEqual(legalData![key]);
-      expect(data!.profile).toBeUndefined();
       // The page reaches the browser once, as the frame's document; no island carries it a second time.
       const islands = islandProps(html);
       expect(islands.filter((island) => island.t.p?.k?.includes("document"))).toHaveLength(0);
@@ -399,6 +439,29 @@ describe("Code pages in the Cloud layout", () => {
       expect(html).toContain("Self-built page");
       expect(html).toContain("Someone built this page themselves");
       expect(html).not.toContain("This page belongs to");
+    }));
+
+  test("visitors read an app's or a resource's page by its owner, a person's page only as self-built", () =>
+    withRateLimit(async () => {
+      const kindTitle = spyOn(server, "codeOwnerKindTitle").mockImplementation(async (owner) =>
+        owner.kind === "app" ? "Kulturhaus Orga" : "Mailbox",
+      );
+      try {
+        const page = async (owner: CodeRequestOwner) =>
+          (await host(false, undefined, { owner }).request("https://cloud.test/code/c_page/")).text();
+        const resource = await page({ kind: "resource", ref: { type: "mail.mailbox", id: "Mb4g00" } });
+        expect(resource).toContain("Page · Mailbox");
+        expect(resource).not.toContain("Self-built page");
+        expect(resource).not.toContain("Mb4g00");
+        const app = await page({ kind: "app", appId: "kulturhaus" });
+        expect(app).toContain("Page of Kulturhaus Orga");
+        const own = await page({ kind: "person", userId: "22222222-2222-4222-8222-222222222222", name: "owner-hidden" });
+        expect(own).toContain("Self-built page");
+        expect(own).not.toContain("owner-hidden");
+        for (const html of [resource, app, own]) expectReception(html);
+      } finally {
+        kindTitle.mockRestore();
+      }
     }));
 
   test("a person who opens a missing, paused or closed page reads one Cloud page; scripts and the frame's host keep the code", () =>
@@ -452,11 +515,18 @@ describe("Code pages in the Cloud layout", () => {
       expect(await closedFetch.json()).toEqual({ code: "code_members_only" });
     }));
 
-  test("a route with layout plain renders the page alone, as before", () =>
+  test("a route with layout plain renders the page alone, public or not, as before", () =>
     withRateLimit(async () => {
-      for (const signedIn of [false, true]) {
-        const html = await (await host(signedIn, "plain").request("https://cloud.test/code/c_page/")).text();
+      for (const [signedIn, isPublic] of [
+        [false, true],
+        [true, true],
+        [true, false],
+      ] as const) {
+        const html = await (await host(signedIn, "plain", { isPublic }).request("https://cloud.test/code/c_page/")).text();
         expect(html).toContain("data-code-page-frame");
+        expect(html).toContain('data-frame="plain"');
+        expect(html).not.toContain("data-reception");
+        expect(html).not.toContain("minimal-reception-plate");
         expect(html).not.toContain("data-layout-header");
         expect(html).not.toContain("layout-rail");
         expect(html).not.toContain("cloud-shell-data");

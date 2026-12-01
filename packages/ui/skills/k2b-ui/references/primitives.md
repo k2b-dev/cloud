@@ -108,7 +108,7 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   with the state of an open entry above a reader), `label`.
 - `width={{ min, default }}`: only inside `Pane.Split`; puts a grip on its
   line. A drag or the keys (arrows 8 px, Shift 64 px, Home and End to the
-  limits, Enter back to the default) move the width; a reload starts at the
+  limits, Enter or a double click back to the default) move the width; a reload starts at the
   default again. The sidebar's grip works the same. A grip shows only under the
   pointer, on keyboard focus and while dragged (on touch screens it stays).
   `width={{ fixed }}` keeps one width without a grip, for a page to read
@@ -186,6 +186,15 @@ under that pane's `Tabs` head, after content that spans both columns (see
 A short task above the page is a `Dialog` (see "Overlays"), not one more
 pane; `Workspace primary` never confirms a dialog.
 
+### Seam
+
+The seam between two columns that a layout of its own places, such as the
+grid of a `SearchDialog`: `label`, `value` (the px width of the column
+before it), `onChange`, `min`, `reset` (the default) and `max(row)` (the
+most now, such as 55 % of the row). The grip of `Workspace` and
+`Pane.Split`: a drag, the arrows (8 px, Shift 64), Home and End, and Enter or
+a double click back to `reset`. Inside `Workspace` use `Pane width` instead.
+
 ### Bar
 
 A bar of fixed height with one line below: `start`, `end`. Height comes
@@ -228,7 +237,8 @@ cuts, from its start, until the fold takes over.
 A block of free height with one line below. `tone`: `note`, `ai`, `yours`,
 `bad`, `warn`, `app` (the app's tint, for the one statement that belongs to
 it, such as a hero without a picture above it) (meaning only). Holds `Text`, `Row`, `Prose`, `Tiles`,
-fields. A message in a thread is one `Band`.
+fields. A message in a thread is one `Band`. `print`: the band alone prints,
+without the page around it and without a script, such as a legal text.
 
 ### Cells and Cells.Cell
 
@@ -596,7 +606,9 @@ one.
 `weight` (`"strong"` 600, `"medium"` 500 for a state or amount that stands
 out a little), `muted`, `tone` (`ok`, `warn`, `bad`, `ai`, `draft`, and
 `app`: the app's ink at 4.5:1, such as the hero's state), `href`
-(underlined words that lead somewhere; blue is only for the main action).
+(underlined words that lead somewhere; blue is only for the main action),
+`newTab` (with `href`: opens in a new tab, so a form beside the words keeps
+what was filled in, such as terms to accept).
 Without `type`, text takes the role of its place.
 `title` gives text its full words as a tooltip where its place may cut it:
 the title of an open entry in its detail's head takes two lines, then "…".
@@ -676,8 +688,10 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
   never only the title of the data. A few bars of a short history, the
   last strongest; beside a number, never instead of it. Sparks side by
   side that compare should share `max`: the same value then has the same
-  height, and a value above it stands at the top.
-- Data colours (`color` of `Mark`, `Avatar`, `Chip tag`, `Nav`, `Tiles`,
+  height, and a value above it stands at the top. `color` gives it the
+  data colour of the thing it belongs to where that differs from the colour
+  around it (an app's figures inside the Administration shell).
+- Data colours (`color` of `Mark`, `Avatar`, `Chip tag`, `Nav`, `Tiles`, `Spark`,
   `Section`, `Cells.Cell`, `Digest`, `Preview`) are validated: a hex colour, an
   `oklch()` or `var(--…)`; anything else renders neutral. For a hex colour
   the primitives derive readable foregrounds themselves (symbols and bars
@@ -811,7 +825,9 @@ height and line. Only the shown words are there for assistive technology.
   them through `ref` after hydration.
 - `Select`: `options` (strings or `{ value, label, disabled }`), `value`,
   `onChange`, `placeholder`, `disabled` (a grey well, the value still
-  shown, while it cannot be changed).
+  shown, while it cannot be changed). The page carries its trigger and
+  form input; the list's code loads when someone first reaches for it,
+  and their first press or key is carried out then.
 - `TagsInput`: several short values as chips in one field (domains,
   server addresses): `value`, `onChange`, `suggestions` (values to pick
   while typing; any other text is taken on Enter), `placeholder`,
@@ -906,6 +922,11 @@ height and line. Only the shown words are there for assistive technology.
 
 ## Components
 
+- `CodeFigure`: `value`, `label`, `group?` (signs per group, 3 by default).
+  A code a person compares with another screen or types elsewhere, such as
+  the code a sign-in by app shows on both devices: large, monospaced, in
+  groups. Assistive technology reads it sign by sign after `label`. Not for
+  secrets; a code that arrives later stands in a `role="status"` region.
 - `Nav`: `title`, `icon`, `search?`, `primary?`, `groups: { label?, action?, items }[]`, `list?`, `phone?`, `foot`.
   `search` (`{ label, value, onInput, onKeyDown? }`) stands under the name,
   across the column; `primary` (an `Action`, such as "Neuer Chat") is an
@@ -1149,6 +1170,13 @@ For a button whose only deed is its menu, use `Menu` with words or an
   its sign with `mark` (`icon`, `color`: a 32 px `Mark` before the title)
   and one quiet line of facts under the title with `meta`
   ("werkstatt.sqlite · 24 MB"); the head grows with them.
+- `SearchDialog`: the frame of a search over everything, such as an
+  application's global search: `label` (its name; it has no head),
+  `open`, `onOpenChange`, children (the search lays itself out and fills
+  the frame). 1160 × 740 px at most, 40 px below the top of the window;
+  below 768 px the whole screen. The first text field takes the focus;
+  Escape and a press outside close it. Content that takes Escape for a
+  step back (`event.preventDefault()` on its own element) keeps it open.
 - `Dialog.confirm({ title, confirm, description?, cancel? })`: resolves
   `true` when the person agrees. An alert dialog without a close button,
   never a sheet; focus starts on the other button, Escape answers no, a
@@ -1206,6 +1234,18 @@ For a button whose only deed is its menu, use `Menu` with words or an
   which a swipe down also closes. `open` and `onOpenChange` let the caller
   close it itself, such as after a pick. With `tip` instead, a short hint on its one
   child (a `Button`) after a moment on hover or focus.
+- `ActionBar`: `label` (for assistive technology, "Aktionen für …") and
+  `actions`: `{ label, icon?, primary?, keys?, short?, folds?, href? |
+  onClick?, disabled?, busy? }`. The actions on one thing as a floating
+  pill at the bottom of a scrolling column, in the middle, on the surface
+  of `UnsavedBar`: the one `primary` filled, the others without a frame,
+  `keys` ("⌘↵") beside the words. Put it last in a column that scrolls in
+  its own flex column (a preview): it sticks 16 px above the bottom and
+  keeps the room of its own height at the end, so it never covers the last
+  line. On the phone it spans the column above the safe area without keys;
+  `short` words replace the label there, and actions with `folds` move into
+  its "…". Not for a page's own actions (head) or a form's save
+  (`UnsavedBar`).
 - `useToast()`: call it in the component, then
   `toast("In „Lieferanten“ verschoben", { undo: moveBack, status: "ok" })`.
   One sentence at the bottom in the middle, five seconds, "Rückgängig" with

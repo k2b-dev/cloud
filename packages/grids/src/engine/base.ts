@@ -102,7 +102,7 @@ export class GridsBase {
       // Numbers are scaled integers; anything a JavaScript number cannot hold exactly is refused.
       if (["integer", "decimal", "money", "reference"].includes(f.type) && v !== null && v !== undefined && !Number.isSafeInteger(v))
         throw new GridsDbError(`${k} is not a whole number in range`, "range");
-      out[k] = jsonField(f) ? JSON.stringify(v) : v;
+      out[k] = jsonField(f) ? JSON.stringify(v) : f.type === "boolean" && typeof v === "boolean" ? Number(v) : v;
     }
     return out;
   }
@@ -139,7 +139,10 @@ export class GridsBase {
     const [row] = await this.store.query(`${this.selectSql(table)} WHERE r.id = ?`, [id]);
     if (!row) return null;
     const t = this.table(table);
-    for (const f of t.fields) if (jsonField(f)) row[f.name] = JSON.parse(row[f.name] as string);
+    for (const f of t.fields) {
+      if (jsonField(f)) row[f.name] = JSON.parse(row[f.name] as string);
+      else if (f.type === "boolean" && row[f.name] !== null) row[f.name] = row[f.name] === 1;
+    }
     return row;
   }
 

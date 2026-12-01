@@ -11,10 +11,17 @@ afterEach(() => {
   for (const spy of spies.splice(0)) spy.mockRestore();
 });
 
+const id = "0192f5a0-0000-7000-8000-000000000001";
+const router = new Hono().route("/api/grids/v2/bases", v2BasesApi);
+const request = (method: string, path: string, body?: unknown) =>
+  router.request(`/api/grids/v2/bases${path}`, {
+    method,
+    headers: body ? { "content-type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+
 test("off: every v2 base route answers 404 without touching access or data", async () => {
   spies.push(spyOn(app.settings, "get").mockResolvedValue(false as never));
-  const router = new Hono().route("/api/grids/v2/bases", v2BasesApi);
-  const id = "0192f5a0-0000-7000-8000-000000000001";
   const calls: [string, string, unknown?][] = [
     ["GET", ""],
     ["POST", "", { name: "Werkstatt" }],
@@ -25,13 +32,26 @@ test("off: every v2 base route answers 404 without touching access or data", asy
     ["POST", `/${id}/access`, { principal: { type: "authenticated" }, permission: "read" }],
     ["PATCH", `/${id}/access/${id}`, { permission: "read" }],
     ["DELETE", `/${id}/access/${id}`],
+    ["POST", `/${id}/tables`, { version: 1, name: "Kunden" }],
+    ["GET", `/${id}/tables/kunden`],
+    ["PATCH", `/${id}/tables/kunden`, { version: 1, name: "Kundschaft" }],
+    ["DELETE", `/${id}/tables/kunden?version=1`],
+    ["POST", `/${id}/tables/kunden/fields/preview`, { version: 1, fields: [] }],
+    ["PUT", `/${id}/tables/kunden/fields`, { version: 1, fields: [] }],
+    ["PUT", `/${id}/groups`, { version: 1, groups: [] }],
   ];
-  for (const [method, path, body] of calls) {
-    const response = await router.request(`/api/grids/v2/bases${path}`, {
-      method,
-      headers: body ? { "content-type": "application/json" } : {},
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    expect(response.status, `${method} ${path}`).toBe(404);
-  }
+  for (const [method, path, body] of calls) expect((await request(method, path, body)).status, `${method} ${path}`).toBe(404);
+});
+
+test("on: the table routes exist and ask for a sign-in first", async () => {
+  spies.push(spyOn(app.settings, "get").mockResolvedValue(true as never));
+  const calls: [string, string, unknown?][] = [
+    ["POST", `/${id}/tables`, { version: 1, name: "Kunden" }],
+    ["GET", `/${id}/tables/kunden`],
+    ["PATCH", `/${id}/tables/kunden`, { version: 1, name: "Kundschaft" }],
+    ["DELETE", `/${id}/tables/kunden?version=1`],
+    ["POST", `/${id}/tables/kunden/fields/preview`, { version: 1, fields: [] }],
+    ["PUT", `/${id}/tables/kunden/fields`, { version: 1, fields: [] }],
+  ];
+  for (const [method, path, body] of calls) expect((await request(method, path, body)).status, `${method} ${path}`).toBe(401);
 });
