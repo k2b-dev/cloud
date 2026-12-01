@@ -152,3 +152,53 @@ test("the direction names follow the inherited German locale", async () => {
     await page.close();
   }
 });
+
+for (const theme of ["light", "dark"])
+  test(`${theme}: badge and mark share the primary baseline and centre their circles on the amount capitals`, async () => {
+    const page = await open(theme, true, "mixed");
+    try {
+      const found = await page.locator("tbody tr").evaluate((row) => {
+        const before = row.getBoundingClientRect().height;
+        const baseline = (text: Element) => {
+          // A zero-size inline-block exposes the actual text baseline at its bottom edge, without guessed ascent.
+          const probe = document.createElement("span");
+          probe.style.cssText = "display:inline-block;width:0;height:0;padding:0;margin:0;border:0;vertical-align:baseline";
+          text.append(probe);
+          const y = probe.getBoundingClientRect().top;
+          probe.remove();
+          return y;
+        };
+        const primary = baseline(row.querySelector("td:first-child .k2-cell-line")!);
+        const amounts = [...row.querySelectorAll(".k2-chip[data-kind=amount]")].map((chip) => {
+          const text = chip.querySelector(".k2-chip-text")!;
+          const y = baseline(text);
+          const font = getComputedStyle(text);
+          const context = document.createElement("canvas").getContext("2d")!;
+          context.font = `${font.fontWeight} ${font.fontSize} ${font.fontFamily}`;
+          // Numbers occupy the cap height. Measure the loaded font's capitals instead of the full line box.
+          const textCentre = y - context.measureText("H").actualBoundingBoxAscent / 2;
+          const circle = chip.querySelector(".k2-icon")!.getBoundingClientRect();
+          return {
+            mark: chip.getAttribute("data-variant") === "mark",
+            baseline: y,
+            circleOffset: Math.abs(circle.top + circle.height / 2 - textCentre),
+            height: chip.getBoundingClientRect().height,
+            circleHeight: circle.height,
+            circleWidth: circle.width,
+          };
+        });
+        return { before, after: row.getBoundingClientRect().height, primary, amounts };
+      });
+      expect(found.after).toBe(found.before);
+      expect(found.amounts.length).toBe(2);
+      for (const amount of found.amounts) {
+        expect(Math.abs(amount.baseline - found.primary), JSON.stringify(found)).toBeLessThanOrEqual(1);
+        expect(amount.circleOffset, JSON.stringify(amount)).toBeLessThanOrEqual(1);
+        expect(amount.height).toBe(amount.mark ? 20 : 32);
+        expect(amount.circleHeight).toBe(20);
+        expect(amount.circleWidth).toBe(20);
+      }
+    } finally {
+      await page.close();
+    }
+  });
