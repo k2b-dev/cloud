@@ -9,15 +9,16 @@ import type { FieldChange } from "./schema-change";
 /** What the fields screen asks before it changes anything: the dry run of the change, or why it cannot be made. */
 export type FieldsCheck = { ok: true; dryRun: DryRun } | { ok: false; reason: string };
 /** The table after a change, or why the change was refused. */
-export type FieldsSaved = { ok: true; config: TableConfig } | { ok: false; reason: string };
+/** `retry`: the base was busy (a restore holds it, or it is being swapped); the same request may go through soon. */
+export type FieldsSaved = { ok: true; config: TableConfig } | { ok: false; reason: string; retry?: boolean };
 
 /** Where the fields screen reads and writes: the base's API, or fixtures in the browser harness. */
 export type FieldsStore = {
   check(version: number, fields: Field[], changes: FieldChange[]): Promise<FieldsCheck>;
   /** `clearFailing`: the values a type change cannot convert become empty (the dialog's "leeren"). */
   save(version: number, fields: Field[], changes: FieldChange[], opts?: { clearFailing?: boolean }): Promise<FieldsSaved>;
-  /** Brings back the table as it was before a version; absent while the API cannot restore a backup. */
-  restore?(version: number): Promise<FieldsSaved>;
+  /** Brings back the backup from before version `made`; `version` is the schema version the screen shows. */
+  restore(version: number, made: number): Promise<FieldsSaved>;
 };
 
 /** A colour for a person's initials when Cloud gives none: the same for the same name. */
@@ -34,16 +35,14 @@ const when = (iso: string, t: V2Words, locale: string) => {
 /** A version's words from its first step on this table; the screen sets the field's name apart. */
 const wordsOf = (steps: V2TableConfig["versions"][number]["steps"], t: V2Words): SchemaVersion["words"] => {
   const first = steps[0];
+  if (first?.kind === "restore") return [t.restoredWords({ version: first.before ?? 0 }), "", ""];
   if (!first?.field) return [t.reorders, "", ""];
   if (first.kind === "add_field") return [`${t.newField} `, first.field.name, ""];
   if (first.kind === "remove_field") return [`${t.deleteField} `, first.field.name, ""];
   return ["", first.field.name, ""];
 };
 
-/**
- * A table's configuration from the API as the screens show it. Versions name no backup to bring back: restoring
- * one is not in the API yet, so the screens offer none.
- */
+/** A table's configuration from the API as the screens show it; the version with the base's backup offers it back. */
 export const tableConfigOf = (config: V2TableConfig, t: V2Words, locale: string): TableConfig => {
   const last = config.versions[0];
   return {
@@ -62,7 +61,7 @@ export const tableConfigOf = (config: V2TableConfig, t: V2Words, locale: string)
       by: { name: version.by.name, color: colourOf(version.by.name) },
       words: wordsOf(version.steps, t),
       at: when(version.at, t, locale),
-      backup: false,
+      backup: version.backup,
     })),
   };
 };
@@ -89,6 +88,15 @@ const client = hc<typeof v2BasesApi>("/api/grids/v2/bases");
 
 /** The fields screen against the base's API; every refusal is worded from its code. */
 export const apiFieldsStore = (base: string, table: string, t: () => V2Words, locale: () => string): FieldsStore => {
+  const codeOf = (body: unknown) => (typeof body === "object" && body !== null && "code" in body ? String(body.code) : "");
+  /** A refused write: a base a restore holds, or one that is briefly unavailable, may take it in a moment. */
+  const refusedWrite = async (response: { status: number; json(): Promise<unknown> }): Promise<FieldsSaved> => {
+    if (response.status === 503) return { ok: false, reason: t().changeFailed, retry: true };
+    if (response.status !== 409) return { ok: false, reason: refusal(response) };
+    const code = codeOf(await response.json().catch(() => undefined));
+    if (code === "BASE_RESTORING") return { ok: false, reason: t().baseRestoring, retry: true };
+    return { ok: false, reason: refusal(response) };
+  };
   const refusal = (response: { status: number }) => {
     if (response.status === 403) return t().fieldsNeedManage;
     if (response.status === 409) return t().changedMeanwhile;
@@ -128,8 +136,20 @@ export const apiFieldsStore = (base: string, table: string, t: () => V2Words, lo
           param: { id: base, table },
           json: { version, fields, ...(opts.clearFailing ? { clearFailing: true } : {}) },
         });
-        if (!response.ok) return { ok: false, reason: refusal(response) };
+        if (!response.ok) return refusedWrite(response);
         return { ok: true, config: tableConfigOf(await response.json(), t(), locale()) };
+      } catch {
+        return { ok: false, reason: t().changeFailed };
+      }
+    },
+    async restore(version, made) {
+      try {
+        const restored = await client[":id"].restore.$post({ param: { id: base }, json: { version, before: made } });
+        if (!restored.ok) return refusedWrite(restored);
+        // The table as the backup has it; a table the backup does not know is gone again.
+        const read = await client[":id"].tables[":table"].$get({ param: { id: base, table } });
+        if (!read.ok) return { ok: false, reason: t().changeFailed };
+        return { ok: true, config: tableConfigOf(await read.json(), t(), locale()) };
       } catch {
         return { ok: false, reason: t().changeFailed };
       }

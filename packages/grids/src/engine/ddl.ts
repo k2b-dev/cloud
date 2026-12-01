@@ -11,6 +11,16 @@ export const SEQUENCES_KEEP =
  * Grids reserves "grids_" and never lets a table or field start with it.
  */
 /**
+ * A restore puts a base's backup in place as a new generation and keeps the old one as the backup. Right before the
+ * directory switches to the new generation, the old one is retired: every write to it is refused in its own
+ * transaction from then on, so nothing lands in it after the backup it becomes. Restoring a retired copy clears the
+ * mark in the new generation.
+ */
+export function retiredGuard(ifNotExists = "") {
+  return `CREATE TRIGGER ${ifNotExists}grids_context_retired BEFORE UPDATE ON grids_context WHEN NEW.actor IS NOT NULL AND EXISTS (SELECT 1 FROM grids_meta WHERE key = 'retired') BEGIN SELECT RAISE(ABORT, 'grids:restoring'); END`;
+}
+
+/**
  * A write names the schema version it was computed against (`expect`); after a schema change it no longer fits. Bases
  * made before the guard existed get it when they are opened (`IF NOT EXISTS `).
  */
@@ -40,6 +50,7 @@ export const metaTables: string[] = [
   `CREATE TRIGGER grids_audit_no_update BEFORE UPDATE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
   `CREATE TRIGGER grids_audit_no_delete BEFORE DELETE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
   schemaGuard(),
+  retiredGuard(),
 ];
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
