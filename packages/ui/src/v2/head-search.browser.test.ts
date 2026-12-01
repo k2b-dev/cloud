@@ -137,23 +137,23 @@ test("the form stands where a plain search stands: at the end of the head, 36 px
     "?level=error",
     async (tab) => {
       // the words of the address keep it open over the head, already on the server's page (look rule 31); emptied, it
-      // folds to its symbol of 36 px; a tap opens it, and Escape leaves it open with its words
+      // folds to its symbol of 44 px; a tap opens it, and Escape leaves it open with its words
       const width = () => field(tab).evaluate((input) => input.parentElement!.getBoundingClientRect().width);
-      expect(await width()).toBeGreaterThan(36);
+      expect(await width()).toBeGreaterThan(44);
       expect(await field(tab).inputValue()).toBe("Lager");
       await field(tab).tap();
       await field(tab).fill("");
       await tab.keyboard.press("Escape");
       await tab.waitForFunction(() => document.activeElement?.tagName !== "INPUT");
       await settled(tab);
-      expect(await width()).toBe(36);
+      expect(await width()).toBe(44);
       await field(tab).tap();
-      await tab.waitForFunction(() => (document.activeElement?.parentElement?.getBoundingClientRect().width ?? 0) > 36);
+      await tab.waitForFunction(() => (document.activeElement?.parentElement?.getBoundingClientRect().width ?? 0) > 44);
       await field(tab).fill("Vase");
       await tab.keyboard.press("Escape");
       await tab.waitForFunction(() => document.activeElement?.tagName !== "INPUT");
       await settled(tab);
-      expect(await width()).toBeGreaterThan(36);
+      expect(await width()).toBeGreaterThan(44);
       expect(await field(tab).inputValue()).toBe("Vase");
     },
     { width: 390 },

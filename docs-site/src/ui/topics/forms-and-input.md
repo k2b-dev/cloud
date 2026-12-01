@@ -80,6 +80,12 @@ One setting of a settings page: name and hint on the left, the control in a colu
 
 <Props of="Setting" />
 
+### Control sizes
+
+Below 768 px, text-entry fields are 44 px high with 16 px input text, including selects, dates, times, colour codes, one-time codes and searches. This is the default from the server page onward; focus, errors and disabled fields keep the same size. Textareas keep their rows and growth; tags can wrap onto further lines. From 768 px, fields keep their desktop size of 36 px with 13 px text.
+
+Compact buttons keep their 28 px size. Text-entry fields in bars and filter editors use the phone size too; a bar with a field makes room for it. A wide touch screen keeps the desktop field sizes.
+
 ### Input
 
 A text field of one line or several (`multiline`), a number, an address or a search. A field of several lines shows `rows` lines at least (3 by default) and grows with its words up to ten lines, then it scrolls. `autofocus` gives the focus to the one field a page is for, such as the code on a page of its own: the server's markup carries it, and a field rendered anew in the browser takes the focus itself without scrolling, unless the person already put it elsewhere. Never in a dialog or beside other content.

@@ -1,21 +1,27 @@
 import { createSignal, For } from "solid-js";
 import {
   Band,
+  Bar,
+  Button,
   Chip,
   Choice,
   CodeInput,
   ColorInput,
+  DateInput,
+  DateTimeInput,
   Disclosure,
   Field,
   Group,
   ImageInput,
   Input,
+  Lookup,
   Pane,
   Section,
   Select,
   Slider,
   TagsInput,
   Text,
+  TimeInput,
   Workspace,
 } from "../src/v2";
 
@@ -49,6 +55,24 @@ export function Demo() {
     <Workspace>
       <Pane label="Einstellungen">
         <Band>
+          <Field name="name" label="Name">
+            <Input placeholder="Name der Verbindung" />
+          </Field>
+          <Field name="description" label="Beschreibung">
+            <Input multiline rows={3} />
+          </Field>
+          <Field name="date" label="Datum">
+            <DateInput value="2026-12-15" />
+          </Field>
+          <Field name="time" label="Uhrzeit">
+            <TimeInput value="09:30" />
+          </Field>
+          <Field name="moment" label="Zeitpunkt">
+            <DateTimeInput value="2026-12-15T09:30" />
+          </Field>
+          <Field name="person" label="Person">
+            <Lookup label="Person" value={[]} onChange={() => {}} load={async () => ({ items: [] })} />
+          </Field>
           <Field
             name="session"
             label="Sitzungsdauer"
@@ -133,6 +157,7 @@ export function Demo() {
             <CodeInput onComplete={(code) => did(`code:${code}`)} />
           </Field>
         </Band>
+        <Bar start={<Input type="search" label="Verbindungen suchen" />} end={<Button>Suchen</Button>} />
         {/* a form that sends what it holds: uncontrolled tags, a locked list, a required image, a slider and a colour */}
         {/* several to choose, at least one (outside the form below, whose other checks it would hold up) */}
         <Band>

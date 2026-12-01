@@ -25,14 +25,20 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (run: (page: Page) => Promise<void>, width = 1440) => {
-  const page = await browser.newPage({ viewport: { width, height: 900 } });
+const withPage = async (
+  run: (page: Page) => Promise<void>,
+  width = 1440,
+  options: { touch?: boolean; beforeMount?: (page: Page) => Promise<void> } = {},
+) => {
+  const touch = options.touch ?? width < 768;
+  const page = await browser.newPage({ viewport: { width, height: 900 }, isMobile: touch, hasTouch: touch });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
     );
+    await options.beforeMount?.(page);
     await page.addScriptTag({ content: bundle });
     await page.waitForFunction(() => window.__mounted === true);
     await settled(page);
@@ -44,6 +50,144 @@ const withPage = async (run: (page: Page) => Promise<void>, width = 1440) => {
 };
 const deeds = (page: Page) => page.evaluate(() => window.__deeds ?? []);
 const field = (page: Page, label: string) => page.locator(".k2-field", { has: page.locator(".k2-field-label", { hasText: label }) });
+
+for (const { width, touch } of [
+  { width: 390, touch: true },
+  { width: 390, touch: false },
+  { width: 1440, touch: false },
+  { width: 1440, touch: true },
+])
+  test(`fields at ${width} px (${touch ? "touch" : "pointer"}): server, mount, focus and typing keep their size`, async () => {
+    const height = width < 768 ? 44 : 36;
+    const font = width < 768 ? "16px" : "13px";
+    const snapshot = (page: Page) =>
+      page.locator(".k2-input, .k2-code-box").evaluateAll((controls) =>
+        controls.map((control) => ({
+          height: control.getBoundingClientRect().height,
+          font: getComputedStyle(control.querySelector("input:not([type=hidden]), textarea") ?? control).fontSize,
+        })),
+      );
+    let server: Awaited<ReturnType<typeof snapshot>> = [];
+    await withPage(
+      async (page) => {
+        expect(await snapshot(page)).toEqual(server);
+        for (const [label, value] of [
+          ["Name", "Verbindung"],
+          ["Passwort", "anderes-passwort"],
+          ["Datum", "15.12.2026"],
+          ["Uhrzeit", "10:45"],
+          ["Akzentfarbe", "#2563eb"],
+          ["Kopie", "anna@firma.example"],
+        ] as const) {
+          const control = field(page, label).locator(".k2-input").first();
+          const input = control.locator("input:not([type=hidden])").first();
+          const measure = () => control.evaluate((element) => element.getBoundingClientRect().height);
+          expect(await measure()).toBe(height);
+          expect(await input.evaluate((element) => getComputedStyle(element).fontSize)).toBe(font);
+          await input.focus();
+          await settled(page);
+          expect(await measure()).toBe(height);
+          await input.fill(value);
+          await settled(page);
+          expect(await measure()).toBe(height);
+        }
+        const select = field(page, "Sitzungsdauer").getByRole("combobox");
+        const selectSize = () =>
+          select.evaluate((element) => ({ height: element.getBoundingClientRect().height, font: getComputedStyle(element).fontSize }));
+        expect(await selectSize()).toEqual({ height, font });
+        await select.focus();
+        await select.press("ArrowDown");
+        await page.getByRole("option").first().waitFor();
+        await page.keyboard.press("Escape");
+        await settled(page);
+        expect(await selectSize()).toEqual({ height, font });
+        const textarea = field(page, "Beschreibung").locator("textarea");
+        const textareaHeight = await textarea.evaluate((element) => element.getBoundingClientRect().height);
+        expect(textareaHeight).toBe(60);
+        expect(await textarea.evaluate((element) => getComputedStyle(element).fontSize)).toBe(font);
+        await textarea.fill("Drei Zeilen bleiben frei.");
+        await settled(page);
+        expect(await textarea.evaluate((element) => element.getBoundingClientRect().height)).toBe(textareaHeight);
+        const moment = field(page, "Zeitpunkt").locator(".k2-input");
+        expect(await moment.evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().height))).toEqual([
+          height,
+          height,
+        ]);
+        for (const [input, desktopHeight] of [
+          [page.getByRole("searchbox", { name: "Verbindungen suchen" }), 28],
+          [field(page, "Person").getByRole("searchbox"), 32],
+        ] as const) {
+          const measure = () =>
+            input.evaluate((element) => ({
+              height: element.parentElement!.getBoundingClientRect().height,
+              font: getComputedStyle(element).fontSize,
+            }));
+          const expected = { height: width < 768 ? 44 : desktopHeight, font };
+          expect(await measure()).toEqual(expected);
+          await input.focus();
+          await settled(page);
+          expect(await measure()).toEqual(expected);
+          await input.fill("Anna");
+          await settled(page);
+          expect(await measure()).toEqual(expected);
+        }
+        const searchBar = page.getByRole("button", { name: "Suchen", exact: true });
+        expect(await searchBar.evaluate((element) => element.getBoundingClientRect().height)).toBe(28);
+        expect(await searchBar.evaluate((element) => element.closest(".k2-bar")!.getBoundingClientRect().height)).toBe(
+          width < 768 ? 52 : 40,
+        );
+        const code = field(page, "Code vom anderen Gerät");
+        expect(
+          await code
+            .locator(".k2-code-box")
+            .first()
+            .evaluate((element) => element.getBoundingClientRect().height),
+        ).toBe(height);
+        if (width < 768) {
+          expect(await code.locator("input").evaluate((element) => getComputedStyle(element).fontSize)).toBe("16px");
+          expect(
+            await code
+              .locator(".k2-code-box")
+              .first()
+              .evaluate((element) => getComputedStyle(element).fontSize),
+          ).toBe("16px");
+        }
+        await code.locator("input").fill("123456");
+        await settled(page);
+        expect(
+          await code
+            .locator(".k2-code-box")
+            .first()
+            .evaluate((element) => element.getBoundingClientRect().height),
+        ).toBe(height);
+        // A disabled select and an invalid password reserve the same field height; buttons keep their own scale.
+        expect(
+          await field(page, "Verfahren")
+            .locator(".k2-input")
+            .evaluate((element) => element.getBoundingClientRect().height),
+        ).toBe(height);
+        expect(
+          await page
+            .getByRole("button", { name: "Auf Standard zurücksetzen" })
+            .evaluate((element) => element.getBoundingClientRect().height),
+        ).toBe(20);
+        expect(
+          await page
+            .locator(".k2-image-end .k2-btn")
+            .first()
+            .evaluate((element) => element.getBoundingClientRect().height),
+        ).toBe(36);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      },
+      width,
+      {
+        touch,
+        beforeMount: async (page) => {
+          server = await snapshot(page);
+        },
+      },
+    );
+  });
 
 test("server markup: the code is one named input under drawn boxes, the folded group's content is not sent", () => {
   expect(markup).toContain('autocomplete="one-time-code"');
@@ -111,42 +255,53 @@ test("field action with an address reads as a link in the link colour; an error 
   });
 });
 
-test("select: a long sender address keeps its start and its domain readable, the whole address as a hint, also in the list", async () => {
-  const full = "Annabelle Wohlgemuth-Lindqvist <annabelle.wohlgemuth-lindqvist@tischlerei-wohlgemuth-lindqvist.example>";
-  await withPage(async (page) => {
-    // what a box shows of a value: its words, whether its start and its domain stand whole in it, and its hint
-    const shown = (selector: string) =>
-      page
-        .locator(selector)
-        .first()
-        .evaluate((box) => {
-          const inner = box.getBoundingClientRect();
-          const clipped = (element: Element | null) => !element || element.scrollWidth > element.clientWidth + 1;
-          const domain = box.querySelector("[data-end]");
-          const end = domain?.getBoundingClientRect();
-          return {
-            text: box.querySelector(".k2-hidden-text")?.textContent ?? box.textContent,
-            title: box.querySelector("[title]")?.getAttribute("title") ?? box.getAttribute("title"),
-            start: (box.querySelector("[data-start]")?.textContent ?? "").slice(0, 9),
-            domain: domain?.textContent ?? "",
-            domainWhole: !clipped(domain) && !!end && end.right <= inner.right + 1,
-          };
-        });
-    const trigger = field(page, "Absender").locator(".k2-input-value");
-    expect(await shown(".k2-field:has(.k2-field-label:text-is('Absender')) .k2-input-value")).toEqual({
-      text: full,
-      title: full,
-      start: "Annabelle",
-      domain: "@tischlerei-wohlgemuth-lindqvist.example>",
-      domainWhole: true,
-    });
-    await trigger.click();
-    await page.locator('[role="option"]').first().waitFor();
-    // assistive technology hears each address whole, as written
-    expect(await page.getByRole("listbox", { name: "Absender" }).ariaSnapshot()).toContain(`- option "${full}" [selected]`);
-    expect(await shown('[role="option"]')).toMatchObject({ title: full, start: "Annabelle", domainWhole: true });
-  }, 390);
-});
+for (const width of [1440, 390])
+  test(`select at ${width} px: a long address keeps its ends in the field and the whole address as a hint and accessible name`, async () => {
+    const full = "Annabelle Wohlgemuth-Lindqvist <annabelle.wohlgemuth-lindqvist@tischlerei-wohlgemuth-lindqvist.example>";
+    await withPage(async (page) => {
+      // what a box shows of a value: its words, whether its start and its domain stand whole in it, and its hint
+      const shown = (selector: string) =>
+        page
+          .locator(selector)
+          .first()
+          .evaluate((box) => {
+            const inner = box.getBoundingClientRect();
+            const clipped = (element: Element | null) => !element || element.scrollWidth > element.clientWidth + 1;
+            const domain = box.querySelector("[data-end]");
+            const end = domain?.getBoundingClientRect();
+            const style = domain && getComputedStyle(domain);
+            return {
+              text: box.querySelector(".k2-hidden-text")?.textContent ?? box.textContent,
+              title: box.querySelector("[title]")?.getAttribute("title") ?? box.getAttribute("title"),
+              start: (box.querySelector("[data-start]")?.textContent ?? "").slice(0, 9),
+              domain: domain?.textContent ?? "",
+              domainWhole: !clipped(domain) && !!end && end.right <= inner.right + 1,
+              domainSafe:
+                !!end &&
+                end.width > 0 &&
+                end.right <= inner.right + 1 &&
+                (!clipped(domain) || (style?.overflow === "hidden" && style.textOverflow === "ellipsis")),
+            };
+          });
+      const trigger = field(page, "Absender").locator(".k2-input-value");
+      const value = await shown(".k2-field:has(.k2-field-label:text-is('Absender')) .k2-input-value");
+      expect(value).toMatchObject({
+        text: full,
+        title: full,
+        start: "Annabelle",
+        domain: "@tischlerei-wohlgemuth-lindqvist.example>",
+        domainSafe: true,
+      });
+      // At 16 px the domain may need ellipsis, depending on the engine's font metrics; never require clipping.
+      if (width >= 768) expect(value.domainWhole).toBe(true);
+      expect(await trigger.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+      await trigger.click();
+      await page.locator('[role="option"]').first().waitFor();
+      // assistive technology hears each address whole, as written
+      expect(await page.getByRole("listbox", { name: "Absender" }).ariaSnapshot()).toContain(`- option "${full}" [selected]`);
+      expect(await shown('[role="option"]')).toMatchObject({ title: full, start: "Annabelle", domainWhole: true });
+    }, width);
+  });
 
 for (const width of [1440, 390])
   test(`choice with faces at ${width} px: each option leads with its person, named by its words alone; one or several, by keys, sent with the form`, async () => {

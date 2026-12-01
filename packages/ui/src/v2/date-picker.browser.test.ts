@@ -88,6 +88,32 @@ const box = async (page: Page, selector: string) => {
 const focusedDay = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute("data-value") ?? null);
 const param = (page: Page, name: string) => new URL(page.url()).searchParams.get(name);
 
+for (const width of [1440, 390])
+  test(`picker time at ${width} px: its segments keep the field size while typing`, async () => {
+    await withPage(
+      () => dates,
+      "/dates",
+      async (page) => {
+        const time = page.getByTestId("moment").getByRole("group", { name: "Uhrzeit" });
+        const hour = time.getByRole("spinbutton", { name: "Stunde" });
+        const size = () =>
+          time.evaluate((element) => ({
+            height: element.getBoundingClientRect().height,
+            fonts: [...element.querySelectorAll("input")].map((input) => getComputedStyle(input).fontSize),
+          }));
+        const expected = { height: width < 768 ? 44 : 32, fonts: [width < 768 ? "16px" : "13px", width < 768 ? "16px" : "13px"] };
+        expect(await size()).toEqual(expected);
+        await hour.focus();
+        await settled(page);
+        expect(await size()).toEqual(expected);
+        await page.keyboard.type("1430");
+        await settled(page);
+        expect(await size()).toEqual(expected);
+      },
+      { width, touch: width < 768 },
+    );
+  });
+
 /** Waits until the element keeps its place for two frames and stands inside the window, such as a sliding sheet. */
 const steady = async (page: Page, selector: string) => {
   await page.evaluate((s) => document.querySelector(s)?.removeAttribute("data-test-top"), selector);

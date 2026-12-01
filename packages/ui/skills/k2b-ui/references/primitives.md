@@ -201,7 +201,9 @@ A bar of fixed height with one line below: `start`, `end`. Height comes
 from the place: 56 as a head, 52 as a status row, 40 inside a pane. Its
 controls take their size from it too: 28 px inside a pane (also a bar in
 markup ported from a mockup, such as a head's edge row with "‹ ›"), with
-a hit area of 44 px on a touch screen; there is no size prop. Put
+a hit area of 44 px on a touch screen. Below 768 px, text-entry fields
+are 44 px high with 16 px text and their bar makes room for them;
+button-only bars keep their height. There is no size prop. Put
 `Text`, `Tabs`, `RecordHead`, `Inline`, `Button`s, `Avatar` in it. Text in
 a bar is cut to one line. Inside a pane a bar stands at the top (a line of
 state under the head, as in `mail.tsx`) or directly after the fields it
@@ -746,6 +748,13 @@ height and line. Only the shown words are there for assistive technology.
 
 ## Controls
 
+Text-entry fields are 44 px high with 16 px input text below 768 px,
+from the server page onward, in every focus, error, disabled or filled state.
+This includes selects, dates, times, colour codes, one-time codes and searches,
+also in compact bars and filter editors. Textareas keep their rows and growth;
+tags can wrap. From 768 px, fields keep 36 px and 13 px text, also on touch
+screens. Compact buttons keep 28 px.
+
 - `Button`: `variant` `primary` (one per page), default (framed), `ghost`,
   `text` (quiet, in heads and at row ends); `icon`, `avatar` (an
   `<Avatar {...person} decorative />`, such as the one a thread is assigned
@@ -775,8 +784,7 @@ height and line. Only the shown words are there for assistive technology.
   narrower than 600 px (by the pane, not the window). Never stack `Field`s
   as a settings page. Every control of a group of settings starts on one
   edge, and every word in it (a value, a placeholder, a chip of
-  `TagsInput`, a chosen entry, a date) stands in the row type, 13 px like
-  the name; a placeholder differs only by its quiet colour. Do not set type
+  `TagsInput`, a chosen entry, a date) stands in the row type, 13 px on a wide screen and 16 px below 768 px; a placeholder differs only by its quiet colour. Do not set type
   on a control's parts: the rule `v2-field-type` reports it.
 - `Field`: `label`, `name`, `hint`, `error` (replaces the hint, marks the
   control), `optional` (one quiet word at the end of the label line: a unit

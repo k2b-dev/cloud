@@ -62,6 +62,30 @@ const clean = columns(
   ].join(""),
 );
 
+for (const width of [1440, 390])
+  test(`field type at ${width} px: only phone values may use 16 px`, async () => {
+    const page = await open(
+      '<button class="k2-input" data-select><span class="k2-input-value" style="font-size:16px">Chosen value</span></button>' +
+        '<div class="k2-input" data-tags><span class="k2-chip" style="font-size:16px">Tag</span></div>' +
+        '<div class="k2-code"><span class="k2-code-box" style="font-size:16px; font-weight:400">1</span></div>' +
+        '<span class="k2-field-label" style="font-size:16px">Field label</span>' +
+        '<span class="k2-text" style="font-size:16px">Body text</span>' +
+        '<div class="k2-input"><button class="k2-btn" style="font-size:16px">Field action</button></div>',
+      { width },
+    );
+    try {
+      const { type } = await measureV2Layout(page);
+      expect(type.some((problem) => problem.includes("k2-input-value"))).toBe(width >= 768);
+      expect(type.some((problem) => problem.includes("k2-chip"))).toBe(width >= 768);
+      expect(type.some((problem) => problem.includes("k2-code-box"))).toBe(width >= 768);
+      expect(type.some((problem) => problem.includes("k2-field-label"))).toBe(true);
+      expect(type.some((problem) => problem.includes("k2-text"))).toBe(true);
+      expect(type.some((problem) => problem.includes("k2-btn"))).toBe(true);
+    } finally {
+      await page.close();
+    }
+  });
+
 describe("v2.css in a browser", () => {
   for (const [width, edge] of [
     [1440, textEdge.wide],

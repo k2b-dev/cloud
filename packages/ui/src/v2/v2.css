@@ -10993,6 +10993,32 @@
   color: var(--k2-text);
 }
 
+/* Phone fields use the same below-768 query as the slider and the phone layout, including fractional widths.
+   Keep the token local: buttons, bars and their folding geometry still use 36/28 px. A coarse pointer alone
+   only enlarges the small buttons' hit areas (above); it does not turn a wide touch screen into a phone form. */
+@media not all and (min-width: 768px) {
+  .k2-ui :is(.k2-input, .k2-code) {
+    --k2-h-control: 44px;
+  }
+  /* A field in a compact bar, a filter editor or the picker still takes a finger. Tags may wrap; a textarea
+     keeps its rows and growth. Focus, errors, disabled and filled never choose a different height. */
+  .k2-ui .k2-input:not([data-multiline]) {
+    min-height: var(--k2-h-control);
+  }
+  .k2-ui .k2-input[data-select],
+  .k2-ui .k2-fed-field > .k2-input > input,
+  .k2-ui .k2-input[data-tags] > .k2-chip,
+  .k2-ui .k2-input > :is(input, textarea, .k2-time-seg, .k2-time-sep),
+  .k2-ui .k2-code > input,
+  .k2-ui .k2-code-box {
+    font-size: 16px;
+  }
+  /* A field can outgrow a 40 px bar; button-only bars keep their original height. */
+  .k2-ui .k2-bar:has(.k2-input) {
+    min-height: 52px;
+  }
+}
+
 /* ── Paper: what a page marks with `Band print` prints alone ───────────────────────────────────────────────────── */
 
 /* A page marks what it prints (`Band print`, `data-print-region`): on paper only that prints, without the page's head,
