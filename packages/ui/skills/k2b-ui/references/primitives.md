@@ -826,7 +826,8 @@ screens. Compact buttons keep 28 px.
   words alone do not say enough, and it begins with the words.
   Bind `mutation.create()` from `@k2b/stdlib/solid`: `<Button mutation={save} action={() => save.mutate(vars)}>Speichern</Button>`.
   Pending/loading is busy; each new failure reports once in the page toaster (a detached region without Workspace).
-  `failed="Nicht gespeichert"` sets the sentence; `failed={false}` leaves a fixable error at its place.
+  `failed="Nicht gespeichert"` sets the sentence, `failed={(error) => error.message}` shows the server's words; `failed={false}` leaves a fixable error at its place.
+  Rows may share one mutation: only the pressed button is busy and reports, and Retry repeats that row.
   A submit button binds the same mutation as the form onSubmit; retry uses action, else mutation.retry().
   Do not toast again in onError when a Button reports. A dialog's Cancel calls mutation.abort().
 - `Setting`: `label`, `name`, `hint`, `error`, `was` ("12 Std.": an unsaved

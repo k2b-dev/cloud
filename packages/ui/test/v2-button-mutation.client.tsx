@@ -14,6 +14,7 @@ declare global {
       abort: () => void;
       copy: (copy: string | false) => void;
       unmount: () => void;
+      names: () => string[];
     };
   }
 }
@@ -31,6 +32,7 @@ const main = async () => {
   let clicks = 0;
   let submissions = 0;
   let runs = 0;
+  const names: string[] = [];
   const save = mutation.create({
     now: () => 1_798_761_600_000,
     onBefore:
@@ -43,6 +45,7 @@ const main = async () => {
     mutation: (vars: { name: string }) => {
       if (mode === "settled") return Promise.reject(new Error("old failure"));
       runs++;
+      names.push(vars.name);
       return new Promise<string>((done, fail) => {
         resolve = () => done(vars.name);
         reject = fail;
@@ -62,6 +65,7 @@ const main = async () => {
     abort: save.abort,
     copy: setCopy,
     unmount: () => setShown(false),
+    names: () => [...names],
   };
 
   // A fresh island can bind a mutation that already failed without reporting that old failure on mount.
@@ -84,6 +88,17 @@ const main = async () => {
         Speichern
       </Button>
     </Show>
+  );
+  // Two rows share one mutation, as the delete of every row does; the failure shows the error's own words.
+  const Rows = () => (
+    <>
+      <Deed />
+      {["A", "B"].map((name) => (
+        <Button mutation={save} action={() => save.mutate({ name })} failed={(error) => error.message}>
+          {`Entfernen ${name}`}
+        </Button>
+      ))}
+    </>
   );
   const Form = () => (
     <form
@@ -109,7 +124,7 @@ const main = async () => {
         ) : (
           <Workspace>
             <Pane label="Bericht">
-              <Canvas label="Speichern">{mode === "form" ? <Form /> : <Bar start={<Deed />} />}</Canvas>
+              <Canvas label="Speichern">{mode === "form" ? <Form /> : <Bar start={mode === "rows" ? <Rows /> : <Deed />} />}</Canvas>
             </Pane>
           </Workspace>
         )}

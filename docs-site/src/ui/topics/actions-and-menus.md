@@ -54,7 +54,9 @@ Bind the mutation that changes the data, created with `mutation.create()` from `
 
 `action` runs on a press, alongside `onClick` when given. Pending and loading make the button busy, including when a form or hotkey starts the mutation. For a form, call `save.mutate(vars)` in `onSubmit` and bind `<Button type="submit" mutation={save}>Speichern</Button>`; leave `action` out so a press submits only once.
 
-Each new failure shows one toast with Retry: it runs `action` when given, otherwise `save.retry()`. The toast uses the page toaster, or a detached region when there is no Workspace. `failed` is the app's final sentence; without it the toast says "That did not work." ("Das hat nicht geklappt." in German). Success, abort and a failure already present at mount report nothing. Do not toast again in `onError` when a Button reports.
+Each new failure shows one toast with Retry: it runs `action` when given, otherwise `save.retry()`. The toast uses the page toaster, or a detached region when there is no Workspace. `failed` is the app's final sentence, or `(error) => error.message` to show the server's own words; without it the toast says "That did not work." ("Das hat nicht geklappt." in German). Success, abort and a failure already present at mount report nothing. Do not toast again in `onError` when a Button reports.
+
+Several buttons may bind one mutation, such as the delete of every row: only the pressed button turns busy, and its failure shows one toast whose Retry repeats that row. A call no button started (a form's Enter, a hotkey) makes every bound button busy and is reported once.
 
 A toast reports a deed; a fixable error belongs at its place. Set `failed={false}` when a field error or `Notice` reports it there. The Button never aborts work: a dialog's Cancel calls `save.abort()`.
 
