@@ -736,7 +736,7 @@ export const CalendarWeekView = (props: TimeViewProps) => {
                     data-minute={-2}
                     tabIndex={tabOf(`h:${key}`)}
                     aria-pressed={selected() ? "true" : "false"}
-                    aria-label={[longDay(view, key), today() ? view.props.labels.today : "", badge()?.label ?? ""]
+                    aria-description={[longDay(view, key), today() ? view.props.labels.today : "", badge()?.label ?? ""]
                       .filter(Boolean)
                       .join(", ")}
                     data-today={today() ? "true" : undefined}
@@ -1328,7 +1328,7 @@ const hintDate = (view: TimeView, target: string, shown: string) => ({
           .replace(/\.$/, ""),
 });
 
-/** A long entry's accessible name names the days it spans. */
+/** A long entry's accessible description names the days it spans. */
 const spanLabel = (view: TimeView, span: DaySpan<CalendarEvent>) => {
   if (span.firstKey === span.lastKey) return undefined;
   const format = (key: string) =>

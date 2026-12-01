@@ -1,4 +1,4 @@
-import { describe, expect, mock, spyOn, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import type { SpaceItem } from "@/contracts";
@@ -90,8 +90,6 @@ describe("Spaces keyboard shortcuts", () => {
     const { attachCommandShortcuts } = await import("../../cloud/src/browser/command-shortcuts");
     const { runContextAwareCommand } = await import("@k2b/cloud/browser/commands");
     const stopKeyboard = attachCommandShortcuts((command) => void runContextAwareCommand(command));
-    const { toast } = await import("@k2b/ui");
-    const successes = spyOn(toast, "success").mockImplementation(() => ({ dismiss: () => {}, update: () => {} }));
     const dispose = render(
       () =>
         createComponent(KanbanBoard, {
@@ -160,10 +158,14 @@ describe("Spaces keyboard shortcuts", () => {
     key(dom.document.activeElement!, "d");
     await flush();
     expect(calls).toEqual(["assign:Item03", "complete:Item03"]);
-    // Completing moves the card away from where the user acted, so it is confirmed with Undo.
-    expect(successes).toHaveBeenCalledTimes(1);
-    expect(successes.mock.calls[0]?.[0]).toBe("Item completed");
-    expect(successes.mock.calls[0]?.[1]?.action?.label).toBe("Undo");
+    // Completing moves the card away from where the user acted, so the v2 toast confirms it with Undo.
+    // Its browser parts load asynchronously; the test's timeout bounds this condition wait.
+    while (!dom.document.querySelector('.k2-toast[data-type="success"] button')) await flush();
+    const confirmations = dom.document.querySelectorAll('.k2-toast[data-type="success"]');
+    expect(confirmations).toHaveLength(1);
+    expect(confirmations[0]?.querySelector(".k2-toast-text")?.textContent).toBe("Item completed");
+    expect(confirmations[0]?.querySelector("button")?.textContent?.trim()).toBe("Undo");
+    expect(dom.document.querySelectorAll(".k2b-toast")).toHaveLength(0);
 
     const input = dom.document.createElement("input");
     board.append(input);
@@ -182,7 +184,6 @@ describe("Spaces keyboard shortcuts", () => {
     await flush();
     expect(calls).toEqual(["assign:Item03", "complete:Item03"]);
 
-    successes.mockRestore();
     stopKeyboard();
     dispose();
     dom.cleanup();
