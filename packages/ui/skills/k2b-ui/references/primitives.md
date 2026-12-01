@@ -1220,6 +1220,10 @@ screens. Compact buttons keep 28 px.
   two by two on the phone), `problem` (one line in the waiting tone) and
   `tabs` (a `Tabs`, or a `Bar` of tabs and an end) as the head's last line
   on its bottom edge. Put no strip of figures under it.
+  In a list with its detail, tabs that switch only the detail's views
+  belong here, as `RecordHead tabs`, never in the head above the list:
+  the list keeps its own head and does not change when the detail's view
+  does.
 - `RecordHead` in a head `Bar start` (a record in a list's detail, a run):
   `name`, `avatar` or `mark`, `kinds`, `ids: { label?, value,
   icon?, copy? }[]`, `wrap`, `meta`, the identity in the bar's line. A person leads

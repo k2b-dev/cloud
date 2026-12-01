@@ -106,7 +106,8 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
       const { page, errors } = await open(width, { name: "conversations.tsx" });
       try {
         const head = page.locator('[data-v2="Thread.Head"]');
-        expect(await head.getByRole("link", { name: "Chats", exact: true }).count()).toBe(1);
+        // the way back only where the list does not stand beside the thread
+        expect(await head.getByRole("link", { name: "Chats", exact: true }).count()).toBe(width < 768 ? 1 : 0);
         expect(await page.locator('[data-k2-part="Back"]').count()).toBe(0);
         expect(await page.locator(".k2-fab").count()).toBe(0);
         if (width === 390) expect((await head.boundingBox())?.height).toBe(44);
