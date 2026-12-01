@@ -99,7 +99,9 @@ export function rowRules(t: Table, row: string): { code: string; bad: string }[]
       case "date":
         out.push({
           code: "check",
-          bad: f.time ? `${c} IS NOT NULL AND ${c} IS NOT strftime('%Y-%m-%dT%H:%M:%SZ', ${c})` : `${c} IS NOT NULL AND ${c} IS NOT date(${c})`,
+          bad: f.time
+            ? `${c} IS NOT NULL AND ${c} IS NOT strftime('%Y-%m-%dT%H:%M:%SZ', ${c})`
+            : `${c} IS NOT NULL AND ${c} IS NOT date(${c})`,
         });
         break;
       case "boolean":
