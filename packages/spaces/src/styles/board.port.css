@@ -225,13 +225,34 @@ body.k2b-ui > .sp-kc[aria-hidden="true"] {
     inset: -12px;
   }
 }
-/* "I'm on it" / "Release": v2 `Tools` over the bottom-right corner, without reserving metadata width. */
+/* "I'm on it" / "Release" swaps with the people in the first meta line. Its centre is 66 px below the
+   card top (11 px inset + 36 px title + 8 px gap + half the 22 px meta line). It reserves no text width. */
 .sp-kc .sp-claim {
   position: absolute;
   right: 4px;
-  bottom: 4px;
+  top: 52px;
   z-index: 2;
   display: flex;
+}
+/* One swap, without a cross-fade painting an action over a face. People keep their layout and accessible name. */
+.sp-kc .sp-claim.k2b-progressive-action {
+  transition: none;
+}
+.sp-kc:has(.sp-claim) .spaces-kanban-card-people > :is([data-k2-part="Avatar.Stack"], .spaces-kanban-card-nobody) {
+  opacity: 0;
+}
+/* Follow the public progressive-action rest state, including touch and trackpad input overrides. */
+@media (any-hover: hover) {
+  :where(html:not([data-k2b-input="touch"]))
+    .sp-kc:has(.sp-claim.k2b-progressive-action):not(:hover, :focus-within)
+    .spaces-kanban-card-people > :is([data-k2-part="Avatar.Stack"], .spaces-kanban-card-nobody) {
+    opacity: 1;
+  }
+}
+:where(html[data-k2b-input="trackpad"])
+  .sp-kc:has(.sp-claim.k2b-progressive-action):not(:hover, :focus-within)
+  .spaces-kanban-card-people > :is([data-k2-part="Avatar.Stack"], .spaces-kanban-card-nobody) {
+  opacity: 1;
 }
 /* The card's link spans the whole card through its ::after, which also carries the focus ring. */
 .sp-klink {

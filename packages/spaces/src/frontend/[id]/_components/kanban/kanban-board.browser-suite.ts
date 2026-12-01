@@ -2629,6 +2629,68 @@ describePart("cards", "Spaces Kanban cards", () => {
   // Measured in the approved mockup's live frame, ?only=kanban, at 1440: 87 px card,
   // 36 px title, 8 px gap, 22 px meta line; faces start at y=56 and end 13 px from the edge.
   for (const width of [1440, 390]) {
+    for (const reveal of ["hover", "focus"] as const)
+      test(`${width}: ${reveal} swaps faces for the claim without collisions or moving text`, async () => {
+        const page = await open({ width, height: 900, touch: width === 390 }, reactionScenario());
+        try {
+          for (const id of ["React01", "React02", "ReactFull"]) {
+            const card = reactionCard(page, id);
+            await page.mouse.move(0, 0);
+            await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
+            const contentBoxes = () =>
+              card.evaluate((element) => {
+                const card = element.getBoundingClientRect();
+                // Focusing an offscreen column scrolls it into view on the phone; compare within the card.
+                return [...element.querySelectorAll(".sp-kt, .spaces-kanban-card-text, [data-spaces-kanban-card-people]")].map((part) => {
+                  const { x, y, width, height } = part.getBoundingClientRect();
+                  return { x: x - card.x, y: y - card.y, width, height };
+                });
+              });
+            const before = await contentBoxes();
+            if (reveal === "hover") await hoverInPlace(card);
+            else await card.locator("[data-spaces-claim-action] button").focus();
+            await settled(page);
+            const collision = await card.evaluate((element) => {
+              const action = element.querySelector("[data-spaces-claim-action] button")!;
+              const button = action.getBoundingClientRect();
+              const painted = (node: Element) => {
+                for (let part: Element | null = node; part; part = part.parentElement) {
+                  const style = getComputedStyle(part);
+                  if (style.visibility === "hidden" || Number(style.opacity) === 0) return false;
+                }
+                return true;
+              };
+              const faces = [...element.querySelectorAll("[data-k2-part='Avatar'], .spaces-kanban-card-nobody")].filter(painted);
+              const slot = element.querySelector("[data-spaces-kanban-card-people]")!.getBoundingClientRect();
+              return {
+                actionPainted: painted(action),
+                actionOnFirstMetaLine: button.top + button.height / 2 === slot.top + slot.height / 2,
+                // A swapped-out face keeps its layout box, but paints no content. Test every face still on screen.
+                intersectingFaces: faces.filter((face) => {
+                  const box = face.getBoundingClientRect();
+                  return box.left < button.right && box.right > button.left && box.top < button.bottom && box.bottom > button.top;
+                }).length,
+              };
+            });
+            expect(collision).toEqual({ actionPainted: true, actionOnFirstMetaLine: true, intersectingFaces: 0 });
+            expect(await contentBoxes()).toEqual(before);
+            if (width === 1440) {
+              await page.mouse.move(0, 0);
+              await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
+              await settled(page);
+              expect(
+                await card
+                  .locator("[data-spaces-kanban-card-people]")
+                  .evaluate((slot) => getComputedStyle(slot.firstElementChild!).opacity),
+              ).toBe("1");
+              expect(await contentBoxes()).toEqual(before);
+            }
+          }
+        } finally {
+          await page.context().close();
+        }
+      }, 30_000);
+
     test(`${width}: short metadata and faces share the mockup's third row`, async () => {
       const scenario = reactionScenario();
       scenario.buckets![0]!.items[1]!.tags = [{ id: "Tag020", spaceId: "Space1", name: "Hall", color: "#f59e0b" }];
