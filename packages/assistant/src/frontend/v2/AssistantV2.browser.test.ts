@@ -73,6 +73,7 @@ const PREFS = {
   memoryLearningEnabled: true,
   suggestNextMessage: true,
   selection: { class: "balanced" as const },
+  about: { name: "Mira", role: "Ich leite die Werkstatt Solberg, Küchen und Treppen nach Maß, 6 Leute.", answerStyle: "short" as const },
   updatedAt: FIXTURE_NOW,
 };
 const PEOPLE_MODELS = {
@@ -619,6 +620,10 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
     if (method !== "GET") posted.push({ path: url.pathname, body: route.request().postDataJSON() });
     // Gustav's settings: the person's preferences and their personalization, as the server keeps them.
     if (url.pathname === "/api/ai/prefs" && method === "GET") return route.fulfill({ json: PREFS });
+    if (url.pathname === "/api/ai/prefs" && method === "PUT") {
+      const { about, ...rest } = route.request().postDataJSON() as { about?: Partial<typeof PREFS.about> };
+      return route.fulfill({ json: { ...PREFS, ...rest, about: { ...PREFS.about, ...about } } });
+    }
     if (url.pathname === "/api/ai/memories" && method === "GET")
       return route.fulfill({
         json:
@@ -1753,7 +1758,7 @@ describe("Assistant on v2", () => {
 
   for (const view of [wide, narrow])
     test(`${view.name}: Personalize opens Gustav's settings as a page whose tabs live in the address`, async () => {
-      const { context, page, errors, unanswered } = await open(view, "/app/assistant");
+      const { context, page, errors, unanswered, posted } = await open(view, "/app/assistant");
       try {
         await page.locator('[data-k2-part="Nav"]').getByText("Personalisieren", { exact: true }).click();
         const pane = page.locator('[data-k2-part="Pane"][aria-label="Personalisieren"]');
@@ -1768,6 +1773,22 @@ describe("Assistant on v2", () => {
         await pane.getByRole("link", { name: "Skills 4" }).waitFor();
         expect(await pane.getByRole("searchbox", { name: "Erinnerungen durchsuchen" }).count()).toBe(0);
         expect(await pane.getByRole("button", { name: "Lernaktivität" }).count()).toBe(1);
+        // Mockup screen 4 leads with "Über dich": a changed name brings Cloud's bar, and Speichern sends the field alone.
+        const callName = pane.getByRole("textbox", { name: "So nennt dich Gustav" });
+        expect(await callName.inputValue()).toBe("Mira");
+        await callName.fill("Mira Solberg");
+        await pane.locator('[data-k2-part="UnsavedBar"]').getByRole("button", { name: "Speichern" }).click();
+        await until(() => posted.some((entry) => entry.path === "/api/ai/prefs"));
+        expect(posted.find((entry) => entry.path === "/api/ai/prefs")?.body).toEqual({
+          about: {
+            name: "Mira Solberg",
+            role: "Ich leite die Werkstatt Solberg, Küchen und Treppen nach Maß, 6 Leute.",
+            answerStyle: "short",
+          },
+        });
+        await pane.locator('[data-k2-part="UnsavedBar"]').waitFor({ state: "detached" });
+        // v2's Select shows the chosen style in its button.
+        expect(await pane.getByRole("combobox", { name: "So soll Gustav antworten" }).textContent()).toContain("Kurz und direkt");
         // Personalization's switches save with Cloud's bar: a change brings it, Verwerfen takes it back.
         const use = pane.getByRole("switch", { name: "In Gustav-Chats verwenden" });
         expect(await use.getAttribute("aria-checked")).toBe("true");
@@ -1814,6 +1835,10 @@ describe("Assistant on v2", () => {
         await page.getByRole("heading", { level: 1, name: heading }).waitFor();
         await settled(page);
         await shoot(page, `390-${name}`);
+        if (name === "project-settings") {
+          await page.locator('[data-k2-part="Select"]').first().scrollIntoViewIfNeeded();
+          await shoot(page, "390-project-settings-model");
+        }
         // One column on the phone: a section's words stand above its fields, never beside them.
         const columns = await page
           .locator(".gs-sec")
@@ -1840,6 +1865,9 @@ describe("Assistant on v2", () => {
       expect(await name.inputValue()).toBe("Buchhaltung 2026");
       await settled(page);
       await shoot(page, "1440-project-settings");
+      // The default model is v2's Select, as wide as the name above it: one field width on the page.
+      const width = (locator: Locator) => locator.evaluate((element) => Math.round(element.getBoundingClientRect().width));
+      expect(await width(pane.locator('[data-k2-part="Select"]'))).toBe(await width(pane.locator('[data-k2-part="Input"]').first()));
       expect(await layoutProblems(page)).toEqual([]);
       await name.fill("Buchhaltung 2027");
       await pane.getByRole("button", { name: "Speichern" }).click();

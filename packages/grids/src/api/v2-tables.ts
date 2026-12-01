@@ -64,7 +64,9 @@ const FieldSchema = z.discriminatedUnion("type", [
   z.object({ ...field, type: z.literal("sum"), from: label, of: label }).strict(),
 ]);
 const Version = z.number().int().min(0);
-const FieldsChangeSchema = z.object({ version: Version, fields: z.array(FieldSchema).max(500) }).strict();
+const FieldsChangeSchema = z
+  .object({ version: Version, fields: z.array(FieldSchema).max(500), clearFailing: z.boolean().optional() })
+  .strict();
 const TableNameSchema = z.object({ version: Version, name: label, recordName: z.string().trim().max(200).nullish() }).strict();
 
 const StepKind = z.enum(["add_table", "remove_table", "edit_table", "add_field", "remove_field", "change_type", "edit_field"]);
