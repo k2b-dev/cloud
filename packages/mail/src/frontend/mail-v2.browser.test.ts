@@ -1213,24 +1213,29 @@ describe("Mail on the v2 pilot", () => {
         files: await detail.locator(".mail-rp .att .file").count(),
       });
       expect(await shown()).toEqual({ current: "true", rights: true, deed: true, files: 2 });
-      // the text keeps a reading measure: about 70 characters of its own font on a line
-      await page.waitForFunction(() => (document.querySelector(".mail-rp.draft .body")?.clientWidth ?? 0) > 0);
-      const measure = await detail.locator(".mail-rp.draft .body").evaluate((body) => {
-        const context = document.createElement("canvas").getContext("2d")!;
-        const style = getComputedStyle(body.querySelector("p") ?? body);
-        context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-        const sample = "die Stufenhöhe beträgt 17,8 cm bei 16 Stufen. Die Zeichnung mit den Maßen hängt an.";
-        const chars = Math.round(body.clientWidth / (context.measureText(sample).width / sample.length));
-        return { chars };
-      });
-      expect(measure.chars).toBeGreaterThanOrEqual(65);
-      expect(measure.chars).toBeLessThanOrEqual(75);
-      // its paragraphs keep the reading gap, as the sent message's do
-      const gap = await detail.locator(".mail-rp.draft .body").evaluate((body) => {
-        const [first, second] = [...body.querySelectorAll("p")].map((paragraph) => paragraph.getBoundingClientRect());
-        return second!.top - first!.bottom;
-      });
-      expect(gap).toBeGreaterThanOrEqual(8);
+      // The text keeps a reading measure (about 70 characters of its own font on a line) and its paragraphs the reading
+      // gap. Measured in one step once the body is laid out: a check and a later read could see two different layouts.
+      await settled(page);
+      const measured = await page
+        .waitForFunction(() => {
+          const body = document.querySelector<HTMLElement>('[data-k2-part="Pane"][data-detail] .mail-rp.draft .body');
+          const paragraphs = body ? [...body.querySelectorAll("p")].map((paragraph) => paragraph.getBoundingClientRect()) : [];
+          if (!body || body.clientWidth === 0 || paragraphs.length < 2) return false;
+          const context = document.createElement("canvas").getContext("2d")!;
+          const style = getComputedStyle(body.querySelector("p") ?? body);
+          context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          const sample = "die Stufenhöhe beträgt 17,8 cm bei 16 Stufen. Die Zeichnung mit den Maßen hängt an.";
+          return {
+            chars: Math.round(body.clientWidth / (context.measureText(sample).width / sample.length)),
+            gap: paragraphs[1]!.top - paragraphs[0]!.bottom,
+          };
+        })
+        .then((handle) => handle.jsonValue());
+      // waitForFunction resolves only on a truthy value; the check narrows its type
+      if (!measured) throw new Error("the draft's text was never laid out");
+      expect(measured.chars).toBeGreaterThanOrEqual(65);
+      expect(measured.chars).toBeLessThanOrEqual(75);
+      expect(measured.gap).toBeGreaterThanOrEqual(8);
 
       await ready();
       await page.reload();
