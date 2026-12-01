@@ -501,6 +501,10 @@ const MenuRoot = (props: MenuRootProps) => {
           if (props.folds) submenus.set(element, () => props.items);
         }}
         disabled={props.disabled}
+        onPointerDown={(event: PointerEvent) => {
+          // A sheet can cover its trigger before release; open on click so that release cannot dismiss it.
+          if (phone() && event.button === 0 && event.pointerType !== "touch") event.preventDefault();
+        }}
         class="k2-btn"
         data-k2-part="Button"
         data-variant={(props.variant ?? (iconOnly() ? "ghost" : "secondary")) === "secondary" ? undefined : (props.variant ?? "ghost")}
@@ -558,6 +562,9 @@ export const MenuTab = (props: {
       <level.Trigger
         ref={(element: HTMLElement) => {
           trigger = element;
+        }}
+        onPointerDown={(event: PointerEvent) => {
+          if (phone() && event.button === 0 && event.pointerType !== "touch") event.preventDefault();
         }}
         class="k2-tab"
         data-menu=""

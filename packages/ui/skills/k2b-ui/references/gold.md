@@ -46,7 +46,7 @@ decides.
    Codes (`B-05-1`, `EP-2023`) use the row font
    and size with tabular figures, units the same size, only quiet, icons
    centred on the text. Never cut a code or name mid-word: make room, wrap
-   or hide a lesser column. `shoot.mjs` warns on baseline drift over 1 px
+   or hide a lesser column. `shoot.mjs` warns on baseline drift over 0.5 px
    or more than two styles; mono is for a `Facts` value read/copied sign by
    sign. A red 500 state beside a 600 name and a 12 px mono code fails this
    bar.
@@ -62,7 +62,7 @@ decides.
    (`--k2-line`) between regions, sections and groups, the quiet line
    (`--k2-line-subtle`, n100) between rows, none under the last row and none
    inside one thing. A group or section head has clearly more air above it
-   than a row (16 px against 9) and its own weight; see "Rhythm" below.
+   than a row (16 px against 8) and its own weight; see "Rhythm" below.
    `shoot.mjs` warns when a list's group heads (`data-v2="ListGroup"`) do
    not part with a visibly stronger line or clearly more air than its rows
    (`data-v2="Row"`). No box in a
