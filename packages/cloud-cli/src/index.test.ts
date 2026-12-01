@@ -174,7 +174,7 @@ const startMockServer = (state: MockServerState) =>
 
 const startCli = (configPath: string, args: string[], extraEnv: Record<string, string> = {}, preload?: string) =>
   Bun.spawn({
-    cmd: [process.execPath, ...(preload ? ["--preload", preload] : []), "run", "packages/cloud-cli/src/index.ts", ...args],
+    cmd: [process.execPath, "run", ...(preload ? ["--preload", preload] : []), "packages/cloud-cli/src/index.ts", ...args],
     cwd: process.cwd(),
     env: {
       ...process.env,
@@ -1266,7 +1266,7 @@ describe("cloud CLI OAuth session handling", () => {
 
     try {
       const first = await run(["account", "whoami", "--json"]);
-      expect(first.exitCode).toBe(0);
+      expect(first.exitCode, first.stderr).toBe(0);
       expect(first.stdout).toContain("tester");
       expect(state.clientCredentialCalls).toEqual([
         { authorization: `Basic ${Buffer.from("agent-client:agent-secret").toString("base64")}`, scope: "read write" },
@@ -1282,7 +1282,7 @@ describe("cloud CLI OAuth session handling", () => {
       expect(stored.profiles.agent.clientCredentials.clientSecret).toBe("agent-secret");
 
       const second = await run(["account", "whoami", "--json"]);
-      expect(second.exitCode).toBe(0);
+      expect(second.exitCode, second.stderr).toBe(0);
       expect(state.clientCredentialCalls).toHaveLength(1);
     } finally {
       await close();
@@ -1294,7 +1294,7 @@ describe("cloud CLI OAuth session handling", () => {
     try {
       state.failFirstMe = true;
       const renewed = await run(["account", "whoami", "--json"]);
-      expect(renewed.exitCode).toBe(0);
+      expect(renewed.exitCode, renewed.stderr).toBe(0);
       expect(state.meCalls).toBe(2);
       expect(state.clientCredentialCalls).toHaveLength(1);
       expect(state.refreshCalls).toBe(0);
@@ -1307,7 +1307,7 @@ describe("cloud CLI OAuth session handling", () => {
     const { state, configPath, run, close } = await agentFixture(true);
     try {
       const renewed = await run(["account", "whoami", "--json"], agentExpires);
-      expect(renewed.exitCode).toBe(0);
+      expect(renewed.exitCode, renewed.stderr).toBe(0);
       expect(state.meCalls).toBe(1);
       expect(state.clientCredentialCalls).toHaveLength(1);
       expect(state.refreshCalls).toBe(0);
@@ -1325,7 +1325,7 @@ describe("cloud CLI OAuth session handling", () => {
     const { run, close } = await agentFixture(true);
     try {
       const shown = await run(["profile", "show", "agent"]);
-      expect(shown.exitCode).toBe(0);
+      expect(shown.exitCode, shown.stderr).toBe(0);
       expect(shown.stdout).not.toContain("agent-secret");
       expect(shown.stdout).toContain("agent-client");
       const status = await run(["auth", "status", "--json"]);
@@ -1345,7 +1345,7 @@ describe("cloud CLI OAuth session handling", () => {
     const { state, configPath, run, close } = await agentFixture(true);
     try {
       const loggedOut = await run(["logout", "--profile", "agent"]);
-      expect(loggedOut.exitCode).toBe(0);
+      expect(loggedOut.exitCode, loggedOut.stderr).toBe(0);
       expect(state.revokeCalls).toBe(0);
       const after = JSON.parse(await readFile(configPath, "utf8"));
       expect(after.profiles.agent.clientCredentials).toBeUndefined();
