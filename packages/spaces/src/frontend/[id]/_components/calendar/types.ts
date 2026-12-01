@@ -12,7 +12,7 @@ export type CalendarProps = {
   spaceId: string;
   /** The page's controls in the calendar's own header row, right after the period title: its filters and count. */
   toolbarContent?: UiCalendarProps["toolbarContent"];
-  onShortcutsReady?: UiCalendarProps["onShortcutsReady"];
+  controller?: UiCalendarProps["controller"];
   items: CalendarItem[];
   columns: SpaceColumn[];
   tags: SpaceTag[];

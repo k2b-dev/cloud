@@ -69,7 +69,7 @@ type Props = {
   currentUserId: string;
   /** Hands the page the calendar's create, which knows the selected days, for the head's create menu. */
   onCreateReady?: (choose: (choice: CreateMenuChoice) => void) => void;
-  onShortcutsReady?: CalendarProps["onShortcutsReady"];
+  controller?: CalendarProps["controller"];
 };
 
 export default function SpacesCalendarRoute(props: Props) {
@@ -299,7 +299,7 @@ export default function SpacesCalendarRoute(props: Props) {
               props.onCreateReady?.(next.choose);
             }}
             onShownCount={setShownCount}
-            onShortcutsReady={props.onShortcutsReady}
+            controller={props.controller}
             toolbarContent={(toolbar) => (
               <CalendarToolbar
                 weekLabel={toolbar.weekLabel}

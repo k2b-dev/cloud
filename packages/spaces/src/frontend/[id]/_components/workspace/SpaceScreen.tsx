@@ -3,7 +3,7 @@ import { cloudIdMessages, useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import { listenPopState } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
-import { useLocale } from "@k2b/ui";
+import { type CalendarController, useLocale } from "@k2b/ui";
 import { type Action, Avatar, Bar, Canvas, Menu, type MenuEntry, Pane, Tabs, useToast, Workspace } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { SpaceAssignableUser } from "@/contracts";
@@ -186,7 +186,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
 
   const ical = createIcalCopy({ icalToken: state.space.icalToken });
   const shortcuts = createKanbanShortcuts({ canWrite: state.canWrite });
-  const [calendarShortcuts, setCalendarShortcuts] = createSignal<() => Promise<void>>();
+  const [calendarController, setCalendarController] = createSignal<CalendarController>();
   // Menu selection closes first. Focus the visible page-menu trigger before the dialog captures its opener,
   // also when the same command starts with ? rather than a menu item.
   const openCalendarShortcuts = () =>
@@ -195,7 +195,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
         (button) => button.getAttribute("aria-label") === t.headSpaceMenu && button.getClientRects().length > 0,
       );
       trigger?.focus({ preventScroll: true });
-      void calendarShortcuts()?.().then(() => trigger?.focus({ preventScroll: true }));
+      void calendarController()?.openShortcuts().then(() => trigger?.focus({ preventScroll: true }));
     });
   createEffect(() => {
     if (view !== "calendar") return;
@@ -407,7 +407,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
         <Show when={view === "calendar"}>
           <SpacesCalendarRoute
             onCreateReady={(choose) => setCalendarChoose(() => choose)}
-            onShortcutsReady={(open) => setCalendarShortcuts(() => open)}
+            controller={setCalendarController}
             spaceId={state.space.id}
             baseUrl={route.itemLinkBaseUrl}
             spaceColor={state.space.color}
