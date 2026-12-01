@@ -1,4 +1,5 @@
-import { Button, keyboardPlatform } from "@k2b/ui";
+import { keyboardPlatform } from "@k2b/ui";
+import { Button as V2Button } from "@k2b/ui/v2";
 import { render } from "solid-js/web";
 import type { PrivacyTimerSeconds } from "../contracts/privacy-timer";
 import {
@@ -121,9 +122,11 @@ function PrivacyHint(props: { text: () => PrivacyScreenText; onContinue: () => v
       <p class="cloud-privacy-hint__body" id={props.ids.body}>
         {props.text().howToContinue}
       </p>
-      <Button size="sm" class="cloud-privacy-hint__continue" onClick={props.onContinue}>
-        {props.text().keepWorking}
-      </Button>
+      <span class="cloud-privacy-hint__action">
+        <V2Button variant="primary" onClick={props.onContinue}>
+          {props.text().keepWorking}
+        </V2Button>
+      </span>
       <p class="cloud-privacy-hint__note" id={props.ids.note}>
         <i class="ti ti-info-circle" aria-hidden="true" />
         {props.text().notALock}
@@ -172,7 +175,8 @@ export const installPrivacyScreen = (options: PrivacyScreenOptions): (() => void
   // The hint is no island: a click on it lifts, and Enter on its button is used up like any key. It shows in the top
   // layer, so a dialog's transform or clipping never moves it.
   const hint = document.createElement("div");
-  hint.className = "cloud-privacy-hint";
+  // its own v2 scope: the card looks the same over a v1 and a v2 page
+  hint.className = "cloud-privacy-hint k2-ui";
   hint.setAttribute("role", "dialog");
   hint.setAttribute("popover", "manual");
   const ids = { title: "cloud-privacy-title", body: "cloud-privacy-body", note: "cloud-privacy-note" };
@@ -185,7 +189,7 @@ export const installPrivacyScreen = (options: PrivacyScreenOptions): (() => void
   // would hide it while uncovered, so such a browser gets no veil; the blur of each part still covers.
   const veilSupported = typeof HTMLElement.prototype.showPopover === "function";
   const veil = document.createElement("div");
-  veil.className = "cloud-privacy-veil";
+  veil.className = "cloud-privacy-veil k2-ui";
   veil.setAttribute("popover", "manual");
   veil.setAttribute("aria-hidden", "true");
   if (veilSupported) document.body.append(veil);
@@ -383,7 +387,7 @@ export const installPrivacyScreen = (options: PrivacyScreenOptions): (() => void
     const refocus = raiseVeil();
     placeHint();
     if (refocus) {
-      hint.querySelector<HTMLElement>(".cloud-privacy-hint__continue")?.focus({ preventScroll: true });
+      hint.querySelector<HTMLElement>(".cloud-privacy-hint__action > button")?.focus({ preventScroll: true });
     }
     cover(document.body);
     coverSurfaces();
@@ -484,7 +488,7 @@ export const installPrivacyScreen = (options: PrivacyScreenOptions): (() => void
     document.title = options.text().tabTitle;
     const title = document.querySelector("head > title");
     if (title) titleObserver.observe(title, { childList: true, characterData: true, subtree: true });
-    hint.querySelector<HTMLElement>(".cloud-privacy-hint__continue")?.focus({ preventScroll: true });
+    hint.querySelector<HTMLElement>(".cloud-privacy-hint__action > button")?.focus({ preventScroll: true });
     say(source === "timer" ? options.text().onAfterIdle : options.text().on);
     if (source !== "channel") channel?.postMessage({ type: "on" } satisfies PrivacyChannelMessage);
   };
