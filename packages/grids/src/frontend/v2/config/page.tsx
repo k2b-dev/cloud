@@ -1,6 +1,7 @@
 import { type AuthContext, getLocale } from "@k2b/cloud/server";
 import { Layout } from "@k2b/cloud/ssr";
 import { ssr } from "../../../config";
+import { gridsLive } from "../../../service/live";
 import type { BaseCaller } from "../../../v2/access";
 import { getBase } from "../../../v2/bases";
 import { tableConfig } from "../../../v2/tables";
@@ -38,6 +39,7 @@ export default ssr<AuthContext>(async (c) => {
   }
   const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
   const baseId = c.req.param("baseId") ?? "";
+  const liveCursor = await gridsLive.cursor();
   const [base, table] = await Promise.all([getBase(baseId, caller), tableConfig(baseId, c.req.param("tableId") ?? "", caller)]);
   if (!base.ok) return ssr.error(c, base.error.status);
   if (!table.ok) return ssr.error(c, table.error.status);
@@ -47,9 +49,9 @@ export default ssr<AuthContext>(async (c) => {
   return () => (
     <Layout c={c} fullWidth ui="v2" title={t.configTitle({ table: config.name })}>
       {known === "felder" ? (
-        <FieldsScreen base={frame} config={config} field={c.req.query("field") || undefined} />
+        <FieldsScreen liveCursor={liveCursor} base={frame} config={config} field={c.req.query("field") || undefined} />
       ) : (
-        <ConfigPending base={frame} config={config} tab={known satisfies ConfigTab} />
+        <ConfigPending liveCursor={liveCursor} base={frame} config={config} tab={known satisfies ConfigTab} />
       )}
     </Layout>
   );

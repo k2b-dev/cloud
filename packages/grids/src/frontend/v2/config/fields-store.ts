@@ -10,10 +10,11 @@ import type { FieldChange } from "./schema-change";
 export type FieldsCheck = { ok: true; dryRun: DryRun } | { ok: false; reason: string };
 /** The table after a change, or why the change was refused. */
 /** `retry`: the base was busy (a restore holds it, or it is being swapped); the same request may go through soon. */
-export type FieldsSaved = { ok: true; config: TableConfig } | { ok: false; reason: string; retry?: boolean };
+export type FieldsSaved = { ok: true; config: TableConfig } | { ok: false; reason: string; retry?: boolean; missing?: boolean };
 
 /** Where the fields screen reads and writes: the base's API, or fixtures in the browser harness. */
 export type FieldsStore = {
+  read(signal?: AbortSignal): Promise<FieldsSaved>;
   check(version: number, fields: Field[], changes: FieldChange[]): Promise<FieldsCheck>;
   /** `clearFailing`: the values a type change cannot convert become empty (the dialog's "leeren"). */
   save(version: number, fields: Field[], changes: FieldChange[], opts?: { clearFailing?: boolean }): Promise<FieldsSaved>;
@@ -103,7 +104,13 @@ export const apiFieldsStore = (base: string, table: string, t: () => V2Words, lo
     return t().changeFailed;
   };
   const number = (value: number) => value.toLocaleString(locale());
+  const read = async (signal?: AbortSignal): Promise<FieldsSaved> => {
+    const response = await client[":id"].tables[":table"].$get({ param: { id: base, table } }, { init: { signal } });
+    if (!response.ok) return { ok: false, reason: refusal(response), missing: response.status === 404 };
+    return { ok: true, config: tableConfigOf(await response.json(), t(), locale()) };
+  };
   return {
+    read,
     async check(version, fields, changes) {
       try {
         const response = await client[":id"].tables[":table"].fields.preview.$post({

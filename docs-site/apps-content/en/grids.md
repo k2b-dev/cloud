@@ -324,6 +324,18 @@ backup, so a restore can itself be undone. Records can be changed while the
 backup is copied; at the final switch there is a brief pause in which changes
 are refused with a request to try again in a moment.
 
+Before a restore switches the base, it delivers every pending record change of
+the generation it replaces. The restore event follows those changes; writes
+in the new generation follow it. If delivery cannot finish, the restore asks
+you to try again and keeps the current base. Open screens refetch their data
+after a restore, preserving their current view and unsaved edits. Settings and
+configuration screens also refetch after a schema change. Record events do
+not refetch these screens or dismiss an open schema-change preview. The event's
+`change` number increases across restores as well as within a generation. A
+retired generation can be removed once its drain committed with the switch
+and it is no longer the current backup; a lost cursor acknowledgement does
+not retain it indefinitely.
+
 ### Control record changes
 
 For Assistant discovery, `grids.gql.context` keeps the `fields` catalog compact. Request `kind: "list-columns"` with the parent `tableId` and `fieldId` to read an object list's column IDs, scalar settings, required flags and calculations. Follow the returned cursor; `data.list` contains its effective minimum and maximum row counts. Results use the same table permissions and byte budget as other context pages. An individual column that exceeds the result budget returns `BAD_INPUT`, not a silently truncated configuration. An optional `fieldId` also filters `kind: "fields"` to one field.

@@ -3,7 +3,7 @@ import { Avatar, Button, Canvas, Icon, Menu, Pane, type Person, useLocale } from
 import { createSignal, For, Show } from "solid-js";
 import GridsV2Frame, { OVERVIEW } from "../_frame/GridsV2Frame";
 import { v2Paths } from "../paths";
-import type { BaseLink, BaseView } from "./api";
+import { type BaseLink, type BaseView, basesApi } from "./api";
 import CreateTableDialog from "./CreateTableDialog";
 import { frameBase, tableGroups } from "./frame-base";
 import { baseColor } from "./identity";
@@ -20,6 +20,8 @@ export type BaseHomeProps = {
   timeZone: string;
   /** The address asks for a new table (`?new=table`, the sidebar's "Neu"): the dialog opens with the page. */
   create?: boolean;
+  liveCursor?: string;
+  since?: string;
 };
 
 type Doer = BaseView["activity"][number]["by"];
@@ -43,15 +45,16 @@ const faceOf = (doer: Doer): Person => {
  * until then the head has no such line.
  */
 export default function BaseHome(props: BaseHomeProps) {
+  const [base, setBase] = createSignal(props.base);
   const locale = useLocale();
   const t = () => basesMessages.resolve([locale()]).t;
-  const [creating, setCreating] = createSignal(props.create === true && props.base.permission === "admin");
+  const [creating, setCreating] = createSignal(props.create === true && base().permission === "admin");
   const number = (value: number) => value.toLocaleString(locale());
   const relative = (at: string) =>
     dates.formatDateTimeRelative(at, { locale: locale(), timeZone: props.timeZone, base: props.now, style: "short" });
   const inLine = (words: string) => words.charAt(0).toLocaleLowerCase(locale()) + words.slice(1);
-  const labelOf = (name: string) => props.base.tables.find((table) => table.name === name)?.label ?? name;
-  const manages = () => props.base.permission === "admin";
+  const labelOf = (name: string) => base().tables.find((table) => table.name === name)?.label ?? name;
+  const manages = () => base().permission === "admin";
 
   const shortName = (doer: Doer) => (doer.kind === "user" ? (doer.name.split(/\s+/)[0] ?? doer.name) : doer.name);
   const signLabel = (doer: Doer) => (doer.kind === "code" ? t().codeAccount : t().machine);
@@ -59,31 +62,41 @@ export default function BaseHome(props: BaseHomeProps) {
 
   return (
     <GridsV2Frame
-      base={frameBase(props.base, t().tables)}
+      base={frameBase(base(), t().tables)}
       bases={props.bases}
+      live={
+        props.liveCursor === undefined
+          ? undefined
+          : {
+              cursor: props.liveCursor,
+              refresh: async (signal) => {
+                setBase(
+                  await basesApi.read(base().id, { failed: t().baseChanged, needsManage: t().needsManage }, { since: props.since, signal }),
+                );
+              },
+            }
+      }
       current={OVERVIEW}
       // on the phone the way to a new table floats, as the mockup's "Neu"; on a wide screen it is the sidebar's "Neu".
       // An empty base has its own "Tabelle" in the middle, the page's one main action.
-      primary={
-        manages() && props.base.tables.length > 0 ? { label: t().newAction, icon: "plus", onClick: () => setCreating(true) } : undefined
-      }
+      primary={manages() && base().tables.length > 0 ? { label: t().newAction, icon: "plus", onClick: () => setCreating(true) } : undefined}
     >
-      <Pane label={props.base.name} scrollKey={`grids-v2-home-${props.base.id}`}>
-        <Canvas label={props.base.name} height="fill">
+      <Pane label={base().name} scrollKey={`grids-v2-home-${base().id}`}>
+        <Canvas label={base().name} height="fill">
           <div class="gp-home">
             <div class="gp-ohead">
               <div class="gp-orow">
                 {/* the base's own sign: its icon on a tint of its colour */}
-                <span class="gp-mark gp-m40" style={{ "--c": baseColor(props.base.color) }}>
-                  <Icon name={props.base.icon} />
+                <span class="gp-mark gp-m40" style={{ "--c": baseColor(base().color) }}>
+                  <Icon name={base().icon} />
                 </span>
                 <div class="gp-oname">
-                  <h1>{props.base.name}</h1>
-                  <p class="gp-ometa">{t().homeMeta({ tables: props.base.tables.length, members: props.members })}</p>
+                  <h1>{base().name}</h1>
+                  <p class="gp-ometa">{t().homeMeta({ tables: base().tables.length, members: props.members })}</p>
                 </div>
                 <div class="gp-acts2">
                   {/* "Neu" as the mockup's head has it: what can be made in the base; an empty base has its own "Tabelle" */}
-                  <Show when={manages() && props.base.tables.length > 0}>
+                  <Show when={manages() && base().tables.length > 0}>
                     {/* on the phone "Neu" floats instead (the Workspace's primary), so the head keeps only its menu */}
                     <span class="gv-head-new">
                       <Menu variant="primary" icon="plus" items={[{ label: t().table, icon: "table", onClick: () => setCreating(true) }]}>
@@ -94,17 +107,17 @@ export default function BaseHome(props: BaseHomeProps) {
                   <Menu
                     label={t().moreActions}
                     items={[
-                      { label: t().settings, icon: "settings", href: v2Paths.settings(props.base.id) },
-                      { label: t().access, icon: "lock-access", href: v2Paths.settings(props.base.id, "zugriff") },
+                      { label: t().settings, icon: "settings", href: v2Paths.settings(base().id) },
+                      { label: t().access, icon: "lock-access", href: v2Paths.settings(base().id, "zugriff") },
                     ]}
                   />
                 </div>
               </div>
             </div>
-            <div class="gp-body" classList={{ "gp-solo": props.base.activity.length === 0 }}>
+            <div class="gp-body" classList={{ "gp-solo": base().activity.length === 0 }}>
               <div class="gp-main">
                 <Show
-                  when={props.base.tables.length > 0}
+                  when={base().tables.length > 0}
                   fallback={
                     // a new base: what a table is for, and the one way to make it (templates come with slice 11)
                     <div class="gp-empty">
@@ -136,7 +149,7 @@ export default function BaseHome(props: BaseHomeProps) {
                         <th scope="col">{t().lastChanged}</th>
                       </tr>
                     </thead>
-                    <For each={tableGroups(props.base, t().tables)}>
+                    <For each={tableGroups(base(), t().tables)}>
                       {(group) => (
                         <tbody>
                           <tr class="gp-grp">
@@ -152,7 +165,7 @@ export default function BaseHome(props: BaseHomeProps) {
                                   <span class="gp-mark">
                                     <Icon name="table" />
                                   </span>
-                                  <a class="gp-open" href={v2Paths.table(props.base.id, table.name)}>
+                                  <a class="gp-open" href={v2Paths.table(base().id, table.name)}>
                                     {table.label}
                                   </a>
                                 </td>
@@ -209,12 +222,12 @@ export default function BaseHome(props: BaseHomeProps) {
                 </Show>
               </div>
               {/* the last changes as sentences: who, what, where and when */}
-              <Show when={props.base.activity.length > 0}>
+              <Show when={base().activity.length > 0}>
                 <div class="gp-side">
                   <section class="gp-sec" aria-labelledby="gv-recent">
                     <h2 id="gv-recent">{t().recentlyChanged}</h2>
                     <ol class="gp-tl">
-                      <For each={props.base.activity}>
+                      <For each={base().activity}>
                         {(change) => (
                           <li class="gp-tli">
                             <Show
@@ -231,7 +244,7 @@ export default function BaseHome(props: BaseHomeProps) {
                               <p>
                                 <b>{shortName(change.by)}</b> {t().beforeRecord({ op: change.op })}{" "}
                                 <Show when={change.op !== "delete"} fallback={change.title ?? t().recordNo({ record: change.record })}>
-                                  <a href={v2Paths.record(props.base.id, change.table, String(change.record))}>
+                                  <a href={v2Paths.record(base().id, change.table, String(change.record))}>
                                     {change.title ?? t().recordNo({ record: change.record })}
                                   </a>
                                 </Show>
@@ -253,7 +266,7 @@ export default function BaseHome(props: BaseHomeProps) {
           </div>
         </Canvas>
       </Pane>
-      <CreateTableDialog base={props.base} open={creating()} onOpenChange={setCreating} />
+      <CreateTableDialog base={base()} open={creating()} onOpenChange={setCreating} />
     </GridsV2Frame>
   );
 }

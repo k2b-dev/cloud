@@ -118,8 +118,8 @@ export class PlatformHost implements Host {
 
   /**
    * Keeps one backup: every copy but the one the base's newest change names goes, at most `limit` per call and
-   * within `signal`, so a cleanup that missed some catches up on the next. It lists only the first `limit + 1`
-   * copies, one of which may be the one it keeps. A base it cannot read keeps everything: never guess.
+   * within `signal`, so a cleanup that missed some catches up on the next. It inspects at most 200 listed
+   * copies and retains retired generations until their drain commits with the directory switch. A base it cannot read keeps everything: never guess.
    */
   async cleanBackups(
     id: string,
@@ -130,21 +130,42 @@ export class PlatformHost implements Host {
     const listed = [id, ...(await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).objects(`${id}:`, { limit: 200, signal: opts.signal })))];
     await opts.paused?.();
     const removable = await this.removable(id, await now(), opts.signal);
-    const stale = listed.filter(removable).slice(0, limit);
-    for (const name of stale) {
+    let removed = 0;
+    for (const name of listed) {
+      if (removed >= limit) break;
+      if (!(await removable(name))) continue;
       opts.signal?.throwIfAborted();
       await this.remove(name, { backup: false, signal: opts.signal });
+      removed++;
     }
   }
 
   /**
    * Which copies of a base may go, judged against `current`, the base as the directory names it right before
    * anything is removed (never an older view): never the current object, never the backup its newest change names,
-   * and never a copy of a newer generation (a restore building it), since generations only grow.
+   * never a copy of a newer generation (a restore building it), and never a retired generation with an uncommitted drain. A lower generation
+   * was drained atomically with its switch, even if its cursor acknowledgement was lost.
    */
   async removable(id: string, current: { generation: number; object: string }, signal?: AbortSignal) {
     const keep = await currentBackup(await this.open(current.object, signal));
-    return (name: string) => name !== current.object && name !== keep && generationIn(id, name) <= current.generation;
+    return async (name: string): Promise<boolean> => {
+      if (name === current.object || name === keep || generationIn(id, name) > current.generation) return false;
+      const db = await this.database(name, signal);
+      const result = await transport(() =>
+        db.query.run({
+          sql: `
+        SELECT EXISTS(SELECT 1 FROM grids_meta WHERE key = 'retired') AS retired,
+          EXISTS(SELECT 1 FROM grids_audit
+            WHERE id > coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'events_sent'), 0)) AS pending`,
+        }),
+      );
+      if (!result.ok && result.status === 404) return true;
+      const rows = (unwrap(result, "unavailable") as { data: { pending: number; retired: number }[] }).data;
+      const row = rows[0];
+      // A lower retired generation was drained in the transaction that switched the directory. Its cursor
+      // acknowledgement may have been lost afterwards; that does not make the committed drain pending again.
+      return row !== undefined && (!row.retired || !row.pending || generationIn(id, name) < current.generation);
+    };
   }
 
   /**

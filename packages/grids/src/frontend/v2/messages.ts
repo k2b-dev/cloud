@@ -45,6 +45,8 @@ export const v2Messages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
+      liveFailed: "Live updates stopped. Refresh the data to continue.",
+      retryLive: "Refresh data",
       app: "Grids",
       sidebarWidth: "Width of the sidebar",
       navActions: "Search and new",
@@ -176,6 +178,8 @@ export const v2Messages = i18n.define({
         })[code] ?? `${field}: cannot be saved like this.`,
     },
     de: {
+      liveFailed: "Live-Updates sind unterbrochen. Aktualisiere die Daten, um fortzufahren.",
+      retryLive: "Daten aktualisieren",
       app: "Grids",
       sidebarWidth: "Breite der Seitenleiste",
       navActions: "Suchen und Neu",
