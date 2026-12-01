@@ -518,17 +518,18 @@ const createInfinite = <TSource, TPage, TCursor, TInvalidation = void>(
   let cancelLoadMore = () => {};
   let kernel!: QueryKernel<TSource, InfiniteSnapshot<TPage, TCursor>, TInvalidation>;
 
-  const initial = options.initial
-    ? {
-        source: options.initial.source,
-        data: (): InfiniteSnapshot<TPage, TCursor> => ({
-          pages: [...options.initial!.pages],
-          nextCursor: normalizedCursor(
-            options.initial!.pages.length > 0 ? options.getNextCursor(options.initial!.pages.at(-1)!) : undefined,
-          ),
-        }),
-      }
-    : undefined;
+  // Zero initial pages carry no first page, so the query loads it like without initial data.
+  const initialPages = options.initial?.pages ?? [];
+  const initial =
+    options.initial && initialPages.length > 0
+      ? {
+          source: options.initial.source,
+          data: (): InfiniteSnapshot<TPage, TCursor> => ({
+            pages: [...initialPages],
+            nextCursor: normalizedCursor(options.getNextCursor(initialPages.at(-1)!)),
+          }),
+        }
+      : undefined;
 
   kernel = createKernel<TSource, InfiniteSnapshot<TPage, TCursor>, TInvalidation>({
     source: options.source,

@@ -584,6 +584,29 @@ const defineBrowserQueryTests = () => {
       dispose();
     });
 
+    it("loads the first page when the initial data has no pages", async () => {
+      const cursors: Array<string | undefined> = [];
+      const { result, dispose } = testRoot(() =>
+        query.createInfinite<string, Page, string>({
+          source: () => "/items",
+          initial: { source: "/items", pages: [] },
+          loadPage: async (_source, { cursor }) => {
+            cursors.push(cursor);
+            return { items: ["first"], nextCursor: "cursor-2" };
+          },
+          getNextCursor: (page) => page.nextCursor,
+        }),
+      );
+
+      expect(result.loading()).toBe(true);
+      await flush();
+
+      expect(cursors).toEqual([undefined]);
+      expect(result.pages()).toEqual([{ items: ["first"], nextCursor: "cursor-2" }]);
+      expect(result.hasMore()).toBe(true);
+      dispose();
+    });
+
     it("loads and appends the next page", async () => {
       const cursors: Array<string | undefined> = [];
       const { result, dispose } = testRoot(() =>

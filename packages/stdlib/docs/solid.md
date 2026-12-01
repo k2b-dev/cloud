@@ -292,6 +292,7 @@ cursors, then commit the complete chain atomically. stdlib does not flatten or d
 page items and does not observe the DOM for infinite scroll. A source change loads only the
 first page of the new source while keeping the old chain renderable until that page commits.
 Pausing through `enabled` aborts an active `loadMore()` without changing the last-good pages.
+Initial data with zero pages counts as no initial data: the query loads the first page.
 
 ## timed
 
