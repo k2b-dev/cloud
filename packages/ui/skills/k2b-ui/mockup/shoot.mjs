@@ -81,7 +81,11 @@ try {
             const kinds = new Map();
             for (const { kid, style } of lined) {
               const kind = kid.className || kid.tagName;
-              const entry = kinds.get(kind) ?? { weight: contrast(style.borderTopColor), air: Number.parseFloat(style.paddingTop), count: 0 };
+              const entry = kinds.get(kind) ?? {
+                weight: contrast(style.borderTopColor),
+                air: Number.parseFloat(style.paddingTop),
+                count: 0,
+              };
               entry.count++;
               kinds.set(kind, entry);
             }
@@ -91,7 +95,9 @@ try {
             const airs = entries.map((entry) => entry.air).filter((air) => air > 0);
             const name = list.className || list.tagName.toLowerCase();
             if (Math.max(...weights) - Math.min(...weights) < 0.12)
-              findings.push(`in "${name}" group heads and rows part with lines of the same weight; heads take the clear line (--k2-line), rows the quiet one (--k2-line-subtle)`);
+              findings.push(
+                `in "${name}" group heads and rows part with lines of the same weight; heads take the clear line (--k2-line), rows the quiet one (--k2-line-subtle)`,
+              );
             if (airs.length > 1 && Math.max(...airs) < 1.5 * Math.min(...airs))
               findings.push(`in "${name}" a group head has hardly more air above it than a row; give it clearly more (16 px against 9 px)`);
           }
