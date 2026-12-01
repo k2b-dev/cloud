@@ -5408,6 +5408,21 @@
   padding: 0 var(--k2-edge);
   min-width: 0;
 }
+/* Empty rows and rows of standalone controls keep their own height. */
+.k2-ui .k2-frow:where(:has(> .k2-field)) {
+  grid-template-rows: minmax(20px, auto) auto auto;
+  row-gap: 4px;
+}
+/* Every child keeps one column and the full height; only Fields share the inner tracks. */
+.k2-ui .k2-frow > * {
+  grid-row: 1 / -1;
+}
+.k2-ui .k2-frow > .k2-field {
+  grid-template-rows: subgrid;
+}
+.k2-ui .k2-frow > .k2-field > :is(.k2-field-label, .k2-field-action) {
+  align-self: end;
+}
 .k2-ui .k2-field {
   display: grid;
   grid-template-rows: minmax(20px, auto) auto auto;
@@ -9532,6 +9547,20 @@
   }
   .k2-ui .k2-frow {
     grid-auto-flow: row;
+    grid-template-rows: none;
+    row-gap: 12px;
+  }
+  .k2-ui .k2-frow > * {
+    grid-row: auto;
+  }
+  .k2-ui .k2-frow > .k2-field {
+    grid-template-rows: minmax(20px, auto) auto auto;
+  }
+  .k2-ui .k2-frow > .k2-field > .k2-field-label {
+    align-self: center;
+  }
+  .k2-ui .k2-frow > .k2-field > .k2-field-action {
+    align-self: auto;
   }
   .k2-ui .k2-steps {
     grid-template-columns: minmax(0, 1fr);
