@@ -102,6 +102,21 @@
   gap: 8px 28px;
   margin-top: 12px;
 }
+/* a draft's fact keeps to its share of the head: a long name or address ends with "…" (its whole words in the hint),
+   so a wide head keeps its facts inside (break-ui, #4947) */
+.mail-rp .facts > div:has(> dd > .fv) {
+  min-width: 0;
+  max-width: min(16rem, 100%);
+}
+.mail-rp .facts dd:has(> .fv) {
+  min-width: 0;
+}
+.mail-rp .facts dd > .fv {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .mail-rp .facts dt {
   font-size: 12px;
   line-height: 16px;
@@ -258,6 +273,31 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* a draft's recipients stand whole: the address wraps (also a long one without spaces), Cc and Bcc have their lines,
+   at the text's edge under the face (sol review, #4947) */
+.mail-rp .msg[data-whole] .mh {
+  align-items: flex-start;
+}
+.mail-rp .msg[data-whole] .mh :is(.nm, .addr) {
+  padding-top: 5px;
+  line-height: 18px;
+}
+.mail-rp .msg[data-whole] .mh .addr {
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+.mail-rp .rcpt {
+  margin: 2px 0 0 38px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--k2-n500);
+  overflow-wrap: anywhere;
+}
+/* a draft's text keeps a reading measure of about 70 characters, however wide its place (#4947) */
+.mail-rp.draft .body {
+  max-width: 33em;
 }
 .mail-rp .mh .t {
   margin-left: auto;

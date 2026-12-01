@@ -18,6 +18,7 @@ import * as composeTemplates from "../service/compose-templates";
 import * as draftUploads from "../service/draft-uploads";
 import * as drafts from "../service/drafts";
 import * as mailboxes from "../service/mailboxes";
+import * as messages from "../service/messages";
 import * as publicResources from "../service/public-resources";
 import * as senderIdentities from "../service/sender-identities";
 
@@ -212,44 +213,37 @@ test("a draft that is no longer a draft keeps its page, which explains what happ
   expect(await response.text()).toContain("MailComposerPage");
 });
 
-test("on the v2 pilot a draft that waits for an approval shows itself, its approvals and the way to edit it", async () => {
+// On the pilot a draft that waits for an approval, and one that is no longer a draft, are read in their mailbox beside
+// the Drafts list (`draftView`), where the approvals stand before the text; an open draft goes to its editor.
+test("on the v2 pilot a waiting draft and one that left open in their mailbox; an open one in its editor", async () => {
   spies.push(spyOn(access, "requireMailboxAccess").mockResolvedValue(ok({ scope: "mailbox", permission: "write", userId: user.id })));
+  spies.push(
+    spyOn(messages, "listFolders").mockResolvedValue(
+      ok([{ id: "44444444-4444-4444-8444-444444444441", configuredRole: "drafts" }] as never),
+    ),
+  );
   const templates = spyOn(composeTemplates, "listComposeTemplates");
   spies.push(templates);
+  const inMailbox = `/app/mail/${mailboxShortId}?folder=${mailboxShortId}&draftView=Drf001`;
+
   pendingApprovals.mockResolvedValue({ items: [], nextCursor: null, count: 1, elsewhere: 0 });
+  const waiting = await request("Drf001", ["*"]);
+  expect(waiting.status).toBe(302);
+  expect(waiting.headers.get("location")).toBe(inMailbox);
 
-  const response = await request("Drf001", ["*"]);
-  expect(response.status).toBe(200);
-  const html = await response.text();
-  expect(html).toContain('data-k2-part="Workspace"');
-  // the mockup's "Entwurf" frame: where it stands, then the approvals before its text
-  expect(html).toContain("Waits for approval");
-  expect(html).toContain("MailDraftApprovals");
-  expect(html).toContain("customer@example.test");
-  // its one deed edits the draft in Mail, a reply in its conversation
-  expect(html).toContain(`href="/app/mail/${mailboxShortId}?conversation=${mailboxShortId}&amp;draft=${mailboxShortId}"`);
-  // the read view loads no composer: no templates, no v1 island
-  expect(templates).not.toHaveBeenCalled();
-  expect(html).not.toContain("MailComposerPage");
-});
+  pendingApprovals.mockResolvedValue({ items: [], nextCursor: null, count: 0, elsewhere: 0 });
+  for (const state of ["sent", "discarded"] as const) {
+    spies.push(spyOn(drafts, "getDraft").mockResolvedValue(ok({ ...draft, state })));
+    const response = await request("Drf001", ["*"]);
+    expect({ state, location: response.headers.get("location") }).toEqual({ state, location: inMailbox });
+  }
 
-test("on the v2 pilot a draft that is no longer one says what became of it and leads to its message", async () => {
-  spies.push(spyOn(access, "requireMailboxAccess").mockResolvedValue(ok({ scope: "mailbox", permission: "write", userId: user.id })));
-  spies.push(spyOn(drafts, "getDraft").mockResolvedValue(ok({ ...draft, state: "sent" })));
-  const sent = await (await request("Drf001", ["*"])).text();
-  expect(sent).toContain("This message was sent by Test Writer");
-  expect(sent).toContain(`href="/app/mail/${mailboxShortId}?conversation=${mailboxShortId}"`);
-  expect(sent).not.toContain("MailDraftApprovals");
-
-  // a discarded draft has nothing to open
-  spies.push(spyOn(drafts, "getDraft").mockResolvedValue(ok({ ...draft, state: "discarded" })));
-  const discarded = await (await request("Drf001", ["*"])).text();
-  expect(discarded).toContain("This draft was discarded by Test Writer");
-  expect(discarded).not.toContain("?conversation=");
-
-  // an open draft without approvals still goes to Mail, as outside the pilot
   spies.push(spyOn(drafts, "getDraft").mockResolvedValue(ok(draft)));
-  expect((await request("Drf001", ["*"])).status).toBe(302);
+  const open = await request("Drf001", ["*"]);
+  expect(open.status).toBe(302);
+  expect(location(open).searchParams.get("draft")).toBe("Drf001");
+  // the pilot's way loads no composer
+  expect(templates).not.toHaveBeenCalled();
 });
 
 const pages = [

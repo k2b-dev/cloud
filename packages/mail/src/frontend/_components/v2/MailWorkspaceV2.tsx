@@ -43,6 +43,7 @@ import { orderMailboxes } from "../mail-mailbox-preferences";
 import { mailMailboxViewMessages } from "../mail-mailbox-view-messages";
 import { buildMailListHref, buildMailSearchHref, buildMailSelectionHref, mailRouteUrl } from "../mail-navigation";
 import { ListHero } from "./MailboxPort";
+import { type MailDraftReaderData, MailDraftReaderV2 } from "./MailDraftReaderV2";
 import MailDraftsListV2 from "./MailDraftsListV2";
 import MailListV2 from "./MailListV2";
 import MailReaderV2 from "./MailReaderV2";
@@ -104,6 +105,8 @@ export default function MailWorkspaceV2(props: {
   shell: MailV2Shell;
   dateConfig: DateContext;
   session: MailV2Session;
+  /** The draft the address reads in the reader place (`draftView`), beside the Drafts list. */
+  draft?: MailDraftReaderData;
 }) {
   const locale = useLocale();
   const text = createMemo(() => mailV2Messages.resolve([locale()]).t);
@@ -557,7 +560,7 @@ export default function MailWorkspaceV2(props: {
         detailEmpty={{ icon: "mail", text: text().noneOpen, hero: receivedHero() }}
         // the floating New on the phone belongs to the list: an open conversation has its own foot (the mockup)
         primary={
-          c().canWrite() && !c().assignedOnly() && !c().data.selectedConversationId
+          c().canWrite() && !c().assignedOnly() && !c().data.selectedConversationId && !props.draft
             ? { label: text().newShort, icon: "pencil", href: composeHref() }
             : undefined
         }
@@ -692,6 +695,7 @@ export default function MailWorkspaceV2(props: {
               <Match when={c().data.draftsMode}>
                 <MailDraftsListV2
                   mailboxId={c().data.mailbox.id}
+                  openDraftId={props.draft?.draftId ?? null}
                   canWrite={c().canWrite()}
                   requestPath={c().requestPath()}
                   page={c().data.draftsPage ?? { items: [], nextCursor: null, total: 0 }}
@@ -721,7 +725,10 @@ export default function MailWorkspaceV2(props: {
               </Match>
             </Switch>
           </Pane>
-          <Show when={c().readerOpen()}>
+          <Show
+            when={c().readerOpen()}
+            fallback={<Show when={props.draft}>{(draft) => <MailDraftReaderV2 draft={draft()} mailboxId={c().data.mailbox.id} />}</Show>}
+          >
             <MailReaderV2 controller={c()} dateConfig={props.dateConfig} text={text()} session={props.session} />
           </Show>
         </Pane.Split>

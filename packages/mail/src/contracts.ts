@@ -2789,6 +2789,9 @@ export const draftContentInputSchema = draftEditableContentInputSchema
   });
 export type DraftContentInput = z.infer<typeof draftContentInputSchema>;
 
+export const copyDraftAsNewInputSchema = z.object({ targetMailboxId: ResourceShortIdSchema }).strict();
+export type CopyDraftAsNewInput = z.infer<typeof copyDraftAsNewInputSchema>;
+
 export const deriveDraftFromMessageInputSchema = z
   .object({
     kind: draftDerivationKindSchema,

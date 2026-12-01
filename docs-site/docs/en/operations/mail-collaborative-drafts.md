@@ -5,7 +5,7 @@ section: Operations
 order: 1200
 description: Durability, lazy projections and operating limits for shared Mail drafts.
 tags: [mail, collaboration, upgrade, scaling]
-updated: 2026-11-13
+updated: 2026-11-30
 ---
 
 # Mail collaborative drafts
@@ -105,6 +105,25 @@ changes `updated_at`; no statement or trigger accesses `mail.drafts`. The
 separate schema step sets the column default under the existing startup DDL
 lock. These lock claims follow from the executed statements and trigger,
 not a production latency guarantee.
+
+## Copy a readable draft
+
+`POST /api/mail/mailboxes/:mailboxId/drafts/:draftId/copy` copies a readable
+draft into a new message. The route IDs identify the source; the JSON body is
+`{ "targetMailboxId": "Ab1234" }`. All three IDs are public six-character IDs.
+It returns 201 with the same draft shape as draft creation, including new
+attachment IDs. Source read access and target mailbox-wide write access are
+required; assigned-only write access cannot start a new conversation.
+
+The new draft belongs to the caller, has no conversation, and uses the target
+mailbox's default verified sender, or its first verified sender when no default
+is available. Subject, recipients, body and format are copied exactly.
+Attachments are independent copies within the usual 200-attachment and
+100 MiB limits. Removing one never removes the source attachment. Source
+attachment security policies still apply. The source content, revision, document and lease stay
+unchanged. One `draft.copied` activity records the source and target after the
+copy succeeds. Pending shared edits return 409; retry after they reach durable
+storage. No migration or operator setting is required.
 
 ## Projections and recovery
 

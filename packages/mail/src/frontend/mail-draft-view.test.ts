@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { renderDraftBodyHtml } from "../service/compose-renderer";
 import { mailDraftView } from "./mail-draft-view";
 
 // Invented draft; the clock and time zone are fixed, so the words never depend on the day the test runs.
@@ -9,17 +10,6 @@ const draft = {
   bcc: [],
   body: "Hallo Herr Winter,\n\n- Lauflänge 3,40 m\n- Handlauf beidseitig\n\nViele Grüße\nJan Kroll",
   format: "markdown" as const,
-  attachments: [
-    {
-      id: "Att001",
-      filename: "Treppe-Hang-v3.pdf",
-      contentType: "application/pdf",
-      byteLength: 1_258_291,
-      contentHash: "0".repeat(64),
-      position: 0,
-      createdAt: "2026-11-25T16:00:00.000Z",
-    },
-  ],
   state: "draft" as const,
   lastEditedByDisplayName: "Jan Kroll",
   updatedAt: "2026-11-25T16:20:00.000Z",
@@ -31,16 +21,17 @@ const view = (overrides: Partial<Parameters<typeof mailDraftView>[0]> = {}) =>
     mailboxId: "Box001",
     draftId: "Drf001",
     draft,
+    files: [{ id: "Att001", filename: "Treppe-Hang-v3.pdf", contentType: "application/pdf", byteLength: 1_258_291 }],
+    renderMarkdown: renderDraftBodyHtml,
     rights: "read",
     ...overrides,
   });
 
 describe("a draft's page view", () => {
-  test("shows the lines as Mail sends them: a single line break stays a break", () => {
-    expect(view().body).toEqual({
-      format: "markdown",
-      text: "Hallo Herr Winter,\n\n- Lauflänge 3,40 m  \n- Handlauf beidseitig\n\nViele Grüße  \nJan Kroll",
-    });
+  test("shows the text through the send's own renderer; plain text stays as written", () => {
+    expect(view().body).toEqual({ html: renderDraftBodyHtml(draft.body)! });
+    expect(view({ draft: { ...draft, format: "plain" } }).body).toEqual({ text: draft.body });
+    expect(view({ draft: { ...draft, body: "  " } }).body).toBeNull();
   });
 
   test("a reader's head: who wrote it, its state, the writer, read only; files lead to their download", () => {
@@ -54,7 +45,7 @@ describe("a draft's page view", () => {
     expect(shown.message).toEqual({
       face: "Jan Kroll",
       to: "Architekturbüro Winter <planung@architektur-winter.example>",
-      copy: "Cc jan@solberg-kramer.example",
+      copies: ["Cc jan@solberg-kramer.example"],
     });
     expect(shown.attachments).toEqual([
       {

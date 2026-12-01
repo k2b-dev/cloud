@@ -20,8 +20,10 @@ const recipients = (item: DraftFolderItem): string[] =>
  */
 export default function MailDraftsListV2(props: {
   mailboxId: string;
-  /** Only members who may write open or delete a draft; readers see the drafts without a link. */
+  /** Members who may write open a draft in its window and delete it; readers read it beside the list. */
   canWrite: boolean;
+  /** The draft read beside the list (`draftView`), whose row is the current one. */
+  openDraftId: string | null;
   /** The list's route, which a reply's composer returns to. */
   requestPath: string;
   page: DraftFolderPage;
@@ -38,10 +40,16 @@ export default function MailDraftsListV2(props: {
   const listPath = () => {
     const url = mailRouteUrl(props.requestPath);
     url.searchParams.delete("cursor");
-    url.searchParams.delete("draft");
+    for (const name of ["draft", "draftView", "revision", "sendContent"]) url.searchParams.delete(name);
     return `${url.pathname}${url.search}`;
   };
   const href = (item: DraftFolderItem) => mailDraftFolderHref(props.mailboxId, item, listPath());
+  // a reader reads the draft beside the list, at an address of its own (reload and Back keep it)
+  const readHref = (item: DraftFolderItem) => {
+    const url = mailRouteUrl(listPath());
+    url.searchParams.set("draftView", item.id);
+    return `${url.pathname}${url.search}`;
+  };
   // The row that leaves gives the focus to the next draft, else the one before it.
   const keepFocus = (id: string) => {
     const item = props.page.items.find((entry) => entry.id === id);
@@ -92,7 +100,8 @@ export default function MailDraftsListV2(props: {
                 const names = () => recipients(item);
                 const row = () => (
                   <Row
-                    href={props.canWrite ? href(item) : undefined}
+                    href={props.canWrite ? href(item) : readHref(item)}
+                    current={item.id === props.openDraftId}
                     onNavigate={props.canWrite && !item.conversationId ? props.onOpenWindow : undefined}
                     lines={[names()[0] ?? t().noRecipients, item.subject || t().noSubject, item.bodyPreview || " "]}
                     meta={names().length > 1 ? `+${names().length - 1}` : undefined}

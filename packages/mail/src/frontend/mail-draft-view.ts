@@ -2,31 +2,38 @@ import type { DateContext } from "@k2b/stdlib";
 import type { MailAddress, MailDraft } from "../contracts";
 import { mailComposerMessages } from "./_components/mail-composer-messages";
 import { mailConversationUiMessages } from "./_components/mail-conversation-ui-messages";
+import type { MailDraftFact, MailDraftReaderData } from "./_components/v2/MailDraftReaderV2";
 import { mailV2FileIcon, mailV2FileSize } from "./_components/v2/mail-v2-files";
 import { mailV2MessageTime } from "./_components/v2/mail-v2-time";
-import type { MailDraftFact, MailDraftReviewData } from "./MailDraftReviewV2";
 import { mailPageMessages } from "./pages-messages";
 
 const addressList = (addresses: readonly MailAddress[]): string =>
   addresses.map((address) => (address.name ? `${address.name} <${address.address}>` : address.address)).join(", ");
 
-type DraftShown = Pick<
-  MailDraft,
-  "subject" | "to" | "cc" | "bcc" | "body" | "format" | "attachments" | "state" | "lastEditedByDisplayName" | "updatedAt"
->;
+type DraftShown = Pick<MailDraft, "subject" | "to" | "cc" | "bcc" | "body" | "format" | "state" | "lastEditedByDisplayName" | "updatedAt">;
+
+/** A file of the draft: one of its own (`id`, public, with its download) or one the send adds (logo, contact card). */
+export type DraftFileShown = { id?: string; filename: string; contentType?: string; byteLength?: number };
 
 /**
- * What the draft's head and message show, the same on its review page and on its composer page (the mockup's
- * "Entwurf"): who wrote it and when, where it stands (waiting for an approval, or what became of it), who writes it,
- * what the person may do, the version under review, and the draft as a message with its files.
+ * What the draft's head and message show in the mailbox's reader place (the mockup's "Entwurf"): who wrote it and when,
+ * where it stands (waiting for an approval, or what became of it), who writes it, what the person may do, the version
+ * under review, and the draft as a message with every recipient, its text as it goes out, and its files.
  */
 export const mailDraftView = (input: {
   locale: string;
   dateConfig: DateContext;
-  /** The public ids of the mailbox and the draft, as the page's address has them (for the files' links). */
+  /** The public ids of the mailbox and the draft (the files' links). */
   mailboxId: string;
   draftId: string;
   draft: DraftShown;
+  /** The draft's files with public ids, or a review's files (the send's own last, without a download). */
+  files: readonly DraftFileShown[];
+  /**
+   * The send path's own Markdown renderer (`renderDraftBodyHtml`), so the page shows the lines that go out; null when
+   * it refuses the text, which then shows as written.
+   */
+  renderMarkdown: (source: string) => string | null;
   rights: "read" | "edit";
   /** An approval waits for this draft before it is sent. */
   waiting?: boolean;
@@ -34,7 +41,7 @@ export const mailDraftView = (input: {
   revision?: number;
   /** Who sends it, when the page knows. */
   from?: string;
-}): Pick<MailDraftReviewData, "meta" | "facts" | "message" | "body" | "attachments"> => {
+}): Pick<MailDraftReaderData, "meta" | "facts" | "message" | "body" | "attachments"> => {
   const t = mailPageMessages.resolve([input.locale]).t;
   const ui = mailConversationUiMessages.resolve([input.locale]).t;
   const composer = mailComposerMessages.resolve([input.locale]).t;
@@ -56,9 +63,7 @@ export const mailDraftView = (input: {
           }[draft.state],
           ...(draft.state === "discarded" ? {} : { dot: "ok" as const }),
         };
-  const copy = [draft.cc.length > 0 ? `Cc ${addressList(draft.cc)}` : "", draft.bcc.length > 0 ? `Bcc ${addressList(draft.bcc)}` : ""]
-    .filter(Boolean)
-    .join(" · ");
+  const html = draft.body.trim() && draft.format === "markdown" ? input.renderMarkdown(draft.body) : null;
   return {
     // what became of a draft that left says who did it, as the composer says it when the draft closes
     meta:
@@ -79,18 +84,24 @@ export const mailDraftView = (input: {
         : []),
       ...(input.from ? [{ label: ui.from, value: input.from, wide: true }] : []),
     ],
-    message: { face: name, to: addressList(draft.to) || ui.noRecipients, ...(copy ? { copy } : {}) },
-    body: draft.body.trim()
-      ? draft.format === "markdown"
-        ? // Mail sends a single line break as a break (the send renderer's breaks), so the page shows the lines as sent
-          { format: "markdown", text: draft.body.replace(/([^\n])\n(?=[^\n])/g, "$1  \n") }
-        : { format: "text", text: draft.body }
-      : null,
-    attachments: draft.attachments.map((attachment) => ({
-      name: attachment.filename,
-      size: mailV2FileSize(attachment.byteLength, input.locale),
-      icon: mailV2FileIcon(attachment.contentType, attachment.filename),
-      href: `/api/mail/mailboxes/${encodeURIComponent(input.mailboxId)}/drafts/${encodeURIComponent(input.draftId)}/attachments/${encodeURIComponent(attachment.id)}`,
+    message: {
+      face: name,
+      to: addressList(draft.to) || ui.noRecipients,
+      copies: [
+        ...(draft.cc.length > 0 ? [`Cc ${addressList(draft.cc)}`] : []),
+        ...(draft.bcc.length > 0 ? [`Bcc ${addressList(draft.bcc)}`] : []),
+      ],
+    },
+    body: !draft.body.trim() ? null : html !== null ? { html } : { text: draft.body },
+    attachments: input.files.map((file) => ({
+      name: file.filename,
+      size: file.byteLength === undefined ? "" : mailV2FileSize(file.byteLength, input.locale),
+      icon: mailV2FileIcon(file.contentType ?? "", file.filename),
+      ...(file.id
+        ? {
+            href: `/api/mail/mailboxes/${encodeURIComponent(input.mailboxId)}/drafts/${encodeURIComponent(input.draftId)}/attachments/${encodeURIComponent(file.id)}`,
+          }
+        : {}),
     })),
   };
 };
