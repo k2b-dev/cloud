@@ -41,8 +41,8 @@ export type MinimalLayoutProps = {
   measure?: "page" | "task";
   /**
    * With `ui="v2"`: the Empfang (reception) frame of every page before or outside the Cloud: who runs this door on
-   * top (the plate), one calm column centred in the window under a faint wash of the house colour, and the quiet
-   * footer. It takes the place of `measure`. See `MinimalLayoutReception`.
+   * top (the plate), one calm column on a fixed wash of the house colour, and the quiet footer. It takes the place
+   * of `measure`. See `MinimalLayoutReception`.
    */
   reception?: MinimalLayoutReception;
   /**
@@ -58,17 +58,19 @@ export type MinimalLayoutProps = {
  * `document` 640 px (a file, a document, a Code page), `wide` 960 px (a place's guest page); `form` when not set.
  * Without `plate` the plate is the operator's: the installation's logo and name (the `app.name` setting). A page of a
  * place gives its own `plate`: its mark (sign or picture on its colour), its name, one quiet line and at most one
- * action, the page's one primary. Its colour washes the top and paints the primary; the operator then stands quietly
+ * action, the page's one primary. Its colour washes the page and paints the primary; the operator then stands quietly
  * in the footer. `align: "top"` starts the column at one fixed height instead of centring it, for pages a visitor moves
  * between whose task grows or shrinks, such as the kinds of account of the sign-in: the plate never moves.
- * `align: "start"` starts it right under the frame's own top edge (48 px), for a tall task whose height only the
- * browser learns, such as a public Code page in its frame: the plate never moves, and the task's end and the footer
- * stay in the first window.
+ * `align: "middle"` centres the column and its plate on every width, including the phone, for a short message such
+ * as a thank-you or a dead link. The default (`"center"`) centres on wider screens and starts at the top on phones.
+ * `align: "start"` starts it right under the frame's own top edge (64 px, 40 px on phones), for a tall task whose
+ * height only the browser learns, such as a public Code page in its frame: the plate never moves, and the task's end
+ * and the footer stay in the first window where they fit.
  */
 export type MinimalLayoutReception = {
   width?: "form" | "share" | "document" | "wide";
   plate?: ReceptionPlate;
-  align?: "center" | "top" | "start";
+  align?: "center" | "middle" | "top" | "start";
 };
 
 export type ReceptionPlate = {
@@ -123,7 +125,7 @@ export default function MinimalLayout(props: MinimalLayoutProps) {
     <main
       class={scope ? "k2-ui minimal-layout-main" : "minimal-layout-main"}
       data-reception={width}
-      data-align={props.reception?.align === "top" || props.reception?.align === "start" ? props.reception.align : undefined}
+      data-align={props.reception?.align !== "center" ? props.reception?.align : undefined}
       // a place's colour, worked out on the server: the wash and the primary are final on the first paint
       {...(accent ? { "data-k2-accent": "", style: accent } : {})}
     >
