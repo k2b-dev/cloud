@@ -909,6 +909,7 @@ height and line. Only the shown words are there for assistive technology.
   month's short name, keys move the weeks, the arrows by six. Use it inside a
   popover or sheet; a form field is `DateInput`.
 - `Check`: `label`, `checked` (`true`, `false`, `"mixed"`), `switch`,
+  `labelHidden` (words for assistive technology only, no gap, as wide as the mark),
   `onChange`, `disabled` (dimmed), `description` (a quiet line under the
   words, such as what turning it on does; it describes the box and is no
   part of its name).
@@ -1200,10 +1201,10 @@ For a button whose only deed is its menu, use `Menu` with words or an
   press outside does nothing. Call it from a menu entry with `void`, so the
   menu closes while it asks. Opened while a modal `<dialog>` is open (a v1
   settings dialog), it stands inside that dialog, where it takes input.
+  From a native popover, it preserves the draft and returns focus there; Escape closes only the question.
 - `overlayParent()`: where an overlay that brings its own host mounts, such as
-  a dialog opened from code: the topmost open modal `<dialog>`, else `<body>`.
-  Everything outside a modal dialog is inert, so a host elsewhere takes no
-  input.
+  a dialog opened from code: the focused control's nearest open auto or hint popover within the current native modal, otherwise that modal, else `<body>`; temporary manual popovers such as menus are skipped.
+  Nesting keeps a native auto popover's draft open; staying inside the native modal keeps the overlay interactive.
 
 - `Menu`: `items`, the button's look like `Button` (`label`, `icon`,
   `variant`, `disabled`; children are the words). Without words it is the
@@ -1265,6 +1266,7 @@ For a button whose only deed is its menu, use `Menu` with words or an
   (`UnsavedBar`).
 - `useToast()`: call it in the component, then
   `toast("In „Lieferanten“ verschoben", { undo: moveBack, status: "ok" })`.
+  The returned id goes to `toast.dismiss(id)` to close only that toast without running its action, even before the Workspace loads; gone or unknown ids do nothing.
   One sentence at the bottom in the middle, five seconds, "Rückgängig" with
   `undo`, or "Erneut versuchen" with `retry` for a deed that failed; `action`
   offers a deed of its own words (`{ label, onClick }`) or a link to what the
