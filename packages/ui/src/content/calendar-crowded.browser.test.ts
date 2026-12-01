@@ -258,7 +258,7 @@ for (const view of ["week", "day"] as const)
         const list = page.locator(".k2b-calendar-popover:popover-open");
         await list.waitFor();
         expect(await list.getAttribute("aria-label")).toMatch(/^(1 weiterer Termin|\d+ weitere Termine) ab \d\d:\d\d$/);
-        expect(await list.locator(".k2b-calendar-day-list__title").innerText()).toBe(await list.getAttribute("aria-label"));
+        expect(await list.getAttribute("aria-label")).toBe(await list.locator(".k2b-calendar-day-list__title").innerText());
         expect(await list.locator("[data-calendar-event]").count()).toBe(counts[0] ?? 0);
         // the list opens towards the days, from the column's end where the "+n" stands, never past the calendar's edge
         const chipRight = await first.evaluate((button) => button.getBoundingClientRect().right);
