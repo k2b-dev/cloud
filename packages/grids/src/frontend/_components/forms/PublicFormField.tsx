@@ -56,6 +56,7 @@ export function PublicFormField(props: Props): JSX.Element {
   const label = () => props.entry.label || props.field.name;
   const required = () => Boolean(props.entry.required ?? props.field.required);
   // the star of the mockup (k2b-ui gap: `Field required` shows no mark; it marks the optional fields instead)
+  // k2b-ui gap: a long Field label stays on one line on the phone; keep its full accessible label on the shared control.
   const question = () => (required() ? `${label()} *` : label());
   const hint = () => props.entry.helpText || undefined;
   const config = () => props.field.config as Record<string, unknown>;
