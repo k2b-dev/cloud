@@ -611,6 +611,9 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     });
     watch();
     content.observe(end, { childList: true, subtree: true, characterData: true });
+    // The first frame must already hide wrapped parts, including the 4 px inside the tail's focus-ring padding.
+    // Mount runs after attachment and outside resize delivery; subsequent measurements stay in the next frame.
+    onMount(mark);
     onCleanup(() => {
       cancelAnimationFrame(frame);
       sizes.disconnect();

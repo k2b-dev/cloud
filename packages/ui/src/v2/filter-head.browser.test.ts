@@ -73,6 +73,58 @@ const look = (page: Page) =>
     };
   });
 
+test("at 390 px a full filter tail hides overflow in its first frame and keeps the head still", async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+  const errors = pageErrors(page);
+  await page.route("http://filter-head.test/**", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+    }),
+  );
+  try {
+    await page.goto("http://filter-head.test/karten?full&link&crowded");
+    const frames = await page.evaluate(
+      (script) =>
+        new Promise<{ height: number; list: number; overflow: number; visible: string[] }[]>((done) => {
+          const frames: { height: number; list: number; overflow: number; visible: string[] }[] = [];
+          const take = () => {
+            const head = document.querySelector<HTMLElement>('.k2-pane > [data-slot="head"]')!;
+            const tail = head.querySelector<HTMLElement>(".k2-fbar-tail")!;
+            const bottom = tail.getBoundingClientRect().bottom;
+            const overflow = [...tail.querySelectorAll<HTMLElement>(".k2-fbar-results, .k2-fbar-quick, .k2-order > .k2-btn")].filter(
+              (part) => part.getClientRects().length > 0 && part.getBoundingClientRect().bottom > bottom + 1,
+            );
+            frames.push({
+              height: head.getBoundingClientRect().height,
+              list: document.querySelector(".k2-list")!.getBoundingClientRect().top,
+              overflow: overflow.length,
+              visible: overflow.filter((part) => getComputedStyle(part).visibility !== "hidden").map((part) => part.textContent!.trim()),
+            });
+            if (frames.length < 5) requestAnimationFrame(take);
+            else done(frames);
+          };
+          const entry = document.createElement("script");
+          entry.textContent = script;
+          document.body.append(entry);
+          // Registered in the mounting task: no settled(), timer or Playwright round trip before the first frame.
+          requestAnimationFrame(take);
+        }),
+      client,
+    );
+    expect(frames).toHaveLength(5);
+    for (const frame of frames) {
+      expect(frame.overflow).toBeGreaterThan(0);
+      expect(frame.visible).toEqual([]);
+      expect(frame.height).toBe(frames[0]!.height);
+      expect(frame.list).toBe(frames[0]!.list);
+    }
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
 for (const width of [1440, 390])
   test(`at ${width} px a list without a filter keeps "+ Filter", its scope and its order in the head's ${width >= 768 ? "one row" : "line under its start"}`, async () => {
     await withPage("", width, async (page) => {
