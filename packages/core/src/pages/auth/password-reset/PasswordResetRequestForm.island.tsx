@@ -1,13 +1,20 @@
 import { apiClient } from "@k2b/cloud/clients/core";
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Button, NoticeCard, TextInput, useLocale } from "@k2b/ui";
-import { createSignal } from "solid-js";
+import { useLocale } from "@k2b/ui";
+import { Button, Field, Input, Notice } from "@k2b/ui/v2";
+import { createSignal, createUniqueId, Show } from "solid-js";
+import { signInAgainHref } from "../../sign-out-others";
+import { VisitAction, VisitEmphasis, VisitGap, VisitInfo, VisitQuiet, VisitTask } from "../../visitor.port";
 import { authMessages } from "../messages";
 
 type PasswordResetRequestFormProps = {
+  /** The heading and its sentence before the link is sent. */
+  title: string;
+  lede: string;
   redirectTo?: string;
 };
 
+/** Asks for a reset link by address; then "Schau in dein Postfach" with the address, and the link once more on request. */
 export default function PasswordResetRequestForm(props: PasswordResetRequestFormProps) {
   const locale = useLocale();
   const t = () => authMessages.resolve([locale()]).t;
@@ -33,37 +40,70 @@ export default function PasswordResetRequestForm(props: PasswordResetRequestForm
     },
   });
 
+  // the form stands apart and hidden; its fields and buttons name it, so no form box stands in the column
+  const formId = createUniqueId();
+  const back = () => (
+    <VisitQuiet href={signInAgainHref(props.redirectTo)} back>
+      {t().backToSignInLink}
+    </VisitQuiet>
+  );
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        mutation.mutate({});
-      }}
-      class="flex flex-col gap-4"
+    <Show
+      when={!sent()}
+      fallback={
+        <VisitTask
+          title={t().checkInbox}
+          lede={<VisitEmphasis text={t().resetSentLede({ address: email().trim() })} part={email().trim()} />}
+        >
+          <VisitInfo icon="mail-check">{t().noResetMailHint}</VisitInfo>
+          <Show when={mutation.error()}>
+            {(error) => (
+              <VisitGap small>
+                <Notice tone="bad" inset>
+                  {error().message}
+                </Notice>
+              </VisitGap>
+            )}
+          </Show>
+          <VisitAction>
+            <Button busy={mutation.loading()} onClick={() => mutation.mutate({})}>
+              {t().resendResetLink}
+            </Button>
+          </VisitAction>
+          {back()}
+        </VisitTask>
+      }
     >
-      {sent() && <NoticeCard tone="success">{t().resetSent}</NoticeCard>}
-
-      <TextInput
-        label={t().emailAddress}
-        description={t().organizationEmailDescription}
-        placeholder="you@example.org"
-        icon="ti ti-mail"
-        type="email"
-        value={email}
-        onValueChange={setEmail}
-        autocomplete="email"
-      />
-
-      {mutation.error() && (
-        <NoticeCard tone="danger">
-          <span>{mutation.error()?.message}</span>
-        </NoticeCard>
-      )}
-
-      <Button type="submit" class="w-full justify-center py-2" loading={mutation.loading()} loadingLabel={t().sendingResetLink}>
-        <i class="ti ti-send" />
-        {t().sendResetLink}
-      </Button>
-    </form>
+      <VisitTask title={props.title} lede={props.lede}>
+        <form
+          id={formId}
+          hidden
+          onSubmit={(e) => {
+            e.preventDefault();
+            mutation.mutate({});
+          }}
+        />
+        <VisitGap>
+          <Field label={t().emailAddress} hint={t().organizationEmailDescription} error={mutation.error()?.message}>
+            <Input
+              form={formId}
+              icon="mail"
+              type="email"
+              value={email()}
+              onInput={setEmail}
+              placeholder={t().emailExample}
+              autocomplete="email"
+              autofocus
+            />
+          </Field>
+        </VisitGap>
+        <VisitAction>
+          <Button variant="primary" type="submit" form={formId} busy={mutation.loading()}>
+            {t().sendResetLink}
+          </Button>
+        </VisitAction>
+        {back()}
+      </VisitTask>
+    </Show>
   );
 }

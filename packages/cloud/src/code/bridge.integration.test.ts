@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, setSystemTime, spyOn, test } f
 import { Readable } from "node:stream";
 import { bindProcessSync, unbindProcessSync } from "@k2b/cloud";
 import * as decision from "@k2b/cloud/ai";
+import * as rsqlConnection from "@k2b/cloud/services/rsql";
 import type { Provider } from "@k2b/nessi";
 import { err } from "@k2b/stdlib";
 import { createSync, type Sync } from "@k2b/sync";
@@ -19,8 +20,8 @@ import { createCodeBridgeHost, readCodeOwnOrigins } from "../../../core/src/code
 import { codeChatBudgetMessages } from "../../../core/src/code/chat-budget-messages";
 import { codeDatabaseNamespace, deleteCodeDatabase, dispatchCodeDatabase, readCodeDatabaseUsage } from "../../../core/src/code/database";
 import type { CodeDatabaseClient } from "../../../core/src/code/database-client";
-import { codeDatabaseSettings } from "../../../core/src/code/database-settings";
 import { createCodeRunnerRoutes } from "../../../core/src/code/runner-routes";
+import { completeCodeRun } from "../../../core/src/code/scheduling";
 import { CODE_SETTINGS, codeSettings } from "../../../core/src/code/settings";
 import { codeBundleHash, codeSourceHash } from "../../../core/src/code/store";
 import { migrate as migrateAppApproval } from "../../../core/src/migrate/core/app-approval";
@@ -86,11 +87,14 @@ import { type CloudInvocationClaims, verifyInvocationToken } from "../services/i
 import { issueInvocationToken } from "../services/identity/issue-invocation";
 import * as identityKeys from "../services/identity/key-ring";
 import { mandates } from "../services/mandates";
+import { rsqlHandleFixture } from "../services/rsql.test-fixture";
 import { loadCodeRunCalls } from "../ssr/code-page/calls";
 import type { CodePageInvoke } from "../ssr/code-page/data";
 import { createCodeAiTools } from "./ai-tools";
 import { bridgeSkillReadQuery } from "./bridge.test-fixture";
+import { CodeDatabaseRequestSchema } from "./database-contract";
 import { CodeFileRefSchema } from "./file-ref";
+import { kvRuntime } from "./kv.test-fixture";
 import { CodeRunTokenClaimsSchema, type CodeRunTokenInput, signCodeRunToken, verifyCodeRunToken } from "./run-token";
 import { RUNNER_PATHS, type RunnerCallRequest, type RunnerJsonValue } from "./runner-protocol";
 
@@ -234,11 +238,11 @@ suiteFor(
     export: async () => new Response(new Uint8Array(4096)),
     remove: async () => {},
   };
-  let dbSettingsSpy: ReturnType<typeof spyOn<typeof codeDatabaseSettings, "read">>;
+  let dbSettingsSpy: ReturnType<typeof spyOn<typeof rsqlConnection, "connectRsql">>;
   const dbValues = {
-    "core.code.rsql_url": "http://rsql.test",
-    "core.code.rsql_api_token": "fixture-rsql-token",
-    "core.code.rsql_allowed_targets": ["rsql.test"],
+    "rsql.url": "http://rsql.test",
+    "rsql.api_token": "fixture-rsql-token",
+    "rsql.allowed_targets": ["rsql.test"],
   };
 
   let targetFailure: CapabilityError | null = null;
@@ -464,10 +468,12 @@ suiteFor(
               ? aiBudget
               : CODE_SETTINGS[name].default,
     );
-    dbSettingsSpy = spyOn(codeDatabaseSettings, "read").mockImplementation(async <K extends keyof typeof dbValues>(key: K) => ({
-      value: dbConfigured ? dbValues[key] : { ...dbValues, "core.code.rsql_url": "" }[key],
-      stored: "readable" as const,
-    }));
+    dbSettingsSpy = spyOn(rsqlConnection, "connectRsql").mockReturnValue(
+      rsqlHandleFixture(() => {
+        if (!dbConfigured) throw new rsqlConnection.RsqlTransportError("rsql_unavailable");
+        return dbValues["rsql.url"];
+      }),
+    );
     aiSettingsSpy = spyOn(decision, "readAiSettingsState").mockResolvedValue(
       aiSettingsFixture({
         profiles: [aiModelFixture({ id: "clef", pricing: { inputPerMillion: 1, outputPerMillion: 2 } })],
@@ -872,6 +878,25 @@ suiteFor(
     expect(dbQuotas).toEqual(Array(3).fill(CODE_SETTINGS["core.code.database_bytes"].default));
   });
 
+  test.each([false, true])(
+    "a connected database adopts a late legacy placement and preserves an existing placement (registered=%s)",
+    async (registered) => {
+      await resetFixture({ entry: true, database: true, permissions: [], policyRows: [] });
+      const namespace = codeDatabaseNamespace(claims.codeId);
+      await sql`INSERT INTO code.databases(code_id,namespace,server_url,connected)
+      VALUES(${claims.codeId},${namespace},'http://rsql.test',TRUE)`;
+      if (registered)
+        await sql`INSERT INTO rsql.namespaces(app_id,object_id,namespace,server_url)
+      VALUES('core',${namespace},'app_existing','http://rsql.test')`;
+      expect((await (await send({ operation: "db.query", input: { sql: "SELECT 1" } })).json()).ok).toBe(true);
+      expect(
+        await sql<{ namespace: string; server_url: string }[]>`SELECT namespace,server_url FROM rsql.namespaces
+      WHERE app_id='core' AND object_id=${namespace}`,
+      ).toEqual([{ namespace: registered ? "app_existing" : namespace, server_url: "http://rsql.test" }]);
+      expect(dbCreated).toEqual([]);
+    },
+  );
+
   test("a first database call leaves heartbeats and Code admission available and concurrent provisioning fails without waiting", async () => {
     await resetFixture({ entry: true, database: true, permissions: [], policyRows: [] });
     const started = Promise.withResolvers<void>();
@@ -965,6 +990,56 @@ suiteFor(
     const token = await signCodeRunToken(first, { issuer, signer, now, deadlineAt: now.getTime() + 300000 });
     await error({ operation: "db.query", input: { sql: "SELECT 1" }, token }, "runner_lease_lost", 409, 409);
     expect(dbCalls).toHaveLength(before);
+  });
+
+  test("kv uses the authorized database bridge, shares quota errors and refuses paused Code", async () => {
+    await resetFixture({ entry: true, database: true, permissions: [], policyRows: [] });
+    const { kv } = await kvRuntime({
+      call: async (operation, input) => {
+        const response = await send({ operation, input: z.json().parse(input) });
+        const result = await response.json();
+        if (!result.ok) throw Object.assign(new Error(result.error.code), result.error);
+        return result.data;
+      },
+    });
+    dbResult = [];
+    expect(await kv.get("cursor")).toBeUndefined();
+    expect(dbCalls.map((call) => CodeDatabaseRequestSchema.parse(call.request).operation)).toEqual(["db.query"]);
+    expect(new Set(dbCalls.map((call) => call.namespace)).size).toBe(1);
+    dbFailure = "code_db_full";
+    await expect(kv.set("cursor", { position: 2 })).rejects.toMatchObject({ name: "CodeError", code: "code_db_full" });
+    dbFailure = null;
+    await sql`UPDATE code.codes SET state='paused' WHERE id=${claims.codeId}`;
+    const count = dbCalls.length;
+    await expect(kv.get("cursor")).rejects.toMatchObject({ name: "CodeError", code: "code_not_active" });
+    expect(dbCalls).toHaveLength(count);
+  });
+
+  test("a schedule that only reads kv retains automatic retry eligibility", async () => {
+    await resetFixture({ entry: true, entrypointKind: "schedule", database: true, permissions: [], policyRows: [] });
+    const { kv } = await kvRuntime({
+      call: async (operation, input) => {
+        const result = await (await send({ operation, input: z.json().parse(input) })).json();
+        if (!result.ok) throw Object.assign(new Error(result.error.code), result.error);
+        return result.data;
+      },
+    });
+    dbResult = [];
+    expect(await kv.get("cursor")).toBeUndefined();
+    expect(await kv.list()).toEqual([]);
+    expect(await sql<{ kind: string }[]>`SELECT kind FROM code.calls WHERE run_id=${claims.runId}::uuid ORDER BY ordinal`).toEqual([
+      { kind: "query" },
+      { kind: "query" },
+    ]);
+    await sql`UPDATE code.runs SET deadline_at=clock_timestamp()+interval '5 minutes' WHERE id=${claims.runId}::uuid`;
+    const token = await signCodeRunToken(claims, { issuer, signer, now, deadlineAt: now.getTime() + 300_000 });
+    const verified = await verifyCodeRunToken(token, { issuer, key, now });
+    if (!verified) throw new Error("Fixture token did not verify");
+    await completeCodeRun(verified, "failed");
+    const [run] = await sql<
+      { state: string; effect_started: boolean }[]
+    >`SELECT state,effect_started FROM code.runs WHERE id=${claims.runId}::uuid`;
+    expect(run).toEqual({ state: "queued", effect_started: false });
   });
 
   test("database quota, result bytes and every DB call share the bridge budget", async () => {

@@ -3,7 +3,7 @@ title: Capability views
 navTitle: Capability views
 section: Platform services
 order: 553
-description: Show a capability result, an approval's details, and a search preview with the same declarative blocks as Code pages.
+description: Show a capability result, an approval's details, and a search preview with the same declarative blocks.
 tags: [capabilities, views, blocks, approvals, search]
 updated: 2026-11-29
 ---
@@ -14,9 +14,10 @@ A capability returns `data` for machines and, optionally, a `view` for people.
 Gustav reads `data` as before. The person sees the view. The terminal and MCP
 receive the same view as text.
 
-A view uses the block vocabulary of [Code pages](/en/docs/platform/code-page):
-the same components draw a Code page, a result in the conversation, the details
-of an approval, and the preview of a search hit. A view has no state, no
+A view uses one block vocabulary: the same components draw a result in the
+conversation, the details of an approval, and the preview of a search hit.
+[Code pages](/en/docs/platform/code-sdk#return-a-page) are HTML in a sandboxed
+frame instead. A view has no state, no
 script, no markup, and no expressions. Cloud checks every view before anyone
 sees it.
 
@@ -31,11 +32,13 @@ sees it.
 There is no third contract field. The search preview calls the reader of the
 active hit, so the reader's permission check applies.
 
-Views are how apps show results. Gustav's own reports stay as they are: in
-code mode, `cloud.view.stats`, `cloud.view.table`, and `cloud.view.chart`
-write views that `present` shows, and the `chart` tool draws charts. A `Chart`
-block uses the same chart renderer as these, and key figures and tables use the
-same `@k2b/ui` parts.
+Views are how apps show results, and Gustav uses the same blocks for his own:
+the `show` tool, the `chart` and `card` tools, and `cloud.view(blocks)` in a
+code run, which `present` shows. Cloud checks them with the same validator in
+the result place, without data bindings, app images or a `then` on a `Choice`;
+the answer to Gustav's choice comes back to him as the person's message
+([Tools and approvals](/en/docs/ai/tools-and-approvals)). Agent-written HTML
+never appears in the conversation: it belongs to Code pages.
 
 ## Return a view
 
@@ -87,15 +90,15 @@ locale.
 
 ## Blocks by place
 
-| Block | Code page | Result | Approval | Search preview |
-| --- | --- | --- | --- | --- |
-| `Section`, `Text`, `Heading`, `Notice` | yes | yes | yes | yes |
-| `Stats`, `Table`, `Detail`, `Chart` | yes | yes | yes | yes |
-| `Cards`, `Image`, `Explorer` | no | yes | yes | yes |
-| `Link` | own Code paths | Cloud paths of the app, resource links, `https:` | Cloud paths | Cloud paths |
-| `Form`, `Button` | yes | no | no | no |
-| `Choice` | no | yes | no | no |
-| `Draft` | no | no | yes | no |
+| Block | Result | Approval | Search preview |
+| --- | --- | --- | --- |
+| `Section`, `Text`, `Heading`, `Notice` | yes | yes | yes |
+| `Stats`, `Table`, `Detail`, `Chart` | yes | yes | yes |
+| `Cards`, `Image`, `Explorer` | yes | yes | yes |
+| `Link` | Cloud paths of the app, resource links, `https:` | Cloud paths | Cloud paths |
+| `Form` | yes | no | yes |
+| `Choice` | yes | no | no |
+| `Draft` | no | yes | no |
 
 New and changed blocks:
 
@@ -105,10 +108,18 @@ New and changed blocks:
 | `Cards` | `title`, `items`, `card: { id, title, subtitle?, image?, imageAlt?, badges?, facts?, rating?, price?, href? }`, `choose?` (the `id` of the tree's `Choice`), `empty?`, `width?` |
 | `Image` | `src`, `alt`, `ratio?`, `caption?` |
 | `Detail` | Each item may add `before` (the old value, shown struck through), `type: "status"` with `states` as in `Table`, and a number `format` as in `Stats`, which formats `value` and `before`; `unit: "B"` reads as a size (`2.4 MB`, `-1.2 GB`, `0.5 B`; `decimals` fixes its digits). When `before` and `value` differ but would read alike, both show more digits. A number without `format` shows as given. Terminals and MCP read the same text |
-| `Table` | Outside Code pages a column names a `path` instead of a `key`; optional `rowId` and `rowHref`; `footer`, one more row under the rows such as their sum, read with the same paths and with cells only where a column reads one; a column `type: "ref"` holds Cloud objects (see [References](#references)) |
+| `Table` | A column names a `path` instead of a `key`; optional `rowId` and `rowHref`; `footer`, one more row under the rows such as their sum, read with the same paths and with cells only where a column reads one; a column `type: "ref"` holds Cloud objects (see [References](#references)) |
 | `Explorer` | `title`, `subtitle?`, `columns` (`{ id, label?, type: "text" \| "number" \| "date" \| "datetime" \| "ref", format? }`), `rows` (objects keyed by column id, at most 3,840), `views` (1 to 6 charts of the rows: `bar`, `line`, `scatter`, `heatmap`), `controls?: { filter?, step?, compare? }`; see [Explorers](#explorers) |
 | `Choice` | `id`, `title`, `description?`, `mode: "one" \| "many"`, `options`, `option: { id, title, subtitle? }`, `submit`, `then?` |
-| `Draft` | `context?` (read-only rows, text or people) and `fields` (`text`, `textarea`, or `select` from the Code page form fields) |
+| `Form` | `id`, `title`, `description?`, `fields`, `submit`, `then: { query } \| { action }`, `input?` (fixed capability input) |
+| `Draft` | `context?` (read-only rows, text or people) and `fields` (`text`, `textarea`, or `select`) |
+
+Key figures (`Stats`) stand in one framed strip with a line between them, in
+every place: the figure in the lead type role, its sign on a chip tinted by
+`tone`, and one quiet line under it. Without a sign, `tone` colours the figure
+itself; a negative figure reads red. In a conversation a `Detail` is a framed
+panel with its title and a label column, its rows spaced by their height, and
+an earlier value named quietly after the new one.
 
 The renderer, never the app, decides depth. A frame with a chart or table and a
 card with an image are islands; key figures, text lists, and the options of a
@@ -165,8 +176,9 @@ its `cause` lists each rule with its place, such as
 | Chart series, values per series, marks | 8, 480, 3,840 |
 | Key figures | 6 |
 | Detail rows | 100 |
-| Draft fields | 40 |
+| Draft or form fields | 40 |
 | Open choices per view | 1 |
+| Forms per view | 1 |
 | Drafts per view | 1 |
 | Result with its view | 256 KiB of UTF-8 JSON (the result limit) |
 | Review without its view | 32 KiB |
@@ -237,6 +249,75 @@ when trying to answer a choice.
 Set `choose` on `Cards` to draw the choice's options as those cards. Card `id`s
 must match the choice's option ids.
 
+## Forms
+
+A view can carry one `Form` in a result or search preview. Approvals use
+`Draft`; Code pages keep their own form contract. A view form names its next
+capability with `then: { query: "catalog.query.search" }` or
+`then: { action: "catalog.action.save" }`, always in the answering app.
+Field names are unique and cannot overlap keys in fixed `input`.
+
+Every field has `kind`, `name`, `label`, optional `hint`, and optional
+`required` (false by default). Its optional `value` is an initial value,
+checked against the same rules as a submission.
+
+| Kind | Options |
+| --- | --- |
+| `text` | `pattern?`, `minLength?`, `maxLength?` (at most 200), `placeholder?`; string value |
+| `multiline`, `markdown` | `maxLength?` (at most 10,000); string value |
+| `number` | `min?`, `max?`, positive `step?`, short `unit?`; JSON number value. Steps start at `min`, or zero when omitted |
+| `choice` | `mode: "one" \| "many"`, 1–200 `options: { value, label }` with unique values; a string value for one, a list of distinct strings for many |
+
+Text defaults to a maximum of 200 UTF-16 code units; multiline and Markdown
+default to 10,000. `minLength` and `maxLength` count UTF-16 code units, like
+HTML `maxlength`. Pattern sources contain at most 200 code units and always
+match the whole value, case-sensitively, by Unicode code point. Do not add
+`^` or `$` anchors.
+
+Patterns support literals, escaped metacharacters, `.`, `\d \D \w \W \s \S`,
+character classes with ranges and negation, groups `(…)` and `(?:…)`,
+alternation `|`, and `? * + {n} {n,} {n,m}` repetition. `\d` and `\w` use
+ASCII digits and word characters; `\s` uses ECMAScript whitespace. A dot
+excludes line terminators. For example, `[A-Z]{2}-\d{4}` matches `AB-1234`.
+Backreferences, lookarounds, named groups, flags, lazy or possessive
+quantifiers, Unicode property escapes, and word boundary escapes are rejected
+with a validation reason.
+Escape a literal slash as `\/`. Renderers must use the shared matcher and
+never put the raw source into `<input pattern>`: HTML uses different
+`v`-flag semantics.
+
+Cloud uses a bounded matcher without backtracking, including for nested
+repetition. Counted repetition bounds cannot exceed 100; patterns compiling to
+more than 400 states fail as "Pattern too complex". All form fields in a view
+together may compile to at most 1,000 states. A value has at most 200 code
+units, so a full view check visits at most 200 × 1,000 = 200,000 states, each
+at most once per input position. One visit tests a character against a class
+of up to about 200 entries, so the worst case is a few milliseconds per
+submission. Compiled patterns use a bounded cache of 256 sources. Cloud rejects
+excess forms and fields before parsing, then compiles patterns and checks
+initial values once during host validation; binding checks only shapes.
+
+Cloud keeps the issued view and checks a submission against it. The pure
+`checkFormValues` helper rejects unknown fields and checks required values,
+types, lengths, patterns, number bounds and steps, and choice membership.
+Missing, null, empty-string, or whitespace-only optional values become `null`
+and skip pattern, minimum-length, and option checks. Required empty values
+return `required`. Other strings stay unchanged. Number steps are checked
+exactly against the numbers' shortest decimal representations, including
+exponent notation.
+An invalid submission returns stable field error codes: `required`, `type`,
+`pattern`, `too_short`, `too_long`, `too_small`, `too_large`, `step`, `option`,
+or `unknown_field`. An invalid whole payload reports `type` under the reserved
+`$form` key, exported as `FORM_ERROR_KEY`. `formInput` merges checked values
+with fixed `input`.
+
+Submitting runs `then` as the person. Cloud applies the Action's approval
+policy: a form the person submits counts as consent for `ask: "sends"`
+because its content was visible; `cannot_undo` always asks. Anything Gustav
+starts goes through the full policy. This change defines the contract and
+pure checks. Submission handling and the chat and preview flows arrive in a
+following change.
+
 ## Approvals
 
 An Action review returns `review.view` for the thing it changes. Cloud draws
@@ -269,8 +350,9 @@ binds its view for the `preview` place, which allows no `Choice` and no
 `Draft`. Without a reader view, on an error, a timeout, or without access, the
 column shows the search facts (`metadata`, `preview`, `previewUrl`) as before.
 
-The hits keep a 360 px column; the preview takes the rest of the dialog, and
-detail blocks stand flat in it. A button left of **Close** maximizes the search
+The hits keep a 360 px column; the preview takes the rest of the dialog. In
+it, a `Detail` is a framed panel with its title, a label column and a line
+between its rows, and an earlier value is struck through. A button left of **Close** maximizes the search
 to nearly the whole window, with 440 px for the hits; the browser remembers the
 choice. On a phone the search already fills the screen and the preview opens as
 its own page. Files' `entry.read` puts the picture of an image file before its details. The
@@ -293,10 +375,12 @@ messages.
   a signed-in browser session can answer a choice.
 - MCP keeps the whole result as `structuredContent` and puts the summary and
   the view text before the JSON text.
+- Forms read as their title, field labels with kinds and initial values, and
+  submit label. The model's description adds `open form "Title" (n fields)`.
 - The model receives `data` as before plus a short description of what the
   person sees (`blocksSummary`), not the view itself. Gustav does not repeat
   the view as text.
 
-`bindView`, `validateBlocks`, `blocksText`, `blocksSummary`, `untitledBlockReferences`, and `nameBlockReferences` come from
+`bindView`, `validateBlocks`, `checkFormValues`, `formInput`, `blocksText`, `blocksSummary`, `untitledBlockReferences`, and `nameBlockReferences` come from
 `@k2b/cloud/blocks`; the renderer `BlockTree` comes from
 `@k2b/cloud/blocks/ui`.

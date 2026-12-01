@@ -68,7 +68,7 @@ export const describeField = (field: Field, t: V2Words): Words => {
     case "list":
       return joined([type, t.columns({ count: field.columns.length }), t.upToRows({ count: field.maxItems })]);
     case "formula":
-      return joined([type, field.expression]);
+      return joined([type, field.expression, t.type(field.result.type), field.result.type === "money" ? field.result.currency : undefined]);
     case "sum":
       return joined([type, `${field.from} › ${field.of}`]);
     default:

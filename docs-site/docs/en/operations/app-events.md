@@ -451,8 +451,9 @@ The success response contains `{ items, nextCursor, counts, reconcile }` inside 
 next page. `counts` groups all recorded users by area and state, independently
 of the page filters. `reconcile` contains `lastRunAt`, `running`, and
 `lastResult: { processed, done, pending, failed }` (or `null` before the first run).
-The admin overview also includes this selected-area summary and the first
-page of non-done users in its initial SSR snapshot. Paging uses the endpoint
+The storages of the Files administration also include this selected-area
+summary (their exception line) and the first page of non-done users in their
+initial SSR snapshot. Paging uses the endpoint
 above. The optional `area` filter accepts `cloud` and `freeipa`. The state filter accepts `not_configured`,
 `auto_create_off`, `posix_incomplete`, `done`, `failed`, and `inactive`.
 

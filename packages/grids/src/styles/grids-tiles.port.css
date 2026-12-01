@@ -4,6 +4,9 @@
    196 px, gaps 16 (10 on the phone). Only tokens are read; no v2 class is named.
    Scope: `.gk-*`, inside the Canvas of `frontend/v2/tiles/TilesScreen.tsx` (drawing `TileGrid.tsx`). */
 
+.gk {
+  container: gk / inline-size;
+}
 .gk-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
@@ -149,7 +152,7 @@
 }
 
 /* the phone: always two cards side by side, a lower picture, and room under the last row for the floating button */
-@media not all and (min-width: 768px) {
+@container gk (max-width: 560px) {
   .gk-grid {
     grid-template-columns: 1fr 1fr;
     gap: 10px;

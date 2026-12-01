@@ -55,6 +55,7 @@ import {
 } from "./local-tool-contracts";
 import { createCloudAiMapTool } from "./map-tool";
 import { createCloudAiMarkdownToPdfTool } from "./markdown-pdf-tool";
+import { createCloudAiShowTool } from "./show-tool";
 import { createAiTodoTool } from "./todo-tool";
 import { defineAiTool } from "./tools";
 import type { AiChatTurnRunConfig, AiDataBoundary, AiRuntimeTool } from "./types";
@@ -87,12 +88,12 @@ export const createCloudAiCardTool = () =>
   defineAiTool({
     name: "card",
     description:
-      "Show one key figure you already have, such as a count, total, status or short result, as a flat key figure in the chat. Use it whenever the person asks for key figures (Kennzahlen): one call per figure; consecutive calls stand together as one row under one head. Give each an icon (Tabler name such as list-check, calendar-due or wallet) for the small sign before its title. Keep the value to a short figure or status and the caption to one line. Several figures computed in code_run go through cloud.view.stats in the run, not several card calls; tables, lists and longer explanations stay Markdown. Keep all fields flat; do not pass arrays or nested objects.",
+      "Show one key figure you already have, such as a count, total, status or short result, as a flat key figure in the chat. Use it whenever the person asks for key figures (Kennzahlen): one call per figure; consecutive calls stand together as one row under one head. Give each an icon (Tabler name such as list-check, calendar-due or wallet) for the small sign before its title. Keep the value to a short figure or status and the caption to one line. Several figures computed in code_run go into one Stats block with cloud.view in the run, not several card calls; a table or record you already have goes to show. Keep all fields flat; do not pass arrays or nested objects.",
     inputSchema: CloudAiCardInputSchema,
     outputSchema: CloudAiCardOutputSchema,
     approval: "never",
     promptHint:
-      "show key figures already known, one call per figure with an icon; several computed figures use cloud.view.stats in code_run.",
+      "show key figures already known, one call per figure with an icon; several computed figures use a Stats block with cloud.view in code_run.",
   }).clientView();
 
 const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
@@ -113,7 +114,7 @@ export const CloudAiChartToolInputSchema = CloudAiChartInputSchema.describe(
 export const createCloudAiChartTool = () =>
   defineAiTool({
     name: "chart",
-    description: `Show one chart in the chat from a few values you already have that did not come from a code run, such as figures from the conversation, a web page or a small capability result. Choose the kind from the list below; the input schema's description has a small valid description of each. Key figures (a count, total or status) go to the card tool, one call each; when a stat chart or a group of them is the better fit, give each stat its icon. Several related measures go into one call as a group of small charts (charts, at most ${CLOUD_AI_GROUP_MAX_CHARTS}); linkX shares the x cursor between line charts with the same kind of x. There is no second y axis: compare measures with different units as a group. Cloud draws it with the renderer of cloud.chart() and gives the reader a data table and Copy data; no code, sandbox or app check is involved. Values computed in code_run never go here: the script shows them itself with cloud.view.chart, cloud.view.group, cloud.view.table, cloud.view.stats, cloud.view.details or cloud.view.explorer, and you present the returned path. Aggregate first. Say what the chart shows in title and put the unit, period or source in subtitle; formats are data ({ style: "percent" } takes fractions). The chart has no state, filters or actions: filters, steps and comparison over computed rows come from cloud.view.explorer in code_run; anything else the person interacts with, such as a calculator, converter or form, uses lasting Code and the code-authoring Skill. After the chart, state the finding instead of repeating its values. Every kind also takes subtitle and tooltip ({ label, format }). line takes area: true to fill it; stacked area and stacked bar take normalize: true for 100 %; a waterfall calculates its closing balance.
+    description: `Show one chart in the chat from a few values you already have that did not come from a code run, such as figures from the conversation, a web page or a small capability result. Choose the kind from the list below; the input schema's description has a small valid description of each. Key figures (a count, total or status) go to the card tool, one call each; when a stat chart or a group of them is the better fit, give each stat its icon. Several related measures go into one call as a group of small charts (charts, at most ${CLOUD_AI_GROUP_MAX_CHARTS}); linkX shares the x cursor between line charts with the same kind of x. There is no second y axis: compare measures with different units as a group. Cloud draws it with the renderer of cloud.chart() and gives the reader a data table and Copy data; no code, sandbox or app check is involved. Values computed in code_run never go here: the script shows them itself with cloud.view.chart, cloud.view(blocks) or cloud.view.explorer, and you present the returned path. Aggregate first. Say what the chart shows in title and put the unit, period or source in subtitle; formats are data ({ style: "percent" } takes fractions). The chart has no state, filters or actions: filters, steps and comparison over computed rows come from cloud.view.explorer in code_run; anything else the person interacts with, such as a calculator, converter or form, uses lasting Code and the code-authoring Skill. After the chart, state the finding instead of repeating its values. Every kind also takes subtitle and tooltip ({ label, format }). line takes area: true to fill it; stacked area and stacked bar take normalize: true for 100 %; a waterfall calculates its closing balance.
 
 Kinds:
 ${chartKindLines}`,
@@ -121,18 +122,19 @@ ${chartKindLines}`,
     outputSchema: CloudAiChartOutputSchema,
     approval: "never",
     promptHint:
-      "show a few values you already have (not from a code run) as a chart in the chat. Code results use cloud.view.* and present; filters, steps and comparison use cloud.view.explorer in code_run; an app or tool to interact with uses lasting Code (code-authoring).",
+      "show a few values you already have (not from a code run) as a chart in the chat. Code results use cloud.view and present; filters, steps and comparison use cloud.view.explorer in code_run; an app or tool to interact with uses lasting Code (code-authoring).",
   }).clientView();
 
 export const createCloudAiSurveyTool = () =>
   defineAiTool({
     name: "survey",
     description:
-      "Ask the user for structured input inside the chat. Use only when the conversation needs explicit choices, ratings, or short form answers.",
+      "Ask the user for text or rating answers inside the chat, several at once. To let the person pick one or more options, use show with a Choice instead; their answer comes back as their reply.",
     inputSchema: CloudAiSurveyInputSchema,
     outputSchema: CloudAiSurveyOutputSchema,
     approval: "never",
-    promptHint: "collect explicit choices, ratings, or short structured answers from the user — instead of writing option lists in text.",
+    promptHint:
+      "collect short text or rating answers from the user; to let them pick options, use show with a Choice instead of writing option lists in text.",
   }).clientInteraction();
 
 export const createCloudAiTextEditorTool = () =>
@@ -230,9 +232,9 @@ export const createCloudAiCodeTools = () => [
   defineAiTool({
     name: "code_run",
     promptHint:
-      "For file analysis, data transformations or combining Cloud data, run a short one-off script with code_run; its computed views come from cloud.view.* in the script and present. Load assistant-code-mode for its runtime APIs; no saved app is required.",
+      "For file analysis, data transformations or combining Cloud data, run a short one-off script with code_run; its computed views come from cloud.view in the script and present. Load assistant-code-mode for its runtime APIs; no saved app is required.",
     description:
-      "Run one-off script code in the Code runner. Saved Studio scripts, app storage and Studio RSQL are unavailable here. One-off modules can import the generated capability SDK and sheet.toCsv from @sdk: default-export an async function. Dynamic IDs are allowed, no app/version/owner needed. SDK Queries return {data, page?}; read fields from data and follow the returned cursor when page.hasMore. Streaming reads return FileRef; Actions return domain data directly and retain normal approvals. Also includes cloud.capabilities.run(name,input) for capability envelopes; load assistant-code-mode for its runtime APIs. Scripts read explicit chat inputPaths. Returns output, logs, captured files and view references for agent inspection only. Show computed views with cloud.view.chart, cloud.view.group, cloud.view.table, cloud.view.stats, cloud.view.details or cloud.view.explorer in the script, then present({path}) each returned view; never retype run values into chart arguments, files or Markdown. For lasting Code and pages, load code-authoring. Capability effects use the person's current permissions and the turn's approvals.",
+      "Run one-off script code in the Code runner. Saved Studio scripts, app storage and Studio RSQL are unavailable here. One-off modules can import the generated capability SDK and sheet.toCsv from @sdk: default-export an async function. Dynamic IDs are allowed, no app/version/owner needed. SDK Queries return {data, page?}; read fields from data and follow the returned cursor when page.hasMore. Streaming reads return FileRef; Actions return domain data directly and retain normal approvals. Also includes cloud.capabilities.run(name,input) for capability envelopes; load assistant-code-mode for its runtime APIs. Scripts read explicit chat inputPaths. Returns output, logs, captured files and view references for agent inspection only. Show computed views in the script with cloud.view(blocks) (the blocks an app's result uses: Stats, Table, Detail, Chart, Section, Notice, Cards, Choice) or cloud.view.chart and cloud.view.explorer, then present({path}) each returned view; never retype run values into chart arguments, files or Markdown. For lasting Code and pages, load code-authoring. Capability effects use the person's current permissions and the turn's approvals.",
     inputSchema: z.object({ code: CodeRunInput.shape.code, inputPaths: CodeRunInput.shape.inputPaths }).strict(),
     outputSchema: z.json(),
     approval: "never",
@@ -274,6 +276,7 @@ export const createDefaultCloudAiTools = () => [
   createCloudAiSurveyTool(),
   createCloudAiTextEditorTool(),
   createCloudAiChartTool(),
+  createCloudAiShowTool(),
 ];
 
 /** Lasting Code authoring; one-off chat scripts and file tools keep their own access. */
@@ -304,6 +307,7 @@ export const CLOUD_AI_DEFERRED_BUILTIN_TOOL_NAMES = new Set<string>([
   "survey",
   "text_editor",
   "chart",
+  "show",
   "list_files",
   "write_file",
   "markdown_to_pdf",

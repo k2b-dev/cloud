@@ -111,7 +111,7 @@ test("a path the account may not read is a localized access page", async () => {
   expect(response.headers.get("cache-control")).toBe("private, no-store");
   const body = await response.text();
   expect(body).toContain('lang="de"');
-  expect(body).toContain("Zugriff verweigert");
+  expect(body).toContain("Dafür fehlt dir der Zugriff");
   expect(body).not.toContain('"code"');
 });
 

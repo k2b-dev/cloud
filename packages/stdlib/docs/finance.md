@@ -5,6 +5,10 @@ data CSV or SEPA credit-transfer XML, and reads DATEV master data exports.
 It does not query data, map fields, store files, submit
 payments, or track payment status. Generating a file is not a payment.
 
+For exact quantities and formula arithmetic, use [decimal](./decimal.md) and
+[money](./money.md) from `@k2b/stdlib`. These root exports do not require the
+optional finance-format peers below.
+
 ```sh
 bun add @k2b/stdlib zod@^4.4.3 ibantools@^4.5.4 saxes@^6.0.0
 # Optional, only for full XSD validation:
@@ -12,7 +16,7 @@ bun add libxml2-wasm@0.6.0
 ```
 
 The finance subpath requires Zod, ibantools and saxes as optional peers. The root,
-`/browser`, `/solid`, `/qr`, and `/bun` entry points do not import finance.
+`/browser`, `/solid`, `/qr`, and `/bun` entry points do not import finance formats.
 Both serializers and input validators run in pure JavaScript. They do not import
 the XSD or WASM engine. Full XSD checking is an explicit, separate step through
 `@k2b/stdlib/finance/validate`; only that subpath needs the WASM peer.

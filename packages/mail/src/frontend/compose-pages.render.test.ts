@@ -18,6 +18,7 @@ import * as composeTemplates from "../service/compose-templates";
 import * as draftUploads from "../service/draft-uploads";
 import * as drafts from "../service/drafts";
 import * as mailboxes from "../service/mailboxes";
+import * as messages from "../service/messages";
 import * as publicResources from "../service/public-resources";
 import * as senderIdentities from "../service/sender-identities";
 
@@ -138,8 +139,9 @@ beforeEach(() => {
   );
 });
 
-const request = (path: string) => {
-  const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
+/** `pilot`: the administrator's list of the Mail v2 pilot (`*` for everyone); without it, nobody is in the pilot. */
+const request = (path: string, pilot?: string[]) => {
+  const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime; settings: unknown } }>();
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user });
     c.set("user", user);
@@ -147,6 +149,7 @@ const request = (path: string) => {
     c.set("credentialKind", "oauth");
     c.set("credentialScopes", ["mail:read"]);
     c.set("runtime", { apps: [] });
+    if (pilot) c.set("settings", { mail: { ui_v2_pilot: pilot } });
     await next();
   });
   app.get("/app/mail/:mailboxId/compose/local/:seedId", ...seedPage);
@@ -208,6 +211,39 @@ test("a draft that is no longer a draft keeps its page, which explains what happ
   const response = await request("Drf001?window=1");
   expect(response.status).toBe(200);
   expect(await response.text()).toContain("MailComposerPage");
+});
+
+// On the pilot a draft that waits for an approval, and one that is no longer a draft, are read in their mailbox beside
+// the Drafts list (`draftView`), where the approvals stand before the text; an open draft goes to its editor.
+test("on the v2 pilot a waiting draft and one that left open in their mailbox; an open one in its editor", async () => {
+  spies.push(spyOn(access, "requireMailboxAccess").mockResolvedValue(ok({ scope: "mailbox", permission: "write", userId: user.id })));
+  spies.push(
+    spyOn(messages, "listFolders").mockResolvedValue(
+      ok([{ id: "44444444-4444-4444-8444-444444444441", configuredRole: "drafts" }] as never),
+    ),
+  );
+  const templates = spyOn(composeTemplates, "listComposeTemplates");
+  spies.push(templates);
+  const inMailbox = `/app/mail/${mailboxShortId}?folder=${mailboxShortId}&draftView=Drf001`;
+
+  pendingApprovals.mockResolvedValue({ items: [], nextCursor: null, count: 1, elsewhere: 0 });
+  const waiting = await request("Drf001", ["*"]);
+  expect(waiting.status).toBe(302);
+  expect(waiting.headers.get("location")).toBe(inMailbox);
+
+  pendingApprovals.mockResolvedValue({ items: [], nextCursor: null, count: 0, elsewhere: 0 });
+  for (const state of ["sent", "discarded"] as const) {
+    spies.push(spyOn(drafts, "getDraft").mockResolvedValue(ok({ ...draft, state })));
+    const response = await request("Drf001", ["*"]);
+    expect({ state, location: response.headers.get("location") }).toEqual({ state, location: inMailbox });
+  }
+
+  spies.push(spyOn(drafts, "getDraft").mockResolvedValue(ok(draft)));
+  const open = await request("Drf001", ["*"]);
+  expect(open.status).toBe(302);
+  expect(location(open).searchParams.get("draft")).toBe("Drf001");
+  // the pilot's way loads no composer
+  expect(templates).not.toHaveBeenCalled();
 });
 
 const pages = [
@@ -299,6 +335,19 @@ for (const page of pages) {
     expect(await response.text()).not.toContain(page.island);
   });
 }
+
+// The own window of an unsaved message on the pilot: the v2 page, which loads until the browser reads the message.
+test("on the v2 pilot an unsaved message's own window is the v2 page; outside it stays v1", async () => {
+  spies.push(spyOn(access, "requireMailboxAccess").mockResolvedValue(ok({ scope: "mailbox", permission: "write", userId: user.id })));
+  const piloted = await (await request("local/seed-1?window=1", [user.mail])).text();
+  expect(piloted).toContain("MailSeedComposePageV2");
+  expect(piloted).not.toContain("MailDraftSeedComposerPage");
+  // the message lives in the browser: the server draws the composer's place loading, never the v1 placeholder
+  expect(piloted).toContain('data-k2-part="Loading"');
+  const outside = await (await request("local/seed-1?window=1", ["someone-else@example.test"])).text();
+  expect(outside).toContain("MailDraftSeedComposerPage");
+  expect(outside).not.toContain("MailSeedComposePageV2");
+});
 
 test("a draft hidden from a member of the mailbox answers 404 on its compose page", async () => {
   spies.push(spyOn(access, "requireMailboxAccess").mockResolvedValue(ok({ scope: "assigned", permission: "write", userId: user.id })));

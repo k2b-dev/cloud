@@ -39,6 +39,9 @@ const renderView = (props: Parameters<typeof ImageProcessorView>[0] = {}) =>
 /** The part of the page from the inspector (its edit and markup tabs) to its end. */
 const inspector = (html: string) => html.slice(html.indexOf('aria-label="Image controls"'));
 
+/** A section's heading on the page: an h2 under the page's h1, its attributes left open. */
+const sectionHeading = (title: string) => new RegExp(`<h2\\b[^>]*>${title}</h2>`);
+
 describe("Photo editor on v2", () => {
   test("an empty editor is one column that offers to add photos and says they stay in the browser", () => {
     const html = renderToString(() => createComponent(ImageProcessor, {}));
@@ -69,9 +72,9 @@ describe("Photo editor on v2", () => {
     expect(html).toMatch(/data-k2-part="Tabs" aria-label="Editor mode"/);
     expect(html).toMatch(/aria-current="page"[^>]*>(?:(?!<\/button>).)*Adjust</);
     for (const title of ["Presets", "Light and colour", "Effects", "Align", "Photo", "Edits"])
-      expect(controls).toContain(`<h3>${title}</h3>`);
+      expect(controls).toMatch(sectionHeading(title));
     // cropping is a tool of the stage, not a group of the inspector
-    expect(controls).not.toContain("<h3>Crop</h3>");
+    expect(controls).not.toMatch(sectionHeading("Crop"));
     // the flips are pressed while they hold, named in full
     expect(controls).toContain('aria-label="Flip horizontally"');
     expect(controls).toContain('aria-label="Flip vertically"');
@@ -98,13 +101,13 @@ describe("Photo editor on v2", () => {
     // undo and redo stand in the head, delete and clear in the inspector
     const html = renderView({ initialImages: [image], initialEditorMode: "markup" });
 
-    expect(html).toContain("<h3>Tool</h3>");
-    expect(html).toContain("<h3>Style</h3>");
+    expect(html).toMatch(sectionHeading("Tool"));
+    expect(html).toMatch(sectionHeading("Style"));
     expect(html).toContain('aria-label="Pen"');
     expect(html).toMatch(/aria-label="Pen"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*aria-label="Pen"/);
     for (const deed of ["Undo markup", "Redo markup", "Delete selected markup", "Clear markup"])
       expect(html).toMatch(new RegExp(`<button[^>]*aria-label="${deed}"[^>]*disabled|<button[^>]*disabled[^>]*aria-label="${deed}"`));
-    expect(html).not.toContain("<h3>Crop</h3>");
+    expect(html).not.toMatch(sectionHeading("Crop"));
   });
 
   test("while cropping, adding, removing and export wait, and the crop can be applied or cancelled", () => {

@@ -48,13 +48,11 @@ export type ListColumn = {
   | { type: "money"; currency: string; scale: number }
   | { type: "select"; options: string[] }
   /** A computed column: `expression` in words of the columns ("Menge × Einzelpreis"), the result as money or decimal. */
-  | {
-      type: "formula";
-      expression: string;
-      result: { type: "money"; currency: string; scale: number } | { type: "decimal"; scale: number };
-      rounding: Rounding;
-    }
+  | { type: "formula"; expression: string; result: FormulaResult; rounding: Rounding }
 );
+
+/** What a formula gives, stored as a typed column: the engine computes formulas only as money or decimal. */
+export type FormulaResult = { type: "money"; currency: string; scale: number } | { type: "decimal"; scale: number };
 
 type FieldBase = {
   id: string;
@@ -83,8 +81,8 @@ export type Field = FieldBase &
     | { type: "app"; app: string }
     | { type: "file" }
     | { type: "list"; columns: ListColumn[]; maxItems: number; search?: string }
-    /** A computed field over the other fields of the record, in their words ("Brutto − Bezahlt"). */
-    | { type: "formula"; expression: string }
+    /** A computed field over the other fields of the record, in their words ("Brutto − Bezahlt"), as money or decimal. */
+    | { type: "formula"; expression: string; result: FormulaResult; rounding: Rounding }
     /** The sum of a list column (`list` › `of`) or of a column of the records that point here (`table` › `of`). */
     | { type: "sum"; from: string; of: string }
   );
@@ -97,7 +95,8 @@ export type Base = {
   id: string;
   name: string;
   icon: string;
-  color: string;
+  /** The base's own colour; without one its sign takes the app's colour. */
+  color?: string;
   groups: { label: string; places: Place[] }[];
   pages: Place[];
 };

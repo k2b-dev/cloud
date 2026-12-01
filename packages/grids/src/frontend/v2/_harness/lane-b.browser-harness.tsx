@@ -7,7 +7,6 @@ import { ERSATZTEILE, ersatzteileQuery, type TilesVariant, tilesFixture } from "
 import { type CalendarVariant, calendarFixture, TERMINE } from "../_fixtures/termine";
 import { exportFixture, importFailedFixture, importReadyFixture, importRunningFixture, type TransferVariant } from "../_fixtures/transfer";
 import { WERKSTATT } from "../_fixtures/werkstatt";
-import GridsV2Frame from "../_frame/GridsV2Frame";
 import CalendarScreen from "../calendar/CalendarScreen";
 import DisplayScreen from "../config/DisplayScreen";
 import TilesScreen from "../tiles/TilesScreen";
@@ -15,6 +14,7 @@ import ExportDialog from "../transfer/ExportDialog";
 import ImportDialog from "../transfer/ImportDialog";
 import ViewBar from "../views/ViewBar";
 import type { ViewKind } from "../views/view-kind";
+import HarnessFrame from "./HarnessFrame";
 
 /**
  * Lane B's screens of Grids v2 for the browser tests, rendered from the invented fixtures by the page's address:
@@ -31,12 +31,12 @@ const screen = location.pathname.split("/").pop() ?? "";
 
 /** The page behind a dialog: the base's sidebar over an empty column. */
 const Behind = (props: { children: JSX.Element }) => (
-  <GridsV2Frame base={WERKSTATT} current="ersatzteile">
+  <HarnessFrame current="ersatzteile">
     <Pane label="Ersatzteile">
       <Empty icon="layout-grid" text="Ersatzteile" />
     </Pane>
     {props.children}
-  </GridsV2Frame>
+  </HarnessFrame>
 );
 
 const ExportScreen = () => {
@@ -100,8 +100,7 @@ const TilesPage = () => {
   const [state, setState] = createSignal(ersatzteileQuery.parse(params.has("lagerort") ? location.search : fixture.search).state);
   const paths = viewPaths(base, "katalog");
   return (
-    <GridsV2Frame
-      base={WERKSTATT}
+    <HarnessFrame
       current="ersatzteile"
       primary={{ label: ERSATZTEILE.record, icon: "plus", href: paths.newRecord }}
       head={
@@ -129,7 +128,7 @@ const TilesPage = () => {
         more={variant === "many" ? `${base}?nach=96` : undefined}
         current={fixture.current}
       />
-    </GridsV2Frame>
+    </HarnessFrame>
   );
 };
 
@@ -138,8 +137,7 @@ const CalendarPage = () => {
   const fixture = calendarFixture(pick<CalendarVariant>(["plain", "worst", "empty"]));
   const paths = viewPaths(termine, "woche");
   return (
-    <GridsV2Frame
-      base={WERKSTATT}
+    <HarnessFrame
       current="termine"
       primary={{ label: TERMINE.record, icon: "plus", href: paths.newRecord }}
       head={<ViewBar views={TERMINE.views} view="woche" record={TERMINE.record} paths={paths} />}
@@ -158,7 +156,7 @@ const CalendarPage = () => {
           document.body.dataset.moved = JSON.stringify({ id, start: next.start.toISOString(), end: next.end.toISOString() });
         }}
       />
-    </GridsV2Frame>
+    </HarnessFrame>
   );
 };
 

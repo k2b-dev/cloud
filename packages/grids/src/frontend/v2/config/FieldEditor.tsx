@@ -244,6 +244,53 @@ export default function FieldEditor(props: FieldEditorProps) {
                 />
               ),
             },
+            // what the formula gives: decimal or money in a currency, stored as a typed column (default decimal, 2)
+            {
+              label: t().result,
+              control: (
+                <Select
+                  label={t().result}
+                  options={[
+                    { value: "decimal", label: t().type("decimal") },
+                    ...CURRENCIES.map((currency) => ({ value: currency, label: `${t().type("money")} · ${currency}` })),
+                  ]}
+                  value={(() => {
+                    const result = of("formula")()?.result;
+                    return result?.type === "money" ? result.currency : "decimal";
+                  })()}
+                  onChange={(choice) =>
+                    patch("formula", (value) => ({
+                      ...value,
+                      result:
+                        choice === "decimal"
+                          ? { type: "decimal", scale: value.result.scale }
+                          : { type: "money", currency: choice, scale: value.result.scale },
+                    }))
+                  }
+                />
+              ),
+            },
+            number(
+              t().digitsLabel,
+              () => of("formula")()?.result.scale ?? 2,
+              (scale) => patch("formula", (value) => ({ ...value, result: { ...value.result, scale } })),
+            ),
+            {
+              label: t().roundingLabel,
+              control: (
+                <Select
+                  label={t().roundingLabel}
+                  options={ROUNDINGS.map((rounding) => ({ value: rounding, label: t().rounding(rounding) }))}
+                  value={of("formula")()?.rounding ?? "half-up"}
+                  onChange={(choice) =>
+                    patch("formula", (value) => ({
+                      ...value,
+                      rounding: ROUNDINGS.find((rounding) => rounding === choice) ?? value.rounding,
+                    }))
+                  }
+                />
+              ),
+            },
           ];
         case "sum":
           return [name, { label: t().sumOf, control: `${of("sum")()?.from ?? ""} › ${of("sum")()?.of ?? ""}` }];

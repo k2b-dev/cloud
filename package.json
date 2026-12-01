@@ -44,6 +44,7 @@
     ],
     "catalog": {
       "@firecrawl/anydoc": "0.2.4",
+      "@k2b/rsql": "1.2.1",
       "@k2b/sync": "7.1.1",
       "@nats-io/jetstream": "3.4.0",
       "@nats-io/transport-node": "3.4.0",

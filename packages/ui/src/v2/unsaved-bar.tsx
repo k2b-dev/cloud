@@ -1,5 +1,5 @@
 import { protectUnsavedInput } from "@k2b/ssr/nav";
-import { createEffect, createSignal, on, onCleanup, onMount, Show } from "solid-js";
+import { type Accessor, createEffect, createSignal, on, onCleanup, onMount, Show } from "solid-js";
 import { announce } from "./announce";
 import { Button } from "./button";
 import type { Draft } from "./draft";
@@ -7,20 +7,41 @@ import { Dot } from "./marks";
 import { confirm } from "./overlays";
 import { useUnsavedMessages } from "./unsaved-messages";
 
+/**
+ * Changes that are not fields of one form, such as a list of grants that is edited and saved as a whole: how many
+ * there are, the way back and the save. A `save` that throws keeps the bar with the error's message.
+ */
+export type UnsavedChanges = {
+  count: Accessor<number>;
+  discard: () => void;
+  save: () => Promise<unknown>;
+};
+
 export type UnsavedBarProps<T extends object> = {
-  /** The form's values against what is stored (`createDraft`). */
-  draft: Draft<T>;
-  /**
-   * Stores the values and resolves with what is stored now, or with nothing when that is what was sent. A save that
-   * throws keeps the bar with the error's message and "Erneut versuchen".
-   */
-  onSave: (value: T) => Promise<T | undefined | void | false> | T | undefined | void | false;
   /**
    * The words of the save button when saving takes a step first, such as "Vorschau" for a change that is checked in
    * a dialog before it is stored. `onSave` then resolves `false` when the person steps back: the draft stays as it is.
    */
   saveLabel?: string;
-};
+} & (
+  | {
+      /** The form's values against what is stored (`createDraft`). */
+      draft: Draft<T>;
+      /**
+       * Stores the values and resolves with what is stored now, or with nothing when that is what was sent. A save
+       * that throws keeps the bar with the error's message and "Erneut versuchen"; `false` means the person stepped
+       * back from the step before the save (`saveLabel`), and the draft stays.
+       */
+      onSave: (value: T) => Promise<T | undefined | void | false> | T | undefined | void | false;
+      changes?: undefined;
+    }
+  | {
+      /** In place of a form's draft: changes the caller counts, discards and saves itself. */
+      changes: UnsavedChanges;
+      draft?: undefined;
+      onSave?: undefined;
+    }
+);
 
 /** What Escape belongs to before the bar: an open dialog, menu, list or a control that holds something open. */
 const ownedEscape = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [aria-expanded="true"]';
@@ -29,8 +50,9 @@ const ownedEscape = '[role="dialog"], [role="alertdialog"], [role="menu"], [role
  * The floating bar of a settings form with unsaved changes (look rule 12): "1 Änderung nicht gespeichert · Verwerfen ·
  * Speichern", light with a warning dot, at
  * the bottom of its pane, in the middle; on the phone across the pane, above the safe area. It is there while the
- * draft differs from what is stored, renders nothing otherwise (also on the server), and stands at the end of the
- * pane's column, so it covers no last row and nothing moves when it comes. Put it last in the `Pane` of the form.
+ * draft differs from what is stored and renders nothing otherwise (also on the server). While it shows, the pane keeps
+ * a room of its own at its bottom and its column ends above it, so the bar covers no field, scrolled or not, and
+ * nothing moves when it comes. Put it last in the `Pane` of the form.
  *
  * - Speichern runs `onSave`; while it runs the button is busy. A failed save keeps the bar with the reason.
  * - Verwerfen and Escape go back to the stored values; Escape asks first when more than one change would go.
@@ -41,7 +63,9 @@ export const UnsavedBar = <T extends object>(props: UnsavedBarProps<T>) => {
   const t = useUnsavedMessages();
   const [saving, setSaving] = createSignal(false);
   const [failure, setFailure] = createSignal<string>();
-  const shown = () => props.draft.dirty() || saving();
+  const count = () => (props.changes ? props.changes.count() : (props.draft?.changes() ?? 0));
+  const dirty = () => (props.changes ? props.changes.count() > 0 : props.draft?.dirty() === true);
+  const shown = () => dirty() || saving();
   let bar: HTMLElement | undefined;
   /** Where the focus was before it reached the bar, to take it back there when the bar leaves. */
   let before: HTMLElement | undefined;
@@ -54,20 +78,37 @@ export const UnsavedBar = <T extends object>(props: UnsavedBarProps<T>) => {
   };
   const discard = () =>
     leaving(() => {
-      props.draft.discard();
+      if (props.changes) props.changes.discard();
+      else props.draft?.discard();
       setFailure(undefined);
     });
   const save = async () => {
     if (saving()) return;
-    const sent = props.draft.value();
+    const changes = props.changes;
+    if (changes) {
+      setSaving(true);
+      setFailure(undefined);
+      try {
+        await changes.save();
+        leaving(() => setSaving(false));
+      } catch (error) {
+        setFailure(error instanceof Error ? error.message : String(error));
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+    const draft = props.draft;
+    if (!draft) return;
+    const sent = draft.value();
     setSaving(true);
     setFailure(undefined);
     try {
-      const stored = await props.onSave(sent);
+      const stored = await props.onSave?.(sent);
       // the person stepped back from the step before the save: nothing was stored
       if (stored === false) return;
       leaving(() => {
-        props.draft.saved(stored ?? sent, sent);
+        draft.saved(stored ?? sent, sent);
         setSaving(false);
       });
     } catch (error) {
@@ -79,12 +120,12 @@ export const UnsavedBar = <T extends object>(props: UnsavedBarProps<T>) => {
 
   // what was said goes with the changes that caused it
   createEffect(() => {
-    if (!props.draft.dirty()) setFailure(undefined);
+    if (!dirty()) setFailure(undefined);
   });
   // the bar comes without taking the focus: a screen reader hears it once
   createEffect(
     on(shown, (now, was) => {
-      if (now && !was) announce(t().unsaved({ count: props.draft.changes() }));
+      if (now && !was) announce(t().unsaved({ count: count() }));
     }),
   );
 
@@ -93,11 +134,11 @@ export const UnsavedBar = <T extends object>(props: UnsavedBarProps<T>) => {
       if (event.target instanceof HTMLElement && !bar?.contains(event.target)) before = event.target;
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || !props.draft.dirty() || saving()) return;
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || !dirty() || saving()) return;
       if (event.target instanceof Element && event.target.closest(ownedEscape)) return;
-      const count = props.draft.changes();
-      if (count <= 1) return discard();
-      void confirm({ title: t().discardQuestion({ count }), confirm: t().discard }).then((yes) => {
+      const many = count();
+      if (many <= 1) return discard();
+      void confirm({ title: t().discardQuestion({ count: many }), confirm: t().discard }).then((yes) => {
         if (yes) discard();
       });
     };
@@ -108,8 +149,8 @@ export const UnsavedBar = <T extends object>(props: UnsavedBarProps<T>) => {
       document.removeEventListener("keydown", escape);
     });
     protectUnsavedInput({
-      dirty: () => props.draft.dirty(),
-      confirm: () => confirm({ title: t().leaveQuestion, description: t().lost({ count: props.draft.changes() }), confirm: t().leave }),
+      dirty,
+      confirm: () => confirm({ title: t().leaveQuestion, description: t().lost({ count: count() }), confirm: t().leave }),
     });
   });
 
@@ -123,7 +164,7 @@ export const UnsavedBar = <T extends object>(props: UnsavedBarProps<T>) => {
             when={failure()}
             fallback={
               <>
-                <b>{t().changes({ count: props.draft.changes() })}</b>
+                <b>{t().changes({ count: count() })}</b>
                 {/* where it does not fit beside the count, the bar shows the count alone (v2.css) */}
                 <span class="k2-unsaved-more"> {t().notSaved}</span>
               </>

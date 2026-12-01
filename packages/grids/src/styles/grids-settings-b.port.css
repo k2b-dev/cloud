@@ -151,4 +151,11 @@
   .gs-preview {
     padding: 16px 16px 88px;
   }
+  /* The preview has no tiles viewport: use this screen’s phone width, as in the mockup. */
+  .gs-tile .gk-pic {
+    height: 96px;
+  }
+  .gs-tile .gk-meta {
+    display: none;
+  }
 }

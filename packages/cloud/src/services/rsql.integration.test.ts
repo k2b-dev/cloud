@@ -1,0 +1,194 @@
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { createRsqlClient } from "@k2b/rsql";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
+import { requireInfraUrl, suiteFor, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { bindProcessApplicationId, clearProcessApplicationId } from "../_internal/process-identity";
+import { sql } from "../runtime/clients";
+import { connectRsql } from "./rsql";
+import { migrateCodeRsqlNamespaces, migrateRsqlSchema } from "./rsql-migration";
+import { placedObjectsQuery } from "./rsql-namespace";
+import { encryptValue } from "./settings/crypto";
+import { invalidateSettingsCache, writeKey } from "./settings/store";
+
+suiteFor(
+  "database",
+  "valkey",
+  "rsql",
+)("application RSQL namespaces", () => {
+  let disposable: Awaited<ReturnType<typeof useFreshDatabase>>;
+  const budgets = { statementMs: 15000, resultBytes: 262144, exportMs: 120000 };
+  const objectId = `base_${crypto.randomUUID()}_test`;
+  const connection = (app: string) => {
+    clearProcessApplicationId();
+    bindProcessApplicationId(app);
+    return connectRsql(budgets);
+  };
+  beforeAll(async () => {
+    disposable = await useFreshDatabase("platform_rsql");
+    await sql.begin(migrateRsqlSchema);
+    await sql`CREATE SCHEMA settings; CREATE TABLE settings.entries(key TEXT PRIMARY KEY,value TEXT NOT NULL,updated_at TIMESTAMPTZ DEFAULT now(),updated_by UUID);
+      CREATE SCHEMA code; CREATE TABLE code.databases(namespace TEXT,server_url TEXT); CREATE TABLE code.database_deletions(namespace TEXT,server_url TEXT)`.simple();
+  });
+  beforeEach(async () => {
+    const url = new URL(requireInfraUrl("rsql"));
+    for (const [key, value] of Object.entries({
+      "rsql.url": url.toString().replace(/\/+$/, ""),
+      "rsql.api_token": process.env.RSQL_API_TOKEN ?? "cloud-code-test-token",
+      "rsql.allowed_targets": [url.hostname],
+    }))
+      await sql`INSERT INTO settings.entries(key,value) VALUES(${key},${await encryptValue(value)}) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`;
+    await invalidateSettingsCache(["rsql.url", "rsql.api_token", "rsql.allowed_targets"]);
+  });
+  afterAll(async () => {
+    clearProcessApplicationId();
+    await disposable?.drop();
+  });
+  test("apps share a connection while object keys, raw namespace names and SQL cannot cross app ownership", async () => {
+    const appA = connection("rsql-test-a");
+    const a = await appA.database(objectId);
+    const appB = connection("rsql-test-b");
+    const b = await appB.database(objectId);
+    try {
+      expect(a.name).not.toBe(b.name);
+      expect(a.name).toHaveLength(64);
+      expect((await a.create(104857600, 15000)).ok).toBe(true);
+      expect((await b.create(104857600, 15000)).ok).toBe(true);
+      expect((await a.query.exec({ sql: "CREATE TABLE marker (value TEXT)", params: [] })).ok).toBe(true);
+      expect((await a.query.exec({ sql: "INSERT INTO marker VALUES (?)", params: ["private"] })).ok).toBe(true);
+      const same = await appA.database(objectId);
+      expect(same.name).toBe(a.name);
+      expect((await same.query.run({ sql: "SELECT value FROM marker", params: [] })).ok).toBe(true);
+      expect((await b.query.run({ sql: "SELECT value FROM marker", params: [] })).ok).toBe(false);
+      const forged = await appB.database(a.name);
+      expect(forged.name).not.toBe(a.name);
+      expect((await forged.query.run({ sql: "SELECT value FROM marker", params: [] })).status).toBe(404);
+      expect((await b.query.exec({ sql: "ATTACH DATABASE ? AS other", params: [a.name] })).ok).toBe(false);
+      const health = await a.overview.get();
+      expect(health.ok).toBe(true);
+      if (health.ok) expect(health.data.storage.used_bytes).toBeGreaterThan(0);
+      await writeKey("rsql.url", "http://changed.test");
+      const changed = connectRsql(budgets);
+      await expect(changed.database(objectId)).rejects.toMatchObject({ code: "rsql_unavailable" });
+    } finally {
+      await a.remove();
+      await b.remove();
+    }
+  });
+  test("warm object access performs no Postgres statements", async () => {
+    const app = connection("rsql-meter");
+    const database = await app.database(objectId);
+    await database.create(104857600, 15000);
+    const meter = await meterSql();
+    try {
+      expect(
+        await meter.during(async () => {
+          for (let n = 0; n < 3; n++) {
+            expect(connectRsql(budgets)).toBe(app);
+            const current = await app.database(objectId, { signal: new AbortController().signal });
+            expect((await current.query.run({ sql: "SELECT 1 AS value", params: [] })).ok).toBe(true);
+          }
+        }),
+      ).toEqual([]);
+    } finally {
+      await meter.close();
+      await database.remove();
+    }
+  });
+  test("adopted Code databases read through their original physical namespace", async () => {
+    const url = new URL(requireInfraUrl("rsql"));
+    const legacy = `code_c_adopted_${crypto.randomUUID().replaceAll("-", "")}`;
+    const raw = createRsqlClient({ url: url.toString(), token: process.env.RSQL_API_TOKEN ?? "cloud-code-test-token" });
+    expect((await raw.namespaces.create({ name: legacy })).ok).toBe(true);
+    const app = connection("core");
+    try {
+      expect((await raw.ns(legacy).query.exec({ sql: "CREATE TABLE marker(value TEXT)", params: [] })).ok).toBe(true);
+      expect((await raw.ns(legacy).query.exec({ sql: "INSERT INTO marker VALUES (?)", params: ["old data"] })).ok).toBe(true);
+      await sql`INSERT INTO code.databases VALUES(${legacy},${url.toString().replace(/\/+$/, "")})`;
+      await sql.begin(migrateCodeRsqlNamespaces);
+      const adopted = await app.database(legacy);
+      expect(adopted.name).toBe(legacy);
+      const result = await adopted.query.run({ sql: "SELECT value FROM marker", params: [] });
+      expect(result.ok).toBe(true);
+      if (result.ok) expect(result.data.data).toEqual([{ value: "old data" }]);
+      await adopted.remove();
+    } finally {
+      await raw.namespaces.delete(legacy);
+    }
+  });
+  test("duplicate copies a database into a new object of the same app and refuses an existing target", async () => {
+    const app = connection("rsql-duplicate");
+    const source = await app.database(objectId);
+    const copyId = `${objectId}_copy`;
+    await source.create(104857600, 15000);
+    try {
+      expect((await source.query.exec({ sql: "CREATE TABLE t (v TEXT)", params: [] })).ok).toBe(true);
+      expect((await source.query.exec({ sql: "INSERT INTO t VALUES ('kept')", params: [] })).ok).toBe(true);
+      expect((await source.duplicate(copyId)).ok).toBe(true);
+      await source.query.exec({ sql: "UPDATE t SET v = 'changed'", params: [] });
+      const copy = await app.database(copyId);
+      expect(copy.name).not.toBe(source.name);
+      const read = await copy.query.run({ sql: "SELECT v FROM t", params: [] });
+      expect(read.ok && read.data.data).toEqual([{ v: "kept" }]);
+      expect((await source.duplicate(copyId)).ok).toBe(false);
+      // Another app reaches neither the copy nor its placement.
+      expect((await connection("rsql-duplicate-other").database(copyId)).name).not.toBe(copy.name);
+      await copy.remove();
+    } finally {
+      await source.remove();
+    }
+  });
+  test("objects lists an app's own placed objects by prefix, page by page, and forgets a removed one", async () => {
+    const app = connection("rsql-objects");
+    const prefix = `${objectId}:copy:`;
+    const names = Array.from({ length: 5 }, (_, n) => `${prefix}${n}`);
+    for (const name of names)
+      await sql`INSERT INTO rsql.namespaces(app_id,object_id,namespace,server_url) VALUES('rsql-objects',${name},${`objects_${name.length}_${names.indexOf(name)}`},'http://objects.test')`;
+    await sql`INSERT INTO rsql.namespaces(app_id,object_id,namespace,server_url) VALUES('rsql-objects-other',${names[0]},'objects_other','http://objects.test'),
+      ('rsql-objects',${`${objectId}:copyx`},'objects_near','http://objects.test')`;
+    const all: string[] = [];
+    for (
+      let page = await app.objects(prefix, { limit: 2 });
+      page.length;
+      page = await app.objects(prefix, { limit: 2, after: page.at(-1) })
+    )
+      all.push(...page);
+    expect(all).toEqual(names);
+    await sql`DELETE FROM rsql.namespaces WHERE app_id = 'rsql-objects' AND object_id = ${names[2]}`;
+    expect(await app.objects(prefix)).toEqual(names.filter((_, n) => n !== 2));
+    await sql`DELETE FROM rsql.namespaces WHERE app_id IN ('rsql-objects', 'rsql-objects-other')`;
+  });
+  test("objects reads only its prefix's range of the index, also under a database collation other than C", async () => {
+    const [db] = await sql<{ collation: string }[]>`SELECT datcollate AS collation FROM pg_database WHERE datname = current_database()`;
+    // The guard means something only where ids do not already compare as bytes; Cloud's test servers use en_US.utf8.
+    expect(db?.collation).not.toBe("C");
+    await sql`INSERT INTO rsql.namespaces(app_id,object_id,namespace,server_url)
+      SELECT 'rsql-plan', 'base_' || lpad(n::text, 6, '0') || ':backup:v1', 'plan_' || n, 'http://plan.test' FROM generate_series(1, 20000) n`;
+    await sql`ANALYZE rsql.namespaces`;
+    try {
+      for (const prefix of ["base_010000:", "nothing_here:"]) {
+        const plan = (await sql<{ "QUERY PLAN": string }[]>`EXPLAIN ${placedObjectsQuery("rsql-plan", prefix, "", 100)}`)
+          .map((row) => row["QUERY PLAN"])
+          .join("\n");
+        expect(plan).not.toContain("Seq Scan");
+        expect(plan).toContain("namespaces_app_object_c");
+        expect(plan).toMatch(/Index Cond: .*object_id/);
+      }
+      expect(await connection("rsql-plan").objects("base_010000:")).toEqual(["base_010000:backup:v1"]);
+      expect(await connection("rsql-plan").objects("nothing_here:")).toEqual([]);
+    } finally {
+      await sql`DELETE FROM rsql.namespaces WHERE app_id = 'rsql-plan'`;
+    }
+  });
+  test("a reused handle observes setting invalidation and remove clears cached placement", async () => {
+    const app = connection("rsql-invalidation");
+    const original = await app.snapshot();
+    const database = await app.database(objectId);
+    await database.create(104857600, 15000);
+    await database.remove();
+    await writeKey("rsql.url", "http://changed.test");
+    const changed = await app.snapshot();
+    expect(changed.serverUrl).toBe("http://changed.test");
+    expect(changed).not.toBe(original);
+    expect((await app.database(objectId)).name).toBe(database.name);
+  });
+});

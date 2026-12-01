@@ -11,6 +11,7 @@ import {
   type CapabilityResult,
   type CapabilitySemanticLink,
   type CapabilityStream,
+  type CloudResourceRef,
   type CloudResourceView,
   capabilityPage,
   cloudResourceHref,
@@ -1042,10 +1043,143 @@ const addressList = (addresses: ReadonlyArray<{ name: string | null; address: st
   return truncateText(more > 0 ? `${listed.join(", ")} ${t.moreAddresses({ count: more })}` : listed.join(", "), 1000).text;
 };
 
+/** One mail as a search row: what both a search and a lookup of known mails answer, so the two never drift apart. */
+const messageSearchView = (
+  t: ReturnType<typeof mailCapabilityMessages>,
+  message: {
+    messageId: string;
+    mailboxId: string;
+    mailboxName: string;
+    subject: string;
+    from: ReadonlyArray<{ name: string | null; address: string }>;
+    to: ReadonlyArray<{ name: string | null; address: string }>;
+    snippet: string | null;
+    internalDate: string;
+    folderPath: string | null;
+    attachmentCount: number;
+    attachmentMatch?: { messageId: string; attachmentId: string; filename: string | null; snippet: string };
+  },
+): CloudResourceView => {
+  const sender = addressList(message.from, t);
+  const recipients = addressList(message.to, t);
+  const attachmentMatch = message.attachmentMatch;
+  return {
+    ref: { type: "mail.message", id: message.messageId },
+    title: message.subject || t.noSubject,
+    ...(sender ? { context: truncateText(sender, 200).text } : {}),
+    // the mailbox is where the mail lives: the search's mailbox chips and its preview head read it
+    location: truncateText(message.mailboxName.replace(/[\r\n]+/g, " "), 200).text,
+    preview: truncateText(attachmentMatch?.snippet ?? message.snippet ?? sender, 320).text,
+    icon: "ti ti-mail",
+    priority: 8,
+    metadata: [
+      ...(sender ? [{ label: t.sender, value: sender }] : []),
+      ...(recipients ? [{ label: t.recipients, value: recipients }] : []),
+      { label: t.date, value: message.internalDate, format: "date-time" as const },
+      ...(message.folderPath ? [{ label: t.folder, value: truncateText(message.folderPath, 1000).text }] : []),
+      { label: t.mailbox, value: message.mailboxName },
+      ...(message.attachmentCount > 0 ? [{ label: t.attachments, value: String(message.attachmentCount) }] : []),
+      ...(attachmentMatch ? [{ label: t.matchedAttachment, value: attachmentMatch.filename?.trim() || t.untitledAttachment }] : []),
+    ],
+    links: [
+      // Each row is one mail, so it opens that mail, not its conversation's latest one.
+      { rel: "open", href: messageHref(message.mailboxId, attachmentMatch?.messageId ?? message.messageId) },
+      ...(attachmentMatch
+        ? [
+            {
+              rel: "download" as const,
+              href: `/api/mail/mailboxes/${message.mailboxId}/messages/${attachmentMatch.messageId}/attachments/${attachmentMatch.attachmentId}`,
+              title: attachmentMatch.filename?.trim() || t.downloadMatchedAttachment,
+            },
+          ]
+        : []),
+    ],
+  };
+};
+
+type MailboxHit = { mailbox: { id: string; name: string }; message: search.MessageSearchHit };
+
+/** Hits as search rows, with their public IDs: what a search and a lookup of known mails both answer. */
+const hitViews = async (t: ReturnType<typeof mailCapabilityMessages>, hits: readonly MailboxHit[]): Promise<CloudResourceView[]> => {
+  const [mailboxIds, messageIds, attachmentIds] = await Promise.all([
+    publicResources.publicIds(
+      "mailboxes",
+      hits.map(({ mailbox }) => mailbox.id),
+    ),
+    publicResources.publicIds(
+      "messages",
+      hits.flatMap(({ message }) => [message.id, ...(message.attachmentMatch ? [message.attachmentMatch.messageId] : [])]),
+    ),
+    publicResources.publicIds(
+      "attachments",
+      hits.flatMap(({ message }) => (message.attachmentMatch ? [message.attachmentMatch.attachmentId] : [])),
+    ),
+  ]);
+  return hits.map(({ mailbox, message }) => {
+    const attachmentMatch = message.attachmentMatch;
+    return messageSearchView(t, {
+      messageId: requirePublicId(messageIds, message.id),
+      mailboxId: requirePublicId(mailboxIds, mailbox.id),
+      mailboxName: mailbox.name,
+      subject: message.subject,
+      from: message.from,
+      to: message.to,
+      snippet: message.snippet,
+      internalDate: message.internalDate,
+      folderPath: message.folderPath,
+      attachmentCount: message.attachmentCount,
+      ...(attachmentMatch
+        ? {
+            attachmentMatch: {
+              messageId: requirePublicId(messageIds, attachmentMatch.messageId),
+              attachmentId: requirePublicId(attachmentIds, attachmentMatch.attachmentId),
+              filename: attachmentMatch.filename,
+              snippet: attachmentMatch.snippet,
+            },
+          }
+        : {}),
+    });
+  });
+};
+
+/**
+ * The search rows of known mails, such as the ones a person opened recently: the same search, limited to those
+ * mails, in each of their mailboxes the person reads, with its per-message visibility. A mail that is gone, or one the person
+ * no longer sees, is simply not in the answer. The statements grow with the mailboxes involved, never with the mails.
+ */
+const lookupMessages = async (
+  refs: readonly CloudResourceRef[],
+  capabilityContext: CapabilityExecutionContext,
+): Promise<Result<CapabilityResult<CloudResourceView[]>>> => {
+  const asked = refs.filter((ref) => ref.type === "mail.message").map((ref) => ref.id);
+  if (asked.length === 0) return ok({ data: [] });
+  const context = requestContext(capabilityContext);
+  const byMailbox = Map.groupBy(await publicResources.resolveMessagesWithMailbox(asked), (message) => message.mailboxId);
+  // Each mailbox of the asked mails is read as the person, the way opening it is: never through the discovery list,
+  // which stops at the most recently active mailboxes. At most one per asked mail, so at most UNIVERSAL_SEARCH_LOOKUP_MAX.
+  const readable = (await Promise.all([...byMailbox.keys()].map((mailboxId) => mailboxes.getMailbox(context, mailboxId)))).flatMap(
+    (mailbox) => (mailbox.ok ? [mailbox.data] : []),
+  );
+  const searched = await searchMailboxes(readable, capabilityContext.signal, (mailbox, timeoutMs) => {
+    const messageIds = (byMailbox.get(mailbox.id) ?? []).map((message) => message.id);
+    return search.searchMessages({
+      context,
+      mailboxId: mailbox.id,
+      request: { expression: { type: "all" }, sort: "newest", limit: messageIds.length },
+      groupByConversation: false,
+      messageIds,
+      timeoutMs,
+    });
+  });
+  const hits = searched.flatMap(({ mailbox, page }) => (page.ok ? page.data.items.map((message) => ({ mailbox, message })) : []));
+  return ok({ data: await hitViews(mailCapabilityMessages(capabilityContext.locale), hits) });
+};
+
 const runSearch = async (
   input: UniversalSearchInput,
   capabilityContext: CapabilityExecutionContext,
 ): Promise<Result<CapabilityResult<CloudResourceView[]>>> => {
+  if (input.refs) return lookupMessages(input.refs, capabilityContext);
   const t = mailCapabilityMessages(capabilityContext.locale);
   if (!input.scope && !input.query.trim()) return ok({ data: [] });
   const context = requestContext(capabilityContext);
@@ -1085,67 +1219,11 @@ const runSearch = async (
     .flatMap(({ mailbox, page }) => page.items.map((message) => ({ mailbox, message })))
     .sort((left, right) => right.message.internalDate.localeCompare(left.message.internalDate))
     .slice(0, input.limit);
-  const severalMailboxes = new Set(resultItems.map(({ mailbox }) => mailbox.id)).size > 1;
   // No result while a mailbox was skipped is not an answer: the skipped mailbox may hold the match,
   // and universal search shows only a failure, not a result's summary.
   const firstSkipped = skipped[0]?.page;
   if (resultItems.length === 0 && firstSkipped && !firstSkipped.ok) return firstSkipped;
-  const [mailboxIds, messageIds, attachmentIds] = await Promise.all([
-    publicResources.publicIds(
-      "mailboxes",
-      resultItems.map(({ mailbox }) => mailbox.id),
-    ),
-    publicResources.publicIds(
-      "messages",
-      resultItems.flatMap(({ message }) => [message.id, ...(message.attachmentMatch ? [message.attachmentMatch.messageId] : [])]),
-    ),
-    publicResources.publicIds(
-      "attachments",
-      resultItems.flatMap(({ message }) => (message.attachmentMatch ? [message.attachmentMatch.attachmentId] : [])),
-    ),
-  ]);
-  const data: CloudResourceView[] = resultItems.map(({ mailbox, message }) => {
-    const mailboxId = requirePublicId(mailboxIds, mailbox.id);
-    const messageId = requirePublicId(messageIds, message.id);
-    const attachmentMatch = message.attachmentMatch;
-    const sender = addressList(message.from, t);
-    const recipients = addressList(message.to, t);
-    return {
-      ref: { type: "mail.message", id: messageId },
-      title: message.subject || t.noSubject,
-      ...(sender || severalMailboxes
-        ? { context: truncateText([sender, severalMailboxes ? mailbox.name : ""].filter(Boolean).join(" · "), 200).text }
-        : {}),
-      preview: truncateText(attachmentMatch?.snippet ?? message.snippet ?? sender, 320).text,
-      icon: "ti ti-mail",
-      priority: 8,
-      metadata: [
-        ...(sender ? [{ label: t.sender, value: sender }] : []),
-        ...(recipients ? [{ label: t.recipients, value: recipients }] : []),
-        { label: t.date, value: message.internalDate, format: "date-time" as const },
-        ...(message.folderPath ? [{ label: t.folder, value: truncateText(message.folderPath, 1000).text }] : []),
-        { label: t.mailbox, value: mailbox.name },
-        ...(message.attachmentCount > 0 ? [{ label: t.attachments, value: String(message.attachmentCount) }] : []),
-        ...(attachmentMatch ? [{ label: t.matchedAttachment, value: attachmentMatch.filename?.trim() || t.untitledAttachment }] : []),
-      ],
-      links: [
-        // Each row is one mail, so it opens that mail, not its conversation's latest one.
-        {
-          rel: "open",
-          href: messageHref(mailboxId, attachmentMatch ? requirePublicId(messageIds, attachmentMatch.messageId) : messageId),
-        },
-        ...(attachmentMatch
-          ? [
-              {
-                rel: "download" as const,
-                href: `/api/mail/mailboxes/${mailboxId}/messages/${requirePublicId(messageIds, attachmentMatch.messageId)}/attachments/${requirePublicId(attachmentIds, attachmentMatch.attachmentId)}`,
-                title: attachmentMatch.filename?.trim() || t.downloadMatchedAttachment,
-              },
-            ]
-          : []),
-      ],
-    };
-  });
+  const data = await hitViews(t, resultItems);
   if (skipped.length === 0) return ok({ data });
   const names = skipped.map(({ mailbox }) => mailbox.name);
   return ok({
@@ -1259,6 +1337,8 @@ const queryDefinitions = {
     openWorld: true,
     universalSearch: {
       scopeTypes: ["mailbox"],
+      // the empty search lists recently opened mails as this search shows them
+      lookup: true,
       tags: [{ tag: "mail", title: "Mail", description: "Search recent accessible mailboxes for messages.", aliases: ["message"] }],
     },
     run: runSearch,

@@ -2,7 +2,11 @@ import type { DateContext } from "@k2b/stdlib";
 import { AppWorkspace, appWorkspaceLayoutStyle, keyboardPlatform, LocaleProvider, NoticeCard, PageTrailProvider } from "@k2b/ui";
 import { WorkspaceLayout } from "@k2b/ui/v2";
 import type { JSX } from "solid-js/jsx-runtime";
-import { readAppWorkspaceLayoutCookie, resolveAppWorkspaceLayoutForSidebar } from "../_internal/app-workspace-state";
+import {
+  readAppWorkspaceLayoutCookie,
+  readSearchListWidthCookie,
+  resolveAppWorkspaceLayoutForSidebar,
+} from "../_internal/app-workspace-state";
 import { readPanelCookie } from "../_internal/panel-cookie";
 import { readShellFocusCookie } from "../_internal/shell-focus";
 import { resolveNavMatch } from "../contracts/app"; // ==========================
@@ -43,6 +47,7 @@ import { getDisplayRuntimeContext, getLocalizedRuntimeContext, type RuntimeConte
 import ShellRuntime from "./ShellRuntime.island";
 import { type ShellContentState, ShellContentStateContext } from "./shell-content-state";
 import { type ShellData, ShellDataProvider, ShellDataScript } from "./shell-data";
+import { requireShellData } from "./shell-preload";
 import WorkspaceFrame from "./WorkspaceFrame.island";
 
 // Types
@@ -57,6 +62,12 @@ type LayoutProps = {
   context?: { scope?: CloudResourceRef } | false;
   fullPage?: boolean /** Keep the shell viewport-bound and suppress its footer. */;
   fullWidth?: boolean /** Delegate scrolling and clipping to the page's work surface. */;
+  /**
+   * `false`: the page's content stands on the page background itself, without the content card (on the phone the card
+   * under the title row); for a page of tiles that are cards of their own, such as the start page. Pair it with
+   * `Workspace plain` on a v2 page.
+   */
+  surface?: false;
   /** Hide the panel slot on this page (sign-in, print, presentation, public pages). */
   panel?: false;
   focusMode?: boolean /** Render only the app canvas and content for dedicated editors or pop-out windows. */;
@@ -174,6 +185,8 @@ function ExpiryWarnings({ user, dateConfig, locale }: { user: User; dateConfig: 
 // below; eager destructuring would render children before `LocaleProvider`
 // (and the workspace layout provider) exist.
 export default function Layout(props: LayoutProps) {
+  // the shell's data (rail, announcements, Help, panel consent, screen) is read for a page that shows it, here
+  requireShellData(props.c);
   const { c, title, fullPage, fullWidth, focusMode, flushCanvas, workspaceSidebarCollapsible } = props;
   const runtime = getLocalizedRuntimeContext(c);
   const cookie = c.req.raw.headers.get("Cookie") ?? "";
@@ -197,6 +210,8 @@ export default function Layout(props: LayoutProps) {
   const currentApp = resolveCurrentApp(runtime.apps, pathname);
   const registeredHelp = getLayoutHelp(c);
   const runtimeHelp = registeredHelp ? { documents: registeredHelp.documents, pageBase: registeredHelp.pageBase } : undefined;
+  // the result list's width the person dragged in the global search, which opens at it from its first frame
+  const searchListWidth = readSearchListWidthCookie(cookie);
   const workspaceLayout = resolveAppWorkspaceLayoutForSidebar(
     readAppWorkspaceLayoutCookie(cookie, currentApp?.id),
     workspaceSidebarCollapsible,
@@ -344,6 +359,7 @@ export default function Layout(props: LayoutProps) {
         kind: user ? "app" : "anonymous",
         user: user?.id ?? null,
         appSession: isAppSessionActor(c.get("actor")),
+        session: signedInBrowser?.sid ?? null,
         locale: lang,
         theme: c.get("page").theme,
         build: swapBuild,
@@ -450,6 +466,7 @@ export default function Layout(props: LayoutProps) {
         data-app-base={currentRoute?.prefix}
         data-page-trail-title-only={titleOnly ? "" : undefined}
         data-layout-full-page={fullPage ? "true" : undefined}
+        data-layout-plain={props.surface === false ? "" : undefined}
         data-layout-authenticated={showRail ? "true" : undefined}
         data-shell-focus={shellFocus ? "true" : undefined}
         data-workspace-sidebar-collapsed={workspaceLayout?.sidebarCollapsed ? "true" : undefined}
@@ -462,7 +479,7 @@ export default function Layout(props: LayoutProps) {
           pageTrail
           focus={showRail}
           help={runtimeHelp}
-          commands={{ searchResources: !!user }}
+          commands={{ searchResources: !!user, ...(searchListWidth ? { listWidth: searchListWidth } : {}) }}
           push={!!user}
           announcements={
             user && announcements?.announcements.length
