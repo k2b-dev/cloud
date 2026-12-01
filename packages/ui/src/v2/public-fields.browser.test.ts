@@ -106,12 +106,14 @@ for (const width of [1024, 390]) {
         expect(await page.locator(`[id="${described}"]`).textContent()).toContain("Bitte bestätige das");
       }
       await page.getByRole("button", { name: "Fehler wechseln" }).click();
+      await settled(page);
       expect(await page.locator('.k2-mark-input[aria-invalid="true"]').count()).toBe(0);
       expect(await page.getByRole("checkbox", { name: consent, exact: true }).getAttribute("aria-describedby")).toBeNull();
       const valid = await read(page);
       expect(valid.consent.height).toBe(valid.consent.contentHeight);
       expect(valid.marks.every((mark) => mark.invalid === null && mark.border !== valid.bad)).toBe(true);
       await page.getByRole("button", { name: "Fehler wechseln" }).click();
+      await settled(page);
       expect((await read(page)).marks.every((mark) => mark.invalid === "true" && mark.border === valid.bad)).toBe(true);
       expect(errors).toEqual([]);
     } finally {
