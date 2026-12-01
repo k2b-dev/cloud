@@ -5185,6 +5185,14 @@
 .k2-ui .k2-field-action > .k2-btn > .k2-icon {
   font-size: 14px;
 }
+/* a deed that leads elsewhere (`href`), such as "Passwort vergessen?", reads as a link: the link colour, underlined
+   under the pointer */
+.k2-ui .k2-field-action > a.k2-btn {
+  color: var(--k2-blue-ink);
+}
+.k2-ui .k2-field-action > a.k2-btn:hover {
+  text-decoration: underline;
+}
 /* the press area reaches the grip of a control (44 px on the phone) while the button draws 20 px */
 .k2-ui .k2-field-action > .k2-btn::after {
   content: "";
@@ -5196,7 +5204,16 @@
   color: var(--k2-subtle);
 }
 .k2-ui .k2-field-message[data-error] {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
   color: var(--k2-bad);
+}
+/* the error's sign, on the first line of its words */
+.k2-ui .k2-field-message[data-error] > .k2-icon {
+  flex: none;
+  margin-top: 1px;
+  font-size: 14px;
 }
 /* Setting: the name (13, 500) and its hint on the left, the control in a column of 300 px beside them, so the values
    of a settings page stand in one line and are read at a glance; "geändert · vorher …" under the control. No line
