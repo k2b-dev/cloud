@@ -512,6 +512,14 @@ export type PaneProps = {
    */
   back?: Action;
   /**
+   * `"sheet"`: on the phone the detail opens as a sheet over what it belongs to, instead of a page of its own: the list
+   * or the note stays in sight behind it, dimmed, and keeps its head. The sheet stands 14 px below the window's top
+   * with a grip, scrolls inside, and closes by a swipe down, a tap on the dimmed content, Escape or its head's
+   * `Button closes`; each of them takes its `back`, so the address stays the one truth. While it is open the focus stays
+   * inside. On a wide screen it is the detail beside the list as before. Needs `detail` and `back`.
+   */
+  phone?: "sheet";
+  /**
    * The content brings the pane's identity head itself, such as a ported screen's head with the item's name and facts:
    * the way back then carries itself alone ("‹ Planning"), so the name stands once on the page, in that head.
    */
@@ -636,6 +644,21 @@ export const Pane = (props: PaneProps) => {
     return <HeadBlockContext.Provider value={claim}>{props.head}</HeadBlockContext.Provider>;
   });
   let section: HTMLElement | undefined;
+  const sheet = () => props.detail === true && props.phone === "sheet" && props.back !== undefined;
+  // `phone="sheet"`: the detail watches the phone's sheet (pane-sheet.ts), loaded only for such a detail
+  createEffect(() => {
+    const pane = section;
+    if (!sheet() || !pane) return;
+    let stop: (() => void) | undefined;
+    let gone = false;
+    void import("./pane-sheet").then(({ watchPaneSheet }) => {
+      if (!gone) stop = watchPaneSheet(pane);
+    });
+    onCleanup(() => {
+      gone = true;
+      stop?.();
+    });
+  });
   // `print`: the column watches the browser's print (pane-print.ts), loaded only for such a column
   createEffect(() => {
     const pane = section;
@@ -676,6 +699,8 @@ export const Pane = (props: PaneProps) => {
       aria-label={props.label}
       data-width={props.width ? "" : undefined}
       data-detail={props.detail ? "" : undefined}
+      data-phone={sheet() ? "sheet" : undefined}
+      data-sheet-head={sheet() && head() ? "" : undefined}
       data-side={props.side ? "" : undefined}
       data-wide-back={props.wideBack && props.back ? "" : undefined}
       data-center={props.center ? "" : undefined}
@@ -688,7 +713,8 @@ export const Pane = (props: PaneProps) => {
       {/* the way back shows on the phone (with `wideBack` everywhere), above the head; a public part, so a shell can find it */}
       <Show when={props.back}>
         {(back) => (
-          <div class="k2-pane-back" data-k2-part="Back">
+          // a sheet's way back closes it; it is no part `Back` a shell takes into its bar, as the list stays the page
+          <div class="k2-pane-back" data-k2-part={sheet() ? undefined : "Back"}>
             {/* a long name is cut with "…"; the whole name is the hint under the pointer */}
             <ActionButton action={{ icon: "chevron-left", ...back() }} variant="text" titled />
             {/* the workspace's head gives way here: a pane without a head of its own names what stands open */}
@@ -1275,7 +1301,8 @@ export type TilesProps = {
    * At most this many tiles share a row and grow with its width, such as the four ways to start a notebook across
    * the page. A tile never gets narrower than 240 px for it: where n do not fit, they stand in rows of half of them
    * (four as 2 × 2, never 3 + 1), and below that one under the other. On the phone a row always holds half of them,
-   * even below 240 px a tile.
+   * even below 240 px a tile. Fewer tiles than n keep the width a tile has in a full row; in a `Pane center` they
+   * stand in the middle under its centred line, as a full row does.
    */
   perRow?: number;
   /** One deed after the tiles, such as "Alle herunterladen". */
@@ -1439,6 +1466,8 @@ const perRowStyle = (perRow: number) => {
 
 export const Tiles = (props: TilesProps) => {
   const t = useOverlayMessages();
+  // with the tile that makes a new one: fewer than a row stand together (`data-short`)
+  const tiles = () => props.items.length + (props.create ? 1 : 0);
   return (
     <div
       class="k2-tiles"
@@ -1446,6 +1475,7 @@ export const Tiles = (props: TilesProps) => {
       data-variant={props.variant}
       data-selecting={props.select && props.select.selected.length > 0 ? "" : undefined}
       data-per-row={props.perRow ? "" : undefined}
+      data-short={props.perRow && tiles() < Math.floor(props.perRow) ? "" : undefined}
       style={props.perRow ? perRowStyle(props.perRow) : undefined}
       role="list"
       aria-label={props.label}

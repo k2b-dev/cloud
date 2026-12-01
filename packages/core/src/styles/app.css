@@ -4,6 +4,7 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "./visitor.port.css";
 @source "../**/*.{ts,tsx}";
+@import "./code-policy.port.css";
 @import "./code-approvals.port.css";
 @custom-variant dark (&:where(.dark, .dark *));
 

@@ -109,6 +109,21 @@ one `current`) and a `Pane detail` (head `Bar` with the name and actions,
 - An error of the open entry is a `Notice` at the top of the detail, not a
   red text somewhere.
 
+## detail-sheet.tsx: details beside, a sheet on the phone
+
+![details beside a note at 1440 px](../images/detail-sheet-1440.png)
+![details as a sheet at 390 px](../images/detail-sheet-390.png)
+
+`Workspace` with `Nav` and a head `Bar`; `Pane.Split` with the note and a
+`Pane detail phone="sheet"` (head `Bar` with the name and a × `closes`,
+`Section`s with `Row`s).
+
+- On the phone the details are a sheet over the note, which stays in sight;
+  every way to close it takes the pane's `back`, the note's address without
+  the details.
+- Use it for details that belong to what stays beside them. A list's open
+  entry stays a page of its own on the phone (`list-detail.tsx`).
+
 ## form.tsx: a form with server errors and a conflict
 
 ![form at 1440 px](../images/form-1440.png)
