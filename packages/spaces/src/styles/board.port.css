@@ -184,7 +184,18 @@ body.k2b-ui > .sp-kc[aria-hidden="true"] {
     min-height: 5.125rem;
   }
 }
-/* The grip: the port's drag handle in the card's top-right corner, quiet until hovered; a finger on it never scrolls. */
+/* The grip shows only under the pointer or while the card holds the focus (design QA 01.12.), also on a touch screen,
+   where holding the card itself lifts it. It lies over the card, so showing it moves nothing; hidden, it takes no
+   pointer or tap (the keyboard still reaches it, and then it shows). A card that is held keeps it. */
+.sp-kc .sp-gripat {
+  opacity: 0;
+  pointer-events: none;
+}
+.sp-kc:is(:hover, :focus-within, [data-spaces-kanban-card-state="held"]) .sp-gripat {
+  opacity: 1;
+  pointer-events: auto;
+}
+/* The grip: the port's drag handle in the card's top-right corner; a finger on it never scrolls. */
 .sp-kc .sp-grip {
   position: relative;
   display: inline-grid;
@@ -265,7 +276,7 @@ body.k2b-ui > .sp-kc[aria-hidden="true"] {
   color: var(--k2-n500, var(--k2b-text-muted));
   text-decoration: line-through;
 }
-/* the one quiet line of facts; the people and the reactions' count stand at its right edge */
+/* the one quiet line of facts; the people stand at its right edge */
 .sp-km {
   position: relative;
   z-index: 1;
@@ -369,19 +380,6 @@ body.k2b-ui > .sp-kc[aria-hidden="true"] {
   height: 20px;
   border-radius: 9999px;
   border: 1px dashed var(--k2-n300, var(--k2b-border-strong));
-}
-.spaces-card-reaction-count {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  height: 20px;
-  padding-inline: 6px;
-  border-radius: 9999px;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--k2-n500, var(--k2b-text-muted));
-  background: color-mix(in srgb, var(--k2-text, var(--k2b-text)) 6%, transparent);
 }
 /* In an automatic column (Overdue, Blocked) the card names its status for assistive technology only. */
 .spaces-kanban-card-status {

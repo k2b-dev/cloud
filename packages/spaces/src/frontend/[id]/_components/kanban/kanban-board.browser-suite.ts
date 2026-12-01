@@ -622,9 +622,15 @@ describePart("board", "Spaces Kanban board in a browser", () => {
     ["phone", phone],
     ["tablet", tablet],
   ] as const) {
-    test(`${name}: touch-only card controls stay visible with larger hit areas and text still opens the item`, async () => {
+    test(`${name}: the claim stays visible, the grip shows with the card's focus, both with larger hit areas, and text still opens the item`, async () => {
       const page = await open(view, { locale: "en" });
       try {
+        // at rest a finger sees the claim; the grip waits for the pointer or the focus (design QA 01.12.), since holding
+        // the card itself lifts it
+        const rest = await cardControls(page, "Ask the bakery about a stand");
+        expect([rest.grip.opacity, rest.claim.opacity]).toEqual([0, 1]);
+        await page.locator('[data-item-id="Item02"]').focus();
+        await settled(page);
         const state = await cardControls(page, "Ask the bakery about a stand");
         expect([state.grip.opacity, state.claim.opacity]).toEqual([1, 1]);
         expectGripBox(state);
@@ -2200,7 +2206,7 @@ ${"Keep the stand calm and friendly. ".repeat(8)}`,
             cutPeople: cards
               .filter((card) => {
                 const line = card.querySelector('[id^="spaces-kanban-card-meta-"]')!.getBoundingClientRect();
-                return Array.from(card.querySelectorAll('[id^="spaces-kanban-card-meta-"] [title] > div > *')).some(
+                return Array.from(card.querySelectorAll('[id^="spaces-kanban-card-meta-"] [data-k2-part="Avatar"]')).some(
                   (face) => face.getBoundingClientRect().right > line.right + 0.5,
                 );
               })
@@ -2288,7 +2294,7 @@ ${"Keep the stand calm and friendly. ".repeat(8)}`,
                 : null;
               if (name && name.getBoundingClientRect().width < 24) found.push(`${id} tag shrunk to its separator`);
             }
-            for (const face of card.querySelectorAll('[id^="spaces-kanban-card-meta-"] [title] > div > *'))
+            for (const face of card.querySelectorAll('[id^="spaces-kanban-card-meta-"] [data-k2-part="Avatar"]'))
               if (face.getBoundingClientRect().right > line.right + 0.5) found.push(`${id} face cut`);
             return found;
           }),
@@ -2450,29 +2456,34 @@ describePart("columns", "Spaces Kanban board in a browser", () => {
 });
 
 describePart("cards", "Spaces Kanban board in a browser", () => {
-  test("the assigned worker leads one avatar stack in the server frame, after hydration, and after reload", async () => {
+  // Design QA (W3, 01.12.): a card's people are faces in their full colour, as the mockup draws them (v2 Avatar.Stack),
+  // whoever works on it first; the stack's name says who is on it.
+  test("the worker leads one full-colour avatar stack in the server frame, after hydration, and after reload", async () => {
     const scenario: Scenario = { locale: "en" };
-    /** The stack of "Book the stage" (Kim works on it, Robin is assigned too): avatar names, rings, overflow, and box. */
+    /** The stack of "Book the stage" (Kim works on it, Robin is assigned too): its name, its faces, their colour, its box. */
     const stackOf = async (page: Page) => {
-      const stack = page.locator('article:has([data-spaces-kanban-card][data-item-id="Item04"]) [class="flex shrink-0 -space-x-1"]');
+      const stack = page.locator('article:has([data-spaces-kanban-card][data-item-id="Item04"]) [data-k2-part="Avatar.Stack"]');
       expect(await stack.count()).toBe(1);
       return {
-        avatars: await stack
-          .locator(".k2b-avatar")
-          .evaluateAll((avatars) => avatars.map((avatar) => [avatar.getAttribute("aria-label"), avatar.getAttribute("data-ring")])),
-        overflow: (await stack.textContent())?.includes("+") ?? false,
+        label: await stack.getAttribute("aria-label"),
+        faces: await stack.locator('[data-k2-part="Avatar"]').evaluateAll((faces) =>
+          faces.map((face) => {
+            const [r = 255, g = 255, b = 255] = (getComputedStyle(face).backgroundColor.match(/\d+(\.\d+)?/g) ?? []).map(Number);
+            // a pale tint sits near white; a full colour is a mid tone
+            return { initials: face.textContent?.trim(), full: (r + g + b) / 3 < 200 };
+          }),
+        ),
         box: await stack.boundingBox(),
       };
     };
-    const expected = [
-      ["Kim Example is on it", "success"],
-      ["Robin Example avatar", null],
-    ];
     const before = await open(desktop, scenario, { javaScript: false });
     const server = await stackOf(before);
     await before.context().close();
-    expect(server.avatars).toEqual(expected);
-    expect(server.overflow).toBe(false);
+    expect(server.label).toBe("Kim Example is on it, Robin Example");
+    expect(server.faces).toEqual([
+      { initials: "KE", full: true },
+      { initials: "RE", full: true },
+    ]);
     const page = await open(desktop, scenario);
     try {
       expect(await stackOf(page)).toEqual(server);
@@ -2484,32 +2495,35 @@ describePart("cards", "Spaces Kanban board in a browser", () => {
     }
   }, 30_000);
 
-  test("claiming a card refreshes its assigned avatar with one ring in the same card element and keeps its height", async () => {
+  test("claiming a card puts me first in its stack in the same card element and keeps its height", async () => {
     claimedItem = null;
     const page = await open(desktop, { locale: "en" });
     try {
       const card = page.locator("article", { has: page.locator('[data-spaces-kanban-card][data-item-id="Item01"]') });
-      expect(await card.locator('[data-ring="success"]').count()).toBe(0);
+      const stack = card.locator('[data-k2-part="Avatar.Stack"]');
+      expect(await stack.getAttribute("aria-label")).toBe("Robin Example");
       expect(
         await keptThrough(card, async () => {
           await card.hover();
           await card.getByRole("button", { name: "I'm on it", exact: true }).click();
-          await card.locator('[data-ring="success"]').waitFor();
+          await page.waitForFunction(
+            () =>
+              document.querySelector('article:has([data-item-id="Item01"]) [data-k2-part="Avatar.Stack"]')?.getAttribute("aria-label") ===
+              "Robin Example is on it",
+          );
         }),
       ).toEqual({ replaced: false, heightChange: 0 });
-      expect(await card.locator('[data-ring="success"]').count()).toBe(1);
-      expect(await card.getByRole("img", { name: "You're on it", exact: true }).count()).toBe(1);
       // the claim reports itself as the page's v2 toast, and the card now offers the release
       await page.locator('.k2-toast[data-type="success"]').filter({ hasText: "You're on it" }).waitFor();
       expect(await card.getByRole("button", { name: "Release", exact: true }).count()).toBe(1);
-      expect(await card.getByRole("img", { name: "Robin Example avatar", exact: true }).count()).toBe(0);
+      expect(await stack.locator('[data-k2-part="Avatar"]').count()).toBe(1);
     } finally {
       claimedItem = null;
       await page.context().close();
     }
   }, 60_000);
 
-  test("the worker's ring on a card stays whole beside the next avatar and keeps the avatar size", async () => {
+  test("a card's faces stand whole inside its line of facts on desktop and phone, and hovering moves nothing", async () => {
     for (const [view, theme] of [
       [desktop, "light"],
       [phone, "dark"],
@@ -2518,39 +2532,14 @@ describePart("cards", "Spaces Kanban board in a browser", () => {
       try {
         const card = page.locator('article:has([data-item-id="Item04"])');
         await card.scrollIntoViewIfNeeded();
-        const area = (await card.boundingBox())!;
-        await page.screenshot({
-          path: `/tmp/spaces-kanban-claim-card-${view.width}-${theme}.png`,
-          clip: { x: area.x - 8, y: area.y - 8, width: area.width + 16, height: area.height + 16 },
+        const cut = await card.evaluate((element) => {
+          const line = element.querySelector('[id^="spaces-kanban-card-meta-"]')!.getBoundingClientRect();
+          return Array.from(element.querySelectorAll('[data-k2-part="Avatar"]')).filter((face) => {
+            const box = face.getBoundingClientRect();
+            return box.left < line.left - 0.5 || box.right > line.right + 0.5 || box.width === 0;
+          }).length;
         });
-        const stack = await card.evaluate((element) => {
-          const holder = element.querySelector("[data-spaces-claim-badge] .k2b-avatar")!;
-          const holderBox = holder.getBoundingClientRect();
-          const next = holder.closest("[data-spaces-claim-badge]")!.nextElementSibling!.getBoundingClientRect();
-          // No ancestor up to the card clips the ring, which lies inside the avatar's own box.
-          const clipped = [] as string[];
-          for (let node = holder.parentElement; node && node !== element.parentElement; node = node.parentElement) {
-            const style = getComputedStyle(node);
-            if (style.overflow === "visible") continue;
-            const box = node.getBoundingClientRect();
-            if (holderBox.left < box.left || holderBox.right > box.right || holderBox.top < box.top || holderBox.bottom > box.bottom)
-              clipped.push(node.className);
-          }
-          const style = getComputedStyle(holder);
-          return {
-            clipped,
-            // The ring is the avatar's border behind a transparent gap, so the gap matches the card when hovered or
-            // selected, and nothing paints outside the avatar.
-            ring: [holder.getAttribute("data-ring"), style.borderTopWidth, style.outlineStyle, style.boxShadow].join(" "),
-            sizes: [holderBox.width, next.width],
-            // The next avatar starts where the holder's ring ends instead of covering it.
-            gap: Math.round(next.left - holderBox.right),
-          };
-        });
-        expect(stack.clipped).toEqual([]);
-        expect(stack.ring).toBe("success 2px none none");
-        expect(stack.sizes[0]).toBe(stack.sizes[1]);
-        expect(stack.gap).toBe(0);
+        expect(cut).toBe(0);
         const before = await layout(page);
         await hoverInPlace(card);
         expect(await layout(page)).toEqual(before);
@@ -2630,21 +2619,6 @@ const reactionScenario = (canWrite = true): Scenario => ({
   ],
 });
 const reactionCard = (page: Page, id = "React01") => page.locator(`article:has(a[data-spaces-kanban-card][data-item-id="${id}"])`);
-// The card shows its reactions as one count chip: the most used emoji and the total (approved board, mockup v6).
-const reactionCount = (page: Page, id = "React01") => reactionCard(page, id).locator("[data-spaces-reaction-count]");
-const watchReactionNavigation = (page: Page) =>
-  page.evaluate(() => {
-    history.replaceState(null, "", window.location.pathname);
-    document.body.dataset.reactionNavigation = "[]";
-    window.addEventListener("spaces-detail-navigation", (event) => {
-      if (!(event instanceof CustomEvent)) return;
-      const detail: unknown = event.detail;
-      if (typeof detail !== "object" || detail === null || !("href" in detail) || typeof detail.href !== "string") return;
-      const opened = JSON.parse(document.body.dataset.reactionNavigation!) as string[];
-      opened.push(new URL(detail.href, location.href).searchParams.get("item")!);
-      document.body.dataset.reactionNavigation = JSON.stringify(opened);
-    });
-  });
 /** Each card's box and the top of its first facts line, in page pixels. */
 const cardBoxes = (page: Page) =>
   page.locator("article").evaluateAll((cards) =>
@@ -2654,54 +2628,43 @@ const cardBoxes = (page: Page) =>
     }),
   );
 
-// The approved board (mockup v6, frame "kanban"): a card is two title lines and ONE line of facts that never wraps –
-// urgency and date give way first, the people and one count chip of the reactions stand at its right edge. Reactions
-// are added and toggled in the detail; the card offers no "Add reaction" (mockup v7 draws none).
-describePart("cards", "Spaces Kanban reactions", () => {
-  test("the reactions show as one count chip, the most used emoji and the total; a click on it opens the item", async () => {
-    reactionRequests.splice(0);
+// The approved board (mockup v7, frame "kanban", and the design QA of 01.12.): a card is two title lines and ONE line of
+// facts that never wraps – urgency, the due day and a tag give way first, the people stand at its right edge. A card
+// shows no reactions: the item's detail shows and toggles them.
+describePart("cards", "Spaces Kanban cards", () => {
+  test("a card shows no reactions, also when its item has some, and offers none", async () => {
     const page = await open(desktop, reactionScenario());
     try {
       await settled(page);
-      await watchReactionNavigation(page);
-      expect(await reactionCard(page).locator(".k2b-reaction-bar__chip").count()).toBe(0);
-      const count = reactionCount(page);
-      // ❤️ twice, four others once: six in all.
-      expect((await count.textContent())?.replace(/\s+/g, " ").trim()).toBe("❤️ 6");
-      expect(await count.getAttribute("role")).toBe("img");
-      expect(await count.getAttribute("aria-label")).toContain("6");
-      // A card without reactions shows none, and keeps no room for one.
-      expect(await reactionCount(page, "React03").count()).toBe(0);
-      const at = await center(count);
-      await page.mouse.click(at.x, at.y);
-      await page.waitForFunction(() => document.body.dataset.reactionNavigation === '["React01"]');
-      expect(reactionRequests).toEqual([]);
+      for (const id of ["React01", "ReactFull"]) {
+        const text = (await reactionCard(page, id).textContent()) ?? "";
+        expect(text).not.toContain("❤️");
+        expect(text).not.toContain("👍");
+      }
+      expect(await page.locator("[data-spaces-reaction-count]").count()).toBe(0);
+      await hoverInPlace(reactionCard(page));
+      expect(await page.locator('button[aria-label="Add reaction"]').count()).toBe(0);
     } finally {
       await page.context().close();
     }
   }, 30_000);
 
-  test("the count chip takes room the line already gives: it stands on the facts line and moves no card", async () => {
-    const page = await open(desktop, reactionScenario());
-    try {
-      await settled(page);
-      // a card with the chip is as tall as one without
-      expect((await reactionCard(page, "React01").boundingBox())!.height).toBe((await reactionCard(page, "React03").boundingBox())!.height);
-      // The chip stands on the facts line, not on a row of its own.
-      const centers = await reactionCard(page, "React01")
-        .locator("[data-spaces-kanban-card-footer]")
-        .evaluate((footer) => {
-          const facts = footer.querySelector('[id^="spaces-kanban-card-meta-"]')!.getBoundingClientRect();
-          const chip = footer.querySelector("[data-spaces-reaction-count]")!.getBoundingClientRect();
-          return [Math.round(facts.top + facts.height / 2), Math.round(chip.top + chip.height / 2)];
-        });
-      expect(centers[1]).toBe(centers[0]);
-    } finally {
-      await page.context().close();
-    }
-  }, 30_000);
+  for (const [locale, day] of [
+    ["en", "Sun, Oct 18"],
+    ["de", "So., 18. Okt."],
+  ] as const)
+    test(`${locale}: a task's due date names its day only, no time`, async () => {
+      const page = await open(desktop, { ...reactionScenario(), locale });
+      try {
+        // "Order the signs" is due at 12:00 UTC on Oct 18; the card says the day, the detail the time
+        const when = reactionCard(page, "React02").locator("[data-spaces-kanban-card-when]");
+        expect((await when.textContent())?.trim()).toBe(day);
+      } finally {
+        await page.context().close();
+      }
+    }, 30_000);
 
-  test("one line of facts: a long date, urgency, two people and the count chip keep the card one height", async () => {
+  test("one line of facts: a long date, a tag and two people keep the card one height", async () => {
     const page = await open(desktop, reactionScenario());
     try {
       await settled(page);
@@ -2710,23 +2673,37 @@ describePart("cards", "Spaces Kanban reactions", () => {
       // The footer is one line of 22 px (mockup v6): nothing wrapped to a second row.
       const footer = await full.locator("[data-spaces-kanban-card-footer]").evaluate((element) => element.getBoundingClientRect().height);
       expect(footer).toBe(22);
-      expect(await reactionCount(page, "ReactFull").count()).toBe(1);
       expect((await full.boundingBox())!.height).toBe((await plain.boundingBox())!.height);
     } finally {
       await page.context().close();
     }
   }, 30_000);
 
-  test("a writer's card offers no Add reaction; hovering it moves no box", async () => {
-    const page = await open(desktop, reactionScenario());
-    try {
-      const before = await cardBoxes(page);
-      await hoverInPlace(reactionCard(page));
-      await settled(page);
-      expect(await page.locator('button[aria-label="Add reaction"]').count()).toBe(0);
-      expect(await cardBoxes(page)).toEqual(before);
-    } finally {
-      await page.context().close();
+  test("the grip shows only under the pointer or with the focus, and showing it moves nothing", async () => {
+    for (const view of [desktop, phone]) {
+      const page = await open(view, reactionScenario());
+      try {
+        const card = reactionCard(page, "React02");
+        const grip = card.locator("[data-dnd-card-handle]");
+        const shown = () => grip.evaluate((element) => Number(getComputedStyle(element.parentElement!).opacity));
+        if (view === desktop) await page.mouse.move(0, 0);
+        await settled(page);
+        expect(await shown()).toBe(0);
+        const before = await cardBoxes(page);
+        await card.locator("a[data-spaces-kanban-card]").focus();
+        await settled(page);
+        expect(await shown()).toBe(1);
+        expect(await cardBoxes(page)).toEqual(before);
+        if (view === desktop) {
+          await card.locator("a[data-spaces-kanban-card]").blur();
+          await hoverInPlace(card);
+          await settled(page);
+          expect(await shown()).toBe(1);
+          expect(await cardBoxes(page)).toEqual(before);
+        }
+      } finally {
+        await page.context().close();
+      }
     }
   }, 30_000);
 
@@ -2749,26 +2726,6 @@ describePart("cards", "Spaces Kanban reactions", () => {
     }
   }, 30_000);
 
-  test("a moved card keeps its count although the move response carries no reactions", async () => {
-    const page = await open(desktop, reactionScenario());
-    try {
-      // Hold the refresh after the drop, so the card shows what the move response left.
-      await page.route("**/items/filter", () => undefined);
-      const grip = reactionCard(page).locator("[data-dnd-card-handle]");
-      await grip.focus();
-      await page.keyboard.press("Space");
-      await page.keyboard.press("ArrowDown");
-      const moved = page.waitForResponse((response) => response.url().endsWith("/items/React01/move"));
-      await page.keyboard.press("Space");
-      await moved;
-      await waitForCards(page, "column:Col001", ["React02", "React01", "React03"]);
-      expect((await reactionCount(page).textContent())?.replace(/\s+/g, " ").trim()).toBe("❤️ 6");
-    } finally {
-      await page.unrouteAll({ behavior: "ignoreErrors" });
-      await page.context().close();
-    }
-  }, 30_000);
-
   test("writer Tab order is grip, claim, card link", async () => {
     const page = await open(desktop, reactionScenario());
     try {
@@ -2785,15 +2742,13 @@ describePart("cards", "Spaces Kanban reactions", () => {
     }
   }, 30_000);
 
-  test("readers see the count as a labelled image, no Add reaction, no tab stop on it, and no reserved row", async () => {
+  test("readers see no reactions and no reserved row", async () => {
     const page = await open(desktop, reactionScenario(false));
     try {
       await settled(page);
-      const count = reactionCount(page);
-      expect(await count.getAttribute("role")).toBe("img");
-      expect(await count.evaluate((element) => (element as HTMLElement).tabIndex < 0)).toBe(true);
+      expect(await page.locator("[data-spaces-reaction-count]").count()).toBe(0);
       expect(await page.locator('button[aria-label="Add reaction"]').count()).toBe(0);
-      // A reader's card without reactions is its title and its facts line, nothing more.
+      // A reader's card is its title and its facts line, nothing more.
       const plain = reactionCard(page, "React03");
       const footer = await plain.locator("[data-spaces-kanban-card-footer]").evaluate((element) => element.getBoundingClientRect().height);
       expect(footer).toBe(22);

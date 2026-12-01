@@ -1,3 +1,4 @@
+import { cloudAvatarSource } from "@k2b/cloud/account/ui";
 import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import { type DateContext, dates } from "@k2b/stdlib";
 import {
@@ -9,7 +10,7 @@ import {
   query,
 } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { announce, Button, Chip, Menu, useToast } from "@k2b/ui/v2";
+import { Avatar, announce, Button, Chip, Menu, useToast } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { apiClient } from "@/api/client";
 import {
@@ -17,7 +18,6 @@ import {
   type ItemListResult,
   type SpaceColumn,
   type SpaceItem,
-  type SpaceItemReaction,
   type SpaceItemTemplate,
   type SpaceTag,
   type SpaceVirtualColumnKind,
@@ -32,13 +32,11 @@ import { getDetailItemFromUrl, shouldHandleDetailClick, subscribeToDetailSelecti
 import { readResponseError } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
 import { defaultFilter, type FilterState, hasActiveFilters } from "../filter/types";
-import AssigneeAvatars from "../shared/AssigneeAvatars";
+import { itemPeople } from "../list/ItemRow";
 import { type ClaimFields, claimTask, isOwnClaim, releaseTask, resolveCompletionClaim, resolveTransferClaim } from "../shared/claim/claim";
 import { confirmCompletion, setItemCompleted } from "../shared/completion";
 import { createMenuEntries } from "../shared/create-menu";
 import { isInactiveTask } from "../shared/item-activity";
-import ReactionCount from "../shared/reactions/ReactionCount";
-import { onReactionAnswer } from "../shared/reactions/reaction-queue";
 import { createItemController } from "../sidebar/create-item";
 import {
   invalidateSpacesData,
@@ -137,7 +135,20 @@ const cardWhen = (entry: SpaceItem, dateConfig: DateContext | undefined, allDay:
     if (entry.allDay) return `${formatDeadline(deadlineDayKey(entry.startsAt, dateConfig), dateConfig)}, ${allDay}`;
     return `${formatDeadline(entry.startsAt, dateConfig)}–${dates.formatTime(entry.endsAt, dateConfig)}`;
   }
-  return entry.deadline ? formatDeadline(entry.deadline, dateConfig) : undefined;
+  // a task's due date names its day only (design QA 01.12.: "Mon, Nov 30"); the time stands in the item's detail
+  return entry.deadline ? formatDeadline(deadlineDayKey(entry.deadline, dateConfig), dateConfig) : undefined;
+};
+
+/** A card's people as faces: whoever works on it first, then the others assigned, as the list's rows show them. */
+const cardPeople = (item: SpaceItem) => {
+  const claim = item.claim;
+  const faces = [
+    ...(claim ? [{ name: claim.displayName, id: claim.actor.kind === "user" ? claim.actor.id : null, hash: claim.avatarHash }] : []),
+    ...(item.assignees ?? [])
+      .filter((assignee) => assignee.id !== claim?.actor.id)
+      .map((assignee) => ({ name: assignee.displayName, id: assignee.kind === "user" ? assignee.id : null, hash: assignee.avatarHash })),
+  ];
+  return faces.map((face) => ({ name: face.name, image: face.id && face.hash ? cloudAvatarSource(face.id, face.hash) : undefined }));
 };
 
 const buildItemUrl = (baseUrl: string, itemId: string) => {
@@ -290,33 +301,6 @@ export default function KanbanBoard(props: Props) {
   };
   const buckets = () => inColumnOrder(optimisticBuckets() ?? canonicalBuckets());
   const bucketKeys = createMemo(() => buckets().map((bucket) => bucket.key));
-  /**
-   * Reactions as the columns last read them. A card can show a board copy a write made, whose write response carries no
-   * reactions and which a later reload does not update, so its chips come from the reads instead.
-   */
-  const readReactions = createMemo(
-    () => new Map(canonicalBuckets().flatMap((bucket) => bucket.items.map((item) => [item.id, item.reactions] as const))),
-  );
-  /**
-   * The newest reactions the board has seen per card, from a column read or a saved reaction's answer, in the order they
-   * arrived. A card that no loaded page holds any more, but that the board copy still shows (#1388), gets no reload,
-   * so it shows these. A read that holds the card always wins, so a late answer never hides a fresher live reload.
-   */
-  const [seenReactions, setSeenReactions] = createSignal<ReadonlyMap<string, SpaceItemReaction[] | undefined>>(new Map());
-  const seeReactions = (seen: Iterable<readonly [string, SpaceItemReaction[] | undefined]>) =>
-    setSeenReactions((current) => new Map([...current, ...seen]));
-  createEffect(() => {
-    const read = readReactions();
-    untrack(() => seeReactions(read));
-  });
-  onMount(() =>
-    onCleanup(
-      onReactionAnswer((target, reactions) => {
-        if (target.spaceId === props.spaceId) seeReactions([[target.itemId, reactions]]);
-      }),
-    ),
-  );
-  const cardReactions = (item: SpaceItem) => readReactions().get(item.id) ?? seenReactions().get(item.id) ?? item.reactions;
   const setBuckets = (update: KanbanBucketInitial[] | ((current: KanbanBucketInitial[]) => KanbanBucketInitial[])) =>
     setOptimisticBuckets((current) => (typeof update === "function" ? update(current ?? canonicalBuckets()) : update));
   const [movingItemId, setMovingItemId] = createSignal<string | null>(null);
@@ -769,7 +753,6 @@ export default function KanbanBoard(props: Props) {
       withBoardScrollPreserved(() => {
         withViewTransition(() => {
           setBuckets((current) => {
-            // A write omits reactions; the card keeps showing the board's own copy of them (`cardReactions`).
             return current.map((bucket) => {
               const hadItem = bucket.items.some((item) => item.id === updated.id);
               const nextItems = bucket.items.filter((item) => item.id !== updated.id);
@@ -1732,7 +1715,7 @@ export default function KanbanBoard(props: Props) {
                                           // The grip is the port's own button, not a v2 Button: it is a drag handle (the handle the drag
                                           // finds, keys that pick the card up, a description of how) and it travels in the drag preview,
                                           // a copy outside the v2 page (k2b-ui gap: no drag-handle part).
-                                          <div class="k2b-progressive-action absolute right-1.5 top-1.5 z-[2] flex">
+                                          <div class="sp-gripat absolute right-1.5 top-1.5 z-[2] flex">
                                             <button
                                               type="button"
                                               class="sp-grip"
@@ -1805,7 +1788,7 @@ export default function KanbanBoard(props: Props) {
                                         requestSpacesRouteNavigation(href, { scroll: "preserve" });
                                       }}
                                       // The link spans the whole card through its ::after, which also carries the focus ring; the footer
-                                      // lies above it and lets the pointer through to it except on reaction controls. On touch screens
+                                      // lies above it and lets the pointer through to it. On touch screens
                                       // the grip's area reaches 12 px past its box; the text ends before it, so a tap on it opens the item.
                                       class="sp-klink"
                                     >
@@ -1815,11 +1798,10 @@ export default function KanbanBoard(props: Props) {
                                       </p>
                                     </a>
 
-                                    {/* A sibling of the link, because its reaction chips and "Add reaction" are buttons. For writers the
-                                        row keeps the chips' height, so the first reaction does not grow a card whose row has room. */}
+                                    {/* A sibling of the link: the line of facts describes it, and the claim beside it is a button. */}
                                     <div data-spaces-kanban-card-footer class="sp-km">
                                       {/* The metadata lies outside the link, so it describes the link: a focused card still says its status,
-                                          deadline, and people. The reactions are their own controls and stay out of it. It is one line
+                                          deadline, and people. It is one line
                                           that never wraps: a long tag name gives way first, so every card of a column keeps one height. */}
                                       <span id={cardMetaId(id)} class="spaces-kanban-card-facts">
                                         <Show when={urgency()}>
@@ -1913,27 +1895,25 @@ export default function KanbanBoard(props: Props) {
                                             </Show>
                                           </span>
                                         </Show>
-                                        {/* The people stand at the line's end; nobody assigned shows as an empty dashed face (mockup v6). */}
+                                        {/* The people stand at the line's end in their full colour, whoever works on it first (mockup v7,
+                                            design QA 01.12.); nobody assigned shows as an empty dashed face. The stack's name says who is
+                                            on it (k2b-ui gap: a v2 avatar has no ring for the worker). */}
                                         <Show
                                           when={(item().assignees?.length ?? 0) > 0 || item().claim}
                                           fallback={<span class="spaces-kanban-card-nobody" role="img" aria-label={t.nobodyAssigned} />}
                                         >
-                                          <span class="spaces-kanban-card-people">
-                                            <AssigneeAvatars
-                                              assignees={item().assignees ?? []}
-                                              claim={item().claim}
-                                              currentUserId={props.currentUserId}
-                                              max={3}
+                                          <span class="spaces-kanban-card-people" data-spaces-kanban-card-people>
+                                            <Avatar.Stack
+                                              people={cardPeople(item())}
+                                              label={itemPeople(item(), t.onIt).join(", ")}
+                                              max={2}
                                             />
                                           </span>
                                         </Show>
                                       </span>
-                                      {/* The reactions as one count chip at the line's right edge (approved board, mockup v6); its room is
-                                          the line's own, so a first reaction never moves the card. */}
-                                      <ReactionCount spaceId={props.spaceId} itemId={id} reactions={cardReactions(item())} />
                                     </div>
-                                    {/* No "Add reaction" on the card (mockup v7 draws none, and v2 has no emoji picker yet): the
-                                        item's detail keeps the whole reactions row. */}
+                                    {/* A card shows no reactions and offers none (mockup v7, design QA 01.12.): the item's detail
+                                        keeps the whole reactions row. */}
                                   </article>
                                 </>
                               );

@@ -976,7 +976,7 @@ export type ItemActivityFilter = z.infer<typeof ItemActivityFilterSchema>;
 export const DeadlineFilterSchema = z.enum(["all", "overdue", "today", "week", "none"]);
 export type DeadlineFilter = z.infer<typeof DeadlineFilterSchema>;
 
-export const ItemSortSchema = z.enum(["column", "priority", "deadline", "created", "updated", "title"]);
+export const ItemSortSchema = z.enum(["column", "priority", "deadline", "created", "updated", "title", "urgency"]);
 export type ItemSort = z.infer<typeof ItemSortSchema>;
 
 export const ItemGroupBySchema = z.enum(["column", "priority", "tag", "deadline", "none"]);
@@ -1003,7 +1003,7 @@ export const ItemFilterSchema = z.object({
   search: z.string().optional().describe("Search in title and description"),
 
   // Sort options
-  sort: ItemSortSchema.default("deadline").describe("Sort field"),
+  sort: ItemSortSchema.default("deadline").describe("Sort field; urgency is priority, then due date (the board's Overdue column)"),
   sortDesc: z.boolean().default(false).describe("Sort descending"),
 
   // Grouping

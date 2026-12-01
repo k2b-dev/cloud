@@ -1381,6 +1381,15 @@ const itemListSql = (params: Omit<ItemListParams, "viewer">) => {
         ? sql`CASE WHEN i.starts_at IS NOT NULL AND i.ends_at IS NOT NULL THEN i.starts_at ELSE ${deadlineSortSql(deadlineTimeZone(params.dateConfig))} END DESC NULLS FIRST, i.rank ASC, i.id ASC`
         : sql`CASE WHEN i.starts_at IS NOT NULL AND i.ends_at IS NOT NULL THEN i.starts_at ELSE ${deadlineSortSql(deadlineTimeZone(params.dateConfig))} END ASC NULLS LAST, i.rank ASC, i.id ASC`;
       break;
+    case "urgency": {
+      // the most urgent first, then the earlier due (an event by its start), then the manual order: Overdue's question
+      const urgency = sql`CASE i.priority WHEN 'urgent' THEN 1 WHEN 'high' THEN 2 WHEN 'medium' THEN 3 WHEN 'low' THEN 4 ELSE 5 END`;
+      const due = sql`CASE WHEN i.starts_at IS NOT NULL AND i.ends_at IS NOT NULL THEN i.starts_at ELSE ${deadlineSortSql(deadlineTimeZone(params.dateConfig))} END`;
+      orderClause = sortDesc
+        ? sql`${urgency} DESC, ${due} DESC NULLS FIRST, i.rank ASC, i.id ASC`
+        : sql`${urgency} ASC, ${due} ASC NULLS LAST, i.rank ASC, i.id ASC`;
+      break;
+    }
     case "created":
       orderClause = sortDesc ? sql`i.created_at DESC, i.id ASC` : sql`i.created_at ASC, i.id ASC`;
       break;

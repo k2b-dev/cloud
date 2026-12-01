@@ -49,7 +49,8 @@ export const kanbanBucketFilter = (params: {
     assignedTo: filter.assignedTo,
     deadlineFilter: filter.deadlineFilter,
     search: filter.search || undefined,
-    sort: "column",
+    // Overdue answers which late task matters most: the most urgent first, then the earliest due
+    sort: bucket.kind === "overdue" ? "urgency" : "column",
     sortDesc: false,
     groupBy: "none",
     page: params.page,

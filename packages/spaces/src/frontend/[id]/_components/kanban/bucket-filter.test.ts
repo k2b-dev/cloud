@@ -43,6 +43,13 @@ describe("Kanban bucket requests", () => {
     expect(request({ kind: "overdue", columnId: null, isDone: false }, ["overdue"]).blocked).toBeUndefined();
   });
 
+  // Design QA (W3, 01.12.): urgency is the question Overdue answers, so it lists Urgent first, then by due date.
+  test("Overdue orders its tasks by urgency, then by due date; a status column keeps the board's order", () => {
+    expect(request({ kind: "overdue", columnId: null, isDone: false }, ["overdue"])).toMatchObject({ sort: "urgency", sortDesc: false });
+    expect(request(open, ["overdue"])).toMatchObject({ sort: "column" });
+    expect(request({ kind: "blocked", columnId: null, isDone: false }, ["blocked"])).toMatchObject({ sort: "column" });
+  });
+
   test("the board's automatic columns come from its buckets", () => {
     expect([...boardVirtualKinds([{ kind: "column" }, { kind: "overdue" }])]).toEqual(["overdue"]);
   });
