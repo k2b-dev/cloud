@@ -7,7 +7,7 @@ import { renderToString } from "solid-js/web";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 
 /**
- * Serves Mail's mailbox on the v2 pilot with the mockup's data (mail-v2.browser-fixture.tsx): server render, the real
+ * Serves Mail's mailbox on the v2 with the mockup's data (mail-v2.browser-fixture.tsx): server render, the real
  * island bundle, and the few Mail APIs the open page calls. The frame is the one the v2 mockup and the Fibel screen
  * tests measure in: a 56 px rail and an 8 px card inset from 768 px, the phone bar of 52 px below.
  */

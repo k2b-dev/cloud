@@ -172,6 +172,31 @@ describe("a draft in the mailbox's reader place", () => {
     expect(shown?.facts).toEqual([]);
   });
 
+  test("invalid review versions and fingerprints never substitute the current message", async () => {
+    const content = spyOn(reviewReaders, "loadSendReviewContent");
+    spies.push(content);
+    for (const review of [
+      "revision=0",
+      "revision=abc",
+      "revision=1.5",
+      "sendContent=" + "a".repeat(64),
+      "revision=3&sendContent=invalid",
+    ]) {
+      expect((await load(review))?.changed).toBeDefined();
+    }
+    expect(content).not.toHaveBeenCalled();
+    content.mockResolvedValue(fail(err.badInput("Draft changed")));
+    expect((await load("revision=3&sendContent=" + "a".repeat(64)))?.changed).toBeDefined();
+    content.mockResolvedValue(
+      ok({
+        contentHash: "b".repeat(64),
+        from: { address: "sender@example.test" },
+        draft,
+      }),
+    );
+    expect((await load("revision=3&sendContent=" + "a".repeat(64)))?.changed).toBeDefined();
+  });
+
   test("a draft the person may not read is none", async () => {
     spies.push(spyOn(drafts, "getDraft").mockResolvedValue(fail(err.notFound("Draft"))));
     expect(await load()).toBeNull();

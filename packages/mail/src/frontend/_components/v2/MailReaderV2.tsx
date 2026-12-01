@@ -268,7 +268,7 @@ function MessageV2(props: {
 }
 
 /**
- * The reader of Mail's v2 pilot: the open conversation's head with its actions, its state line, the short summary,
+ * The reader of Mail's v2: the open conversation's head with its actions, its state line, the short summary,
  * the reply and the messages, newest first, and the team's internal notes.
  */
 export default function MailReaderV2(props: {

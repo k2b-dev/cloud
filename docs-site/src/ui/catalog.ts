@@ -561,6 +561,9 @@ export const hiddenUiCatalogExports = {
  * inferred from arbitrary prose mentions.
  */
 export const documentedOnlyUiCatalogExports = {
+  CALENDAR_TIME_MAX_LANES: "Documented Calendar time-grid lane budget on the Calendar page (/en/ui/content/calendar).",
+  MONTH_MAX_LANES: "Documented Calendar month lane budget on the Calendar page (/en/ui/content/calendar).",
+  planCalendarSnapshot: "Documented server-side Calendar snapshot planner on the Calendar page (/en/ui/content/calendar).",
   resolvePeriod: "Server-side PeriodPicker resolution to inclusive days; documented on the PeriodPicker page (/en/ui/input/period-picker).",
   periodInstants: "Query bounds [from, to) for a resolved period in a time zone; documented on the PeriodPicker page.",
   parsePeriodValue: "Validation of stored or URL period values; documented on the PeriodPicker page.",

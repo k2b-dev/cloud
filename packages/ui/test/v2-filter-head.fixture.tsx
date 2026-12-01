@@ -141,7 +141,9 @@ export const FilterHeadScreen = (props: { search: string }) => {
             results="41 offen"
             quick={
               <Chip status="bad" onClick={() => {}}>
-                2 fehlgeschlagen
+                {new URLSearchParams(props.search).has("crowded")
+                  ? "12 fehlgeschlagen · Bitte Verbindung erneut prüfen"
+                  : "2 fehlgeschlagen"}
               </Chip>
             }
             end={
