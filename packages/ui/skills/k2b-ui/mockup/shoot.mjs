@@ -62,43 +62,62 @@ try {
           failed = true;
           continue;
         }
-        // rhythm (references/gold.md, point 6): in a list whose entries are of more than one kind (group heads and rows),
-        // the kinds must part with lines of visibly different weight and the heads need clearly more air above them
+        // rhythm (references/gold.md, point 6): in a list, the group heads (marked data-v2="ListGroup") must part with a
+        // visibly stronger line than its rows (data-v2="Row") and have clearly more air above them. Colours go through a
+        // canvas, composited on the list's surface, so oklab(), color() and alpha count as they are seen.
         const rhythm = await page.evaluate(() => {
-          const contrast = (colour) => {
-            const parts = colour.match(/[\d.]+/g)?.map(Number) ?? [];
-            const rgb = parts.slice(0, 3).map((value) => (colour.startsWith("color(") ? value : value / 255));
-            const lum = rgb.map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-            const l = 0.2126 * lum[0] + 0.7152 * lum[1] + 0.0722 * lum[2];
-            return 1.05 / (l + 0.05); // against a white surface
+          const canvas = document.createElement("canvas");
+          canvas.width = canvas.height = 1;
+          const context = canvas.getContext("2d", { willReadFrequently: true });
+          const surfaceOf = (element) => {
+            for (let node = element; node; node = node.parentElement) {
+              const background = getComputedStyle(node).backgroundColor;
+              if (background && !/rgba?\(0, 0, 0, 0\)|transparent/.test(background)) return background;
+            }
+            return "#fff";
+          };
+          const seen = (colour, surface) => {
+            context.clearRect(0, 0, 1, 1);
+            context.fillStyle = surface;
+            context.fillRect(0, 0, 1, 1);
+            context.fillStyle = colour;
+            context.fillRect(0, 0, 1, 1);
+            const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+            const lum = [r, g, b].map((v) => v / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+            const line = 0.2126 * lum[0] + 0.7152 * lum[1] + 0.0722 * lum[2];
+            context.fillStyle = surface;
+            context.fillRect(0, 0, 1, 1);
+            const [sr, sg, sb] = context.getImageData(0, 0, 1, 1).data;
+            const slum = [sr, sg, sb].map((v) => v / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+            const back = 0.2126 * slum[0] + 0.7152 * slum[1] + 0.0722 * slum[2];
+            return (Math.max(line, back) + 0.05) / (Math.min(line, back) + 0.05);
           };
           const findings = [];
-          for (const list of document.body.querySelectorAll("*")) {
-            const kids = [...list.children].filter((kid) => kid.checkVisibility() && kid.getBoundingClientRect().width >= 160);
-            const lined = kids
-              .map((kid) => ({ kid, style: getComputedStyle(kid) }))
-              .filter(({ style }) => Number.parseFloat(style.borderTopWidth) >= 0.5 && style.borderTopStyle !== "none");
-            const kinds = new Map();
-            for (const { kid, style } of lined) {
-              const kind = kid.className || kid.tagName;
-              const entry = kinds.get(kind) ?? {
-                weight: contrast(style.borderTopColor),
-                air: Number.parseFloat(style.paddingTop),
-                count: 0,
-              };
-              entry.count++;
-              kinds.set(kind, entry);
-            }
-            if (lined.length < 4 || kinds.size < 2) continue;
-            const entries = [...kinds.values()];
-            const weights = entries.map((entry) => entry.weight);
-            const airs = entries.map((entry) => entry.air).filter((air) => air > 0);
-            const name = list.className || list.tagName.toLowerCase();
-            if (Math.max(...weights) - Math.min(...weights) < 0.12)
+          const lists = new Set([...document.querySelectorAll('[data-v2^="ListGroup"]')].map((head) => head.parentElement));
+          for (const list of lists) {
+            if (!list.checkVisibility()) continue;
+            const surface = surfaceOf(list);
+            const read = (selector) =>
+              [...list.querySelectorAll(`:scope > ${selector}`)]
+                .filter((element) => element.checkVisibility())
+                .map((element) => {
+                  const style = getComputedStyle(element);
+                  const lined = Number.parseFloat(style.borderTopWidth) >= 0.5 && style.borderTopStyle !== "none";
+                  return { weight: lined ? seen(style.borderTopColor, surface) : null, air: Number.parseFloat(style.paddingTop) };
+                });
+            const heads = read('[data-v2^="ListGroup"]');
+            const rows = read('[data-v2^="Row"]');
+            if (!heads.length || !rows.length) continue;
+            const name = list.id || list.className || list.tagName.toLowerCase();
+            const headWeight = Math.min(...heads.map((h) => h.weight).filter((w) => w !== null));
+            const rowWeight = Math.max(...rows.map((r) => r.weight).filter((w) => w !== null));
+            if (Number.isFinite(headWeight) && Number.isFinite(rowWeight) && headWeight - rowWeight < 0.12)
               findings.push(
-                `in "${name}" group heads and rows part with lines of the same weight; heads take the clear line (--k2-line), rows the quiet one (--k2-line-subtle)`,
+                `in "${name}" the group heads do not part with a visibly stronger line than the rows; heads take the clear line (--k2-line), rows the quiet one (--k2-line-subtle)`,
               );
-            if (airs.length > 1 && Math.max(...airs) < 1.5 * Math.min(...airs))
+            const headAir = Math.max(...heads.map((h) => h.air));
+            const rowAir = Math.max(...rows.map((r) => r.air));
+            if (headAir < 1.5 * rowAir)
               findings.push(`in "${name}" a group head has hardly more air above it than a row; give it clearly more (16 px against 9 px)`);
           }
           return findings;

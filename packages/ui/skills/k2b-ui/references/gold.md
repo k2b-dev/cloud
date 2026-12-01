@@ -54,8 +54,9 @@ decides.
    (`--k2-line-subtle`, n100) between rows, none under the last row and none
    inside one thing. A group or section head has clearly more air above it
    than a row (16 px against 9) and its own weight; see "Rhythm" below.
-   `shoot.mjs` warns when heads and rows of one list part with the same
-   line or nearly the same air. No box in a
+   `shoot.mjs` warns when a list's group heads (`data-v2="ListGroup"`) do
+   not part with a visibly stronger line or clearly more air than its rows
+   (`data-v2="Row"`). No box in a
    box, no shadow except on what floats, no coloured stripe at a box's
    edge, no gradient. The state colours (green, amber, red) only for
    state, the filled blue only for the one primary action, the app colour
@@ -91,9 +92,9 @@ state) and next to the gold references at the same width. Answer honestly:
 
 ## Rhythm: before and after
 
-The same list, flat and with rhythm. Left: every line nearly the same grey,
-group heads in small quiet type with 12 px above them, so groups and rows
-run together. Right: the group head carries the clear line, 16 px of air
+The same list, flat and with rhythm. Left: every line the same quiet grey
+and group heads with no more air than a row, in small quiet type, so groups
+and rows run together. Right: the group head carries the clear line, 16 px of air
 and its own weight; the rows part with the quiet line; the list's head
 block (statement, exceptions, toolbar) has one clear line under it.
 

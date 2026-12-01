@@ -73,7 +73,9 @@
     .spark small { font: var(--k2-t-meta); color: var(--k2-subtle); white-space: nowrap; }
     .sum > div { flex: 1; min-width: 0; }
     /* the exceptions: one line each, "● N word · who", under the statement */
-    .exc { padding: 0 var(--k2-edge) 10px; display: grid; gap: 4px; font: var(--k2-t-row); }
+    /* the exceptions belong to the statement: a quiet line above them (look.md rule 1), none below; the toolbar's
+       clear line closes the whole head block */
+    .exc { margin: 0 var(--k2-edge); padding: 8px 0 10px; border-top: 1px solid var(--line-soft); display: grid; gap: 4px; font: var(--k2-t-row); }
     .exc .st { font: var(--k2-t-row); font-weight: 500; }
     .exc span:last-child { color: var(--k2-subtle); }
     /* an icon button: 32 px, quiet, the deed in its label for assistive technology */
@@ -312,7 +314,9 @@
 
     const n = (value) => new Intl.NumberFormat("de-DE").format(value);
     const el = (tag, props = {}, ...kids) => {
-      const node = Object.assign(document.createElement(tag), props);
+      const { dataset, ...rest } = props;
+      const node = Object.assign(document.createElement(tag), rest);
+      Object.assign(node.dataset, dataset ?? {});
       node.append(...kids.filter((k) => k !== null && k !== undefined && k !== false));
       return node;
     };
@@ -367,11 +371,11 @@
       for (const [title, holds] of groups) {
         const rows = data.rows.filter(holds);
         if (!rows.length) continue;
-        $("rows").append(el("li", { className: "ghead" }, title, el("em", {}, n(rows.length))));
+        $("rows").append(el("li", { className: "ghead", dataset: { v2: "ListGroup" } }, title, el("em", {}, n(rows.length))));
         rows.forEach((x) => {
         const s = stateOf(x);
         $("rows").append(
-          el("li", { className: "row", ...(x === data.rows[0] ? { ariaCurrent: "true" } : {}) },
+          el("li", { className: "row", dataset: { v2: "Row" }, ...(x === data.rows[0] ? { ariaCurrent: "true" } : {}) },
             mark(x.team),
             el("span", { className: "l" }, el("span", { className: "t" }, x.title), el("span", { className: "when" }, x.when)),
             el("span", { className: "l" }, el("span", { className: "m" }, `${x.customer ?? "ohne Kunde"} · ${x.team}`), el("span", { className: `st ${s.tone}` }, s.word))),
