@@ -25,6 +25,7 @@ const ROW_EN: Record<CodePolicyRow, [string, string]> = {
   internet: ["Internet", "calls outside addresses"],
   public_routes: ["Public pages and addresses", "reachable without sign-in"],
   owner_data: ["Owner's data for members", "shows the owner's data to every member who opens the page"],
+  page_scripts: ["Page scripts", "a page runs its own JavaScript; approved scripts can send data out"],
 };
 const ROW_DE: Record<CodePolicyRow, [string, string]> = {
   read: ["Lesen", "Mails, Zeilen, Dateien und Termine lesen"],
@@ -44,6 +45,10 @@ const ROW_DE: Record<CodePolicyRow, [string, string]> = {
   internet: ["Ins Internet", "ruft fremde Adressen auf"],
   public_routes: ["Öffentliche Seiten und Adressen", "ohne Anmeldung erreichbar"],
   owner_data: ["Daten des Besitzers für Mitglieder", "zeigt allen Mitgliedern, die die Seite öffnen, Daten mit den Rechten des Besitzers"],
+  page_scripts: [
+    "Eigene Skripte auf Seiten",
+    "eine Seite führt eigenes JavaScript aus; freigegebene Skripte können Daten nach außen senden",
+  ],
 };
 
 /** What follows from allowing a row without a person, in one or two sentences (mockup cloud-dev/code-admin v13 `#policy`). */

@@ -61,6 +61,11 @@ for (const width of [1440, 390])
   });
 ```
 
+Count and read what a person sees with `visibleCount(locator)` and
+`visibleTexts(locator)`: a Table keeps its phone rows beside its table and a
+month keeps rows for other heights, so a raw `count()` counts parts that are
+not drawn.
+
 Print the outline (`console.log(await describeV2Page(page))`) when you
 need to see the screen. With server markup and no browser (happy-dom,
 linkedom), call `describeV2(element)` from `@k2b/ui/v2` without `layout`.
