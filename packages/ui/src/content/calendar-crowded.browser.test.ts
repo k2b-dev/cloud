@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser, settled } from "../../test/browser";
+import { overflowFixture, testCalendarOverflow } from "./calendar-overflow.browser-suite";
 
 // A day with 30 entries that overlap many deep (the worst week and day of Spaces, W3): in the day and week views a
 // band is filled in its colour with a fine edge of the same hue all around, never a stripe at its start, its title (at
@@ -15,8 +16,9 @@ const entry = resolve(import.meta.dir, "calendar-crowded.fixture.ts");
 const fixture = `
 import { createComponent } from "solid-js";
 import { render } from "solid-js/web";
-import { Calendar } from ${JSON.stringify(resolve(packageRoot, "dist/browser/index.js"))};
+import { Calendar, MONTH_MAX_LANES, CALENDAR_TIME_MAX_LANES, planCalendarSnapshot } from ${JSON.stringify(resolve(packageRoot, "dist/browser/index.js"))};
 const options = window.fixtureOptions;
+${overflowFixture}
 const titles = [
   "Jährliche Sicherheitsunterweisung für alle Lagermitarbeitenden einschließlich Aushilfen und Nachtschicht",
   "X",
@@ -50,7 +52,7 @@ events.push({
   attendees: [{ name: "Lea Berg" }, { name: "Jonas Hahn" }],
   links: [{ label: "Agenda", href: "https://example.org/agenda" }],
 });
-render(() => createComponent(Calendar, { view: options.view, date: "2026-11-05", events, timeZone: "Europe/Berlin", dayHours: [7, 21] }), document.getElementById("host"));
+render(() => createComponent(Calendar, { view: options.view, date: "2026-11-05", events: overflowOptions.fullDay ? overflowDaySnapshot : events, timeZone: "Europe/Berlin", dayHours: overflowOptions.legacy ? undefined : [7, 21], range: overflowOptions.omittedByDay ? { from: "2026-11-05", to: "2026-11-09" } : undefined, omittedByDay: overflowOptions.fullDay ? { ...overflowDayOmitted, ...overflowOptions.omittedByDay } : overflowOptions.omittedByDay, loadDay: overflowOptions.load ? window.calendarOverflowFixture.loadDay : undefined }), document.getElementById("host"));
 `;
 const build = await Bun.build({
   entrypoints: [entry],
@@ -253,8 +255,10 @@ for (const view of ["week", "day"] as const)
         expect(name.startsWith((await first.textContent()) ?? "-")).toBe(true);
         await first.click();
         // the list is named by its heading, without the "+" the button shows
-        const list = page.getByRole("dialog", { name: name.slice(1) });
+        const list = page.locator(".k2b-calendar-popover:popover-open");
         await list.waitFor();
+        expect(await list.getAttribute("aria-label")).toMatch(/^(1 weiterer Termin|\d+ weitere Termine) ab \d\d:\d\d$/);
+        expect(await list.getAttribute("aria-label")).toBe(await list.locator(".k2b-calendar-day-list__title").innerText());
         expect(await list.locator("[data-calendar-event]").count()).toBe(counts[0] ?? 0);
         // the list opens towards the days, from the column's end where the "+n" stands, never past the calendar's edge
         const chipRight = await first.evaluate((button) => button.getBoundingClientRect().right);
@@ -386,3 +390,5 @@ test('right to left, 390 px: the view list stays on the screen, and "+n" reads "
     await page.close();
   }
 });
+
+for (const view of ["week", "day"] as const) testCalendarOverflow({ browser: () => browser, css, script, view });
