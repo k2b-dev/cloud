@@ -6,6 +6,7 @@ import { type GripOptions, useGrip } from "./behavior/resize";
 import { custom } from "./marks";
 import { ConfirmDialog, type ConfirmOptions } from "./overlays";
 import { type ToastOptions, Toasts } from "./toast";
+import { resolveWorkspaceMessages } from "./workspace-messages";
 
 // The parts of an attached Workspace that need @ui-sdk/core: the sidebar's drawer, the alert dialog of
 // `Dialog.confirm` and the toaster. `attachWorkspace` loads this module on their first use, so a page whose person
@@ -13,6 +14,8 @@ import { type ToastOptions, Toasts } from "./toast";
 
 const confirmKey = Symbol.for("k2b.ui.v2.confirm");
 const toasterKey = Symbol.for("k2b.ui.v2.toaster");
+// the way the sidebar's seam shuts and opens the sidebar (`attachWorkspace`)
+const collapseKey = Symbol.for("k2b.ui.v2.collapseSidebar");
 
 /** A grip the server rendered, alive: what a press or a key that came before it was do now, and its end. */
 export type GripHandle = { press: (event: PointerEvent) => void; key: (event: KeyboardEvent) => void; stop: () => void };
@@ -115,7 +118,13 @@ const Parts = (props: {
  * measures beside the others. The same as the grips of an island (`Seam` in layout.tsx, the column grip in
  * content.tsx), read from the page instead of from props.
  */
-type GripPlace = Pick<GripOptions, "measure" | "observe"> & { value: () => number; write: (px: number) => void; direction: 1 | -1 };
+type GripPlace = Pick<GripOptions, "measure" | "observe"> & {
+  value: () => number;
+  write: (px: number) => void;
+  direction: 1 | -1;
+  /** The workspace whose sidebar this grip shuts and opens (`Workspace collapsible`). */
+  collapses?: HTMLElement;
+};
 
 const pixels = (value: string | null | undefined) => Number.parseFloat(value ?? "") || 0;
 /** How much `element` can give: its rendered width above its own minimum. */
@@ -162,10 +171,14 @@ const placeOf = (grip: HTMLElement): GripPlace | undefined => {
       ...property(row, "--k2-ws-side"),
       direction: 1,
       measure: () => {
+        const max = row.clientWidth - pixels(row.dataset.k2Room) + pixels(grip.dataset.reset);
+        // shut, the sidebar has no width, and its seam still opens it
+        if (row.hasAttribute("data-collapsed")) return { now: 0, max };
         const now = before.getBoundingClientRect().width;
-        return now ? { now, max: row.clientWidth - pixels(row.dataset.k2Room) + pixels(grip.dataset.reset) } : undefined;
+        return now ? { now, max } : undefined;
       },
       observe,
+      collapses: row.hasAttribute("data-collapsible") ? row : undefined,
     };
   // a seam of a split: the pane on its right moves it if it has a width, else the pane on its left
   const moving = after?.matches(".k2-pane[data-width]") ? after : before?.matches(".k2-pane[data-width]") ? before : undefined;
@@ -193,18 +206,40 @@ const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
   if (!place) return undefined;
   return createRoot((dispose) => {
     const [value, setValue] = createSignal(place.value());
+    const workspace = place.collapses;
+    const words = resolveWorkspaceMessages();
+    // whether the sidebar is shut now, following every change (the seam, Mod+Alt+S)
+    const [shut, setShut] = createSignal(workspace?.hasAttribute("data-collapsed") ?? false);
+    if (workspace) {
+      const follow = new MutationObserver(() => setShut(workspace.hasAttribute("data-collapsed")));
+      follow.observe(workspace, { attributes: true, attributeFilter: ["data-collapsed"] });
+      onCleanup(() => follow.disconnect());
+    }
+    const named = grip.getAttribute("aria-label") ?? "";
     const handle = useGrip({
-      label: () => grip.getAttribute("aria-label") ?? "",
+      label: () => (workspace ? (shut() ? words.sidebarSeamCollapsed : words.sidebarSeam) : named),
       value,
       onChange: (px) => {
         setValue(px);
         place.write(px);
       },
-      min: () => pixels(grip.getAttribute("aria-valuemin")),
+      // a seam that shuts its column says 0 as its minimum and keeps the column's own in data-min
+      min: () => pixels(grip.dataset.min ?? grip.getAttribute("aria-valuemin")),
       reset: () => pixels(grip.dataset.reset),
       direction: () => place.direction,
       measure: place.measure,
       observe: place.observe,
+      collapse: workspace
+        ? {
+            collapsed: shut,
+            onCollapse: (next) => {
+              // `attachWorkspace` shuts and opens it, keeps the focus and tells the page
+              const set: unknown = Reflect.get(workspace, collapseKey);
+              if (typeof set === "function") set(next);
+            },
+            text: () => words.sidebarCollapsed,
+          }
+        : undefined,
     });
     handle.ref(grip);
     const attribute = (name: string, read: () => string | number | undefined) =>
@@ -213,6 +248,7 @@ const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
         if (next === undefined) grip.removeAttribute(name);
         else grip.setAttribute(name, String(next));
       });
+    attribute("aria-label", () => handle["aria-label"]);
     attribute("aria-valuenow", () => handle["aria-valuenow"]);
     attribute("aria-valuemax", () => handle["aria-valuemax"]);
     attribute("aria-valuetext", () => handle["aria-valuetext"]);

@@ -9,7 +9,7 @@ declare global {
     __more: (visible: boolean) => void;
     /** Shows or hides the whole sidebar: its column and its drawer's button come and go. */
     __sidebar: (visible: boolean) => void;
-    /** Makes the sidebar collapsible, or not: the collapse button comes and goes. */
+    /** Makes the sidebar collapsible, or not: its seam then shuts it, or only moves its width. */
     __collapsible: (collapsible: boolean) => void;
   }
 }

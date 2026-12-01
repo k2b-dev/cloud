@@ -9,7 +9,6 @@ export function Demo() {
   return (
     <div class="k2-ui" style={{ position: "fixed", inset: "0", display: "flex" }}>
       <Workspace
-        collapsible
         sidebar={
           <Nav
             title="Auftrag"

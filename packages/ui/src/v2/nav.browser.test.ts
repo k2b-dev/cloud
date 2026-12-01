@@ -121,10 +121,11 @@ test("hints describe an entry and a closed fold, wrap without clipping, and leav
 
 test("collapsing the sidebar hides hints with its labels, and restoring it shows them", async () => {
   await withPage(async (page) => {
-    await page.getByRole("button", { name: "Seitenleiste ausblenden" }).click();
+    await page.getByRole("separator", { name: "Seitenleiste – ziehen oder Eingabe zum Einklappen" }).focus();
+    await page.keyboard.press("Enter");
     await page.locator(".k2-ni-hint").first().waitFor({ state: "hidden" });
     await page.locator(".k2-ni-name").first().waitFor({ state: "hidden" });
-    await page.getByRole("button", { name: "Seitenleiste zeigen" }).click();
+    await page.keyboard.press("Enter");
     await page.locator(".k2-ni-hint").first().waitFor();
   });
 });
@@ -216,10 +217,10 @@ test("a fold opens and closes by the pointer and by Enter and Space; its entries
         const item = [...document.querySelectorAll(".k2-ni")].find((each) => each.querySelector(".k2-ni-name")?.textContent === text)!;
         return Math.round(item.querySelector(".k2-icon")!.getBoundingClientRect().left);
       }, name);
-    // a fold stands where its level stands; its entries 24 px further in
+    // a fold stands where its level stands; its entries one symbol (16 px) further in
     expect(await left("Mehr")).toBe(await left("Gesendet"));
-    expect((await left("Archiv")) - (await left("Mehr"))).toBe(24);
-    expect((await left("Gesendet")) - (await left("Kontakt"))).toBe(24);
+    expect((await left("Archiv")) - (await left("Mehr"))).toBe(16);
+    expect((await left("Gesendet")) - (await left("Kontakt"))).toBe(16);
     // the keyboard: Enter closes, Space opens, the focus stays on the fold
     await more.focus();
     await page.keyboard.press("Enter");

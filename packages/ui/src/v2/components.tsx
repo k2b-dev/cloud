@@ -22,7 +22,6 @@ import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { InBarStart, watchFold } from "./bar-fold";
 import { ActionButton } from "./button";
-import { SidebarAwayContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
 import { linkOr } from "./link";
@@ -34,7 +33,6 @@ import type { NavTreeGroup } from "./nav-tree";
 import { useOverlayMessages } from "./overlay-messages";
 import { useStatusToolbar } from "./status-toolbar";
 import type { Action, OnNavigate, Person, Status, TwoActions } from "./types";
-import { useWorkspaceMessages } from "./workspace-messages";
 
 // Layer 2: components made only of the primitives. They exist where a form must be the same everywhere.
 
@@ -154,6 +152,12 @@ export type NavProps = {
   icon: string;
   /** The search under the name. */
   search?: NavSearch;
+  /**
+   * The container the page works in, such as a base or a notebook, with the way to switch to another (a `Menu`, its
+   * words in a `Canvas`): it stands under the app's name, before the groups, as wide as the entries. Made once, like
+   * the other parts of a frame. On the phone `V2WorkspaceNavigation` `switcher` shows it in the platform's menu.
+   */
+  switcher?: JSX.Element;
   /**
    * The main action, such as "Neuer Chat": a button with its icon at the end of the name's row, its label as its name
    * and tooltip. The sidebar is away on the phone; there the `Workspace`'s `primary` floats, so pass the same action
@@ -384,12 +388,7 @@ const groupDeed = (action: NavGroup["action"]) => (action && !action.items ? act
 export const Nav = (props: NavProps) => {
   // A part passed as JSX is made once, here, and read from here (as `Workspace` does with its parts).
   const list = resolveChildren(() => props.list);
-  // in a sidebar the person may put away, the button that puts it away ends the title row (`attachWorkspace` binds it)
-  const away = useContext(SidebarAwayContext);
-  const release = away?.claim();
-  if (release) onCleanup(release);
-  const awayHere = () => release !== undefined && away?.collapsible() === true;
-  const words = useWorkspaceMessages();
+  const switcher = resolveChildren(() => props.switcher);
   return (
     <nav class="k2-nav" data-k2-part="Nav" aria-label={props.title}>
       <div class="k2-nav-title">
@@ -400,20 +399,6 @@ export const Nav = (props: NavProps) => {
             <For each={props.actions ?? []}>{(action) => <ActionButton action={action} variant="ghost" iconOnly />}</For>
             <Show when={props.primary}>{(primary) => <ActionButton action={primary()} variant="ghost" iconOnly />}</Show>
           </span>
-        </Show>
-        <Show when={awayHere()}>
-          <button
-            type="button"
-            class="k2-btn k2-nav-away"
-            data-variant="ghost"
-            data-icon-only=""
-            aria-controls={away?.controls}
-            aria-keyshortcuts="Control+Alt+S Meta+Alt+S"
-            aria-label={words().hideSidebar}
-            title={words().hideSidebar}
-          >
-            <Icon name="layout-sidebar-left-collapse" />
-          </button>
         </Show>
       </div>
       <Show when={props.search}>
@@ -430,6 +415,9 @@ export const Nav = (props: NavProps) => {
             />
           </div>
         )}
+      </Show>
+      <Show when={switcher()}>
+        <div class="k2-nav-switcher">{switcher()}</div>
       </Show>
       {/* the groups scroll between the head and the foot, so many places never push the foot out of the sidebar */}
       <div class="k2-nav-groups">

@@ -26,7 +26,7 @@ import { Announcer } from "./announce";
 import { type Fold, InBarStart, watchFold } from "./bar-fold";
 import { type GripOptions, useGrip } from "./behavior/resize";
 import { ActionButton, CopyButton } from "./button";
-import { type Column, ColumnsContext, type DetailEmpty, InnerContext, SidebarAwayContext } from "./columns-context";
+import { type Column, ColumnsContext, type DetailEmpty, InnerContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { MarkCheck } from "./controls";
 import { linkOr } from "./link";
@@ -78,6 +78,7 @@ const SeamGrip = (props: { grip: SeamGrip }) => {
     reset: () => props.grip.width.default,
     direction: () => props.grip.direction(),
     measure: (element) => props.grip.measure(element),
+    collapse: props.grip.collapse,
     // the row of columns around the seam and every column in it
     observe: (element) => {
       const row = element.parentElement?.parentElement;
@@ -164,14 +165,21 @@ export type WorkspaceProps = {
   sidebar?: JSX.Element;
   /** The sidebar's minimum and default width; 200 and 248 px when not set. */
   sidebarWidth?: Width;
-  /** The name of the sidebar's grip, such as "Width of the sidebar". */
+  /**
+   * The name of the sidebar's grip, such as "Width of the sidebar", where the sidebar does not collapse
+   * (`collapsible={false}`); a sidebar that collapses names its seam itself ("Seitenleiste – ziehen oder Eingabe zum
+   * Einklappen").
+   */
   sidebarLabel?: string;
   /**
-   * The sidebar can be hidden on a wide screen: a button at the end of the first `Nav`'s title row hides it (a sidebar
-   * without a `Nav` has it at the start of the head), the head's button at its start shows it again, and Mod+Alt+S
-   * does both; the focus goes to the button that now stands.
-   * `attachWorkspace` reports each change (`onSidebarCollapsedChange`) for the page to keep. A command of the page
-   * ("Hide navigation") does the same with `toggleWorkspaceSidebar()`.
+   * The sidebar collapses on a wide screen, without a button: its seam, dragged below half the sidebar's minimum, snaps
+   * it shut, and dragged out again opens it (at least at its minimum, as wide as it was with Enter). While it is shut the
+   * seam stays at the start of the workspace. The seam is a separator in the Tab order: the arrows move it, the arrow
+   * past the minimum shuts it and the other arrow opens it, Enter shuts and opens it; Mod+Alt+S does the same from
+   * anywhere, and the focus in a sidebar that shuts goes to its seam. `attachWorkspace` reports each change
+   * (`onSidebarCollapsedChange`) for the page to keep. A command of the page ("Hide navigation") does the same with
+   * `toggleWorkspaceSidebar()`. On by default; `false` keeps the sidebar open (its seam then only moves its width, and
+   * Enter puts it back to its default).
    */
   collapsible?: boolean;
   /**
@@ -250,6 +258,8 @@ export const WorkspaceLayout = (props: WorkspaceLayoutProps) => (
 );
 
 const sidebarDefault: Width = { min: 200, default: 248 };
+/** Where `attachWorkspace` keeps the way to shut or open a workspace's sidebar (also in attach.tsx). */
+const collapseKey = Symbol.for("k2b.ui.v2.collapseSidebar");
 /** What a column without a width keeps at least: the concept's main column, 400 px (as in v2.css). */
 const flexibleMin = 400;
 
@@ -296,18 +306,7 @@ export const Workspace = (props: WorkspaceProps) => {
   // A part passed as JSX is made once, here, and read from here: reading the prop again would make it again (the
   // server's `Show` reads `when` more than once), and the browser would look for nodes the server never sent.
   const id = createUniqueId();
-  // the first Nav in a sidebar the person may put away carries the button that puts it away, and says so here
-  const [awayInNav, setAwayInNav] = createSignal(false);
-  const claim = () => {
-    if (untrack(awayInNav)) return undefined;
-    setAwayInNav(true);
-    return () => setAwayInNav(false);
-  };
-  const sidebar = resolveChildren(() => (
-    <SidebarAwayContext.Provider value={{ collapsible: () => props.collapsible === true, controls: `${id}-side`, claim }}>
-      {props.sidebar}
-    </SidebarAwayContext.Provider>
-  ));
+  const sidebar = resolveChildren(() => props.sidebar);
   const head = resolveChildren(() => props.head);
   const top = resolveChildren(() => props.top);
   // `detailEmpty` written as an object in JSX is a getter that makes its hero anew on every read: read it once here.
@@ -340,8 +339,10 @@ export const Workspace = (props: WorkspaceProps) => {
     const panes = list.length + (detail ? 1 : 0);
     return width().default + 1 + list.reduce((sum, column) => sum + column.need, 0) + detail + Math.max(0, panes - 1);
   };
-  const collapsible = () => props.collapsible === true && !!sidebar();
+  const collapsible = () => props.collapsible !== false && !!sidebar();
   const collapsed = () => collapsible() && (props.sidebarCollapsed ?? layout.sidebarCollapsed ?? false);
+  // whether the sidebar is shut now: the server's state, then every change `attachWorkspace` makes (its seam, Mod+Alt+S)
+  const [shut, setShut] = createSignal(untrack(collapsed));
   const accent = () => props.accent?.vars;
   // Below that room (from 768 px on; the phone has its own pages) the sidebar is a drawer: one container query on
   // this workspace's width. It is the one rule here that is made per workspace, since the room is the workspace's own.
@@ -350,23 +351,39 @@ export const Workspace = (props: WorkspaceProps) => {
     `@media (min-width: 768px) { .k2-ui [data-k2-ws="${id}"] > .k2-ws-side { max-width: calc(100% - ${room() - width().default}px); } ` +
     `@container k2-ws-${id} (width < ${room()}px) { ` +
     `.k2-ui [data-k2-ws="${id}"] > :is(.k2-ws-side, .k2-ws-side + .k2-seam) { display: none; } ` +
-    `.k2-ui [data-k2-ws="${id}"] > .k2-ws-main { --k2-ws-toggle: inline-flex; --k2-ws-collapse: none; --k2-ws-drawer: 1; } } }`;
+    `.k2-ui [data-k2-ws="${id}"] > .k2-ws-main { --k2-ws-toggle: inline-flex; --k2-ws-drawer: 1; } } }`;
   let element: HTMLDivElement | undefined;
   // The sidebar's width while its grip has moved it; its default until then. It gives the columns at most what they
   // need beyond their minimum (the room above without the sidebar's default).
   const [side, setSide] = createSignal<number>();
   const sideWidth = () => side() ?? width().default;
   const sideGrip = (): SeamGrip => ({
-    label: props.sidebarLabel ?? "Sidebar",
+    label: collapsible() ? (shut() ? words().sidebarSeamCollapsed : words().sidebarSeam) : (props.sidebarLabel ?? "Sidebar"),
     width: width(),
     value: sideWidth,
     onChange: setSide,
     direction: () => 1,
     measure: () => {
-      const now = element?.querySelector(":scope > .k2-ws-side")?.getBoundingClientRect().width;
-      if (!now || !element) return undefined;
-      return { now, max: element.clientWidth - room() + width().default };
+      if (!element) return undefined;
+      const max = element.clientWidth - room() + width().default;
+      // shut, the sidebar has no width, and its seam still opens it
+      if (element.hasAttribute("data-collapsed")) return { now: 0, max };
+      const now = element.querySelector(":scope > .k2-ws-side")?.getBoundingClientRect().width;
+      return now ? { now, max } : undefined;
     },
+    collapse: collapsible()
+      ? {
+          collapsed: shut,
+          onCollapse: (next) => {
+            if (!element) return;
+            // `attachWorkspace` shuts and opens it, keeps the focus and tells the page; until it is there, the seam alone
+            const set: unknown = Reflect.get(element, collapseKey);
+            if (typeof set === "function") set(next);
+            else element.toggleAttribute("data-collapsed", next);
+          },
+          text: () => words().sidebarCollapsed,
+        }
+      : undefined,
   });
   // In an island the Workspace is alive itself; on the server's page the frame entry attaches it. A sidebar or a collapse
   // button that comes or goes renders its elements anew, so the workspace attaches again to the new ones.
@@ -375,6 +392,12 @@ export const Workspace = (props: WorkspaceProps) => {
   // likely cause being a page from an older release.
   const [attachFailed, setAttachFailed] = createSignal(false);
   onMount(() => {
+    if (element) {
+      const target = element;
+      const follow = new MutationObserver(() => setShut(target.hasAttribute("data-collapsed")));
+      follow.observe(target, { attributes: true, attributeFilter: ["data-collapsed"] });
+      onCleanup(() => follow.disconnect());
+    }
     createEffect(
       on(bound, () => {
         const target = element;
@@ -395,7 +418,6 @@ export const Workspace = (props: WorkspaceProps) => {
       data-k2-ws={id}
       data-collapsible={collapsible() ? "" : undefined}
       data-collapsed={collapsed() ? "" : undefined}
-      data-collapse-in-nav={collapsible() && awayInNav() ? "" : undefined}
       // the room its sidebar's grip leaves the columns, for the grip of a server's workspace (`attachWorkspace`)
       data-k2-room={sidebar() ? room() : undefined}
       data-k2-accent={accent() ? "" : undefined}
@@ -429,21 +451,6 @@ export const Workspace = (props: WorkspaceProps) => {
               >
                 <Icon name="layout-sidebar" />
               </button>
-              <Show when={collapsible()}>
-                <button
-                  type="button"
-                  class="k2-btn k2-ws-collapse"
-                  data-variant="ghost"
-                  data-icon-only=""
-                  aria-controls={`${id}-side`}
-                  aria-expanded={collapsed() ? "false" : "true"}
-                  aria-keyshortcuts="Control+Alt+S Meta+Alt+S"
-                  aria-label={collapsed() ? t().showSidebar : words().hideSidebar}
-                  title={collapsed() ? t().showSidebar : words().hideSidebar}
-                >
-                  <Icon name="layout-sidebar" />
-                </button>
-              </Show>
             </Show>
             {head()}
           </div>

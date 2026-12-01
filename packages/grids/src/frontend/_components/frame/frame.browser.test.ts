@@ -517,8 +517,8 @@ describe("a base home on v2", () => {
       const nav = tab.locator("[data-k2-part=Nav]");
       expect(await nav.getByRole("link", { name: "Übersicht" }).getAttribute("aria-current")).toBe("page");
       // the base, its groups with their places, and Auswertung; no foot, no "All resources", no views
-      // the base's group keeps an empty heading: the switcher stands over it and names the base
-      expect(await nav.locator(".k2-nav-label").allTextContents()).toEqual(["\u00a0", "Annahme", "Lager", "Auswertung"]);
+      // the base's group has no heading: the switcher above it names the base
+      expect(await nav.locator(".k2-nav-label").allTextContents()).toEqual(["Annahme", "Lager", "Auswertung"]);
       expect(await nav.locator(".k2-nav-foot").count()).toBe(0);
       for (const gone of ["Alle Ressourcen", "Bearbeiten", "Einstellungen", "Offene Aufträge"])
         expect(await nav.getByRole("link", { name: gone, exact: true }).count()).toBe(0);
@@ -570,8 +570,8 @@ describe("a base home on v2", () => {
         // the short sidebar of every screen (mockups p-home, p-query, p-table, p-docs): the groups, then Auswertung
         // with the saved queries and the documents counted; no views, no foot
         const nav = tab.locator("[data-k2-part=Nav]");
-        // the base's group keeps an empty heading: the switcher stands over it and names the base
-        expect(await nav.locator(".k2-nav-label").allTextContents()).toEqual(["\u00a0", "Annahme", "Lager", "Auswertung"]);
+        // the base's group has no heading: the switcher above it names the base
+        expect(await nav.locator(".k2-nav-label").allTextContents()).toEqual(["Annahme", "Lager", "Auswertung"]);
         expect(await nav.locator(".k2-nav-foot").count()).toBe(0);
         expect(await nav.getByRole("link", { name: "Offene Aufträge" }).count()).toBe(0);
         const queries = nav.getByRole("link", { name: /^Abfragen/ });
@@ -653,8 +653,8 @@ describe("the base switcher at the top of the sidebar (mockup p-home, “Werksta
           nav.getByRole("link", { name: "Übersicht" }).boundingBox(),
         ]);
         if (!box || !sign || !overview) throw new Error("the switcher, the app's sign or the overview has no box");
-        // 10 px under the app's sign and 8 px over "Übersicht" (the mockup: 12 and 8)
-        expect(Math.round(box.y - (sign.y + sign.height))).toBe(10);
+        // 12 px under the app's sign and 8 px over "Übersicht", as the mockup
+        expect(Math.round(box.y - (sign.y + sign.height))).toBe(12);
         expect(Math.round(overview.y - (box.y + box.height))).toBe(8);
         expect(Math.abs(box.x - overview.x)).toBeLessThan(1);
         expect(Math.abs(box.x + box.width - (overview.x + overview.width))).toBeLessThan(1);

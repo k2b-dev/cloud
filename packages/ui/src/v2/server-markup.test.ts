@@ -419,29 +419,45 @@ test("a Workspace sends its top across the columns in the server's markup, betwe
   expect(without).not.toContain('data-slot="top"');
 });
 
-// The button that puts the sidebar away ends the first Nav's title row, from the server on; a second Nav and a sidebar
-// that cannot go away have none, and the head then keeps its own button for while the sidebar stands.
-test("a collapsible Workspace's first Nav sends the button that puts the sidebar away; nothing else does", async () => {
+// No button puts the sidebar away: the server sends its seam as the one way, named for it, with the state it renders
+// (shut: its grip says 0 and "Eingeklappt"), so nothing changes when the page comes alive.
+test("a Workspace's sidebar collapses by its seam from the server on; no button for it, and collapsible={false} keeps a plain grip", async () => {
   const { Nav } = await import("./components");
-  const nav = (title: string) => createComponent(Nav, { title, icon: "message", groups: [] });
-  const page = (collapsible: boolean) =>
+  const { LocaleProvider } = await import("../intl/locale");
+  const page = (props: { collapsible?: boolean; sidebarCollapsed?: boolean }) =>
     renderToString(() =>
-      createComponent(Workspace, {
-        collapsible,
-        get sidebar() {
-          return [nav("Chat"), nav("Mehr")];
+      createComponent(LocaleProvider, {
+        locale: "de",
+        get children() {
+          return createComponent(Workspace, {
+            ...props,
+            sidebarLabel: "Breite der Seitenleiste",
+            get sidebar() {
+              return createComponent(Nav, { title: "Chat", icon: "message", groups: [] });
+            },
+            children: createComponent(Pane, { label: "Liste", children: "" }),
+          });
         },
-        children: createComponent(Pane, { label: "Liste", children: "" }),
       }),
     );
-  const away = page(true);
-  expect(away.match(/k2-nav-away/g)?.length).toBe(1);
-  expect(away.indexOf("k2-nav-away")).toBeLessThan(away.indexOf("Mehr"));
-  expect(away).toMatch(/data-collapse-in-nav/);
-  expect(away).toMatch(/class="k2-btn k2-nav-away"[^>]*aria-controls="[^"]+-side"/);
-  const stays = page(false);
-  expect(stays).not.toContain("k2-nav-away");
-  expect(stays).not.toContain("data-collapse-in-nav");
+  const open = page({});
+  expect(open).not.toMatch(/k2-nav-away|k2-ws-collapse|data-collapse-in-nav/);
+  expect(open).toMatch(/data-collapsible=""/);
+  expect(open).toMatch(
+    /role="separator"[^>]*aria-label="Seitenleiste – ziehen oder Eingabe zum Einklappen"|aria-label="Seitenleiste – ziehen oder Eingabe zum Einklappen"[^>]*role="separator"/,
+  );
+  expect(open).toMatch(/aria-valuemin="0"/);
+  expect(open).toMatch(/data-min="200"/);
+  const shut = page({ sidebarCollapsed: true });
+  expect(shut).toMatch(/data-collapsed=""/);
+  expect(shut).toContain('aria-label="Seitenleiste – ziehen oder Eingabe zum Ausklappen"');
+  expect(shut).toMatch(/aria-valuenow="0"/);
+  expect(shut).toContain('aria-valuetext="Eingeklappt"');
+  const plain = page({ collapsible: false });
+  expect(plain).not.toContain("data-collapsible");
+  expect(plain).toContain('aria-label="Breite der Seitenleiste"');
+  expect(plain).toMatch(/aria-valuemin="200"/);
+  expect(plain).not.toContain("data-min");
 });
 
 test("Failed writes out the button a `Button` with its icon and words draws, so a change to Button reaches it", async () => {

@@ -34,6 +34,18 @@ export type GripOptions = {
   measure: (grip: HTMLElement) => { now: number; max: number } | undefined;
   /** The boxes whose size changes the column or its room (the column, its neighbours, their row): measured again then. */
   observe: (grip: HTMLElement) => Iterable<Element>;
+  /**
+   * The column also collapses (a workspace's sidebar): dragged below half its minimum it snaps shut, dragged out again it
+   * opens at least at its minimum; Enter toggles it, the arrow past the minimum shuts it and the arrow the other way
+   * opens it. Its width stays while it is shut, so it opens as wide as it was. `measure` answers also while it is shut
+   * (its width 0).
+   */
+  collapse?: {
+    collapsed: Accessor<boolean>;
+    onCollapse: (collapsed: boolean) => void;
+    /** What the grip says of the column while it is shut, such as "Eingeklappt". */
+    text: Accessor<string>;
+  };
 };
 
 /**
@@ -41,7 +53,7 @@ export type GripOptions = {
  * column in px, while the columns around it give way by their own layout. ui-sdk's `bindDrag` follows the pointer
  * (capture, a drag outside the window, Escape puts the width back, no click on release); a lost capture ends the drag
  * where it is. Keys move 8 px (Shift 64), Home and End go to the minimum and the most, Enter and a double click back to
- * the default. The
+ * the default (with `collapse`: Enter shuts and opens the column instead). The
  * arrows and the pointer move the grip the way they point, also in a right-to-left page. `Resizable` does not fit
  * here: it lays out a flex group in percent, and these columns are px widths in a stylesheet, one of them in a table.
  *
@@ -66,7 +78,11 @@ export function useGrip(options: GripOptions) {
   const start = (now: number) => Math.min(options.value(), now);
   // the way the column grows on screen: +1 to the right
   const sign = () => options.direction() * (grip && getComputedStyle(grip).direction === "rtl" ? -1 : 1);
-  const said = () => seen()?.now ?? Math.round(options.value());
+  const shut = () => options.collapse?.collapsed() === true;
+  const said = () => (shut() ? 0 : (seen()?.now ?? Math.round(options.value())));
+  const collapse = (next: boolean) => {
+    if (options.collapse && shut() !== next) options.collapse.onCollapse(next);
+  };
 
   if (!isServer) {
     onMount(() => {
@@ -84,6 +100,17 @@ export function useGrip(options: GripOptions) {
     const now = read();
     if (!now) return;
     const step = (event.shiftKey ? LARGE_STEP_PX : STEP_PX) * sign();
+    if (options.collapse) {
+      const grow = (event.key === "ArrowRight" && step > 0) || (event.key === "ArrowLeft" && step < 0) || event.key === "End";
+      const shrink = (event.key === "ArrowLeft" && step > 0) || (event.key === "ArrowRight" && step < 0);
+      if (event.key === "Enter" || (shut() && grow) || (!shut() && shrink && start(now.now) <= options.min())) {
+        event.preventDefault();
+        collapse(!shut());
+        return;
+      }
+      // a shut column moves only by opening
+      if (shut()) return;
+    }
     let next: number;
     if (event.key === "ArrowLeft") next = start(now.now) - step;
     else if (event.key === "ArrowRight") next = start(now.now) + step;
@@ -101,6 +128,7 @@ export function useGrip(options: GripOptions) {
     if (!now) return;
     event.preventDefault();
     options.onChange(clamp(options.reset(), now.max));
+    collapse(false);
   };
 
   const pointerdown = (event: PointerEvent) => {
@@ -112,7 +140,9 @@ export function useGrip(options: GripOptions) {
     grip.focus({ preventScroll: true });
     const element = grip;
     const before = options.value();
-    const from = start(now.now);
+    const wasShut = shut();
+    // a shut column opens from nothing: the pointer has to carry it past half its minimum
+    const from = wasShut ? 0 : start(now.now);
     const x = event.clientX;
     const way = sign();
     const done = () => {
@@ -129,10 +159,22 @@ export function useGrip(options: GripOptions) {
     setDragging(true);
     stop = bindDrag(element, event, {
       cancelOnEscape: true,
-      onMove: (sample) => options.onChange(clamp(from + (sample.x - x) * way, now.max)),
+      onMove: (sample) => {
+        const px = from + (sample.x - x) * way;
+        if (options.collapse && px < options.min() / 2) {
+          // shut, it keeps the width it had before the drag, to open as wide again
+          options.onChange(before);
+          collapse(true);
+          return;
+        }
+        collapse(false);
+        options.onChange(clamp(px, now.max));
+      },
       onEnd: (_, canceled) => {
         done();
-        if (canceled) options.onChange(before);
+        if (!canceled) return;
+        options.onChange(before);
+        collapse(wasShut);
       },
     });
     element.addEventListener("lostpointercapture", lost);
@@ -148,8 +190,12 @@ export function useGrip(options: GripOptions) {
       return options.label();
     },
     "aria-orientation": "vertical" as const,
+    // a column that shuts goes down to 0; its own minimum stays for a grip the server rendered (`attachWorkspace`)
     get "aria-valuemin"() {
-      return options.min();
+      return options.collapse ? 0 : options.min();
+    },
+    get "data-min"() {
+      return options.collapse ? options.min() : undefined;
     },
     get "aria-valuenow"() {
       return said();
@@ -158,7 +204,7 @@ export function useGrip(options: GripOptions) {
       return seen()?.max;
     },
     get "aria-valuetext"() {
-      return t().width({ px: said() });
+      return shut() ? options.collapse?.text() : t().width({ px: said() });
     },
     get "data-dragging"() {
       return dragging() ? "" : undefined;

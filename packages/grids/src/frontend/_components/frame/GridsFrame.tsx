@@ -94,9 +94,9 @@ export default function GridsFrame(props: GridsFrameProps) {
       <V2WorkspaceNavigation label={props.state.base.name} groups={nav.menuGroups()} switcher={switcher.phone} />
       <Workspace
         sidebar={
-          // Search and New as two icon buttons at the top of the sidebar, in the row of the app's name, and under it the
-          // base switcher (mockup p-home, "Werkstatt ⇅") over the base's group: a drawing of its own with no height
-          // (styles/grids-frame.css), first in the markup, so the keyboard reaches them first
+          // Search and New as two icon buttons at the top of the sidebar, in the row of the app's name: a drawing of its
+          // own with no height (styles/grids-frame.css), first in the markup, so the keyboard reaches them first; under
+          // the name the base switcher (mockup p-home, "Werkstatt ⇅"), the Nav's `switcher`
           <>
             <Canvas label={t().navActions}>
               <div class="gp-navtop">
@@ -129,30 +129,38 @@ export default function GridsFrame(props: GridsFrameProps) {
                   )}
                 </Show>
               </div>
-              {/* the others are read when a pointer or the focus reaches the switcher, not with the page; the focus
-                  walking its open menu asks for nothing (a failed read would start again under the pointer) */}
-              <div
-                class="gp-switch"
-                onPointerEnter={() => void switcher.load()}
-                onFocusIn={(event) => {
-                  if (!(event.target instanceof Element && event.target.closest("[role=menu]"))) void switcher.load();
-                }}
-              >
-                <Menu items={switcher.entries(nav.baseWays())}>
-                  <span class="gp-sw">
-                    <span class="gp-mark gp-m24" style={sign.color ? { "--c": sign.color } : undefined}>
-                      <Icon name={sign.icon} />
-                    </span>
-                    {/* k2b-ui gap: a Menu with words takes no other name (`label`), so the name is written out here */}
-                    <span class="gp-sr">{t().switchBase({ name: props.state.base.name })}</span>
-                    <span class="gp-sw-nm" aria-hidden="true">
-                      {props.state.base.name}
-                    </span>
-                  </span>
-                </Menu>
-              </div>
             </Canvas>
-            <Nav title={t().sidebar} icon="table" groups={nav.groups()} />
+            <Nav
+              title={t().sidebar}
+              icon="table"
+              switcher={
+                <Canvas label={t().switchBase({ name: props.state.base.name })}>
+                  {/* the others are read when a pointer or the focus reaches the switcher, not with the page; the focus
+                      walking its open menu asks for nothing (a failed read would start again under the pointer) */}
+                  <div
+                    class="gp-switch"
+                    onPointerEnter={() => void switcher.load()}
+                    onFocusIn={(event) => {
+                      if (!(event.target instanceof Element && event.target.closest("[role=menu]"))) void switcher.load();
+                    }}
+                  >
+                    <Menu items={switcher.entries(nav.baseWays())}>
+                      <span class="gp-sw">
+                        <span class="gp-mark gp-m24" style={sign.color ? { "--c": sign.color } : undefined}>
+                          <Icon name={sign.icon} />
+                        </span>
+                        {/* k2b-ui gap: a Menu with words takes no other name (`label`), so the name is written out here */}
+                        <span class="gp-sr">{t().switchBase({ name: props.state.base.name })}</span>
+                        <span class="gp-sw-nm" aria-hidden="true">
+                          {props.state.base.name}
+                        </span>
+                      </span>
+                    </Menu>
+                  </div>
+                </Canvas>
+              }
+              groups={nav.groups()}
+            />
           </>
         }
         sidebarLabel={t().sidebarWidth}
