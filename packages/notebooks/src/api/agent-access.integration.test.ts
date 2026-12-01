@@ -121,7 +121,7 @@ suite("Notebooks REST access for standalone agents", () => {
       expect(graphResponse.status).toBe(200);
       const graph = (await graphResponse.json()) as { data: { nodes: Record<string, unknown>[]; edges: unknown[] } };
       const node = graph.data.nodes[0]!;
-      expect(Object.keys(node).sort()).toEqual(["id", "inDegree", "parentId", "position", "title", "updatedAt"]);
+      expect(Object.keys(node).sort()).toEqual(["icon", "id", "inDegree", "parentId", "position", "title", "updatedAt"]);
       expect(node.id).toBe(note.data.shortId);
       expect(typeof node.title).toBe("string");
       expect(typeof node.inDegree).toBe("number");

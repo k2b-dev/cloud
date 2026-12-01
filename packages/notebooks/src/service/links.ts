@@ -45,6 +45,8 @@ export type GraphNode = {
   position: number;
   /** Last change as an ISO timestamp. */
   updatedAt: string;
+  /** The note's symbol (lib/note-appearance.ts), or none. */
+  icon?: string | null;
 };
 
 export type GraphEdge = {
@@ -378,7 +380,15 @@ export const listNoteRelations = async (params: {
 // Graph view
 // ==========================
 
-type GraphNoteRow = { id: string; short_id: string; title: string; parent_short_id: string | null; position: number; updated_at: Date };
+type GraphNoteRow = {
+  id: string;
+  short_id: string;
+  title: string;
+  parent_short_id: string | null;
+  position: number;
+  updated_at: Date;
+  icon: string | null;
+};
 type GraphLinkRow = { source_note_id: string; target_note_id: string };
 
 /**
@@ -421,10 +431,8 @@ const readGraphLinks = (links: GraphLinkRow[], notes: Array<Pick<GraphNoteRow, "
 export const buildNotebookGraph = async (params: { notebookId: string }): Promise<NoteGraph> => {
   const { notebookId } = params;
 
-  const noteRows = await sql<
-    { id: string; short_id: string; title: string; parent_short_id: string | null; position: number; updated_at: Date }[]
-  >`
-    SELECT n.id, n.short_id, n.title, p.short_id AS parent_short_id, n.position, n.updated_at
+  const noteRows = await sql<GraphNoteRow[]>`
+    SELECT n.id, n.short_id, n.title, p.short_id AS parent_short_id, n.position, n.updated_at, n.icon
     FROM notebooks.notes n
     LEFT JOIN notebooks.notes p ON p.id = n.parent_id AND p.notebook_id = n.notebook_id
     WHERE n.notebook_id = ${notebookId}::uuid
@@ -447,6 +455,7 @@ export const buildNotebookGraph = async (params: { notebookId: string }): Promis
       parentId: n.parent_short_id,
       position: n.position,
       updatedAt: n.updated_at.toISOString(),
+      icon: n.icon,
     })),
     edges,
   };
@@ -509,7 +518,7 @@ export const buildNotebookGraphAround = async (params: { notebookId: string; not
   const idArray = sql.array([...included], "UUID");
   const [noteRows, linkRows, inRows] = await Promise.all([
     sql<GraphNoteRow[]>`
-      SELECT n.id, n.short_id, n.title, p.short_id AS parent_short_id, n.position, n.updated_at
+      SELECT n.id, n.short_id, n.title, p.short_id AS parent_short_id, n.position, n.updated_at, n.icon
       FROM notebooks.notes n
       LEFT JOIN notebooks.notes p ON p.id = n.parent_id AND p.notebook_id = n.notebook_id
       WHERE n.id = ANY(${idArray}) AND n.notebook_id = ${notebookId}::uuid
@@ -539,6 +548,7 @@ export const buildNotebookGraphAround = async (params: { notebookId: string; not
       parentId: n.parent_short_id,
       position: n.position,
       updatedAt: n.updated_at.toISOString(),
+      icon: n.icon,
     })),
     edges: readGraphLinks(linkRows, noteRows).edges,
     scope: { around, total: params.total },

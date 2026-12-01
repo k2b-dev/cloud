@@ -46,6 +46,24 @@ const ROW_DE: Record<CodePolicyRow, [string, string]> = {
   owner_data: ["Daten des Besitzers für Mitglieder", "zeigt allen Mitgliedern, die die Seite öffnen, Daten mit den Rechten des Besitzers"],
 };
 
+/** What follows from allowing a row without a person, in one or two sentences (mockup cloud-dev/code-admin v13 `#policy`). */
+const POLICY_CONSEQUENCE_EN: Partial<Record<CodePolicyRow, string>> = {
+  owner_data: "Members see data on the page with the owner's rights, also data they may not open themselves.",
+  public_routes: "Anyone with the link opens the page without signing in and can send input.",
+  internet:
+    "The automation calls outside addresses. Everything it may read, it can send there. Each approval covers only the addresses the version names.",
+  ai: "The automation asks Gustav. That costs money and counts against the AI budget.",
+  ai_chat_you: "Writes into its person's chat, from a reserved daily budget.",
+};
+const POLICY_CONSEQUENCE_DE: Partial<Record<CodePolicyRow, string>> = {
+  owner_data: "Mitglieder sehen auf der Seite Daten mit den Rechten des Besitzers, auch solche, die sie selbst nicht öffnen dürfen.",
+  public_routes: "Jeder mit dem Link öffnet die Seite ohne Anmeldung und kann Eingaben schicken.",
+  internet:
+    "Die Automation ruft fremde Adressen auf. Alles, was sie lesen darf, kann sie dorthin senden. Jede Freigabe gilt nur für die Adressen, die die Version nennt.",
+  ai: "Die Automation fragt Gustav. Das kostet und zählt auf das KI-Budget.",
+  ai_chat_you: "Schreibt in den Chat ihrer Person, aus einem reservierten Tagesbudget.",
+};
+
 export const codeAdminMessages = i18n.define({
   baseLocale: "en",
   messages: {
@@ -68,12 +86,13 @@ export const codeAdminMessages = i18n.define({
       cleanup: "Cleanup",
       limits: "Limits",
       runners: "Runners",
-      pause: "Pause",
-      resume: "Resume",
-      pauseTitle: ({ title }: { title: string }) => `Pause ${title}?`,
-      resumeTitle: ({ title }: { title: string }) => `Resume ${title}?`,
-      pauseBody: "The active version stops running. Events during the pause are not replayed. Its editors see who paused it.",
-      resumeBody: "The active version runs again if the current policy still allows its approval.",
+      pause: "Pause automations",
+      resume: "Resume automations",
+      pauseTitle: ({ title }: { title: string }) => `Pause automations of ${title}?`,
+      resumeTitle: ({ title }: { title: string }) => `Resume automations of ${title}?`,
+      pauseBody:
+        "Schedules and events stop. Pages remain reachable. Events during the pause are not replayed. Its editors see who paused it.",
+      resumeBody: "Automations resume if the current policy still allows the active version's approval.",
       resumeRefused: "Not resumed: the active version needs a new approval under the current policy.",
       resumeForbidden:
         "Not resumed: the current policy forbids a classification of the active version (“Never”). Change the policy or the Code.",
@@ -134,12 +153,10 @@ export const codeAdminMessages = i18n.define({
       signOutFailed: "Could not finish signing out. Reload to check your current sign-in, or try signing out again.",
       reload: "Reload",
       decidedBy: ({ who, when }: { who: string; when: string }) => `${who} · ${when}`,
-      automationCount: ({ n }: N) => (n === 1 ? "1 automation" : `${EN(n)} automations`),
       alwaysHuman: "Always needs a person",
       alwaysHumanSub: "These never run unattended. This cannot change.",
       policyUnknownTitle: "Cloud does not know yet whether the policy was saved.",
       checkState: "Check state",
-      whatChanges: "What changes",
       pausesNone: "No automation pauses.",
       pausesNamed: ({ n }: N) =>
         n === 1 ? "1 automation pauses until you approve its version:" : `${n} automations pause until you approve their version:`,
@@ -147,8 +164,6 @@ export const codeAdminMessages = i18n.define({
       // Policy
       policyLead:
         "What automations may do without a person. The policy never extends permissions: an automation may do at most what its person may.",
-      appliesToAll: "Applies to everyone without a group rule",
-      lastChange: ({ who, when }: { who: string; when: string }) => `Last changed by ${who}, ${when}`,
       presetOff: "Off",
       presetOffSub: "No automation runs without a person",
       presetAdmin: "Admin approval",
@@ -158,14 +173,24 @@ export const codeAdminMessages = i18n.define({
       presetCustom: "Custom",
       presetCustomSub: "You set every row",
       presets: "Preset",
+      grpPages: "Pages",
+      grpNetAi: "Network and AI",
+      grpReadChange: "Reading and changing",
+      rowsCount: ({ n }: N) => (n === 1 ? "1 row" : `${EN(n)} rows`),
+      show: "Show",
+      hide: "Hide",
+      presetsNote: "Applies to everyone without a group rule. Groups differ from it under",
+      groupWord: "Group",
+      defaultIs: ({ value }: { value: string }) => `Default: ${value}`,
+      groupAppNote: "Code of an app or a place uses only the default and vetoes, no group rules.",
+      recentChanges: "Recently changed",
+      policyConsequence: ({ row }: Row) => POLICY_CONSEQUENCE_EN[row] ?? `e.g. ${ROW_EN[row][1]}`,
       grpRead: "Reading",
       grpSilent: "Changes something without asking",
       grpAsk: "Would otherwise ask",
       grpAiNet: "Goes outside",
       rowLabel: ({ row }: Row) => ROW_EN[row][0],
       // Rows that go outside describe what they do; the others give examples.
-      rowExample: ({ row }: Row) =>
-        row === "ai" || row === "internet" || row === "public_routes" || row === "owner_data" ? ROW_EN[row][1] : `e.g. ${ROW_EN[row][1]}`,
       usage: ({ n }: N) => (n === 0 ? "not used" : n === 1 ? "1 Code" : `${n} Code`),
       value: ({ value }: { value: CodePolicyValue }) => ({ automatic: "Automatic", admin: "Admin approval", never: "Never" })[value],
       inherit: "As default",
@@ -196,7 +221,7 @@ export const codeAdminMessages = i18n.define({
       addGroup: "Add group",
       searchGroup: "Search group",
       groupLead:
-        "Personal Code follows the group of its person. A subgroup wins over its parent group; between peer groups the stricter rule wins. “Never” always applies. Code of a resource or app uses only the default and vetoes.",
+        "Personal Code follows the group of its person. A subgroup wins over its parent group; between peer groups the stricter rule wins. “Never” always applies.",
       noGroupsSub: "Add a group to give it stricter or looser rules than the default.",
       chooseGroup: "Choose a group to see its rules.",
       // Effective
@@ -230,6 +255,7 @@ export const codeAdminMessages = i18n.define({
           waiting: "Waiting for approval",
         })[s] ?? s,
       pausedPolicy: "Paused: policy",
+      pausedManual: ({ name }: { name: string | null }) => (name ? `Automations paused (${name})` : "Automations paused"),
       pausedRevoked: "Paused: approval revoked",
       pausedOwner: "Paused: owner not found",
       lastRun: ({ when }: { when: string }) => `last run ${when}`,
@@ -360,7 +386,6 @@ export const codeAdminMessages = i18n.define({
       databaseUnavailable: "Size unknown: the database cannot be reached right now.",
       mbOf: ({ used, limit }: { used: string; limit: string }) => `${used} of ${limit} MB`,
       ownerCapacity: "Owner's capacity",
-      presetInForce: ({ preset }: { preset: string }) => `Preset “${preset}” applies`,
       group: "Group",
       groupNew: "New group rules",
       rules: "Rules",
@@ -414,13 +439,13 @@ export const codeAdminMessages = i18n.define({
       cleanup: "Aufräumen",
       limits: "Grenzen",
       runners: "Runner",
-      pause: "Pausieren",
-      resume: "Fortsetzen",
-      pauseTitle: ({ title }: { title: string }) => `${title} pausieren?`,
-      resumeTitle: ({ title }: { title: string }) => `${title} fortsetzen?`,
+      pause: "Automationen pausieren",
+      resume: "Automationen fortsetzen",
+      pauseTitle: ({ title }: { title: string }) => `Automationen von ${title} pausieren?`,
+      resumeTitle: ({ title }: { title: string }) => `Automationen von ${title} fortsetzen?`,
       pauseBody:
-        "Die aktive Version läuft nicht mehr. Ereignisse in der Pause holt Cloud nicht nach. Die Bearbeitenden sehen, wer pausiert hat.",
-      resumeBody: "Die aktive Version läuft wieder, wenn die aktuelle Richtlinie ihre Freigabe noch erlaubt.",
+        "Zeitpläne und Ereignisse stoppen. Die Seiten bleiben erreichbar. Ereignisse in der Pause holt Cloud nicht nach. Die Bearbeitenden sehen, wer pausiert hat.",
+      resumeBody: "Die Automationen laufen wieder, wenn die aktuelle Richtlinie die Freigabe der aktiven Version noch erlaubt.",
       resumeRefused: "Nicht fortgesetzt: Die aktive Version braucht unter der aktuellen Richtlinie eine neue Freigabe.",
       resumeForbidden:
         "Nicht fortgesetzt: Die aktuelle Richtlinie verbietet eine Einstufung der aktiven Version („Nie“). Ändere die Richtlinie oder den Code.",
@@ -481,12 +506,10 @@ export const codeAdminMessages = i18n.define({
         "Das Abmelden konnte nicht abgeschlossen werden. Lade neu, um deine aktuelle Anmeldung zu prüfen, oder versuche das Abmelden erneut.",
       reload: "Neu laden",
       decidedBy: ({ who, when }: { who: string; when: string }) => `${who} · ${when}`,
-      automationCount: ({ n }) => (n === 1 ? "1 Automation" : `${DE(n)} Automationen`),
       alwaysHuman: "Braucht immer einen Menschen",
       alwaysHumanSub: "Diese Dinge laufen nie unbeaufsichtigt. Das lässt sich nicht ändern.",
       policyUnknownTitle: "Cloud weiß noch nicht, ob die Richtlinie gespeichert ist.",
       checkState: "Stand prüfen",
-      whatChanges: "Was sich ändert",
       pausesNone: "Keine Automation wird pausiert.",
       pausesNamed: ({ n }) =>
         n === 1
@@ -495,8 +518,6 @@ export const codeAdminMessages = i18n.define({
       saveAndPause: ({ n }) => `Speichern und ${n} pausieren`,
       policyLead:
         "Was Automationen ohne Menschen tun dürfen. Die Richtlinie erweitert nie Rechte: Eine Automation darf höchstens, was ihre Person darf.",
-      appliesToAll: "Gilt für alle, die keine Gruppenregel haben",
-      lastChange: ({ who, when }: { who: string; when: string }) => `Zuletzt geändert von ${who}, ${when}`,
       presetOff: "Aus",
       presetOffSub: "Keine Automation läuft ohne Menschen",
       presetAdmin: "Admin gibt frei",
@@ -506,13 +527,23 @@ export const codeAdminMessages = i18n.define({
       presetCustom: "Eigene",
       presetCustomSub: "Du legst jede Zeile fest",
       presets: "Voreinstellung",
+      grpPages: "Seiten",
+      grpNetAi: "Netz und KI",
+      grpReadChange: "Lesen und Ändern",
+      rowsCount: ({ n }: N) => (n === 1 ? "1 Zeile" : `${DE(n)} Zeilen`),
+      show: "Anzeigen",
+      hide: "Ausblenden",
+      presetsNote: "Gilt für alle, die keine Gruppenregel haben. Gruppen weichen davon ab unter",
+      groupWord: "Gruppe",
+      defaultIs: ({ value }: { value: string }) => `Standard: ${value}`,
+      groupAppNote: "Code einer App oder eines Ortes nutzt nur den Standard und Verbote, keine Gruppenregeln.",
+      recentChanges: "Zuletzt geändert",
+      policyConsequence: ({ row }: Row) => POLICY_CONSEQUENCE_DE[row] ?? `z. B. ${ROW_DE[row][1]}`,
       grpRead: "Lesen",
       grpSilent: "Ändert etwas, ohne zu fragen",
       grpAsk: "Fragt sonst nach",
       grpAiNet: "Geht nach außen",
       rowLabel: ({ row }: Row) => ROW_DE[row][0],
-      rowExample: ({ row }: Row) =>
-        row === "ai" || row === "internet" || row === "public_routes" || row === "owner_data" ? ROW_DE[row][1] : `z. B. ${ROW_DE[row][1]}`,
       usage: ({ n }: N) => (n === 0 ? "nicht genutzt" : n === 1 ? "1 Code" : `${n} Code`),
       value: ({ value }: { value: CodePolicyValue }) => ({ automatic: "Automatisch", admin: "Admin gibt frei", never: "Nie" })[value],
       inherit: "Wie Standard",
@@ -541,7 +572,7 @@ export const codeAdminMessages = i18n.define({
       addGroup: "Gruppe hinzufügen",
       searchGroup: "Gruppe suchen",
       groupLead:
-        "Persönlicher Code folgt der Gruppe seiner Person. Eine Untergruppe geht vor ihrer Obergruppe; bei gleichrangigen Gruppen gilt die strengere Regel. „Nie“ gilt immer. Code einer Ressource oder App nutzt nur den Standard und Verbote.",
+        "Persönlicher Code folgt der Gruppe seiner Person. Eine Untergruppe geht vor ihrer Obergruppe; bei gleichrangigen Gruppen gilt die strengere Regel. „Nie“ gilt immer.",
       noGroupsSub: "Füge eine Gruppe hinzu, um ihr strengere oder lockerere Regeln als der Standard zu geben.",
       chooseGroup: "Wähle eine Gruppe, um ihre Regeln zu sehen.",
       searchPerson: "Person suchen",
@@ -573,6 +604,7 @@ export const codeAdminMessages = i18n.define({
           waiting: "Wartet auf Freigabe",
         })[s] ?? s,
       pausedPolicy: "Pausiert: Richtlinie",
+      pausedManual: ({ name }) => (name ? `Automationen pausiert (${name})` : "Automationen pausiert"),
       pausedRevoked: "Pausiert: Freigabe widerrufen",
       pausedOwner: "Pausiert: Besitzer nicht gefunden",
       lastRun: ({ when }: { when: string }) => `letzter Lauf ${when}`,
@@ -700,7 +732,6 @@ export const codeAdminMessages = i18n.define({
       databaseUnavailable: "Größe unbekannt: Die Datenbank ist gerade nicht erreichbar.",
       mbOf: ({ used, limit }) => `${used} von ${limit} MB`,
       ownerCapacity: "Kontingent des Besitzers",
-      presetInForce: ({ preset }) => `Voreinstellung „${preset}“ gilt`,
       group: "Gruppe",
       groupNew: "Neue Gruppenregeln",
       rules: "Regeln",

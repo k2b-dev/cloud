@@ -29,6 +29,7 @@ const buttonName = (button: HTMLButtonElement) =>
     .map((id) => button.ownerDocument.getElementById(id)?.textContent ?? "")
     .join(" ");
 const initial: PublicShare = {
+  sharedBy: "Jonas Kern",
   kind: "download",
   title: "Shared",
   note: null,

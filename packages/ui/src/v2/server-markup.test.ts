@@ -553,3 +553,33 @@ test("a table with a phone form sends both forms from the server, so the first p
   expect(markup).toContain('class="k2-table-scroll"');
   expect(phone.match(/data-k2-part="Row"/g)?.length).toBe(2);
 });
+
+// A detail that opens as a sheet on the phone is one on the server's page already (v2.css draws it from these marks),
+// so nothing moves when the page wakes; its way back is no part `Back` a shell would take into its bar.
+test("a detail with phone sheet sends its marks on the server, and its way back is no part Back", () => {
+  const sheet = renderToString(() =>
+    createComponent(Pane, {
+      detail: true,
+      phone: "sheet",
+      label: "Details",
+      back: { label: "Notiz", href: "/note" },
+      get head() {
+        return createComponent(Text, { children: "Wareneingang" });
+      },
+      children: createComponent(Text, { children: "Inhalt" }),
+    }),
+  );
+  expect(sheet).toMatch(/data-phone="sheet"/);
+  expect(sheet).toMatch(/data-sheet-head/);
+  expect(sheet).not.toContain('data-k2-part="Back"');
+  const page = renderToString(() =>
+    createComponent(Pane, {
+      detail: true,
+      label: "Details",
+      back: { label: "Notiz", href: "/note" },
+      children: createComponent(Text, { children: "Inhalt" }),
+    }),
+  );
+  expect(page).not.toContain("data-phone");
+  expect(page).toContain('data-k2-part="Back"');
+});

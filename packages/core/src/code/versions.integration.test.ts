@@ -42,7 +42,7 @@ import type { CoreNotificationSender } from "../notifications";
 import type { CodeContext } from "./access";
 import * as access from "./access";
 import { processCodeActivation } from "./activation";
-import { readCodeAdminApproval } from "./admin";
+import { listCodeAdminCodes, readCodeAdminApproval } from "./admin";
 import { codeAuthoringServices } from "./authoring";
 import * as authoringChecks from "./authoring-check";
 import { codeAuthoringContracts } from "./authoring-contracts";
@@ -1134,7 +1134,8 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     } finally {
       rmSync(renderRoot, { recursive: true, force: true });
     }
-    await sql`UPDATE code.codes SET state='paused' WHERE id=${code.id}`;
+    await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${code.id}`;
+    await expect(codeRequestVersion(code.id)).rejects.toMatchObject({ code: "code_route_not_found" });
     // Relaxing policy cannot restore a revoked immutable version's authority.
     await sql`UPDATE code.policy_rules SET value='automatic' WHERE group_id IS NULL AND row IN ('silent_shared','public_routes')`;
     await expect(sql.begin((tx) => requireCodeVersionApproval(code, version.version.id, tx))).rejects.toMatchObject({
@@ -2039,7 +2040,10 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       null;
     await sql`UPDATE auth.users SET display_name='Lena' WHERE id=${authorId}::uuid`;
     try {
-      expect((await readCode(code.id, author)).code.pausedBy).toEqual({ name: "Lena" });
+      expect((await readCode(code.id, author)).code.pausedBy).toEqual({ name: "Lena", isYou: true });
+      expect((await listCodeAdminCodes({ status: "paused" }, reviewer)).items).toContainEqual(
+        expect.objectContaining({ id: code.id, status: "paused", pauseReason: "manual", pausedByName: "Lena" }),
+      );
     } finally {
       await sql`UPDATE auth.users SET display_name=${originalName} WHERE id=${authorId}::uuid`;
     }

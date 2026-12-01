@@ -28,6 +28,7 @@ const SCREENS = [
   "document-markdown",
   "document-result",
   "markdown-pdf",
+  "image-converter",
 ];
 const shots = process.env.CLOUD_TOOLS_SHOTS;
 type Browser = Awaited<ReturnType<typeof launchBrowser>>;

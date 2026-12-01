@@ -405,6 +405,17 @@ skips the shown page, links inside `data-nav-prefetch="off"`, `Link`s with
 `onNavigate`, and data saver or 2G connections. Early requests send
 `Purpose: prefetch`.
 
+`refreshCurrentPath()` with an installed swap and the page in scope is a soft
+refresh: it updates the shown column in place, without a history entry, and
+keeps scroll, focus, open dialogs and every island whose props did not change.
+Elements with `data-key` are records: they match by key and move with their
+nodes. An island that holds work never renders again; in a keyed record it
+keeps its older data. When unsaved work would be lost or could move into
+another record, the refresh is deferred, `window` receives
+`ssr:nav-refresh-deferred`, and nav refreshes by itself once the work ends. It
+resolves with `"refreshed"`, `"deferred"`, or `"loaded"`, drops the early
+request of a pressed link, and a failure loads the document once.
+
 Any failure loads the requested URL once as a document and leaves the old
 column untouched until then. Right before, `window` receives `ssr:nav-fallback`
 with `detail: { reason, url, status? }`; `reason` is a stable code (`network`,
@@ -586,7 +597,8 @@ checks.
 
 Document loads never ask: native links, `data-nav-document`, out-of-scope
 URLs, missing shells, `navigateTo()`, `documentNavigate()`, and
-`refreshCurrentPath()`. Island-owned `Link` navigation with `onNavigate`,
+`refreshCurrentPath()` outside a swap scope. A soft refresh does not ask
+either: it keeps unsaved input. Island-owned `Link` navigation with `onNavigate`,
 `navigate()`, raw history writes, and same-page popstates are not swaps.
 bfcache `pageshow` swaps, further traversals during a pending cross-page
 traversal, and fragment claims that continue one do not ask again.
