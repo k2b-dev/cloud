@@ -2637,6 +2637,7 @@ describePart("cards", "Spaces Kanban cards", () => {
             const card = reactionCard(page, id);
             await page.mouse.move(0, 0);
             await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
+            await settled(page);
             const contentBoxes = () =>
               card.evaluate((element) => {
                 const card = element.getBoundingClientRect();
