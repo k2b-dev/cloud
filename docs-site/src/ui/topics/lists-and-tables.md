@@ -8,6 +8,8 @@ Many things of one kind. Use a `List` when each entry reads as a line of text, a
 
 Each line shares one text baseline across its cells and end; icons centre on the text, and lead marks stay centred beside multi-line cells. Keep a row to at most two type styles (font, size, weight); colour carries quiet and state inside them, and an accent is colour OR weight, never both. Codes such as `B-05-1` use the row font with tabular figures; units keep its size, only quiet. Reserve monospace for a `Facts` value read or copied sign by sign. Give names and codes room, wrap at word boundaries or hide a lesser column on narrow widths; never cut them mid-word.
 
+Quiet status chips inherit the row's weight, including warning and failure states in `Row states`. Their colour and mark carry the state, so they add no third type style.
+
 ## A table to compare
 
 Open invoices with a status row: the lead says how many, the figures follow, the filter sits at the end. Each row opens its invoice and has one deed. Switch the state: empty, loading and failed stand where the rows would stand, and nothing above them moves.
@@ -19,6 +21,8 @@ Open invoices with a status row: the lead says how many, the figures follow, the
 Sources of Pulse: two-line rows, the open one tinted, its detail beside the list. The open entry is in the address, so reload and back show the same. On the phone the detail leaves and an entry opens as its own page.
 
 <Example recipe="list-detail" height="560" default="Open" />
+
+`Row select={{ selected, mode: "tint" }}` marks the row currently chosen for pairing with the selection tint and `aria-current`, without a checkbox or selection keys; the application owns changing the choice.
 
 ## Folders as a tree
 
@@ -39,6 +43,8 @@ Files with its folder tree: the sidebar's `Nav` group takes a `tree`, the table 
 - People compare values down a column: amounts, dates, states.
 - They sort by a column, select many rows or group them.
 - On the phone it becomes two-line rows (`phone`).
+
+`Chip amount="in"` shows text on the surface, `amount="out"` secondary text on n100; both keep a neutral control border and direction arrow, with the sign supplied in the text, for one amount in a head or headline.
 
 ## Parts
 

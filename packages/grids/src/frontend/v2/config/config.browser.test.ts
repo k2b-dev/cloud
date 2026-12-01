@@ -47,6 +47,31 @@ describe("Konfiguration › Felder", () => {
       }
   }, 120_000);
 
+  test("long editor labels stay inside their label column", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await openV2(view, `${RECHNUNGEN}?field=positionen`);
+      try {
+        const label = tab.locator(".gv-ef-l").first();
+        await label.evaluate((element) => {
+          element.textContent = "W".repeat(60);
+        });
+        expect(
+          await label.evaluate((element) => {
+            const box = element.getBoundingClientRect();
+            const control = element.nextElementSibling!.getBoundingClientRect();
+            const text = document.createRange();
+            text.selectNodeContents(element);
+            const drawn = text.getBoundingClientRect();
+            return drawn.right <= box.right + 0.5 && (box.right <= control.left + 0.5 || box.bottom <= control.top + 0.5);
+          }),
+        ).toBe(true);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 120_000);
+
   test("a field opens in place and in the address; back closes it; the list shows its type in words", async () => {
     const { context, tab, errors } = await openV2(wide, RECHNUNGEN);
     try {

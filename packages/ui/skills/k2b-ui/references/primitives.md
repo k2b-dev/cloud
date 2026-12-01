@@ -240,7 +240,7 @@ cuts, from its start, until the fold takes over.
 A block of free height with one line below. `tone`: `note`, `ai`, `yours`,
 `bad`, `warn`, `app` (the app's tint, for the one statement that belongs to
 it, such as a hero without a picture above it) (meaning only). Holds `Text`, `Row`, `Prose`, `Tiles`,
-fields. A message in a thread is one `Band`. `print`: the band alone prints,
+fields. An email message in a reader is one `Band`; chat bubbles follow `conversations.tsx`. `print`: the band alone prints,
 without the page around it and without a script, such as a legal text.
 
 ### Cells and Cells.Cell
@@ -415,8 +415,12 @@ clear line (`--k2-hairline`) only separates two things: a head and its
 content, a list and its detail, one section and the next. `ListGroup`
 (`label`, `count`) stands between rows of one long list in parts of one
 kind ("Heute 20", "Personen 14"): a head in the row's type with its count
-quiet beside it, the clear line and 16 px of air above it, no line under it
-(rule 9). Parts read on their own are `Section`s. A `Row`:
+quiet beside it, the clear line and no line under it. The current CSS has
+16/6 padding around its 20 px line plus a 1 px border (43 px); the first
+head is 38 px, with 12 px top padding and no border. It has no fixed-height
+or action prop. Mockups keep heads at 43 px with quiet text-link actions
+only and measure text-edge ratios (look rule 6); name these port gaps.
+Parts read on their own are `Section`s. A `Row`:
 
 - `lines`: 1–3 texts. 1 line 40 px, 2 lines 52 px (second quiet), 3 lines
   72 px (mail: sender, subject, preview).
@@ -475,6 +479,7 @@ quiet beside it, the clear line and 16 px of air above it, no line under it
   key says: `nowIndex(keys, now)` is the index of the first row after now
   (the list's length when all are earlier). Assistive technology hears it as
   an entry "Jetzt, 10:40".
+- `select: { selected, mode: "tint" }`: the row currently chosen for pairing, with the selection tint and `aria-current`, without a checkbox, selection keys or `onChange`.
 - `select: { selected, onChange(selected, { range }), active? }`: the row
   can be chosen (pair it with `StatusRow select` and `selection`). Give it
   to every row that can be chosen, always. A box named by the title stands
@@ -562,7 +567,7 @@ with the quiet line, the column head with the clear one). A column: `title`, `ce
 returning one value or `{ lines: [line, quietLine] }`, `align: "end"` for
 numbers and amounts, `width={{ min, default }}` (exactly that wide, cut text
 never widens it, a grip in the head that a drag or the keys move; it shows while the head is under the pointer or holds the focus, and while dragged; on touch screens it stays, and after a touch on the head it takes a 44 px target; `{ fixed }`: one width, no grip), `wrap` (one text column may take 3
-lines), `drop` (leaves on the phone), `sort` (its head is pressed to sort:
+lines; no two-line maximum prop), `drop` (leaves on the phone), `sort` (its head is pressed to sort:
 `{ href }` to the page sorted so, with `onNavigate` to open it in place, or
 `{ onSort }` for a deed). The phone rows have no heads: a sort given by
 `href` stays in the address there; offer another order on the phone in the
@@ -714,11 +719,15 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
   `open` (a hollow ring: not yet or closed now, "Öffnet Sa. um 10:00"),
   `running` (a blue ring that turns, still for less motion: "Läuft").
   Colour stays for state only; "Pausiert" is `warn` or `open`.
+  `amount="in"` uses text on the surface; `"out"` uses secondary text on n100, both with a control border and direction arrow; supply the sign in the text, for one amount in a head or headline.
   With `status`, `quiet` drops the tinted round: the dot in the colour of
   the state and its word, on the chip's height. A state that asks for
   nothing keeps its word in the ink of the text ("● Aktiv"); `warn` and
-  `bad` colour their word too, in 500 ("● Dringend"). Use it for a column of states in a dense table or list, where a
-  chip on every line is too loud.
+  `bad` colour their word too, keeping the row's weight ("● Dringend"). Colour and mark carry the state. Use it for a column of states in a dense table or list, where a
+  chip on every line is too loud. `amount="in"` / `"out"` is for one
+  amount in a head or headline, never per table row: use a plain tabular
+  number there. Both directions currently share AI plum, with different
+  arrows; there is no direction colour prop.
 - `Progress`: `value`, `of`, `label` ("Arbeitstag 5 von 22"), `status`
   (`warn` almost full, `bad` full: the bar says it in colour too, beside the
   chip or words that say why).
@@ -866,7 +875,12 @@ screens. Compact buttons keep 28 px.
   such as "Sekunden", or "optional"), `action` (one quiet deed at the end
   of the label line instead, such as "Auf Standard zurücksetzen"; the field
   keeps its height), one control as child. `Field.Row`
-  puts fields side by side (one column on the phone). `required` keeps the
+  puts fields side by side (one column on the phone). Labels of `Field`
+  and `Setting` wrap to at most two lines, breaking a long token only when
+  necessary, then end in an ellipsis. The complete label stays the control’s
+  name through its native label or `aria-labelledby`. String labels supply
+  their title hint; for inline JSX, pass plain text as `labelText` so the hint
+  is present on the server too. Short labels keep one 20 px line. `required` keeps the
   form from being sent without a value; the label line shows nothing for
   it, the fields that may stay empty say "optional". After a failed save a
   required field shows `error="Pflichtfeld."`.
@@ -1025,7 +1039,9 @@ screens. Compact buttons keep 28 px.
   `search` (`{ label, value, onInput, onKeyDown? }`) stands under the name,
   across the column; `primary` (an `Action`, such as "Neuer Chat") is an
   icon button at the end of the name's row, its label its name and tooltip;
-  pass the same action as `Workspace` `primary`, which floats on the
+  for several create kinds, use a contextual `label`, omit `items`, and
+  change the kind inside the draft rather than before it.
+  Pass the same action as `Workspace` `primary`, which floats on the
   phone. In a `collapsible` Workspace the first `Nav` of the sidebar ends
   that row with the button that hides the sidebar, after `primary`; it is
   not there in the drawer. `list` holds the app's own rows after the groups (a `List` of
@@ -1037,9 +1053,14 @@ screens. Compact buttons keep 28 px.
   search is the phone's page while no pane is open beside it; the title,
   the groups and the foot are then in the platform's menu, and any pane
   that opens (a detail or a page of its own) is the page in its place.
-  A group's `action` is one quiet icon button, or `{ label, items }`: a "…"
+  A group has no description line or worded action. Its `action` is one
+  quiet icon button with its label as tooltip, or `{ label, items }`: a "…"
   with the group's deeds ("Neues Postfach", "Gelöschte Postfächer").
   An item: `label`, `icon`, `href` or `onClick`, `count`, `current`,
+  `hint` (a quiet meta line under the label, wrapping in full beneath counts
+  and status marks; also on a folding entry, visible while closed; hides
+  with the sidebar and shows in the drawer. Its SSR-safe `aria-describedby` names the description; leave
+  it out of `spokenLabel`, which supplies only the entry's name),
   `spokenLabel` (its whole name for a screen reader where its words alone
   do not say what it shows: "988 weitere Tabellen" for "988 weitere" at the
   end of a long group; it starts with the entry's words),
@@ -1061,8 +1082,12 @@ screens. Compact buttons keep 28 px.
   75 %, red from 90 %); a part of its own, so a sidebar without one loads
   none of it. An item with `items` instead of `icon` and a link folds
   them away ("Mehr" with archive, bin and spam): a chevron in the symbol's
-  place, its entries one level further in, open while one of them is the
-  open one. It remembers nothing; keep what is folded the same on each page.
+  place, its entries one level further in. It starts open for a current
+  descendant at any depth, in server markup too. A manual close lasts
+  through model refreshes until navigation makes another descendant
+  current; unrelated folds keep their visit state, with no persisted state
+  between visits. Show the active descendant in the mockup (look "Long
+  navigation"); keep what is folded the same on each page.
   A group with `tree` in place of `items` holds places in levels (the
   folders of Files, the pages of a notebook): `tree: navTree({ label, items,
   current?, expanded?, onExpandedChange?, load?, more?, loadMore? })`
@@ -1094,10 +1119,20 @@ screens. Compact buttons keep 28 px.
   focus and hides hands it to the menu tab,
   and a "Mehr" that goes hands it to the last tab. Known: while tabs hide, a
   gap of less than one tab may stand before the menu tab. For a tab that leads
-  to another page, use `endIcon: "arrow-up-right", iconLabel: "opens another page"`:
+  to another page, the design default is `endIcon: "arrow-up-right"` with
+  `iconLabel: "opens another page"`; choose another `endIcon` (such as
+  `"external-link"`) when the arrow already has a domain meaning:
   a symbol in the label's colour after the label and count, also in its menu entry; without
   `iconLabel` it is decorative. The app supplies the words in its language;
-  `icon` keeps its leading place and `href` alone adds nothing.
+  `icon` keeps its leading place and `href` alone adds nothing. The arrow
+  is a skill default to pass explicitly, not an automatic API default.
+  For mixed section and link tabs, group the section views first and links
+  second, with one quiet vertical divider between the groups in the mockup:
+  `Overview · History | Related record ↗ · Source ↗`. Keep one horizontal
+  head and use `href` for links, `onClick` only for an in-place switch.
+  Current gap: `Tabs` accepts only a flat `items: Tab[]`, with no groups or
+  divider entry. Do not invent `groups`, `divider` or a `"separator"` tab,
+  or add wrapper CSS in a port; name the gap for a mockup needing a divider.
 - `StatusRow`: `lead` (the one statement, "7 ungelesen"; cut with "…"
   first where it does not fit, its whole words as a hint on hover),
   `status` (`ok`, `warn`, `bad`: the sign of the state before the lead in
@@ -1228,6 +1263,10 @@ screens. Compact buttons keep 28 px.
   two by two on the phone), `problem` (one line in the waiting tone) and
   `tabs` (a `Tabs`, or a `Bar` of tabs and an end) as the head's last line
   on its bottom edge. Put no strip of figures under it.
+  In a list with its detail, tabs that switch only the detail's views
+  belong here, as `RecordHead tabs`, never in the head above the list:
+  the list keeps its own head and does not change when the detail's view
+  does.
 - `RecordHead` in a head `Bar start` (a record in a list's detail, a run):
   `name`, `avatar` or `mark`, `kinds`, `ids: { label?, value,
   icon?, copy? }[]`, `wrap`, `meta`, the identity in the bar's line. A person leads
@@ -1271,6 +1310,19 @@ For a button whose only deed is its menu, use `Menu` with words or an
   its sign with `mark` (`icon`, `color`: a 32 px `Mark` before the title)
   and one quiet line of facts under the title with `meta`
   ("werkstatt.sqlite · 24 MB"); the head grows with them.
+  **Alternatives:** one primary path, chosen by default. When an alternative
+  changes which fields are needed (assign, rebook, close with a reason), put
+  a `Choice` at the top of the children, before those fields: `name`,
+  `label`, `options={[{ value: "assign", label: "Zuweisen" }, …]}`,
+  `value` and `onChange`. Render the fields for that value and name the
+  footer's one primary after the chosen action; preserve entered values
+  when switching back. A role or another value within the same form is
+  still an ordinary field, as in `dialogs.tsx`.
+  When an alternative uses the same fields (save, save and close), keep
+  the primary visible and put the alternatives in a quiet `Menu` in
+  `foot`, before the primary: `label="Weitere Aktionen"`, `variant="ghost"`,
+  `items={[{ label: "Speichern und schließen", onClick: … }]}`.
+  Never tabs inside a dialog: these are ways to finish one task, not views.
 - `SearchDialog`: the frame of a search over everything, such as an
   application's global search: `label` (its name; it has no head),
   `open`, `onOpenChange`, children (the search lays itself out and fills

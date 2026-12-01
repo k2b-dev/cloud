@@ -50,8 +50,9 @@ A mockup ports mechanically when it already speaks the library's language.
   colour OR weight, never both. Codes use the row font with tabular
   figures; units stay the same size, only quiet. Reserve `--k2-font-mono`
   for sign-by-sign reading/copying in a `Facts` value. Centre icons on the
-  text. Never cut names or codes mid-word: make room, wrap or hide a lesser
-  column. Mark rows `data-v2="Row"`; `shoot.mjs` warns on baseline drift
+  text. Table names get free width first, then lose a secondary column,
+  then wrap at word boundaries to at most two lines (look rule 4);
+  never cut mid-word. Mark rows `data-v2="Row"`; `shoot.mjs` warns on baseline drift
   over 0.5 px per physical line or more than two type styles (family, size, weight)
   across the row.
 - **The structure it will have.** One root per screen with a short scope
@@ -63,6 +64,58 @@ A mockup ports mechanically when it already speaks the library's language.
   heads `data-v2="ListGroup"`, its rows `data-v2="Row"`, which the rhythm
   check of `shoot.mjs` reads): the port swaps
   exactly those and keeps the rest as markup.
+- **Text-edge rhythm.** Marked heads keep a fixed 43 px box (the normal
+  one-line `ListGroup` size), with only quiet text-link actions, no button
+  or hint inside. `shoot.mjs` measures visible first/last text lines:
+  before a head ≥ 1.5 × the median gap between adjacent rows in a group,
+  after it ≤ 0.75 ×; heads in one list differ by at most 1 px. The same
+  rule covers padded rows and centred 44 px table rows (look rule 6).
+  Detail sub-heads use 16/4 spacing; hero padding is 16/12. Section heads
+  use the actual main/context primitive values, with their differences
+  from the requested uniform 13/600, 52 px head named in look rule 9.
+- **Marks for large-app checks.** Mark the frame `data-v2="Workspace"`,
+  content columns `data-v2="Pane"` (also `"Pane detail"`), and the phone
+  head `data-v2="Bar head"`. Menu, short location and `data-v2="Tabs"`
+  share that one 44 px row, as in the starter; do not stack a second bar.
+  Mark navigation `data-v2="Nav"`, each entry (including a fold's toggle
+  and children) `data-v2="Nav.Item"`; an optional `"Nav.Label"` wraps its
+  name, `"Nav.Count"` its count. A short domain hint may be a quiet 12/16
+  second line marked `"Nav.Hint"` (port: `NavItem hint` from the release
+  after #5059); no paragraph or group description/worded action.
+  `shoot.mjs` warns on repeated names in
+  one nav, including hidden entries and ignoring counts and icons.
+  Mark an amount chip `data-v2="Chip amount=in"` or `"Chip amount=out"`:
+  inside a `tr` or `data-v2="Row"` in a `table` / `data-v2="Table"` it
+  warns; table amounts are plain tabular numbers. At phone widths it warns
+  on stacked head `Bar`s or two full-width 44 px rows before the content
+  panes. These are `console.warn` diagnostics, like rhythm and row type;
+  they do not stop screenshots. Missing marks can hide a finding.
+- **Thread and overlay marks.** Mark the history's scroll container
+  `data-v2="Thread"` and its chronological entries `"Thread.Entry"`
+  (oldest first, newest last). If the scroller is nested, mark it
+  `"Thread.Scroll"` instead of guessing a class. A composer stays outside
+  the history, marked `"Thread.Composer"`. This is a mockup role, not an exported v2 component: the
+  current recipe draws the missing thread/bubble parts in `Canvas`.
+  `shoot.mjs` warns when a thread opens more than 2 px from the bottom
+  unless its newest entry is fully visible at the bottom. For a reverse
+  flex scroller, bottom is `scrollTop=0`; DOM order still stays oldest first.
+  Mark a floating primary `data-v2="Button primary floats"` (the starter's
+  `.fab` also counts), an open sheet `"Sheet"`, and a dialog `"Dialog"`;
+  native `dialog[open]` counts too. Hidden or closed surfaces are ignored.
+  The floating button must give way while a sheet/dialog is open or a thread
+  composer is present, including
+  on the phone: intersecting boxes warn even if a backdrop covers the FAB.
+  Both checks use non-fatal `console.warn`, like the other layout checks.
+- **Loading marks and space.** In a loading hash (`#loading`,
+  `#loading-detail`) the `Pane` data area contains blank placeholders only:
+  no visible real text, buttons, pagination or `ListGroup`s. App/nav chrome
+  stays outside it; the loading announcement is screen-reader-only.
+  `shoot.mjs` warns on that real content. Reserve the bands that arrive
+  later and mark what follows with a unique `data-v2-anchor="rows"`
+  (the starter also has `"detail-body"`). In one run include `default,loading`
+  and `detail,loading-detail`: matching visible layouts compare anchor tops
+  relative to their pane at each width/theme and warn above 1 px of drift.
+  This measures marked anchor shifts, not every possible layout shift.
 - **Behaviour is not designed anew.** Menus, dialogs, popovers, form
   fields, pickers, toasts, focus rings and long lists are drawn in their v2
   look (take it from a recipe or the UI pages in Fibel) and marked.
@@ -113,7 +166,11 @@ Start from the kit beside the skill, not from an empty file:
 after `document.fonts.ready` and on resize. If they would be cut with
 the code column in place, it hides that lesser column whole; it restores
 the column when the names fit again. Measure before fitting names and
-before taking screenshots. A single over-long word wraps. In a port,
+before taking screenshots. Table names wrap to at most two lines, then
+shorten at a word boundary with "…"; their full name stays in the title
+of the static mockup and in the detail of a port. Table names wrap only at word boundaries;
+an unbreakable name that cannot fit is a layout gap, with the full name
+available in the detail. A single over-long word in a list wraps. In a port,
 mark the lesser `Table` column `drop` for its phone behaviour; when data
 needs the room at other widths, the owning screen chooses which columns
 to pass. `drop` itself is a phone rule, not a content measurement.

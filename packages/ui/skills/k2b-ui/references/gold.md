@@ -28,8 +28,17 @@ decides.
    open object's tinted head, the selected row, the active nav entry);
    every thing has its sign (a mark in its kind's colour, a person's
    avatar). Grey only where nothing needs a look. A new app picks its
-   colour away from the state colours (green, amber, red) and from the
-   primary blue, so a sign never reads as a state; apps that already have
+   colour away from primary blue (`--k2-blue`), AI plum (`--k2-ai`), and
+   the state greens, ambers and reds (`--k2-ok`, `--k2-warn`, `--k2-bad`).
+   Free hue families to test are teal/turquoise, cyan, olive, and copper/brown;
+   keep them visibly apart from the reserved tones, also the yellow note
+   and orange draft inks. These are candidates, not a named v2 app palette:
+   `v2.css` has none. Test both ink and tint in light and dark. A 7 % tint
+   of a hue near blue reads as `--k2-blue-tint`, even if its hex differs.
+   An app needing meaning colours uses state colours for states and the
+   chart palette for data series (`--stdlib-chart-c1` through `-c8` in the
+   chart stylesheet, not v2 tokens); its app colour never gets a second
+   meaning. Apps that already have
    their colour keep it (Mail's blue, Notebooks' amber in the references).
    The starter's teal is an example to replace. Each list shows the shape
    of its data in one column: over time (bars, ticks per day) or as a part
@@ -37,7 +46,7 @@ decides.
    list row the picture is at most 72 px wide and gives way before the name.
 4. **Density like the references.** The numbers of [the look](look.md)
    (rules 4, 5, 8, 9): the five type steps, a 20 px edge (16 on the phone),
-   a table row one line, a list beside its open detail two lines (name,
+   a table row normally one line, a list beside its open detail two lines (name,
    then meta), the tinted object head. More information per screen than
    today. No half-empty pane, no field stretched across a wide page, no
    card holding a single line. Each row has one shared text baseline per
@@ -45,8 +54,11 @@ decides.
    quiet and state inside them; an accent is colour OR weight, never both.
    Codes (`B-05-1`, `EP-2023`) use the row font
    and size with tabular figures, units the same size, only quiet, icons
-   centred on the text. Never cut a code or name mid-word: make room, wrap
-   or hide a lesser column. `shoot.mjs` warns on baseline drift over 0.5 px
+   centred on the text. Table names get free width first, then lose a
+   secondary column, then wrap at word boundaries to at most two lines
+   (look rule 4 and its primitive gap); never cut mid-word. Table amounts
+   are plain tabular numbers; `Chip amount` is for one head/headline amount.
+   `shoot.mjs` warns on baseline drift over 0.5 px
    or more than two styles; mono is for a `Facts` value read/copied sign by
    sign. A red 500 state beside a 600 name and a 12 px mono code fails this
    bar.
@@ -58,14 +70,24 @@ decides.
    way). Every number on the screen agrees with
    the state (an empty list has no hero of 6), and with no list there is
    no open entry: the detail says what comes next instead.
+   A loading data area has only placeholders: no real labels, numbers,
+   buttons, pagination or group heads; late bands reserve their space.
+   `shoot.mjs` warns on visible real content in loading panes and compares
+   marked anchors with default at the same width/theme/detail mode.
+   For empty/failed states the hero keeps only its number and one short
+   word; `Empty`/`Failed` owns the sentence and one way out.
 6. **Rhythm, clean and flat.** 1 px lines in two weights: the clear line
    (`--k2-line`) between regions, sections and groups, the quiet line
    (`--k2-line-subtle`, n100) between rows, none under the last row and none
-   inside one thing. A group or section head has clearly more air above it
-   than a row (16 px against 8) and its own weight; see "Rhythm" below.
+   inside one thing. Text-edge gaps before a group head are ≥ 1.5 × the
+   median row-to-row text gap, after it ≤ 0.75 ×; see look rule 6 for
+   padded `Row` and centred 44 px table examples. Group heads stay 43 px
+   high; actions are quiet text links, no buttons or hint lines inside.
+   Detail sub-heads have 16/4 spacing. Hero padding is 16/12; section
+   heads follow the explicit primitive differences in look rule 9.
    `shoot.mjs` warns when a list's group heads (`data-v2="ListGroup"`) do
-   not part with a visibly stronger line or clearly more air than its rows
-   (`data-v2="Row"`). No box in a
+   not part with a visibly stronger line, miss either text-gap ratio, or
+   differ in height by more than 1 px (rows marked `data-v2="Row"`). No box in a
    box, no shadow except on what floats, no coloured stripe at a box's
    edge, no gradient. The state colours (green, amber, red) only for
    state, the filled blue only for the one primary action, the app colour
@@ -78,8 +100,19 @@ decides.
    heads and status rows keep their height. Different data in another state
    (no exceptions when the list is empty) is not a shift.
 8. **Every width is designed.** 390 is not the desktop squeezed: one pane
-   at a time, two-line rows, the main action reachable. 1920 uses the room
+   at a time, two-line rows, the main action reachable, and menu, location
+   and views in ONE 44 px head (look rule 11). Long nav folds rare entries
+   per group, keeps the active child visible and never repeats entry names;
+   group labels have no description or worded action (look "Long navigation").
+   Creating several kinds uses a contextual `Nav primary` label without
+   an `items` chooser; change the kind inside the draft. 1920 uses the room
    for a second detail column or a context column, never a wider list.
+   Section tabs precede link tabs, with one quiet divider in the mockup;
+   name the flat `Tabs` API's grouping/divider gap. A link's explicit
+   `endIcon` normally is `arrow-up-right`; choose another when that arrow
+   already means something in the domain. A pairing selection uses the
+   whole-row blue `Row select` tint, no added border; its checkbox is part
+   of the primitive, distinct from an open record or a completed task.
 9. **Real fonts.** Screenshots after `document.fonts.ready`; a mockup in a
    fallback font is not reviewed.
 
@@ -103,7 +136,7 @@ state) and next to the gold references at the same width. Answer honestly:
 
 The same list, flat and with rhythm. Left: every line the same quiet grey
 and group heads with no more air than a row, in small quiet type, so groups
-and rows run together. Right: the group head carries the clear line, 16 px of air
+and rows run together. Right: the group head carries the clear line, the text-edge ratios of look rule 6
 and its own weight; the rows part with the quiet line; the list's head
 block (statement, exceptions, toolbar) has one clear line under it.
 

@@ -68,8 +68,8 @@ It is a wireframe, and not done, if any of these is true:
 - there is no hero, or there are two;
 - every row has the same weight, and no column shows data over time where
   the data exists;
-- a table row is two lines on the desktop, or any row is one line on the
-  phone;
+- a desktop table row wraps before using free width and dropping a secondary
+  column (rule 4), or any row is one line on the phone;
 - the open object has a plain white head without its sign and key facts;
 - half the screen is empty while there is content to show;
 - a count is the biggest text on the screen, or a heading;
@@ -98,12 +98,19 @@ exceptions. It is the only figure of its size on the screen.
 - Below, after a quiet line: the exceptions, each as "● number word ·
   who" (a state dot, the number bold, the word, the meta). Only real
   exceptions; never their own rows or cards.
-- Band: 18 px above, 14 px below, 20 px edge; 14 px between its rows and
+- Mockup hero: 16 px above, 12 px below, 20 px edge; 14 px between its rows and
   32 px between figure and chart. On the phone figure, chart and
-  exceptions stand one under the other.
+  exceptions stand one under the other. This is a mockup rule: the current
+  `Band` primitive uses 12/12 padding; `Figures` uses 16/16. Report that
+  port gap rather than claim either primitive supplies 16/12.
 
 Pick the figure from the brief: the count or amount a person acts on, not
 the size of the table.
+
+When empty or failed, the hero is only its number (or "–" when unknown)
+and one short word, such as "offen" or "unbekannt". The sentence and the
+one way out belong to `Empty` or `Failed` in the data's place; never repeat
+the state's explanation in the hero or its meta line.
 
 ### 2. The app's colour says whose thing it is
 
@@ -146,7 +153,7 @@ figures.
 
 ### 4. Rows keep one height
 
-In a table a row is one line: `--k2-h-row` (40 px), or
+In a table a row normally is one line: `--k2-h-row` (40 px), or
 `--k2-h-row-mark` (44 px) with the thing's mark. A list beside its open detail (a
 queue, an inbox) shows two lines on the desktop: the name, then its meta
 joined by "·". On the phone every mockup row is two lines, at least 56 px high.
@@ -167,18 +174,64 @@ Codes such as `B-05-1` and `EP-2023` use the row's font and size, with
 tabular figures. Monospace is for reading or copying sign by sign, such as
 a `Facts` value with `mono` and `copy`, not for another voice in a row.
 
-Codes and names stay whole: never `EP-20…`. Give the column room, wrap at
-word boundaries, or hide a lesser column when the data needs the room.
+An amount in a table is a plain right-aligned number in the row font, with
+tabular figures and its sign. If direction needs colour, use colour OR
+weight, never both; no pill per row. `Chip amount="in"` or `"out"` is only
+for a single amount in a head or headline. Today both directions use AI
+plum and differ by their arrow; do not imply direction colours exist.
+
+Codes and names stay whole: never `EP-20…`. For a long table name, use
+free width first (`Table` column `rest`), then drop a secondary column,
+then wrap at word boundaries to at most two lines. This exception takes
+precedence over the normal one-line table row; never cut mid-word.
+If the full name still exceeds two lines, show a whole-word preview with
+"…" and keep the full name available in the detail (the starter's title
+keeps it available in the static mockup). Do not use a mid-word line clamp.
 The starter measures its names after fonts load and on resize, and drops
 the code column before a name would be cut. In a port mark that lesser
 `Table` column `drop` (the primitive's phone rule); data-dependent hiding
 chooses the columns from the data in the owning screen, without table CSS.
+`Table wrap` currently allows three lines, with no two-line limit prop:
+name this gap when porting a mockup that needs the two-line exception.
+If an unbreakable name cannot fit whole, keep it available in the detail
+and name the layout gap; do not split the word to pretend it fits.
 A number is never cut. A two-line list row uses its two styles for its two lines (the name,
 then `--k2-t-meta`, 12px/16px), so a state in it is colour only. `Row`
 has 8 px padding above and below, a 20 px name line (`--k2-t-row`), and a
 52 px minimum for two lines (`--k2-h-row2`); its content and hairline can
 make it taller. The starter keeps a 56 px minimum on the phone and lets
-a single over-long word wrap instead of cutting it.
+a single over-long word in a list wrap instead of cutting it; table names
+keep word boundaries.
+
+A row chosen for pairing uses `Row select={{ selected, onChange }}`:
+`selected: true` gives the whole row `--k2-blue-tint`, with no added border
+or box around it. It is a selection, distinct from `current` (the open
+record in app tint) and `tick` (a completed task). The primitive also shows
+its selection checkbox; it has no tint-only, checkbox-free pairing prop.
+If the mockup omits that control, name the gap rather than claim `select`
+can hide it. Do not use `yours` to imitate selection.
+
+### Loading without real content
+
+Draw the shape that will arrive, with no visible real labels, numbers,
+buttons, "N of M · Load more", or group heads in the loading list/detail.
+The app name, navigation and phone head may remain outside that data area;
+the loading announcement is for assistive technology only. Keep the space
+of bands and group heads that will arrive, as blank placeholders, so the
+content below stays at the same position. Hidden real controls must also
+leave the focus order and accessibility tree. The starter hides its held
+content with `visibility: hidden`, `inert` and `aria-hidden`, and draws only
+blank measured placeholders over its reserved layout.
+
+`Loading rows lines` supplies blank rows; `Table loading` keeps its column
+head, and `Facts loading` keeps its labels. These primitives do not blank
+every label in a whole page. Name that gap if the entire data area must be
+a skeleton; never claim their `loading` prop hides all headings or labels.
+For `shoot.mjs`, mark list/detail bodies `data-v2="Pane"`; it warns on
+visible real text, buttons and `ListGroup`s there in a loading hash.
+Mark a stable downstream element `data-v2-anchor="rows"` (unique name),
+so loading/default captures at the same width, theme and detail mode can
+warn when a late band moves it. Compare both states in the same run.
 
 ### 5. The open object has a tinted head
 
@@ -213,19 +266,34 @@ The primitives draw two lines. Do not add your own.
   `@k2b/ui` has it) separates rows of a list or table.
 - No lines between the columns of a table, and never two lines at one
   edge.
-- Air carries the same hierarchy. Against a list `Row`'s padding (rule 4),
-  a group head has 16 px above it, 6 px to its first row, and its
-  own weight (row type in 600, its count quiet beside it). A section in a
-  detail keeps the values of rule 9 (its head row of `--k2-h-status` gives the same
-  step). The first row
-  under a head has no line. A screen whose heads and rows part with the same
-  line and the same air reads flat, however tidy it is.
+- Air carries the same hierarchy, measured **text edge to text edge**:
+  last row text bottom → head text top is at least **1.5 ×** the median
+  row text bottom → next row text top; head text bottom → first row text
+  top is at most **0.75 ×** that row gap. Use the first and last visible
+  text lines, including a row's meta line, never its padding box. Compare
+  adjacent rows within a group; the first head has no preceding-row test.
+- Example with 8 px-padded `Row`s: row gap 20 px, before-head
+  gap 32 px (1.60 ×), after-head gap 12 px (0.60 ×): both pass.
+  Example with 44 px centred-text table rows and 17 px text boxes: row
+  gap 27 px, before-head gap 41 px (1.52 ×), after-head gap 18 px
+  (0.67 ×): both pass. The same padding does not give the same ratio.
+- Keep mockup group heads **43 px high**, the normal one-line `ListGroup`
+  box (16 + 20 + 6 + 1 px). Place the text within that fixed box to meet
+  the ratios; taller rows may need more space before the box. Its title
+  uses row type in 600, its count quiet beside it. An action is a quiet
+  text link on the same baseline; no button or hint line inside the head.
+  The current primitive has no fixed-height or action prop and makes the
+  first head 38 px; name these port gaps. Sections follow rule 9.
+  The first row under a head has no line.
+- A **detail sub-head**, inside a detail column's section, has 16 px above
+  and 4 px below. It is not another section head or a hint inside one.
 
 ### 7. Colour only for problems
 
 An OK state is a small dot and the plain word in normal ink, without a
 ground ("● Liefert"). A warning is an amber dot with its word in amber,
-weight 500; a failure a red dot with its word in red; a paused or empty
+in the row's weight; a failure a red dot with its word in red, also in the
+row's weight. Colour and mark carry the state; a paused or empty
 state a grey dot with a muted word. No green chips, no tinted pills for
 OK, no chip in every row.
 
@@ -252,6 +320,12 @@ Numbers use tabular figures. A count is meta text, never a heading.
   head (28 px) with no vertical inset and row type in 600. Facts as a
   grid with a 116 px label column (104 px on the phone), 8 px between
   rows, 16 px between label and value; feed entries 7 px above and below.
+- The requested uniform section head is 13/600 in a 52 px row in main
+  and context columns. The primitives differ: main is 14/600 with a 52 px
+  minimum and 8 px top inset; context is 13/600 with a 28 px minimum,
+  no head inset and 12/4 section padding. The starter follows these
+  primitive values; report the uniform-head gap when porting. Long titles
+  grow primitive heads; the fixed 43 px rule above is for list group heads.
 - Text edge 20 px, 16 px on the phone.
 - More information per screen than a classic admin page, but each fact
   once.
@@ -265,13 +339,50 @@ stacked one under the other.
 
 ### 11. The phone is dense too
 
-- The page's views sit in a 44 px head; there is one search place.
+- The menu button, the location and the page's views share ONE 44 px head
+  (`--k2-h-tabs`), never two stacked bars. In the starter: menu → "Anfragen"
+  → "Offen / Erledigt", with search at the end. The location is short;
+  the views take the remaining width and overflow through `Tabs`, not a
+  second row. There is one search place. The supported composition is a
+  `Bar` with location and `Tabs` in an `Inline` in `start`, controls in
+  `end`; do not add a separate `Pane head` for views. Current port gap:
+  `Workspace head` makes that `Bar` 56 px, with no 44 px prop, and its
+  drawer trigger is tablet-only. A host's phone bar must own the single
+  row and navigation menu; a standalone port must report this gap rather
+  than claim the frame supplies a 44 px phone menu bar.
+  While a detail is open, its back/location takes the same bar and the
+  list's views give way (`Pane back`), as the starter's `#detail` shows.
 - The main action floats at the bottom right (48 px high); the end of
   every scrolling column keeps 72 px free, so the last row stands above it.
 - Tables become two-line rows of 56 px with their mark.
 - The hero stands as figure, chart, exceptions; the object head keeps its
   tint, its facts follow rule 5.
 - An open object is the page, with its way back.
+
+### Long navigation
+
+`Nav` owns scrolling its groups between the title and foot; do not add a
+second scroller. Fold rarely used entries inside each group with a
+`NavItem`'s `items` (no `icon` or link on the fold). Keep every entry name
+unique across the nav, including folded entries; use contextual fold
+names such as "Weitere Teams". A group has only its label: no description
+under it, no visible action word. Use `action: { label, icon, href }`
+(or `{ label, items }` for its "…"): an icon button whose label is its
+accessible name and tooltip.
+
+One short hint line under a **nav entry** is allowed where its domain
+needs it, such as "Dokumente, die wir schreiben"; never a description
+paragraph. In the mockup it is a quiet 12px/16px second line of that entry.
+Port with `NavItem hint`, also on a folding entry. Group-level description
+lines and worded group actions stay forbidden.
+
+A fold starts open while one of its descendants is current, at any depth,
+including in server markup. Show that in a mockup with the active child
+visible and `aria-expanded="true"`. A person can close it; that choice lasts
+through model refreshes until navigation makes another descendant current.
+Unrelated folds keep their visit state, with no persisted state between
+visits. The requested scroll-end fade remains a gap in this version: the
+nav groups scroll, but only pane content has the vertical fade.
 
 ### Steps: a thing's way
 

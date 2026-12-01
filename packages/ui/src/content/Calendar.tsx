@@ -14,6 +14,7 @@ import {
   onMount,
   Show,
   untrack,
+  useContext,
 } from "solid-js";
 import { Button } from "../actions/Button";
 import type { DropdownAction, DropdownChoice, DropdownItem, DropdownSection } from "../actions/Dropdown";
@@ -24,6 +25,7 @@ import { useDateConfigLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { isWeekendColumn, isWeekendKey } from "../intl/weekend";
 import { prefersReducedMotion } from "../motion";
+import { SectionLevel } from "../v2/section-level";
 import { CalendarDayView } from "./CalendarDayView";
 import { CalendarWeekView } from "./CalendarWeekView";
 import { addDayKeys, isoWeek } from "./calendar-days";
@@ -95,7 +97,7 @@ export type CalendarEvent = {
    */
   display?: "event" | "background" | "marker";
   /**
-   * Short text the accessible name adds after the title and time, for state the event shows only visually, such as
+   * Short text the accessible description adds after the title and time, for state the event shows only visually, such as
    * a priority flag in custom `renderEvent` content.
    */
   accessibleDetail?: string;
@@ -244,6 +246,8 @@ export type CalendarProps<V extends string = never> = {
   /** The body of the active custom view. */
   children?: JSX.Element;
   labels?: CalendarLabels;
+  /** Day-group and event-detail headings: defaults to the surrounding Section level (2 on a page, 3 in a v2 Dialog). */
+  headingLevel?: 2 | 3 | 4 | 5;
   /** stdlib date context used for timezone-aware rendering and calendar math. */
   dateConfig?: DateContext;
   /** Convenience override for dateConfig.timeZone. */
@@ -2631,7 +2635,7 @@ const MonthView = (props: {
                 class="k2b-calendar-month__day"
                 role="gridcell"
                 tabIndex={rovingKey() === key ? 0 : -1}
-                aria-label={label}
+                aria-description={label}
                 aria-selected={within(selection(), key) ? "true" : "false"}
                 aria-current={key === todayKey() ? "date" : undefined}
                 data-calendar-day-key={key}
@@ -3668,6 +3672,7 @@ const MobileMonthView = (props: {
 const CalendarBody = (props: { children: JSX.Element }): JSX.Element => <div class="k2b-calendar-body">{props.children}</div>;
 
 const CalendarRoot = <V extends string = never>(props: CalendarProps<V>): JSX.Element => {
+  const sectionLevel = useContext(SectionLevel);
   const messages = useUiMessages();
   const calendarMessages = useCalendarMessages();
   // Subviews derive their date config from the owner props, so the inherited
@@ -3676,6 +3681,9 @@ const CalendarRoot = <V extends string = never>(props: CalendarProps<V>): JSX.El
   const [now, setNow] = createSignal(new Date());
   const [detail, setDetail] = createSignal<CalendarDetailState | null>(null);
   const owner = mergeProps(props, {
+    get headingLevel() {
+      return props.headingLevel ?? sectionLevel;
+    },
     get dateConfig(): DateContext {
       return localizedConfig();
     },

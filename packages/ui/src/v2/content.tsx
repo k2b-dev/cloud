@@ -436,8 +436,12 @@ export type RowProps = {
    * Shift+arrow): the app sets every row from the anchor (the last one changed without Shift) up to this one to
    * `selected`. Shift+arrow reaches the next row that can be chosen among this row's siblings, so the rows stand side
    * by side (as `List` renders them). Open and selected combine: a selected row stays blue, and stays the open one.
+   * With `mode: "tint"`, only the selection tint shows, without a box or selection keys; `aria-current` identifies
+   * the row currently chosen for pairing. The application owns changing that choice, with no `onChange` here.
    */
-  select?: { selected: boolean; onChange: (selected: boolean, how: { range: boolean }) => void; active?: boolean };
+  select?:
+    | { selected: boolean; onChange: (selected: boolean, how: { range: boolean }) => void; active?: boolean; mode?: never }
+    | { selected: boolean; mode: "tint"; onChange?: never; active?: never };
   /**
    * The row can be dragged with the pointer onto a place that takes it (`Nav` item `drop`), such as a mail onto a
    * folder: the place receives `data` (for a chosen row, the app may pass the whole selection), and `label` names
@@ -530,7 +534,12 @@ export const Row = (props: RowProps) => {
   const text = createMemo(() => props.lines);
   const lines = () => text().length;
   // a task's tick is its lead: such a row is ticked off, not chosen
-  const chosen = createMemo(() => (props.tick ? undefined : props.select));
+  const selection = createMemo(() => (props.tick ? undefined : props.select));
+  const chosen = createMemo(() => {
+    const select = selection();
+    return select?.mode === "tint" ? undefined : select;
+  });
+  const paired = () => selection()?.mode === "tint" && selection()?.selected;
   const meta = resolveChildren(() => props.meta);
   const time = resolveChildren(() => props.time);
   const end = resolveChildren(() => props.end);
@@ -596,8 +605,8 @@ export const Row = (props: RowProps) => {
       data-unread={props.unread ? "" : undefined}
       data-strong={props.strong ? "" : undefined}
       data-current={props.current ? "" : undefined}
-      aria-current={props.current ? "true" : undefined}
-      data-selected={chosen()?.selected ? "" : undefined}
+      aria-current={props.current || paired() ? "true" : undefined}
+      data-selected={selection()?.selected ? "" : undefined}
       data-select={chosen() ? "" : undefined}
       data-selecting={chosen()?.active ? "" : undefined}
       ref={(row) =>

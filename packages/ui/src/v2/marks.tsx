@@ -400,7 +400,7 @@ export type ChipProps = {
         /**
          * The state as its dot and its word only, without the tinted round: for a column of states in a dense table or
          * list, where a chip on every line is too loud. A state that asks for nothing keeps its word in the ink of the
-         * text; `warn` and `bad` colour their word too, in 500, as an urgency reads ("● Dringend").
+         * text; `warn` and `bad` colour their word too. Each keeps the row's weight; colour and mark carry the state.
          */
         quiet?: boolean;
         yours?: never;
@@ -471,6 +471,7 @@ export const Chip = (props: ChipProps) => {
       data-status={props.status}
       data-quiet={props.status && "quiet" in props && props.quiet ? "" : undefined}
       data-kind={kind()}
+      data-direction={props.amount}
       aria-pressed={props.onClick && props.pressed !== undefined ? (props.pressed ? "true" : "false") : undefined}
       data-pressed={props.pressed ? "" : undefined}
       style={custom({ "--k2-c": "color" in props ? props.color : undefined })}

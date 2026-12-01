@@ -5,7 +5,8 @@
 // label=hash (`01-list=default`) names its images by the label, for numbered frames in a review gallery.
 // Needs Playwright with Chromium, pinned so every agent sees the same rendering
 // (`npm i -D playwright@1.65.1 && npx playwright install chromium`). It stops when a font did not load and warns
-// when the lines have no rhythm, row baselines drift or a row mixes more than two type styles. Writes
+// when lines have no rhythm, row type drifts, nav names repeat, table rows have amount chips, phone heads stack,
+// threads open away from their newest entry or a floating primary covers an open sheet/dialog or composer. Writes
 // <name>-<state>-<theme>-<width>.png (or <label>-<theme>-<width>.png), the naming a review gallery groups by theme and
 // width.
 import { mkdirSync } from "node:fs";
@@ -34,6 +35,7 @@ try {
   for (const theme of themes)
     for (const width of widths) {
       const page = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 900 } });
+      const layouts = new Map();
       for (const entry of states) {
         const [label, state] = entry.includes("=") ? entry.split("=") : [`${name}-${entry}`, entry];
         // a fresh page per state: a state that changed the page must not leak into the next one
@@ -62,8 +64,70 @@ try {
           failed = true;
           continue;
         }
+        // Mockup roles, not library APIs; see references/mockups.md. Inspect initial positions after fonts have
+        // loaded, before the measurement probes can change the DOM. All findings stay non-fatal.
+        const threadAndOverlays = await page.evaluate(() => {
+          const findings = [];
+          const visible = (element) =>
+            element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && element.getAttribute("aria-hidden") !== "true";
+          const threadMark = '[data-v2="Thread"], [data-v2^="Thread "]';
+          const scrollMark = '[data-v2="Thread.Scroll"], [data-v2^="Thread.Scroll "]';
+          const threads = [
+            ...document.querySelectorAll(threadMark),
+            ...[...document.querySelectorAll(scrollMark)].filter((element) => !element.closest(threadMark)),
+          ];
+          for (const thread of threads) {
+            const scroll = thread.querySelector(scrollMark) ?? thread;
+            if (!visible(scroll) || !scroll.clientHeight) continue;
+            const reverse = getComputedStyle(scroll).flexDirection === "column-reverse";
+            const distance = reverse ? Math.abs(scroll.scrollTop) : scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop;
+            const newest = [...scroll.querySelectorAll('[data-v2="Thread.Entry"], [data-v2^="Thread.Entry "]')].at(-1);
+            const frame = scroll.getBoundingClientRect();
+            const entry = newest?.getBoundingClientRect();
+            const bottom = frame.top + scroll.clientTop + scroll.clientHeight - Number.parseFloat(getComputedStyle(scroll).paddingBottom);
+            const newestAtBottom =
+              newest &&
+              visible(newest) &&
+              entry.top >= frame.top + scroll.clientTop - 2 &&
+              entry.left >= frame.left - 2 &&
+              entry.right <= frame.right + 2 &&
+              Math.abs(entry.bottom - bottom) <= 2;
+            if (distance > 2 && !newestAtBottom)
+              findings.push(
+                `thread: opens away from the newest entry (${distance.toFixed(1)} px from bottom); open at the bottom and follow arrivals unless the reader scrolls up`,
+              );
+          }
+          const surfaces = [
+            ...document.querySelectorAll('[data-v2^="Sheet"], [data-v2^="Dialog"], dialog[open], [data-v2^="Thread.Composer"]'),
+          ].filter(visible);
+          for (const action of document.querySelectorAll('[data-v2*="primary"], .fab, [data-v2="FAB"]')) {
+            if (!visible(action)) continue;
+            const style = getComputedStyle(action);
+            if (!["fixed", "absolute"].includes(style.position)) continue;
+            const a = action.getBoundingClientRect();
+            if (!a.width || !a.height) continue;
+            if (
+              surfaces.some((surface) => {
+                // A dialog's own footer action belongs to it; this guard concerns floating actions from the page.
+                if (surface.contains(action)) return false;
+                const b = surface.getBoundingClientRect();
+                return (
+                  b.width &&
+                  b.height &&
+                  Math.min(a.right, b.right) > Math.max(a.left, b.left) &&
+                  Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top)
+                );
+              })
+            )
+              findings.push(
+                "floating action: overlaps an open sheet or dialog or a thread composer; hide or move the page's floating action while that surface is open",
+              );
+          }
+          return findings;
+        });
+        for (const finding of threadAndOverlays) console.warn(`${label} ${width}: ${finding}`);
         // rhythm (references/gold.md, point 6): in a list, the group heads (marked data-v2="ListGroup") must part with a
-        // visibly stronger line than its rows (data-v2="Row") and have clearly more air above them. Colours go through a
+        // visibly stronger line than its rows (data-v2="Row"), text-edge ratios and equal head heights. Colours go through a
         // canvas, composited on the list's surface, so oklab(), color() and alpha count as they are seen.
         const rhythm = await page.evaluate(() => {
           const canvas = document.createElement("canvas");
@@ -93,18 +157,42 @@ try {
             return (Math.max(line, back) + 0.05) / (Math.min(line, back) + 0.05);
           };
           const findings = [];
+          const visible = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+          // Range boxes describe the rendered text, including wrapped and bidi lines. Ignore non-text marks and
+          // hidden loading placeholders; do not infer text edges from a row's padding or its element box.
+          const textEdges = (element) => {
+            const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+            const boxes = [];
+            while (walker.nextNode()) {
+              const node = walker.currentNode;
+              const parent = node.parentElement;
+              if (
+                !node.textContent.trim() ||
+                !visible(parent) ||
+                parent.closest('svg, .ti, .mk, .av, [aria-hidden="true"], [data-v2^="Mark"], [data-v2^="Avatar"]')
+              )
+                continue;
+              const range = document.createRange();
+              range.selectNodeContents(node);
+              boxes.push(...[...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0));
+            }
+            return boxes.length ? { top: Math.min(...boxes.map((r) => r.top)), bottom: Math.max(...boxes.map((r) => r.bottom)) } : null;
+          };
           const lists = new Set([...document.querySelectorAll('[data-v2^="ListGroup"]')].map((head) => head.parentElement));
           for (const list of lists) {
-            if (!list.checkVisibility()) continue;
+            if (!visible(list)) continue;
             const surface = surfaceOf(list);
             const read = (selector) =>
-              [...list.querySelectorAll(`:scope > ${selector}`)]
-                .filter((element) => element.checkVisibility())
-                .map((element) => {
-                  const style = getComputedStyle(element);
-                  const lined = Number.parseFloat(style.borderTopWidth) >= 0.5 && style.borderTopStyle !== "none";
-                  return { weight: lined ? seen(style.borderTopColor, surface) : null, air: Number.parseFloat(style.paddingTop) };
-                });
+              [...list.querySelectorAll(`:scope > ${selector}`)].filter(visible).map((element) => {
+                const style = getComputedStyle(element);
+                const lined = Number.parseFloat(style.borderTopWidth) >= 0.5 && style.borderTopStyle !== "none";
+                return {
+                  element,
+                  weight: lined ? seen(style.borderTopColor, surface) : null,
+                  text: textEdges(element),
+                  height: element.getBoundingClientRect().height,
+                };
+              });
             const heads = read('[data-v2^="ListGroup"]');
             const rows = read('[data-v2^="Row"]');
             if (!heads.length || !rows.length) continue;
@@ -115,10 +203,39 @@ try {
               findings.push(
                 `in "${name}" the group heads do not part with a visibly stronger line than the rows; heads take the clear line (--k2-line), rows the quiet one (--k2-line-subtle)`,
               );
-            const headAir = Math.max(...heads.map((h) => h.air));
-            const rowAir = Math.max(...rows.map((r) => r.air));
-            if (headAir < 1.5 * rowAir)
-              findings.push(`in "${name}" a group head has hardly more air above it than a row; give it clearly more (16 px against 8 px)`);
+            const heights = heads.map((head) => head.height);
+            if (Math.max(...heights) - Math.min(...heights) > 1)
+              findings.push(
+                `in "${name}" group head heights differ by ${(Math.max(...heights) - Math.min(...heights)).toFixed(2)} px (${heights.map((height) => height.toFixed(2)).join(", ")}); keep one fixed height, with quiet text-link actions only`,
+              );
+            const byElement = new Map([...heads, ...rows].map((part) => [part.element, part]));
+            const gaps = rows
+              .flatMap((row) => {
+                const next = byElement.get(row.element.nextElementSibling);
+                return row.text && next?.text && next.element.dataset.v2.startsWith("Row") ? [next.text.top - row.text.bottom] : [];
+              })
+              .filter((gap) => gap > 0)
+              .sort((a, b) => a - b);
+            if (!gaps.length) continue;
+            const middle = Math.floor(gaps.length / 2);
+            const rowGap = gaps.length % 2 ? gaps[middle] : (gaps[middle - 1] + gaps[middle]) / 2;
+            for (const head of heads) {
+              if (!head.text) continue;
+              const before = byElement.get(head.element.previousElementSibling);
+              const after = byElement.get(head.element.nextElementSibling);
+              const title = head.element.textContent.trim().replace(/\s+/g, " ").slice(0, 60);
+              for (const [side, row, gap, limit] of [
+                ["before", before, before?.text ? head.text.top - before.text.bottom : null, 1.5],
+                ["after", after, after?.text ? after.text.top - head.text.bottom : null, 0.75],
+              ]) {
+                if (!row?.element.dataset.v2.startsWith("Row") || gap === null) continue;
+                const ratio = gap / rowGap;
+                if (side === "before" ? ratio < limit : ratio > limit)
+                  findings.push(
+                    `in "${name}" ${side} head "${title}" text gap ${gap.toFixed(2)} px / median row text gap ${rowGap.toFixed(2)} px = ${ratio.toFixed(2)}×; require ${side === "before" ? "≥" : "≤"} ${limit}×`,
+                  );
+              }
+            }
           }
           return findings;
         });
@@ -223,6 +340,126 @@ try {
           return findings;
         });
         for (const finding of rowType) console.warn(`${label} ${width}: row type: ${finding}`);
+        // Large-app rules: roles follow references/mockups.md. Read hidden nav entries too: folding an entry
+        // must not hide a duplicate name from this check. Counts and symbols are not part of an entry's name.
+        const largeApp = await page.evaluate(() => {
+          const findings = [];
+          for (const nav of document.querySelectorAll('[data-v2="Nav"], [data-v2^="Nav "]')) {
+            const names = new Set();
+            for (const entry of nav.querySelectorAll('[data-v2^="Nav.Item"]')) {
+              if (entry.closest('[data-v2="Nav"], [data-v2^="Nav "]') !== nav) continue;
+              const label = entry.querySelector('[data-v2="Nav.Label"]');
+              const copy = (label ?? entry).cloneNode(true);
+              for (const extra of copy.querySelectorAll('[data-v2^="Nav.Count"], [data-v2="Nav.Hint"], [aria-hidden="true"], .ti, svg'))
+                extra.remove();
+              const name = copy.textContent.trim().replace(/\s+/g, " ").toLowerCase();
+              if (name && names.has(name)) findings.push(`repeated nav entry "${name}"; give every entry a unique name, also inside folds`);
+              names.add(name);
+            }
+          }
+          for (const chip of document.querySelectorAll('[data-v2^="Chip"]')) {
+            if (!/(?:^|\s)amount(?:[=\s]|$)/.test(chip.dataset.v2) && chip.dataset.kind !== "amount") continue;
+            const row = chip.closest('tr, [data-v2^="Row"]');
+            if (row?.closest('table, [data-v2^="Table"]'))
+              findings.push("amount chip in a table row; use a plain tabular number in the row font, with sign and colour OR weight");
+          }
+          if (innerWidth < 768)
+            for (const workspace of document.querySelectorAll('[data-v2="Workspace"], [data-v2^="Workspace "]')) {
+              if (!workspace.checkVisibility()) continue;
+              const panes = [...workspace.querySelectorAll('[data-v2^="Pane"], main, [role="main"]')].filter((pane) =>
+                pane.checkVisibility(),
+              );
+              if (!panes.length) continue;
+              const contentTop = Math.min(...panes.map((pane) => pane.getBoundingClientRect().top));
+              const frame = workspace.getBoundingClientRect();
+              // Marked Bars or full-width 44 px head rows, before any content pane. A wrapper and its child
+              // represent one row; bars beside each other or inside content are not stacked head bars.
+              const bars = [...workspace.querySelectorAll("*")].filter((element) => {
+                if (!element.checkVisibility() || element.closest('[data-v2^="Pane"], main, [role="main"], [data-v2="Nav"]')) return false;
+                if (element.closest('[data-v2="Workspace"], [data-v2^="Workspace "]') !== workspace) return false;
+                const rect = element.getBoundingClientRect();
+                return (
+                  rect.top >= frame.top - 1 &&
+                  rect.bottom <= contentTop + 1 &&
+                  rect.width >= frame.width / 2 &&
+                  (element.dataset.v2?.startsWith("Bar") || Math.abs(rect.height - 44) <= 1)
+                );
+              });
+              const rows = bars.filter((bar) => !bars.some((other) => other !== bar && bar.contains(other)));
+              if (
+                rows.some((bar, index) =>
+                  rows.slice(index + 1).some((other) => {
+                    const a = bar.getBoundingClientRect();
+                    const b = other.getBoundingClientRect();
+                    return (
+                      Math.min(a.bottom, b.bottom) <= Math.max(a.top, b.top) + 1 && Math.min(a.right, b.right) > Math.max(a.left, b.left)
+                    );
+                  }),
+                )
+              )
+                findings.push("stacked phone head bars; menu, location and views share ONE 44 px head");
+            }
+          return findings;
+        });
+        for (const finding of largeApp) console.warn(`${label} ${width}: large app: ${finding}`);
+        const stateWords = state.split("-");
+        if (stateWords.includes("loading")) {
+          const loading = await page.evaluate(() => {
+            const findings = [];
+            for (const pane of document.querySelectorAll('[data-v2^="Pane"]')) {
+              if (!pane.checkVisibility()) continue;
+              const visible = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+              const heads = [...pane.querySelectorAll('[data-v2^="ListGroup"]')].filter(visible);
+              const buttons = [...pane.querySelectorAll('button, [role="button"], a.btn, [data-v2^="Button"]')].filter(visible);
+              const walker = document.createTreeWalker(pane, NodeFilter.SHOW_TEXT);
+              let text = "";
+              while (walker.nextNode()) {
+                const node = walker.currentNode;
+                const parent = node.parentElement;
+                if (!node.textContent.trim() || !visible(parent) || parent.closest('svg, .ti, .sr, [data-v2="Nav"], [data-v2^="Nav "]'))
+                  continue;
+                const colour = getComputedStyle(parent).color;
+                if (colour === "transparent" || (colour.startsWith("rgba(") && /,\s*0\)$/.test(colour)) || /\/\s*0\)$/.test(colour))
+                  continue;
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                if ([...range.getClientRects()].some((rect) => rect.width > 1 && rect.height > 1)) {
+                  text = node.textContent.trim().slice(0, 60);
+                  break;
+                }
+              }
+              if (text || buttons.length || heads.length)
+                findings.push(`text "${text}", ${buttons.length} buttons, ${heads.length} group heads`);
+            }
+            return findings;
+          });
+          if (loading.length)
+            console.warn(`${label} ${width}: real content in loading pane: ${loading.join("; ")}; show blank placeholders only`);
+        }
+        // Compare explicitly marked downstream anchors, never guessed list heights. Match default/loading in
+        // either order, within the same width, theme and phone detail mode. Held, hidden layout still has a box.
+        if (stateWords.every((word) => ["default", "loading", "detail"].includes(word))) {
+          const anchors = await page.evaluate(() =>
+            Object.fromEntries(
+              [...document.querySelectorAll("[data-v2-anchor]")].flatMap((element) => {
+                const rect = element.getBoundingClientRect();
+                const pane = element.closest('[data-v2^="Pane"]');
+                return rect.width && rect.height && pane ? [[element.dataset.v2Anchor, rect.top - pane.getBoundingClientRect().top]] : [];
+              }),
+            ),
+          );
+          const mode = stateWords.includes("detail") ? "detail" : "list";
+          const kind = stateWords.includes("loading") ? "loading" : "default";
+          layouts.set(`${mode}-${kind}`, anchors);
+          const other = layouts.get(`${mode}-${kind === "loading" ? "default" : "loading"}`);
+          if (other)
+            for (const [anchor, top] of Object.entries(anchors)) {
+              if (other[anchor] === undefined || Math.abs(top - other[anchor]) <= 1) continue;
+              console.warn(
+                `${label} ${width}: loading layout: anchor "${anchor}" moves ${Math.abs(top - other[anchor]).toFixed(1)} px; reserve late bands`,
+              );
+            }
+        }
         await page.screenshot({ path: `${out}/${label}-${theme}-${width}.png` });
       }
       await page.close();

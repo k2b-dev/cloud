@@ -451,7 +451,8 @@
   color: var(--k2-draft);
   font-weight: 500;
 }
-.k2-ui .k2-bar-start > .k2-text {
+.k2-ui .k2-bar-start > .k2-text,
+.k2-ui .k2-bar-start > .k2-inline > .k2-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -990,6 +991,11 @@
 }
 .k2-ui .k2-bar-start > .k2-text,
 .k2-ui .k2-bar-start > .k2-inline {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+/* A public form’s name beside its mark gives way inside the line, before Inline clips its edge. */
+.k2-ui .k2-bar-start > .k2-inline > .k2-text {
   flex: 0 1 auto;
   min-width: 0;
 }
@@ -4126,26 +4132,22 @@
   background: var(--k2-blue-tint);
   color: var(--k2-blue-ink);
 }
-/* a quiet state: its dot and its word in the ink of the text, without the tinted round, for a column of states in a
-   dense table or list; the height stays, so a chip and a quiet state stand on one line */
 /* a quiet state: its dot and its word, without the tinted round, for a column of states in a dense table or list; the
    height stays, so a chip and a quiet state stand on one line. A state that asks for nothing (ok, neutral, open,
-   running) keeps its word in the ink of the text; a warning says it in amber, a failure in red, both in 500, as the
-   look page draws them ("● Dringend") */
+   running) keeps its word in the ink of the text; a warning says it in amber, a failure in red. Each keeps the row's
+   weight: the colour and mark carry the state without adding another type style. */
 .k2-ui .k2-chip[data-quiet] {
   gap: 6px;
   padding: 0;
   background: none;
   color: var(--k2-text);
-  font-weight: 400;
+  font-weight: inherit;
 }
 .k2-ui .k2-chip[data-quiet][data-status="warn"] {
   color: var(--k2-warn-ink);
-  font-weight: 500;
 }
 .k2-ui .k2-chip[data-quiet][data-status="bad"] {
   color: var(--k2-bad);
-  font-weight: 500;
 }
 .k2-ui .k2-chip[data-kind="ai"] {
   background: var(--k2-ai-tint);
@@ -4186,9 +4188,13 @@
   padding: 0 12px 0 6px;
   gap: 8px;
   font: var(--k2-t-lead);
-  background: var(--k2-ai-tint);
-  color: var(--k2-ai);
-  border: 1px solid color-mix(in srgb, var(--k2-ai) 18%, var(--k2-surface));
+  background: var(--k2-surface);
+  color: var(--k2-text);
+  border: 1px solid var(--k2-line-control);
+}
+.k2-ui .k2-chip[data-kind="amount"][data-direction="out"] {
+  background: var(--k2-n100);
+  color: var(--k2-text-2);
 }
 .k2-ui .k2-chip[data-kind="amount"] > .k2-icon {
   width: 20px;
@@ -5534,7 +5540,7 @@
 .k2-ui :is(.k2-sec, .k2-sec-body) > :is(.k2-frow, .k2-field, .k2-choices, .k2-choice) + :is(.k2-frow, .k2-field, .k2-choices, .k2-choice) {
   margin-top: 12px;
 }
-/* Field: label 20, control 36, hint or error; a field row shares one grid (K5) */
+/* Field: label 20 (up to two lines), control 36, hint or error; a field row shares one grid (K5) */
 .k2-ui .k2-frow {
   display: grid;
   grid-auto-flow: column;
@@ -5545,7 +5551,7 @@
 }
 .k2-ui .k2-field {
   display: grid;
-  grid-template-rows: 20px auto auto;
+  grid-template-rows: minmax(20px, auto) auto auto;
   row-gap: 4px;
   min-width: 0;
 }
@@ -5561,6 +5567,9 @@
   margin-inline: var(--k2-edge);
 }
 .k2-ui .k2-field-label {
+  min-width: 0;
+  min-height: 20px;
+  align-self: center;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -5569,7 +5578,20 @@
   color: var(--k2-text-2);
   white-space: nowrap;
 }
+/* Keep optional units beside the name; only the name wraps, using the same two-line clamp as narrow heads. */
+.k2-ui .k2-field-name {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .k2-ui .k2-field-label > .k2-field-optional {
+  flex: none;
   margin-left: auto;
   font-weight: 400;
   color: var(--k2-subtle);
@@ -5581,11 +5603,6 @@
 }
 .k2-ui .k2-field[data-action] > :not(.k2-field-label, .k2-field-action) {
   grid-column: 1 / -1;
-}
-.k2-ui .k2-field[data-action] > .k2-field-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .k2-ui .k2-field-action {
   grid-row: 1;
@@ -6440,6 +6457,39 @@
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
   font-variant-numeric: tabular-nums;
+}
+.k2-ui .k2-ni[data-hint] {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto auto;
+  gap: 0;
+  height: auto;
+  min-height: var(--k2-h-dense);
+  padding-block: 6px;
+}
+/* Only the label shares its line with accessories; the hint spans beneath all of them. */
+.k2-ui .k2-ni[data-hint] > :first-child {
+  grid-area: 1 / 1;
+}
+.k2-ui .k2-ni[data-hint] > .k2-ni-name {
+  grid-area: 1 / 2;
+  margin-left: 8px;
+}
+.k2-ui .k2-ni[data-hint] > :is(.k2-dot, .k2-ni-running) {
+  grid-area: 1 / 3;
+  margin-left: 8px;
+}
+.k2-ui .k2-ni[data-hint] > .k2-ni-count {
+  grid-area: 1 / 4;
+  margin-left: 8px;
+}
+.k2-ui .k2-ni-hint {
+  grid-area: 2 / 2 / auto / -1;
+  margin-left: 8px;
+  display: block;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 /* a closed fold that holds the open entry carries its tint, so the open place never hides */
 .k2-ui .k2-ni[aria-current],
@@ -10383,6 +10433,10 @@
   padding: 0 8px 0 12px;
 }
 .k2-ui .k2-fed-t {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font: var(--k2-t-row);
   font-weight: 600;
 }
