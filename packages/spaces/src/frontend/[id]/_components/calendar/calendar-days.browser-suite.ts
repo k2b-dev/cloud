@@ -507,22 +507,6 @@ describe(`Spaces day and week views in ${browserName}`, () => {
         expect(await popover.locator("[data-spaces-quick-create-when]").textContent()).toBe("Fr 9. Okt · 11:15–12:30");
         await settled(page);
         const footer = await popover.getByRole("button", { name: "Anlegen", exact: true }).boundingBox();
-        await popover.getByRole("button", { name: /^Vorlage · Terminvorlage für Fr 9\. Okt$/ }).click();
-        await page
-          .locator('[data-k2-part="Menu"]')
-          .getByRole("menuitem", { name: /^Lieferantenbesuch/ })
-          .click();
-        await page.getByRole("alertdialog").getByRole("button", { name: "Ersetzen", exact: true }).click();
-        await page.locator('[data-k2-part="Menu"]').waitFor({ state: "hidden" });
-        expect(await popover.getByRole("textbox").inputValue()).toBe("Lieferantenbesuch");
-        await settled(page);
-        expect(await popover.getByRole("button", { name: "Anlegen", exact: true }).boundingBox()).toEqual(footer);
-        const bounds = await popover.boundingBox();
-        expect(bounds).not.toBeNull();
-        expect(bounds!.x).toBeGreaterThanOrEqual(0);
-        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(view.width);
-        expect(bounds!.y).toBeGreaterThanOrEqual(0);
-        expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(view.height);
         const font = await popover.getByRole("textbox").evaluate(async (input) => {
           await document.fonts.ready;
           return { family: getComputedStyle(input).fontFamily, plexLoaded: document.fonts.check('14px "IBM Plex Sans"') };
@@ -536,6 +520,48 @@ describe(`Spaces day and week views in ${browserName}`, () => {
           ),
         ).toEqual([]);
         await page.screenshot({ path: join(shots, `quick-create-light-${view.width}.png`) });
+        await popover.getByRole("button", { name: /^Vorlage · Terminvorlage für Fr 9\. Okt$/ }).click();
+        try {
+          await page
+            .locator('[data-k2-part="Menu"]')
+            .getByRole("menuitem", { name: /^Lieferantenbesuch/ })
+            .click();
+        } catch (failure) {
+          // A native modal can make a detached menu inert without an inert attribute; retain both surfaces as evidence.
+          console.error("quick-create menu DOM", {
+            viewport: view,
+            dom: await page.evaluate(() => {
+              const menu = document.querySelector('[data-k2-part="Menu"]');
+              return {
+                active: document.activeElement?.outerHTML ?? null,
+                menu: menu?.outerHTML.slice(0, 1600) ?? null,
+                inertAncestor: menu?.closest("[inert]")?.outerHTML.slice(0, 1600) ?? null,
+                dialogs: [...document.querySelectorAll("dialog[open]")].map((dialog) => ({
+                  html: dialog.outerHTML.slice(0, 1600),
+                  modal: dialog.matches(":modal"),
+                  containsMenu: menu ? dialog.contains(menu) : false,
+                })),
+                popovers: [...document.querySelectorAll("[popover]")].map((popover) => ({
+                  html: popover.outerHTML.slice(0, 1600),
+                  open: popover.matches(":popover-open"),
+                  containsMenu: menu ? popover.contains(menu) : false,
+                })),
+              };
+            }),
+          });
+          throw failure;
+        }
+        await page.getByRole("alertdialog").getByRole("button", { name: "Ersetzen", exact: true }).click();
+        await page.locator('[data-k2-part="Menu"]').waitFor({ state: "hidden" });
+        expect(await popover.getByRole("textbox").inputValue()).toBe("Lieferantenbesuch");
+        await settled(page);
+        expect(await popover.getByRole("button", { name: "Anlegen", exact: true }).boundingBox()).toEqual(footer);
+        const bounds = await popover.boundingBox();
+        expect(bounds).not.toBeNull();
+        expect(bounds!.x).toBeGreaterThanOrEqual(0);
+        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(view.width);
+        expect(bounds!.y).toBeGreaterThanOrEqual(0);
+        expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(view.height);
         await page.keyboard.press("Escape");
         await popover.waitFor({ state: "hidden" });
         expect(await trigger.evaluate((button) => document.activeElement === button)).toBe(true);
