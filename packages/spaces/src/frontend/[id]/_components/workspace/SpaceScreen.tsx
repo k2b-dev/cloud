@@ -195,7 +195,9 @@ export default function SpaceScreen(props: SpaceScreenProps) {
         (button) => button.getAttribute("aria-label") === t.headSpaceMenu && button.getClientRects().length > 0,
       );
       trigger?.focus({ preventScroll: true });
-      void calendarController()?.openShortcuts().then(() => trigger?.focus({ preventScroll: true }));
+      void calendarController()
+        ?.openShortcuts()
+        .then(() => trigger?.focus({ preventScroll: true }));
     });
   createEffect(() => {
     if (view !== "calendar") return;
