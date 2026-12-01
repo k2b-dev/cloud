@@ -44,7 +44,8 @@ test("tabs send trailing symbols and application-owned accessible words on the s
   );
   expect(markup).toContain('class="ti ti-star k2-icon"');
   expect(markup).toMatch(/ti-star[^>]*aria-hidden="true"/);
-  expect(markup).toMatch(/ti-arrow-up-right[^>]*data-tone="muted"[^>]*aria-hidden="true"/);
+  expect(markup).toMatch(/<span data-end(?:="")?><i[^>]*ti-arrow-up-right[^>]*aria-hidden="true"/);
+  expect(markup).not.toContain('data-tone="muted"');
   expect(markup).toContain('class="k2-hidden-text">, öffnet eine andere Seite</span>');
   expect(markup.indexOf('class="k2-tab-count"')).toBeLessThan(markup.indexOf("ti-arrow-up-right"));
   const plain = renderToString(() => createComponent(Tabs, { label: "Views", items: [{ label: "Invoices", href: "/invoices" }] }));

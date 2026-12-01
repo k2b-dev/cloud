@@ -6693,8 +6693,14 @@
   color: var(--k2-text);
   border-bottom-color: var(--k2-app, var(--k2-blue));
 }
-.k2-ui .k2-tab[aria-current] > .k2-icon:not([data-tone]) {
+.k2-ui .k2-tab[aria-current] > .k2-icon {
   color: var(--k2-app-text);
+}
+/* End symbols inherit the label's colour; direct leading icons keep their own colour. */
+.k2-ui :is(.k2-tab, .k2-mi) > [data-end] {
+  display: inline-flex;
+  flex: none;
+  color: inherit;
 }
 .k2-ui .k2-tab:focus-visible {
   outline: none;
@@ -7954,7 +7960,7 @@
   width: 16px;
   color: var(--k2-blue);
 }
-.k2-ui .k2-mi > .k2-icon:last-child:not([data-tone]) {
+.k2-ui .k2-mi > .k2-icon:last-child {
   flex: none;
   color: var(--k2-subtle);
 }

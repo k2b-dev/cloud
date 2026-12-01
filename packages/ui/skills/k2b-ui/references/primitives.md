@@ -1016,7 +1016,7 @@ height and line. Only the shown words are there for assistive technology.
   and a "Mehr" that goes hands it to the last tab. Known: while tabs hide, a
   gap of less than one tab may stand before the menu tab. For a tab that leads
   to another page, use `endIcon: "arrow-up-right", iconLabel: "opens another page"`:
-  a muted symbol after the label and count, also in its menu entry; without
+  a symbol in the label's colour after the label and count, also in its menu entry; without
   `iconLabel` it is decorative. The app supplies the words in its language;
   `icon` keeps its leading place and `href` alone adds nothing.
 - `StatusRow`: `lead` (the one statement, "7 ungelesen"; cut with "…"

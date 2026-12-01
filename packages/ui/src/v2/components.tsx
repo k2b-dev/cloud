@@ -481,7 +481,9 @@ const TabFace = (props: { tab: Tab }) => {
         {(name) => (
           <>
             <Show when={props.tab.iconLabel}>{(label) => <span class="k2-hidden-text">{`, ${label()}`}</span>}</Show>
-            <Icon name={name()} tone="muted" />
+            <span data-end="">
+              <Icon name={name()} />
+            </span>
           </>
         )}
       </Show>

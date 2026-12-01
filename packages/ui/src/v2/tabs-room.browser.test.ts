@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { Browser } from "playwright";
+import type { Browser, Locator } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-tabs-room.client";
@@ -23,6 +23,16 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser?.close();
 });
+
+const expectEndColour = async (entry: Locator) => {
+  const colours = await entry.evaluate((element) => {
+    const icon = element.querySelector("[data-end] > .k2-icon");
+    if (!icon) throw new Error("the entry lacks its trailing symbol");
+    const label = element.querySelector(".k2-mi-label") ?? element;
+    return { label: getComputedStyle(label).color, symbol: getComputedStyle(icon).color };
+  });
+  expect(colours.symbol).toBe(colours.label);
+};
 
 for (const width of [390, 430, 1440])
   for (const relations of [false, true])
@@ -48,7 +58,9 @@ for (const width of [390, 430, 1440])
           const tabs = [...nav.querySelectorAll<HTMLElement>(".k2-tab")];
           const shown = tabs.filter((tab) => !tab.hasAttribute("data-overflow"));
           const name = (tab: Element) => tab.textContent?.replace(/\s+/g, "") ?? "";
+          const leading = nav.querySelector(".k2-tabs > .k2-tab[aria-current] > .k2-icon")!;
           return {
+            leadingKeepsAccent: getComputedStyle(leading).color !== getComputedStyle(leading.parentElement!).color,
             cut: shown
               .filter((tab) => {
                 const box = tab.getBoundingClientRect();
@@ -64,6 +76,7 @@ for (const width of [390, 430, 1440])
           };
         });
         expect(head.cut).toEqual([]);
+        expect(head.leadingKeepsAccent).toBe(true);
         const open = relations ? "Relations" : "Members16";
         // from 430 px the open tab has room beside "More", so it stands on the line
         if (width >= 430) expect(head.open).toEqual([[open, false]]);
@@ -126,6 +139,12 @@ for (const width of [1440, 390])
           const decorative = nav.getByRole("link", { name: "Bestellungen", exact: true });
           expect(await decorative.locator('.ti-star[aria-hidden="true"]').count()).toBe(1);
           expect(await decorative.locator(".k2-hidden-text").count()).toBe(0);
+          await expectEndColour(decorative);
+          await decorative.hover();
+          await settled(page);
+          await expectEndColour(decorative);
+          await decorative.focus();
+          await expectEndColour(decorative);
           let leaving = nav.getByRole("link", { name: /Rechnungen.*öffnet eine andere Seite/ });
           if (width === 390) {
             expect(await nav.locator('.k2-tab[href="/invoices"]').getAttribute("data-overflow")).toBe("");
@@ -136,8 +155,9 @@ for (const width of [1440, 390])
           }
           expect(await leaving.count()).toBe(1);
           await leaving.waitFor({ state: "visible" });
-          const arrow = leaving.locator('.ti-arrow-up-right[data-tone="muted"][aria-hidden="true"]');
+          const arrow = leaving.locator('.ti-arrow-up-right[aria-hidden="true"]');
           expect(await arrow.count()).toBe(1);
+          await expectEndColour(leaving);
           expect(await leaving.evaluate((entry) => entry.textContent)).toMatch(/Rechnungen\s*12, öffnet eine andere Seite/);
           expect(
             await arrow.evaluate((icon) => {
@@ -149,6 +169,14 @@ for (const width of [1440, 390])
           expect(
             (await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems.filter((problem) => problem.includes("k2-tab")),
           ).toEqual([]);
+          if (width === 390) {
+            await page.keyboard.press("Escape");
+            await page.waitForFunction(() => !document.querySelector(".k2-menu"));
+          }
+          await page.evaluate(() => window.__k2ActivateSymbolTab?.());
+          await settled(page);
+          expect(await decorative.getAttribute("aria-current")).toBe("page");
+          await expectEndColour(decorative);
         }
         expect(errors).toEqual([]);
       }

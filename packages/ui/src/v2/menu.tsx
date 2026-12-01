@@ -371,7 +371,9 @@ export const EntryFace = (props: { item: MenuItem; lead: boolean; end?: JSX.Elem
         {(name) => (
           <>
             <Show when={props.item.iconLabel}>{(label) => <span class="k2-hidden-text">{`, ${label()}`}</span>}</Show>
-            <Icon name={name()} tone="muted" />
+            <span data-end="">
+              <Icon name={name()} />
+            </span>
           </>
         )}
       </Show>
