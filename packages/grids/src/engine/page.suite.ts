@@ -52,6 +52,15 @@ export function pageSuite(host: Host) {
       expect(grouped.groups[1]!.sums.gross_total).toBe(25787);
     });
 
+    test("a record someone changed since a screen read it is not overwritten", async () => {
+      const { base, ids } = await invoices();
+      const draft = ids[1]!;
+      const seen = Number((await base.get("invoice", draft))!.revision);
+      await base.update(anna, "invoice", draft, { issue_date: "2026-11-11" }, { expectRevision: seen });
+      expect(await code(base.update(ben, "invoice", draft, { issue_date: "2026-11-12" }, { expectRevision: seen }))).toBe("changed");
+      expect((await base.get("invoice", draft))!.issue_date).toBe("2026-11-11");
+    });
+
     test("only what the table has, within bounds: anything else is a query error", async () => {
       const { base } = await invoices();
       expect(await code(tablePage(base, "invoice", { filters: [{ field: "nope", in: [1] }] }))).toBe("query");

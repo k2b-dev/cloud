@@ -162,11 +162,20 @@ export class GridsBase {
    * record took that number first, nothing changes and the call fails with
    * "number_changed".
    */
-  async update(actor: Actor, table: string, id: number, patch: Row, opts: { finalize?: boolean; expectNumber?: string } = {}) {
+  async update(
+    actor: Actor,
+    table: string,
+    id: number,
+    patch: Row,
+    opts: { finalize?: boolean; expectNumber?: string; expectRevision?: number } = {},
+  ) {
     const t = this.table(table);
     checkFields(t, patch);
     const current = await this.get(table, id);
     if (!current) throw new GridsDbError("not found", "not_found");
+    // A screen sends the revision it shows: a record someone changed since is not overwritten.
+    if (opts.expectRevision !== undefined && current.revision !== opts.expectRevision)
+      throw new GridsDbError("the record changed since it was read", "changed");
     const userFields = Object.fromEntries(t.fields.filter((f) => stored(t, f)).map((f) => [f.name, current[f.name]]));
     const before = this.encode(t, this.computeRow(t, userFields));
     const row = this.encode(t, this.computeRow(t, { ...userFields, ...patch }));
