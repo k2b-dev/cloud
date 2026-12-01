@@ -9850,6 +9850,13 @@
   height: 1lh;
   background: linear-gradient(var(--k2-n100) 0 0) left center / 100% 12px no-repeat;
 }
+/* A loading lead uses the same mark/avatar boxes and row rules as the data that replaces it. */
+.k2-ui .k2-row-lead > :is(.k2-mk, .k2-av) > .k2-skel {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--k2-n100);
+}
 .k2-ui .k2-loading > .k2-row:nth-of-type(3n + 2) > .k2-row-l1 > .k2-skel,
 .k2-ui .k2-table tr[data-loading]:nth-child(3n + 2) .k2-skel {
   width: 45%;

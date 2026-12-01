@@ -1404,7 +1404,8 @@ status row above it never move.
   waits and cannot be retried there, such as an error page; data to load
   again is `Failed`).
 - `Loading`: `rows` (3 when not set; give as many as usually come),
-  `lines` (1, 2 or 3, as the rows that will come). It stands where the
+  `lines` (1, 2 or 3, as the rows that will come), `lead` (`mark` or
+  `avatar`, matching their lead so its size and the text edge stay in place). It stands where the
   `List` will stand; a `Table` takes `loading` itself.
 - `Failed`: `text` (what could not be loaded and what stays as it is),
   `onRetry`; the button says "Erneut versuchen". Only for data that failed
