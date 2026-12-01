@@ -1070,3 +1070,58 @@ test("the phone's sheet offers the writing tools under the views, and a tool for
     await page.context().close();
   }
 }, 30_000);
+
+// cloud-dev/notebooks-editor-pill v4, 5g: the phone has no pointer over the title, so the sheet offers the note's symbol
+// and cover, with what each is now; a row asks the note to open its picker.
+test("the phone's sheet offers the note's symbol and cover, and a row opens the note's picker", async () => {
+  const page = await open({ ...phone, viewport: { width: 390, height: 844 } }, { locale: "de" });
+  try {
+    await load(page, "# Wareneingang");
+    await page.evaluate(() => {
+      const opened: string[] = [];
+      Object.assign(window, { lookOpened: opened });
+      window.addEventListener("notebooks.note.look.open", (event) => opened.push((event as CustomEvent<{ picker: string }>).detail.picker));
+    });
+    await page.locator(".nb-fab-btn").tap();
+    const symbol = page.getByRole("menuitem", { name: /^Symbol/ }).locator("visible=true");
+    const cover = page.getByRole("menuitem", { name: /^Titelbild/ }).locator("visible=true");
+    await symbol.waitFor();
+    expect(await symbol.textContent()).toContain("📦");
+    expect(await cover.textContent()).toContain("Bild");
+    await cover.tap();
+    await page.waitForFunction(() => (window as unknown as { lookOpened: string[] }).lookOpened.length === 1);
+    expect(await page.evaluate(() => (window as unknown as { lookOpened: string[] }).lookOpened)).toEqual(["cover"]);
+  } finally {
+    await page.context().close();
+  }
+}, 30_000);
+
+// "Speichert …" (the pill's quiet status): only edits that stay on their way for 2 s while connected show it, in the
+// problem's place above the pill, and it goes once they are sent. The clock is frozen, so the test never waits.
+test("the pill says 'Speichert …' after edits stay unsent for 2 s while connected, and nothing moves", async () => {
+  const page = await open(devices.desktop!, { locale: "de" });
+  try {
+    await load(page, "# Wareneingang\n\nText");
+    // frozen: time moves only by runFor
+    await page.clock.install({ time: new Date("2026-11-30T10:00:00Z") });
+    await page.clock.pauseAt(new Date("2026-11-30T10:00:01Z"));
+    const status = page.locator(".nb-pill-status");
+    const pill = await page.locator(".nb-pill").boundingBox();
+    await page.evaluate(() => window.toolbarHarness.sending({ unsent: true }));
+    await page.clock.runFor(1_999);
+    expect(await status.allTextContents()).toEqual([]);
+    await page.clock.runFor(2);
+    expect(await status.allTextContents()).toEqual(["Speichert …"]);
+    expect(await status.getAttribute("data-tone")).toBe("quiet");
+    expect(await page.locator(".nb-pill").boundingBox()).toEqual(pill);
+    // sent: it goes at once
+    await page.evaluate(() => window.toolbarHarness.sending({ unsent: false }));
+    expect(await status.count()).toBe(0);
+    // without a connection only the reconnecting notice shows, never "Speichert …"
+    await page.evaluate(() => window.toolbarHarness.sending({ unsent: true, connected: false }));
+    await page.clock.runFor(2_500);
+    expect(await status.allTextContents()).toEqual(["Verbindung wird wiederhergestellt…"]);
+  } finally {
+    await page.context().close();
+  }
+}, 30_000);

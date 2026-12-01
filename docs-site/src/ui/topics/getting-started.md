@@ -29,7 +29,7 @@ The mockup becomes the product. A new or rebuilt screen is designed once as an H
 
 A head that only says where you are (a path, a search, the main action) is left out even when a mockup draws it: the active sidebar entry shows the place.
 
-The skill `k2b-ui` has the details and a starting file in `references/mockups.md`.
+The skill `k2b-ui` ships the mockup kit (`mockup/starter.html` with every state behind a `#hash`, `mockup/shoot.mjs` for the images at every width after the fonts loaded), the 12/10 bar with the self-review and three gold references (`references/gold.md`), and a handoff for agents of apps outside Cloud (`HANDOFF.md`). A mockup is shown only when it clears the bar: next to today's version it must be visibly clearer, otherwise it is an MVP. The mockup phase needs only the package's `v2.css` and fonts and works with every published version; the port phase needs the first `@k2b/ui` release after 0.66.0, and `port/check.mjs` in the skill says whether an app's installed version has every part the port uses.
 
 ## Without a mockup: start from a recipe
 

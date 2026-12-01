@@ -29,9 +29,11 @@ mockup's markup beside v2 controls is a file `*.port.tsx` (an island of one
 carry `class` and `classList`; it writes no `style` and puts no class on a
 v2 part, and the root of each component it exports carries `data-port`.
 Its screen places every use of it inside a `<Canvas>`; a port may place
-another port without one, so the chain starts at a Canvas
-(`<ItemRow> comes from the port ItemRow.port.tsx and stands outside a
-Canvas` names the break).
+another port without one, as its child, in a slot or in its own file, so
+the chain starts at a Canvas (`<ItemRow> comes from the port
+ItemRow.port.tsx and stands outside a Canvas` names the break). A
+component that returns a port is placed where it is used, such as a
+visitor page in Cloud's reception frame.
 
 ### `innerHTML on <div> … use Prose`
 

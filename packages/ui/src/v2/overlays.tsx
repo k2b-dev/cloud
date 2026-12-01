@@ -4,6 +4,7 @@ import { useUiMessages } from "../intl/messages";
 import { createQuestion, type Question, quietFocus, useDialog } from "./behavior/overlays";
 import { OverPage } from "./columns-context";
 import { Icon, Mark, type MarkProps } from "./marks";
+import { SectionLevel } from "./section-level";
 
 // The overlays of v2: the behaviour (focus, Escape, placement, keys, the sheet on the phone) comes from the behaviour
 // layer on the ui-sdk core (`./behavior/overlays`); these components give it the one shape of v2 (`v2.css`, section
@@ -170,7 +171,10 @@ export const Dialog = (props: DialogProps) => {
       </div>
       <div class="k2-dialog-body" ref={watch} onScroll={(event) => measure(event.currentTarget)}>
         {/* over the page: a pane or a split in it asks the workspace behind it for no room */}
-        <OverPage>{props.children}</OverPage>
+        <OverPage>
+          {/* the dialog's title is the h2, so its sections head themselves one level below */}
+          <SectionLevel.Provider value={3}>{props.children}</SectionLevel.Provider>
+        </OverPage>
       </div>
       <div class="k2-slot" data-slot="foot" ref={foot}>
         <div class="k2-bar">
