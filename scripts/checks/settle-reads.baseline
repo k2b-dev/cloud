@@ -59,7 +59,7 @@ packages/spaces/src/frontend/[id]/_components/calendar/calendar-colors.browser-s
 packages/spaces/src/frontend/[id]/_components/calendar/calendar-days.browser-suite.ts | 1
 packages/spaces/src/frontend/[id]/_components/calendar/calendar-month.browser-suite.ts | 14
 packages/spaces/src/frontend/[id]/_components/calendar/calendar-tray.browser-suite.ts | 1
-packages/spaces/src/frontend/[id]/_components/kanban/kanban-board.browser-suite.ts | 64
+packages/spaces/src/frontend/[id]/_components/kanban/kanban-board.browser-suite.ts | 19
 packages/spaces/src/frontend/[id]/_components/sidebar/item-templates.browser-suite.ts | 4
 packages/ui/src/actions/drag-and-drop.browser.test.ts | 3
 packages/ui/src/actions/gesture-menu.browser.test.ts | 5

@@ -106,7 +106,9 @@ describe("Spaces Kanban write responses", () => {
     // The board gives the focus back after a keyboard drop through CSS.escape, which Happy DOM keeps on its window.
     const previousCss = Object.getOwnPropertyDescriptor(globalThis, "CSS");
     Object.defineProperty(globalThis, "CSS", { configurable: true, value: dom.window.CSS });
-    delegateEvents(["click", "focusin", "focusout"], dom.document);
+    // Each case has a document of its own: it takes every event the board handles through Solid's delegation, not
+    // only those that a module happened to register while it loaded.
+    delegateEvents(["click", "focusin", "focusout", "keydown"], dom.document);
     dom.root.className = "k2b-ui";
     const { default: KanbanBoard } = await import("../src/frontend/[id]/_components/kanban/KanbanBoard.port");
     const { defaultFilter } = await import("../src/frontend/[id]/_components/filter/types");

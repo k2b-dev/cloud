@@ -2417,8 +2417,28 @@ describePart("columns", "Spaces Kanban board in a browser", () => {
             }),
         );
         await trigger.tap();
-        await page.getByRole("menuitem", { name: "Nach rechts verschieben" }).waitFor();
-        await page.getByRole("menuitem", { name: "Nach rechts verschieben" }).tap();
+        // The v2 menu is a sheet on the phone that slides in; a tap during the slide would scroll the page under it, and
+        // a v2 menu closes when its button moves. The finger taps the entry once the sheet stands still on screen.
+        const entry = page.getByRole("menuitem", { name: "Nach rechts verschieben" });
+        await entry.waitFor();
+        const at = await entry.evaluate(
+          (element) =>
+            new Promise<{ x: number; y: number }>((resolve) => {
+              let last = "";
+              let still = 0;
+              const tick = () => {
+                const box = element.getBoundingClientRect();
+                const now = `${box.x},${box.y},${box.width},${box.height}`;
+                const inside = box.top >= 0 && box.bottom <= window.innerHeight && box.left >= 0 && box.right <= window.innerWidth;
+                still = now === last && inside ? still + 1 : 0;
+                last = now;
+                if (still >= 5) resolve({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+                else requestAnimationFrame(tick);
+              };
+              requestAnimationFrame(tick);
+            }),
+        );
+        await page.touchscreen.tap(at.x, at.y);
         await page.waitForFunction(() => window.document.querySelector("[data-spaces-kanban-column-status]")?.textContent !== "");
         expect(columnOrders).toEqual([{ columnIds: ["Col001", "Col002", "blocked", "Col003", "overdue", "Col004"] }]);
         expect(await columnTitles(page)).toEqual(["To do", "In progress", "Blockiert", "Review", "Überfällig", "Done"]);
