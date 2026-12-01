@@ -6692,7 +6692,8 @@
 }
 .k2-ui .k2-tab[aria-current] {
   color: var(--k2-text);
-  border-bottom-color: var(--k2-app, var(--k2-blue));
+  /* The text's readable app ink, with the original indicator blue when no app colour is set. */
+  border-bottom-color: var(--k2-app-ink, var(--k2-app-ink-mix, var(--k2-blue)));
 }
 .k2-ui .k2-tab[aria-current] > .k2-icon {
   color: var(--k2-app-text);
