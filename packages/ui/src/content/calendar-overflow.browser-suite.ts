@@ -219,7 +219,9 @@ export const testCalendarOverflow = (options: { browser: () => Browser; css: str
         }
         expect(await events.last().getAttribute("data-overflow-id")).toBe("event-15");
         await page.waitForFunction(() => {
-          const event = document.querySelector(".k2b-calendar-popover:popover-open .k2b-calendar-day-list__events li:last-child [data-calendar-event]");
+          const event = document.querySelector(
+            ".k2b-calendar-popover:popover-open .k2b-calendar-day-list__events li:last-child [data-calendar-event]",
+          );
           const list = event?.closest("ul");
           if (!event || !list) return false;
           const box = event.getBoundingClientRect();
