@@ -1364,8 +1364,10 @@ deterministic per process; the `o` mark never appears in `readableId()` output,
 so fixture IDs stay apart from service-generated IDs.
 
 Never cut a random UUID or `Math.random()` to short-ID length: the small space
-repeats and fails a unique index at random. `bun run check` flags this with the
-`test-short-ids` rule.
+repeats and fails a unique index at random. Truncated SQL hashes such as
+`substr(md5(seed || row_id), 1, 6)` have the same collision risk, even with
+distinct inputs. The `test-short-ids` rule flags both forms, including SQL
+hash inputs split across template interpolations.
 
 ### Statement budgets for hot paths
 
