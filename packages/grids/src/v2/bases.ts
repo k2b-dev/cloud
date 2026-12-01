@@ -321,6 +321,11 @@ export const openBase = async (id: string, caller: BaseCaller, need: PermissionL
   const permission = row ? await basePermission(id, caller) : "none";
   if (!row || permission === "none") return fail(err.notFound("Base"));
   if (!hasPermission(permission, need)) return fail(err.forbidden(need === "admin" ? "This needs Manage." : "This needs Write."));
+  return openEngine(id);
+};
+
+/** A base's engine, for a caller already checked (a change checks under its own locks). */
+export const openEngine = async (id: string): Promise<Result<GridsBase>> => {
   try {
     return ok(await GridsBase.open(await host.open(id), clock));
   } catch (error) {

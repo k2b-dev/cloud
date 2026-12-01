@@ -137,7 +137,14 @@ describe("v2 schema mapping", () => {
     expect(identifierOf("sqlite_master", taken)).toBe("f_sqlite_master");
     expect(identifierOf("Main", taken)).toBe("main_2");
     const many = new Set<string>();
-    for (let n = 0; n < 50; n++) identifierOf("Grids", many);
-    expect(many.size).toBe(50);
+    for (const label of ["Grids", "grids", "Grids Data", "SQLite", "sqlite_master", "Main", "Revision"])
+      for (let n = 0; n < 20; n++) identifierOf(label, many);
+    expect(many.size).toBe(140);
+    // Each one is a name the engine accepts for a table or a field.
+    for (const id of many) {
+      expect(id, id).toMatch(/^[a-z][a-z0-9_]{0,62}$/);
+      expect(id, id).not.toMatch(/^(grids|sqlite)(_|$)/);
+      expect(["main", "temp", "id", "revision", "state"], id).not.toContain(id);
+    }
   });
 });

@@ -424,4 +424,48 @@ describe("Grids v2 base directory", () => {
     expect(named.get(`service_account:${code}`)).toMatchObject({ kind: "code" });
     expect(named.get(`service_account:${code}`)!.name).not.toContain("Geheime Basis");
   });
+  baseTest("a change that waited for the base counts Manage as it stands when the base is its turn", async () => {
+    const created = await createBase({ name: "Warten" }, anna.caller);
+    if (!created.ok) throw new Error(created.error.message);
+    const id = created.data.id;
+    const table = await addTable(id, { version: created.data.schemaVersion, name: "Kunden" }, anna.caller);
+    if (!table.ok) throw new Error(table.error.message);
+    const version = table.data.schemaVersion;
+    const grant = await grantBaseAccess({
+      baseId: id,
+      principal: { type: "user", userId: ben.user.id },
+      permission: "admin",
+      caller: anna.caller,
+    });
+    if (!grant.ok) throw new Error(grant.error.message);
+    let release!: () => void;
+    let locked!: () => void;
+    const isLocked = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const held = sql.begin(async (tx) => {
+      await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE`;
+      locked();
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    });
+    await isLocked;
+    const renaming = renameTable(id, "kunden", { version, name: "Kundschaft" }, ben.caller);
+    // Ben's change now waits for the base; meanwhile his Manage goes.
+    const waiting = async () =>
+      (
+        await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE wait_event_type = 'Lock' AND query LIKE '%v2_bases%FOR UPDATE%'`
+      )[0]!.n;
+    while ((await waiting()) === 0) await Bun.sleep(20);
+    await sql`DELETE FROM auth.access WHERE id = ${grant.data.id}::uuid`;
+    release();
+    await held;
+    const renamed = await renaming;
+    expect(renamed.ok ? 200 : renamed.error.status).toBe(403);
+    const after = await getBase(id, anna.caller);
+    expect(after.ok && after.data.tables.map((t) => t.label)).toEqual(["Kunden"]);
+    expect((await deleteBase(id, anna.caller)).ok).toBe(true);
+  });
 });

@@ -31,6 +31,9 @@ const SYSTEM = new Set([
   "finalised_by",
 ]);
 
+/** Grids and SQLite own every name that is or starts with theirs. */
+const RESERVED_PREFIX = /^(grids|sqlite)(_|$)/;
+
 /** An identifier from a label: lower case ASCII, umlauts spelled out, unique among `taken`. */
 export function identifierOf(label: string, taken: Set<string>): string {
   const plain = label
@@ -45,9 +48,10 @@ export function identifierOf(label: string, taken: Set<string>): string {
     .replace(/^_+|_+$/g, "")
     .slice(0, 48);
   // Names Grids and SQLite keep for themselves get a stem of their own; a suffix alone would never leave the prefix.
-  const stem = !plain ? "feld" : /^[a-z]/.test(plain) && !/^(grids|sqlite)_/.test(plain) ? plain : `f_${plain}`;
+  const stem = !plain ? "feld" : /^[a-z]/.test(plain) && !RESERVED_PREFIX.test(plain) ? plain : `f_${plain}`;
   let id = stem;
-  for (let n = 2; taken.has(id) || SYSTEM.has(id); n++) {
+  // Every candidate meets the same rules, the first as well as each one with a number.
+  for (let n = 2; taken.has(id) || SYSTEM.has(id) || RESERVED_PREFIX.test(id); n++) {
     if (n > taken.size + SYSTEM.size + 1) throw new Error(`no free identifier for ${label}`);
     id = `${stem}_${n}`;
   }
