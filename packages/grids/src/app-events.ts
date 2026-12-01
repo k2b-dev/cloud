@@ -102,7 +102,7 @@ export const gridsEvents = {
     version: 1,
     title: "Record saved (Grids v2)",
     description:
-      "A record of a Grids v2 base was created or changed. `change` numbers changes within one generation in order; a repeat of the same change has the same number.",
+      "A record of a Grids v2 base was created or changed. `change` increases monotonically per base, including across restores; a repeat of the same change has the same number.",
     subject: "v2_base",
     place: "v2_base",
     schema: z.strictObject({
@@ -118,7 +118,7 @@ export const gridsEvents = {
     version: 1,
     title: "Record deleted (Grids v2)",
     description:
-      "A record of a Grids v2 base was deleted. `change` numbers changes within one generation in order; a repeat of the same change has the same number.",
+      "A record of a Grids v2 base was deleted. `change` increases monotonically per base, including across restores; a repeat of the same change has the same number.",
     subject: "v2_base",
     place: "v2_base",
     schema: z.strictObject({

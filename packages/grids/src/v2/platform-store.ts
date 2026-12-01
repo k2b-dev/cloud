@@ -119,7 +119,7 @@ export class PlatformHost implements Host {
   /**
    * Keeps one backup: every copy but the one the base's newest change names goes, at most `limit` per call and
    * within `signal`, so a cleanup that missed some catches up on the next. It inspects at most 200 listed
-   * copies and retains retired generations with undelivered audit rows. A base it cannot read keeps everything: never guess.
+   * copies and retains retired generations until their drain commits with the directory switch. A base it cannot read keeps everything: never guess.
    */
   async cleanBackups(
     id: string,
@@ -143,7 +143,8 @@ export class PlatformHost implements Host {
   /**
    * Which copies of a base may go, judged against `current`, the base as the directory names it right before
    * anything is removed (never an older view): never the current object, never the backup its newest change names,
-   * never a copy of a newer generation (a restore building it), and never a retired generation with undelivered audit rows.
+   * never a copy of a newer generation (a restore building it), and never a retired generation with an uncommitted drain. A lower generation
+   * was drained atomically with its switch, even if its cursor acknowledgement was lost.
    */
   async removable(id: string, current: { generation: number; object: string }, signal?: AbortSignal) {
     const keep = await currentBackup(await this.open(current.object, signal));
@@ -153,14 +154,17 @@ export class PlatformHost implements Host {
       const result = await transport(() =>
         db.query.run({
           sql: `
-        SELECT EXISTS(SELECT 1 FROM grids_meta WHERE key = 'retired')
-          AND EXISTS(SELECT 1 FROM grids_audit
+        SELECT EXISTS(SELECT 1 FROM grids_meta WHERE key = 'retired') AS retired,
+          EXISTS(SELECT 1 FROM grids_audit
             WHERE id > coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'events_sent'), 0)) AS pending`,
         }),
       );
       if (!result.ok && result.status === 404) return true;
-      const rows = (unwrap(result, "unavailable") as { data: { pending: number }[] }).data;
-      return rows[0]?.pending === 0;
+      const rows = (unwrap(result, "unavailable") as { data: { pending: number; retired: number }[] }).data;
+      const row = rows[0];
+      // A lower retired generation was drained in the transaction that switched the directory. Its cursor
+      // acknowledgement may have been lost afterwards; that does not make the committed drain pending again.
+      return row !== undefined && (!row.retired || !row.pending || generationIn(id, name) < current.generation);
     };
   }
 

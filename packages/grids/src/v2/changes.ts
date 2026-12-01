@@ -28,10 +28,16 @@ const SWEEP_PAGE = 500;
 
 /** Delivery and restore serialize on the directory row: a stalled old delivery finishes before the switch. */
 export const deliverChanges = async (baseId: string): Promise<number> => {
-  const { store, batch } = await sql.begin(async (tx) => {
+  const published = await sql.begin(async (tx) => {
     const store = await baseStore(baseId, tx);
+    if (!store) return null;
     return { store, batch: await publishStoreChanges(tx, baseId, store) };
   });
+  if (!published) {
+    failed.add(baseId);
+    return 0;
+  }
+  const { store, batch } = published;
   if (batch.count) wakeChanges();
   await acknowledgeChanges(store, batch);
   return batch.count;

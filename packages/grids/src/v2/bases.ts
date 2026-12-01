@@ -9,7 +9,7 @@ import {
   type Principal,
   userFromActor,
 } from "@k2b/cloud/server";
-import { audit } from "@k2b/cloud/services";
+import { audit, logger } from "@k2b/cloud/services";
 import { connectRsql } from "@k2b/cloud/services/rsql";
 import { icons } from "@k2b/cloud/shared";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
@@ -17,11 +17,11 @@ import type { SQL } from "bun";
 import { app } from "../config";
 import { GridsBase } from "../engine/base";
 import type { Table } from "../engine/model";
-import { recordRestore, retire, schemaVersions, unretire } from "../engine/schema-change";
+import { continueAuditAfter, recordRestore, retire, schemaVersions, unretire } from "../engine/schema-change";
 import { type BaseStore, GridsDbError } from "../engine/store";
 import { gridsLive, gridsLiveKey } from "../service/live";
 import { type BaseCaller, basePermission, basePrincipalCondition, boundToOneBase, listBaseAccess, scopeCap } from "./access";
-import { acknowledgeChanges, type ChangeBatch, drainChanges, publishRestore, wakeChanges } from "./change-delivery";
+import { acknowledgeChanges, type ChangeBatch, drainChanges, preDrainChanges, publishRestore, wakeChanges } from "./change-delivery";
 import { actorIdOf, people, type V2Person } from "./people";
 import { attemptObject, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 
@@ -96,10 +96,14 @@ const host = new PlatformHost(async () => Number(await app.settings.get("grids.v
  */
 export const baseStore = async (id: string, tx?: SQL) => {
   const [row] = await (tx ?? sql)<{ generation: number; object: string | null }[]>`
-    SELECT generation, object FROM grids.v2_bases WHERE id = ${id}::uuid ${tx ? sql`FOR UPDATE` : sql``}`;
-  if (!row) throw new GridsDbError("no such base", "not_found");
+    SELECT generation, object FROM grids.v2_bases WHERE id = ${id}::uuid ${tx ? sql`FOR UPDATE SKIP LOCKED` : sql``}`;
+  if (!row) {
+    if (tx) return null;
+    throw new GridsDbError("no such base", "not_found");
+  }
   return host.open(row.object ?? id);
 };
+const log = logger("grids:v2-restore");
 const clock = () => new Date().toISOString();
 
 /**
@@ -446,6 +450,10 @@ export type RestoreProbes = {
   started?: () => Promise<void>;
   built?: () => Promise<void>;
   fenced?: () => Promise<void>;
+  /** After pre-drain, before the write fence; and while the fenced delivery is paused. */
+  drained?: () => Promise<void>;
+  delivering?: () => Promise<void>;
+  acknowledging?: () => Promise<void>;
   /** After the switch committed: a failure here is a commit whose answer never arrived. */
   switched?: () => Promise<void>;
 };
@@ -495,16 +503,15 @@ export const restoreBackup = async (
       const next = await host.open(await host.nextGeneration(attempt.from.object, attempt.next));
       await probes.built?.();
       await recordRestore(next, { id: actorIdOf(caller.accessSubject) }, { version, before: input.before, backup: attempt.from.object });
-      // The copy carries historical audit rows. They were delivered as their original generation, never as new writes.
-      await next.transaction([
-        {
-          sql: `INSERT INTO grids_meta (key, value) VALUES ('events_sent', (SELECT CAST(coalesce(max(id), 0) AS TEXT) FROM grids_audit))
-              ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-        },
-      ]);
+      await preDrainChanges(id, current);
+      await probes.drained?.();
       if (!(await retire(current, token))) return fail(err.conflict("Another restore of this base is running."));
       await probes.fenced?.();
+      await probes.delivering?.();
       drained = { store: current, batch: await drainChanges(tx, id, current) };
+      const [head] = await current.query(`SELECT max(coalesce(max(id), 0),
+        coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'audit_floor'), 0)) AS id FROM grids_audit`);
+      await continueAuditAfter(next, Number(head!.id));
       const switched = await tx`
         UPDATE grids.v2_bases SET generation = ${generation + 1}, object = ${attempt.next}
         WHERE id = ${id}::uuid AND generation = ${generation} RETURNING id`;
@@ -524,7 +531,18 @@ export const restoreBackup = async (
     });
     if (restored.ok) {
       wakeChanges();
-      if (drained) await acknowledgeChanges(drained.store, drained.batch);
+      if (drained) {
+        try {
+          await probes.acknowledging?.();
+          await acknowledgeChanges(drained.store, drained.batch);
+        } catch (error) {
+          // Publication and the switch already committed; this acknowledgement cannot change that outcome.
+          log.warn("Restored base cursor acknowledgement failed; the committed drain remains authoritative", {
+            baseId: id,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
       await probes.switched?.();
     }
     if (restored.ok && attempt) remember(id, { generation: attempt.from.generation + 1, object: attempt.next });

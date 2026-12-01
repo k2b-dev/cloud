@@ -1,3 +1,4 @@
+import { sql } from "@k2b/cloud";
 import { appEvents } from "@k2b/cloud/events";
 import type { SQL } from "bun";
 import type { gridsCapabilities } from "../capabilities";
@@ -24,12 +25,18 @@ export const changeEventId = (baseId: string, change: { id: number; at: string }
 export type ChangeBatch = { count: number; last: number | null };
 
 /** Publishes a batch in the directory lock's transaction; acknowledge its rsql cursor only after that commit. */
-export async function publishStoreChanges(tx: SQL, baseId: string, store: BaseStore, after?: number): Promise<ChangeBatch> {
+export async function publishStoreChanges(
+  tx: SQL,
+  baseId: string,
+  store: BaseStore,
+  after?: number,
+  through?: number,
+): Promise<ChangeBatch> {
   const rows = (await store.query(
     `SELECT id, at, table_name, row_id, op, json_extract(after, '$.revision') AS revision FROM grids_audit
      WHERE id > coalesce(?, (SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'events_sent'), 0)
-     ORDER BY id LIMIT ?`,
-    [after ?? null, CHANGE_BATCH],
+       AND (? IS NULL OR id <= ?) ORDER BY id LIMIT ?`,
+    [after ?? null, through ?? null, through ?? null, CHANGE_BATCH],
   )) as Change[];
   if (rows.length === 0) return { count: 0, last: null };
   const key = gridsLiveKey.v2Base(baseId);
@@ -56,7 +63,7 @@ export async function publishStoreChanges(tx: SQL, baseId: string, store: BaseSt
   return { count: rows.length, last: rows.at(-1)!.id };
 }
 
-/** Advancing a cursor never precedes publication's commit; a lost acknowledgement keeps the retired store from GC. */
+/** Advancing a cursor never precedes publication's commit; the directory switch proves a retired drain committed. */
 export async function acknowledgeChanges(store: BaseStore, batch: ChangeBatch): Promise<void> {
   if (batch.last === null) return;
   await store.transaction([
@@ -66,6 +73,18 @@ export async function acknowledgeChanges(store: BaseStore, batch: ChangeBatch): 
       params: [String(batch.last)],
     },
   ]);
+}
+
+/** Before fencing, catch up through the copy's finite high-water mark, committing each batch independently. */
+export async function preDrainChanges(baseId: string, store: BaseStore): Promise<void> {
+  const [head] = await store.query("SELECT coalesce(max(id), 0) AS id FROM grids_audit");
+  const through = Number(head!.id);
+  for (;;) {
+    const batch = await sql.begin((tx) => publishStoreChanges(tx, baseId, store, undefined, through));
+    if (batch.count) wakeChanges();
+    await acknowledgeChanges(store, batch);
+    if (batch.count < CHANGE_BATCH) return;
+  }
 }
 
 /** The fenced store refuses writes. Its full drain and the restore signal commit together before the switch is visible. */
