@@ -1056,6 +1056,7 @@ height and line. Only the shown words are there for assistive technology.
   and on the phone it gives way there too while the chip stays.
 - `Steps`: `label`, `items: { label, meta?, state: "done" | "now" | "next"
   }[]`; a way of a few steps, such as a delivery's way inside its `Group`.
+  Measures and picture: [Steps in the look](look.md#steps-a-things-way).
 - `Notice`: `tone` `note`, `ai`, `bad`, `warn`; `title`, `meta`, `icon`,
   `actions` (≤ 2 text buttons; `disabled` on one that cannot be taken
   now, and the sentence says why), `primary` (the one thing to do, such as

@@ -205,7 +205,7 @@ place: [primitives](references/primitives.md).
    (`--k2-line`) parts regions, sections and groups; the quiet line
    (`--k2-line-subtle`) parts rows; nothing inside one thing (under a section
    head, inside a group). A group or section head also gets clearly more air
-   above it (16 px against a row's 9) and its own weight. A list's head and
+   above it (16 px against a row's 8) and its own weight. A list's head and
    its status row are one block with one line under it.
 
 One primary action per page: the filled `Button variant="primary"` in the

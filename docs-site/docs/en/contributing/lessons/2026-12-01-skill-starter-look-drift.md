@@ -1,0 +1,6 @@
+### A mockup starter and its look guide gave different measures
+
+- **What happened:** The UI skill's starter and look guide disagreed on row type and padding, section heads and object deeds. A port could not keep both. The baseline warning also missed a one-pixel offset from middle-aligned cells with a smaller monospace code.
+- **Root cause:** The guide kept approved design values while the starter kept older ones; neither consistently followed the primitives that draw the port. The checker allowed a full pixel of baseline drift and skipped wrapped text runs.
+- **Error class:** A visual contract copied into prose, a template and a diagnostic without checking their agreement with the rendering source.
+- **Guard:** The handoff names the primitive as the authority; the look and starter use its row, section, object-head and Steps measures. The starter combines hash-state tokens, measures lesser columns after fonts load and on resize, and keeps names whole. `mockup/shoot.mjs` measures each physical line and warns above 0.5 px, matching `row-baseline.browser.test.ts`. The old checker was silent on the small-offset counterexample and warned on the mixed-style one. Pending in #5008: a rendered Steps gold crop and verification of the new checker against both counterexamples and every starter state at 390 and 1440 px in both themes.
