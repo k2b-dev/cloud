@@ -295,6 +295,7 @@ Pausing through `enabled` aborts an active `loadMore()` without changing the las
 A page whose next cursor is the cursor it was loaded with (compared with `Object.is`) fails
 with `error()` and keeps the last-good pages, so that repeat cannot loop. Longer cycles such
 as A → B → A are not detected. Empty pages are fine as long as their cursor advances.
+Initial data with zero pages counts as no initial data: the query loads the first page.
 
 ## timed
 
