@@ -19,7 +19,6 @@ packages/cloud/examples/app-pwa/test/Kiosk.browser.test.ts | 1
 packages/cloud/src/access/PermissionEditor.browser.test.ts | 1
 packages/cloud/src/ai/chat/live-turn.browser.test.ts | 2
 packages/cloud/src/approvals/approval-scenes.browser.test.ts | 2
-packages/cloud/src/browser/CloudResourceSearch.browser.test.ts | 1
 packages/cloud/src/browser/choose-files.browser.test.ts | 3
 packages/cloud/src/geo/CloudMap.browser.test.ts | 1
 packages/cloud/src/ssr/AdminLayout.v2.browser.test.ts | 1

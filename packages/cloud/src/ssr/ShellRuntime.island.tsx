@@ -57,7 +57,8 @@ export type ShellRuntimeProps = {
   /** The current app's Help documents. */
   help?: { documents: readonly HelpDocumentManifest[]; pageBase: string };
   /** Layout pages outside focus mode: the search host, Cmd/Ctrl+K, the Help command (Shift+/) and command shortcuts. */
-  commands?: { searchResources: boolean };
+  /** The global search: whether it searches resources, and the result list's width from `k2b-search-layout`. */
+  commands?: { searchResources: boolean; listWidth?: number };
   /** Signed-in Layout pages: the sidebar buttons, Cmd/Ctrl+\ and the left-edge drag hide and show the app bar and the app's navigation. */
   focus?: boolean;
   /** Signed-in pages: refresh this browser's push endpoint. */
@@ -329,7 +330,7 @@ export default function ShellRuntime(props: ShellRuntimeProps) {
     });
   }
   if (props.commands) {
-    const host = createGlobalSearchHost(searchItems, props.commands.searchResources);
+    const host = createGlobalSearchHost(searchItems, props.commands.searchResources, props.commands.listWidth);
     onMount(() => onCleanup(registerGlobalSearchHost(host.open, host.dispose)));
     // Command schemas and the capability client load with the first shortcut.
     onMount(() =>

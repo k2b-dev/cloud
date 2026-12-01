@@ -813,6 +813,17 @@ export type DatevCsvHeader = { accountLength: number; applicationInformation?: s
 export type DatevPosting = { account: string; amount: string; costCenter1?: ((unknown & unknown)) & (string); costCenter2?: ((unknown & unknown)) & (string); counterAccount: string; direction: (("S" | "H")) & (string); documentDate: string; documentGuid?: string; documentNumber: ((unknown & unknown)) & (string); taxKey?: string; text?: string };
 export type CodeDatevCsv = { header: string; row(row: DatevPosting): string };
 export declare function datevCsv(header: DatevCsvHeader): CodeDatevCsv;
+type Sf404a16e7971 = { /** Stable app-owned resource identifier. */ id: string; /** Namespaced resource type declared by… */ type: string };
+type S9d29f223489b = { [key: string]: unknown };
+type S4fca7c800c8b = { /** An own Action whose target is the… */ action: string; icon?: string; /** Its input; the result is the target. */ input: S9d29f223489b; /** Short words in the caller's locale;… */ label?: string; /** The main Action, which Mod+Enter… */ primary?: boolean };
+type S8c86af00378f = { /** Root-relative Cloud URL. */ href: string; /** Semantic relationship; clients… */ rel: (("open" | "edit" | "status" | "preview" | "download")) & (string); /** Optional human-readable link label. */ title?: string };
+type S381d7c9ff31c = { /** date: YYYY-MM-DD or RFC 3339;… */ format?: (("date" | "date-time")) & (string); label: string; value: string };
+type S17133268d8ab = { /** Up to three of the app's own Actions… */ actions?: Array<S4fca7c800c8b>; /** One line in the caller's locale that… */ context?: string; /** Localized result group within this… */ group?: string; /** Optional presentation icon. */ icon?: string; /** Semantic links for the resource. */ links: Array<S8c86af00378f>; /** Where the resource lives, as the… */ location?: string; /** Small structured metadata shown with… */ metadata?: Array<S381d7c9ff31c>; /** Short plain-text result preview. */ preview?: string; /** App-local relevance hint from zero… */ priority?: number; /** Stable identity of the result. */ ref: Sf404a16e7971; /** The resource's current state as a… */ status?: string; /** Primary result label. */ title: string };
+/** Input of a search Query that answers lookups: refs names up to 20 of its app's resources to describe instead of searching. */
+export type CodeSearchLookupInput = { /** Maximum number of results to return. */ limit: number; /** User-entered search text. */ query: string; /** Only for a Query that declares… */ refs?: Array<Sf404a16e7971>; /** Optional resource containing the… */ scope?: Sf404a16e7971; /** Canonical search facets supported by… */ tags: Array<string> };
+/** Input of a search Query without lookups. */
+export type CodeSearchInput = Omit<CodeSearchLookupInput, "refs">;
+export type CodeSearchResults = Array<S17133268d8ab>;
 /** Catalog input. */
 export type Work$hshop_Catalog_ListInput = Record<string, never>;
 export type Work$hshop_Catalog_ListData = Array<string>;
@@ -823,7 +834,6 @@ type S617d671a6f11 = { id: string; state: (("ready" | "empty")) & (string) };
 /** Stock input. */
 export type Work$hshop_Stock_ListInput = { /** Page cursor. */ cursor?: string };
 export type Work$hshop_Stock_ListData = { next: (string | null); rows: Array<S617d671a6f11> };
-type Sf404a16e7971 = { /** Stable app-owned resource identifier. */ id: string; /** Namespaced resource type declared by… */ type: string };
 type S47a5d34bde7f = { ref: Sf404a16e7971; title: string };
 type Se47ab38f12fe = { container?: S47a5d34bde7f; /** One line in the caller's locale that… */ context?: string; done?: boolean; permission: (("read" | "write" | "admin")) & (string); /** The resource's current state as a… */ status?: string; title: string };
 /** Read workshop input. */

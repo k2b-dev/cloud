@@ -185,6 +185,49 @@ export const Dialog = (props: DialogProps) => {
   );
 };
 
+// ── SearchDialog ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+export type SearchDialogProps = {
+  /** The name of the dialog for assistive technology, such as "Suche"; the dialog has no head of its own. */
+  label: string;
+  /** Whether the dialog shows; the screen keeps this state. */
+  open: boolean;
+  /** Called with `false` when Escape or a press outside closes the dialog. */
+  onOpenChange: (open: boolean) => void;
+  /**
+   * What the search is made of: its input, its results and their preview. The content lays itself out and takes the
+   * whole frame; it keeps its own Escape (`event.preventDefault()`) for a step back before the dialog closes.
+   */
+  children: JSX.Element;
+};
+
+/**
+ * The frame of a search over everything, such as the global search of an application: 1160 px wide and 740 px high
+ * near the top of the window (less in a smaller window), with no head, foot or close button of its own; on the phone
+ * (below 768 px) it fills the screen. Focus moves to its first text field and stays inside, Escape and a press outside
+ * close it, focus returns to what was focused before. An Escape that the content takes (`preventDefault`) leaves it
+ * open, so a step inside it, such as a preview on the phone, can go back first.
+ */
+export const SearchDialog = (props: SearchDialogProps) => {
+  const dialog = useDialog(() => ({ open: props.open, onOpenChange: props.onOpenChange, presentation: "dialog" }));
+  let frame: HTMLElement | undefined;
+  const firstField = () => frame?.querySelector<HTMLElement>("input:not([type='hidden']):not([disabled]), textarea") ?? null;
+  return (
+    <dialog.Popup
+      ref={(element: HTMLElement) => {
+        frame = element;
+      }}
+      class="k2-search-dialog"
+      data-k2-part="SearchDialog"
+      aria-label={props.label}
+      backdrop={{ class: "k2-backdrop" }}
+      initialFocus={firstField}
+    >
+      <OverPage>{props.children}</OverPage>
+    </dialog.Popup>
+  );
+};
+
 // ── Dialog.confirm ───────────────────────────────────────────────────────────────────────────────────────────────
 
 export type ConfirmOptions = {
