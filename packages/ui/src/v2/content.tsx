@@ -60,6 +60,8 @@ export type TextProps = {
   tone?: Status | "ai" | "draft" | "app";
   /** The words lead to this page: they keep the ink of the text and are underlined (blue is only the main action). */
   href?: string;
+  /** With `href`: the page opens in a new tab, so a form beside the words keeps what was filled in (terms to accept). */
+  newTab?: boolean;
   /**
    * The full words as a tooltip, for text its place may cut (a long title in a head): the same words, never a hint
    * of something else.
@@ -81,6 +83,8 @@ export const Text = (props: TextProps) => (
   <Dynamic
     component={props.href ? "a" : "span"}
     href={props.href}
+    target={props.href && props.newTab ? "_blank" : undefined}
+    rel={props.href && props.newTab ? "noopener" : undefined}
     title={props.title}
     class={`k2-text${props.type ? ` ${typeClass[props.type]}` : ""}${props.weight ? ` ${weightClass[props.weight]}` : ""}${props.muted ? " k2-muted" : ""}${props.href ? " k2-link" : ""}`}
     data-k2-part="Text"
@@ -155,6 +159,22 @@ export const Inline = (props: InlineProps) => (
   <div class="k2-inline" data-k2-part="Inline">
     {props.children}
   </div>
+);
+
+export type ToolsProps = {
+  /** Icon buttons and menus (`Button icon`, `Menu`), such as the deeds at the corner of a card. */
+  children: JSX.Element;
+};
+
+/**
+ * The small place of a card's or a ported markup's deeds: its buttons stand at the small control size (28 px, 44 px to
+ * touch on a touch screen), as in a bar, without a bar's height, padding or line, so they fit a card's corner or a
+ * column's head.
+ */
+export const Tools = (props: ToolsProps) => (
+  <span class="k2-tools" data-k2-part="Tools">
+    {props.children}
+  </span>
 );
 
 // ── Facts ────────────────────────────────────────────────────────────────────────────────────────────────────────

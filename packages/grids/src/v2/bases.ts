@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { CAPABILITY_RESOURCE_COLORS } from "@k2b/cloud/contracts";
 import {
   createAccess,
   deleteAccess,
@@ -9,22 +10,73 @@ import {
   userFromActor,
 } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
+import { icons } from "@k2b/cloud/shared";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { app } from "../config";
 import { GridsBase } from "../engine/base";
+import type { Table } from "../engine/model";
 import { GridsDbError } from "../engine/store";
 import { type BaseCaller, basePermission, basePrincipalCondition, boundToOneBase, listBaseAccess, scopeCap } from "./access";
+import { people, type V2Person } from "./people";
 import { PlatformHost } from "./platform-store";
 
 export type V2Base = {
   id: string;
   name: string;
+  /** A Tabler icon name and a colour of the card palette; new bases start with `database` in blue. */
+  icon: string;
+  color: BaseColor;
   permission: Exclude<PermissionLevel, "none">;
+  /** The base's schema version; every change to tables, fields or groups names it. */
+  schemaVersion: number;
   createdAt: string;
   updatedAt: string;
-  tables: { name: string; label: string }[];
+  tables: V2TableSummary[];
+  /** Groups of tables in the base's navigation, in order; tables in none stand alone. */
+  groups: { name: string; tables: string[] }[];
+  /** The latest writes in the base, newest first. */
+  activity: V2Activity[];
 };
-export type V2BaseListItem = Pick<V2Base, "id" | "name" | "updatedAt">;
+
+/** A table on the base home: how many records, how many new since `since`, when one last changed. */
+export type V2TableSummary = {
+  name: string;
+  label: string;
+  records: number;
+  /** Records created at or after the `since` the caller asked about; absent without one. */
+  createdSince?: number;
+  changedAt: string | null;
+  changedBy: V2Person | null;
+};
+
+/** One write in a base: who, what, which table and record, when. */
+export type V2Activity = {
+  at: string;
+  by: V2Person;
+  table: string;
+  record: number;
+  op: "insert" | "update" | "delete";
+  /** The record's title as the write left it; absent after a delete or when the title is empty. */
+  title?: string;
+};
+
+/** A record's title: its table's first text or running-number field, until a table names its own (slice 8). */
+const titleField = (t: Table) => t.fields.find((f) => f.type === "text" || f.type === "sequence")?.name;
+const lit = (value: string) => `'${value.replace(/'/g, "''")}'`;
+
+/** Entries of the base's activity on its home; the full history is the record's Verlauf (slice 7). */
+const ACTIVITY = 5;
+export type V2BaseListItem = Pick<V2Base, "id" | "name" | "icon" | "color" | "updatedAt">;
+
+/** The colours a base may have: the palette of `@k2b/ui` cards. */
+export const BASE_COLORS = CAPABILITY_RESOURCE_COLORS;
+export type BaseColor = (typeof BASE_COLORS)[number];
+/**
+ * The icons a base may have: Cloud's icon catalogue (`@k2b/cloud/shared`), by Tabler name. Only these are
+ * stored, so a base's icon always draws and never stands as an empty box (#4560).
+ */
+const BASE_ICONS: ReadonlySet<string> = new Set(icons.ICON_OPTIONS.map((option) => option.id.replace(/^ti ti-/, "")));
+export const isBaseIcon = (name: string) => BASE_ICONS.has(name);
 
 /** Default page and the platform's pagination cap. */
 const PAGE = 100;
@@ -57,8 +109,8 @@ export const listBases = async (caller: BaseCaller, opts: { limit?: number; afte
   const after = opts.after
     ? sql`AND (b.created_at, b.id) > (SELECT created_at, id FROM grids.v2_bases WHERE id = ${opts.after}::uuid)`
     : sql``;
-  const rows = await sql<{ id: string; name: string; updated_at: Date }[]>`
-    SELECT b.id, b.name, b.updated_at, b.created_at
+  const rows = await sql<{ id: string; name: string; icon: string; color: BaseColor; updated_at: Date }[]>`
+    SELECT b.id, b.name, b.icon, b.color, b.updated_at, b.created_at
     FROM grids.v2_bases b
     WHERE EXISTS (
       SELECT 1 FROM grids.v2_base_access ba JOIN auth.access a ON a.id = ba.access_id
@@ -67,21 +119,20 @@ export const listBases = async (caller: BaseCaller, opts: { limit?: number; afte
     ORDER BY b.created_at, b.id
     LIMIT ${limit}
   `;
-  return ok(rows.map((row) => ({ id: row.id, name: row.name, updatedAt: row.updated_at.toISOString() })));
+  return ok(rows.map((row) => ({ id: row.id, name: row.name, icon: row.icon, color: row.color, updatedAt: row.updated_at.toISOString() })));
 };
 
 /** One base with the caller's permission and its tables; Read is required. */
-export const getBase = async (id: string, caller: BaseCaller): Promise<Result<V2Base>> => {
+export const getBase = async (id: string, caller: BaseCaller, opts: { since?: string } = {}): Promise<Result<V2Base>> => {
   if (!UUID.test(id)) return fail(err.notFound("Base"));
-  const [row] = await sql<{ id: string; name: string; created_at: Date; updated_at: Date }[]>`
-    SELECT id, name, created_at, updated_at FROM grids.v2_bases WHERE id = ${id}::uuid`;
+  const [row] = await sql<{ id: string; name: string; icon: string; color: BaseColor; created_at: Date; updated_at: Date }[]>`
+    SELECT id, name, icon, color, created_at, updated_at FROM grids.v2_bases WHERE id = ${id}::uuid`;
   // Without read the base does not exist for the caller.
   const permission = row ? await basePermission(id, caller) : "none";
   if (!row || permission === "none") return fail(err.notFound("Base"));
-  let tables: V2Base["tables"];
+  let home: Pick<V2Base, "schemaVersion" | "tables" | "groups" | "activity">;
   try {
-    const base = await GridsBase.open(await host.open(id), clock);
-    tables = base.schema.tables.map((table) => ({ name: table.name, label: table.label }));
+    home = await baseHome(await GridsBase.open(await host.open(id), clock), opts.since);
   } catch (error) {
     if (error instanceof GridsDbError) return fail(err.unavailable("The base cannot be read right now."));
     throw error;
@@ -89,12 +140,78 @@ export const getBase = async (id: string, caller: BaseCaller): Promise<Result<V2
   return ok({
     id: row.id,
     name: row.name,
+    icon: row.icon,
+    color: row.color,
     permission,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
-    tables,
+    ...home,
   });
 };
+
+const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
+
+/**
+ * What the base home shows, in two reads of the base and one of Cloud's directory, however many tables there are:
+ * per table its records, those since `since` and the latest change (an index lookup); the last writes from the audit
+ * (by its key); then the names of everyone named.
+ */
+async function baseHome(base: GridsBase, since?: string): Promise<Pick<V2Base, "schemaVersion" | "tables" | "groups" | "activity">> {
+  const tables = base.schema.tables;
+  const created = (t: string) => (since === undefined ? "NULL" : `(SELECT count(*) FROM ${q(t)} WHERE created_at >= ?)`);
+  const latest = (t: string, column: string) => `(SELECT ${column} FROM ${q(t)} ORDER BY updated_at DESC, id DESC LIMIT 1)`;
+  const rows = tables.length
+    ? await base.store.query(
+        tables
+          .map(
+            (t, i) =>
+              `SELECT ${i} AS i, (SELECT count(*) FROM ${q(t.name)}) AS records, ${created(t.name)} AS created, ${latest(t.name, "updated_at")} AS changed, ${latest(t.name, "updated_by")} AS changed_by`,
+          )
+          .join(" UNION ALL "),
+        // Stamps are UTC ISO strings (clock), so the bound is one too; an offset in `since` would compare wrongly as text.
+        since === undefined ? [] : tables.map(() => new Date(since).toISOString()),
+      )
+    : [];
+  // The title comes from the row image the audit keeps, so a write names its record without another read.
+  const titled = tables.flatMap((t) => {
+    const field = titleField(t);
+    return field ? [`WHEN ${lit(t.name)} THEN json_extract(after, ${lit(`$."${field}"`)})`] : [];
+  });
+  const title = titled.length ? `CASE table_name ${titled.join(" ")} END` : "NULL";
+  const writes = await base.store.query(
+    `SELECT at, actor, table_name, row_id, op, ${title} AS title FROM grids_audit ORDER BY id DESC LIMIT ?`,
+    [ACTIVITY],
+  );
+  const byIndex = new Map(rows.map((row) => [Number(row.i), row]));
+  const named = await people([
+    ...rows.flatMap((row) => (typeof row.changed_by === "string" ? [row.changed_by] : [])),
+    ...writes.map((w) => String(w.actor)),
+  ]);
+  return {
+    tables: tables.map((t, i) => {
+      const row = byIndex.get(i);
+      const by = typeof row?.changed_by === "string" ? row.changed_by : null;
+      return {
+        name: t.name,
+        label: t.label,
+        records: Number(row?.records ?? 0),
+        ...(since === undefined ? {} : { createdSince: Number(row?.created ?? 0) }),
+        changedAt: (row?.changed as string | null | undefined) ?? null,
+        changedBy: by ? named.get(by)! : null,
+      };
+    }),
+    schemaVersion: base.schema.version,
+    groups: base.schema.groups ?? [],
+    activity: writes.map((w) => ({
+      at: String(w.at),
+      by: named.get(String(w.actor))!,
+      table: String(w.table_name),
+      record: Number(w.row_id),
+      ...(typeof w.title === "string" && w.title.trim() ? { title: w.title } : {}),
+      op: w.op as V2Activity["op"],
+    })),
+  };
+}
 
 /**
  * A new, empty base. The directory row and the creator's Manage grant commit first; then the namespace is created
@@ -140,16 +257,38 @@ export const createBase = async (input: { name: string }, caller: BaseCaller): P
 };
 
 /** Rename a base; Manage is required. */
-export const renameBase = async (id: string, input: { name: string }, caller: BaseCaller): Promise<Result<V2Base>> => {
+/** Change a base's name, icon or colour; Manage is required, and the change is audited. */
+export const updateBase = async (
+  id: string,
+  input: { name?: string; icon?: string; color?: BaseColor },
+  caller: BaseCaller,
+): Promise<Result<V2Base>> => {
   if (!UUID.test(id)) return fail(err.notFound("Base"));
-  const name = cleanName(input.name);
-  if (!name.ok) return name;
+  const name = input.name === undefined ? undefined : cleanName(input.name);
+  if (name && !name.ok) return name;
+  if (input.icon !== undefined && !isBaseIcon(input.icon)) return fail(err.badInput("An icon comes from Cloud's icon catalogue."));
+  if (input.color !== undefined && !BASE_COLORS.includes(input.color)) return fail(err.badInput("Unknown colour."));
   const changed = await sql.begin(async (tx): Promise<Result<void>> => {
     const [row] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE`;
     const permission = row ? await basePermission(id, caller, tx) : "none";
     if (!row || permission === "none") return fail(err.notFound("Base"));
-    if (!hasPermission(permission, "admin")) return fail(err.forbidden("Renaming a base needs Manage."));
-    await tx`UPDATE grids.v2_bases SET name = ${name.data}, updated_at = now() WHERE id = ${id}::uuid`;
+    if (!hasPermission(permission, "admin")) return fail(err.forbidden("Changing a base needs Manage."));
+    await tx`UPDATE grids.v2_bases SET
+      name = coalesce(${name?.data ?? null}, name),
+      icon = coalesce(${input.icon ?? null}, icon),
+      color = coalesce(${input.color ?? null}, color),
+      updated_at = now()
+      WHERE id = ${id}::uuid`;
+    await audit.record(
+      {
+        action: "grids.v2_base.update",
+        outcome: "allowed",
+        actor: { userId: userFromActor(caller.actor)?.id },
+        target: { type: "grids_v2_base", id },
+        metadata: { name: name?.data, icon: input.icon, color: input.color },
+      },
+      tx,
+    );
     return ok();
   });
   return changed.ok ? getBase(id, caller) : changed;
@@ -170,6 +309,47 @@ export const deleteBase = async (id: string, caller: BaseCaller): Promise<Result
   }
   await removeDirectoryEntry(id, caller);
   return ok();
+};
+
+/**
+ * A base's engine for a caller who holds at least `need`. Without Read the base does not exist for the caller;
+ * with Read but less than `need`, the answer is forbidden.
+ */
+export const openBase = async (id: string, caller: BaseCaller, need: PermissionLevel): Promise<Result<GridsBase>> => {
+  if (!UUID.test(id)) return fail(err.notFound("Base"));
+  const [row] = await sql`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid`;
+  const permission = row ? await basePermission(id, caller) : "none";
+  if (!row || permission === "none") return fail(err.notFound("Base"));
+  if (!hasPermission(permission, need)) return fail(err.forbidden(need === "admin" ? "This needs Manage." : "This needs Write."));
+  return openEngine(id);
+};
+
+/** How long a cleanup may hold its base: it runs at the end of a change's request, which waits for it. */
+const CLEANUP_MS = 5_000;
+
+/**
+ * After a change of a base, the copies it no longer needs go, best effort: a cleanup that fails never turns a
+ * committed change into an error, and what it leaves the next change takes. It holds the base's lock, as a change
+ * does, from reading which backup to keep until the last removal: a change that commits a newer backup in between
+ * would otherwise lose it. A base someone else holds is left alone, and a cleanup ends after `CLEANUP_MS`, so it never
+ * keeps a change, grant or rename waiting for long. `paused` lets a test hold a cleanup after it read what to keep.
+ */
+export const cleanBaseBackups = (id: string, paused?: () => Promise<void>) =>
+  sql
+    .begin(async (tx) => {
+      const [row] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE SKIP LOCKED`;
+      if (row) await host.cleanBackups(id, { signal: AbortSignal.timeout(CLEANUP_MS), paused });
+    })
+    .catch(() => undefined);
+
+/** A base's engine, for a caller already checked (a change checks under its own locks). */
+export const openEngine = async (id: string): Promise<Result<GridsBase>> => {
+  try {
+    return ok(await GridsBase.open(await host.open(id), clock));
+  } catch (error) {
+    if (error instanceof GridsDbError) return fail(err.unavailable("The base cannot be read right now."));
+    throw error;
+  }
 };
 
 /** The directory row with its grants; a rerun after a partial failure finds nothing left to do. */

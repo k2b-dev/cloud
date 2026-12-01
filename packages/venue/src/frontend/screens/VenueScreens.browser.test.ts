@@ -404,6 +404,50 @@ describe("Venue on v2", () => {
     }
   }, 60_000);
 
+  test("free time and a new menu section ask in v2 fields: a day and a time each, and a section per menu item", async () => {
+    for (const [view, width] of [
+      [desktop, 1440],
+      [phone, 390],
+    ] as const) {
+      const schedulePage = await open(view, schedule, { permission: "write" });
+      try {
+        await schedulePage.tab.getByRole("button", { name: "Eintragen" }).first().click();
+        const dialog = schedulePage.tab.getByRole("dialog");
+        await dialog.getByText("Freier Zeitraum", { exact: true }).click();
+        const from = dialog.getByRole("group", { name: "Von" });
+        const until = dialog.getByRole("group", { name: "Bis" });
+        await from.getByRole("textbox", { name: "Uhrzeit" }).waitFor({ state: "visible" });
+        await settled(schedulePage.tab);
+        await shoot(schedulePage.tab, `signup-free-${width}`);
+        const start = await from.getByRole("textbox", { name: "Uhrzeit" }).inputValue();
+        // one label per row: "Von", "Dauer", "Bis"; a length sets the end and shows as chosen
+        await dialog.getByRole("radio", { name: "4 Std." }).click();
+        expect(await dialog.getByRole("radio", { name: "4 Std." }).getAttribute("aria-checked")).toBe("true");
+        const hours = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+        expect((hours(await until.getByRole("textbox", { name: "Uhrzeit" }).inputValue()) - hours(start) + 1440) % 1440).toBe(240);
+        expect(await dialog.locator('[data-k2-part="TimeInput"]').count()).toBe(2);
+        expect(schedulePage.errors).toEqual([]);
+      } finally {
+        await schedulePage.context.close();
+      }
+      const publicPage = await open(view, "/app/venue/Cafe01/public");
+      try {
+        await publicPage.tab.getByRole("button", { name: "Abschnitt hinzufügen" }).first().click();
+        const dialog = publicPage.tab.getByRole("dialog");
+        await dialog.getByText("Speisekarte", { exact: true }).click();
+        await dialog.getByRole("textbox", { name: "Preis" }).waitFor({ state: "visible" });
+        await settled(publicPage.tab);
+        await shoot(publicPage.tab, `section-menu-${width}`);
+        expect(await dialog.getAttribute("data-k2-part")).toBe("Dialog");
+        await publicPage.tab.keyboard.press("Escape");
+        await dialog.waitFor({ state: "hidden" });
+        expect(publicPage.errors).toEqual([]);
+      } finally {
+        await publicPage.context.close();
+      }
+    }
+  }, 90_000);
+
   test("the sign-up dialog lists the open shifts by day and takes one", async () => {
     const { context, tab, errors, calls } = await open(desktop, schedule, { permission: "write" });
     try {

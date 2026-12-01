@@ -6,7 +6,7 @@ import "../../_components/ssr-test-plugin";
 const { default: FieldsScreen } = await import("./FieldsScreen.island.tsx");
 const { default: ConfigPending } = await import("./ConfigPending.island.tsx");
 const { default: ConfigHead } = await import("./ConfigHead");
-const { PEOPLE, TABLE_CONFIGS, WERKSTATT } = await import("../_fixtures/werkstatt");
+const { TABLE_CONFIGS, WERKSTATT } = await import("../_fixtures/werkstatt");
 const { LocaleProvider } = await import("@k2b/ui");
 
 // The configuration as the server renders it: the first HTML already holds the head, the tabs, every field with its
@@ -21,7 +21,7 @@ const render = (field?: string, locale = "de") =>
       createComponent(LocaleProvider, {
         locale,
         get children() {
-          return createComponent(FieldsScreen, { base: WERKSTATT, config: TABLE_CONFIGS.rechnungen!, field, person: PEOPLE.anna });
+          return createComponent(FieldsScreen, { base: WERKSTATT, config: TABLE_CONFIGS.rechnungen!, field });
         },
       }),
     ),

@@ -13,7 +13,11 @@ import {
   type CalendarSourceRead,
   type CalendarSourceView,
   defaultSelection,
+  drawnItem,
+  drawnSource,
+  itemInView,
   parseCloudCalendarRoute,
+  readWindow,
   type SourcedCalendarItem,
   viewWindow,
 } from "./calendar-model";
@@ -74,19 +78,22 @@ const serverBody = (data: Case, href: string) => {
     const sources = data.catalogFails ? null : (data.sources ?? SOURCES);
     const selection = route.selection ?? defaultSelection(sources ?? []);
     const pending = new Set(data.pending ?? []);
-    const answer = answerFor(range, selection, { failed: [...(data.failing ?? [])], items: data.items });
+    const answer = answerFor(readWindow(range, route.view, dateConfig), selection, {
+      failed: [...(data.failing ?? [])],
+      items: data.items,
+    });
     const reads: CalendarSourceRead[] = sources
       ? answer.sources.map((read) => (pending.has(read.appId) ? { appId: read.appId, state: "pending", error: null } : read))
       : [];
-    const items = sources ? answer.items.filter((item) => !pending.has(item.appId)) : [];
+    const items = sources ? answer.items.filter((item) => !pending.has(item.appId) && itemInView(item, range, route.view, dateConfig)) : [];
     return renderToString(() =>
       createComponent(CloudCalendarFixture, {
         locale: data.locale,
         sidebar,
         route,
-        sources,
+        sources: sources?.map(drawnSource) ?? null,
         range,
-        items,
+        items: items.map(drawnItem),
         reads,
         today: TODAY,
         now: NOW.toISOString(),

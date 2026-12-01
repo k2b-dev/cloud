@@ -1,5 +1,5 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
-import { createSignal, mergeProps, onMount, Show } from "solid-js";
+import { createEffect, createSignal, mergeProps, on, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import type { MailDraft } from "../contracts";
 import { MailCloudIdProvider } from "./_components/mail-cloud-id";
@@ -47,6 +47,19 @@ export default function MailWorkspacePilot(props: MailWorkspaceProps) {
     controller().closeCompose();
   };
   // a draft of this mailbox opens as its window here, as New message in the mailbox; one of another mailbox opens there
+  // The draft the address reads (`draftView`): the one the server read, while the address still names it. Back or
+  // Forward to another one lets the server read that one, as a reload would.
+  const viewedDraftId = () => new URL(controller().requestPath(), "http://mail.invalid").searchParams.get("draftView");
+  const openDraft = () => (props.openDraft && viewedDraftId() === props.openDraft.draftId ? props.openDraft : undefined);
+  createEffect(
+    on(
+      viewedDraftId,
+      (id) => {
+        if (id && id !== props.openDraft?.draftId) window.location.reload();
+      },
+      { defer: true },
+    ),
+  );
   const openComposed = (draft: MailDraft) => {
     if (draft.mailboxId !== controller().data.mailbox.id) return openInMailbox(draft);
     closeCompose();
@@ -59,6 +72,7 @@ export default function MailWorkspacePilot(props: MailWorkspaceProps) {
         <MailWorkspaceV2
           controller={controller}
           dateConfig={props.dateConfig}
+          draft={openDraft()}
           shell={{
             mailboxes: props.sidebar.mailboxes,
             preferences: mailboxPreferences,

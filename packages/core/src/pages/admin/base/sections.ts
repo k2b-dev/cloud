@@ -30,7 +30,8 @@ export const legalSections = (locale: string): RegistryFormSection[] => {
   ).map(([kind, title, description, href]) => ({
     title,
     description,
-    keys: [`legal.${kind}.mode`, `legal.${kind}.content`, `legal.${kind}.url`],
+    // the terms and the privacy policy are agreed to, so a change asks again and may say what is new
+    keys: [`legal.${kind}.mode`, `legal.${kind}.content`, `legal.${kind}.url`, ...(kind === "imprint" ? [] : [`legal.${kind}.changes`])],
     shownWhen: {
       [`legal.${kind}.content`]: { key: `legal.${kind}.mode`, value: "local" },
       [`legal.${kind}.url`]: { key: `legal.${kind}.mode`, value: "external" },

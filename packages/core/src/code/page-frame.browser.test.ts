@@ -33,6 +33,7 @@ const frameAnswer = (body: string) =>
       title: titleOf(body),
       scripts: state.scripts,
       csrf,
+      frame: "workspace",
     },
     { headers: { "X-Code-Page": "frame" } },
   );
@@ -54,6 +55,7 @@ const hostDocument = (body: string) => {
       csrf,
       locale: "en",
       provenance: { label: { kind: "anonymous" }, version: "v".repeat(32), path: "/", cloudName: "Probe Cloud" },
+      frame: "workspace",
     }),
   );
   const props = JSON.stringify({ codeId, csrf, locale: "en", title, owner: { kind: "anonymous" } }).replaceAll("<", "\\u003c");

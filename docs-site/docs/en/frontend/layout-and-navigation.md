@@ -580,6 +580,9 @@ scrolls inside. The k2b-ui recipe `public-page` shows such a page and its kiosk
 state. Beside a Core from before `v2.css` the page keeps that Core's
 `global.css` and the v1 footer, and its content stays v2; see
 [Upgrade Core before v2 visitor pages](/en/docs/operations/deployment-requirements#upgrade-core-before-v2-visitor-pages).
+A page that still holds islands built on `@k2b/ui` v1, such as a hosted Code
+page's label and its dialogs, sets `v1Islands`: it links `global.css`, which
+carries the same v2 rules, so its frame and footer look the same.
 
 ```tsx
 <MinimalLayout c={c} ui="v2">
@@ -633,6 +636,10 @@ color, and the quiet footer with the legal links, the language and the theme.
 - `align: "top"` starts the column at one fixed height instead of centering
   it. Use it where a visitor moves between pages whose task grows or shrinks,
   such as the account types of the sign-in, so the plate never moves.
+- `align: "start"` starts the column right under the frame's top edge (48 px,
+  40 px on the phone). Use it for a tall task whose height only the browser
+  learns, such as a public Code page: the plate never moves, and the task and
+  the footer stay in the first window where they fit.
 
 The column comes with the server's markup and keeps its place in every state
 and in both themes, so nothing moves while the page loads. The content inside

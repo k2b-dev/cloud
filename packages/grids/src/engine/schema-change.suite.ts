@@ -117,6 +117,18 @@ export function schemaChangeSuite(host: Host) {
       expect((await base.get("orders", 1))!.note).toBe(1200);
     });
 
+    test("values that do not convert refuse the change, or become empty when the person says so", async () => {
+      const { base, mia } = await seeded();
+      const id = await base.insert(anna, "orders", { customer_id: mia, note: "zwölf" });
+      const retyped = withFields(orders, [orders.fields[0]!, { name: "note", type: "decimal", scale: 2 }]);
+      const next = withTables(base.schema.version, customers, retyped);
+      expect((await previewSchema(base, next)).conversions[0]).toMatchObject({ convertible: 1, failingCount: 1 });
+      expect(await code(apply(base, next))).toBe("conversion");
+      await applySchema(base, anna, next, { expectVersion: base.schema.version, backupName: "pre", clearFailing: true });
+      expect((await base.get("orders", 1))!.note).toBe(1200);
+      expect((await base.get("orders", id))!.note).toBeNull();
+    });
+
     test("computed fields added to stored records get their values; on finalised records they are refused", async () => {
       const base = await GridsBase.create(host, `sc${n++}`, invoicesSchema, frozenClock());
       const customer = await base.insert(anna, "customer", { name: "Mia" });
@@ -148,6 +160,29 @@ export function schemaChangeSuite(host: Host) {
       const later = { ...base.schema, tables: base.schema.tables.map((t) => (t.name === "invoice" ? again : t)) };
       expect((await previewSchema(base, later)).blocked[0]).toMatchObject({ table: "invoice", field: "net_half", finalised: 1 });
       expect(await code(applySchema(base, anna, later, { expectVersion: base.schema.version, backupName: "pre2" }))).toBe("blocked");
+    });
+
+    test("Langtext, Ja/Nein, a moment in time and an app object store what they promise", async () => {
+      const base = await empty();
+      const note: Table = {
+        name: "visit",
+        label: "Besuche",
+        record: "Besuch",
+        fields: [
+          { name: "report", type: "longtext" },
+          { name: "done", type: "boolean" },
+          { name: "at", type: "date", time: true },
+          { name: "mail", type: "app", app: "mail" },
+        ],
+        rules: {},
+      };
+      await apply(base, withTables(1, note));
+      const id = await base.insert(anna, "visit", { report: "x".repeat(5000), done: true, at: "2026-11-30T09:15:00Z", mail: "mail:42" });
+      expect(await base.get("visit", id)).toMatchObject({ done: true, at: "2026-11-30T09:15:00Z", mail: "mail:42" });
+      expect(await code(base.insert(anna, "visit", { done: 2 }))).toBe("check");
+      expect(await code(base.insert(anna, "visit", { at: "2026-11-30" }))).toBe("check");
+      expect(await code(base.insert(anna, "visit", { at: "2026-11-30T09:15:00+01:00" }))).toBe("check");
+      expect((await base.get("visit", await base.insert(anna, "visit", { done: false })))!.done).toBe(false);
     });
 
     test("a number keeps its places: changing them would read every stored value wrongly, so it is refused", async () => {

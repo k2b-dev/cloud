@@ -73,6 +73,7 @@ const PREFS = {
   memoryLearningEnabled: true,
   suggestNextMessage: true,
   selection: { class: "balanced" as const },
+  about: { name: "Mira", role: "Ich leite die Werkstatt Solberg, Küchen und Treppen nach Maß, 6 Leute.", answerStyle: "short" as const },
   updatedAt: FIXTURE_NOW,
 };
 const PEOPLE_MODELS = {
@@ -273,7 +274,56 @@ type Scene = {
   alarms?: boolean;
   /** How the person left the side panel (its cookie, read on the server). */
   panel?: { width: number; collapsed: boolean };
+  /** Gustav works on a plan of five tasks, and two messages wait in the queue (mockup v2-assistant-panel-tabs, busy). */
+  busy?: boolean;
 };
+
+/** The plan Gustav works on in the busy scene: two tasks done, one running, two open (mockup "Aufgaben 2 von 5"). */
+const FIXTURE_TODO_PLAN = {
+  seq: 999,
+  todos: [
+    { id: "t1", content: "Belege November finden", status: "completed" as const },
+    { id: "t2", content: "Doppelte Belege aussortieren", status: "completed" as const },
+    { id: "t3", content: "Belege zählen", status: "in_progress" as const },
+    { id: "t4", content: "Summe je Kostenstelle", status: "pending" as const },
+    { id: "t5", content: "Tabelle ablegen", status: "pending" as const },
+  ],
+};
+/** Gustav's answer that runs in the busy scene: it works through the plan, so the current task turns and the bar fills. */
+const FIXTURE_RUNNING_TURN = {
+  turnId: "turn9",
+  attempt: 1,
+  seq: 99,
+  status: "running" as const,
+  blocks: [],
+  modelId: null,
+  createdAt: FIXTURE_NOW,
+};
+/** The two messages that wait while Gustav works: the person's own, and one an alarm sent. */
+const FIXTURE_QUEUE = [
+  {
+    id: "5b0c1c52-4a0f-4f3e-9a51-6f1d2c3b4a01",
+    text: "Und schick mir die Summe je Kostenstelle als Tabelle.",
+    content: [{ type: "text", text: "Und schick mir die Summe je Kostenstelle als Tabelle." }],
+    origin: { kind: "person" as const, id: "user-mira", name: "Mira Solberg" },
+    state: "pending" as const,
+    createdAt: "2026-11-26T09:29:00.000Z",
+    authorIsViewer: true,
+    error: null,
+    retrying: false,
+  },
+  {
+    id: "5b0c1c52-4a0f-4f3e-9a51-6f1d2c3b4a02",
+    text: "Belege der Woche zählen",
+    content: [{ type: "text", text: "Belege der Woche zählen" }],
+    origin: { kind: "wakeup" as const, id: "w9", name: "Belege der Woche zählen", scheduledAt: "2026-11-26T09:30:00.000Z" },
+    state: "pending" as const,
+    createdAt: "2026-11-26T09:30:00.000Z",
+    authorIsViewer: false,
+    error: null,
+    retrying: false,
+  },
+];
 /** A web page the person left open beside the chat, as the server stores the chat's tabs. */
 const storedTabs = (chatId: string) => ({
   chatId,
@@ -428,13 +478,13 @@ const propsOf = (scene: Scene, url: URL) => {
     initialWorkspaceHref: `${url.pathname}${url.search}`,
     initialDetail: open
       ? {
-          conversation: open,
+          conversation: scene.busy ? { ...open, runStatus: "running", todoPlan: FIXTURE_TODO_PLAN } : open,
           messages: (state === "worst" ? FIXTURE_WORST_MESSAGES : scene.results ? RESULT_MESSAGES : FIXTURE_MESSAGES).map((entry) => ({
             ...entry,
             conversationId: open.id,
           })),
           hasMoreMessages: false,
-          activeTurn: null,
+          activeTurn: scene.busy ? FIXTURE_RUNNING_TURN : null,
           timeline: [],
         }
       : null,
@@ -585,6 +635,10 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
     if (method !== "GET") posted.push({ path: url.pathname, body: route.request().postDataJSON() });
     // Gustav's settings: the person's preferences and their personalization, as the server keeps them.
     if (url.pathname === "/api/ai/prefs" && method === "GET") return route.fulfill({ json: PREFS });
+    if (url.pathname === "/api/ai/prefs" && method === "PUT") {
+      const { about, ...rest } = route.request().postDataJSON() as { about?: Partial<typeof PREFS.about> };
+      return route.fulfill({ json: { ...PREFS, ...rest, about: { ...PREFS.about, ...about } } });
+    }
     if (url.pathname === "/api/ai/memories" && method === "GET")
       return route.fulfill({
         json:
@@ -721,7 +775,8 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
       if (suffix === "/stream") return; // stays open like a quiet stream
       if (suffix === "/viewed") return route.fulfill({ json: {} });
       if (suffix === "/dictations") return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (suffix === "/queue" || suffix === "/timeline") return route.fulfill({ json: [] });
+      if (suffix === "/queue") return route.fulfill({ json: scene.busy ? FIXTURE_QUEUE : [] });
+      if (suffix === "/timeline") return route.fulfill({ json: [] });
       const openChat = conversations.find((conversation) => conversation.id === chat[1]) ?? null;
       if (suffix === "/draft" && method === "PUT") {
         const body = route.request().postDataJSON() as { content: unknown; expectedRevision?: number };
@@ -738,7 +793,11 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
         const answered = sent.length > 0;
         return route.fulfill({
           json: {
-            conversation: { ...openChat, draft: { content: [], revision: answered ? 9 : 0, updatedAt: FIXTURE_NOW } },
+            conversation: {
+              ...openChat,
+              ...(scene.busy ? { runStatus: "running", todoPlan: FIXTURE_TODO_PLAN } : {}),
+              draft: { content: [], revision: answered ? 9 : 0, updatedAt: FIXTURE_NOW },
+            },
             messages: [
               ...FIXTURE_MESSAGES.map((entry) => ({ ...entry, conversationId: openChat.id })),
               ...(answered
@@ -763,7 +822,7 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
                 : []),
             ],
             hasMoreMessages: false,
-            activeTurn: null,
+            activeTurn: scene.busy && !answered ? FIXTURE_RUNNING_TURN : null,
             timeline: [],
           },
         });
@@ -1117,6 +1176,51 @@ describe("Assistant on v2", () => {
       await context.close();
     }
   }, 60_000);
+  for (const view of [wide, phone])
+    test(`${view.name}: Gustav's plan and the waiting messages stand above the field`, async () => {
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant", { busy: true });
+      try {
+        await page.locator(".k2b-chat-task").getByText("Belege zählen", { exact: true }).waitFor();
+        const queue = page.getByRole("region", { name: "Vorgemerkte Nachrichten" });
+        await queue.getByText("Und schick mir die Summe je Kostenstelle als Tabelle.").waitFor();
+        // As in the mockup: the plan, then the queue, then the field, one under the other in the field's column.
+        const tops = await page.evaluate(() =>
+          [
+            ".k2b-chat-tasks",
+            ".gq",
+            ".assistant-chat-composer__column [data-k2b-chat-composer], .assistant-chat-composer__column textarea",
+          ].map((selector) => document.querySelector(selector)?.getBoundingClientRect().top ?? -1),
+        );
+        expect(tops.every((top) => top >= 0)).toBe(true);
+        expect(tops[0]! < tops[1]! && tops[1]! < tops[2]!).toBe(true);
+        expect(await page.locator(".k2b-chat-tasks__count").textContent()).toBe("2 von 5");
+        // While Gustav works the current task turns and stands out, and the bar fills in Gustav's colour (mockup).
+        const current = page.locator('.k2b-chat-task[data-status="in_progress"]');
+        expect(await current.textContent()).toContain("Belege zählen");
+        expect(Number(await current.evaluate((element) => getComputedStyle(element).fontWeight))).toBeGreaterThanOrEqual(500);
+        expect(await page.locator(".k2b-chat-tasks").getAttribute("data-paused")).toBeNull();
+        await settled(page);
+        await shoot(page, `${view.name}-chat-busy`);
+        // "Alle 2 zeigen" opens every waiting message with its ways out, in order.
+        await queue.getByRole("button", { name: "Alle 2 zeigen" }).click();
+        expect(await queue.locator(".gq-item__text > span").allTextContents()).toEqual([
+          "Und schick mir die Summe je Kostenstelle als Tabelle.",
+          "Belege der Woche zählen",
+        ]);
+        expect(await queue.getByRole("button", { name: "Entfernen" }).count()).toBe(2);
+        // The head keeps sending the next one, as in the mockup; every entry has its own.
+        expect(await queue.locator(".gq-list").getByRole("button", { name: "Jetzt senden" }).count()).toBe(2);
+        expect(await queue.locator(".gq-item__text > small").allTextContents()).toEqual(["Wecker „Belege der Woche zählen“"]);
+        expect(await queue.getByRole("button", { name: "Bearbeiten" }).count()).toBe(1);
+        await queue.getByText("Der Reihe nach.").waitFor();
+        await shoot(page, `${view.name}-chat-busy-queue`);
+        expect(await layoutProblems(page)).toEqual([]);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
   test("1440 and 390: a chat with nothing to show has no panel and no row above it", async () => {
     for (const view of [wide, phone]) {
       const { context, page } = await open(view, "/app/assistant", {});
@@ -1720,7 +1824,7 @@ describe("Assistant on v2", () => {
 
   for (const view of [wide, narrow])
     test(`${view.name}: Personalize opens Gustav's settings as a page whose tabs live in the address`, async () => {
-      const { context, page, errors, unanswered } = await open(view, "/app/assistant");
+      const { context, page, errors, unanswered, posted } = await open(view, "/app/assistant");
       try {
         await page.locator('[data-k2-part="Nav"]').getByText("Personalisieren", { exact: true }).click();
         const pane = page.locator('[data-k2-part="Pane"][aria-label="Personalisieren"]');
@@ -1735,6 +1839,22 @@ describe("Assistant on v2", () => {
         await pane.getByRole("link", { name: "Skills 4" }).waitFor();
         expect(await pane.getByRole("searchbox", { name: "Erinnerungen durchsuchen" }).count()).toBe(0);
         expect(await pane.getByRole("button", { name: "Lernaktivität" }).count()).toBe(1);
+        // Mockup screen 4 leads with "Über dich": a changed name brings Cloud's bar, and Speichern sends the field alone.
+        const callName = pane.getByRole("textbox", { name: "So nennt dich Gustav" });
+        expect(await callName.inputValue()).toBe("Mira");
+        await callName.fill("Mira Solberg");
+        await pane.locator('[data-k2-part="UnsavedBar"]').getByRole("button", { name: "Speichern" }).click();
+        await until(() => posted.some((entry) => entry.path === "/api/ai/prefs"));
+        expect(posted.find((entry) => entry.path === "/api/ai/prefs")?.body).toEqual({
+          about: {
+            name: "Mira Solberg",
+            role: "Ich leite die Werkstatt Solberg, Küchen und Treppen nach Maß, 6 Leute.",
+            answerStyle: "short",
+          },
+        });
+        await pane.locator('[data-k2-part="UnsavedBar"]').waitFor({ state: "detached" });
+        // v2's Select shows the chosen style in its button.
+        expect(await pane.getByRole("combobox", { name: "So soll Gustav antworten" }).textContent()).toContain("Kurz und direkt");
         // Personalization's switches save with Cloud's bar: a change brings it, Verwerfen takes it back.
         const use = pane.getByRole("switch", { name: "In Gustav-Chats verwenden" });
         expect(await use.getAttribute("aria-checked")).toBe("true");
@@ -1781,6 +1901,10 @@ describe("Assistant on v2", () => {
         await page.getByRole("heading", { level: 1, name: heading }).waitFor();
         await settled(page);
         await shoot(page, `390-${name}`);
+        if (name === "project-settings") {
+          await page.locator('[data-k2-part="Select"]').first().scrollIntoViewIfNeeded();
+          await shoot(page, "390-project-settings-model");
+        }
         // One column on the phone: a section's words stand above its fields, never beside them.
         const columns = await page
           .locator(".gs-sec")
@@ -1807,6 +1931,9 @@ describe("Assistant on v2", () => {
       expect(await name.inputValue()).toBe("Buchhaltung 2026");
       await settled(page);
       await shoot(page, "1440-project-settings");
+      // The default model is v2's Select, as wide as the name above it: one field width on the page.
+      const width = (locator: Locator) => locator.evaluate((element) => Math.round(element.getBoundingClientRect().width));
+      expect(await width(pane.locator('[data-k2-part="Select"]'))).toBe(await width(pane.locator('[data-k2-part="Input"]').first()));
       expect(await layoutProblems(page)).toEqual([]);
       await name.fill("Buchhaltung 2027");
       await pane.getByRole("button", { name: "Speichern" }).click();

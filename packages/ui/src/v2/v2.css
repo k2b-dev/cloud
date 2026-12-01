@@ -692,6 +692,13 @@
   align-self: stretch;
   background: var(--k2-line);
 }
+/* Seam: the root of a public seam in a row a layout of its own places (a grid): one 1 px column that the seam fills */
+.k2-ui .k2-seam-host {
+  display: flex;
+  width: 1px;
+  min-height: 0;
+  align-self: stretch;
+}
 .k2-ui .k2-grip {
   --k2-pill: var(--k2-n100);
   --k2-pill-edge: var(--k2-line-control);
@@ -1472,6 +1479,11 @@
 /* a notice that ends a band closes it: its tint meets the band's line, with no white strip between them */
 .k2-ui .k2-band:has(> .k2-notice:last-child) {
   padding-bottom: 0;
+}
+/* a band that holds only a bar (an action line in the flow of a column) is that bar: the bar keeps its own height, so
+   it stands like every other bar of the column */
+.k2-ui .k2-band:has(> .k2-bar:only-child) {
+  padding-block: 0;
 }
 
 /* ── Figures: the head of a page that answers with a number ──────────────────────────────────────────────────
@@ -4965,28 +4977,37 @@
 }
 /* the place picks the control height, so the air above and below is equal and at least 6 px:
    head 56 → 36, status row 52 → 36, bar 40 → 28, a row → 28. A control never turns square in a band. */
-/* A button a bar makes small (28 px, below) still gives a finger 44 px on a touch screen: a hit area around it, the
-   button and what stands beside it stay where they are. Bars only: a row's deed has its own way on the phone. */
+/* A button a bar or `Tools` makes small (28 px, below) still gives a finger 44 px on a touch screen: a hit area around
+   it, the button and what stands beside it stay where they are. Bars and Tools only: a row's deed has its own way on
+   the phone. */
 @media (any-pointer: coarse) {
-  .k2-ui :is(:not(.k2-slot) > .k2-bar:not([data-status-row]), [data-slot="status"] > .k2-bar:not([data-status-row]), .k2-bar[data-selecting], .k2-pane[data-detail] > [data-slot="head"] > .k2-bar) .k2-btn:not([data-variant="text"]) {
+  .k2-ui :is(:not(.k2-slot) > .k2-bar:not([data-status-row]), [data-slot="status"] > .k2-bar:not([data-status-row]), .k2-bar[data-selecting], .k2-pane[data-detail] > [data-slot="head"] > .k2-bar, .k2-tools) .k2-btn:not([data-variant="text"]) {
     position: relative;
   }
-  .k2-ui :is(:not(.k2-slot) > .k2-bar:not([data-status-row]), [data-slot="status"] > .k2-bar:not([data-status-row]), .k2-bar[data-selecting], .k2-pane[data-detail] > [data-slot="head"] > .k2-bar) .k2-btn:not([data-variant="text"])::after {
+  .k2-ui :is(:not(.k2-slot) > .k2-bar:not([data-status-row]), [data-slot="status"] > .k2-bar:not([data-status-row]), .k2-bar[data-selecting], .k2-pane[data-detail] > [data-slot="head"] > .k2-bar, .k2-tools) .k2-btn:not([data-variant="text"])::after {
     content: "";
     position: absolute;
     inset: calc((var(--k2-h-control-small) - 44px) / 2);
   }
 }
-.k2-ui :is(:not(.k2-slot) > .k2-bar:not([data-status-row]), [data-slot="status"] > .k2-bar:not([data-status-row]), .k2-bar[data-selecting], .k2-row, .k2-pane[data-detail] > [data-slot="head"] > .k2-bar, .k2-gh, .k2-cells, .k2-facts, .k2-facts-line) .k2-btn:not([data-variant="text"]) {
+.k2-ui :is(:not(.k2-slot) > .k2-bar:not([data-status-row]), [data-slot="status"] > .k2-bar:not([data-status-row]), .k2-bar[data-selecting], .k2-row, .k2-pane[data-detail] > [data-slot="head"] > .k2-bar, .k2-gh, .k2-cells, .k2-facts, .k2-facts-line, .k2-tools) .k2-btn:not([data-variant="text"]) {
   height: var(--k2-h-control-small);
   padding: 0 8px;
   gap: 4px;
   font: var(--k2-t-meta);
   font-weight: 500;
 }
-.k2-ui :is(:not(.k2-slot) > .k2-bar:not([data-status-row]), [data-slot="status"] > .k2-bar:not([data-status-row]), .k2-bar[data-selecting], .k2-row, .k2-pane[data-detail] > [data-slot="head"] > .k2-bar, .k2-gh, .k2-cells, .k2-facts, .k2-facts-line) .k2-btn[data-icon-only] {
+.k2-ui :is(:not(.k2-slot) > .k2-bar:not([data-status-row]), [data-slot="status"] > .k2-bar:not([data-status-row]), .k2-bar[data-selecting], .k2-row, .k2-pane[data-detail] > [data-slot="head"] > .k2-bar, .k2-gh, .k2-cells, .k2-facts, .k2-facts-line, .k2-tools) .k2-btn[data-icon-only] {
   width: var(--k2-h-control-small);
   padding: 0;
+}
+/* Tools: the small place of a card's or a port's deeds, with no height, padding or line of its own (content.tsx) */
+.k2-ui .k2-tools {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  vertical-align: top;
 }
 .k2-ui .k2-check,
 .k2-ui .k2-radio {
@@ -5534,6 +5555,17 @@
 }
 .k2-ui .k2-input[data-select][data-disabled] {
   color: var(--k2-subtle);
+}
+/* while its list loads for an opening, the field waits quietly; if the list cannot load, its sign says so and the field
+   names why (Select in controls.tsx) */
+.k2-ui .k2-input[data-select][data-pending] {
+  cursor: progress;
+}
+.k2-ui .k2-input[data-select][data-pending] > .k2-icon {
+  opacity: 0.4;
+}
+.k2-ui .k2-input[data-select][data-failed] > .k2-icon {
+  color: var(--k2-bad);
 }
 .k2-ui .k2-input[data-select]:focus-visible {
   outline: none;
@@ -7703,6 +7735,45 @@
 .k2-ui .k2-dialog .k2-notice:not([data-inset]) {
   border-bottom: 0;
 }
+/* SearchDialog: the frame of a search over everything (approved mockup cloud-dev/v2-global-search v9): 1160 x 740 px,
+   40 px below the top of the window and 24 px from its sides at most, the card's radius, edge and the large shadow;
+   no head or foot of its own, the content lays itself out in it. On the phone it fills the screen, without radius,
+   edge or shadow. */
+.k2-ui .k2-search-dialog {
+  position: fixed;
+  z-index: 70;
+  top: 40px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(1160px, calc(100vw - 48px));
+  height: min(740px, calc(100dvh - 72px));
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--k2-surface);
+  color: var(--k2-text);
+  border: 1px solid var(--k2-line);
+  border-radius: var(--k2-r-card);
+  box-shadow: var(--k2-float-large);
+}
+.k2-ui .k2-search-dialog > * {
+  flex: 1;
+  min-height: 0;
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-search-dialog {
+    inset: 0;
+    transform: none;
+    width: 100vw;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
 .k2-ui .k2-backdrop {
   position: fixed;
   inset: 0;
@@ -8297,6 +8368,98 @@
     position: sticky;
     left: auto;
     right: auto;
+  }
+}
+
+/* ActionBar: the actions on one thing as a floating pill (approved mockup cloud-dev/v2-global-search v9): the surface
+   of the UnsavedBar (look rule 12), round, 4 px inside, its buttons in the small control height; the main one filled,
+   the others without a frame, each with its keys. It stands last in a scrolling flex column, sticks 16 px above its
+   bottom in the middle and keeps the room of its own height at the end (auto margin), so it covers no last line. On
+   the phone it spans the column above the safe area in the full control height, without keys; actions that fold go
+   into its "…". */
+.k2-ui .k2-actionbar {
+  position: sticky;
+  bottom: 16px;
+  z-index: 3;
+  align-self: center;
+  flex: none;
+  max-width: 100%;
+  margin: auto 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: var(--k2-surface);
+  color: var(--k2-text);
+  border-radius: var(--k2-r-round);
+  box-shadow: 0 0 0 1px var(--k2-card-edge), var(--k2-float);
+}
+.k2-ui .k2-actionbar-item {
+  display: flex;
+  min-width: 0;
+}
+.k2-ui .k2-actionbar .k2-btn {
+  height: var(--k2-h-control-small);
+  padding: 0 10px;
+  gap: 6px;
+  border-radius: var(--k2-r-round);
+}
+.k2-ui .k2-actionbar-item[data-primary] > .k2-btn {
+  padding: 0 8px 0 12px;
+}
+/* words and keys side by side in the button's label */
+.k2-ui .k2-actionbar .k2-btn-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.k2-ui .k2-actionbar-short,
+.k2-ui .k2-actionbar-more {
+  display: none;
+}
+.k2-ui .k2-actionbar-keys {
+  font: 500 10.5px/1 var(--k2-font-mono);
+  padding: 1px 4px;
+  border: 1px solid var(--k2-line);
+  border-radius: 5px;
+  color: var(--k2-subtle);
+  background: var(--k2-surface);
+  white-space: nowrap;
+}
+.k2-ui .k2-actionbar-item[data-primary] .k2-actionbar-keys {
+  color: var(--k2-white);
+  background: transparent;
+  border-color: rgb(255 255 255 / 0.45);
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-actionbar {
+    align-self: stretch;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    margin: auto 0 calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+  .k2-ui .k2-actionbar .k2-btn {
+    height: var(--k2-h-control);
+  }
+  .k2-ui .k2-actionbar-item[data-primary] {
+    flex: 1;
+  }
+  .k2-ui .k2-actionbar-item[data-primary] > .k2-btn {
+    flex: 1;
+    justify-content: center;
+  }
+  .k2-ui .k2-actionbar-item[data-folds],
+  .k2-ui .k2-actionbar-keys,
+  .k2-ui .k2-actionbar-item:has(.k2-actionbar-short) .k2-actionbar-words {
+    display: none;
+  }
+  .k2-ui .k2-actionbar-short,
+  .k2-ui .k2-actionbar-more {
+    display: inline-flex;
+  }
+  .k2-ui .k2-actionbar-more .k2-btn {
+    width: var(--k2-h-control);
+    padding: 0;
   }
 }
 
@@ -10803,5 +10966,76 @@
 @media not all and (min-width: 768px) {
   .k2-ui .k2-facts[data-fixed] {
     grid-template-columns: 104px minmax(0, 1fr);
+  }
+}
+
+/* A code to compare at a glance (CodeFigure): large, monospaced, in groups, centred in its place. */
+.k2-ui .k2-code-figure {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 16px;
+  margin: 8px 0;
+  font-family: var(--k2-font-mono);
+  font-size: 40px;
+  line-height: 48px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+  color: var(--k2-text);
+}
+
+/* ── Paper: what a page marks with `Band print` prints alone ───────────────────────────────────────────────────── */
+
+/* A page marks what it prints (`Band print`, `data-print-region`): on paper only that prints, without the page's head,
+   panes, footer or a scrollport that would cut it after the first screen. Its ancestors become plain blocks that grow
+   with it. A v2 page whose body is the scope (Core's v2.css) hides its footer too; nothing here changes the screen.
+   A band needs no script for it, as a static page such as a legal text has none; a column marked `Pane print` prints
+   by the rules above. */
+@media print {
+  .k2-ui,
+  .k2-ui [class],
+  .k2-ui [class]::before,
+  .k2-ui [class]::after {
+    transition: none !important;
+    animation: none !important;
+  }
+  /* every drawn part (it has a class) outside the printed text and its ancestors */
+  .k2-ui:has(.k2-band[data-print-region]) [class]:not(.k2-band[data-print-region], .k2-band[data-print-region] *, :has(.k2-band[data-print-region])) {
+    display: none !important;
+  }
+  .k2-ui:has(.k2-band[data-print-region]),
+  .k2-ui :has(.k2-band[data-print-region]) {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: none !important;
+    overflow: visible !important;
+    transform: none !important;
+    contain: none !important;
+  }
+  .k2-ui .k2-band[data-print-region],
+  .k2-ui .k2-band[data-print-region] .k2-scroll {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    border: 0 !important;
+  }
+  .k2-ui .k2-band[data-print-region] :is(h1, h2, h3, h4, h5, h6) {
+    break-after: avoid;
+  }
+  .k2-ui .k2-band[data-print-region] :is(figure, img, pre, blockquote, tr) {
+    break-inside: avoid;
   }
 }

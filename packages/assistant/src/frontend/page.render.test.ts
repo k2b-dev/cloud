@@ -149,6 +149,7 @@ beforeEach(() => {
       memoryLearningEnabled: false,
       suggestNextMessage: true,
       selection: null,
+      about: { name: "", role: "", answerStyle: null },
       updatedAt: project.updatedAt,
     }),
   );
@@ -254,7 +255,13 @@ test("a Project's settings at ?project=…&settings=1 draw their models and acce
       conversations: [],
     }),
   );
-  const admin = { ...project, permission: "admin" as const };
+  const admin = {
+    ...project,
+    permission: "admin" as const,
+    description: "Belege und Rechnungen der Werkstatt",
+    instructions: "Prüfe jede Rechnung gegen ihr Angebot.",
+    defaultModel: { class: "balanced" as const },
+  };
   const models = {
     status: "ok" as const,
     selection: null,
@@ -282,6 +289,13 @@ test("a Project's settings at ?project=…&settings=1 draw their models and acce
   expect(islandProps(html).initialProjectSettingsSeed).toEqual({ models, access: [] });
   expect(html).toMatch(/data-k2-part="Pane"[^>]*aria-label="Project settings"/);
   expect(html).not.toMatch(/data-k2-part="Pane"[^>]*aria-label="Project settings"[\s\S]*?data-k2-part="Loading"/);
+  // The textareas carry the saved words as their content in the server's HTML, not only as a `value` attribute, which
+  // browsers ignore: no field stands empty until the page comes alive.
+  expect(html).toMatch(/<textarea[^>]*>\n?Belege und Rechnungen der Werkstatt<\/textarea>/);
+  expect(html).toMatch(/<textarea[^>]*>\n?Prüfe jede Rechnung gegen ihr Angebot.<\/textarea>/);
+  // The default model is v2's Select, with the saved class and its subtitle as the hint in the server's first picture.
+  expect(html).toMatch(/data-k2-part="Select"[\s\S]*?class="k2-input-value"[^>]*>[\s\S]*?Balanced[\s\S]*?For most tasks/);
+  expect(html).not.toContain("No Project default");
 });
 
 const chat = {
@@ -532,6 +546,7 @@ test("Gustav's settings at ?prefs=<tab> render as the page's own view, so a relo
     suggestNextMessage: false,
     memoryLearningEnabled: true,
     selection: null,
+    about: { name: "", role: "", answerStyle: null },
     updatedAt: "2026-11-14T08:00:00.000Z",
   };
   spies.push(spyOn(ai.aiUserPrefs, "get").mockResolvedValue(prefs));
@@ -545,6 +560,38 @@ test("Gustav's settings at ?prefs=<tab> render as the page's own view, so a relo
   // An unknown tab is no settings view.
   const unknown = await (await request("https://cloud.example.test/app/assistant?prefs=nothing")).text();
   expect(islandProps(unknown).initialPrefsTab).toBeNull();
+});
+
+test('Personalization\'s "About you" comes filled from the server: name, role and style stand in the first picture', async () => {
+  spies.push(
+    spyOn(sidebar, "loadAssistantSidebarSnapshot").mockResolvedValue({
+      counts: { unread: 0, needsAttention: 0, places: { total: 0, unread: 0, needsAttention: 0 }, hasArchived: false },
+      projects: [],
+      doneCount: 0,
+      questions: { items: [], count: 0 },
+      conversations: [chat],
+    }),
+  );
+  spies.push(spyOn(ai.aiConversations, "getConversationByShortId").mockResolvedValue(null));
+  mockCodeQueries([]);
+  spies.push(
+    spyOn(ai.aiUserPrefs, "get").mockResolvedValue({
+      userId: user.id,
+      memoryEnabled: true,
+      suggestNextMessage: false,
+      memoryLearningEnabled: true,
+      selection: null,
+      about: { name: "Mira Solberg", role: "Führt die Buchhaltung der Werkstatt", answerStyle: "short" },
+      updatedAt: "2026-11-14T08:00:00.000Z",
+    }),
+  );
+  const html = await (await request("https://cloud.example.test/app/assistant?prefs=personalization")).text();
+  // The fields themselves carry the saved values in the server's HTML (not only the island's props), so nothing jumps
+  // when the page comes alive.
+  expect(html).toMatch(/<input[^>]*value="Mira Solberg"/);
+  expect(html).toMatch(/<textarea[^>]*>\n?Führt die Buchhaltung der Werkstatt<\/textarea>/);
+  expect(html).toMatch(/data-k2-part="Select"[\s\S]{0,600}?class="k2-input-value"[^>]*>(?:<[^>]+>)*Short and direct/);
+  expect(html).not.toMatch(/data-k2-part="Select"[\s\S]{0,600}?class="k2-input-value"[^>]*>(?:<[^>]+>)*No preference/);
 });
 
 test("an unknown Code answer keeps the entry, and the list shows its error with a way to retry", async () => {
