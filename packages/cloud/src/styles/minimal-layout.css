@@ -266,7 +266,7 @@
   grid-template-rows: auto auto auto;
   padding: 0;
   column-gap: 16px;
-  row-gap: 4px;
+  row-gap: 0;
 }
 
 .minimal-layout-main[data-reception] .k2-frow > .k2-field:not([data-setting]) {
