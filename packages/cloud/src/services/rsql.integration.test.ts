@@ -136,6 +136,26 @@ suiteFor(
       await source.remove();
     }
   });
+  test("objects lists an app's own placed objects by prefix, page by page, and forgets a removed one", async () => {
+    const app = connection("rsql-objects");
+    const prefix = `${objectId}:copy:`;
+    const names = Array.from({ length: 5 }, (_, n) => `${prefix}${n}`);
+    for (const name of names)
+      await sql`INSERT INTO rsql.namespaces(app_id,object_id,namespace,server_url) VALUES('rsql-objects',${name},${`objects_${name.length}_${names.indexOf(name)}`},'http://objects.test')`;
+    await sql`INSERT INTO rsql.namespaces(app_id,object_id,namespace,server_url) VALUES('rsql-objects-other',${names[0]},'objects_other','http://objects.test'),
+      ('rsql-objects',${`${objectId}:copyx`},'objects_near','http://objects.test')`;
+    const all: string[] = [];
+    for (
+      let page = await app.objects(prefix, { limit: 2 });
+      page.length;
+      page = await app.objects(prefix, { limit: 2, after: page.at(-1) })
+    )
+      all.push(...page);
+    expect(all).toEqual(names);
+    await sql`DELETE FROM rsql.namespaces WHERE app_id = 'rsql-objects' AND object_id = ${names[2]}`;
+    expect(await app.objects(prefix)).toEqual(names.filter((_, n) => n !== 2));
+    await sql`DELETE FROM rsql.namespaces WHERE app_id IN ('rsql-objects', 'rsql-objects-other')`;
+  });
   test("a reused handle observes setting invalidation and remove clears cached placement", async () => {
     const app = connection("rsql-invalidation");
     const original = await app.snapshot();
