@@ -368,7 +368,7 @@ describe("Code pages in the Cloud layout", () => {
   /** The Empfang frame of the visitor pages: the operator's plate, the page as a card in the document column. */
   const expectReception = (html: string) => {
     expect(html).toMatch(/<main class="minimal-layout-main ?" data-reception="document" data-align="start"/);
-    expect(html).toContain('<p class="minimal-reception-house">Probe Cloud</p>');
+    expect(html).toContain('<h1 class="minimal-reception-house">Probe Cloud</h1>');
     expect(html).toMatch(/<div class="minimal-reception-task"><div class="code-page-host" data-code-page-host[^>]*data-frame="reception"/);
     // The label is the card's head row: in the markup before the frame, so it is read and reached first.
     expect(html.indexOf("data-code-provenance")).toBeLessThan(html.indexOf("data-code-page-frame"));

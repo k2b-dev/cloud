@@ -93,7 +93,7 @@ describe("OAuth authorization pages", () => {
         // in the Empfang the plate always carries the installation: its logo and its name from `app.name`
         if (reception.has(state)) {
           expect(html, context).toContain('<img class="minimal-reception-logo" src="/branding/logo"');
-          expect(html, context).toContain('<p class="minimal-reception-house">Werkstatt Cloud</p>');
+          expect(html, context).toContain('<h1 class="minimal-reception-house">Werkstatt Cloud</h1>');
         }
         // the head names the task: the page's one heading
         expect(count(html, /<h1\b/g), context).toBe(1);
