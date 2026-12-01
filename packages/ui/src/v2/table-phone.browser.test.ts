@@ -71,7 +71,10 @@ test("a phone gets its list in the first picture, and a window that narrows gets
   await withPage(1440, async (page) => {
     const wide = await read(page);
     await page.setViewportSize({ width: 390, height: 900 });
-    await page.waitForFunction(() => document.querySelectorAll(".k2-table-phone .k2-row").length === 100);
+    // narrow, the phone form shows: its hundred rows are drawn
+    await page.waitForFunction(
+      () => [...document.querySelectorAll(".k2-table-phone .k2-row")].filter((row) => row.getClientRects().length > 0).length === 100,
+    );
     await settled(page);
     const narrow = await read(page);
     expect(narrow).toMatchObject({ phoneRows: 100, tableShown: false });
