@@ -10054,7 +10054,7 @@
   background: var(--k2-app-text);
   pointer-events: none;
 }
-@media (max-width: 47.999rem) {
+@media not all and (min-width: 768px) {
   .k2-ui .k2-fbar[data-variant="toolbar"] {
     gap: 0;
     overflow: visible;

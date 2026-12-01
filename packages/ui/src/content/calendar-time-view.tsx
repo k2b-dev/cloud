@@ -92,7 +92,7 @@ export type TimeViewHandle = {
   /** Shows today and now when they are loaded. */
   today: () => boolean;
   todayDirection: () => TodayDirection;
-  controller: CalendarController;
+  controller: Pick<CalendarController, "quickCreate" | "createTarget" | "dragIn">;
 };
 
 export type TimeViewProps = {

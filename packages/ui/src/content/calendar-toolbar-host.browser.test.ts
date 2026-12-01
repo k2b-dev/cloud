@@ -88,3 +88,30 @@ for (const width of [390, 1024, 1440])
       await page.close();
     }
   }, 60_000);
+
+test("the toolbar follows the shared phone condition at fractional viewport widths", async () => {
+  const page = await browser.newPage({ viewport: { width: 1024, height: 900 }, reducedMotion: "reduce" });
+  try {
+    await page.setContent('<iframe title="Calendar host" style="border:0;height:900px"></iframe>');
+    const host = page.locator("iframe");
+    const frame = page.frames().find((candidate) => candidate !== page.mainFrame())!;
+    for (const width of [767, 767.5, 767.99, 768]) {
+      await host.evaluate((element, value) => (element.style.width = `${value}px`), width);
+      await frame.setContent(
+        `<!doctype html><html lang="en"><head><style>${css}</style></head><body class="k2b-ui" style="margin:0"><div id="root"></div></body></html>`,
+      );
+      await frame.evaluate(pinPageClock, Date.parse("2026-12-01T10:00:00Z"));
+      await frame.addScriptTag({ content: script });
+      await frame.locator("[data-week]").waitFor();
+      const desktop = await frame.evaluate(() => matchMedia("(min-width: 768px)").matches);
+      const filter = frame.getByRole("button", { name: "Filter", exact: true });
+      if (desktop) expect(await filter.count()).toBe(0);
+      else {
+        await filter.waitFor();
+        expect(await filter.getAttribute("data-icon-only")).toBe("");
+      }
+    }
+  } finally {
+    await page.close();
+  }
+}, 60_000);

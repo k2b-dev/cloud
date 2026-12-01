@@ -36,8 +36,8 @@ const App = () => {
           events={[]}
           viewSwitcher={false}
           shortcutsButton={false}
-          onShortcutsReady={(ready) => {
-            open = ready;
+          controller={(controller) => {
+            open = controller.openShortcuts;
           }}
           onCommandsChange={() => {}}
           onDateChange={(day) => setDate(day.toISOString().slice(0, 10))}
