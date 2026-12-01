@@ -3328,6 +3328,17 @@
   vertical-align: top;
   margin-block: -2px;
 }
+/* Amounts share the text baseline. A 32 px badge reaches 6 px into the air around its 20 px line;
+   a 20 px mark needs no negative margin. Neither changes the cell's first line or the circle's size. */
+.k2-ui .k2-table .k2-cell-line > .k2-chip[data-kind="amount"],
+.k2-ui .k2-table .k2-cell-line > .k2-inline > .k2-chip[data-kind="amount"] {
+  vertical-align: baseline;
+  margin-block: -6px;
+}
+.k2-ui .k2-table .k2-cell-line > .k2-chip[data-kind="amount"][data-variant="mark"],
+.k2-ui .k2-table .k2-cell-line > .k2-inline > .k2-chip[data-kind="amount"][data-variant="mark"] {
+  margin-block: 0;
+}
 .k2-ui .k2-table td:last-child > .k2-btn[data-variant="text"]:nth-last-child(1 of :not([popover], [data-slot$="-content"])) {
   margin-right: -8px;
 }
@@ -3421,11 +3432,6 @@
 }
 .k2-ui .k2-table[data-grid] tbody tr[data-selected] > td {
   background: var(--k2-blue-tint);
-}
-/* The quiet line under a tinted row leaves, as in study B: the tint parts it. The line keeps its pixel, so nothing moves. */
-.k2-ui .k2-row:is([data-current], [data-selected]),
-.k2-ui .k2-table tbody tr:is([aria-current], [data-selected]) > td {
-  border-bottom-color: transparent;
 }
 /* In dark the quiet text of a tinted row moves 60 % towards the muted text (n500 → n600), so it keeps 4.5:1 on the
    tint of every app colour, white included; so does the quiet text of a band in the app's tint. */
@@ -3987,26 +3993,22 @@
   background: var(--k2-blue-tint);
   color: var(--k2-blue-ink);
 }
-/* a quiet state: its dot and its word in the ink of the text, without the tinted round, for a column of states in a
-   dense table or list; the height stays, so a chip and a quiet state stand on one line */
 /* a quiet state: its dot and its word, without the tinted round, for a column of states in a dense table or list; the
    height stays, so a chip and a quiet state stand on one line. A state that asks for nothing (ok, neutral, open,
-   running) keeps its word in the ink of the text; a warning says it in amber, a failure in red, both in 500, as the
-   look page draws them ("● Dringend") */
+   running) keeps its word in the ink of the text; a warning says it in amber, a failure in red. Each keeps the row's
+   weight: the colour and mark carry the state without adding another type style. */
 .k2-ui .k2-chip[data-quiet] {
   gap: 6px;
   padding: 0;
   background: none;
   color: var(--k2-text);
-  font-weight: 400;
+  font-weight: inherit;
 }
 .k2-ui .k2-chip[data-quiet][data-status="warn"] {
   color: var(--k2-warn-ink);
-  font-weight: 500;
 }
 .k2-ui .k2-chip[data-quiet][data-status="bad"] {
   color: var(--k2-bad);
-  font-weight: 500;
 }
 .k2-ui .k2-chip[data-kind="ai"] {
   background: var(--k2-ai-tint);
@@ -4044,16 +4046,22 @@
 }
 .k2-ui .k2-chip[data-kind="amount"] {
   height: 32px;
-  padding: 0 12px 0 6px;
+  padding: calc((32px - 2px - 1lh) / 2) 12px calc((32px - 2px - 1lh) / 2) 6px;
   gap: 8px;
   font: var(--k2-t-lead);
-  background: var(--k2-surface);
-  color: var(--k2-text);
+  /* Optional app tokens are readable inks; derive the faint fill from the same ink. Without a token the mix is
+     surface on surface, preserving the neutral default. Apps supply an ink for each theme at 4.5:1 on its tint. */
+  background: color-mix(in srgb, var(--k2-amount-in, var(--k2-surface)) 10%, var(--k2-surface));
+  color: var(--k2-amount-in, var(--k2-text));
   border: 1px solid var(--k2-line-control);
 }
 .k2-ui .k2-chip[data-kind="amount"][data-direction="out"] {
-  background: var(--k2-n100);
-  color: var(--k2-text-2);
+  background: color-mix(in srgb, var(--k2-amount-out, var(--k2-n100)) 10%, var(--k2-n100));
+  color: var(--k2-amount-out, var(--k2-text-2));
+}
+/* The words supply the flex box's baseline; the circle stays centred on their cap height. */
+.k2-ui .k2-chip[data-kind="amount"] > .k2-chip-text {
+  align-self: baseline;
 }
 .k2-ui .k2-chip[data-kind="amount"] > .k2-icon {
   width: 20px;
@@ -4063,6 +4071,21 @@
   place-items: center;
   background: var(--k2-surface);
   font-size: 13px;
+}
+.k2-ui .k2-chip[data-kind="amount"][data-variant="mark"] {
+  height: auto;
+  padding: 0;
+  font: inherit;
+  background: none;
+  border: 0;
+}
+.k2-ui .k2-chip[data-kind="amount"][data-variant="mark"] > .k2-icon {
+  background: none;
+  border: 1px solid currentColor;
+}
+/* Amounts in rows share the row's type, whether drawn as a badge or a mark. */
+.k2-ui :is(.k2-row, .k2-table tbody) .k2-chip[data-kind="amount"] {
+  font: inherit;
 }
 .k2-ui .k2-dot {
   width: 8px;
@@ -6316,6 +6339,39 @@
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
   font-variant-numeric: tabular-nums;
+}
+.k2-ui .k2-ni[data-hint] {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto auto;
+  gap: 0;
+  height: auto;
+  min-height: var(--k2-h-dense);
+  padding-block: 6px;
+}
+/* Only the label shares its line with accessories; the hint spans beneath all of them. */
+.k2-ui .k2-ni[data-hint] > :first-child {
+  grid-area: 1 / 1;
+}
+.k2-ui .k2-ni[data-hint] > .k2-ni-name {
+  grid-area: 1 / 2;
+  margin-left: 8px;
+}
+.k2-ui .k2-ni[data-hint] > :is(.k2-dot, .k2-ni-running) {
+  grid-area: 1 / 3;
+  margin-left: 8px;
+}
+.k2-ui .k2-ni[data-hint] > .k2-ni-count {
+  grid-area: 1 / 4;
+  margin-left: 8px;
+}
+.k2-ui .k2-ni-hint {
+  grid-area: 2 / 2 / auto / -1;
+  margin-left: 8px;
+  display: block;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 /* a closed fold that holds the open entry carries its tint, so the open place never hides */
 .k2-ui .k2-ni[aria-current],
@@ -9825,6 +9881,13 @@
   width: 60%;
   height: 1lh;
   background: linear-gradient(var(--k2-n100) 0 0) left center / 100% 12px no-repeat;
+}
+/* A loading lead uses the same mark/avatar boxes and row rules as the data that replaces it. */
+.k2-ui .k2-row-lead > :is(.k2-mk, .k2-av) > .k2-skel {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--k2-n100);
 }
 .k2-ui .k2-loading > .k2-row:nth-of-type(3n + 2) > .k2-row-l1 > .k2-skel,
 .k2-ui .k2-table tr[data-loading]:nth-child(3n + 2) .k2-skel {

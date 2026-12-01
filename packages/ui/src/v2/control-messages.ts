@@ -6,6 +6,8 @@ const controlMessages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
+      amountIncoming: "incoming",
+      amountOutgoing: "outgoing",
       removeValue: ({ label }: { label: string }) => `Remove ${label}`,
       chooseOne: "Choose at least one option.",
       notAnAddress: ({ text }: { text: string }) => `“${text}” is not an e-mail address.`,
@@ -33,6 +35,8 @@ const controlMessages = i18n.define({
       listFailed: "The list could not be loaded. Press again to try once more.",
     },
     de: {
+      amountIncoming: "eingehend",
+      amountOutgoing: "ausgehend",
       removeValue: ({ label }: { label: string }) => `${label} entfernen`,
       chooseOne: "Wähle mindestens eine Option.",
       notAnAddress: ({ text }: { text: string }) => `„${text}“ ist keine E-Mail-Adresse.`,

@@ -685,15 +685,12 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
   `open` (a hollow ring: not yet or closed now, "Öffnet Sa. um 10:00"),
   `running` (a blue ring that turns, still for less motion: "Läuft").
   Colour stays for state only; "Pausiert" is `warn` or `open`.
-  `amount="in"` uses text on the surface; `"out"` uses secondary text on n100, both with a control border and direction arrow; supply the sign in the text, for one amount in a head or headline.
+  `amount="in"` uses text on the surface; `"out"` uses secondary text on n100, both with a control border and direction arrow; supply the sign in the text. The host may set `--k2-amount-in` / `--k2-amount-out` as readable inks per theme (4.5:1 on their tint and surface); the badge derives a 10% tint from the one ink. `variant="mark"` keeps the arrow in a circle and the number without a badge ground. Both may stand in rows, where they inherit the row's type; the arrow names its direction in the inherited locale.
   With `status`, `quiet` drops the tinted round: the dot in the colour of
   the state and its word, on the chip's height. A state that asks for
   nothing keeps its word in the ink of the text ("● Aktiv"); `warn` and
-  `bad` colour their word too, in 500 ("● Dringend"). Use it for a column of states in a dense table or list, where a
-  chip on every line is too loud. `amount="in"` / `"out"` is for one
-  amount in a head or headline, never per table row: use a plain tabular
-  number there. Both directions currently share AI plum, with different
-  arrows; there is no direction colour prop.
+  `bad` colour their word too, keeping the row's weight ("● Dringend"). Colour and mark carry the state. Use it for a column of states in a dense table or list, where a
+  chip on every line is too loud.
 - `Progress`: `value`, `of`, `label` ("Arbeitstag 5 von 22"), `status`
   (`warn` almost full, `bad` full: the bar says it in colour too, beside the
   chip or words that say why).
@@ -1023,9 +1020,10 @@ screens. Compact buttons keep 28 px.
   quiet icon button with its label as tooltip, or `{ label, items }`: a "…"
   with the group's deeds ("Neues Postfach", "Gelöschte Postfächer").
   An item: `label`, `icon`, `href` or `onClick`, `count`, `current`,
-  one short domain hint as `NavItem hint` from the release after #5059
-  (absent from the current type; mockups use a quiet 12/16 second line,
-  never a paragraph),
+  `hint` (a quiet meta line under the label, wrapping in full beneath counts
+  and status marks; also on a folding entry, visible while closed; hides
+  with the sidebar and shows in the drawer. Its SSR-safe `aria-describedby` names the description; leave
+  it out of `spokenLabel`, which supplies only the entry's name),
   `spokenLabel` (its whole name for a screen reader where its words alone
   do not say what it shows: "988 weitere Tabellen" for "988 weitere" at the
   end of a long group; it starts with the entry's words),
@@ -1047,11 +1045,12 @@ screens. Compact buttons keep 28 px.
   75 %, red from 90 %); a part of its own, so a sidebar without one loads
   none of it. An item with `items` instead of `icon` and a link folds
   them away ("Mehr" with archive, bin and spam): a chevron in the symbol's
-  place, its entries one level further in. It starts open for a direct
-  current child and reopens when that child becomes current, but still
-  permits closing and does not check deeper descendants. Keep the active
-  child visible in the mockup and report this gap (look "Long navigation").
-  It remembers nothing; keep what is folded the same on each page.
+  place, its entries one level further in. It starts open for a current
+  descendant at any depth, in server markup too. A manual close lasts
+  through model refreshes until navigation makes another descendant
+  current; unrelated folds keep their visit state, with no persisted state
+  between visits. Show the active descendant in the mockup (look "Long
+  navigation"); keep what is folded the same on each page.
   A group with `tree` in place of `items` holds places in levels (the
   folders of Files, the pages of a notebook): `tree: navTree({ label, items,
   current?, expanded?, onExpandedChange?, load?, more?, loadMore? })`
@@ -1402,7 +1401,8 @@ status row above it never move.
   waits and cannot be retried there, such as an error page; data to load
   again is `Failed`).
 - `Loading`: `rows` (3 when not set; give as many as usually come),
-  `lines` (1, 2 or 3, as the rows that will come). It stands where the
+  `lines` (1, 2 or 3, as the rows that will come), `lead` (`mark` or
+  `avatar`, matching their lead so its size and the text edge stay in place). It stands where the
   `List` will stand; a `Table` takes `loading` itself.
 - `Failed`: `text` (what could not be loaded and what stays as it is),
   `onRetry`; the button says "Erneut versuchen". Only for data that failed
