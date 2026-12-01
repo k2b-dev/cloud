@@ -27,7 +27,6 @@ export default function ChatPanelPreview(props: { file: ChatPanelUnfold; source:
               load={() => props.source.read(props.file.path)}
               previewLines={PREVIEW_LINES}
               headingScale="compact"
-              downloadHref={href()}
             />
           }
         >
