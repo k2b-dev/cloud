@@ -509,7 +509,9 @@ const barControls = (page: Page) =>
         .map((element) => {
           const rect = element.getBoundingClientRect();
           // A symbol button, such as the colour choice, is named by its label.
-          const name = element.textContent?.trim() || element.getAttribute("aria-label") || "";
+          const label = element.cloneNode(true) as HTMLElement;
+          for (const probe of label.querySelectorAll('[aria-hidden="true"]')) probe.remove();
+          const name = label.textContent?.replace(/\s+/g, " ").trim() || element.getAttribute("aria-label") || "";
           return { name, x: Math.round(rect.left), y: Math.round(rect.top), width: Math.round(rect.width) };
         }),
     COUNT.source,

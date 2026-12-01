@@ -392,18 +392,37 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
             expect(target.searchParams.get("view")).toBe("list");
             expect(target.searchParams.get("deadline")).toBe("overdue");
             if (width === 1440) {
+              const group = await head.locator(".sp-cal-group").boundingBox();
+              const header = await head.boundingBox();
+              expect(group && header).toBeTruthy();
+              expect(group!.width).toBeLessThanOrEqual(510);
+              expect(header!.x + header!.width - group!.x - group!.width).toBeLessThanOrEqual(64);
+              expect(await head.locator(".sp-cal-group").evaluate((element) => getComputedStyle(element).gap)).toBe("8px");
+              const week = head.locator(".sp-cal-week-label");
+              expect(await week.count()).toBe(view === "week" ? 1 : 0);
+              if (view === "week") {
+                expect(await week.textContent()).toBe(await page.locator(".k2b-calendar-week__corner").textContent());
+                expect(await week.textContent()).toBe(locale === "de" ? "KW 42" : "W 42");
+                const title = await head.locator(".k2b-calendar-header__title > :not(.k2b-calendar-header__title-size)").boundingBox();
+                const badge = await week.boundingBox();
+                expect(badge!.x - title!.x - title!.width).toBeGreaterThanOrEqual(0);
+                expect(badge!.x - title!.x - title!.width).toBeLessThanOrEqual(12);
+              }
+              await head.getByRole("button", { name: locale === "de" ? "Tastenkürzel" : "Keyboard shortcuts", exact: true }).waitFor();
               const colour = head.getByRole("button", { name: locale === "de" ? "Farbe nach: Tags" : "Colour by: Tags", exact: true });
               await colour.waitFor({ state: "visible" });
               const count = head.locator(".sp-cal-count");
               await count.waitFor({ state: "visible" });
               expect(await count.textContent()).toMatch(locale === "de" ? /\d+ Einträge/ : /\d+ entries/);
-              const boxes = await head.locator(".sp-cal-exc, .sp-cal-count, .sp-cal-view, .sp-cal-color").evaluateAll((all) =>
-                all.map((element) => {
-                  const r = element.getBoundingClientRect();
-                  return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
-                }),
-              );
-              expect(boxes.length).toBe(4);
+              const boxes = await head
+                .locator(".sp-cal-exc, .sp-cal-tools button:visible, .sp-cal-count, .sp-cal-view, .sp-cal-color")
+                .evaluateAll((all) =>
+                  all.map((element) => {
+                    const r = element.getBoundingClientRect();
+                    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+                  }),
+                );
+              expect(boxes.length).toBe(5);
               expect(boxes.every((box) => box.right <= width && box.right > box.left)).toBe(true);
               expect(Math.max(...boxes.map((box) => box.top)) < Math.min(...boxes.map((box) => box.bottom))).toBe(true);
               expect(boxes.map((box) => box.left)).toEqual(boxes.map((box) => box.left).toSorted((a, b) => a - b));
@@ -426,7 +445,7 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
       await shoot(page, "01-month-by-tag");
       const before = await layout(page);
       // The colour choice shows its colour in words (mockup v7: "Tags ▾"), at the width of its widest word; its name
-      // starts with that word and says what it chooses, so a screen reader does not read it as a tag.
+      // says what it chooses, so a screen reader can distinguish it from the day view.
       expect(await colorMenu(page).filter({ hasText: "Colour by: Tags" }).count()).toBe(1);
       const tagged = await looks(page);
       // Events and tasks take their first tag's color; untagged items their status color, then neutral gray.

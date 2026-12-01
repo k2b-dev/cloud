@@ -48,7 +48,7 @@
   flex: 0 1 auto;
   min-width: 0;
 }
-/* the calendar's shortcuts dialog stays reachable: a quiet key at the row's end */
+/* The extra key opens the calendar's shortcuts list (not a tray). Its sole trigger stays reachable at the row's end. */
 .sp-cal[data-view] .k2b-calendar-header__shortcuts {
   color: var(--k2-n500);
 }
@@ -86,6 +86,10 @@
   font-size: 15px;
   font-weight: 600;
 }
+/* v7 puts the week number directly after the visible period; the tools have their own right anchor. */
+.sp-cal[data-view="week"] .k2b-calendar-header__title-size {
+  display: none;
+}
 .sp-cal[data-view] .k2b-calendar-header__content {
   order: 0;
   flex: 1 1 auto;
@@ -96,14 +100,31 @@
 .sp-cal-toolbar {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
   gap: 8px;
   min-width: 0;
   flex: 1;
 }
+.sp-cal-week-label {
+  margin-left: 4px;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  font-size: 12px;
+  white-space: nowrap;
+}
+/* v7's .ctools: one right-aligned group with 8 px gaps. */
+.sp-cal-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex: 0 1 auto;
+  min-width: 0;
+}
 .sp-cal-tools {
   min-width: 0;
-  flex: none;
+  flex: 0 1 auto;
+  /* The standard bar's edge and empty flow gap surround its one button. */
+  margin-inline: calc(-1 * var(--k2-edge)) calc(-1 * var(--k2-edge) - 8px);
 }
 .sp-cal-count {
   display: inline-grid;
@@ -123,24 +144,19 @@
 }
 /* k2b-ui gap: FilterBar has no form for a host's toolbar row (no edge, no 240 px room kept for statements, quiet
    display menus); inside the calendar's header it keeps its own, so a narrow pane gives it a second line. */
-/* a value menu keeps the width of its widest value (the colour, the view): the menu and hidden copies of every value
-   share one cell; the copies carry the button's symbol, chevron and padding as room (76 px, more than the button takes).
-   k2b-ui gap: a value-named Menu takes the width of its longest option only with #4743. */
-.sp-cal-toolbar .sp-cal-sized {
+/* Reserve just the longest label inside the primitive's button; its frame adds the icon, chevron and padding. */
+.sp-cal-toolbar .sp-cal-menu-word {
   display: inline-grid;
-  flex: none;
-  justify-items: start;
   align-items: center;
 }
-.sp-cal-sized > * {
+.sp-cal-menu-word > * {
   grid-area: 1 / 1;
 }
 .sp-cal-toolbar .sp-cal-size {
   height: 0;
-  padding-inline-end: 76px;
   overflow: hidden;
   visibility: hidden;
-  font-size: 13px;
+  font: inherit;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -439,9 +455,6 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .sp-cal-toolbar .sp-cal-color > .sp-cal-size {
-    display: none;
-  }
   .sp-cal-toolbar .sp-cal-count {
     display: none;
   }
@@ -591,9 +604,17 @@
     width: 96px;
     order: 2;
     margin-inline-start: calc(-1 * var(--k2-edge));
+    margin-inline-end: 0;
   }
-  .sp-cal-toolbar {
+  .sp-cal-toolbar,
+  .sp-cal-group {
     gap: 0;
+  }
+  .sp-cal-group {
+    flex: none;
+  }
+  .sp-cal-week-label {
+    display: none;
   }
   .sp-cal-toolbar .sp-cal-view {
     order: 1;
@@ -611,9 +632,6 @@
   }
   .sp-cal-toolbar .sp-cal-view-purpose {
     display: inline;
-  }
-  .sp-cal-toolbar .sp-cal-view > .sp-cal-size {
-    display: none;
   }
   .sp-cal-ptitle {
     margin-left: 2px;
