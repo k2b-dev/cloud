@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import { createComponent, createMemo, createSignal, untrack } from "solid-js";
+import { createComponent, createSignal, Show } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import type { SpaceColumn, SpaceItem } from "@/contracts";
 import { createDomTestHarness } from "../../ui/test/dom";
@@ -223,36 +223,31 @@ describe("Spaces Kanban writes", () => {
     const [shown, setShown] = createSignal(true);
     // the page's Workspace owns the one toaster; the board is one of its parts
     const dispose = render(
-      () =>
-        createComponent(Workspace, {
-          get children() {
-            // the board stands while `shown`; when it leaves, its owner is disposed, as a remount does
-            return createMemo(() =>
-              shown()
-                ? untrack(() =>
-                    createComponent(KanbanBoard, {
-                      spaceId: "Space1",
-                      baseUrl: "/app/spaces/Space1?view=kanban",
-                      columns: twoColumns,
-                      tags: [],
-                      filter: defaultFilter,
-                      folded: new Set<string>(),
-                      onToggleFolded: () => undefined,
-                      selectedItemId: "",
-                      initialBuckets: [
-                        bucket("column:Col001", "Open", "column", "Col001", false, [card]),
-                        bucket("column:Col002", "Later", "column", "Col002", false, []),
-                      ],
-                      pageSize: 30,
-                      canWrite: true,
-                      currentUserId: USER_ID,
-                      wormholes: [],
-                    }),
-                  )
-                : null,
-            );
-          },
-        }),
+      () => (
+        <Workspace>
+          {/* the board stands while `shown`; when it leaves, its owner is disposed, as a remount does */}
+          <Show when={shown()}>
+            <KanbanBoard
+              spaceId="Space1"
+              baseUrl="/app/spaces/Space1?view=kanban"
+              columns={twoColumns}
+              tags={[]}
+              filter={defaultFilter}
+              folded={new Set<string>()}
+              onToggleFolded={() => undefined}
+              selectedItemId=""
+              initialBuckets={[
+                bucket("column:Col001", "Open", "column", "Col001", false, [card]),
+                bucket("column:Col002", "Later", "column", "Col002", false, []),
+              ]}
+              pageSize={30}
+              canWrite
+              currentUserId={USER_ID}
+              wormholes={[]}
+            />
+          </Show>
+        </Workspace>
+      ),
       dom.root,
     );
     const retry = () =>
