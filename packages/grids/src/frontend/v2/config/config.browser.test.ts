@@ -1,13 +1,25 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { launchHookMs, settled } from "../../../../../ui/test/browser";
-import { axeViolations, expectClean, openV2, phone, shoot, startV2Browser, stopV2Browser, wide } from "../v2.browser-fixture";
+import {
+  axeViolations,
+  buildV2Browser,
+  expectClean,
+  openV2,
+  phone,
+  shoot,
+  startV2Browser,
+  stopV2Browser,
+  v2BuildMs,
+  wide,
+} from "../v2.browser-fixture";
 
 // The tab "Felder" of a table's configuration on Grids v2 (mockup cloud-dev/grids-v2-neu v19, parts 4 A/B/F and 6),
 // in a real browser inside the Cloud shell: the open field lives in the address, every change waits in one draft,
 // "Vorschau" opens the schema change dialog with its dry run, stepping back keeps the draft, and the v2 rules and axe
 // hold at 1440 and 390 px.
 
+beforeAll(buildV2Browser, v2BuildMs);
 beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
 afterAll(stopV2Browser);
 
@@ -96,7 +108,9 @@ describe("Konfiguration › Felder", () => {
       const text = await words(dialog);
       for (const part of ["Kunden · 342 Datensätze", "Umwandelbar", "338", "Keine Zahl", "2,50 %", "10,00 %", "Korrigieren"])
         expect(text).toContain(part);
-      expect(text).toContain("Vorher legt Grids die Sicherung „Werkstatt, vor Version 5“ an. Sie bleibt 30 Tage.");
+      expect(text).toContain(
+        "Vorher legt Grids die Sicherung „Werkstatt, vor Version 5“ an. Sie bleibt bis zur nächsten Änderung, die Daten entfernt.",
+      );
       const change = dialog.getByRole("button", { name: "Ändern" });
       expect(await change.isDisabled()).toBe(true);
       expect(await axeViolations(tab, "[role=dialog]")).toEqual([]);

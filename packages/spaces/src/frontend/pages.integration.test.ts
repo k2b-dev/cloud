@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sql } from "@k2b/cloud";
-import { CalendarEventsDataSchema, CalendarListDataSchema, type CloudRuntime } from "@k2b/cloud/contracts";
+import { CALENDAR_SOURCE_MAX_RANGE_MS, CalendarEventsDataSchema, CalendarListDataSchema, type CloudRuntime } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
@@ -61,6 +61,8 @@ server.route("/app/spaces", pages).route("/admin/spaces", adminPages);
 /** The reader whose Spaces the calendar's source stand-in reads; a capability call runs these reads inside Spaces. */
 let reader = "";
 const sourceContext = () => ({ subject: { type: "user" as const, userId: reader }, dateConfig: DATE_CONTEXT });
+/** The source pages the calendar's stand-in read for the page being measured; each one costs one statement. */
+let sourcePages = 0;
 
 /** A session on the real clock: the database checks its expiry against its own clock, which no test can freeze. */
 const sessionCookie = async (userId: string) => {
@@ -203,6 +205,7 @@ const paths = (fixture: Fixture) => ({
   "list with item": `/app/spaces/${fixture.main}?view=list&item=${fixture.item}`,
   settings: `/app/spaces/${fixture.main}/settings`,
   calendar: "/app/spaces/calendar",
+  "calendar month": "/app/spaces/calendar?view=month",
 });
 
 /**
@@ -216,7 +219,9 @@ const paths = (fixture: Fixture) => ({
  * on every Space view, 28.11.): the views dropped the stat strip and the description above them, so nothing shows it.
  * The home reads no next entry, agenda or done trend any more (the mockup v6 has no figure; 10, 9, 10 before): its day
  * rides the counts statement. The month and the week read their overdue line in one statement (35 each before, port of
- * the calendar mockup v7).
+ * the calendar mockup v7). The Cloud calendar's pin leaves out its source pages, one statement each on top of it
+ * (#4637; before, the stand-in read only the first 100 entries, and each page cost 10 statements and re-read the
+ * whole period).
  */
 const STATEMENTS = {
   home: 8,
@@ -234,9 +239,16 @@ const STATEMENTS = {
   "list with item": 56,
   // +1 for the reader who may delete the Space: one statement counts what deleting takes away (open, done, tags, templates)
   settings: 28,
-  calendar: 19,
+  calendar: 9,
+  "calendar month": 9,
   // main's v2 administration (#4839): the page, its summary and its Spaces' activity, also at the worst scale
   admin: 17,
+};
+
+/** The source pages the Cloud calendar reads for the days its first picture draws, each one statement (#4637). */
+const CALENDAR_PAGES = {
+  usual: { calendar: 1, "calendar month": 2 },
+  worst: { calendar: 6, "calendar month": 11 },
 };
 
 /**
@@ -249,7 +261,11 @@ const STATEMENTS = {
  * carries its Activity's first page of MY_WORK_ACTIVITY_PAGE entries (the frame's seven); the seed has more of them. A Space view
  * carries no weather any more (the calendar shows none): 60 to 62 B less on each. The board's Overdue column lists the most
  * urgent first (design QA 01.12.), so its first page holds other tasks than before: kanban +227 B (usual), +1,076 and
- * +11 B (worst).
+ * +11 B (worst). The Cloud calendar carries what its
+ * first picture draws (#4637): the days in view (the week; the month's grid), each entry's title, time and state, and
+ * each calendar's name and colour; an opened entry reads its detail. Its worst week holds 508 entries of 100 Spaces
+ * (840,552 B with four weeks of whole entries; 143,769 B when the stand-in read only the first 100 entries). Fewer
+ * entries per day need "+N" for entries `@k2b/ui`'s calendar is not given, which it cannot show yet.
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
   usual: {
@@ -267,7 +283,8 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     day: 47_363,
     "list with item": 73_275,
     settings: 7_413,
-    calendar: 46_148,
+    calendar: 14_257,
+    "calendar month": 26_617,
     admin: 6_681,
   },
   worst: {
@@ -285,7 +302,8 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     day: 674_539,
     "list with item": 137_265,
     settings: 31_571,
-    calendar: 143_769,
+    calendar: 266_350,
+    "calendar month": 489_739,
     admin: 73_787,
   },
 };
@@ -307,6 +325,7 @@ const measure = async (fixture: Fixture, admin: string) => {
   const statements: Record<string, number> = {};
   const bytes: Record<string, number> = {};
   const loading: Record<string, number> = {};
+  const pages: Record<string, number> = {};
   /** Each board column's first page as the island carries it: [cards loaded, cards in the column]. */
   const firstPages: Record<string, [number, number][]> = {};
   /** My work's Activity as the page carries it: how many entries, and whether "Show more" has a next page. */
@@ -317,10 +336,12 @@ const measure = async (fixture: Fixture, admin: string) => {
   try {
     for (const target of targets) {
       let html = "";
+      sourcePages = 0;
       const read = await meter.during(async () => {
         html = await open(target.path, target.cookie);
       });
       statements[target.name] = read.length;
+      pages[target.name] = sourcePages;
       // every island's props as the HTML carries them: what the browser parses before it hydrates
       bytes[target.name] = islandProps(html).total;
       loading[target.name] = html.split('data-k2-part="Loading"').length - 1;
@@ -364,7 +385,7 @@ const measure = async (fixture: Fixture, admin: string) => {
   } finally {
     await meter.close();
   }
-  return { statements, bytes, loading, firstPages, activity, boardOpen };
+  return { statements, bytes, loading, pages, firstPages, activity, boardOpen };
 };
 
 suite("every Spaces page's first view (integration)", () => {
@@ -392,15 +413,31 @@ suite("every Spaces page's first view (integration)", () => {
           calendars: CalendarListDataSchema.parse(await listSourceCalendars({}, sourceContext())).items,
         },
       ]),
-      spyOn(calendarView, "loadCalendarEvents").mockImplementation(async (_c, input) => ({
-        items: CalendarEventsDataSchema.parse(
-          await readSourceEvents(
-            { calendarIds: input.calendars.map((entry) => entry.calendarId), from: input.from, to: input.to },
-            sourceContext(),
-          ),
-        ).items.map((item) => ({ ...item, appId: "spaces" })),
-        sources: [{ appId: "spaces", state: "ok", error: null }],
-      })),
+      // Like Core, it reads at most 31 days per source call and follows the source's 100-item pages to the end of each.
+      spyOn(calendarView, "loadCalendarEvents").mockImplementation(async (_c, input) => {
+        const items = [];
+        for (let start = Date.parse(input.from); start < Date.parse(input.to); start += CALENDAR_SOURCE_MAX_RANGE_MS) {
+          const end = Math.min(start + CALENDAR_SOURCE_MAX_RANGE_MS, Date.parse(input.to));
+          let cursor: string | undefined;
+          do {
+            sourcePages++;
+            const page = CalendarEventsDataSchema.parse(
+              await readSourceEvents(
+                {
+                  calendarIds: input.calendars.map((entry) => entry.calendarId),
+                  from: new Date(start).toISOString(),
+                  to: new Date(end).toISOString(),
+                  ...(cursor ? { cursor } : {}),
+                },
+                sourceContext(),
+              ),
+            );
+            items.push(...page.items.map((item) => ({ ...item, appId: "spaces" })));
+            cursor = page.next ?? undefined;
+          } while (cursor);
+        }
+        return { items, sources: [{ appId: "spaces", state: "ok" as const, error: null }] };
+      }),
     );
     admin = await person("Cloud Admin", true);
     adminCookie = await sessionCookie(admin);
@@ -419,8 +456,18 @@ suite("every Spaces page's first view (integration)", () => {
       const fixture = await seed(scale);
       const result = await measure(fixture, adminCookie);
       results[scale.name] = result;
+      // The Cloud calendar pays one statement per source page of the days it draws, within Core's read budget (at most
+      // 60 calls): the usual week fits one page, the worst week and month take several.
+      expect(result.pages).toMatchObject(CALENDAR_PAGES[scale === USUAL ? "usual" : "worst"]);
+      const pages = (name: keyof typeof CALENDAR_PAGES.usual) =>
+        STATEMENTS[name] + CALENDAR_PAGES[scale === USUAL ? "usual" : "worst"][name];
       // A projection skips a lookup it has no IDs for: no task in the worst day's tray carries a tag.
-      expect(result.statements).toEqual({ ...STATEMENTS, day: scale === USUAL ? 47 : 46 });
+      expect(result.statements).toEqual({
+        ...STATEMENTS,
+        day: scale === USUAL ? 47 : 46,
+        calendar: pages("calendar"),
+        "calendar month": pages("calendar month"),
+      });
       // Every page's islands carry exactly their pinned props.
       expect(result.bytes).toEqual(PROPS_BYTES[scale === USUAL ? "usual" : "worst"]);
       expect(Object.values(result.loading).every((count) => count === 0)).toBe(true);
@@ -533,10 +580,21 @@ suite("every Spaces page's first view (integration)", () => {
   });
 
   // The test database ran every migration once already; a second run adds nothing and keeps the admin's name index.
-  test("the migrations apply again cleanly and keep the administration's name index", async () => {
+  test("the migrations apply again cleanly and keep the administration's name index and the calendar's due indexes", async () => {
+    await migrate();
     await migrate();
     const [index] = await sql<{ definition: string }[]>`
       SELECT indexdef AS definition FROM pg_indexes WHERE schemaname = 'spaces' AND indexname = 'idx_spaces_name_lower'`;
     expect(index?.definition).toContain("(lower(name), created_at)");
+    // The calendar source reads a reader's due tasks per Space on these (#4637).
+    const due = await sql<{ name: string; definition: string; valid: boolean }[]>`
+      SELECT c.relname AS name, pg_get_indexdef(c.oid) AS definition, x.indisvalid AS valid
+      FROM pg_index x JOIN pg_class c ON c.oid = x.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'spaces' AND c.relname IN ('idx_items_space_due_timed', 'idx_items_space_due_date')
+      ORDER BY c.relname`;
+    expect(due).toEqual([
+      { name: "idx_items_space_due_date", definition: expect.stringContaining("(space_id, deadline_date) WHERE"), valid: true },
+      { name: "idx_items_space_due_timed", definition: expect.stringContaining("(space_id, deadline) WHERE"), valid: true },
+    ]);
   });
 });

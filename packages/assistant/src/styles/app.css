@@ -4,6 +4,7 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "./pwa.css";
 @import "./chat.port.css";
+@import "./composer.port.css";
 @import "./project.port.css";
 @import "./all-chats.port.css";
 @import "./prefs.port.css";

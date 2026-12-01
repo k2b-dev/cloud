@@ -1,0 +1,229 @@
+/* PORT (01.12., mockup-port standard): what stands above the chat's field on the v2 page, from the approved mockup
+   cloud-dev/v2-assistant-panel-tabs v24 (chat.css `.tasks`, `.queue`, `.qh`, `.ql`, `.qi`, `.order`): Gustav's plan
+   as a box with its head on top and a progress bar, then the queued messages as a box, then the field. Values map to
+   @k2b/ui v2 tokens where one exists; the rest keep the mockup's numbers (12 px radius, 26 px task rows, 64 × 4 px bar).
+   Scope: the v2 page's field column (`.assistant-chat-composer__column[data-v2]`); the plan keeps its shared component
+   (`Chat.Tasks`), so only its look changes here, and the queue's box is `.gq-*`. */
+
+/* ── the plan (`.tasks`): head first, the list under it; the ring becomes the mockup's bar ── */
+.k2b-ui .assistant-chat-composer__column[data-v2] .k2b-chat-tasks {
+  flex-direction: column;
+  padding: 0;
+  border: 1px solid var(--k2-line);
+  border-radius: 12px;
+  background: var(--k2-surface);
+}
+.k2b-ui .assistant-chat-composer__column[data-v2] .k2b-chat-tasks__header {
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 12px;
+  color: var(--k2-n600);
+  font-size: 12.5px;
+}
+.k2b-ui .assistant-chat-composer__column[data-v2] .k2b-chat-tasks__header:hover {
+  background: transparent;
+}
+/* the list's sign before "Aufgaben" (ti-list-check) */
+.k2b-ui .assistant-chat-composer__column[data-v2] .k2b-chat-tasks__title::before {
+  content: "\eb6a";
+  margin-inline-end: 8px;
+  font-family: "tabler-icons";
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--k2-n500);
+  vertical-align: -2px;
+}
+.k2b-ui .assistant-chat-composer__column[data-v2] .k2b-chat-tasks__title {
+  order: 1;
+  font-weight: 500;
+  color: var(--k2-n950);
+}
+.k2b-ui .assistant-chat-composer__column[data-v2] .k2b-chat-tasks__count {
+  order: 2;
+  min-width: 0;
+  color: var(--k2-n600);
+  font-size: 12.5px;
+  text-align: start;
+}
+.k2b-ui .assistant-chat-composer__column[data-v2] .k2b-chat-tasks__now {
+  order: 3;
+  color: var(--k2-n500);
+}
+.k2b-ui .assistant-chat-composer__column[data-v2] .k2b-chat-tasks__ring {
+  order: 4;
+  width: 64px;
+  height: 4px;
+  border-radius: 2px;
+  mask: none;
+  background: linear-gradient(to right, var(--k2-app, var(--k2-blue)) var(--k2b-chat-tasks-progress), var(--k2-n100) 0);
+}
+.k2b-ui .assistant-chat-composer__column[data-v2] .k2b-chat-tasks[data-paused] .k2b-chat-tasks__ring {
+  background: linear-gradient(to right, var(--k2-n400) var(--k2b-chat-tasks-progress), var(--k2-n100) 0);
+}
+.k2b-ui .assistant-chat-composer__column[data-v2] .k2b-chat-tasks__header > .ti {
+  order: 5;
+  color: var(--k2-n400);
+}
+.k2b-ui .assistant-chat-composer__column[data-v2] .k2b-chat-tasks__list {
+  padding: 0 12px 8px;
+}
+.k2b-ui .assistant-chat-composer__column[data-v2] .k2b-chat-tasks__glide {
+  background: transparent;
+}
+.k2b-ui .assistant-chat-composer__column[data-v2] .k2b-chat-task {
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  padding: 0;
+  color: var(--k2-n800);
+  font-size: 12.5px;
+}
+.k2b-ui .assistant-chat-composer__column[data-v2] .k2b-chat-tasks__list > .k2b-chat-task[data-status="in_progress"] {
+  background: transparent;
+}
+.k2b-ui .assistant-chat-composer__column[data-v2] .k2b-chat-task[data-status="completed"] {
+  color: var(--k2-n500);
+}
+.k2b-ui .assistant-chat-composer__column[data-v2] .k2b-chat-task[data-status="completed"] .k2b-chat-task__content {
+  text-decoration: line-through;
+}
+.k2b-ui .assistant-chat-composer__column[data-v2] .k2b-chat-task[data-status="completed"] .k2b-chat-task__mark {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--k2-ok);
+  color: var(--k2-ok);
+}
+.k2b-ui .assistant-chat-composer__column[data-v2] .k2b-chat-task[data-status="in_progress"] {
+  font-weight: 500;
+  color: var(--k2-n950);
+}
+
+/* ── the queued messages (`.queue`): a box between the plan and the field ── */
+/* under the plan, 8 px apart, as the mockup's stack above the field */
+* + .gq {
+  margin-top: 8px;
+}
+.gq {
+  container-type: inline-size;
+  border: 1px solid var(--k2-line);
+  border-radius: 12px;
+  background: var(--k2-surface);
+  font-size: 12.5px;
+}
+.gq-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px 7px 12px;
+}
+.gq-head > .ti {
+  flex: none;
+  font-size: 15px;
+  color: var(--k2-n500);
+}
+.gq-label {
+  flex: none;
+  color: var(--k2-n500);
+}
+.gq-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--k2-n800);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gq-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--k2-line-control);
+  border-radius: 7px;
+  background: var(--k2-surface);
+  color: var(--k2-n950);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.gq-btn:hover:not(:disabled) {
+  background: var(--k2-n50);
+}
+.gq-btn:disabled {
+  opacity: 0.55;
+}
+.gq-ghost {
+  border-color: transparent;
+  background: transparent;
+}
+.gq-busy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--k2-n500);
+  white-space: nowrap;
+}
+.gq-bad {
+  margin: 0;
+  padding: 0 12px 8px;
+  color: var(--k2-bad);
+  font-size: 11.5px;
+}
+.gq-list {
+  padding: 4px 8px 6px 12px;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.gq-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+}
+.gq-item + .gq-item {
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.gq-item__text {
+  flex: 1;
+  min-width: 0;
+}
+.gq-item__text > span {
+  display: block;
+  overflow: hidden;
+  color: var(--k2-n950);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gq-item__text > small {
+  color: var(--k2-n500);
+  font-size: 11.5px;
+}
+.gq-item__text > small[data-bad] {
+  color: var(--k2-bad);
+}
+.gq-order {
+  margin: 0;
+  padding: 4px 0 0;
+  color: var(--k2-n500);
+  font-size: 11.5px;
+}
+
+/* a narrow box (the phone): the next message takes its own line under the head, so it is never cut to a letter */
+@container (max-width: 480px) {
+  .gq-head {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .gq-head > .gq-text {
+    order: 9;
+    flex-basis: 100%;
+    padding-inline-start: 23px;
+  }
+  .gq-head > .gq-text:empty {
+    display: none;
+  }
+  .gq-head > .gq-label + .gq-text + .gq-btn {
+    margin-inline-start: auto;
+  }
+}

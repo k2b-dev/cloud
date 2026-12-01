@@ -242,6 +242,25 @@ const styling = /\.style\b|\.classList\b|\.className\b|\.cssText\b|setAttribute\
 
 type Context = "v2" | "other" | "root";
 
+/** Whether a source names v2 or imports a local module that does: only such a file needs a parse. */
+const mentionsV2 = (file: string, source: string, readModule: (path: string) => string | null): boolean => {
+  const mentions = (text: string | null) => !!text?.includes("@k2b/ui/v2");
+  if (mentions(source)) return true;
+  const locals = [...source.matchAll(/(?:from|import)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g)].map((match) => match[1]!);
+  return locals.some((specifier) => mentions(((target) => (target ? readModule(target) : null))(resolveLocal(file, specifier))));
+};
+
+/**
+ * Whether a TSX/TS source uses `@k2b/ui/v2` as this rule reads it: a value import (not a type-only one), also through
+ * a local module that re-exports v2 (one level), a side-effect import, or `await import(…)`. Other v2 rules share it,
+ * so every rule calls the same files v2 screens.
+ */
+export const usesV2Source = (file: string, source: string, readModule: (path: string) => string | null = readText): boolean => {
+  if (!mentionsV2(file, source, readModule)) return false;
+  const { sourceFile, findings } = parseSource(file, source);
+  return !findings.length && bindingsOf(file, sourceFile, readModule).usesV2;
+};
+
 /** A component file of a ported screen (MOCKUP-PORT): its own markup may carry classes; an island of one is `*.port.island.tsx`. */
 const isPortFile = (file: string) => /\.port(?:\.island)?\.tsx$/.test(file);
 

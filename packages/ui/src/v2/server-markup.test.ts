@@ -12,8 +12,10 @@ const root = mkdtempSync(resolve(tmpdir(), "k2-v2-server-markup-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { Pane, Tiles, Workspace } = await import("./layout");
-const { Input } = await import("./controls");
+const { Field, Input, Select } = await import("./controls");
 const { List, Row, Table, Text } = await import("./content");
+const { CodeFigure } = await import("./components");
+const { Button } = await import("./button");
 const { Empty } = await import("./states");
 const { Heat } = await import("./heat");
 const { Section } = await import("./structure");
@@ -98,6 +100,27 @@ test("a table with a phone form sends both forms from the server, so the first p
   expect(phone.match(/data-k2-part="Row"/g)?.length).toBe(2);
 });
 
+test("a select sends its named trigger and its form input from the server, and none of the list's behaviour", () => {
+  const markup = renderToString(() =>
+    createComponent(Field, {
+      label: "Kunde",
+      name: "kunde",
+      required: true,
+      get children() {
+        return createComponent(Select, { options: ["Anna", { value: "ben", label: "Ben Kraus" }], value: "ben" });
+      },
+    }),
+  );
+  const label = /<span class="k2-field-label" id="([^"]+)"/.exec(markup)?.[1];
+  expect(markup).toMatch(new RegExp(`<button[^>]*data-k2-part="Select"[^>]*aria-labelledby="${label}"`));
+  expect(markup).toMatch(/role="combobox"[^>]*aria-haspopup="listbox"[^>]*aria-expanded="false"/);
+  expect(markup).toContain(">Ben Kraus<");
+  expect(markup).toMatch(/<input[^>]*data-slot="select-form-input"[^>]*name="kunde"[^>]*value="ben"[^>]*required/);
+  // the list and core's ids come with the behaviour, when someone reaches for the select
+  expect(markup).not.toContain("ui-sdk-");
+  expect(markup).not.toContain('data-slot="select-content"');
+});
+
 test("a multi-line field sends its value as the text of its textarea, leading blank lines too", () => {
   for (const value of ["Zwei <Zeilen>\nund mehr", "\nErste\nZweite", "\n\nNach zwei Leerzeilen", ""]) {
     const markup = renderToString(() => createComponent(Input, { multiline: true, label: "Notiz", value }));
@@ -149,6 +172,40 @@ test("a text field sends autocomplete, length, keyboard, spelling and capitals i
   expect(renderToString(() => createComponent(Input, { label: "Suche" }))).not.toMatch(
     /autocomplete|maxlength|inputmode|spellcheck|autocapitalize/,
   );
+});
+
+test("a code figure shows the code in groups and reads it sign by sign with what it is for", () => {
+  const markup = renderToString(() => createComponent(CodeFigure, { value: "123456", label: "Vergleichscode" }));
+  expect(markup).toContain(">Vergleichscode: 1 2 3 4 5 6</span>");
+  expect([...markup.matchAll(/<span aria-hidden="true">(\d+)<\/span>/g)].map((match) => match[1])).toEqual(["123", "456"]);
+});
+
+// A page of one task (a code to enter) focuses its field before any script runs; a field elsewhere does not.
+test("a text field takes the focus from the server's markup only when it says so, and sends a form it does not stand in", () => {
+  const input = (props: { autofocus?: boolean; form?: string }) =>
+    renderToString(() => createComponent(Input, { label: "Code", name: "user_code", ...props })).match(/<input[^>]*>/)?.[0] ?? "";
+  expect(input({ autofocus: true, form: "code-form" })).toMatch(/autofocus/);
+  expect(input({ autofocus: true, form: "code-form" })).toContain('form="code-form"');
+  expect(input({})).not.toMatch(/autofocus|form=/);
+});
+
+test("a submit button sends the form and the answer it names; a link carries none of them", () => {
+  const button = renderToString(() =>
+    createComponent(Button, { type: "submit", form: "decision", name: "decision", value: "deny", children: "Ablehnen" }),
+  );
+  for (const attribute of ['type="submit"', 'form="decision"', 'name="decision"', 'value="deny"']) expect(button).toContain(attribute);
+  const link = renderToString(() =>
+    createComponent(Button, { href: "/", form: "decision", name: "decision", value: "deny", children: "Start" }),
+  );
+  expect(link).not.toMatch(/form=|name=|value=/);
+});
+
+// Terms beside a form open in a new tab, so what was filled in stays; other links open in place.
+test("text that leads somewhere opens a new tab only when asked", () => {
+  const link = (newTab?: boolean) =>
+    renderToString(() => createComponent(Text, { href: "/legal/terms", newTab, children: "Nutzungsbedingungen" }));
+  expect(link(true)).toMatch(/<a[^>]*target="_blank"[^>]*rel="noopener"/);
+  expect(link()).not.toMatch(/target=|rel=/);
 });
 
 // A page to read, not to arrange (a visitor page, a wall screen): a fixed width keeps the column, without a grip.

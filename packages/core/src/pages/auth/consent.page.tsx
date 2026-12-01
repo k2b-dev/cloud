@@ -1,11 +1,9 @@
-import { listLegalLinks } from "@k2b/cloud";
-import { auth, getLocale } from "@k2b/cloud/server";
+import { auth, getLocale, getTimeZone } from "@k2b/cloud/server";
 import { legalConsent } from "@k2b/cloud/services";
 import { normalizeRedirectTo } from "@k2b/cloud/shared";
 import { MinimalLayout } from "@k2b/cloud/ssr";
 import { ssr } from "../../config";
-import AuthFooter from "./AuthFooter";
-import ConsentForm from "./ConsentForm.island";
+import ConsentForm, { type ConsentDocument } from "./ConsentForm.island";
 import { authMessages } from "./messages";
 
 export default ssr(async (c) => {
@@ -17,21 +15,44 @@ export default ssr(async (c) => {
   if (token && (await auth.session.authenticateRequest(c, token))) return c.redirect(redirectTo, 302);
   const pending = await legalConsent.pending(c);
   if (!pending) return c.redirect(`/auth/login?${new URLSearchParams({ redirectTo })}`, 302);
-  const { version } = await legalConsent.documents();
-  const legalLinks = await listLegalLinks(getLocale(c));
+  const { version, acceptedAt, documents } = await legalConsent.review(pending.user.id);
+  c.get("page").title = t.consentTitle;
+  const day = new Intl.DateTimeFormat(getLocale(c), { dateStyle: "long", timeZone: getTimeZone(c) });
+  const date = (time: Date | null) => (time ? day.format(time) : null);
+  // each document opens at its legal page, which leads on to an operator's address elsewhere; the quiet line says
+  // when it was last changed and how long the installation's own text reads, or where the other one lives
+  const docs: ConsentDocument[] = documents.map((document) => {
+    const words = document.value.split(/\s+/).filter(Boolean).length;
+    const minutes = Math.max(1, Math.ceil(words / 200));
+    const asOf = date(document.updatedAt);
+    // after a date the reading time goes on in lower case; an address elsewhere is the same either way
+    const reading = document.mode === "external" ? hostOf(document.value) : t.readingMinutesAfter({ minutes });
+    return {
+      kind: document.kind,
+      href: `/legal/${document.kind}`,
+      meta: asOf ? `${t.consentAsOf({ date: asOf })} · ${reading}` : document.mode === "external" ? reading : t.readingMinutes({ minutes }),
+      unchanged: asOf ? `${t.consentUnchanged} · ${t.consentAsOf({ date: asOf })}` : t.consentUnchanged,
+      change: document.changed ? { when: t.consentChangedOn({ date: asOf }), meta: reading, points: document.changes } : undefined,
+    };
+  });
   return () => (
-    <MinimalLayout c={c} preferences={false}>
-      <main class="flex min-h-svh flex-col items-center justify-center gap-6 bg-zinc-50 p-4 dark:bg-zinc-950">
-        <section
-          class="standalone-card w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-6 sm:p-8 dark:border-zinc-800 dark:bg-zinc-900"
-          data-legal-version={version}
-        >
-          <h1 class="text-2xl font-semibold text-primary">{t.consentTitle}</h1>
-          <p class="mt-2 text-sm text-dimmed">{t.consentDescription}</p>
-          <ConsentForm userId={pending.user.id} version={version} redirectTo={redirectTo} />
-        </section>
-        <AuthFooter links={legalLinks} />
-      </main>
+    <MinimalLayout c={c} ui="v2" reception={{ width: "form" }}>
+      <ConsentForm
+        userId={pending.user.id}
+        version={version}
+        redirectTo={redirectTo}
+        documents={docs}
+        changedSince={docs.some((document) => document.change) ? (date(acceptedAt) ?? undefined) : undefined}
+      />
     </MinimalLayout>
   );
 });
+
+/** The host of an address for a quiet line, such as "example.org"; the address itself when it has none. */
+const hostOf = (address: string) => {
+  try {
+    return new URL(address).host || address;
+  } catch {
+    return address;
+  }
+};

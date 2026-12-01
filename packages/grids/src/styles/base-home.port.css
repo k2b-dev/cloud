@@ -552,6 +552,10 @@
     color: var(--k2-muted);
     font-weight: 400;
   }
+  /* nothing new since Monday: the phone shows no "+0" (mockup p-home); the wide table keeps its grey "0" */
+  .gp-tbl td.gp-num:nth-child(3) .gp-new.gp-zero {
+    display: none;
+  }
   .gp-plus {
     display: inline;
   }
