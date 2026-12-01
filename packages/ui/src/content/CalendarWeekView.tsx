@@ -693,7 +693,7 @@ export const CalendarWeekView = (props: TimeViewProps) => {
                 };
                 const badge = () => props.owner.dayBadges?.[key];
                 const date = () => view.parseKey(key);
-                const heading = () => (
+                const heading = (nested = false) => (
                   <button
                     type="button"
                     class="k2b-calendar-week__head"
@@ -710,7 +710,7 @@ export const CalendarWeekView = (props: TimeViewProps) => {
                     data-weekend={isWeekendKey(key, view.dateConfig().locale) ? "true" : undefined}
                     data-past={key < view.calendarToday() ? "true" : undefined}
                     data-cheer={view.cheered() === key ? "true" : undefined}
-                    style={{ "grid-column": String(indexOf(key) + 2) }}
+                    style={{ "grid-column": nested ? "1 / -1" : String(indexOf(key) + 2) }}
                     onPointerDown={(event) => {
                       lastPointer = event.pointerType;
                       // The heading stays on top: focusing it must not scroll the grid.
@@ -757,7 +757,7 @@ export const CalendarWeekView = (props: TimeViewProps) => {
                     fallback={heading()}
                   >
                     <div class="k2b-calendar-week__day-head" data-overflow="true" style={{ "grid-column": String(indexOf(key) + 2) }}>
-                      {heading()}
+                      {heading(true)}
                       <CalendarDayOverflow
                         owner={props.owner}
                         dayKey={key}

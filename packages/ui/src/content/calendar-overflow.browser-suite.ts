@@ -57,6 +57,7 @@ export const testCalendarOverflow = (options: { browser: () => Browser; css: str
     legacy = false,
     width = 1440,
     locale = "en",
+    dir = "ltr",
   ) => {
     const page = await options
       .browser()
@@ -64,7 +65,7 @@ export const testCalendarOverflow = (options: { browser: () => Browser; css: str
     page.setDefaultTimeout(4000);
     await page.clock.install({ time: new Date("2026-11-05T07:50:00+01:00") });
     await page.setContent(
-      `<!doctype html><html lang="${locale}"><head><style>${options.css}</style><style>body{margin:0}#host{height:100vh;display:flex;flex-direction:column}#host>*{flex:1}</style></head><body class="k2b-ui"><div id="host"></div><script>window.fixtureOptions=${JSON.stringify({ view })};window.overflowOptions=${JSON.stringify({ load, omittedByDay, continuous, legacy })};</script><script>${options.script}</script></body></html>`,
+      `<!doctype html><html lang="${locale}" dir="${dir}"><head><style>${options.css}</style><style>body{margin:0}#host{height:100vh;display:flex;flex-direction:column}#host>*{flex:1}</style></head><body class="k2b-ui"><div id="host"></div><script>window.fixtureOptions=${JSON.stringify({ view })};window.overflowOptions=${JSON.stringify({ load, omittedByDay, continuous, legacy })};</script><script>${options.script}</script></body></html>`,
     );
     await (legacy ? page.locator('[data-day-overflow="2026-11-05"]') : trigger(page)).waitFor();
     return page;
@@ -280,6 +281,50 @@ export const testCalendarOverflow = (options: { browser: () => Browser; css: str
         await page.close();
       }
     });
+
+    if (view === "week")
+      for (const width of [1440, 390])
+        for (const dir of ["ltr", "rtl"])
+          test(`week, ${width}px, ${dir}: day overflow stays beside its date without moving the header`, async () => {
+            const baseline = await open(false, {}, false, false, width, "en", dir);
+            const page = await open(false, { "2026-11-05": 7 }, false, false, width, "en", dir);
+            const geometry = (target: Page) =>
+              target.evaluate(() => {
+                const head = document.querySelector<HTMLElement>('[data-calendar-head="2026-11-05"]')!;
+                const number = head.querySelector(".k2b-calendar-week__number")!.getBoundingClientRect();
+                const box = head.getBoundingClientRect();
+                const more = document.querySelector('[data-day-overflow="2026-11-05"]')?.getBoundingClientRect();
+                return {
+                  number: { left: number.left, right: number.right, top: number.top },
+                  head: { left: box.left, right: box.right, height: box.height },
+                  more: more ? { left: more.left, right: more.right, top: more.top, bottom: more.bottom } : null,
+                  top: box.top,
+                  bottom: box.bottom,
+                  heights: [...document.querySelectorAll(".k2b-calendar-week__head")].map(
+                    (element) => element.getBoundingClientRect().height,
+                  ),
+                };
+              });
+            try {
+              const before = await geometry(baseline);
+              const after = await geometry(page);
+              expect(after.number).toEqual(before.number);
+              expect(after.head).toEqual(before.head);
+              expect(after.heights).toEqual(before.heights);
+              expect(after.more).not.toBeNull();
+              const more = after.more!;
+              expect(more.left).toBeGreaterThanOrEqual(after.head.left);
+              expect(more.right).toBeLessThanOrEqual(after.head.right);
+              expect(more.top).toBeGreaterThanOrEqual(after.top);
+              expect(more.bottom).toBeLessThanOrEqual(after.bottom);
+              const gap = dir === "rtl" ? after.number.left - more.right : more.left - after.number.right;
+              expect(gap).toBeGreaterThanOrEqual(4);
+              expect(gap).toBeLessThanOrEqual(8);
+            } finally {
+              await baseline.close();
+              await page.close();
+            }
+          });
 
     for (const width of [1440, 390])
       test(`${view}, ${width}px: unknown-time omissions appear by the date and load the full day`, async () => {
