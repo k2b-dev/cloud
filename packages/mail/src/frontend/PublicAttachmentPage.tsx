@@ -73,7 +73,15 @@ export default function PublicAttachmentPage(props: PublicAttachmentPageProps) {
         field={
           <Field label={t.password} name="password" error={state.error} required>
             {/* the one field the page is for takes the focus as it opens, also after a wrong password */}
-            <Input type="password" icon="lock" autofocus autocomplete="current-password" maxLength={256} spellcheck={false} autocapitalize="off" />
+            <Input
+              type="password"
+              icon="lock"
+              autofocus
+              autocomplete="current-password"
+              maxLength={256}
+              spellcheck={false}
+              autocapitalize="off"
+            />
           </Field>
         }
         submit={
