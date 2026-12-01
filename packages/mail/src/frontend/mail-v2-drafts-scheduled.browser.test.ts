@@ -61,6 +61,32 @@ const expectFolderHead = async (page: Page) => {
 };
 
 describe("Mail v2 Drafts and Outbox", () => {
+  // The list head is the same StatusRow in every folder: Drafts' lead ("Entwürfe · 4") has the type of Eingang's
+  // ("7 ungelesen"), not a larger one (design QA, #4947).
+  test("the Drafts list head's lead has the same type as the inbox's", async () => {
+    const type = async (query: string) => {
+      const { page } = await open(query);
+      try {
+        return await page
+          .locator('[data-k2-part="StatusRow"] .k2-status-lead')
+          .first()
+          .evaluate((lead) => {
+            const style = getComputedStyle(lead);
+            return {
+              font: style.font,
+              lead: lead.getBoundingClientRect().height,
+              row: lead.closest('[data-k2-part="StatusRow"]')!.getBoundingClientRect().height,
+            };
+          });
+      } finally {
+        await page.close();
+      }
+    };
+    const inbox = await type("?folder=Inbox1");
+    const drafts = await type("?folder=Drafts1");
+    expect(drafts).toEqual(inbox);
+  }, 60_000);
+
   test("Drafts lists each draft by its recipients: a new message opens as a window over the list, a reply in its conversation", async () => {
     const { page, errors } = await open("?folder=Drafts1");
     try {
