@@ -1,3 +1,4 @@
+import { rsqlFailure } from "@k2b/cloud/services/rsql";
 import type { RsqlClient, RsqlResult } from "@k2b/rsql";
 import { type BaseStore, GridsDbError, gridsError, type Host, type Result, type Statement } from "./store";
 
@@ -5,6 +6,7 @@ import { type BaseStore, GridsDbError, gridsError, type Host, type Result, type 
 export const unwrap = <T>(result: RsqlResult<T>, fallback: string): T => {
   if (result.ok) return result.data;
   const { error, message, statement_index } = result.error;
+  if (rsqlFailure(result) === "retryable") throw new GridsDbError(`${error}: ${message}`, "unavailable");
   // Rules raised by generated triggers keep their Grids code; transport failures keep rsql's.
   if (result.status >= 500 || result.status === 401 || result.status === 403) throw new GridsDbError(`${error}: ${message}`, fallback);
   throw gridsError(`${error}: ${message}`, statement_index);

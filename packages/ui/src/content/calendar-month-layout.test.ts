@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { fitMonthWeek, layoutMonthWeek, monthLaneCapacity } from "./calendar-month-layout";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fitMonthWeek, layoutMonthWeek, MONTH_MAX_LANES, monthLanesHeight, planMonthWeek } from "./calendar-month-layout";
 
 const week = ["2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08", "2026-10-09", "2026-10-10", "2026-10-11"];
 const bar = (id: string, firstKey: string, lastKey: string) => ({ item: id, firstKey, lastKey, bar: true });
@@ -90,11 +92,58 @@ describe("month week overflow", () => {
     ]);
   });
 
-  test("fits whole rows with their gaps into the measured height", () => {
-    expect(monthLaneCapacity(0, 20, 2)).toBe(0);
-    expect(monthLaneCapacity(19, 20, 2)).toBe(0);
-    expect(monthLaneCapacity(20, 20, 2)).toBe(1);
-    expect(monthLaneCapacity(63, 20, 2)).toBe(2);
-    expect(monthLaneCapacity(64, 20, 2)).toBe(3);
+  test("plans every row count once, so the stylesheet picks one from the cell's height without measuring", () => {
+    const plan = planMonthWeek(layout);
+    // The bar keeps lane 0 and leaves only with a single row, where Thursday's "+4" needs it.
+    expect(plan.bars.map(({ item, style }) => [item, style])).toEqual([
+      ["setup", { "--k2b-month-row": "0", "--k2b-month-d0": "none", "--k2b-month-d1": "none" }],
+    ]);
+    const thursday = plan.cells[3]!;
+    expect(thursday.singles.map(({ item, style }) => [item, style])).toEqual([
+      ["one", { "--k2b-month-row": "1", "--k2b-month-d0": "none", "--k2b-month-d1": "none", "--k2b-month-d2": "none" }],
+      [
+        "two",
+        { "--k2b-month-row": "2", "--k2b-month-d0": "none", "--k2b-month-d1": "none", "--k2b-month-d2": "none", "--k2b-month-d3": "none" },
+      ],
+      [
+        "three",
+        { "--k2b-month-row": "3", "--k2b-month-d0": "none", "--k2b-month-d1": "none", "--k2b-month-d2": "none", "--k2b-month-d3": "none" },
+      ],
+    ]);
+    // "+N" takes the last row of each count that is too small for all four rows, and says how many it holds there.
+    expect(thursday.more).toEqual({
+      style: {
+        "--k2b-month-d1": "flex",
+        "--k2b-month-r1": "0",
+        "--k2b-month-d2": "flex",
+        "--k2b-month-r2": "1",
+        "--k2b-month-d3": "flex",
+        "--k2b-month-r3": "2",
+      },
+      counts: [
+        { count: 4, style: { "--k2b-month-n1": "contents" } },
+        { count: 3, style: { "--k2b-month-n2": "contents" } },
+        { count: 2, style: { "--k2b-month-n3": "contents" } },
+      ],
+    });
+    // Tuesday's entry sits below the bar and moves up to row 0 where the bar gives way, yet "+2" holds that row then.
+    expect(plan.cells[1]!.singles[0]!.style).toEqual({ "--k2b-month-row": "1", "--k2b-month-d0": "none", "--k2b-month-d1": "none" });
+    expect(plan.cells.slice(4).map((cell) => cell.more)).toEqual([null, null, null]);
+  });
+
+  test("a row that has room for every entry needs no style beyond each piece's own row", () => {
+    const plan = planMonthWeek(layoutMonthWeek(week, [bar("trip", "2026-10-05", "2026-10-06"), single("lunch", "2026-10-06")]));
+    // Two rows hold everything; with one, Tuesday needs it for "+2", so the bar gives way on both its days.
+    expect(plan.bars[0]!.style).toEqual({ "--k2b-month-row": "0", "--k2b-month-d0": "none", "--k2b-month-d1": "none" });
+    expect(plan.cells[1]!.singles[0]!.style).toEqual({ "--k2b-month-row": "1", "--k2b-month-d0": "none", "--k2b-month-d1": "none" });
+    expect(planMonthWeek(layoutMonthWeek(week, [])).cells.every((cell) => !cell.singles.length && !cell.more)).toBe(true);
+  });
+
+  test("the stylesheet asks for each row count at the height its rows and gaps need", () => {
+    const css = readFileSync(resolve(import.meta.dir, "../styles/content-parity.css"), "utf8");
+    const queries = [
+      ...css.matchAll(/@container k2b-month-lanes \(height >= ([\d.]+)rem\) \{\s*[^{]*\{ display: var\(--k2b-month-d(\d+), flex\)/g),
+    ].map(([, height, rows]) => [Number(rows), Number(height)]);
+    expect(queries).toEqual(Array.from({ length: MONTH_MAX_LANES }, (_, index) => [index + 1, monthLanesHeight(index + 1)]));
   });
 });

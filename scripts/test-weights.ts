@@ -107,9 +107,14 @@ export const jobMode = (name: string): keyof TestWeights | undefined => {
 };
 
 /** A shard cannot split a suite, even when more runners are available. */
-export const recommendShardCount = (suites: TestSuite[], table: Record<string, number>, targetMinutes = 15): number | undefined => {
-  if (suites.some((suite) => suiteWeight(suite.name, table) > targetMinutes * 60)) return undefined;
-  for (let total = 1; total <= suites.length; total += 1) {
+export const recommendShardCount = (
+  suites: TestSuite[],
+  table: Record<string, number>,
+  targetMinutes = 15,
+  minimum = 1,
+): number | undefined => {
+  if (suites.length === 0 || suites.some((suite) => suiteWeight(suite.name, table) > targetMinutes * 60)) return undefined;
+  for (let total = minimum; total <= Math.max(minimum, suites.length); total += 1) {
     if (planShards(suites, total, table).every((shard) => shard.seconds <= targetMinutes * 60)) return total;
   }
   return undefined;

@@ -143,11 +143,25 @@ export default function CustomerDeliveries(props: Props) {
                 title="EL-2610-00031"
                 count={6}
                 meta="angekommen 14. Okt."
-                state={<Chip status="warn">Wartet auf Abholung</Chip>}
+                state={
+                  <Chip status="warn" quiet>
+                    Wartet auf Abholung
+                  </Chip>
+                }
               >
                 <Text>2 Artikel sind nicht verkauft und warten auf Abholung bis 12. Dez.</Text>
               </Group>
-              <Group icon="package" title="EL-2609-00017" folded state={<Chip status="ok">Ausgezahlt</Chip>} />
+              <Group
+                icon="package"
+                title="EL-2609-00017"
+                folded
+                state={
+                  // done is quiet: a grey dot and its word, no green
+                  <Chip status="neutral" quiet>
+                    Ausgezahlt
+                  </Chip>
+                }
+              />
             </>
           )}
         </Section>

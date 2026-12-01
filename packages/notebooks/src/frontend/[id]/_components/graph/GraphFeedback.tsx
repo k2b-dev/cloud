@@ -1,6 +1,8 @@
-import { Button, Format, IconButton, Kbd, useLocale } from "@k2b/ui";
+import { dates } from "@k2b/stdlib";
+import { Button, IconButton, Kbd, useLocale } from "@k2b/ui";
 import { Show } from "solid-js";
 import { notebookWorkspaceMessages } from "../../messages";
+import { NoteSymbolGlyph } from "../look/NoteLook";
 import type { GraphNote } from "./model";
 
 /** Status and touch selection are the same interaction in all graph displays. */
@@ -27,10 +29,17 @@ export default function GraphFeedback(props: {
           {(note) => (
             <>
               <span class="notebook-graph__dot" data-slot={note().area.slot} />
-              <strong>{note().title || t().untitled}</strong>
+              <strong>
+                <Show when={note().icon}>
+                  <span class="nb-graph-symbol" aria-hidden="true">
+                    <NoteSymbolGlyph icon={note().icon} />
+                  </span>
+                </Show>
+                {note().title || t().untitled}
+              </strong>
               <span class="notebook-graph__status-text">
                 {areaName(note())} · {t().graphLinkCounts({ out: note().out.size, incoming: note().in.size })} · {t().graphChanged}{" "}
-                <Format.RelativeTime value={note().updatedAt} base={props.now} />
+                {dates.formatDateTimeRelative(note().updatedAt, { base: props.now, locale: locale() })}
               </span>
             </>
           )}
@@ -70,7 +79,14 @@ export default function GraphFeedback(props: {
           <div class="notebook-graph__selection" role="region" aria-label={t().graphSelected}>
             <span class="notebook-graph__dot" data-slot={note().area.slot} />
             <div class="notebook-graph__selection-text">
-              <strong>{note().title || t().untitled}</strong>
+              <strong>
+                <Show when={note().icon}>
+                  <span class="nb-graph-symbol" aria-hidden="true">
+                    <NoteSymbolGlyph icon={note().icon} />
+                  </span>
+                </Show>
+                {note().title || t().untitled}
+              </strong>
               <small>
                 {areaName(note())} · <i class="ti ti-arrow-up-right" aria-hidden="true" />
                 <span class="sr-only">{t().graphLinksTo}</span> {note().out.size} <i class="ti ti-arrow-down-left" aria-hidden="true" />

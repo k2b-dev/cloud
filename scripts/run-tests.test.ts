@@ -3,7 +3,7 @@ import { existsSync, statSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { z } from "zod";
-import { fullShards } from "./affected-workspaces";
+import { testShardCounts } from "./affected-workspaces";
 import { hasIntegrationTarget } from "./fixtures/test-infra-env";
 import {
   behaviorIgnore,
@@ -24,6 +24,8 @@ import {
 
 const workspaceRoot = join(import.meta.dir, "..");
 const preload = join(workspaceRoot, "scripts", "fixtures", "test-infra.ts");
+// Repository-wide capacity discovery belongs outside an individual test's deadline.
+const fullCounts = await testShardCounts();
 
 describe("root test orchestration", () => {
   test("preserves package-owned test commands and preloads the infrastructure gate elsewhere", async () => {
@@ -419,9 +421,9 @@ for (const mode of ["unit", "webkit", "integration"] as const) {
       })
       .parse(Bun.YAML.parse(await Bun.file(join(workspaceRoot, ".github/workflows/ci.yml")).text()));
     const job = workflow.jobs[mode];
-    // The changes job plans the matrix with scripts/affected-workspaces.ts; the full set has fullShards.
+    // Use the same measured counts as the changes job; new files grow the matrix instead of failing a fixed count.
     expect(job.strategy.matrix.shard).toBe(`\${{ fromJSON(needs.changes.outputs.${mode}shards) }}`);
-    const shards = Array.from({ length: fullShards[mode] }, (_, index) => index + 1);
+    const shards = Array.from({ length: fullCounts[mode] }, (_, index) => index + 1);
     const command = job.steps.find((step) => step.run?.startsWith("bun run test "))?.run;
     if (!command) throw new Error(`${mode} job needs its test runner command`);
     const selection = '--workspaces "${{ needs.changes.outputs.workspaces }}"';
@@ -518,7 +520,7 @@ test("CI unit shards run every UI test file exactly once, including the fixture 
   const command = job.steps.find((step) => step.run?.startsWith("bun run test "))?.run;
   if (!command) throw new Error("unit job needs its test runner command");
   // Every UI change runs the full set (scripts/affected-workspaces.ts), so the full shard count covers it.
-  const total = fullShards.unit;
+  const total = fullCounts.unit;
   const options = parseArgs(
     command
       .replace("${{ matrix.shard }}", "1")
@@ -625,12 +627,11 @@ test("a process a suite leaves running is named and stopped, so it cannot hold t
   // A background process inherits the suite's stdout. GitHub ends a step only when its output closes, so a leftover
   // kept unit (7) running until the 30-minute job timeout although the runner had finished within its budget.
   const marker = "397.25";
-  const suite: TestSuite = { name: "leaky suite", cwd: workspaceRoot, command: ["bash", "-c", `sleep ${marker} & echo started`] };
-  const leftovers = () =>
-    Bun.spawnSync(["ps", "-eo", "pid=,args="])
-      .stdout.toString()
-      .split("\n")
-      .flatMap((line) => (line.trim().endsWith(`sleep ${marker}`) ? [Number(line.trim().split(/\s+/)[0])] : []));
+  const suite: TestSuite = {
+    name: "leaky suite",
+    cwd: workspaceRoot,
+    command: ["bash", "-c", `sleep ${marker} & echo OWNED_SLEEP_PID=$!`],
+  };
   const run = Bun.spawn(
     [
       process.execPath,
@@ -641,18 +642,41 @@ test("a process a suite leaves running is named and stopped, so it cannot hold t
     ],
     { cwd: workspaceRoot, env: process.env, stdout: "pipe", stderr: "pipe" },
   );
+  let leftoverPid: number | undefined;
+  let outputClosed = false;
+  // Capture identity before EOF, so a broken runner can still be cleaned up when its inherited pipe stays open.
+  const stdout = (async () => {
+    const decoder = new TextDecoder();
+    let output = "";
+    for await (const chunk of run.stdout) {
+      output += decoder.decode(chunk, { stream: true });
+      const match = /OWNED_SLEEP_PID=(\d+)\n/.exec(output);
+      if (match) leftoverPid = Number(match[1]);
+    }
+    return output + decoder.decode();
+  })();
   try {
-    const closed = Promise.all([new Response(run.stdout).text(), new Response(run.stderr).text(), run.exited]);
+    // This sleep never closes its inherited output itself: EOF proves it no longer holds the job open.
+    const closed = Promise.all([stdout, new Response(run.stderr).text(), run.exited]);
     const result = await Promise.race([closed, Bun.sleep(10_000).then(() => "still open" as const)]);
+    outputClosed = result !== "still open";
     expect(result).not.toBe("still open");
-    const [stdout, stderr, code] = result as [string, string, number];
+    const [output, stderr, code] = result as [string, string, number];
     expect(code).toBe(0);
-    expect(stdout).toContain("started");
+    expect(leftoverPid).toBeGreaterThan(0);
+    expect(output).toContain(`OWNED_SLEEP_PID=${leftoverPid}`);
     expect(stderr).toContain("::warning title=Test suite left processes running::leaky suite left 1 process running");
-    expect(stderr).toContain(`sleep ${marker}`);
-    expect(leftovers()).toEqual([]);
+    // ps may see bash before exec, sleep with arguments, or just [sleep]. Identity comes from the owned PID.
+    expect(stderr).toMatch(new RegExp(`stopping ${leftoverPid} \\(.+\\)`));
   } finally {
-    for (const pid of leftovers()) process.kill(pid, "SIGKILL");
+    // Once EOF and runner exit confirm cleanup, the PID can be reused by an unrelated process.
+    if (!outputClosed && leftoverPid) {
+      try {
+        process.kill(leftoverPid, "SIGKILL");
+      } catch (error) {
+        if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
+      }
+    }
     run.kill("SIGKILL");
   }
 }, 30_000);

@@ -1,6 +1,6 @@
 import { getOwner, onCleanup } from "solid-js";
 import { swapPage } from "./nav-swap";
-import { type BeforeLeaveEvent, onBeforeLeave } from "./nav-veto";
+import { type BeforeLeaveEvent, registerLeaveCheck } from "./nav-veto";
 
 export type UnsavedInputOptions = {
   /** Whether leaving now would lose input. Read on every way out. */
@@ -53,23 +53,26 @@ export function protectUnsavedInput(options: UnsavedInputOptions): () => void {
       void swapPage(chosen.url.href);
     }
   };
-  const stopLeave = onBeforeLeave((event) => {
-    const confirmed = passing;
-    passing = undefined;
-    if (confirmed?.href === event.url.href && confirmed.delta === event.delta) {
-      // Let the confirmed navigation pass. `restored` resolves only when some guard vetoed it: protect again then.
-      passing = confirmed;
-      void event.restored.then(() => {
-        if (passing === confirmed) passing = undefined;
-      });
-      return;
-    }
-    if (!options.dirty()) return;
-    event.preventDefault();
-    const open = waiting !== undefined;
-    waiting = event;
-    if (!open) void ask().catch((error: unknown) => globalThis.reportError(error));
-  });
+  const stopLeave = registerLeaveCheck(
+    (event) => {
+      const confirmed = passing;
+      passing = undefined;
+      if (confirmed?.href === event.url.href && confirmed.delta === event.delta) {
+        // Let the confirmed navigation pass. `restored` resolves only when some guard vetoed it: protect again then.
+        passing = confirmed;
+        void event.restored.then(() => {
+          if (passing === confirmed) passing = undefined;
+        });
+        return;
+      }
+      if (!options.dirty()) return;
+      event.preventDefault();
+      const open = waiting !== undefined;
+      waiting = event;
+      if (!open) void ask().catch((error: unknown) => globalThis.reportError(error));
+    },
+    () => !disposed && options.dirty(),
+  );
   const dispose = () => {
     disposed = true;
     waiting = undefined;
