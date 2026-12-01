@@ -132,16 +132,40 @@ A mockup ports mechanically when it already speaks the library's language.
   composer is present, including
   on the phone: intersecting boxes warn even if a backdrop covers the FAB.
   Both checks use non-fatal `console.warn`, like the other layout checks.
-- **Loading marks and space.** In a loading hash (`#loading`,
-  `#loading-detail`) the `Pane` data area contains blank placeholders only:
+- **SSR first, later loads only.** The server fills every initial table,
+  list and record: no client-side first load and no loading state on first
+  paint. A mockup never draws a first-paint loading screen. Its loading
+  scenes represent later loads: filter change, next page, refetch, opening
+  a detail inside an island, or retry. Set `data-v2-load="later"` on the
+  loading scene's body or data region (`#loading`, `#loading-detail`).
+  Each later load shows placeholders in the exact shape of its result:
+  same rows, heights, columns, lead slots and reserved bands; nothing moves
+  on arrival. In a loading hash the `Pane` data area contains blank placeholders only:
   no visible real text, buttons, pagination or `ListGroup`s. App/nav chrome
   stays outside it; the loading announcement is screen-reader-only.
   `shoot.mjs` warns on that real content. Reserve the bands that arrive
   later and mark what follows with a unique `data-v2-anchor="rows"`
   (the starter also has `"detail-body"`). In one run include `default,loading`
-  and `detail,loading-detail`: matching visible layouts compare anchor tops
-  relative to their pane at each width/theme and warn above 1 px of drift.
-  This measures marked anchor shifts, not every possible layout shift.
+  and `detail,loading-detail` (either order): matching layouts compare at
+  each width/theme, with coordinates relative to the owning `Pane`.
+  `shoot.mjs` also compares these geometry marks in DOM order per pane:
+  `data-v2="Row"` for every data/placeholder row (count and each height),
+  `"Table.Column"` on each header cell (x and width), `"Mark"`, `"Avatar"`
+  or `"Loading.Lead"` on each lead slot (count, x, width and height), and
+  `"Band"`, `"Section"`, `"ListGroup"` or `"RecordHead"` on reserved
+  bands/sections (count, y and height). `Table.Column` and `Loading.Lead`
+  are mockup roles, not component exports. Mark both loaded and placeholder
+  counterparts; keep pane order stable. Responsive `display:none` boxes
+  are skipped; held `visibility:hidden` boxes still reserve measurable
+  space. The starter marks its held geometry beneath blank shapes.
+  Differences above 1 px or missing counterparts produce non-fatal
+  `console.warn` diagnostics with the first differences, like the existing
+  anchor check. Include both states in one run; missing marks can hide drift.
+  Use `Loading rows lines`, `Table loading={{ rows, lines }}`, `Facts loading`
+  and `Cells.Cell loading` where their shape fits. Query snapshots retain
+  previous values for refetch geometry; lead shapes, whole-pane blanking
+  and unknown result sizes are gaps to name, not invented props. See
+  [loading limits](look.md#loading-without-real-content).
 - **Behaviour is not designed anew.** Menus, dialogs, popovers, form
   fields, pickers, toasts, focus rings and long lists are drawn in their v2
   look (take it from a recipe or the UI pages in Fibel) and marked.

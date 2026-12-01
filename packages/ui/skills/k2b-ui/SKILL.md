@@ -110,9 +110,8 @@ place: [primitives](references/primitives.md).
   styles `@k2b/ui/v2.css`, under the scope class `k2-ui` on an ancestor. In
   a Cloud app a page opts in with `ui: "v2"` on its layout; elsewhere the
   page template puts `class="k2-ui"` on `<body>`.
-- A screen returns one `Workspace` and renders on the server; only parts
-  that need the browser are islands (`.island.tsx`). Never make the whole
-  screen one island: `attachWorkspaces()` brings the server frame alive.
+- A screen returns one server-rendered `Workspace`; the server fills every initial table, list and record: no client-side first load or first-paint skeleton.
+- Only browser interactions are islands (`.island.tsx`); `attachWorkspaces()` wakes the server frame. Every later load (filter, page, refetch, detail, retry) shows placeholders with the result's rows, heights, columns, lead slots and reserved bands: nothing moves ([loading](references/look.md#loading-without-real-content)).
 - Strings come from the app's message catalog. A v2 island imports only from
   `@k2b/ui/v2`, also `useLocale`.
 
@@ -167,7 +166,7 @@ place: [primitives](references/primitives.md).
 | a free drawing (map, plan) | `Canvas` inside a primitive | `content.tsx`, `record.tsx` |
 | a chart in a v2 screen | `Chart` from `@k2b/ui` (data types in `@k2b/ui/charts`) with `style={{ height: "100%" }}` in a `Canvas` with `height`, directly in its `Section`; no data: `Empty` in place of the `Canvas` | – |
 | nothing to show (yet) | `Empty` holds the sentence and one way out; the hero only the number + one short word; a table takes `empty` | `states.tsx`, `table.tsx` |
-| data still loading | `Loading` in the data's shape, with no real text, numbers, buttons, pagination or group heads; reserve late bands. A table, `Facts` and `Cells.Cell` take `loading` ([loading limits](references/look.md#loading-without-real-content)) | `states.tsx` |
+| data loading later | `Loading rows lines`, `Table loading`, `Facts loading`, `Cells.Cell loading`; keep exact result geometry, blank whole-pane content and reserve bands; limits and query state: [loading](references/look.md#loading-without-real-content) | `states.tsx` |
 | data that failed to load once | `Failed` holds the sentence + retry; the hero only the number or "–" + one short word | `states.tsx` |
 | a search in a head | `HeadSearch` with `label`, `value`, `onInput` (its symbol, "/" and its words come with it); with `end` for a filter | – |
 | a search in a status row | `Input type="search"` with `icon`, `onKeyDown`, `ref`, `end` | – |
