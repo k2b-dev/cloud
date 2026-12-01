@@ -449,6 +449,12 @@ export type Tab = {
   /** The view shown now. */
   current?: boolean;
   /**
+   * A state of the view, such as changes not saved yet (`app`), something waiting (`warn`) or a failed check (`bad`):
+   * a small dot at the top end of the tab, in the gap to the next one, so no tab moves when it comes or goes. Its
+   * `label` ("nicht gespeichert") follows the tab's name for assistive technology, and in the menu of further views.
+   */
+  dot?: { status: Status | "app"; label: string };
+  /**
    * The tab opens a menu of further views, such as "Weitere +8": the entries of a `Menu` (links with `href` and
    * `onNavigate`, or `onClick`). It is the menu's button and has no address of its own. Its `count` counts these
    * entries; tabs that hide for lack of room join the menu and its count ("+8" with one hidden shows "+9").
@@ -473,6 +479,7 @@ const TabFace = (props: { tab: Tab }) => {
       <Show when={props.tab.count !== undefined}>
         <span class="k2-tab-count">{countIn(props.tab.count ?? "", locale())}</span>
       </Show>
+      <Show when={props.tab.dot}>{(dot) => <Dot status={dot().status} label={dot().label} />}</Show>
     </>
   );
 };
@@ -481,7 +488,7 @@ const TabFace = (props: { tab: Tab }) => {
 const asEntry = (tab: Tab, locale: string): MenuEntry => ({
   label: tab.label,
   icon: tab.icon,
-  meta: tab.count === undefined ? undefined : countIn(tab.count, locale),
+  meta: [tab.count === undefined ? undefined : countIn(tab.count, locale), tab.dot?.label].filter(Boolean).join(" · ") || undefined,
   href: tab.href,
   onNavigate: tab.href !== undefined ? tab.onNavigate : undefined,
   onClick: tab.onClick,

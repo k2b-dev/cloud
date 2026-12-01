@@ -6621,6 +6621,22 @@
   color: var(--k2-subtle);
   font-variant-numeric: tabular-nums;
 }
+/* a view's state (Tab dot): 6 px at the top end of the tab, in the gap to the next tab, taking no room of its own; the
+   row of tabs keeps 10 px beyond its end for the last tab's dot, taken back from the flow, so nothing moves */
+.k2-ui .k2-tabs:has(> .k2-tab > .k2-dot) {
+  padding-inline-end: 10px;
+  margin-inline-end: -10px;
+}
+.k2-ui .k2-tab:has(> .k2-dot) {
+  position: relative;
+}
+.k2-ui .k2-tab > .k2-dot {
+  position: absolute;
+  top: calc(50% - 9px);
+  right: -9px;
+  width: 6px;
+  height: 6px;
+}
 .k2-ui .k2-tab[aria-current] {
   color: var(--k2-text);
   border-bottom-color: var(--k2-app, var(--k2-blue));

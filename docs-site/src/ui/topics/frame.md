@@ -41,6 +41,7 @@ A head stands above the columns only when it adds something: the views of a list
 - Views of the same thing: "Offen", "Diese Woche", "Erledigt", or the areas of a record.
 - They stand in the head `Bar start` beside the actions, or as the `head` of a `Pane`.
 - A tab without room hides whole and joins the menu tab ("Weitere"); its focus moves to the menu tab, never to the page.
+- A view with a state, such as changes not saved yet or a failed check, carries a small `dot` at its top end, in the gap to the next tab, so no tab moves when it comes or goes; its word follows the tab's name for assistive technology and in the menu.
 - The open tab stays on the line; it moves up beside the tabs that leave it room. Only where not even it has room does the menu tab stand for it.
 
 ### Path
