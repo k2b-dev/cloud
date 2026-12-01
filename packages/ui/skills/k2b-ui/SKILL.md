@@ -123,7 +123,7 @@ place: [primitives](references/primitives.md).
 | an app's frame: sidebar, head, columns | `Workspace` with `sidebar`, `head`, `primary` | all |
 | the app's sections in the sidebar | `Nav`; fold rare entries with `items`, unique names; one short entry hint allowed from the release after #5059; no group description, `action` icon + tooltip only ([long nav](references/look.md#long-navigation)) | `list-detail.tsx` |
 | folders or pages in levels: in the sidebar; as rows (a folder's content) | a `Nav` group with `tree` (`load`, `loadMore` for what opens); `Table` with `rowKey` and `tree` | `tree.tsx` |
-| the app's own rows in the sidebar (conversations), the phone's page | `Nav` `list` with `phone: "page"`, `search` and `primary` | `conversations.tsx` |
+| conversations in the sidebar and a chat thread (bubbles, events, day divider, internal note, anchored history, composer slot) | `Nav list phone="page"`; `Canvas` drawing with `Avatar`, `Text`, `Notice`, `Input` (thread/bubble/composer gaps) | `conversations.tsx` |
 | views of the page, or areas of a record | `Tabs` in the head `Bar` or `Pane head`; link tabs use `href` + `endIcon` (normally `arrow-up-right`, choose another if that means something else). Group/divider pattern and gap: [primitives](references/primitives.md) | `mail.tsx`, `record.tsx` |
 | where a sub-page stands | `Path` in the head `Bar start` | – |
 | the one main statement and key figures | `StatusRow` in `Pane status` | `table.tsx` |
@@ -213,7 +213,7 @@ One primary action per page: the filled `Button variant="primary"` in the
 head, mirrored as `Workspace primary` so the phone shows it. Settings that change stored values save with
 `UnsavedBar` (a `createDraft`; it shows only while something changed). A form that makes something new has "Save" as
 the one primary in its footer `Bar`; beside a page with a head primary it saves with a default (framed) button. An
-open dialog or sheet is a surface of its own and has its own one primary (such as "Erstellen").
+open dialog or sheet has its own one primary path: alternatives that change the form use `Choice` at the top; others a quiet footer `Menu`. Never tabs inside a dialog ([details](references/primitives.md#overlays-dialog-menu-popover-toast)).
 
 What a list has open belongs in the address: render the `Pane detail` only
 while the address names an entry, give its `back` an `href` to the list
