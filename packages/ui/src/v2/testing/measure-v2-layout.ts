@@ -528,7 +528,8 @@ function measureInPage(options: InPage): DomResult {
     };
     // Two lines on the same pixels are seen as one: the one painted last covers the other (a group head pulled one
     // pixel up over the line of the row before it). Lines side by side, even touching, read as a doubled line.
-    const samePixels = (a: Line, b: Line) => Math.abs(a.across0 - b.across0) < 0.25 && Math.abs(a.across1 - b.across1) < 0.25;
+    // Only the same bounds (up to rounding error) are the same pixels: 0.2 px apart, two lines raster side by side at DPR 2.
+    const samePixels = (a: Line, b: Line) => Math.abs(a.across0 - b.across0) < 0.01 && Math.abs(a.across1 - b.across1) < 0.01;
     const double: string[] = [];
     for (const list of [hairlines(horizontal), hairlines(vertical)]) {
       list.sort((a, b) => a.across0 - b.across0);
