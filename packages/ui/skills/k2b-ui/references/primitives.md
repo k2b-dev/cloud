@@ -1006,9 +1006,9 @@ screens. Compact buttons keep 28 px.
   A group's `action` is one quiet icon button, or `{ label, items }`: a "…"
   with the group's deeds ("Neues Postfach", "Gelöschte Postfächer").
   An item: `label`, `icon`, `href` or `onClick`, `count`, `current`,
-  `hint` (a quiet meta line under the label, wrapping in full; also on a
-  folding entry, visible while closed; hides with the sidebar and shows in
-  the drawer. Its SSR-safe `aria-describedby` names the description; leave
+  `hint` (a quiet meta line under the label, wrapping in full beneath counts
+  and status marks; also on a folding entry, visible while closed; hides
+  with the sidebar and shows in the drawer. Its SSR-safe `aria-describedby` names the description; leave
   it out of `spokenLabel`, which supplies only the entry's name),
   `spokenLabel` (its whole name for a screen reader where its words alone
   do not say what it shows: "988 weitere Tabellen" for "988 weitere" at the

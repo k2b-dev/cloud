@@ -145,6 +145,30 @@ test("hinted entries keep symbols, counts, status and fold chevrons centred on t
   });
 });
 
+test("hints use the full row width beneath a count, a status dot, both, or neither", async () => {
+  await withPage(async (page) => {
+    for (const accessory of ["count", "status", "both", "none"] as const) {
+      await page.evaluate((value) => window.__navHintAccessory?.(value), accessory);
+      await settled(page);
+      const widths = await page.locator(".k2-ni[data-hint]").evaluateAll((items) =>
+        items.map((item) => {
+          const row = item as HTMLElement;
+          const style = getComputedStyle(row);
+          const box = row.getBoundingClientRect();
+          const label = row.querySelector(".k2-ni-name")!.getBoundingClientRect();
+          const hint = row.querySelector(".k2-ni-hint")!.getBoundingClientRect();
+          const start = box.left + Number.parseFloat(style.borderLeftWidth) + Number.parseFloat(style.paddingLeft);
+          const contentWidth = row.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
+          return { actual: hint.width, expected: contentWidth - (label.left - start) };
+        }),
+      );
+      expect(widths).toHaveLength(2);
+      for (const width of widths) expect(Math.abs(width.actual - width.expected)).toBeLessThanOrEqual(1);
+      expect(Math.abs(widths[0]!.actual - widths[1]!.actual)).toBeLessThanOrEqual(1);
+    }
+  });
+});
+
 for (const width of [800, 390])
   test(`${width} px: hints wrap inside the narrow drawer, also while a fold is closed`, async () => {
     await withPage(async (page) => {

@@ -12,6 +12,7 @@ declare global {
     __openSpam?: () => void;
     __navDeeds?: string[];
     __newMail?: () => void;
+    __navHintAccessory?: (value: "both" | "count" | "status" | "none") => void;
   }
 }
 
@@ -22,9 +23,11 @@ const did = (deed: string) => () => {
 export function Demo() {
   const [current, setCurrent] = createSignal("Offen");
   const [unread, setUnread] = createSignal(7);
+  const [hintAccessory, setHintAccessory] = createSignal<"both" | "count" | "status" | "none">("both");
   if (typeof window !== "undefined") {
     window.__openSpam = () => setCurrent("Spam");
     window.__newMail = () => setUnread(unread() + 1);
+    window.__navHintAccessory = setHintAccessory;
   }
   const place = (label: string, icon: string) => ({
     label,
@@ -62,7 +65,11 @@ export function Demo() {
                     { label: "Ausblenden", icon: "eye-off", onClick: did("hide:kontakt") },
                   ],
                 },
-                { ...place("Posteingang", "inbox"), count: 3, dot: "ok" },
+                {
+                  ...place("Posteingang", "inbox"),
+                  count: ["both", "count"].includes(hintAccessory()) ? 3 : undefined,
+                  dot: ["both", "status"].includes(hintAccessory()) ? "ok" : undefined,
+                },
                 place("Gesendet", "send"),
                 {
                   label: "Mehr",

@@ -6297,27 +6297,32 @@
   font-variant-numeric: tabular-nums;
 }
 .k2-ui .k2-ni[data-hint] {
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto auto;
+  gap: 0;
   height: auto;
   min-height: var(--k2-h-dense);
   padding-block: 6px;
 }
-/* Accessories keep the label's first line as their centre while its hint continues below. */
-.k2-ui .k2-ni[data-hint] > :is(.k2-icon, .k2-ni-count) {
-  line-height: 20px;
-  height: 20px;
+/* Only the label shares its line with accessories; the hint spans beneath all of them. */
+.k2-ui .k2-ni[data-hint] > :first-child {
+  grid-area: 1 / 1;
+}
+.k2-ui .k2-ni[data-hint] > .k2-ni-name {
+  grid-area: 1 / 2;
+  margin-left: 8px;
 }
 .k2-ui .k2-ni[data-hint] > :is(.k2-dot, .k2-ni-running) {
-  margin-top: 6px;
+  grid-area: 1 / 3;
+  margin-left: 8px;
 }
-.k2-ui .k2-ni-text {
-  flex: 1;
-  min-width: 0;
-}
-.k2-ui .k2-ni-text > .k2-ni-name {
-  display: block;
+.k2-ui .k2-ni[data-hint] > .k2-ni-count {
+  grid-area: 1 / 4;
+  margin-left: 8px;
 }
 .k2-ui .k2-ni-hint {
+  grid-area: 2 / 2 / auto / -1;
+  margin-left: 8px;
   display: block;
   font: var(--k2-t-meta);
   color: var(--k2-subtle);

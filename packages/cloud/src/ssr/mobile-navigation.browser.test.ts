@@ -77,6 +77,12 @@ test("390 px: v2 hints wrap in the real phone menu and describe the entry and cl
         const box = hint.getBoundingClientRect();
         const style = getComputedStyle(hint);
         const nav = control.closest(".k2b-navigation")!.getBoundingClientRect();
+        const row = control as HTMLElement;
+        const rowStyle = getComputedStyle(row);
+        const rowBox = row.getBoundingClientRect();
+        const contentWidth = row.clientWidth - Number.parseFloat(rowStyle.paddingLeft) - Number.parseFloat(rowStyle.paddingRight);
+        const labelIndent =
+          label.left - rowBox.left - Number.parseFloat(rowStyle.borderLeftWidth) - Number.parseFloat(rowStyle.paddingLeft);
         return {
           text: hint.textContent,
           description: document.getElementById(control.getAttribute("aria-describedby") ?? "")?.textContent,
@@ -84,6 +90,8 @@ test("390 px: v2 hints wrap in the real phone menu and describe the entry and cl
           wraps: box.height > Number.parseFloat(style.lineHeight),
           fits: hint.scrollWidth <= hint.clientWidth + 1 && hint.scrollHeight <= hint.clientHeight + 1 && box.right <= nav.right,
           aligned: box.left === label.left,
+          width: box.width,
+          expectedWidth: contentWidth - labelIndent,
           overflow: style.textOverflow,
           offsets: [...control.querySelectorAll(":scope > i, :scope > .k2b-navigation__badge")].map((accessory) => {
             const rect = accessory.getBoundingClientRect();
@@ -97,6 +105,7 @@ test("390 px: v2 hints wrap in the real phone menu and describe the entry and cl
       expect(hint.description).toBe(hint.text);
       expect(hint.visible && hint.wraps && hint.fits && hint.aligned).toBe(true);
       expect(hint.overflow).not.toBe("ellipsis");
+      expect(Math.abs(hint.width - hint.expectedWidth)).toBeLessThanOrEqual(1);
       for (const offset of hint.offsets) expect(offset).toBeLessThanOrEqual(1);
     }
     await more.tap();

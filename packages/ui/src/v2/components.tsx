@@ -235,17 +235,7 @@ const NavEnd = (props: { item: NavItem; hintId?: string }) => {
   const status = (): Status | undefined => (props.item.dot === "running" ? undefined : props.item.dot);
   return (
     <>
-      <Show when={props.item.hint} fallback={<span class="k2-ni-name">{props.item.label}</span>}>
-        {(hint) => (
-          <span class="k2-ni-text">
-            <span class="k2-ni-name">{props.item.label}</span>
-            {/* Read once through aria-describedby, outside the entry's accessible name. */}
-            <span class="k2-ni-hint" id={props.hintId} aria-hidden="true">
-              {hint()}
-            </span>
-          </span>
-        )}
-      </Show>
+      <span class="k2-ni-name">{props.item.label}</span>
       {/* one place for the dot or the running mark, so an entry without either renders as it did before */}
       <Show when={props.item.dot}>
         <Show when={status()} fallback={<NavRunning label={t().running} />}>
@@ -254,6 +244,14 @@ const NavEnd = (props: { item: NavItem; hintId?: string }) => {
       </Show>
       <Show when={props.item.count !== undefined}>
         <span class="k2-ni-count">{countIn(props.item.count ?? "", locale())}</span>
+      </Show>
+      <Show when={props.item.hint}>
+        {(hint) => (
+          /* Read once through aria-describedby, outside the entry's accessible name. */
+          <span class="k2-ni-hint" id={props.hintId} aria-hidden="true">
+            {hint()}
+          </span>
+        )}
       </Show>
     </>
   );
