@@ -30,10 +30,7 @@
     "./src/services/notifications/channels.ts",
     "./src/services/notifications/index.ts",
     "./src/services/pdf/image-variants.ts",
-    "./src/services/weather/index.ts",
-    "./src/ssr/HelpPanelBack.island.tsx",
-    "./src/ssr/HelpPanelMenu.island.tsx",
-    "./src/ssr/HelpPanelView.island.tsx"
+    "./src/services/weather/index.ts"
   ],
   "imports": {
     "#katex-render": {

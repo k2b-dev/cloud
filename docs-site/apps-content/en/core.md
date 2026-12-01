@@ -11,8 +11,8 @@ updated: 2026-09-11
 # Core
 
 Core is the shared account and administration surface of Cloud. People use it
-to sign in, manage their own profile and credentials, review notifications,
-and find platform-level Help. Administrators use it for announcements, global
+to sign in, manage their own profile and credentials, and review notifications.
+Administrators use it for announcements, global
 settings, legal pages, and links into the admin surfaces owned by other apps.
 
 ## Use Core
@@ -56,10 +56,9 @@ shared notifications, platform settings, announcements, legal pages, and the
 fallback for unmatched routes. Business applications continue to own their
 records, permissions, APIs, and app-specific administration.
 
-## Find detailed product help
+## Related developer documentation
 
-Open **Help** from Core for profile self-service, sign-in and security,
-notifications, and administration. Developers can read
+Developers can read
 [Request identity](/en/docs/identity/authentication),
 [Application settings](/en/docs/platform/settings), and
 [Notifications](/en/docs/platform/notifications) for the shared contracts

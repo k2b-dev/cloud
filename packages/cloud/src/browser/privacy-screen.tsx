@@ -88,7 +88,7 @@ export type PrivacyScreenOptions = {
   clock?: PrivacyClock;
   /**
    * Pages without the command menu, such as pop-out editors, handle Cmd/Ctrl+. here; elsewhere the registered
-   * command owns it, so Help and the command menu show it.
+   * command owns it, so the command menu shows it.
    */
   shortcut?: boolean;
 };

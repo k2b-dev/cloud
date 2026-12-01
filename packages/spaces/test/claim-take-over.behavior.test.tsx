@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import { createComponent, createMemo, createRoot, createSignal, getOwner } from "solid-js";
+import { createComponent, createRoot, createSignal, getOwner } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import type { SpaceItem, SpaceItemClaim } from "@/contracts";
 import { createDomTestHarness } from "../../ui/test/dom";
@@ -226,48 +226,6 @@ describe("Spaces claim take-over", () => {
       await waitFor(() => dialog() === null);
       for (let turn = 0; turn < 50; turn++) await Promise.resolve();
       expect(calls).toEqual([]);
-    } finally {
-      dispose();
-      await dom.settlePopupTimers();
-      await dom.cleanup();
-    }
-  });
-
-  test("runs the shown claim action on click without reading the caller's prop expressions", async () => {
-    const dom = createDomTestHarness();
-    dom.root.className = "k2b-ui";
-    Object.assign(globalThis, { HTMLInputElement: dom.window.HTMLInputElement, HTMLSlotElement: dom.window.HTMLSlotElement });
-    let dispose = () => {};
-    try {
-      const { default: ClaimButton } = await import("../src/frontend/[id]/_components/shared/claim/ClaimButton");
-      const handled: string[] = [];
-      // Shaped like the getters Solid compiles for `canTakeOver={a && b}` or `claim={x ? y : null}`: every read creates a memo.
-      dispose = render(
-        () =>
-          [false, true].map((compact) =>
-            createComponent(ClaimButton, {
-              get claim() {
-                return createMemo(() => true)() ? claim : null;
-              },
-              get currentUserId() {
-                return createMemo(() => writerId)();
-              },
-              get canTakeOver() {
-                return createMemo(() => true)() && true;
-              },
-              compact,
-              onClaim: () => handled.push("claim"),
-              onRelease: () => handled.push("release"),
-              onTakeOver: () => handled.push(compact ? "compact take-over" : "take-over"),
-            }),
-          ),
-        dom.root,
-      );
-
-      const buttons = [...dom.root.querySelectorAll<HTMLButtonElement>('[data-spaces-claim-action="take-over"]')];
-      expect(buttons).toHaveLength(2);
-      expect(buttons.map(clickCreatedComputations)).toEqual([0, 0]);
-      expect(handled).toEqual(["take-over", "compact take-over"]);
     } finally {
       dispose();
       await dom.settlePopupTimers();

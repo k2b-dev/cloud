@@ -152,6 +152,8 @@ One thing on or off; `switch` when it acts at once. A `description` says under i
 
 <Props of="Check" />
 
+`labelHidden` keeps the label as the accessible name while hiding its words and gap; the Check is as wide as its box, with the same input hit area.
+
 ### Choice
 
 One choice from a few options, all visible.

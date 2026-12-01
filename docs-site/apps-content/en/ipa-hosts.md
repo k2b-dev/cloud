@@ -47,10 +47,8 @@ and FreeIPA adapter. FreeIPA owns the authoritative host and hostgroup records.
 Cloud supplies administrator identity, settings, scheduled work, widgets, API
 publication, and audit events for write actions.
 
-## Find detailed product help
+## Related developer documentation
 
-Open **Help** inside Hosts for search, host and hostgroup maintenance,
-synchronization, and recovery from stale or rejected directory changes.
 Developers can read [FreeIPA operations](/en/docs/operations/freeipa),
 [Audit events](/en/docs/platform/audit-events), and
 [Application settings](/en/docs/platform/settings) for the shared contracts

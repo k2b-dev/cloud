@@ -20,7 +20,11 @@ export type ToastOptions = {
 };
 
 /** Shows a toast; returns its id. */
-export type ShowToast = (message: string, options?: ToastOptions) => string;
+export type ShowToast = {
+  (message: string, options?: ToastOptions): string;
+  /** Closes this toast without running its action; a gone or unknown id does nothing. */
+  dismiss: (id: string) => void;
+};
 
 /** The sign of a toast that reports a deed that worked or failed. */
 const statusIcon = (type: ToastKind) =>
@@ -135,7 +139,12 @@ const pageToaster = (): ShowToast | undefined => {
   const host = document.querySelector("[data-k2-toaster]");
   const show: unknown = host ? Reflect.get(host, hostKey) : undefined;
   if (typeof show !== "function") return undefined;
-  return (message, options) => String(Reflect.apply(show, undefined, [message, options]));
+  return Object.assign((message: string, options?: ToastOptions) => String(Reflect.apply(show, undefined, [message, options])), {
+    dismiss: (id: string) => {
+      const dismiss: unknown = Reflect.get(show, "dismiss");
+      if (typeof dismiss === "function") Reflect.apply(dismiss, undefined, [id]);
+    },
+  });
 };
 
 /**
@@ -145,7 +154,7 @@ const pageToaster = (): ShowToast | undefined => {
 export const Toasts = () => {
   const t = useOverlayMessages();
   const parts = useToaster();
-  const show = showOf(parts, t);
+  const show = Object.assign(showOf(parts, t), { dismiss: (id: string) => parts.toaster.dismiss(id) });
   return <ToastRegion parts={parts} host={(element) => Reflect.set(element, hostKey, show)} />;
 };
 
@@ -164,7 +173,7 @@ export const useToast = (): ShowToast => {
   const own = showOf(parts, t);
   let dispose: (() => void) | undefined;
   onCleanup(() => dispose?.());
-  return (message, options) => {
+  const show = (message: string, options?: ToastOptions) => {
     const page = isServer ? undefined : pageToaster();
     if (page) return page(message, options);
     if (!isServer && !dispose) {
@@ -180,4 +189,10 @@ export const useToast = (): ShowToast => {
     }
     return own(message, options);
   };
+  return Object.assign(show, {
+    dismiss: (id: string) => {
+      if (!isServer) pageToaster()?.dismiss(id);
+      parts.toaster.dismiss(id);
+    },
+  });
 };

@@ -23,6 +23,10 @@ export const formatDeadline = (deadline: string, dateConfig?: DateContext, optio
   return allDay ? label : `${label}, ${dates.formatTime(date, context)}`;
 };
 
+/** The day a task is due, without its time (a board card: "Mon, Nov 30"), in the viewer's time zone. */
+export const formatDueDay = (deadline: string, dateConfig?: DateContext): string =>
+  formatDeadline(deadlineDayKey(deadline, dateConfig), dateConfig);
+
 /**
  * When an entry runs, for a row: an entry that starts today shows its time span ("08:00–09:30"), one on another day
  * its day and start ("Tue, Oct 21, 08:00"), whose end the item itself shows; a task without a start shows its deadline.

@@ -40,7 +40,16 @@ decides.
    a table row one line, a list beside its open detail two lines (name,
    then meta), the tinted object head. More information per screen than
    today. No half-empty pane, no field stretched across a wide page, no
-   card holding a single line.
+   card holding a single line. Each row has one shared text baseline per
+   line and at most two type styles (font, size, weight). Colour carries
+   quiet and state inside them; an accent is colour OR weight, never both.
+   Codes (`B-05-1`, `EP-2023`) use the row font
+   and size with tabular figures, units the same size, only quiet, icons
+   centred on the text. Never cut a code or name mid-word: make room, wrap
+   or hide a lesser column. `shoot.mjs` warns on baseline drift over 1 px
+   or more than two styles; mono is for a `Facts` value read/copied sign by
+   sign. A red 500 state beside a 600 name and a 12 px mono code fails this
+   bar.
 5. **Every state, drawn.** Empty (says what comes and how), loading (in
    the shape of what comes, no spinners), failed (in place, with one way
    to try again), and the worst case: long names, unbreakable addresses,

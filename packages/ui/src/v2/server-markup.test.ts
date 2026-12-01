@@ -12,7 +12,7 @@ const root = mkdtempSync(resolve(tmpdir(), "k2-v2-server-markup-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { Pane, Tiles, Workspace } = await import("./layout");
-const { Field, Input, Select } = await import("./controls");
+const { Check, Field, Input, Select } = await import("./controls");
 const { List, Row, Table, Text } = await import("./content");
 const { CodeFigure } = await import("./components");
 const { Button } = await import("./button");
@@ -54,6 +54,15 @@ const split = (more: JSX.Element) =>
     }),
   );
 const seams = (markup: string) => markup.match(/class="k2-seam"/g)?.length ?? 0;
+
+test("a Check can hide its label visually while sending its accessible name in server markup", () => {
+  const markup = renderToString(() => createComponent(Check, { label: "Karte auswählen", labelHidden: true }));
+  expect(markup).toContain("Karte auswählen");
+  expect(markup).toContain('data-label-hidden=""');
+  expect(markup).toContain('class="k2-choice-text k2-hidden-text"');
+  expect(markup).not.toContain('aria-hidden="true"');
+  expect(renderToString(() => createComponent(Check, { label: "Karte auswählen" }))).not.toContain("data-label-hidden");
+});
 
 test("a split draws no seam for a child that renders nothing, so `{open && <Pane …/>}` draws one line", () => {
   const alone = seams(split(undefined));

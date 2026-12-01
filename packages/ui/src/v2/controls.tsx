@@ -1745,6 +1745,8 @@ export const DateTimeInput = (props: DateTimeInputProps) => {
 export type CheckProps = {
   /** The words beside the box; they say what is turned on. */
   label: JSX.Element;
+  /** Keeps the label for assistive technology only; the control is as wide as its mark. */
+  labelHidden?: boolean;
   /** The name the box is sent under in a form. */
   name?: string;
   /** Set, not set, or mixed (some of a group). */
@@ -1777,6 +1779,7 @@ export const Check = (props: CheckProps) => {
     <label
       class="k2-choice"
       data-k2-part="Check"
+      data-label-hidden={props.labelHidden ? "" : undefined}
       data-switch={props.switch ? "" : undefined}
       data-disabled={props.disabled ? "" : undefined}
     >
@@ -1811,7 +1814,7 @@ export const Check = (props: CheckProps) => {
           <span class="k2-switch" data-checked={checked() === true ? "" : undefined} data-k2-mark="" />
         </Show>
       </span>
-      <span class="k2-choice-text">
+      <span class={props.labelHidden ? "k2-choice-text k2-hidden-text" : "k2-choice-text"}>
         <Show when={props.description} fallback={props.label}>
           {(text) => (
             <>

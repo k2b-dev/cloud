@@ -179,6 +179,21 @@ const WORKING = [
  * panel-tabs v24): the mail draft, the two PDFs, Gustav's two working files, Monday's alarm and three sources.
  * `alarms` gives a chat that holds only alarms, one of them missed.
  */
+/** The mail draft Gustav delivered in the fixture's chat, as its file reads. */
+const FIXTURE_DRAFT_TEXT = [
+  "To: einkauf@berger-kuechen.example",
+  "Subject: Rückfrage zu Rechnung 2026-118",
+  "Content-Type: text/plain; charset=utf-8",
+  "",
+  "Guten Tag Frau Berger,",
+  "",
+  "vielen Dank für Ihre Rechnung 2026-118. Im Angebot vom 3. November waren 5 Montagestunden und keine Anfahrt vorgesehen. Können Sie uns die Abweichung von 123,00 € kurz erläutern?",
+  "",
+  "Viele Grüße",
+  "Mira Solberg",
+  "",
+].join("\n");
+
 const contextOf = (chatId: string, results = false, alarms = false) => ({
   ...(alarms || results ? { wakeups: { limit: 20, paused: false, items: alarms ? [ALARM_NEXT, ALARM_MISSED] : [ALARM_NEXT] } } : {}),
   chatId,
@@ -852,6 +867,9 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
       "/api/apps/badges": { total: 0, apps: {} },
     };
     if (url.pathname in quiet) return route.fulfill({ json: quiet[url.pathname] });
+    // A chat file's content, for a row of the side panel unfolded under Now: the mail draft Gustav wrote.
+    if (method === "GET" && /^\/api\/ai\/conversations\/\w+\/files\/content$/.test(url.pathname))
+      return route.fulfill({ contentType: "text/plain; charset=utf-8", body: FIXTURE_DRAFT_TEXT });
     // A chat's stored tabs: a new chat (or one without a stored arrangement) has none; a change is taken.
     if (/^\/api\/assistant\/workspace\/conversations\/\w+\/tabs$/.test(url.pathname))
       return route.fulfill({
@@ -1029,6 +1047,16 @@ describe("Assistant on v2", () => {
           expect(await sheet.locator(".k2-tab").allTextContents()).toEqual(["Aktuell", "Dateien2", "Wecker1", "Quellen3"]);
           expect(await sheet.locator(".k2-tab[data-overflow], .k2-tab[data-k2-more]").count()).toBe(0);
           await shoot(page, `${view.name}-chat-panel-sheet`);
+          // In the sheet a result unfolds as in the column.
+          const draft = sheet.locator(".gv-r__main", { hasText: "Rückfrage an Berger Küchen" });
+          await draft.click();
+          await sheet
+            .getByRole("listitem", { name: "Vorschau von Rückfrage an Berger Küchen" })
+            .getByText("Abweichung von 123,00 €", { exact: false })
+            .waitFor();
+          await shoot(page, `${view.name}-chat-panel-sheet-unfold`);
+          await draft.click();
+          expect(await draft.getAttribute("aria-expanded")).toBe("false");
           await sheet.getByRole("button", { name: "Schließen" }).click();
           await sheet.waitFor({ state: "detached" });
         }
@@ -1104,6 +1132,44 @@ describe("Assistant on v2", () => {
         "Antwort von Berger prüfen",
         "Skontofrist Berger nachhaken",
       ]);
+      expect(errors).toEqual([]);
+      expect(unanswered).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+  test("1440: a result under Now unfolds in place with its preview, opens large and downloads from there, and folds again", async () => {
+    const { context, page, errors, unanswered } = await open(wide, "/app/assistant", { results: true });
+    try {
+      const panel = page.getByRole("complementary", { name: "Seitenpanel" });
+      const row = panel.locator(".gv-r__main", { hasText: "Rückfrage an Berger Küchen" });
+      expect(await row.getAttribute("aria-expanded")).toBe("false");
+      await row.click();
+      expect(await row.getAttribute("aria-expanded")).toBe("true");
+      const unfolded = panel.getByRole("listitem", { name: "Vorschau von Rückfrage an Berger Küchen" });
+      expect(await row.getAttribute("aria-controls")).toBe(await unfolded.getAttribute("id"));
+      // The preview is the file itself, loaded once the row unfolds: a mail draft reads as a mail.
+      await unfolded.getByText("Abweichung von 123,00 €", { exact: false }).waitFor();
+      // The whole draft stands there, greeting and closing included: what would go out, without opening it large.
+      expect(await unfolded.locator(".gv-mailv__bd").textContent()).toBe(FIXTURE_DRAFT_TEXT.split("\n\n").slice(1).join("\n\n").trim());
+      expect(await unfolded.locator(".gv-mailv__f").allTextContents()).toEqual([
+        "Aneinkauf@berger-kuechen.example",
+        "BetreffRückfrage zu Rechnung 2026-118",
+      ]);
+      const download = unfolded.getByRole("link", { name: "Herunterladen" });
+      expect(await download.getAttribute("download")).toBe("Rueckfrage-Berger-Kuechen.eml");
+      expect(await download.getAttribute("href")).toContain("Rueckfrage-Berger-Kuechen.eml");
+      await settled(page);
+      await shoot(page, "1440-chat-panel-unfold");
+      expect(await layoutProblems(page)).toEqual([]);
+      // A second click folds it again; unfolded again, "Groß öffnen" is the way a click on the row went before: the file
+      // opens as a tab beside the chat.
+      await row.click();
+      expect(await row.getAttribute("aria-expanded")).toBe("false");
+      expect(await unfolded.count()).toBe(0);
+      await row.click();
+      await unfolded.getByRole("button", { name: "Groß öffnen" }).click();
+      await until(() => (new URL(page.url()).searchParams.get("workspace") ?? "").includes("Rueckfrage-Berger-Kuechen.eml"));
       expect(errors).toEqual([]);
       expect(unanswered).toEqual([]);
     } finally {

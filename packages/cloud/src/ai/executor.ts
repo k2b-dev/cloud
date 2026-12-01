@@ -9,7 +9,6 @@ import type { CapabilityActionReviewData } from "../contracts/capabilities";
 import { CapabilityActionReviewDataSchema, capabilityActionPolicy, NormalizedCapabilityCallSchema } from "../contracts/capabilities";
 import type { AccessSubject, RequestActor } from "../server";
 import { approvalAssurance, approvalScopeFromToolName, approvals } from "../services/approvals";
-import { createHelpReader } from "../services/help";
 import { logger, trace } from "../services/logging";
 import { coreSettings } from "../services/settings/api";
 import type { AiModelRequest } from "../shared/ai-models";
@@ -1107,7 +1106,6 @@ export class AiTurnExecutor {
     const defaultToolSource = config.toolSource?.kind === "default" ? config.toolSource : null;
     const toolActor =
       defaultToolSource && resolved.profile.capabilities.includes("tools") && material.actor?.kind === "user" ? material.actor : null;
-    const helpEnabled = toolActor !== null;
     const toolDiscoveryEnabled = toolActor !== null;
     const appToolsEnabled = toolActor !== null && defaultToolSource?.appTools === true;
     let toolAuthority: Awaited<ReturnType<typeof resolveAiCapabilityActor>> | null = null;
@@ -1134,7 +1132,7 @@ export class AiTurnExecutor {
     if (toolAuthority) material.actor = toolAuthority.actor;
     if (aiActorUser(material.actor)?.profile === "guest")
       material.tools = material.tools.filter((tool) => !CLOUD_AI_CODE_AUTHORING_TOOL_NAMES.has(tool.def.name));
-    // Skills and Help need current authority even when application operations are disabled.
+    // Skills need current authority even when application operations are disabled.
     // Keep the appTools switch responsible for exposing and executing those operations.
     const capabilityAuthority = appToolsEnabled ? toolAuthority : null;
 
@@ -1447,7 +1445,6 @@ export class AiTurnExecutor {
             log.warn("AI Capability registry unavailable; continuing without app capabilities", {
               error: error instanceof Error ? error.message : String(error),
             }),
-          help: createHelpReader,
           locale: promptLocale,
           maxLoadedTools: resolved.profile.maxLoadedTools,
           ...(capabilityAuthority
@@ -1705,7 +1702,6 @@ export class AiTurnExecutor {
       user,
       memoryEnabled: memoryActive,
       memoryToolEnabled,
-      helpEnabled,
       toolDiscoveryEnabled,
       appToolsEnabled,
       toolHints: aiToolPromptHints(activeTools),

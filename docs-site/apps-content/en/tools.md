@@ -165,13 +165,11 @@ for the operator migration and deployment contract.
 
 Tools owns the utility catalog, browser interactions, speedtest settings, and
 user-owned webhook records. Cloud supplies the shared application shell,
-identity for stored network tools, settings, lifecycle, and the in-product Help
-surface.
+identity for stored network tools, settings, and lifecycle.
 
-## Find detailed product help
+## Related developer documentation
 
-Open **Help** inside Tools to choose the right utility and review data-handling
-guidance. Developers can read
+Developers can read
 [Application shells](/en/docs/frontend/application-shells),
 [Authentication](/en/docs/identity/authentication), and
 [Build typed HTTP APIs](/en/docs/server/http) for the shared contracts used by

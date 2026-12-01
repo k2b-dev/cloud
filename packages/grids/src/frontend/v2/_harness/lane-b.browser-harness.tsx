@@ -2,10 +2,13 @@ import { LocaleProvider } from "@k2b/ui";
 import { Empty, ListOrder, Pane } from "@k2b/ui/v2";
 import { createSignal, type JSX } from "solid-js";
 import { render } from "solid-js/web";
+import { DISPLAY_CONFIGS, DISPLAY_SETTINGS, PREVIEW_RECORDS } from "../_fixtures/display";
 import { ERSATZTEILE, ersatzteileQuery, type TilesVariant, tilesFixture } from "../_fixtures/ersatzteile";
 import { type CalendarVariant, calendarFixture, TERMINE } from "../_fixtures/termine";
 import { exportFixture, importFailedFixture, importReadyFixture, importRunningFixture, type TransferVariant } from "../_fixtures/transfer";
+import { WERKSTATT } from "../_fixtures/werkstatt";
 import CalendarScreen from "../calendar/CalendarScreen";
+import DisplayScreen from "../config/DisplayScreen";
 import TilesScreen from "../tiles/TilesScreen";
 import ExportDialog from "../transfer/ExportDialog";
 import ImportDialog from "../transfer/ImportDialog";
@@ -157,7 +160,35 @@ const CalendarPage = () => {
   );
 };
 
+/** What a configuration tab hands back on a change lands on `<body data-settings>`. */
+const keep = (settings: unknown) => {
+  document.body.dataset.settings = JSON.stringify(settings);
+};
+
+// Worst-case values stay in the harness, through the same screen and controls as the plain fixture.
+const displayConfig = structuredClone(DISPLAY_CONFIGS.ersatzteile!);
+const displaySettings = structuredClone(DISPLAY_SETTINGS.ersatzteile!);
+const displayPreview = structuredClone(PREVIEW_RECORDS.ersatzteile!);
+if (variant === "worst") {
+  displayConfig.name = "ZweiradwerkstattBodenseeErsatzteilversorgung";
+  displayConfig.records = 9_999_999;
+  displayConfig.fields = displayConfig.fields.map((field) => ({ ...field, name: `${field.name} · 李明 🚲 ErsatzteilversorgungBodensee` }));
+  displaySettings.recordName = "Aleksandra Wiśniewska-Kowalczyk";
+  Object.assign(displayPreview.values, {
+    name: "ZweiradwerkstattBodenseeErsatzteilversorgung 李明 🚲",
+    artnr: "ERSATZTEILNUMMER00000000000000000001",
+    bestand: "999.999.999 Stück",
+    preis: "999.999.999,99 €",
+    lagerort: "J",
+    bestellstatus: "NachbestellungOhneLiefertermin",
+    lieferant: "",
+  });
+}
+
 const screens: Record<string, () => JSX.Element> = {
+  darstellung: () => (
+    <DisplayScreen base={WERKSTATT} config={displayConfig} settings={displaySettings} preview={displayPreview} views={2} onChange={keep} />
+  ),
   calendar: () => <CalendarPage />,
   tiles: () => <TilesPage />,
   export: () => <ExportScreen />,

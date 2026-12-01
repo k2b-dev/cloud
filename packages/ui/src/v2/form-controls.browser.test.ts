@@ -25,14 +25,15 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (run: (page: Page) => Promise<void>, width = 1440) => {
-  const page = await browser.newPage({ viewport: { width, height: 900 } });
+const withPage = async (run: (page: Page) => Promise<void>, width = 1440, touch = false, before?: (page: Page) => Promise<void>) => {
+  const page = await browser.newPage({ viewport: { width, height: 900 }, isMobile: touch, hasTouch: touch });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
     );
+    await before?.(page);
     await page.addScriptTag({ content: bundle });
     await page.waitForFunction(() => window.__mounted === true);
     await settled(page);
@@ -44,6 +45,41 @@ const withPage = async (run: (page: Page) => Promise<void>, width = 1440) => {
 };
 const deeds = (page: Page) => page.evaluate(() => window.__deeds ?? []);
 const field = (page: Page, label: string) => page.locator(".k2-field", { has: page.locator(".k2-field-label", { hasText: label }) });
+
+for (const touch of [false, true])
+  test(`a Check with a hidden label keeps its name, box width, first render and hit area (${touch ? "touch" : "mouse"})`, async () => {
+    let serverBox: { x: number; y: number; width: number; height: number } | null = null;
+    await withPage(
+      async (page) => {
+        const input = page.getByRole("checkbox", { name: "Karte auswählen", exact: true });
+        const check = page.locator('[data-k2-part="Check"][data-label-hidden]');
+        const box = await check.boundingBox();
+        const mark = await check.locator(".k2-check").boundingBox();
+        expect(box).not.toBeNull();
+        expect(mark).not.toBeNull();
+        expect(Math.abs(box!.width - mark!.width)).toBeLessThanOrEqual(0.5);
+        expect(box).toEqual(serverBox);
+        expect(await input.isChecked()).toBe(false);
+        const hit = await input.boundingBox();
+        const plainHit = await page.getByRole("checkbox", { name: "Benachrichtigen", exact: true }).boundingBox();
+        expect(hit?.width).toBe(plainHit?.width);
+        expect(hit?.height).toBe(plainHit?.height);
+        if (touch) {
+          expect(await page.evaluate(() => matchMedia("(any-pointer: coarse)").matches)).toBe(true);
+          await input.tap();
+        } else await input.click();
+        expect(await input.isChecked()).toBe(true);
+        await settled(page);
+        expect(await check.boundingBox()).toEqual(box);
+      },
+      touch ? 390 : 1440,
+      touch,
+      async (page) => {
+        await settled(page);
+        serverBox = await page.locator('[data-k2-part="Check"][data-label-hidden]').boundingBox();
+      },
+    );
+  });
 
 test("server markup: the code is one named input under drawn boxes, the folded group's content is not sent", () => {
   expect(markup).toContain('autocomplete="one-time-code"');

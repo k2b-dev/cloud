@@ -545,9 +545,6 @@ export default function MailMessageCard(props: {
                   <Show when={security().linksDisabled}>
                     <p class="mt-1 text-current/80">{messages().linksDisabled}</p>
                   </Show>
-                  <a class="mt-1 inline-block font-medium underline underline-offset-2" href="/app/mail/help/mail-security">
-                    {messages().securityHelp}
-                  </a>
                 </div>
               </div>
             </Show>

@@ -1,4 +1,4 @@
-import { Button, ButtonLink, dialogCore, PanelDialog, panelDialogWorkspaceOptions, Section, StatusBadge } from "@k2b/ui";
+import { Button, dialogCore, PanelDialog, panelDialogWorkspaceOptions, Section, StatusBadge } from "@k2b/ui";
 import { createEffect, createSignal, For, Show } from "solid-js";
 import type { DslQueryContextKey } from "../../../query-dsl/parameters";
 import { GqlSourceEditor } from "../query/GqlSourceEditor";
@@ -57,9 +57,6 @@ export function CustomAppGqlField(props: CustomAppGqlFieldProps) {
             <span class="mr-auto text-xs text-dimmed" aria-live="polite">
               {props.error?.() ?? text({ value: "Changes save automatically." })}
             </span>
-            <ButtonLink href="/app/grids/help/grids-gql" target="_blank" rel="noreferrer" size="sm" variant="secondary">
-              {text({ value: "GQL reference" })} <i class="ti ti-external-link" aria-hidden="true" />
-            </ButtonLink>
             <Button size="sm" onClick={() => close()}>
               {text({ value: "Done" })}
             </Button>

@@ -7,7 +7,6 @@ import { CALENDAR_SOURCE_MAX_RANGE_MS, CalendarEventsDataSchema, CalendarListDat
 import type { AuthContext } from "@k2b/cloud/server";
 import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
-import * as layoutHelp from "@k2b/cloud/ssr/help";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { islandProps } from "../../../../scripts/fixtures/island-props";
@@ -26,6 +25,8 @@ import * as estimate from "../service/estimate-suggestion";
 import * as mailIntegration from "../service/mail-integration";
 import { defaultFilter } from "./[id]/_components/filter/types";
 import { KANBAN_PAGE_SIZE, kanbanBucketFilter } from "./[id]/_components/kanban/bucket-filter";
+import { itemInView, itemKey, parseCloudCalendarRoute, type SourcedCalendarItem, viewWindow } from "./calendar/calendar-model";
+import { snapshotItem } from "./calendar/calendar-snapshot";
 
 // Every Spaces page on its real path: the route, the page loader, the Cloud layout and the islands' props in the HTML.
 // Each first view costs a pinned number of statements, the same for a small and a large fixture (no read per row,
@@ -63,6 +64,7 @@ let reader = "";
 const sourceContext = () => ({ subject: { type: "user" as const, userId: reader }, dateConfig: DATE_CONTEXT });
 /** The source pages the calendar's stand-in read for the page being measured; each one costs one statement. */
 let sourcePages = 0;
+let sourceItems: SourcedCalendarItem[] = [];
 
 /** A session on the real clock: the database checks its expiry against its own clock, which no test can freeze. */
 const sessionCookie = async (userId: string) => {
@@ -259,50 +261,54 @@ const CALENDAR_PAGES = {
  * and each Space's colour once, for the port of the mockup, #4711), a Space's settings what deleting it takes away, and
  * the board each column's first page of KANBAN_PAGE_SIZE cards (the approved frame, part of #4690's cut). My work
  * carries its Activity's first page of MY_WORK_ACTIVITY_PAGE entries (the frame's seven); the seed has more of them. A Space view
- * carries no weather any more (the calendar shows none): 60 to 62 B less on each. The Cloud calendar carries what its
+ * carries no weather any more (the calendar shows none): 60 to 62 B less on each. The board's Overdue column lists the most
+ * urgent first (design QA 01.12.), so its first page holds other tasks than before: kanban +227 B (usual), +1,076 and
+ * +11 B (worst). The Cloud calendar carries what its
  * first picture draws (#4637): the days in view (the week; the month's grid), each entry's title, time and state, and
  * each calendar's name and colour; an opened entry reads its detail. Its worst week holds 508 entries of 100 Spaces
  * (840,552 B with four weeks of whole entries; 143,769 B when the stand-in read only the first 100 entries). Fewer
- * entries per day need "+N" for entries `@k2b/ui`'s calendar is not given, which it cannot show yet.
+ * entries per day need the shared month's public layout budget and a way to load the full +N day list (#4996).
+ * Until those exist, the compact snapshot restores the same complete drawn items before SSR and client mount.
+ * The shell no longer serializes the removed Help prop: each page carries 21 B less.
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
   usual: {
-    home: 11_423,
-    "home today": 10_573,
-    "home upcoming": 16_291,
-    list: 67_135,
-    table: 66_560,
-    kanban: 55_067,
-    "kanban filtered": 34_208,
-    "kanban one column": 8_810,
-    "kanban one column filtered": 5_925,
-    month: 51_036,
-    week: 46_975,
-    day: 47_363,
-    "list with item": 73_275,
-    settings: 7_413,
-    calendar: 14_257,
-    "calendar month": 26_617,
-    admin: 6_681,
+    home: 11_402,
+    "home today": 10_552,
+    "home upcoming": 16_270,
+    list: 67_114,
+    table: 66_539,
+    kanban: 55_273,
+    "kanban filtered": 34_187,
+    "kanban one column": 8_789,
+    "kanban one column filtered": 5_904,
+    month: 51_015,
+    week: 46_954,
+    day: 47_342,
+    "list with item": 73_254,
+    settings: 7_392,
+    calendar: 9_663,
+    "calendar month": 16_197,
+    admin: 6_660,
   },
   worst: {
-    home: 60_779,
-    "home today": 26_691,
-    "home upcoming": 27_008,
-    list: 86_078,
-    table: 89_489,
-    kanban: 77_996,
-    "kanban filtered": 63_532,
-    "kanban one column": 12_609,
-    "kanban one column filtered": 9_421,
-    month: 808_119,
-    week: 705_486,
-    day: 674_539,
-    "list with item": 137_265,
-    settings: 31_571,
-    calendar: 266_350,
-    "calendar month": 489_739,
-    admin: 73_787,
+    home: 60_758,
+    "home today": 26_670,
+    "home upcoming": 26_987,
+    list: 86_057,
+    table: 89_468,
+    kanban: 79_051,
+    "kanban filtered": 63_522,
+    "kanban one column": 12_588,
+    "kanban one column filtered": 9_400,
+    month: 808_098,
+    week: 705_465,
+    day: 674_518,
+    "list with item": 137_244,
+    settings: 31_550,
+    calendar: 179_043,
+    "calendar month": 316_185,
+    admin: 73_766,
   },
 };
 
@@ -324,6 +330,7 @@ const measure = async (fixture: Fixture, admin: string) => {
   const bytes: Record<string, number> = {};
   const loading: Record<string, number> = {};
   const pages: Record<string, number> = {};
+  const calendarItems: Record<string, number> = {};
   /** Each board column's first page as the island carries it: [cards loaded, cards in the column]. */
   const firstPages: Record<string, [number, number][]> = {};
   /** My work's Activity as the page carries it: how many entries, and whether "Show more" has a next page. */
@@ -335,6 +342,7 @@ const measure = async (fixture: Fixture, admin: string) => {
     for (const target of targets) {
       let html = "";
       sourcePages = 0;
+      sourceItems = [];
       const read = await meter.during(async () => {
         html = await open(target.path, target.cookie);
       });
@@ -343,6 +351,19 @@ const measure = async (fixture: Fixture, admin: string) => {
       // every island's props as the HTML carries them: what the browser parses before it hydrates
       bytes[target.name] = islandProps(html).total;
       loading[target.name] = html.split('data-k2-part="Loading"').length - 1;
+      if (target.name === "calendar" || target.name === "calendar month") {
+        const route = parseCloudCalendarRoute(new URL(target.path, origin), DATE_CONTEXT);
+        const range = viewWindow(route.view, route.date, DATE_CONTEXT);
+        const expected = [...new Map(sourceItems.map((item) => [itemKey(item), item])).values()].filter((item) =>
+          itemInView(item, range, route.view, DATE_CONTEXT),
+        );
+        // The lean transport must not buy smaller props by dropping drawable entries or any day of the busy week.
+        // Month keeps the full set until the shared Calendar can load a complete +N day list on demand.
+        expect(islandProps(html).islands.map((island) => island.props)).toContainEqual(
+          expect.objectContaining({ snapshot: expected.map(snapshotItem) }),
+        );
+        calendarItems[target.name] = expected.length;
+      }
       if (target.name.startsWith("kanban")) {
         type Board = { state?: { kanbanBuckets?: { items: unknown[]; total: number }[] } };
         const board = islandProps(html)
@@ -383,7 +404,7 @@ const measure = async (fixture: Fixture, admin: string) => {
   } finally {
     await meter.close();
   }
-  return { statements, bytes, loading, pages, firstPages, activity, boardOpen };
+  return { statements, bytes, loading, pages, calendarItems, firstPages, activity, boardOpen };
 };
 
 suite("every Spaces page's first view (integration)", () => {
@@ -396,7 +417,6 @@ suite("every Spaces page's first view (integration)", () => {
     setSystemTime(new Date(NOW));
     stubs.push(
       stubRailSnapshot(),
-      spyOn(layoutHelp, "preloadLayoutHelp").mockResolvedValue(null),
       // Other apps answer these over HTTP; they read nothing of Spaces.
       spyOn(mailIntegration, "isMailInvitationIntegrationAvailable").mockResolvedValue(false),
       spyOn(estimate, "isEstimateSuggestionAvailable").mockResolvedValue(false),
@@ -434,6 +454,7 @@ suite("every Spaces page's first view (integration)", () => {
             cursor = page.next ?? undefined;
           } while (cursor);
         }
+        sourceItems.push(...items);
         return { items, sources: [{ appId: "spaces", state: "ok" as const, error: null }] };
       }),
     );

@@ -2,6 +2,9 @@ import { dnd } from "@k2b/stdlib/solid";
 import { Button, Canvas, createDraft, Dialog, Menu, type MenuEntry, Pane, UnsavedBar, useLocale, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import GridsV2Frame from "../_frame/GridsV2Frame";
+import { basesApi } from "../bases/api";
+import { frameBase } from "../bases/frame-base";
+import { basesMessages } from "../bases/messages";
 import { FIELD_ICONS } from "../describe";
 import { v2Messages } from "../messages";
 import { type Base, type DryRun, FIELD_TYPE_GROUPS, type Field, type TableConfig } from "../model";
@@ -21,6 +24,7 @@ export type FieldsScreenProps = {
   field?: string;
   /** Where the screen checks and saves a change; the base's API unless the browser harness gives fixtures. */
   store?: FieldsStore;
+  liveCursor?: string;
   /** Rows a formula column's example multiplies, by list and column; none until records come (slice 6b). */
   examples?: Record<string, [string, string][]>;
 };
@@ -31,29 +35,33 @@ type Pending = { changes: FieldChange[]; dryRun: DryRun; resolve: (stored: Field
  * The tab "Felder" of a table's configuration, ported from cloud-dev/grids-v2-neu v19 (parts 4 A, B, F and 6): the
  * fields in their order with their type in a few words and "Pflicht", the open field's editor beside them, "+ Feld"
  * with the field types in three groups, and every change kept in one draft until "Vorschau" opens the schema change
- * dialog. Changing makes a new version with a backup; where the store can restore one, the toast and "Versionen"
- * bring it back.
+ * dialog. Changing makes a new version with a backup; the toast and "Versionen" bring the backup back, and that
+ * restore is a version of its own.
  */
 export default function FieldsScreen(props: FieldsScreenProps) {
+  const [base, setBase] = createSignal(props.base);
+  const [config, setConfig] = createSignal(props.config);
   const locale = useLocale();
   const t = () => v2Messages.resolve([locale()]).t;
   const toast = useToast();
-  const draft = createDraft<FieldsDraft>(draftOf(props.config.fields));
-  const [version, setVersion] = createSignal(props.config.schemaVersion);
-  const [versions, setVersions] = createSignal(props.config.versions);
-  const [changed, setChanged] = createSignal(props.config.changed);
+  const draft = createDraft<FieldsDraft>(draftOf(config().fields));
+  const [version, setVersion] = createSignal(config().schemaVersion);
+  const [versions, setVersions] = createSignal(config().versions);
+  const [changed, setChanged] = createSignal(config().changed);
   const [open, setOpen] = createSignal(props.field);
   const [pending, setPending] = createSignal<Pending>();
   const [showVersions, setShowVersions] = createSignal(false);
-  const store = props.store ?? apiFieldsStore(props.base.id, props.config.id, t, locale);
+  const store = props.store ?? apiFieldsStore(base().id, config().id, t, locale);
   /** A save in flight: the dialog's button cannot send the same change twice. */
   let saving = false;
 
   const fields = createMemo(() => fieldsOf(draft.value()));
   const openField = createMemo(() => fields().find((field) => field.id === open()));
   const tables = () =>
-    props.base.groups.flatMap((group) => group.places.map((place) => place.name)).filter((name) => name !== props.config.name);
-  const href = (field?: string) => v2Paths.config(props.base.id, props.config.id, "felder", field);
+    base()
+      .groups.flatMap((group) => group.places.map((place) => place.name))
+      .filter((name) => name !== config().name);
+  const href = (field?: string) => v2Paths.config(base().id, config().id, "felder", field);
 
   // the open field belongs to the address: a click opens it in place, back and forward follow
   const go = (field: string | undefined, event?: MouseEvent) => {
@@ -113,14 +121,15 @@ export default function FieldsScreen(props: FieldsScreenProps) {
 
   /** What the table is after a change or a restore: its version, versions and the last change. */
   const show = (config: TableConfig) => {
+    setConfig(config);
     setVersion(config.schemaVersion);
     setVersions(config.versions);
     setChanged(config.changed);
   };
   const restoreTo = async (made: number) => {
-    const restored = await store.restore?.(made);
-    if (!restored) return;
-    if (!restored.ok) return void toast(restored.reason, { status: "bad" });
+    const restored = await store.restore(version(), made);
+    if (!restored.ok)
+      return void toast(restored.reason, { status: "bad", ...(restored.retry ? { retry: () => void restoreTo(made) } : {}) });
     draft.saved(draftOf(restored.config.fields), draft.value());
     show(restored.config);
   };
@@ -148,6 +157,8 @@ export default function FieldsScreen(props: FieldsScreenProps) {
     const saved = await store.save(version(), fieldsOf(draft.value()), state.changes, { clearFailing });
     saving = false;
     if (!saved.ok) {
+      // A busy base keeps the dialog and offers the same change again; any other refusal ends it, the draft stays.
+      if (saved.retry) return void toast(saved.reason, { status: "bad", retry: () => void change() });
       toast(saved.reason, { status: "bad" });
       settle(false);
       return;
@@ -157,7 +168,8 @@ export default function FieldsScreen(props: FieldsScreenProps) {
     // A new field gets its lasting id when it is saved; its editor closes rather than point to the draft's id.
     if (open() && !saved.config.fields.some((field) => field.id === open())) go(undefined);
     const made = saved.config.schemaVersion;
-    toast(t().versionSaved({ version: made }), { status: "ok", ...(store.restore ? { undo: () => void restoreTo(made) } : {}) });
+    // Undoing a change brings the whole base back, so it asks first, as the button in Versionen does.
+    toast(t().versionSaved({ version: made }), { status: "ok", undo: () => void restore(made) });
   };
   const addInstead = () => {
     const retype = pending()?.changes.find((change) => change.kind === "type");
@@ -175,23 +187,56 @@ export default function FieldsScreen(props: FieldsScreenProps) {
   };
 
   return (
-    <GridsV2Frame base={props.base} current={props.config.id} primary={{ label: t().field, icon: "plus", items: typeEntries(add) }}>
-      <Pane label={t().configTitle({ table: props.config.name })} scrollKey="grids-config-felder">
-        <Canvas label={t().configTitle({ table: props.config.name })}>
+    <GridsV2Frame
+      base={base()}
+      current={config().id}
+      live={
+        props.liveCursor === undefined
+          ? undefined
+          : {
+              cursor: props.liveCursor,
+              schemaChanges: true,
+              refresh: async (signal) => {
+                const [read, storedBase] = await Promise.all([
+                  store.read(signal),
+                  basesApi.read(base().id, { failed: t().changeFailed, needsManage: t().fieldsNeedManage }, { signal }),
+                ]);
+                if (!read.ok) {
+                  if (read.missing) {
+                    location.assign(v2Paths.base(base().id));
+                    return;
+                  }
+                  throw new Error(read.reason);
+                }
+                const previous = draft.stored();
+                const next = draftOf(read.config.fields);
+                for (const id of Object.keys(previous)) if (!(id in next)) next[id] = undefined;
+                draft.saved(next, previous);
+                show(read.config);
+                setBase(frameBase(storedBase, basesMessages.resolve([locale()]).t.tables));
+                settle(false);
+                if (open() && !fields().some((field) => field.id === open())) go(undefined);
+              },
+            }
+      }
+      primary={{ label: t().field, icon: "plus", items: typeEntries(add) }}
+    >
+      <Pane label={t().configTitle({ table: config().name })} scrollKey="grids-config-felder">
+        <Canvas label={t().configTitle({ table: config().name })}>
           <div class="gv-cfg" data-open={openField() ? "" : undefined}>
             <ConfigHead
               locale={locale()}
-              base={props.base}
+              base={base()}
               table={{
-                id: props.config.id,
-                name: props.config.name,
+                id: config().id,
+                name: config().name,
                 schemaVersion: version(),
                 changed: changed(),
-                records: props.config.records,
-                finalised: props.config.finalised,
-                size: props.config.size,
+                records: config().records,
+                finalised: config().finalised,
+                size: config().size,
                 fields: fields().length,
-                rules: props.config.rules,
+                rules: config().rules,
               }}
               tab="felder"
               actions={
@@ -250,15 +295,15 @@ export default function FieldsScreen(props: FieldsScreenProps) {
             <SchemaChangeDialog
               open
               table={{
-                name: props.config.name,
-                recordName: props.config.recordName,
-                records: props.config.records,
+                name: config().name,
+                recordName: config().recordName,
+                records: config().records,
                 schemaVersion: version(),
               }}
-              base={props.base.name}
+              base={base().name}
               changes={state().changes}
               dryRun={state().dryRun}
-              recordHref={(id) => v2Paths.record(props.base.id, props.config.id, id)}
+              recordHref={(id) => v2Paths.record(base().id, config().id, id)}
               onChange={() => void change()}
               onAddInstead={addInstead}
               onCancel={() => settle(false)}
@@ -268,7 +313,7 @@ export default function FieldsScreen(props: FieldsScreenProps) {
         <VersionsDialog
           open={showVersions()}
           onOpenChange={setShowVersions}
-          table={props.config.name}
+          table={config().name}
           versions={versions()}
           onRestore={(made) => void restore(made)}
         />

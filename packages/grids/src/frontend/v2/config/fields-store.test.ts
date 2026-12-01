@@ -26,6 +26,7 @@ const stored: V2TableConfig = {
       backup: true,
     },
     { version: 6, at: "2026-11-26T09:15:00.000Z", by: anna, steps: [{ kind: "edit_table" }], backup: false },
+    { version: 5, at: "2026-11-20T09:15:00.000Z", by: anna, steps: [{ kind: "restore", before: 4 }], backup: false },
   ],
 };
 const retype: FieldChange[] = [
@@ -47,7 +48,7 @@ const preview = (over: Partial<SchemaPreview>): SchemaPreview => ({
 });
 
 describe("fields screen store", () => {
-  test("a table from the API reads as the screens show it; no version offers a backup the API cannot restore", () => {
+  test("a table from the API reads as the screens show it; the version with the backup offers it back", () => {
     setSystemTime(new Date("2026-11-30T12:00:00.000Z"));
     try {
       const config = tableConfigOf(stored, t, "de");
@@ -55,8 +56,9 @@ describe("fields screen store", () => {
       expect(config).not.toHaveProperty("finalised");
       expect(config.changed.at).toStartWith("heute ");
       expect(config.versions.map((v) => [v.words, v.at, v.backup])).toEqual([
-        [["Neues Feld ", "Rabatt", ""], config.changed.at, false],
+        [["Neues Feld ", "Rabatt", ""], config.changed.at, true],
         [["Neue Reihenfolge der Felder", "", ""], "26.11.", false],
+        [["Sicherung von vor Version 4 zurückgeholt", "", ""], "20.11.", false],
       ]);
     } finally {
       setSystemTime();
