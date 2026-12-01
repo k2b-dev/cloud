@@ -31,18 +31,6 @@ const samples: { markup: string; size?: number }[] = [
     markup: '<span class="k2b-file-type-icon k2b-icon-tile" data-file-type="folder" data-size="md"><i class="ti ti-folder"></i></span>',
   },
   {
-    markup: '<span class="help-topic-icon help-start-tile-icon app-accent-text k2b-icon-tile"><i class="ti ti-notebook"></i></span>',
-    size: 36,
-  },
-  {
-    markup: '<span class="help-topic-icon help-start-row-icon app-accent-text k2b-icon-tile"><i class="ti ti-notebook"></i></span>',
-    size: 36,
-  },
-  {
-    markup: '<span class="help-topic-icon help-article-related-icon app-accent-text k2b-icon-tile"><i class="ti ti-notebook"></i></span>',
-    size: 36,
-  },
-  {
     markup: '<span class="sidebar-header-icon k2b-icon-tile"><i class="ti ti-notebook"></i></span>',
     size: 23,
   },

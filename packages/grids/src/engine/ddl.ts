@@ -28,6 +28,10 @@ export function schemaGuard(ifNotExists = "") {
   return `CREATE TRIGGER ${ifNotExists}grids_context_schema BEFORE UPDATE ON grids_context WHEN NEW.actor IS NOT NULL AND EXISTS (SELECT 1 FROM grids_meta WHERE key = 'expect') AND (SELECT value FROM grids_meta WHERE key = 'expect') IS NOT CAST(json_extract((SELECT value FROM grids_meta WHERE key = 'schema'), '$.version') AS TEXT) BEGIN SELECT RAISE(ABORT, 'grids:schema_changed'); END`;
 }
 
+/** Restores continue the audit identity above the retired generation, including when their backup has older rows. */
+export const AUDIT_ID = `(SELECT max(coalesce((SELECT max(id) FROM grids_audit), 0),
+  coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'audit_floor'), 0)) + 1)`;
+
 export const metaTables: string[] = [
   `CREATE TABLE grids_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT`,
   // One row. Each Grids transaction sets the actor first and clears it last, so
@@ -382,7 +386,7 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
   const cols = storedColumns(t);
   const image = (row: "NEW" | "OLD") => `json_object(${cols.map((c) => `${lit(c)}, ${row}.${q(c)}`).join(", ")})`;
   const audit = (op: string, before: string, after: string, row: "NEW" | "OLD") =>
-    `INSERT INTO grids_audit (at, actor, table_name, row_id, op, before, after) VALUES (${now}, ${actor}, ${lit(t.name)}, ${row}.id, '${op}', ${before}, ${after});`;
+    `INSERT INTO grids_audit (id, at, actor, table_name, row_id, op, before, after) VALUES (${AUDIT_ID}, ${now}, ${actor}, ${lit(t.name)}, ${row}.id, '${op}', ${before}, ${after});`;
   add("audit_ins", `CREATE TRIGGER $N AFTER INSERT ON ${T} BEGIN ${audit("insert", "NULL", image("NEW"), "NEW")} END`);
   add("audit_upd", `CREATE TRIGGER $N AFTER UPDATE ON ${T} BEGIN ${audit("update", image("OLD"), image("NEW"), "NEW")} END`);
   add("audit_del", `CREATE TRIGGER $N AFTER DELETE ON ${T} BEGIN ${audit("delete", image("OLD"), "NULL", "OLD")} END`);

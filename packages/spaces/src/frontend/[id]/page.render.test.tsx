@@ -5,7 +5,6 @@ import { join } from "node:path";
 import type { CloudRuntime } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import * as cloudServices from "@k2b/cloud/services";
-import * as layoutHelp from "@k2b/cloud/ssr/help";
 import { Hono } from "hono";
 import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
 import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
@@ -92,7 +91,6 @@ beforeEach(() => {
       myWorkCount: 0,
     }),
     stubRailSnapshot(),
-    spyOn(layoutHelp, "preloadLayoutHelp").mockResolvedValue(null),
     spyOn(cloudServices, "get").mockResolvedValue("https://cloud.test"),
     spyOn(spacesPublicResources, "resolvePublicId").mockResolvedValue(internalId),
     spyOn(mailIntegration, "isMailInvitationIntegrationAvailable").mockResolvedValue(false),

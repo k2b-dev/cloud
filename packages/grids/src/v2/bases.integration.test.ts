@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { type ServiceAccount, ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
+import type { LiveViewer } from "@k2b/cloud/events";
+import { createLiveEngine, createMemoryLiveTopic } from "@k2b/cloud/events/testing";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { Hono } from "hono";
@@ -8,6 +10,7 @@ import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { gridsLiveChannels } from "../api/live-channels";
 import v2BasesApi from "../api/v2-bases";
 import { GridsBase } from "../engine/base";
 import { anna as engineAnna, frozenClock } from "../engine/engine.test-fixture";
@@ -16,8 +19,11 @@ import { applySchema, currentBackup, retire } from "../engine/schema-change";
 import { GridsDbError } from "../engine/store";
 import { TABLE_CONFIGS } from "../frontend/v2/_fixtures/werkstatt";
 import { testUuid } from "../integration-test-utils";
+import { gridsLiveKey } from "../service/live";
 import { type BaseCaller, grantBaseAccess, listBaseAccess, listV2BaseManagers, revokeBaseAccess, updateBaseAccess } from "./access";
 import { cleanBaseBackups, createBase, deleteBase, getBase, listBases, restoreBackup, sweepOrphanObjects, updateBase } from "./bases";
+import { acknowledgeChanges, publishStoreChanges } from "./change-delivery";
+import { CHANGE_BATCH, deliverChanges, startV2Changes, stopV2Changes, sweepPage } from "./changes";
 import { people } from "./people";
 import { attemptObject, PlatformHost } from "./platform-store";
 import { createRecord, deleteRecord, getRecord, recordPage, updateRecord } from "./records";
@@ -501,6 +507,207 @@ describe("Grids v2 base directory", () => {
   };
   const codeOf = (error: unknown) => (error instanceof GridsDbError ? error.code : String(error));
 
+  const restoreEvents = async (id: string) =>
+    await sql<{ id: string; payload: { type: string; data: Record<string, unknown> } }[]>`
+      SELECT id, payload FROM events.outbox
+      WHERE app_id = 'grids' AND kind = 'event' AND payload->'place'->>'id' = ${id} ORDER BY seq`;
+
+  baseTest("delivery contention: a second replica waits out a short delivery and publishes within one second", async () => {
+    const { id, must, current, engine, actor } = await restorable("Short delivery contention");
+    const store = await current();
+    const held = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    // The other replica's real publication holds the same directory lock until its outbox commit.
+    const first = sql.begin(async (tx) => {
+      await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE`;
+      const batch = await publishStoreChanges(tx, id, store);
+      held.resolve();
+      await release.promise;
+      return batch;
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await held.promise;
+      await (await engine()).insert(actor, "kunden", { name: "Second replica" });
+      const began = performance.now();
+      // fixed wait: model an ordinary short delivery transaction, below the 200 ms lock budget.
+      timer = setTimeout(() => release.resolve(), 75);
+      expect(await deliverChanges(id)).toBeGreaterThan(0);
+      expect(performance.now() - began).toBeLessThan(1_000);
+      expect((await restoreEvents(id)).map((row) => row.payload.data.change)).toEqual([1, 2]);
+    } finally {
+      if (timer) clearTimeout(timer);
+      release.resolve();
+      await acknowledgeChanges(store, await first);
+      must(await deleteBase(id, anna.caller));
+    }
+  });
+
+  baseTest("delivery contention: an expired lock wait retries pending work within one second", async () => {
+    const { id, must } = await restorable("Long delivery contention");
+    const held = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const holder = sql.begin(async (tx) => {
+      await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE`;
+      held.resolve();
+      await release.promise;
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await held.promise;
+      const began = performance.now();
+      // fixed wait: force the first 200 ms lock wait to expire before releasing this longer holder.
+      timer = setTimeout(() => release.resolve(), 350);
+      await startV2Changes();
+      let events = await restoreEvents(id);
+      while (events.length === 0 && performance.now() - began < 1_000) {
+        await Bun.sleep(10);
+        events = await restoreEvents(id);
+      }
+      expect(events.map((row) => row.payload.data.change)).toEqual([1]);
+      expect(performance.now() - began).toBeLessThan(1_000);
+    } finally {
+      if (timer) clearTimeout(timer);
+      release.resolve();
+      await holder;
+      await stopV2Changes();
+      must(await deleteBase(id, anna.caller));
+    }
+  });
+
+  baseTest(
+    "restore delivery: write, restore, write keeps both writes in order and one restore event",
+    async () => {
+      const { id, must, version, engine, actor } = await restorable("Delivery generations");
+      const before = await engine();
+      const old = await before.insert(actor, "kunden", { name: "Before" });
+      must(await restoreBackup(id, { version, before: version }, anna.caller));
+      const next = await engine();
+      const fresh = await next.insert(actor, "kunden", { name: "After" });
+      // Record ids and timestamps can repeat, while the audit change identity must continue across generations.
+      expect(fresh).toBe(old);
+      expect(await deliverChanges(id)).toBe(1);
+      expect(await deliverChanges(id)).toBe(0);
+      const events = await restoreEvents(id);
+      expect(events.map((row) => row.payload.type)).toEqual([
+        "grids.v2_record.saved",
+        "grids.v2_record.saved",
+        "grids.v2_base.restored",
+        "grids.v2_record.saved",
+      ]);
+      expect(events.filter((row) => row.payload.type.endsWith("saved")).map((row) => row.payload.data.record)).toEqual([1, 2, 2]);
+      expect(events.filter((row) => row.payload.type.endsWith("saved")).map((row) => row.payload.data.change)).toEqual([1, 2, 3]);
+      expect(new Set(events.map((row) => row.id)).size).toBe(4);
+      const frames = await sql<{ payload: { d: { type: string; version?: number } } }[]>`
+      SELECT payload FROM events.outbox WHERE app_id = 'grids' AND kind = 'live'
+      AND ordering_key = ${gridsLiveKey.v2Base(id)} AND payload->'d'->>'type' = 'v2.base.restored'`;
+      expect(frames.map((row) => row.payload.d)).toEqual([{ type: "v2.base.restored", version: version + 1 }]);
+      must(await deleteBase(id, anna.caller));
+    },
+    30_000,
+  );
+
+  baseTest(
+    "restore delivery: a pending fenced write is published exactly once before the restore signal",
+    async () => {
+      const { id, must, version, generation, engine, actor } = await restorable("Stalled delivery");
+      const waiting = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const restoring = restoreBackup(id, { version, before: version }, anna.caller, {
+        drained: async () => {
+          await (await engine()).insert(actor, "kunden", { name: "Pending" });
+        },
+        delivering: async () => {
+          waiting.resolve();
+          await release.promise;
+        },
+      });
+      let result: Awaited<ReturnType<typeof restoreBackup>>;
+      try {
+        await waiting.promise;
+        expect(await generation()).toBe(0);
+        // The pre-drain published Mia; Pending has never been published. The final fenced delivery is held above.
+        expect((await restoreEvents(id)).map((row) => row.payload.data.change)).toEqual([1]);
+        // Ordinary delivery stops waiting after its lock budget rather than blocking throughout the copy/drain.
+        expect(await deliverChanges(id)).toBe(0);
+      } finally {
+        release.resolve();
+        result = await restoring;
+      }
+      must(result);
+      const events = await restoreEvents(id);
+      expect(events.map((row) => row.payload.type)).toEqual(["grids.v2_record.saved", "grids.v2_record.saved", "grids.v2_base.restored"]);
+      expect(events.filter((row) => row.payload.type.endsWith("saved")).map((row) => row.payload.data.change)).toEqual([1, 2]);
+      expect(await deliverChanges(id)).toBe(0);
+      expect(await restoreEvents(id)).toEqual(events);
+      must(await deleteBase(id, anna.caller));
+    },
+    30_000,
+  );
+
+  baseTest(
+    "restore delivery: a lost post-commit cursor acknowledgement reports success and does not leak retired GC",
+    async () => {
+      const { id, must, version, current, fields } = await restorable("Retired delivery GC");
+      const old = await current();
+      const restored = await restoreBackup(id, { version, before: version }, anna.caller, {
+        drained: async () => {
+          await (await GridsBase.open(old, frozenClock())).insert({ id: `account:${anna.user.id}` }, "kunden", { name: "Pending" });
+        },
+        acknowledging: async () => {
+          throw new GridsDbError("cursor acknowledgement lost", "unavailable");
+        },
+      });
+      expect(restored.ok).toBe(true);
+      expect((await old.query("SELECT CAST(value AS INTEGER) AS n FROM grids_meta WHERE key = 'events_sent'"))[0]!.n).toBe(1);
+      // It is still the current backup and cannot go, even though its drain committed with the switch.
+      await cleanBaseBackups(id);
+      expect((await old.query("SELECT count(*) AS n FROM grids_audit"))[0]!.n).toBe(2);
+      must(await changeFields(id, "kunden", { version: version + 1, fields: [fields.name] }, anna.caller));
+      await cleanBaseBackups(id);
+      // Once no longer the backup, its committed drain is authoritative despite the stale acknowledgement.
+      await expect(old.query("SELECT count(*) AS n FROM grids_audit")).rejects.toThrow();
+      expect((await restoreEvents(id)).map((row) => row.payload.type)).toEqual([
+        "grids.v2_record.saved",
+        "grids.v2_record.saved",
+        "grids.v2_base.restored",
+      ]);
+      must(await deleteBase(id, anna.caller));
+    },
+    30_000,
+  );
+
+  baseTest(
+    "restore delivery: more than a turn of writes during the copy is pre-drained without retry livelock",
+    async () => {
+      const { id, must, version, current, actor } = await restorable("Copy backlog");
+      const writes = CHANGE_BATCH * 10 + 1;
+      must(
+        await restoreBackup(id, { version, before: version }, anna.caller, {
+          built: async () => {
+            expect(await deliverChanges(id)).toBe(0);
+            await (await current()).transaction([
+              { sql: "UPDATE grids_context SET actor = ?, now = ? WHERE id = 1", params: [actor.id, "2026-11-29T12:00:00.000Z"] },
+              {
+                sql: `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+            INSERT INTO kunden (name, created_at, updated_at, created_by, updated_by)
+            SELECT 'Copy ' || i, '2026-11-29T12:00:00.000Z', '2026-11-29T12:00:00.000Z', ?, ? FROM n`,
+                params: [writes, actor.id, actor.id],
+              },
+              { sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" },
+            ]);
+          },
+        }),
+      );
+      const events = await restoreEvents(id);
+      expect(events.length).toBe(writes + 2);
+      expect(events.at(-1)!.payload.type).toBe("grids.v2_base.restored");
+      expect(events.slice(0, -1).map((row) => row.payload.data.change)).toEqual(Array.from({ length: writes + 1 }, (_, i) => i + 1));
+      must(await deleteBase(id, anna.caller));
+    },
+    60_000,
+  );
+
   baseTest("a removed field comes back with its values; the restore is a version, audited, and can itself be undone", async () => {
     const { id, must, host, version, generation, object, current } = await restorable("Zurück");
     // Only Manage restores, only the newest backup, only from the version the screen shows.
@@ -968,6 +1175,145 @@ describe("Grids v2 base directory", () => {
     await sql`DELETE FROM rsql.namespaces WHERE app_id = 'grids' AND object_id = ${`${id}:backup:unreachable`}`;
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
     expect(await host.copies(id)).toEqual([]);
+  });
+
+  baseTest(
+    "record changes: open screens follow behind access changes, app events come from the audit log, each change once",
+    async () => {
+      const created = await createBase({ name: "Mitlesen" }, anna.caller);
+      if (!created.ok) throw new Error(created.error.message);
+      const id = created.data.id;
+      const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
+        if (!result.ok) throw new Error(result.error.message);
+        return result.data;
+      };
+      const version = must(await addTable(id, { version: created.data.schemaVersion, name: "Kunden" }, anna.caller)).schemaVersion;
+      must(await changeFields(id, "kunden", { version, fields: [{ id: "name", name: "Name", type: "text" }] }, anna.caller));
+      const key = gridsLiveKey.v2Base(id);
+      const store = () => new PlatformHost(async () => 1_048_576).open(id);
+      const viewer = (caller: BaseCaller, name: string): LiveViewer => ({ id: name, ...caller, scopes: [] });
+      const viewers = [viewer(anna.caller, "anna"), viewer(ben.caller, "ben")];
+      await writeKey("grids.v2_preview", true);
+      await invalidateSettingsCache(["grids.v2_preview"]);
+      // The switch is read once and kept in the settings cache, like on every other request.
+      await gridsLiveChannels.v2.authorize(key, viewers);
+      const meter = await meterSql();
+      try {
+        // Who may follow the base is decided for all viewers in one statement, once per subscription.
+        let allowed: ReadonlySet<string> = new Set();
+        expect(
+          await meter.during(async () => {
+            allowed = await gridsLiveChannels.v2.authorize(key, viewers);
+          }),
+        ).toHaveLength(1);
+        expect([...allowed]).toEqual(["anna"]);
+        const grant = must(
+          await grantBaseAccess({ baseId: id, principal: { type: "user", userId: ben.user.id }, permission: "read", caller: anna.caller }),
+        );
+        expect([...(await gridsLiveChannels.v2.authorize(key, viewers))].sort()).toEqual(["anna", "ben"]);
+        // Taking the grant back tells open screens in its own transaction; a record change after it reaches them
+        // through the same ordered outbox, behind the access event, never ahead of it.
+        must(await revokeBaseAccess({ baseId: id, accessId: grant.id, caller: anna.caller }));
+        const mia = must(await createRecord(id, "kunden", { name: "Mia" }, anna.caller)).record;
+        expect(await deliverChanges(id)).toBe(1);
+        const live = await sql<{ payload: Record<string, unknown> }[]>`
+          SELECT payload FROM events.outbox WHERE app_id = 'grids' AND kind = 'live' AND ordering_key = ${key} ORDER BY seq`;
+        expect(live.map((row) => row.payload).slice(-2)).toEqual([
+          { v: 1, k: key, a: true },
+          { v: 1, k: key, d: { type: "v2.record.saved", table: "kunden", record: Number(mia.id), revision: 0 } },
+        ]);
+
+        // An open screen, once subscribed, gets every update of its base without a single statement.
+        const topic = createMemoryLiveTopic();
+        const engine = createLiveEngine({ appId: "grids", topic: () => topic, channels: gridsLiveChannels });
+        const frames: { t: string; data?: unknown }[] = [];
+        const ready = Promise.withResolvers<void>();
+        const arrivals = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+        const socket = engine.open(
+          {
+            send: (frame) => {
+              const received: { t: string; data?: unknown } = JSON.parse(frame);
+              frames.push(received);
+              if (received.t === "ready") ready.resolve();
+              if (received.t === "event") arrivals[frames.filter((item) => item.t === "event").length - 1]?.resolve();
+            },
+            close: () => {},
+            getBufferedAmount: () => 0,
+          },
+          viewers[0]!,
+          async () => viewers[0]!,
+        );
+        socket.message(JSON.stringify({ t: "sub", id: "base", channel: "v2", scope: { base: id }, after: await topic.head() }));
+        await ready.promise;
+        for (const [n, arrival] of arrivals.entries()) {
+          const data = { type: "v2.record.saved", table: "kunden", record: Number(mia.id), revision: n };
+          expect(
+            await meter.during(async () => {
+              topic.publish({ v: 1, k: key, d: data });
+              await arrival.promise;
+            }),
+          ).toEqual([]);
+          expect(frames.filter((frame) => frame.t === "event").at(-1)?.data).toEqual(data);
+        }
+        socket.closed();
+        engine.stop();
+      } finally {
+        await meter.close();
+      }
+
+      // App events: the writes' own audit rows, sent after the commit, in order, each change once.
+      await (await store()).transaction([{ sql: "UPDATE grids_meta SET value = '0' WHERE key = 'events_sent'" }]);
+      await sql`DELETE FROM events.outbox WHERE app_id = 'grids' AND kind = 'event' AND payload->'place'->>'id' = ${id}`;
+      const tom = must(await createRecord(id, "kunden", { name: "Tom" }, anna.caller)).record;
+      const mia = must(await recordPage(id, "kunden", { filters: [{ field: "name", contains: "Mia" }] }, anna.caller)).rows[0]!;
+      must(await updateRecord(id, "kunden", String(mia.id), { revision: Number(mia.revision), values: { name: "Mia K." } }, anna.caller));
+      must(await deleteRecord(id, "kunden", String(tom.id), { revision: Number(tom.revision) }, anna.caller));
+      const events = async () =>
+        (
+          await sql<{ payload: { type: string; data: Record<string, unknown> } }[]>`
+          SELECT payload FROM events.outbox WHERE app_id = 'grids' AND kind = 'event' AND payload->'place'->>'id' = ${id} ORDER BY seq`
+        ).map((row) => [row.payload.type, row.payload.data]);
+      expect(await deliverChanges(id)).toBe(4);
+      const sent = [
+        ["grids.v2_record.saved", { table: "kunden", record: Number(mia.id), revision: 0, created: true, change: 1 }],
+        ["grids.v2_record.saved", { table: "kunden", record: Number(tom.id), revision: 0, created: true, change: 2 }],
+        ["grids.v2_record.saved", { table: "kunden", record: Number(mia.id), revision: 1, created: false, change: 3 }],
+        ["grids.v2_record.deleted", { table: "kunden", record: Number(tom.id), change: 4 }],
+      ];
+      expect(await events()).toEqual(sent);
+      expect(await deliverChanges(id)).toBe(0);
+      // A delivery cut off before it moved the cursor publishes the same changes again under the same event IDs:
+      // the platform keeps the first, so nothing runs twice.
+      await (await store()).transaction([{ sql: "UPDATE grids_meta SET value = '2' WHERE key = 'events_sent'" }]);
+      expect(await deliverChanges(id)).toBe(2);
+      expect(await events()).toEqual(sent);
+      // A long backlog goes out a bounded batch at a time.
+      for (let n = 0; n < CHANGE_BATCH + 1; n++) must(await createRecord(id, "kunden", { name: `R${n}` }, anna.caller));
+      expect(await deliverChanges(id)).toBe(CHANGE_BATCH);
+      expect(await deliverChanges(id)).toBe(1);
+      await sql`DELETE FROM events.outbox WHERE app_id = 'grids' AND payload->'place'->>'id' = ${id}`;
+      expect((await deleteBase(id, anna.caller)).ok).toBe(true);
+    },
+    60_000,
+  );
+
+  baseTest("the sweep finds every base page by page; a page it could not read is read again on the next tick", async () => {
+    const created = await createBase({ name: "Gefegt" }, anna.caller);
+    if (!created.ok) throw new Error(created.error.message);
+    const asked: string[] = [];
+    const fail = async (after: string): Promise<{ id: string }[]> => {
+      asked.push(after);
+      throw new Error("Postgres is away");
+    };
+    await expect(sweepPage(fail)).rejects.toThrow("Postgres is away");
+    // The next tick starts where the failed one did, and the page it reads names the base.
+    const found = await sweepPage(async (after) => {
+      asked.push(after);
+      return sql<{ id: string }[]>`SELECT id::text AS id FROM grids.v2_bases WHERE id > ${after}::uuid ORDER BY id LIMIT 500`;
+    });
+    expect(asked[1]).toBe(asked[0]!);
+    expect(found).toContain(created.data.id);
+    expect((await deleteBase(created.data.id, anna.caller)).ok).toBe(true);
   });
 
   baseTest(

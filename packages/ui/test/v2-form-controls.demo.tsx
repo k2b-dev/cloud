@@ -1,6 +1,7 @@
 import { createSignal, For } from "solid-js";
 import {
   Band,
+  Check,
   Chip,
   Choice,
   CodeInput,
@@ -48,6 +49,10 @@ export function Demo() {
   return (
     <Workspace>
       <Pane label="Einstellungen">
+        <Section title="Auswahl">
+          <Check label="Karte auswählen" labelHidden />
+          <Check label="Benachrichtigen" />
+        </Section>
         <Band>
           <Field
             name="session"

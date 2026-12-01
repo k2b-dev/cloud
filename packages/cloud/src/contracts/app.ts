@@ -2,7 +2,6 @@ import type { Sync } from "@k2b/sync";
 import type { AppAccessRule } from "./app-access";
 import type { AppInstallable } from "./installable";
 import type { PlatformPermission } from "./outgoing-mail";
-import type { AppRegistryHelpSummary } from "./registry";
 import type { Role } from "./shared";
 import type { DashboardWidgetPresentation, DashboardWidgetSize, WidgetSettingsDeclaration } from "./widgets";
 
@@ -259,7 +258,6 @@ export type WidgetEndpoint = {
 };
 
 export type RuntimeAppMeta = AppMeta & {
-  help?: AppRegistryHelpSummary;
   searchTags?: string[];
   searchHelp?: string;
   searchTagHelp?: AppSearchTagHelpEntry[];

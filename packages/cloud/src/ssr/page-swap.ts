@@ -54,7 +54,7 @@ export type PageSwapParts = {
   locale: string;
   theme: "light" | "dark" | undefined;
   build: string;
-  /** The request-scoped inputs of the shell that stays: navigation catalogs, profile, panel providers, announcements and Help. */
+  /** The request-scoped inputs of the shell that stays: navigation catalogs, profile, panel providers and announcements. */
   shell: unknown;
 };
 /** Opaque identity of the document that stays around the replaced content column. */

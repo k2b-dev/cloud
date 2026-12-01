@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import {
+  AUDIT_ID,
   bootstrap,
   importChecks,
   metaTables,
@@ -509,7 +510,7 @@ function changeStatements(base: GridsBase, step: ChangeType, nextSchema: BaseSch
     { sql: `ALTER TABLE ${T} ADD COLUMN ${tmp} INTEGER${min}` },
     { sql: `UPDATE ${T} SET ${tmp} = CASE WHEN ${conv.ok} THEN ${conv.value} END, revision = revision + 1 WHERE ${field} IS NOT NULL` },
     {
-      sql: `INSERT INTO grids_audit (at, actor, table_name, row_id, op, before, after) SELECT ${NOW}, ${ACTOR}, ?, id, 'update', json_object(?, ${field}), json_object(?, ${tmp}) FROM ${T} WHERE ${field} IS NOT NULL`,
+      sql: `INSERT INTO grids_audit (id, at, actor, table_name, row_id, op, before, after) SELECT (${AUDIT_ID} - 1 + row_number() OVER (ORDER BY id)), ${NOW}, ${ACTOR}, ?, id, 'update', json_object(?, ${field}), json_object(?, ${tmp}) FROM ${T} WHERE ${field} IS NOT NULL`,
       params: [step.table, step.field, step.field],
     },
     { sql: `ALTER TABLE ${T} DROP COLUMN ${field}` },

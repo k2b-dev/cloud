@@ -23,12 +23,16 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const open = async (width: number) => {
+const open = async (width: number, mode = "workspace") => {
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   page.setDefaultTimeout(2000);
   await page.setContent(
     `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
   );
+  if (mode !== "workspace")
+    await page.evaluate((mode) => {
+      window.location.hash = mode;
+    }, mode);
   await page.addScriptTag({ content: client });
   await page.waitForFunction(() => window.__k2Mounted === true);
   await settled(page);
@@ -56,6 +60,37 @@ test("an action with both an address and an onClick does not type-check", () => 
 const gone = (page: Page) => page.waitForFunction(() => !document.querySelector(".k2-toast"));
 const buttonsOf = (toast: Locator) =>
   toast.evaluate((element) => [...element.querySelectorAll(".k2-btn")].map((button) => `${button.localName} ${button.textContent}`));
+
+for (const mode of ["workspace", "standalone", "region"])
+  test(`the app dismisses only its Undo toast without running Undo (${mode})`, async () => {
+    const page = await open(1440, mode);
+    try {
+      const id = await page.evaluate(() => {
+        const id = window.__k2Toast("Karte entfernt", {
+          undo: () => {
+            window.__k2Deeds = ["undo"];
+          },
+        });
+        window.__k2Toast("Bericht gespeichert");
+        return id;
+      });
+      const removed = page.locator(".k2-toast", { hasText: "Karte entfernt" });
+      const other = page.locator(".k2-toast", { hasText: "Bericht gespeichert" });
+      await removed.waitFor();
+      await other.waitFor();
+      await page.evaluate((id) => {
+        window.__k2Toast.dismiss(id);
+        window.__k2Toast.dismiss(id);
+        window.__k2Toast.dismiss("unknown");
+      }, id);
+      await removed.waitFor({ state: "detached" });
+      expect(await page.getByRole("button", { name: "Rückgängig" }).count()).toBe(0);
+      await other.waitFor({ state: "visible" });
+      expect(await page.evaluate(() => window.__k2Deeds ?? [])).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
 
 for (const width of [1440, 390])
   test(`at ${width} a toast's link leads to what the deed made, looks like its other buttons, and closes the toast`, async () => {

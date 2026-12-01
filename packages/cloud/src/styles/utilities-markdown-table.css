@@ -23,7 +23,7 @@
 }
 
 /* Inside MarkdownView a table takes the same block spacing as its own
-   tables, so two tables in a row do not read as one. Hosts such as Help keep
+   tables, so two tables in a row do not read as one. Document hosts keep
    their own spacing. */
 :where(.k2b-ui .k2b-content-markdown) .md-table-wrap {
   margin-block: calc(1em - var(--md-table-bleed)) 1em;
@@ -257,7 +257,7 @@
    next to. The frame is an island (layers and shadows): the island surface
    and shadow in the main content, flat in a side panel. A grey head band with
    a stronger line, a line under every row, lighter column lines, DataTable's
-   cell padding, and digits of one width. Documents (Notebooks pages, help,
+   cell padding, and digits of one width. Documents (Notebooks pages,
    Fibel, mail bodies) keep the hairline style above. */
 .k2b-ui .assistant-markdown-block .md-table-wrap {
   --md-table-bleed: 0.75rem;
