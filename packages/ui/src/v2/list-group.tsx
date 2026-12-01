@@ -9,8 +9,9 @@ export type ListGroupProps = {
 };
 
 /**
- * A group inside one `List`, over its rows: a small quiet label with its count, such as "Heute · 20" over today's
- * entries of an activity, or "Personen 14" over the people of a group, with a quiet line under it and none above. For
+ * A group inside one `List`, over its rows: a head in the row's type with its count quiet beside it, such as "Heute 20"
+ * over today's entries of an activity, or "Personen 14" over the people of a group, with the clear line and more air
+ * above it than a row has, and no line under it. For
  * a long list in parts of one kind; parts read on their own are `Section`s, the groups of a table its `group`. A
  * module of its own, so a list without groups loads none of it.
  */

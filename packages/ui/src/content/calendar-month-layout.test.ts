@@ -139,6 +139,58 @@ describe("month week overflow", () => {
     expect(planMonthWeek(layoutMonthWeek(week, [])).cells.every((cell) => !cell.singles.length && !cell.more)).toBe(true);
   });
 
+  test("adds host-omitted entries to every row count and reserves their +N row even when all sent entries fit", () => {
+    const sent = layoutMonthWeek(
+      week,
+      Array.from({ length: 4 }, (_, index) => single(String(index), week[0]!)),
+    );
+    const plan = planMonthWeek(sent, [16]);
+    for (let rows = 1; rows <= MONTH_MAX_LANES; rows++) {
+      const shown = Math.min(4, rows - 1);
+      const more = plan.cells[0]!.more!;
+      expect(more.style[`--k2b-month-d${rows}`]).toBe("flex");
+      expect(more.style[`--k2b-month-r${rows}`]).toBe(String(shown));
+      expect(more.counts.find(({ style }) => style[`--k2b-month-n${rows}`])?.count).toBe(20 - shown);
+      expect(fitMonthWeek(sent, rows, [16]).cells[0]).toEqual({ top: 0, shown: sent.singles[0]!.slice(0, shown), hidden: 20 - shown });
+    }
+    expect(plan.cells.slice(1).every((cell) => cell.more === null)).toBe(true);
+  });
+
+  test("plans +N for an omitted-only day at every positive row count", () => {
+    const plan = planMonthWeek(layoutMonthWeek(week, []), [16]);
+    const more = plan.cells[0]!.more!;
+    expect(more.counts).toHaveLength(1);
+    expect(more.counts[0]!.count).toBe(16);
+    expect(more.style["--k2b-month-d0"]).toBeUndefined();
+    for (let rows = 1; rows <= MONTH_MAX_LANES; rows++) {
+      expect(more.style[`--k2b-month-d${rows}`]).toBe("flex");
+      expect(more.style[`--k2b-month-r${rows}`]).toBe("0");
+      expect(more.counts[0]!.style[`--k2b-month-n${rows}`]).toBe("contents");
+    }
+  });
+
+  test("counts whole bars displaced by an omitted-only day's +N on each covered day", () => {
+    const sent = layoutMonthWeek(week, [bar("trip", week[0]!, week[1]!)]);
+    expect(fitMonthWeek(sent, 1, [0, 16])).toEqual({
+      bars: [],
+      cells: [
+        { top: 0, shown: [], hidden: 1 },
+        { top: 0, shown: [], hidden: 17 },
+        ...Array.from({ length: 5 }, () => ({ top: 0, shown: [], hidden: 0 })),
+      ],
+    });
+    expect(planMonthWeek(sent, [0, 16]).cells[1]!.more!.counts.find(({ count }) => count === 17)?.style).toEqual({
+      "--k2b-month-n1": "contents",
+    });
+  });
+
+  test("ignores missing, non-positive, fractional and non-finite omitted counts", () => {
+    const invalid = [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
+    expect(planMonthWeek(layout, invalid)).toEqual(planMonthWeek(layout));
+    expect(fitMonthWeek(layout, 3, invalid)).toEqual(fitMonthWeek(layout, 3));
+    expect(planMonthWeek(layoutMonthWeek(week, []), invalid).cells.every((cell) => cell.more === null)).toBe(true);
+  });
+
   test("the stylesheet asks for each row count at the height its rows and gaps need", () => {
     const css = readFileSync(resolve(import.meta.dir, "../styles/content-parity.css"), "utf8");
     const queries = [

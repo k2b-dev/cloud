@@ -49,8 +49,14 @@ decides.
    way). Every number on the screen agrees with
    the state (an empty list has no hero of 6), and with no list there is
    no open entry: the detail says what comes next instead.
-6. **Clean and flat.** 1 px lines in two weights: a stronger line between
-   groups, a quiet line between rows, none under the last row. No box in a
+6. **Rhythm, clean and flat.** 1 px lines in two weights: the clear line
+   (`--k2-line`) between regions, sections and groups, the quiet line
+   (`--k2-line-subtle`, n100) between rows, none under the last row and none
+   inside one thing. A group or section head has clearly more air above it
+   than a row (16 px against 9) and its own weight; see "Rhythm" below.
+   `shoot.mjs` warns when a list's group heads (`data-v2="ListGroup"`) do
+   not part with a visibly stronger line or clearly more air than its rows
+   (`data-v2="Row"`). No box in a
    box, no shadow except on what floats, no coloured stripe at a box's
    edge, no gradient. The state colours (green, amber, red) only for
    state, the filled blue only for the one primary action, the app colour
@@ -83,6 +89,17 @@ state) and next to the gold references at the same width. Answer honestly:
   it.
 - Rate it: 12 only when every point above holds; clean but ordinary is 9;
   anything with a broken point is below 9.
+
+## Rhythm: before and after
+
+The same list, flat and with rhythm. Left: every line the same quiet grey
+and group heads with no more air than a row, in small quiet type, so groups
+and rows run together. Right: the group head carries the clear line, 16 px of air
+and its own weight; the rows part with the quiet line; the list's head
+block (statement, exceptions, toolbar) has one clear line under it.
+
+![A flat list: groups and rows part alike](../gold/rhythm-before.png)
+![A list with rhythm: clear lines and air before each group](../gold/rhythm-after.png)
 
 ## Gold references
 

@@ -10,7 +10,6 @@ export type SchemaChangeDialogProps = {
   open: boolean;
   table: { name: string; recordName: string; records: number; schemaVersion: number };
   base: string;
-  backupDays: number;
   changes: FieldChange[];
   /** What the dry run of the one type change found; `none` for changes that leave every stored value. */
   dryRun: DryRun;
@@ -252,7 +251,7 @@ export default function SchemaChangeDialog(props: SchemaChangeDialogProps) {
               </Show>
               <p class="gv-safe">
                 <Icon name="shield-check" />
-                <span>{t().backup({ base: props.base, version: props.table.schemaVersion + 1, days: props.backupDays })}</span>
+                <span>{t().backup({ base: props.base, version: props.table.schemaVersion + 1 })}</span>
               </p>
             </Match>
           </Switch>

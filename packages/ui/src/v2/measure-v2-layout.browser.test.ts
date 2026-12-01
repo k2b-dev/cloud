@@ -277,6 +277,41 @@ describe("measureV2Layout", () => {
   );
 
   test(
+    "green: a head pulled one pixel up over the line of the row before it shows only its own line (ListGroup)",
+    async () => {
+      const page = await open(
+        columns(
+          '<div class="row">Row</div><div class="row" style="margin-top:-1px;border-top:var(--k2-hairline);border-bottom:0;background:var(--k2-surface)">Head</div><div class="row" style="border-bottom:0">Row</div>',
+        ),
+      );
+      try {
+        expect((await measureV2Layout(page)).double).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "red at DPR 2: two lines 0.2 px apart raster side by side into one 2 px stripe",
+    async () => {
+      const line = (top: string) => `<div style="position:absolute;top:${top};left:0;right:0;border-top:var(--k2-hairline)"></div>`;
+      const page = await open(columns(`<div style="position:relative;height:60px">${line("20.4px")}${line("20.6px")}</div>`), {
+        scale: 2,
+      });
+      try {
+        expect((await measureV2Layout(page)).double).toEqual([
+          expect.stringMatching(/^double line: div border-top and div border-top at /),
+        ]);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
     "red: a pseudo line whose stand-in would change a :last-child neighbour is reported, not measured as a false double line",
     async () => {
       const page = await open(

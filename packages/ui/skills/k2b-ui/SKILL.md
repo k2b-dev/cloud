@@ -69,7 +69,7 @@ and three gold references with what makes them 12/10: [gold](references/gold.md)
 - **identity**: the app's colour where it means something, a sign for every thing;
 - **density** of the gold references, at the numbers of the look;
 - **every state** drawn: empty, loading in its shape, failed, worst case;
-- **clean and flat**: 1 px lines, no box in a box, colour only for state; **nothing moves**;
+- **rhythm, clean and flat**: clear and quiet 1 px lines, more air before a group (rule 9), no box in a box, colour only for state; **nothing moves**;
 - **every width designed** (390 is not a squeezed desktop), real fonts.
 
 Self-review: next to today's version, is it **visibly clearer**? If not,
@@ -202,10 +202,12 @@ place: [primitives](references/primitives.md).
    in a group) wraps its cells instead; keep its texts short.
 8. **Round is what you press; square is what structures.** Buttons, chips,
    inputs and tiles are round; panes, bands, sections, groups are square.
-9. **Lines separate groups, not entries or the parts of one thing.** No
-   line under a section head, none between its entries, none inside a
-   `Group`. A list's head and its status row are one block: give the head
-   to the list's `Pane` with its `status`, and the block draws one line.
+9. **Lines and air give the rhythm, in two steps.** The clear line
+   (`--k2-line`) parts regions, sections and groups; the quiet line
+   (`--k2-line-subtle`) parts rows; nothing inside one thing (under a section
+   head, inside a group). A group or section head also gets clearly more air
+   above it (16 px against a row's 9) and its own weight. A list's head and
+   its status row are one block with one line under it.
 
 One primary action per page: the filled `Button variant="primary"` in the
 head, mirrored as `Workspace primary` so the phone shows it. Settings that change stored values save with

@@ -977,6 +977,12 @@ export const migrateCloudAi = async (): Promise<void> => {
 
   // Last model the user actually ran a turn with — preselected for new chats.
   await sql`ALTER TABLE ai.user_prefs ADD COLUMN IF NOT EXISTS model_choice JSONB`.simple();
+  // "Über dich": what the person tells Gustav about themselves (how to address them, what they do, how to answer).
+  await addColumns(sql, "ai.user_prefs", {
+    about_name: "TEXT NOT NULL DEFAULT ''",
+    about_role: "TEXT NOT NULL DEFAULT ''",
+    answer_style: "TEXT",
+  });
 
   await sql`
     CREATE TABLE IF NOT EXISTS ai.memories (

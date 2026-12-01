@@ -1706,6 +1706,7 @@ export class AiTurnExecutor {
       appToolsEnabled,
       toolHints: aiToolPromptHints(activeTools),
       memory: memory?.text,
+      about: prefs?.about,
       timeZone,
       locale: promptLocale,
       interactive: true,

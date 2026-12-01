@@ -1,8 +1,9 @@
 import { type AuthContext, getLocale } from "@k2b/cloud/server";
-import { Band, Bar, Button, Empty, Facts } from "@k2b/ui/v2";
+import { MinimalLayout } from "@k2b/cloud/ssr";
+import { Button } from "@k2b/ui/v2";
 import { ssr } from "../config";
 import { oauth } from "../service/oauth";
-import { AuthorizationPage, signedInName } from "./_components/AuthorizationPage";
+import { AuthorizeAction, AuthorizeFacts, AuthorizeTask } from "./_components/authorize.port";
 import { type ErrorReason, isErrorReason, mayBeNamed } from "./error-reasons";
 import { oauthMessages } from "./messages";
 
@@ -49,20 +50,18 @@ export default ssr<AuthContext>(async (c) => {
     ? sentences[reason](t, reason === "account_not_allowed" ? await refusedApp(c.get("actor"), c.req.query("request")) : undefined)
     : t.unknownError;
 
+  c.get("page").title = t.authorizationError;
   return () => (
-    <AuthorizationPage c={c} person={signedInName(c.get("actor"))} title={t.authorizationError} heading={t.authorizationFailed}>
-      {/* the reason, its code, then the way on */}
-      <Empty icon="shield-x" tone="bad" text={sentence} />
-      <Band>
-        <Facts items={[{ label: t.errorCode, value: reason ?? "unknown_error", mono: true }]} />
-        <Bar
-          end={
-            <Button icon="home" href="/">
-              {t.backHome}
-            </Button>
-          }
-        />
-      </Band>
-    </AuthorizationPage>
+    // a page of the Empfang frame (cloud-dev/core-besucherseiten-v2, 19): the one reason, its code, the way on
+    <MinimalLayout c={c} ui="v2" reception={{ width: "form" }}>
+      <AuthorizeTask title={t.authorizationFailed} lede={sentence}>
+        <AuthorizeFacts facts={[{ label: t.errorCode, value: reason ?? "unknown_error", mono: true }]} />
+        <AuthorizeAction>
+          <Button variant="primary" icon="home" href="/">
+            {t.backHome}
+          </Button>
+        </AuthorizeAction>
+      </AuthorizeTask>
+    </MinimalLayout>
   );
 });

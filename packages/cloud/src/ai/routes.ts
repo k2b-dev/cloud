@@ -95,7 +95,7 @@ import { dismissAiNextMessage } from "./next-message-store";
 import { loadPlaceAssistant } from "./place-assistant";
 import { AiConversationPlaceFilterSchema } from "./place-filter";
 import { placeAssistantRoutes } from "./place-routes";
-import { aiActorUser, aiPrefsUserId, aiUserPrefs } from "./prefs";
+import { AI_ABOUT_LIMITS, AI_ANSWER_STYLES, aiActorUser, aiPrefsUserId, aiUserPrefs } from "./prefs";
 import { aiProjects } from "./projects";
 import type { AiResourceContext } from "./projects-authorization";
 import { projectPublicAiStoredMessages, publicAiStoredMessages } from "./public-projection";
@@ -238,6 +238,14 @@ const AiUserPrefsInputSchema = z.object({
   memoryEnabled: z.boolean().optional(),
   suggestNextMessage: z.boolean().optional(),
   memoryLearningEnabled: z.boolean().optional(),
+  about: z
+    .object({
+      name: z.string().max(AI_ABOUT_LIMITS.name).optional(),
+      role: z.string().max(AI_ABOUT_LIMITS.role).optional(),
+      answerStyle: z.enum(AI_ANSWER_STYLES).nullable().optional(),
+    })
+    .strict()
+    .optional(),
 });
 
 const MemoryListQuerySchema = z.object({
@@ -587,6 +595,7 @@ export const aiRoutes = (() => {
           skills: skillCatalog.skills,
           omittedSkillCount: skillCatalog.omitted,
           memory: memory?.text,
+          about: prefs.about,
           timeZone,
           locale: promptLocale,
           skillCreatorAvailable: availableSkills.some((skill) => skill.name === "skill-creator" && !skill.manualOnly),
