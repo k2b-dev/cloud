@@ -44,9 +44,9 @@ export default function Domains(props: DomainsProps) {
 
   const domains = query.create({
     source: () => ({ revision: domainsState.revision() }),
-    initial: props.initial ? { source: { revision: 0 }, data: props.initial } : undefined,
+    initial: { source: { revision: domainsState.revision() }, data: props.initial },
     isSameSource: (a, b) => a.revision === b.revision,
-    load: async (_, { abortSignal }): Promise<AppDomainEntry[]> => {
+    load: async (_, { abortSignal }): Promise<AppDomainEntry[] | null> => {
       const response = await api[":appId"].domains.$get({ param: { appId: props.app.id } }, { init: { signal: abortSignal } });
       if (!response.ok) throw new Error(t().loadFailed);
       const date = Date.parse(response.headers.get("date") ?? "");
@@ -229,8 +229,11 @@ export default function Domains(props: DomainsProps) {
           </Notice>
         )}
       </Show>
-      <Show when={!domains.error()} fallback={<Failed text={t().loadFailed} onRetry={() => void domains.refresh()} />}>
-        <Show when={domains.data()} fallback={<Loading rows={2} lines={3} />}>
+      <Show
+        when={!domains.error() && (domains.data() !== null || domains.refreshing())}
+        fallback={<Failed text={t().loadFailed} onRetry={() => void domains.refresh()} />}
+      >
+        <Show when={!domains.loading() && !domains.refreshing()} fallback={<Loading rows={ordered().length || 2} lines={3} />}>
           <Show when={ordered().length > 0} fallback={<Empty icon="world" text={t().empty} />}>
             <List label={t().title}>
               <For each={ordered()}>{(domain) => <DomainRow domain={domain} />}</For>

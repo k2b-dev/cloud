@@ -256,13 +256,22 @@ test("identity confirmation keeps normal login method selection", async () => {
   }
 });
 
-test("a failed first device read shows its error without an empty list", async () => {
+test("a failed SSR device read waits for retry without showing an empty list", async () => {
+  let reads = 0;
   const { page, close } = await open(views[0]!, false, "loadfail", (route, path) => {
-    if (path === "/manage/devices") return route.fulfill({ status: 503, json: { code: "UNAVAILABLE" } });
+    if (path === "/manage/devices") {
+      reads += 1;
+      return route.fulfill({ status: 503, json: { code: "UNAVAILABLE" } });
+    }
     return route.fulfill({ status: 404 });
   });
   try {
+    const failed = page.locator('[data-k2-part="Failed"]');
+    await failed.waitFor();
+    expect(reads).toBe(0);
+    await failed.getByRole("button").click();
     await page.locator('[data-k2-part="Notice"][data-tone="bad"]').waitFor();
+    expect(reads).toBe(1);
     expect(await page.getByText(t.empty, { exact: true }).count()).toBe(0);
     expect(await page.locator('[data-k2-part="Empty"]').count()).toBe(0);
   } finally {

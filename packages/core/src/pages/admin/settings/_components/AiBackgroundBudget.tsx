@@ -1,7 +1,7 @@
 import { coreClient } from "@k2b/cloud/clients/core";
 import type { AiQuotaConfig } from "@k2b/cloud/shared";
 import { mutation, query } from "@k2b/stdlib/solid";
-import { Check, Facts, Field, Input, Notice, Section, Text, useLocale } from "@k2b/ui/v2";
+import { Check, Facts, Failed, Field, Input, Notice, Section, Text, useLocale } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { leavePage } from "../../../leave-page";
 import { aiAreaMessages } from "../../ai/messages";
@@ -14,8 +14,8 @@ const numberText = (value: number | null | undefined) => (value === null || valu
 /**
  * The background cost brake as settings: the accounting unit, the brake with its warning and stop thresholds, and the
  * spending of the last 24 hours. A brake that stopped background AI is released here, once nothing unsaved waits.
- * The server reads the spending with the page (`initial`), so the first picture shows it; only when that read failed
- * does the browser ask again, and "Aktualisieren" reads it anew.
+ * The server reads the spending with the page (`initial`), so the first picture shows it. A failed server read stays
+ * visible until the person asks again with "Aktualisieren".
  */
 export default function AiBackgroundBudget(props: {
   config: AiQuotaConfig;
@@ -23,7 +23,7 @@ export default function AiBackgroundBudget(props: {
   disabled: boolean;
   canRelease: boolean;
   /** The spending of the last 24 hours as the server read it; null when that read failed. */
-  initial?: State | null;
+  initial: State | null;
 }) {
   const locale = useLocale();
   const t = () => aiAreaMessages.resolve([locale()]).t;
@@ -36,8 +36,8 @@ export default function AiBackgroundBudget(props: {
   const busy = () => releaseMutation.loading();
   const snapshot = query.create({
     source: () => true,
-    initial: props.initial ? { source: true, data: props.initial } : undefined,
-    load: async (_, { abortSignal }): Promise<State> => {
+    initial: { source: true, data: props.initial },
+    load: async (_, { abortSignal }): Promise<State | null> => {
       const response = await api.background.$get(undefined, { init: { signal: abortSignal } });
       if (!response.ok) throw new Error(t().brakeStateFailed);
       return response.json();
@@ -87,9 +87,9 @@ export default function AiBackgroundBudget(props: {
           {props.canRelease ? t().brakeStoppedSub : t().brakeSaveFirst}
         </Notice>
       </Show>
-      <Show when={error() || snapshot.error()?.message}>
+      <Show when={error()}>
         <Notice tone="bad" title={t().loadFailed}>
-          {error() || snapshot.error()?.message}
+          {error()}
         </Notice>
       </Show>
       <Section
@@ -100,27 +100,32 @@ export default function AiBackgroundBudget(props: {
           { label: t().inspectBackgroundCosts, href: "/admin/ai?sec=usage&view=runs&kind=background&range=24h&sort=cost", forward: true },
         ]}
       >
-        <Facts
-          loading={loading()}
-          items={[
-            { label: t().brakeUsed, value: state() ? amount(state()!.used) : "" },
-            { label: t().brakeReserved, value: state() ? amount(state()!.reserved) : "" },
-            {
-              label: t().colState,
-              value: state()
-                ? state()!.stoppedAt
-                  ? t().brakeStopped
-                  : warned()
-                    ? t().warnReached
-                    : state()!.unknown
-                      ? t().measureIncomplete
-                      : budget().enabled
-                        ? t().brakeWatching
-                        : t().brakeOff
-                : "",
-            },
-          ]}
-        />
+        <Show
+          when={loading() || (state() && !snapshot.error())}
+          fallback={<Failed text={t().brakeStateFailed} onRetry={() => void refresh()} />}
+        >
+          <Facts
+            loading={loading()}
+            items={[
+              { label: t().brakeUsed, value: state() ? amount(state()!.used) : "" },
+              { label: t().brakeReserved, value: state() ? amount(state()!.reserved) : "" },
+              {
+                label: t().colState,
+                value: state()
+                  ? state()!.stoppedAt
+                    ? t().brakeStopped
+                    : warned()
+                      ? t().warnReached
+                      : state()!.unknown
+                        ? t().measureIncomplete
+                        : budget().enabled
+                          ? t().brakeWatching
+                          : t().brakeOff
+                  : "",
+              },
+            ]}
+          />
+        </Show>
       </Section>
       <Section icon="hand-stop" title={t().brake}>
         {/* slot for #4208/#4223 (DP): the fields of the brake become Setting rows (name left, value at a fixed width) */}

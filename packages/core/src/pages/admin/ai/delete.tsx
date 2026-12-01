@@ -260,7 +260,17 @@ export function DeleteDialog(props: { target: AiDeleteTarget | null; onClose: ()
       }
     >
       <Show when={catalog.loading() || catalog.refreshing()}>
-        <Loading rows={3} />
+        <Section title={t().delEffects}>
+          <Loading
+            rows={
+              2 +
+              (catalog.data()?.usage.projects.length ? 1 : 0) +
+              (catalog.data()?.usage.workflows.length ? 1 : 0) +
+              (catalog.data()?.usage.budgetRules.length ? 1 : 0)
+            }
+            lines={1}
+          />
+        </Section>
       </Show>
       <Show when={catalog.error()}>
         <Failed text={t().loadFailed} onRetry={() => void refetch()} />

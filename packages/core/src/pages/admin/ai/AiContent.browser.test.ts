@@ -55,6 +55,7 @@ test("Skills and Projects keep the v2 rules at every width, with no loader in th
       expect(await page.locator('main [data-k2-part="Loading"], main [aria-busy="true"]').count()).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     }
+  expect(fixture.requests.some((request) => request.path.endsWith("/app-version"))).toBe(false);
   expect(errors).toEqual([]);
 }, 240_000);
 

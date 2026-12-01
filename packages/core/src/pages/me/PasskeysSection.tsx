@@ -2,7 +2,7 @@ import { apiClient } from "@k2b/cloud/clients/core";
 import type { WebAuthnPasskey } from "@k2b/cloud/contracts";
 import { dates } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
-import { Button, confirm, Dialog, Empty, Field, Input, Notice, Row, Section, useLocale } from "@k2b/ui/v2";
+import { Button, confirm, Dialog, Empty, Field, Input, Loading, Notice, Row, Section, useLocale } from "@k2b/ui/v2";
 import { browserSupportsWebAuthn, startRegistration } from "@simplewebauthn/browser";
 import { createEffect, createSignal, For, onMount, Show } from "solid-js";
 import { useAccountMessages } from "./AccountWorkspace";
@@ -178,32 +178,38 @@ export default function PasskeysSection(props: {
         actions={[{ label: t().addPasskey, icon: "plus", disabled: busy(), onClick: () => openCreate() }]}
       >
         <Show when={deleteError()}>{(message) => <Notice tone="bad">{message()}</Notice>}</Show>
-        <Show
-          when={passkeys().length > 0}
-          fallback={
-            <Empty icon="fingerprint" text={t().noPasskeys} action={{ label: t().addPasskey, icon: "plus", onClick: () => openCreate() }} />
-          }
-        >
-          <For each={passkeys()}>
-            {(passkey) => (
-              <Row
-                mark={ACCOUNT_KINDS.passkey}
-                lines={[passkey.name, line(passkey)]}
-                meta={passkey.backedUp ? t().synced : undefined}
-                end={
-                  <Button
-                    variant="ghost"
-                    icon="trash"
-                    label={t().deleteNamedPasskey({ name: passkey.name })}
-                    disabled={deleting()}
-                    mutation={removeMutation}
-                    failed={false}
-                    action={() => void remove(passkey)}
-                  />
-                }
+        <Show when={!snapshot.loading() && !snapshot.refreshing()} fallback={<Loading rows={passkeys().length || 1} lines={2} />}>
+          <Show
+            when={passkeys().length > 0}
+            fallback={
+              <Empty
+                icon="fingerprint"
+                text={t().noPasskeys}
+                action={{ label: t().addPasskey, icon: "plus", onClick: () => openCreate() }}
               />
-            )}
-          </For>
+            }
+          >
+            <For each={passkeys()}>
+              {(passkey) => (
+                <Row
+                  mark={ACCOUNT_KINDS.passkey}
+                  lines={[passkey.name, line(passkey)]}
+                  meta={passkey.backedUp ? t().synced : undefined}
+                  end={
+                    <Button
+                      variant="ghost"
+                      icon="trash"
+                      label={t().deleteNamedPasskey({ name: passkey.name })}
+                      disabled={deleting()}
+                      mutation={removeMutation}
+                      failed={false}
+                      action={() => void remove(passkey)}
+                    />
+                  }
+                />
+              )}
+            </For>
+          </Show>
         </Show>
       </Section>
       <Dialog

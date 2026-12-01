@@ -408,7 +408,7 @@ export function LinuxContent(props: { linux: Linux }) {
                     row: (row) => `${t().select}: ${row.uid}`,
                   }
             }
-            loading={linux.loading() && rows().length === 0}
+            loading={linux.loading() ? { rows: rows().length, lines: 1 } : false}
             empty={{
               icon: "users",
               text: scope() === "ready" ? t().emptyReady : t().empty,

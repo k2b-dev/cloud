@@ -1,7 +1,7 @@
-import { AppDevicesPageSchema, type AppDeviceView } from "@k2b/cloud/contracts";
+import { APP_APPROVAL_LIMITS, AppDevicesPageSchema, type AppDeviceView } from "@k2b/cloud/contracts";
 import { dates } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
-import { Button, Dialog, Empty, Field, Input, Menu, Row, Section, useLocale, useToast } from "@k2b/ui/v2";
+import { Button, Dialog, Empty, Failed, Field, Input, Loading, Menu, Row, Section, useLocale, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type { z } from "zod";
 import ApprovalNotice from "./ApprovalNotice";
@@ -33,7 +33,7 @@ export default function DevicesSection(props: {
   const install = useInstallApp(() => props.pairing?.appOrigin ?? "");
   const devices = query.createInfinite<true, z.infer<typeof AppDevicesPageSchema>, string>({
     source: () => true,
-    initial: props.initial ? { source: true, pages: [props.initial] } : undefined,
+    initial: { source: true, pages: props.initial ? [props.initial] : [] },
     loadPage: async (_, { cursor, abortSignal }) =>
       parsed(
         await approvalApi.manage.devices.$get({ query: { after: cursor } }, approvalRequestOptions(abortSignal)),
@@ -157,7 +157,12 @@ export default function DevicesSection(props: {
         actions={
           props.availability === "configured"
             ? // pairing is its own page; the section leads there
-              [{ label: t().pair, icon: "plus", disabled: !props.pairing, href: PAIR_PAGE }]
+              devices.error()
+              ? [
+                  { label: t().pair, icon: "plus", disabled: !props.pairing, href: PAIR_PAGE },
+                  { label: t().tryAgain, icon: "refresh", onClick: () => void load() },
+                ]
+              : [{ label: t().pair, icon: "plus", disabled: !props.pairing, href: PAIR_PAGE }]
             : undefined
         }
         // The next page of devices when there is one; otherwise the way to the sign-in app.
@@ -173,43 +178,56 @@ export default function DevicesSection(props: {
           <ApprovalNotice state={props.availability} admin={props.admin} settingsLink={props.admin} />
         </Show>
         <ApprovalFeedback error={error()} />
-        <Show when={page()}>
-          <Show
-            when={activeDevices().length}
-            fallback={
-              <Show when={props.availability === "configured"}>
-                <Empty icon="device-mobile" text={t().empty} />
-              </Show>
-            }
-          >
-            <For each={activeDevices()}>
-              {(device) => (
-                <Row
-                  mark={DEVICE_MARK}
-                  lines={[device.name, deviceLine(device)]}
-                  end={
-                    <Menu
-                      label={t().deviceActions({ name: device.name })}
-                      disabled={busy()}
-                      items={[
-                        {
-                          label: t().rename,
-                          icon: "pencil",
-                          onClick: () => {
-                            setEditing(device.id);
-                            setName(device.name);
+        <Show when={!page() && !devices.loading() && !devices.refreshing() && !devices.error() && props.availability === "configured"}>
+          <Failed text={t().failure} onRetry={() => void load()} />
+        </Show>
+        <Show
+          when={!devices.loading() && !devices.refreshing() && !devices.loadingMore()}
+          fallback={
+            <Loading
+              rows={activeDevices().length + (devices.loadingMore() ? APP_APPROVAL_LIMITS.pageSize : 0) || APP_APPROVAL_LIMITS.pageSize}
+              lines={2}
+            />
+          }
+        >
+          <Show when={page()}>
+            <Show
+              when={activeDevices().length}
+              fallback={
+                <Show when={props.availability === "configured"}>
+                  <Empty icon="device-mobile" text={t().empty} />
+                </Show>
+              }
+            >
+              <For each={activeDevices()}>
+                {(device) => (
+                  <Row
+                    mark={DEVICE_MARK}
+                    lines={[device.name, deviceLine(device)]}
+                    end={
+                      <Menu
+                        label={t().deviceActions({ name: device.name })}
+                        disabled={busy()}
+                        items={[
+                          {
+                            label: t().rename,
+                            icon: "pencil",
+                            onClick: () => {
+                              setEditing(device.id);
+                              setName(device.name);
+                            },
                           },
-                        },
-                        // Revoking needs approval on a paired device, which only a configured Cloud can ask for.
-                        ...(props.pairing
-                          ? [{ label: t().revoke, icon: "device-mobile-off", danger: true, onClick: () => setRevoking({ device }) }]
-                          : []),
-                      ]}
-                    />
-                  }
-                />
-              )}
-            </For>
+                          // Revoking needs approval on a paired device, which only a configured Cloud can ask for.
+                          ...(props.pairing
+                            ? [{ label: t().revoke, icon: "device-mobile-off", danger: true, onClick: () => setRevoking({ device }) }]
+                            : []),
+                        ]}
+                      />
+                    }
+                  />
+                )}
+              </For>
+            </Show>
           </Show>
         </Show>
       </Section>

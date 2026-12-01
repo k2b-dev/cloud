@@ -48,6 +48,56 @@ afterAll(async () => {
   fixture?.close();
 }, 20_000);
 
+test("keys and domains keep the SSR result, including read failures, without a hydration GET", async () => {
+  const reads: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "GET" && /\/api\/admin\/(apps|identity\/workloads)\//.test(request.url())) reads.push(request.url());
+  });
+  for (const address of [
+    "?app=grids&view=keys",
+    "?app=grids&view=keys&state=keys-error",
+    "?app=lager&view=domains",
+    "?app=lager&view=domains&state=domains-error",
+  ]) {
+    await open(address);
+    expect(await page.locator('[data-k2-part="Loading"]').count()).toBe(0);
+  }
+  expect(reads).toEqual([]);
+});
+
+test("domain refresh uses documented three-line placeholders for every current row", async () => {
+  for (const width of [1440, 390]) {
+    fixture.reset();
+    await open("?app=lager&view=domains", width);
+    const list = page.getByRole("list", { name: "Domains", exact: true });
+    const count = await list.locator('[data-k2-part="Row"]').count();
+    const height = (await list.boundingBox())!.height;
+    let release = async () => {};
+    await page.route("**/api/admin/apps/lager/domains", (route) => {
+      release = () => route.continue();
+    });
+    try {
+      await page.getByRole("button", { name: "Aktionen für bestand.example.de" }).click();
+      await page.getByRole("menuitem", { name: "Entfernen …" }).click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "Entfernen" }).click();
+      const placeholders = page.locator('[data-k2-part="Loading"]');
+      await placeholders.waitFor();
+      expect(await placeholders.locator('.k2-row[data-lines="3"]').count()).toBe(count);
+      // Loading has no List/Row loading API yet (#5101/#5096); keep the exact row count and report its geometry gap.
+      console.info("Core List/Row loading geometry", {
+        width,
+        rows: count,
+        resultHeight: height,
+        loadingHeight: (await placeholders.boundingBox())!.height,
+      });
+    } finally {
+      await release();
+      await page.unroute("**/api/admin/apps/lager/domains");
+    }
+    await list.waitFor();
+  }
+}, 30_000);
+
 test("the list names every app with its state in words and its most important hint, and keeps the v2 rules", async () => {
   await open("");
   const names = await page
@@ -317,8 +367,16 @@ test("keys: background access off says so and offers to turn it on; two active k
   expect(await page.getByRole("button", { name: "Schlüssel erzeugen" }).isDisabled()).toBe(true);
 }, 20_000);
 
-test("key states: when the first keys read fails, the browser read still opens the refused revoked key", async () => {
+test("a failed SSR keys read waits for explicit retry, then opens the refused revoked key", async () => {
+  const reads: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "GET" && request.url().includes("/api/admin/apps/pulse/keys")) reads.push(request.url());
+  });
   await open("?app=pulse&view=keys&state=keys-late");
+  const failed = page.locator("[data-k2-part=Failed]");
+  await failed.waitFor();
+  expect(reads).toHaveLength(0);
+  await failed.getByRole("button", { name: "Erneut versuchen" }).click();
   const key = detailRows().filter({ hasText: "pulse-prod" });
   await key.waitFor();
   expect(await key.innerText()).toContain("Start abgelehnt vor 3 Minuten");

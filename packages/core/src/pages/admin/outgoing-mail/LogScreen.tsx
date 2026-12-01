@@ -241,6 +241,11 @@ export default function LogScreen(props: LogScreenProps) {
           <Table
             label={t().sendLog}
             rows={page().items}
+            loading={
+              loading() || loadingMore()
+                ? { rows: (page().items.length || SEND_LOG_PAGE_SIZE) + (loadingMore() ? SEND_LOG_PAGE_SIZE : 0), lines: 1 }
+                : false
+            }
             rowKey={(row) => row.id}
             current={record()?.id}
             open={(row) => ({ href: logHref(querySpec(), state(), row.id) })}
@@ -354,13 +359,23 @@ export default function LogScreen(props: LogScreenProps) {
               <Show when={purged()}>
                 <Text muted>{t().contentPurged}</Text>
               </Show>
+              <Show when={contentQuery.loading() || contentQuery.refreshing() || body()}>
+                <Facts
+                  loading={contentQuery.loading() || contentQuery.refreshing()}
+                  items={[{ label: t().contentSection, value: body()?.text ? <Prose>{body()!.text}</Prose> : "" }]}
+                />
+              </Show>
               <Show when={body()}>
                 {(value) => (
                   <>
-                    <Prose>{value().text ?? ""}</Prose>
                     {/* k2b-ui gap: no code view in v2; the HTML source shows as reading text. */}
                     <Show when={value().html}>
-                      {(html) => <Facts items={[{ label: t().htmlSource, value: html(), mono: true, copy: html() }]} />}
+                      {(html) => (
+                        <Facts
+                          loading={contentQuery.loading() || contentQuery.refreshing()}
+                          items={[{ label: t().htmlSource, value: html(), mono: true, copy: html() }]}
+                        />
+                      )}
                     </Show>
                   </>
                 )}

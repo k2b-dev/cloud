@@ -314,7 +314,15 @@ export default function SkillsScreen(props: { nav: NavProps; data: AiSkillsData 
         )}
       </Show>
       <Show when={comparing()}>
-        {(skill) => <AppVersionDialog skill={skill()} appName={sourceApp(skill())} onClose={() => setComparing(null)} onReset={reload} />}
+        {(skill) => (
+          <AppVersionDialog
+            open={comparing() !== null}
+            skill={skill()}
+            appName={sourceApp(skill())}
+            onClose={() => setComparing(null)}
+            onReset={reload}
+          />
+        )}
       </Show>
     </AdminWorkspace>
   );
@@ -414,12 +422,19 @@ function AppSkillIssues(props: { issues: AiAppSkillIssue[]; appName: (issue: AiA
 }
 
 /** The Skill beside its app's version: the differences per file, and the way back to the app's version. */
-function AppVersionDialog(props: { skill: AiSkillRow; appName: string; onClose: () => void; onReset: () => Promise<never> }) {
+function AppVersionDialog(props: {
+  open: boolean;
+  skill: AiSkillRow;
+  appName: string;
+  onClose: () => void;
+  onReset: () => Promise<never>;
+}) {
   const locale = useLocale();
   const s = () => settingsMessages.resolve([locale()]).t;
   const t = () => aiContentMessages.resolve([locale()]).t;
   const version = query.create({
     source: () => props.skill.shortId,
+    enabled: () => props.open,
     load: async (skillId, { abortSignal }) => {
       const response = await coreClient.admin.core["ai-skills"][":skillId"]["app-version"].$get(
         { param: { skillId } },
@@ -464,7 +479,7 @@ function AppVersionDialog(props: { skill: AiSkillRow; appName: string; onClose: 
   return (
     <Dialog
       title={props.skill.name}
-      open
+      open={props.open}
       onOpenChange={(next) => {
         if (!next && !resetting()) props.onClose();
       }}

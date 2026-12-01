@@ -60,7 +60,7 @@ export default function Keys(props: KeysProps) {
   const toast = useToast();
   const context = () => ({ locale: locale(), timeZone: props.timeZone });
   // Without a valid key, or when Core refused a start with a revoked one, the revoked ones explain why and open.
-  const explainsRevoked = (data: KeyList | undefined) => {
+  const explainsRevoked = (data: KeyList | null | undefined) => {
     if (!data?.items.length) return false;
     const refused = data.lastRejectedStart?.keyId;
     return (
@@ -77,13 +77,14 @@ export default function Keys(props: KeysProps) {
 
   const keys = query.create({
     source: () => ({ revision: keysState.revision() }),
-    initial: props.initialKeys
-      ? { source: { revision: 0 }, data: { items: props.initialKeys, lastRejectedStart: props.initialRejection } }
-      : undefined,
+    initial: {
+      source: { revision: keysState.revision() },
+      data: props.initialKeys ? { items: props.initialKeys, lastRejectedStart: props.initialRejection } : null,
+    },
     isSameSource: (a, b) => a.revision === b.revision,
-    load: async (_, { abortSignal }): Promise<KeyList> => {
+    load: async (_, { abortSignal }): Promise<KeyList | null> => {
       const response = await keysApi[":appId"].keys.$get(
-        { param: { appId: props.app.id }, query: { page: "1", perPage: "100" } },
+        { param: { appId: props.app.id }, query: { page: "1", perPage: "500" } },
         { init: { signal: abortSignal } },
       );
       if (!response.ok) throw new Error(t().loadFailed);
@@ -93,6 +94,7 @@ export default function Keys(props: KeysProps) {
   });
   const tokens = query.create({
     source: () => ({ page: tokenPage(), revision: tokenRevision() }),
+    enabled: showTokens,
     initial: props.tokens ? { source: { page: 1, revision: 0 }, data: props.tokens } : undefined,
     isSameSource: (a, b) => a.page === b.page && a.revision === b.revision,
     load: async (source, { abortSignal }): Promise<Tokens> => {
@@ -293,35 +295,40 @@ export default function Keys(props: KeysProps) {
           </Notice>
         )}
       </Show>
-      <Show when={!keys.error()} fallback={<Failed text={t().loadFailed} onRetry={() => void keys.refresh()} />}>
-        <Show when={keys.data()} fallback={<Loading rows={2} lines={3} />}>
-          <Show when={active().length >= 2}>
-            <Notice tone="note" icon="refresh">
-              {t().rotation}
-            </Notice>
-          </Show>
-          <Show when={active().length === 0 && list().length > 0}>
-            <Text muted>{t().noneActive}</Text>
-          </Show>
-          <Show
-            when={current().length > 0}
-            fallback={
-              <Show when={list().length === 0}>
-                <Text muted>{props.neverStarted ? t().emptyNew : t().emptyEnv({ name: props.app.name })}</Text>
-              </Show>
-            }
-          >
+      <Show
+        when={!keys.error() && (keys.data() !== null || keys.refreshing())}
+        fallback={<Failed text={t().loadFailed} onRetry={() => void keys.refresh()} />}
+      >
+        <Show when={active().length >= 2}>
+          <Notice tone="note" icon="refresh">
+            {t().rotation}
+          </Notice>
+        </Show>
+        <Show when={active().length === 0 && list().length > 0}>
+          <Text muted>{t().noneActive}</Text>
+        </Show>
+        <Show
+          when={current().length > 0 || keys.loading() || keys.refreshing()}
+          fallback={
+            <Show when={list().length === 0}>
+              <Text muted>{props.neverStarted ? t().emptyNew : t().emptyEnv({ name: props.app.name })}</Text>
+            </Show>
+          }
+        >
+          <Show when={!keys.loading() && !keys.refreshing()} fallback={<Loading rows={current().length || 2} lines={3} />}>
             <List label={t().active}>
               <For each={current()}>{(key) => <KeyRow key={key} />}</For>
             </List>
           </Show>
-          <Show when={revoked().length > 0}>
-            <Toggle
-              open={showRevoked()}
-              label={t().revokedList({ count: revoked().length })}
-              onToggle={() => setShowRevoked((open) => !open)}
-            />
-            <Show when={showRevoked()}>
+        </Show>
+        <Show when={revoked().length > 0}>
+          <Toggle
+            open={showRevoked()}
+            label={t().revokedList({ count: revoked().length })}
+            onToggle={() => setShowRevoked((open) => !open)}
+          />
+          <Show when={showRevoked()}>
+            <Show when={!keys.loading() && !keys.refreshing()} fallback={<Loading rows={revoked().length} lines={3} />}>
               <List label={t().revoked}>
                 <For each={revoked()}>{(key) => <KeyRow key={key} />}</For>
               </List>
@@ -343,42 +350,53 @@ export default function Keys(props: KeysProps) {
         >
           <Show when={tokenProblem()}>{(problem) => <Notice tone="bad">{problem()}</Notice>}</Show>
           <Show when={!tokens.error()} fallback={<Failed text={t().tokensFailed} onRetry={() => void tokens.refresh()} />}>
-            <Show when={(tokens.data()?.items.length ?? 0) > 0} fallback={<Text muted>{t().noTokens}</Text>}>
-              <List label={t().tokensTitle}>
-                <For each={tokens.data()?.items ?? []}>
-                  {(token) => (
-                    <Row
-                      icon="certificate"
-                      lines={[
-                        token.name,
-                        [
-                          token.tokenPrefix,
-                          token.expiresAt ? t().tokenExpires({ date: formatDate(token.expiresAt, context()) }) : t().tokenNoExpiry,
-                          token.lastUsedAt ? t().usedAt({ when: dates.formatTimeSpan(token.lastUsedAt, context()) }) : t().neverUsed,
-                        ].join(" · "),
-                      ]}
-                      marks={stateChip(tokenStatus(token))}
-                      end={
-                        <Show when={token.status !== "revoked"}>
-                          <Menu
-                            label={t().actionsFor({ name: token.name })}
-                            items={[{ icon: "key-off", label: t().revoke, danger: true, onClick: () => void revokeToken(token) }]}
-                          />
-                        </Show>
-                      }
-                    />
-                  )}
-                </For>
-              </List>
+            <Show
+              when={!tokens.loading() && !tokens.refreshing()}
+              fallback={<Loading rows={tokens.data()?.items.length || PER_PAGE} lines={2} />}
+            >
+              <Show when={(tokens.data()?.items.length ?? 0) > 0} fallback={<Text muted>{t().noTokens}</Text>}>
+                <List label={t().tokensTitle}>
+                  <For each={tokens.data()?.items ?? []}>
+                    {(token) => (
+                      <Row
+                        icon="certificate"
+                        lines={[
+                          token.name,
+                          [
+                            token.tokenPrefix,
+                            token.expiresAt ? t().tokenExpires({ date: formatDate(token.expiresAt, context()) }) : t().tokenNoExpiry,
+                            token.lastUsedAt ? t().usedAt({ when: dates.formatTimeSpan(token.lastUsedAt, context()) }) : t().neverUsed,
+                          ].join(" · "),
+                        ]}
+                        marks={stateChip(tokenStatus(token))}
+                        end={
+                          <Show when={token.status !== "revoked"}>
+                            <Menu
+                              label={t().actionsFor({ name: token.name })}
+                              items={[{ icon: "key-off", label: t().revoke, danger: true, onClick: () => void revokeToken(token) }]}
+                            />
+                          </Show>
+                        }
+                      />
+                    )}
+                  </For>
+                </List>
+              </Show>
             </Show>
             <Show when={(tokens.data()?.total ?? 0) > PER_PAGE}>
               <Bar
                 start={
                   <>
-                    <Button disabled={tokenPage() <= 1 || tokens.loading()} onClick={() => setTokenPage((page) => page - 1)}>
+                    <Button
+                      disabled={tokenPage() <= 1 || tokens.loading() || tokens.refreshing()}
+                      onClick={() => setTokenPage((page) => page - 1)}
+                    >
                       {t().previous}
                     </Button>
-                    <Button disabled={!tokens.data()?.hasNext || tokens.loading()} onClick={() => setTokenPage((page) => page + 1)}>
+                    <Button
+                      disabled={!tokens.data()?.hasNext || tokens.loading() || tokens.refreshing()}
+                      onClick={() => setTokenPage((page) => page + 1)}
+                    >
                       {t().next}
                     </Button>
                   </>

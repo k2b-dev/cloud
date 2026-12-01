@@ -779,6 +779,39 @@ test("budgets lead with the cost of 30 days, and the switch in the head turns ev
   expect((await write).postDataJSON()).toEqual(expect.objectContaining({ enabled: false, revision: 4 }));
 });
 
+test("the brake keeps SSR success and failure until requested, then loads in its three Facts rows", async () => {
+  for (const width of [1440, 390])
+    for (const state of ["normal", "brake-unavailable"]) {
+      let reads = 0;
+      let release = async () => {};
+      await page.route("**/api/admin/core/ai-quotas/background", (route) => {
+        reads += 1;
+        release = () => json(route, { used: 12.4, reserved: 0, unknown: 0, stoppedAt: null });
+      });
+      try {
+        await goto(`sec=budgets&rule=brake&state=${state}`, width);
+        await settled(page);
+        expect(reads).toBe(0);
+        const section = main()
+          .locator('[data-k2-part="Section"]')
+          .filter({ has: page.getByText("Last 24 hours", { exact: true }) });
+        const facts = section.locator('[data-k2-part="Facts"]');
+        const before = state === "normal" ? (await facts.boundingBox())!.height : undefined;
+        if (state === "normal") await section.getByRole("button", { name: "Refresh", exact: true }).click();
+        else await section.locator('[data-k2-part="Failed"]').getByRole("button").click();
+        await section.locator('[data-k2-part="Facts"][aria-busy="true"]').waitFor();
+        expect(reads).toBe(1);
+        expect(await facts.locator("dt").count()).toBe(3);
+        if (before !== undefined) expect(Math.abs((await facts.boundingBox())!.height - before)).toBeLessThanOrEqual(1);
+        await release();
+        await section.locator('[data-k2-part="Facts"]:not([aria-busy])').waitFor();
+      } finally {
+        await page.unroute("**/api/admin/core/ai-quotas/background");
+      }
+    }
+  expect(errors).toEqual([]);
+});
+
 for (const status of [403, 409, 500])
   test(`releasing the background brake names why HTTP ${status} refused it`, async () => {
     await page.route("**/api/admin/core/ai-quotas/background/release", (route) => json(route, { message: "test" }, status));

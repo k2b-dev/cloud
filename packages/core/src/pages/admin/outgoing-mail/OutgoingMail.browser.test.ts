@@ -35,6 +35,34 @@ afterAll(async () => {
   fixture?.close();
 });
 
+test("the SSR send log makes no hydration GET and preserves its table shape during refresh", async () => {
+  const reads: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "GET" && /\/api\/admin\/core\/outgoing-mail\/messages/.test(request.url())) reads.push(request.url());
+  });
+  await goto("/admin/outgoing-mail/log?message=aaaaaaaa-0000-4000-8000-000000000002");
+  const table = page.locator("table");
+  const count = await table.locator("tbody tr").count();
+  const height = (await table.boundingBox())!.height;
+  expect(reads).toEqual([]);
+  let release = async () => {};
+  await page.route("**/api/admin/core/outgoing-mail/messages?*", (route) => {
+    release = () => route.continue();
+  });
+  try {
+    await button("Cancel mail").click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Cancel mail", exact: true }).click();
+    await table.locator("tbody tr[data-loading]").first().waitFor();
+    expect(await table.getAttribute("aria-busy")).toBe("true");
+    expect(await table.locator("tbody tr[data-loading]").count()).toBe(count);
+    expect(Math.abs((await table.boundingBox())!.height - height)).toBeLessThanOrEqual(1);
+  } finally {
+    await release();
+  }
+  await page.waitForFunction(() => document.querySelector('table[aria-busy="true"]') === null);
+  expect(errors).toEqual([]);
+}, 30_000);
+
 test("every section keeps the v2 rules at every width, with no loader in the first picture", async () => {
   for (const path of [
     "/admin/outgoing-mail",

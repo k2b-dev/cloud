@@ -81,7 +81,7 @@ export function VariantDialog(props: {
   };
   const usage = query.create({
     source: () => props.variant?.id,
-    enabled: () => !!props.variant,
+    enabled: () => props.open && !!props.variant,
     load: async (id, { abortSignal }) =>
       id
         ? (
@@ -244,8 +244,22 @@ export function VariantDialog(props: {
           />
         )}
       </Show>
-      <Show when={(slots() ?? []).length > 0}>
-        <Notice tone="note">{t().variantInUse({ p: (slots() ?? []).map((slot) => aiSlotLabel(t(), slot)).join(", ") })}</Notice>
+      <Show when={usage.loading() || usage.refreshing() || (slots() ?? []).length > 0}>
+        <Facts
+          loading={usage.loading() || usage.refreshing()}
+          items={[
+            {
+              label: t().delUsedAs,
+              value: slots()?.length
+                ? t().variantInUse({
+                    p: slots()!
+                      .map((slot) => aiSlotLabel(t(), slot))
+                      .join(", "),
+                  })
+                : "",
+            },
+          ]}
+        />
       </Show>
       <Show when={usage.error()}>
         <Notice tone="bad" primary={{ label: t().retry, onClick: () => void usage.refresh() }}>

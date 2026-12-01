@@ -16,7 +16,6 @@ import {
   Field,
   Inline,
   Input,
-  Loading,
   type NavProps,
   Notice,
   Pane,
@@ -126,10 +125,6 @@ const Usage = (props: { t: StorageAreaMessages; id: string; onLoaded?: (usage: S
     if (usage.data()) props.onLoaded?.(usage.data()!);
     else if (usage.error()) props.onLoaded?.(null);
   });
-  const ready = () => {
-    const value = state();
-    return typeof value === "object" ? value : undefined;
-  };
   return (
     <Section
       icon="folders"
@@ -138,25 +133,33 @@ const Usage = (props: { t: StorageAreaMessages; id: string; onLoaded?: (usage: S
       actions={state() === "idle" ? [{ label: props.t.usageShow, icon: "eye", onClick: () => void load() }] : undefined}
     >
       <Switch>
-        <Match when={state() === "loading"}>
-          <Loading rows={1} />
-        </Match>
         <Match when={state() === "failed"}>
           <Failed text={props.t.usageFailed} onRetry={() => void load()} />
         </Match>
-        <Match when={ready()}>
-          {(usage) => (
-            <Show when={usage().packages.length > 0} fallback={<Text muted>{props.t.usageNone}</Text>}>
-              <Inline>
-                <For each={usage().packages}>{(name) => <Chip tag>{name}</Chip>}</For>
-                <Show when={usage().truncated}>
-                  <Text type="meta" muted>
-                    {props.t.usageMore}
-                  </Text>
-                </Show>
-              </Inline>
-            </Show>
-          )}
+        <Match when={requested() && !usage.error()}>
+          <Facts
+            loading={usage.loading() || usage.refreshing()}
+            items={[
+              {
+                label: props.t.usage,
+                value: (
+                  <Show
+                    when={(usage.data()?.packages.length ?? 0) > 0}
+                    fallback={usage.data() ? <Text muted>{props.t.usageNone}</Text> : ""}
+                  >
+                    <Inline>
+                      <For each={usage.data()?.packages}>{(name) => <Chip tag>{name}</Chip>}</For>
+                      <Show when={usage.data()?.truncated}>
+                        <Text type="meta" muted>
+                          {props.t.usageMore}
+                        </Text>
+                      </Show>
+                    </Inline>
+                  </Show>
+                ),
+              },
+            ]}
+          />
         </Match>
       </Switch>
       <Text type="meta" muted>

@@ -483,7 +483,7 @@ function BudgetDetail(props: { config: AiBudgetConfig; rule: string; models: Mod
             change={(next) => setConfig({ ...config(), ...next })}
             disabled={saving()}
             canRelease={!dirty()}
-            initial={props.brake}
+            initial={props.brake ?? null}
           />
         }
       >
