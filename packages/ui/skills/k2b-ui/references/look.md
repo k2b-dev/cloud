@@ -98,9 +98,11 @@ exceptions. It is the only figure of its size on the screen.
 - Below, after a quiet line: the exceptions, each as "● number word ·
   who" (a state dot, the number bold, the word, the meta). Only real
   exceptions; never their own rows or cards.
-- Band: 18 px above, 14 px below, 20 px edge; 14 px between its rows and
+- Mockup hero: 16 px above, 12 px below, 20 px edge; 14 px between its rows and
   32 px between figure and chart. On the phone figure, chart and
-  exceptions stand one under the other.
+  exceptions stand one under the other. This is a mockup rule: the current
+  `Band` primitive uses 12/12 padding; `Figures` uses 16/16. Report that
+  port gap rather than claim either primitive supplies 16/12.
 
 Pick the figure from the brief: the count or amount a person acts on, not
 the size of the table.
@@ -264,13 +266,27 @@ The primitives draw two lines. Do not add your own.
   `@k2b/ui` has it) separates rows of a list or table.
 - No lines between the columns of a table, and never two lines at one
   edge.
-- Air carries the same hierarchy. Against a list `Row`'s padding (rule 4),
-  a group head has 16 px above it, 6 px to its first row, and its
-  own weight (row type in 600, its count quiet beside it). A section in a
-  detail keeps the values of rule 9 (its head row of `--k2-h-status` gives the same
-  step). The first row
-  under a head has no line. A screen whose heads and rows part with the same
-  line and the same air reads flat, however tidy it is.
+- Air carries the same hierarchy, measured **text edge to text edge**:
+  last row text bottom → head text top is at least **1.5 ×** the median
+  row text bottom → next row text top; head text bottom → first row text
+  top is at most **0.75 ×** that row gap. Use the first and last visible
+  text lines, including a row's meta line, never its padding box. Compare
+  adjacent rows within a group; the first head has no preceding-row test.
+- Example with 8 px-padded `Row`s: row gap 20 px, before-head
+  gap 32 px (1.60 ×), after-head gap 12 px (0.60 ×): both pass.
+  Example with 44 px centred-text table rows and 17 px text boxes: row
+  gap 27 px, before-head gap 41 px (1.52 ×), after-head gap 18 px
+  (0.67 ×): both pass. The same padding does not give the same ratio.
+- Keep mockup group heads **43 px high**, the normal one-line `ListGroup`
+  box (16 + 20 + 6 + 1 px). Place the text within that fixed box to meet
+  the ratios; taller rows may need more space before the box. Its title
+  uses row type in 600, its count quiet beside it. An action is a quiet
+  text link on the same baseline; no button or hint line inside the head.
+  The current primitive has no fixed-height or action prop and makes the
+  first head 38 px; name these port gaps. Sections follow rule 9.
+  The first row under a head has no line.
+- A **detail sub-head**, inside a detail column's section, has 16 px above
+  and 4 px below. It is not another section head or a hint inside one.
 
 ### 7. Colour only for problems
 
@@ -303,6 +319,12 @@ Numbers use tabular figures. A count is meta text, never a heading.
   head (28 px) with no vertical inset and row type in 600. Facts as a
   grid with a 116 px label column (104 px on the phone), 8 px between
   rows, 16 px between label and value; feed entries 7 px above and below.
+- The requested uniform section head is 13/600 in a 52 px row in main
+  and context columns. The primitives differ: main is 14/600 with a 52 px
+  minimum and 8 px top inset; context is 13/600 with a 28 px minimum,
+  no head inset and 12/4 section padding. The starter follows these
+  primitive values; report the uniform-head gap when porting. Long titles
+  grow primitive heads; the fixed 43 px rule above is for list group heads.
 - Text edge 20 px, 16 px on the phone.
 - More information per screen than a classic admin page, but each fact
   once.
@@ -346,6 +368,13 @@ names such as "Weitere Teams". A group has only its label: no description
 under it, no visible action word. Use `action: { label, icon, href }`
 (or `{ label, items }` for its "…"): an icon button whose label is its
 accessible name and tooltip.
+
+One short hint line under a **nav entry** is allowed where its domain
+needs it, such as "Dokumente, die wir schreiben"; never a description
+paragraph. In the mockup it is a quiet 12px/16px second line of that entry.
+Port with `NavItem hint` from the release after #5059; the current type
+has no `hint` prop. Group-level description lines and worded group actions
+stay forbidden.
 
 A fold starts open while one of its descendants is current, at any depth,
 including in server markup. Show that in a mockup with the active child

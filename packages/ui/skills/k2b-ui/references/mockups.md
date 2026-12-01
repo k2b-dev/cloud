@@ -64,13 +64,25 @@ A mockup ports mechanically when it already speaks the library's language.
   heads `data-v2="ListGroup"`, its rows `data-v2="Row"`, which the rhythm
   check of `shoot.mjs` reads): the port swaps
   exactly those and keeps the rest as markup.
+- **Text-edge rhythm.** Marked heads keep a fixed 43 px box (the normal
+  one-line `ListGroup` size), with only quiet text-link actions, no button
+  or hint inside. `shoot.mjs` measures visible first/last text lines:
+  before a head ≥ 1.5 × the median gap between adjacent rows in a group,
+  after it ≤ 0.75 ×; heads in one list differ by at most 1 px. The same
+  rule covers padded rows and centred 44 px table rows (look rule 6).
+  Detail sub-heads use 16/4 spacing; hero padding is 16/12. Section heads
+  use the actual main/context primitive values, with their differences
+  from the requested uniform 13/600, 52 px head named in look rule 9.
 - **Marks for large-app checks.** Mark the frame `data-v2="Workspace"`,
   content columns `data-v2="Pane"` (also `"Pane detail"`), and the phone
   head `data-v2="Bar head"`. Menu, short location and `data-v2="Tabs"`
   share that one 44 px row, as in the starter; do not stack a second bar.
   Mark navigation `data-v2="Nav"`, each entry (including a fold's toggle
   and children) `data-v2="Nav.Item"`; an optional `"Nav.Label"` wraps its
-  name, `"Nav.Count"` its count. `shoot.mjs` warns on repeated names in
+  name, `"Nav.Count"` its count. A short domain hint may be a quiet 12/16
+  second line marked `"Nav.Hint"` (port: `NavItem hint` from the release
+  after #5059); no paragraph or group description/worded action.
+  `shoot.mjs` warns on repeated names in
   one nav, including hidden entries and ignoring counts and icons.
   Mark an amount chip `data-v2="Chip amount=in"` or `"Chip amount=out"`:
   inside a `tr` or `data-v2="Row"` in a `table` / `data-v2="Table"` it

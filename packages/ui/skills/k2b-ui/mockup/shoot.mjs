@@ -64,7 +64,7 @@ try {
           continue;
         }
         // rhythm (references/gold.md, point 6): in a list, the group heads (marked data-v2="ListGroup") must part with a
-        // visibly stronger line than its rows (data-v2="Row") and have clearly more air above them. Colours go through a
+        // visibly stronger line than its rows (data-v2="Row"), text-edge ratios and equal head heights. Colours go through a
         // canvas, composited on the list's surface, so oklab(), color() and alpha count as they are seen.
         const rhythm = await page.evaluate(() => {
           const canvas = document.createElement("canvas");
@@ -94,18 +94,42 @@ try {
             return (Math.max(line, back) + 0.05) / (Math.min(line, back) + 0.05);
           };
           const findings = [];
+          const visible = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+          // Range boxes describe the rendered text, including wrapped and bidi lines. Ignore non-text marks and
+          // hidden loading placeholders; do not infer text edges from a row's padding or its element box.
+          const textEdges = (element) => {
+            const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+            const boxes = [];
+            while (walker.nextNode()) {
+              const node = walker.currentNode;
+              const parent = node.parentElement;
+              if (
+                !node.textContent.trim() ||
+                !visible(parent) ||
+                parent.closest('svg, .ti, .mk, .av, [aria-hidden="true"], [data-v2^="Mark"], [data-v2^="Avatar"]')
+              )
+                continue;
+              const range = document.createRange();
+              range.selectNodeContents(node);
+              boxes.push(...[...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0));
+            }
+            return boxes.length ? { top: Math.min(...boxes.map((r) => r.top)), bottom: Math.max(...boxes.map((r) => r.bottom)) } : null;
+          };
           const lists = new Set([...document.querySelectorAll('[data-v2^="ListGroup"]')].map((head) => head.parentElement));
           for (const list of lists) {
-            if (!list.checkVisibility()) continue;
+            if (!visible(list)) continue;
             const surface = surfaceOf(list);
             const read = (selector) =>
-              [...list.querySelectorAll(`:scope > ${selector}`)]
-                .filter((element) => element.checkVisibility())
-                .map((element) => {
-                  const style = getComputedStyle(element);
-                  const lined = Number.parseFloat(style.borderTopWidth) >= 0.5 && style.borderTopStyle !== "none";
-                  return { weight: lined ? seen(style.borderTopColor, surface) : null, air: Number.parseFloat(style.paddingTop) };
-                });
+              [...list.querySelectorAll(`:scope > ${selector}`)].filter(visible).map((element) => {
+                const style = getComputedStyle(element);
+                const lined = Number.parseFloat(style.borderTopWidth) >= 0.5 && style.borderTopStyle !== "none";
+                return {
+                  element,
+                  weight: lined ? seen(style.borderTopColor, surface) : null,
+                  text: textEdges(element),
+                  height: element.getBoundingClientRect().height,
+                };
+              });
             const heads = read('[data-v2^="ListGroup"]');
             const rows = read('[data-v2^="Row"]');
             if (!heads.length || !rows.length) continue;
@@ -116,10 +140,39 @@ try {
               findings.push(
                 `in "${name}" the group heads do not part with a visibly stronger line than the rows; heads take the clear line (--k2-line), rows the quiet one (--k2-line-subtle)`,
               );
-            const headAir = Math.max(...heads.map((h) => h.air));
-            const rowAir = Math.max(...rows.map((r) => r.air));
-            if (headAir < 1.5 * rowAir)
-              findings.push(`in "${name}" a group head has hardly more air above it than a row; give it clearly more (16 px against 8 px)`);
+            const heights = heads.map((head) => head.height);
+            if (Math.max(...heights) - Math.min(...heights) > 1)
+              findings.push(
+                `in "${name}" group head heights differ by ${(Math.max(...heights) - Math.min(...heights)).toFixed(2)} px (${heights.map((height) => height.toFixed(2)).join(", ")}); keep one fixed height, with quiet text-link actions only`,
+              );
+            const byElement = new Map([...heads, ...rows].map((part) => [part.element, part]));
+            const gaps = rows
+              .flatMap((row) => {
+                const next = byElement.get(row.element.nextElementSibling);
+                return row.text && next?.text && next.element.dataset.v2.startsWith("Row") ? [next.text.top - row.text.bottom] : [];
+              })
+              .filter((gap) => gap > 0)
+              .sort((a, b) => a - b);
+            if (!gaps.length) continue;
+            const middle = Math.floor(gaps.length / 2);
+            const rowGap = gaps.length % 2 ? gaps[middle] : (gaps[middle - 1] + gaps[middle]) / 2;
+            for (const head of heads) {
+              if (!head.text) continue;
+              const before = byElement.get(head.element.previousElementSibling);
+              const after = byElement.get(head.element.nextElementSibling);
+              const title = head.element.textContent.trim().replace(/\s+/g, " ").slice(0, 60);
+              for (const [side, row, gap, limit] of [
+                ["before", before, before?.text ? head.text.top - before.text.bottom : null, 1.5],
+                ["after", after, after?.text ? after.text.top - head.text.bottom : null, 0.75],
+              ]) {
+                if (!row?.element.dataset.v2.startsWith("Row") || gap === null) continue;
+                const ratio = gap / rowGap;
+                if (side === "before" ? ratio < limit : ratio > limit)
+                  findings.push(
+                    `in "${name}" ${side} head "${title}" text gap ${gap.toFixed(2)} px / median row text gap ${rowGap.toFixed(2)} px = ${ratio.toFixed(2)}×; require ${side === "before" ? "≥" : "≤"} ${limit}×`,
+                  );
+              }
+            }
           }
           return findings;
         });
@@ -234,7 +287,8 @@ try {
               if (entry.closest('[data-v2="Nav"], [data-v2^="Nav "]') !== nav) continue;
               const label = entry.querySelector('[data-v2="Nav.Label"]');
               const copy = (label ?? entry).cloneNode(true);
-              for (const extra of copy.querySelectorAll('[data-v2^="Nav.Count"], [aria-hidden="true"], .ti, svg')) extra.remove();
+              for (const extra of copy.querySelectorAll('[data-v2^="Nav.Count"], [data-v2="Nav.Hint"], [aria-hidden="true"], .ti, svg'))
+                extra.remove();
               const name = copy.textContent.trim().replace(/\s+/g, " ").toLowerCase();
               if (name && names.has(name)) findings.push(`repeated nav entry "${name}"; give every entry a unique name, also inside folds`);
               names.add(name);
