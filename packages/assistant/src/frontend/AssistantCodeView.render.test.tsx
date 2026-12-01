@@ -67,7 +67,7 @@ describe("My apps & automations", () => {
     const html = apps("normal", "de");
     const text = visible(html);
     for (const part of [
-      "Meine Apps & Automationen",
+      "Code",
       "Dein Code läuft als du, mit deinen Rechten und nicht mehr.",
       "Im Chat erstellen",
       "Heute",
@@ -125,7 +125,7 @@ describe("My apps & automations", () => {
   test("English names the same parts", () => {
     const text = visible(apps("normal", "en"));
     for (const part of [
-      "My apps & automations",
+      "Code",
       "Your Code runs as you, with your rights and no more.",
       "Create in chat",
       "Today",

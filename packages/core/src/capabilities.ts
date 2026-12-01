@@ -74,7 +74,16 @@ import { startCodeRun } from "./code/scheduling";
 import { codeSchedulingContracts } from "./code/scheduling-contracts";
 import { codeSecretContracts } from "./code/secret-contracts";
 import { deleteCodeSecret, listCodeSecrets, reviewCodeSecretDeletion, setCodeSecret } from "./code/secrets";
-import { countOwnCodeRuns, listCodes, lockCodeForEdit, readCode, readCodeRun, readCodeRunEntries, readCodeVersion } from "./code/store";
+import {
+  countCodeRunDays,
+  countOwnCodeRuns,
+  listCodes,
+  lockCodeForEdit,
+  readCode,
+  readCodeRun,
+  readCodeRunEntries,
+  readCodeVersion,
+} from "./code/store";
 import { readCodeVersionCards } from "./code/version-cards";
 import { codeVersionContracts } from "./code/version-contracts";
 import {
@@ -844,6 +853,15 @@ export const aiCapabilities = defineCapabilities({
       ...codeAutomationContracts.list,
       openWorld: false,
       run: (input, context) => runCodeQuery(context, (ctx) => listCodeAutomations(input, ctx)),
+    },
+    "code.run.days": {
+      title: "Count a Code's runs per day",
+      description: "Count succeeded and failed runs of one readable Code per local day, at most 30 days up to today.",
+      ...codeQueryContracts.runDays,
+      openWorld: false,
+      // The chart of a Code page; Code itself never needs it, so it stays out of the Code SDK and its tool budget.
+      code: false,
+      run: (input, context) => runCodeQuery(context, (ctx) => countCodeRunDays(input, ctx)),
     },
     "code.run.count": {
       title: "Count own Code runs",
