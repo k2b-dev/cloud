@@ -556,6 +556,27 @@ test("a button with a person draws the avatar it was given in place of its symbo
   expect(markup).not.toContain("ti-user");
 });
 
+// A card's deeds stand in `Tools` on the server's page already, so v2.css draws them small before the page wakes.
+test("Tools sends its place and the buttons and menus it holds in the server's markup", async () => {
+  const { Button } = await import("./button");
+  const { Menu } = await import("./menu");
+  const { Tools } = await import("./content");
+  const markup = renderToString(() =>
+    createComponent(Tools, {
+      get children() {
+        return [
+          createComponent(Button, { icon: "pencil", label: "Karte bearbeiten" }),
+          createComponent(Menu, { label: "Weitere Aktionen", items: [{ label: "Kopieren" }] }),
+        ];
+      },
+    }),
+  );
+  expect(markup).toMatch(/^<span class="k2-tools" data-k2-part="Tools"[^>]*>/);
+  expect(markup).toContain('aria-label="Karte bearbeiten"');
+  expect(markup).toContain('aria-label="Weitere Aktionen"');
+  expect(markup.match(/class="k2-btn/g)?.length).toBe(2);
+});
+
 test("a field that takes the focus says so in the server's markup, so the first page already has it there", () => {
   const markup = renderToString(() => createComponent(Input, { autofocus: true, value: "" }));
   expect(markup).toMatch(/<input[^>]* autofocus[ >=]/);
