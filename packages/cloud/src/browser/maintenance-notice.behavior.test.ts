@@ -85,7 +85,7 @@ else {
     expect(settled).toBe(false);
     expect(notices()).toHaveLength(1);
     expect(notices()[0]).toContain("Wartungsmodus aktiv");
-    expect(notices()[0]).toContain("Deine Eingaben bleiben hier. Speichern und Senden ist nach der Wartung möglich.");
+    expect(notices()[0]).toContain("Speichern ist nach der Wartung möglich.");
 
     // Still on: the read keeps waiting and nothing else is sent.
     await check();
@@ -101,7 +101,7 @@ else {
     // The same toast now says that it is over; the page did not reload.
     expect(notices()).toHaveLength(1);
     expect(notices()[0]).toContain("Wartung beendet");
-    expect(notices()[0]).toContain("Du kannst jetzt wieder speichern und senden.");
+    expect(notices()[0]).toContain("Du kannst jetzt wieder speichern.");
   });
 
   test("an action is blocked with its reason and never sent again on its own", async () => {

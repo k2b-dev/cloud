@@ -43,10 +43,10 @@ const expected: Record<MaintenanceNoticeScenario, string[]> = {
   vorher: [],
   "app-updating": [
     "Mail wird gerade aktualisiert",
-    "Deine Eingaben bleiben hier. Speichern und Senden ist nach der Aktualisierung möglich.",
+    "Speichern ist nach der Aktualisierung möglich.",
   ],
-  maintenance: ["Wartungsmodus aktiv", "Deine Eingaben bleiben hier. Speichern und Senden ist nach der Wartung möglich."],
-  done: ["Aktualisierung abgeschlossen", "Du kannst jetzt wieder speichern und senden."],
+  maintenance: ["Wartungsmodus aktiv", "Speichern ist nach der Wartung möglich."],
+  done: ["Aktualisierung abgeschlossen", "Du kannst jetzt wieder speichern."],
   "bypass-admin": ["Wartungsmodus aktiv", "Nur du siehst die Cloud.", "Wartung beenden"],
 };
 
