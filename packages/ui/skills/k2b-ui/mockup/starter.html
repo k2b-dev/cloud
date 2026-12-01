@@ -33,7 +33,7 @@
       --app-soft: color-mix(in srgb, var(--app) 32%, var(--k2-surface));
       --figure: var(--k2-t-figure, 600 30px/34px var(--k2-font));
       --mono: var(--k2-font-mono, "IBM Plex Mono", ui-monospace, monospace);
-      --line-soft: var(--k2-line-subtle, color-mix(in srgb, var(--k2-line) 55%, var(--k2-surface)));
+      --line-soft: var(--k2-line-subtle, var(--k2-n100));
       margin: 0;
       background: var(--k2-canvas);
       color: var(--k2-text);
@@ -73,7 +73,7 @@
     .spark small { font: var(--k2-t-meta); color: var(--k2-subtle); white-space: nowrap; }
     .sum > div { flex: 1; min-width: 0; }
     /* the exceptions: one line each, "● N word · who", under the statement */
-    .exc { padding: 0 var(--k2-edge) 10px; border-bottom: 1px solid var(--k2-line); display: grid; gap: 4px; font: var(--k2-t-row); }
+    .exc { padding: 0 var(--k2-edge) 10px; display: grid; gap: 4px; font: var(--k2-t-row); }
     .exc .st { font: var(--k2-t-row); font-weight: 500; }
     .exc span:last-child { color: var(--k2-subtle); }
     /* an icon button: 32 px, quiet, the deed in its label for assistive technology */
@@ -83,7 +83,8 @@
     .drawer { display: none; margin-left: -8px; }
     .addr { overflow-wrap: anywhere; }
     .sum small { font: var(--k2-t-meta); color: var(--k2-subtle); }
-    .tools { display: flex; align-items: center; gap: 8px; height: var(--k2-h-bar, 40px); padding: 0 var(--k2-edge); border-bottom: 1px solid var(--line-soft); font: var(--k2-t-meta); color: var(--k2-subtle); }
+    /* the list's head is one block (statement, exceptions, toolbar): no line inside it, one clear line under it */
+    .tools { display: flex; align-items: center; gap: 8px; height: var(--k2-h-bar, 40px); padding: 0 var(--k2-edge); border-bottom: 1px solid var(--k2-line); font: var(--k2-t-meta); color: var(--k2-subtle); }
     .tools .end { margin-left: auto; color: var(--k2-text-2); }
     .rows { overflow: auto; }
     /* a row: its sign, then two lines that each keep their own end, so line 2 never squeezes the name */
@@ -91,6 +92,12 @@
     .row .l { grid-column: 2; display: flex; align-items: baseline; gap: 12px; min-width: 0; }
     .row .l > :first-child { flex: 1; min-width: 0; }
     .row:first-child { border-top: 0; }
+    /* rhythm in two steps: a row parts from the next with the quiet line and 9 px; a group parts with the clear line,
+       16 px of air before its head and the head's own weight; the first row under a head has no line */
+    .ghead { display: flex; align-items: baseline; gap: 8px; padding: 16px var(--k2-edge) 6px; border-top: 1px solid var(--k2-line); font: var(--k2-t-row); font-weight: 600; }
+    .ghead:first-child { border-top: 0; padding-top: 12px; }
+    .ghead em { font: var(--k2-t-meta); font-style: normal; color: var(--k2-subtle); font-variant-numeric: tabular-nums; }
+    .ghead + .row { border-top: 0; }
     .row .mk { grid-row: span 2; align-self: start; margin-top: 1px; }
     .row .t { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .row .m { font: var(--k2-t-meta); color: var(--k2-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -158,12 +165,12 @@
     .next time { font-variant-numeric: tabular-nums; color: var(--k2-text-2); }
     .next b { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .next li > span:last-child { font: var(--k2-t-meta); color: var(--k2-subtle); }
+    body[data-state="loading"] .ghead em { color: transparent; background: var(--k2-n100); border-radius: 4px; }
     body[data-state="loading"] .row :is(.t, .m, .when, .st) { color: transparent; background: var(--k2-n100); border-radius: 4px; }
     body[data-state="loading"] .row .st::before, body[data-state="loading"] .detail .st::before { visibility: hidden; }
     /* loading: everything that waits for data keeps its shape; the frame and the labels stay */
     body:is([data-state="empty"], [data-state="failed"]) .exc { display: none; }
     body[data-state="failed"] .spark { visibility: hidden; }
-    body:is([data-state="empty"], [data-state="failed"]) .sum { border-bottom: 1px solid var(--k2-line); }
     body[data-state="loading"] .spark i { background: var(--k2-n100); }
     body[data-state="loading"] :is(.sec h2 em, .hero, .sum b, .sum small, .exc .st, .exc span, .tools span:first-child, .nav b, .ohead h1, .ohead .meta, .facts dd, .sec p, .log p, .log time, .kv dd) {
       color: transparent; background: var(--k2-n100); border-radius: 4px; width: fit-content; max-width: 100%; }
@@ -349,17 +356,28 @@
     }
     $("count").textContent = !ready ? "nicht geladen" : `${n(data.total)} offen · älteste zuerst`;
 
-    // rows: each line keeps its own end, so the second line never squeezes the name; a missing field says so
+    // rows in groups, each group under its head with its count: the rhythm of the list (see the CSS above); a row's
+    // two lines each keep their own end, so the second line never squeezes the name; a missing field says so
+    const groups = [
+      ["Heute antworten", (x) => x.today && !x.waiting],
+      ["In Arbeit", (x) => !x.today && !x.waiting],
+      ["Wartet auf Kunde", (x) => x.waiting],
+    ];
     if (ready)
-      data.rows.forEach((x, i) => {
+      for (const [title, holds] of groups) {
+        const rows = data.rows.filter(holds);
+        if (!rows.length) continue;
+        $("rows").append(el("li", { className: "ghead" }, title, el("em", {}, n(rows.length))));
+        rows.forEach((x) => {
         const s = stateOf(x);
         $("rows").append(
-          el("li", { className: "row", ...(i === 0 ? { ariaCurrent: "true" } : {}) },
+          el("li", { className: "row", ...(x === data.rows[0] ? { ariaCurrent: "true" } : {}) },
             mark(x.team),
             el("span", { className: "l" }, el("span", { className: "t" }, x.title), el("span", { className: "when" }, x.when)),
             el("span", { className: "l" }, el("span", { className: "m" }, `${x.customer ?? "ohne Kunde"} · ${x.team}`), el("span", { className: `st ${s.tone}` }, s.word))),
         );
-      });
+        });
+      }
 
     // the open entry is the first row; its head says what the row says
     const open = ready ? data.rows[0] : undefined;

@@ -178,6 +178,11 @@ The primitives draw two lines. Do not add your own.
   `@k2b/ui` has it) separates rows of a list or table.
 - No lines between the columns of a table, and never two lines at one
   edge.
+- Air carries the same hierarchy: a row has 9 px above and below its text;
+  a group or section head has 16 px above it, 6 px to its first row, and
+  its own weight (row type in 600, its count quiet beside it). The first row
+  under a head has no line. A screen whose heads and rows part with the same
+  line and the same air reads flat, however tidy it is.
 
 ### 7. Colour only for problems
 
