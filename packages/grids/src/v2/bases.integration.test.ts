@@ -4,6 +4,11 @@ import { type ServiceAccount, ServiceAccountSchema, type User } from "@k2b/cloud
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { GridsBase } from "../engine/base";
+import { anna as engineAnna, frozenClock } from "../engine/engine.test-fixture";
+import type { BaseSchema, Field } from "../engine/model";
+import { applySchema, currentBackup } from "../engine/schema-change";
+import { GridsDbError } from "../engine/store";
 import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess, listBaseAccess, revokeBaseAccess, updateBaseAccess } from "./access";
 import { createBase, deleteBase, getBase, listBases, renameBase } from "./bases";
@@ -121,6 +126,122 @@ describe("Grids v2 base directory", () => {
     const store = await new PlatformHost(async () => 1_048_576).open(base.data.id);
     await expect(store.query("SELECT 1")).rejects.toThrow();
   });
+
+  baseTest("backup copies: every one is known, cleanups converge to one, and a lost reply after the commit is no failure", async () => {
+    const created = await createBase({ name: "Sicherung" }, anna.caller);
+    if (!created.ok) throw new Error(created.error.message);
+    const id = created.data.id;
+    const host = new PlatformHost(async () => 1_048_576);
+    const base = await GridsBase.open(await host.open(id), frozenClock());
+    const note = { name: "note", type: "text" } as const;
+    const items = (...fields: Field[]): BaseSchema => ({
+      version: base.schema.version,
+      tables: [{ name: "item", label: "Items", fields, rules: {} }],
+    });
+    const apply = (target: GridsBase, next: BaseSchema) =>
+      applySchema(target, engineAnna, next, { expectVersion: next.version, backupName: `v${next.version + 1}` });
+    const notes = async (name: string) => (await (await host.open(name)).query("SELECT note FROM item")).map((row) => row.note);
+    await apply(base, items({ name: "title", type: "text" }, note));
+    await base.insert(engineAnna, "item", { title: "eins", note: "weg" });
+    // Three changes that remove data, no cleanup in between: three copies, all of them known.
+    const first = await apply(base, items({ name: "title", type: "text" }));
+    await apply(base, items({ name: "title", type: "text" }, note));
+    await apply(base, items({ name: "title", type: "text" }));
+    await apply(base, items({ name: "title", type: "text" }, note));
+    await apply(base, items({ name: "title", type: "text" }));
+    expect(await notes(first.backup!)).toEqual(["weg"]);
+    expect((await host.copies(id)).length).toBe(3);
+    // A cleanup that may remove one copy at a time still ends with exactly the current backup.
+    await host.cleanBackups(id, 1);
+    expect((await host.copies(id)).length).toBe(2);
+    await host.cleanBackups(id, 1);
+    await host.cleanBackups(id, 1);
+    expect(await host.copies(id)).toHaveLength(1);
+    await apply(base, items({ name: "title", type: "text" }, note));
+
+    // A change whose outcome cannot be read keeps its copy; the listing still names it, and a cleanup takes it.
+    const real = await host.open(id);
+    const unreadable = await GridsBase.open(
+      {
+        name: real.name,
+        query: (sql, params) =>
+          sql.includes("FROM grids_migrations WHERE version")
+            ? Promise.reject(new GridsDbError("probe", "unavailable"))
+            : real.query(sql, params),
+        exportFile: () => real.exportFile(),
+        duplicate: (target) => real.duplicate(target),
+        transaction: (statements) =>
+          statements.some((s) => s.sql.includes("INSERT INTO grids_migrations"))
+            ? Promise.reject(new GridsDbError("probe", "unavailable"))
+            : real.transaction(statements),
+      },
+      frozenClock(),
+    );
+    const removeNote = items({ name: "title", type: "text" });
+    await expect(apply(unreadable, removeNote)).rejects.toThrow("probe");
+    expect((await host.copies(id)).length).toBe(2);
+    await host.cleanBackups(id);
+    expect(await host.copies(id)).toHaveLength(1);
+
+    // A reply lost after the commit: the change is done, nothing after it can fail it.
+    const lostReply = await GridsBase.open(
+      {
+        name: real.name,
+        query: (sql, params) => real.query(sql, params),
+        exportFile: () => real.exportFile(),
+        duplicate: (target) => real.duplicate(target),
+        transaction: async (statements) => {
+          const results = await real.transaction(statements);
+          if (statements.some((s) => s.sql.includes("INSERT INTO grids_migrations"))) throw new GridsDbError("reply lost", "unavailable");
+          return results;
+        },
+      },
+      frozenClock(),
+    );
+    const second = await apply(lostReply, removeNote);
+    expect(await notes(second.backup!)).toEqual([null]);
+    await host.cleanBackups(id);
+    expect(await host.copies(id)).toEqual([second.backup!]);
+
+    // A reply lost after the commit, and the probe for it cannot read: the outcome is unknown, so the change fails.
+    // It did commit, so its report names its copy, and that is the copy a cleanup keeps.
+    const current = await GridsBase.open(real, frozenClock());
+    await apply(current, { ...items({ name: "title", type: "text" }, note), version: current.schema.version });
+    await current.insert(engineAnna, "item", { title: "zwei", note: "bleibt" });
+    const blind = await GridsBase.open(
+      {
+        name: real.name,
+        query: (sql, params) =>
+          sql === "SELECT count(*) AS n FROM grids_migrations WHERE version = ?"
+            ? Promise.reject(new GridsDbError("probe", "unavailable"))
+            : real.query(sql, params),
+        exportFile: () => real.exportFile(),
+        duplicate: (target) => real.duplicate(target),
+        transaction: async (statements) => {
+          const results = await real.transaction(statements);
+          if (statements.some((s) => s.sql.includes("INSERT INTO grids_migrations"))) throw new GridsDbError("reply lost", "unavailable");
+          return results;
+        },
+      },
+      frozenClock(),
+    );
+    await expect(apply(blind, { ...items({ name: "title", type: "text" }), version: blind.schema.version })).rejects.toThrow("reply lost");
+    const kept = await currentBackup(real);
+    expect(kept).not.toBe(second.backup!);
+    expect(await notes(kept!)).toEqual([null, "bleibt"]);
+    await host.cleanBackups(id);
+    expect(await host.copies(id)).toEqual([kept!]);
+
+    // Deleting the base goes through every copy the platform knows, also more than a page of them.
+    for (let n = 0; n < 205; n++)
+      await sql`INSERT INTO rsql.namespaces(app_id, object_id, namespace, server_url)
+        SELECT 'grids', ${`${id}:backup:lost-${String(n).padStart(3, "0")}`}, ${`lost_${id.slice(0, 8)}_${n}`}, server_url
+        FROM rsql.namespaces WHERE app_id = 'grids' AND object_id = ${id}`;
+    expect((await host.copies(id)).length).toBe(206);
+    expect((await deleteBase(id, anna.caller)).ok).toBe(true);
+    expect(await host.copies(id)).toEqual([]);
+  });
+
   baseTest("a key that may only read creates no base; someone whose account expired grants nothing", async () => {
     const id = testUuid();
     await sql`INSERT INTO auth.service_accounts (id, name, kind) VALUES (${id}::uuid, 'Grids v2 key', 'standalone')`;

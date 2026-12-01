@@ -8,5 +8,8 @@ export function rsqlHandleFixture(serverUrl: string | (() => string)): ReturnTyp
   return {
     snapshot: async () => ({ serverUrl: typeof serverUrl === "string" ? serverUrl : serverUrl(), database }),
     database,
+    objects: async () => {
+      throw new Error("Unexpected RSQL object listing in an injected adapter test.");
+    },
   };
 }

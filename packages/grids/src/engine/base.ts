@@ -326,7 +326,7 @@ export type DryRun = {
  * text -> scaled integer as one SQL expression, so dry run and apply cannot disagree.
  * A value whose digits do not fit 15 places after scaling is invalid, never clamped.
  */
-function textToScaled(col: string, scale: number): { valid: string; value: string } {
+export function textToScaled(col: string, scale: number): { valid: string; value: string } {
   const n = `replace(trim(${col}), ',', '.')`;
   const m = `ltrim(${n}, '-')`;
   const dot = `instr(${m}, '.')`;
