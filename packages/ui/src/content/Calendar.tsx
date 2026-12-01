@@ -204,6 +204,8 @@ export type CalendarExternalDrag = {
 
 /** Actions of the calendar that the host starts from its own controls. */
 export type CalendarController = {
+  /** Opens the existing shortcuts dialog; resolves when it closes. */
+  openShortcuts: () => Promise<void>;
   /**
    * Opens the quick create at the selection, or where a new entry fits: today at the next full hour while today is
    * shown, else at 09:00 of the first shown day. `create` reaches `renderQuickCreate` as in the month view's menu.
@@ -338,10 +340,8 @@ export type CalendarProps<V extends string = never> = {
   toolbarActions?: JSX.Element;
   /** Application controls, such as filters, right after the period title. */
   toolbarContent?: JSX.Element | ((state: { weekLabel: string | null }) => JSX.Element);
-  /** `false` leaves shortcuts to the host's menu; `onShortcutsReady` supplies the same dialog. */
+  /** `false` leaves shortcuts to the host's menu through `controller.openShortcuts()`. Defaults to true. */
   shortcutsButton?: boolean;
-  /** The existing shortcuts dialog, ready for a host menu or its keyboard command. */
-  onShortcutsReady?: (open: () => Promise<void>) => void;
   /** The application's own commands, such as New event, listed after the calendar's in its shortcuts dialog. */
   commands?: readonly CalendarCommand[];
   /**
@@ -3880,6 +3880,7 @@ const CalendarRoot = <V extends string = never>(props: CalendarProps<V>): JSX.El
       custom() ? {} : { "calendar.next": "arrowright", "calendar.previous": "arrowleft" },
     );
   const controller: CalendarController = {
+    openShortcuts,
     quickCreate: (create) => {
       const active = timeView();
       if (active) active.controller.quickCreate(create);
@@ -3893,10 +3894,7 @@ const CalendarRoot = <V extends string = never>(props: CalendarProps<V>): JSX.El
     },
     dragIn: (event, item, onDrop) => timeView()?.controller.dragIn(event, item, onDrop),
   };
-  onMount(() => {
-    props.controller?.(controller);
-    props.onShortcutsReady?.(openShortcuts);
-  });
+  onMount(() => props.controller?.(controller));
   const timeProps = (timeViewName: "day" | "week") => ({
     owner,
     view: timeViewName,

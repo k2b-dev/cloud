@@ -153,9 +153,9 @@ It follows the same live visible-day state as the grid corner, including a
 Sunday-first week. Keep the title's width reservation when placing it after the
 title, so paging across a year boundary leaves its position stable.
 
-For a host menu, set `shortcutsButton={false}` and use `onShortcutsReady` to receive
-the function that opens the existing shortcuts dialog. Focus the host menu's
-trigger before opening it so closing the dialog returns there. Existing calendar
+For a host menu, set `shortcutsButton={false}` and call
+`controller.openShortcuts()` on the controller received through `controller`.
+Focus the host menu's trigger before opening it so closing the dialog returns there. Existing calendar
 commands and their keys are unchanged; the host registers its own help key.
 The returned promise resolves on close. A menu that manages its own focus return
 can focus its trigger again after awaiting it.
@@ -707,6 +707,7 @@ type CalendarExternalDrag = {
 };
 
 type CalendarController = {
+  openShortcuts: () => Promise<void>;
   quickCreate: (create?: string) => void;
   createTarget: () => CalendarEventTimeChange;
   dragIn: (event: PointerEvent, item: CalendarExternalDrag, onDrop: (slot: CalendarEventTimeChange) => void) => void;
@@ -782,7 +783,7 @@ type CalendarProps<V extends string = never> = {
   renderQuickCreate?: (range: CalendarEventTimeChange, controls: CalendarQuickCreateControls) => JSX.Element;
   toolbarActions?: JSX.Element;
   toolbarContent?: JSX.Element | ((state: { weekLabel: string | null }) => JSX.Element);
-  shortcutsButton?: boolean; onShortcutsReady?: (open: () => Promise<void>) => void;
+  shortcutsButton?: boolean;
   commands?: readonly CalendarCommand[]; onCommandsChange?: (commands: readonly CalendarCommand[]) => void;
   controller?: (controller: CalendarController) => void; class?: string;
 };
