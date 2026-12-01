@@ -7,6 +7,7 @@ import DocumentMarkdown, { DocumentMarkdownView } from "./tools/DocumentMarkdown
 import EncodingTool from "./tools/EncodingTool.island";
 import EncryptionTool from "./tools/EncryptionTool.island";
 import HashGenerator from "./tools/HashGenerator.island";
+import ImageConverter from "./tools/ImageConverter.island";
 import ImageProcessor, { ImageProcessorView } from "./tools/ImageProcessor.island";
 import { openFixturePhotos } from "./tools/image-processor/photo-fixture";
 import LoremIpsumGenerator from "./tools/LoremIpsumGenerator.island";
@@ -44,6 +45,7 @@ export const v2Screens: Record<string, () => JSX.Element> = {
   mailto: () => <MailtoGenerator />,
   encryption: () => <EncryptionTool />,
   qr: () => <QrCodeGenerator />,
+  "image-converter": () => <ImageConverter />,
   "document-markdown": () => <DocumentMarkdown />,
   // a converted document: an invented quote with a heading, a table (as a Word table converts) and a link.
   "document-result": () => (

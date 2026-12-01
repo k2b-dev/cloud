@@ -1,6 +1,7 @@
 import { type AuthContext, auth, middleware } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { app, ssr } from "../../config";
+import { entryPage, homePage, settingsPage } from "./bases/page";
 import configPage from "./config/page";
 import recordPage from "./record/page";
 import tablePage from "./table/page";
@@ -15,6 +16,11 @@ export const v2PageRoutes = new Hono<AuthContext>()
     if (!(await app.settings.get("grids.v2_preview"))) return ssr.error(c, 404);
     await next();
   })
+  .get("/", auth.requireRole("user", ssr.access), ...entryPage)
+  // a base's own addresses before its tables' (`/:baseId/:tableId`)
+  .get("/:baseId/einstellungen", auth.requireRole("user", ssr.access), ...settingsPage)
+  .get("/:baseId/einstellungen/:tab", auth.requireRole("user", ssr.access), ...settingsPage)
+  .get("/:baseId", auth.requireRole("user", ssr.access), ...homePage)
   .get("/:baseId/:tableId/konfiguration", auth.requireRole("user", ssr.access), ...configPage)
   .get("/:baseId/:tableId/konfiguration/:tab", auth.requireRole("user", ssr.access), ...configPage)
   .get("/:baseId/:tableId", auth.requireRole("user", ssr.access), ...tablePage)

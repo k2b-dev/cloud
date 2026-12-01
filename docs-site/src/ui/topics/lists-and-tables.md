@@ -50,6 +50,10 @@ A row that can be chosen (`select`) shows its box under the pointer and with the
 
 <Props of="List" />
 
+A long list in parts of one kind, such as an activity by day or the members of a group as people and agents, takes `ListGroup` between its rows: a head in the row's type with its count quiet beside it ("Heute 20"), the clear line and 16 px of air above it, no line under it, so groups part more strongly than rows and no two lines meet. The count is a number in the page's language. Parts that are read on their own, with their own head and deeds, are `Section`s; the groups of a table are its `group`.
+
+<Props of="ListGroup" />
+
 ### Row
 
 One entry: one to three lines, a lead, a time, marks and one action; `current`, `unread` and `yours` mark it. `level` sets an entry 1 to 6 levels deep in a flat list, such as the headings of a note, without folding. With `treeLines` on the `List`, lines join each entry to the level above it, as a tree, and end at the last entry of each level. A symbol in the lead takes the data colour of what the row belongs to with `iconColor`, such as a date in its place's green, without the tile of a `mark`. A run or a job leads with the dot of its `state` (failed, waiting, done, running) instead of a tile, named for assistive technology. A task leads with its round `tick`: a click or Space ticks it off without opening the row, and a done task stays in its place, filled and struck through. The tick is not the square box of a selection; a row has one or the other.

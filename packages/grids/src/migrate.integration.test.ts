@@ -444,8 +444,9 @@ describe("grids schema migration", () => {
             AND table_type = 'BASE TABLE'
         `;
         // Durable History, independent document captures, frozen workflow query data, external Record identity, Form retry receipts, the evidence lifecycle
-        // and transactional event-batch counts add explicit owners without replacing the lightweight live rows.
-        expect(row?.tableCount).toBe(58);
+        // and transactional event-batch counts add explicit owners without replacing the lightweight live rows. The Grids
+        // v2 directory adds its bases and their grants; a v2 base's own data lives in rsql.
+        expect(row?.tableCount).toBe(60);
         const historyTables = await database<Array<{ tableName: string }>>`
           SELECT table_name AS "tableName"
           FROM information_schema.tables

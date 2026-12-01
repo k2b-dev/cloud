@@ -113,7 +113,7 @@ export const v2Messages = i18n.define({
       changeType: "Change type",
       deleteField: "Delete field",
       deleteFieldQuestion: ({ name }: { name: string }) => `Delete the field “${name}”?`,
-      deleteFieldDetail: "Its values go with it. The backup before the change keeps them for 30 days.",
+      deleteFieldDetail: "Its values go with it. The backup before the change keeps them until the next change that removes data.",
       preview: "Preview",
       back: "Back",
       // schema change
@@ -136,8 +136,8 @@ export const v2Messages = i18n.define({
       fix: "Correct",
       clearFailing: "Empty the values that are not a number",
       clearFailingDetail: "The old value stays in the backup.",
-      backup: ({ base, version, days }: { base: string; version: number; days: number }) =>
-        `Before the change, Grids makes the backup “${base}, before version ${version}”. It is kept for ${days} days.`,
+      backup: ({ base, version }: { base: string; version: number }) =>
+        `Before the change, Grids makes the backup “${base}, before version ${version}”. It is kept until the next change that removes data.`,
       noValuesChange: "No stored value changes.",
       dryRunAgo: ({ seconds }: { seconds: number }) => (seconds < 5 ? "Dry run just now" : `Dry run ${seconds} seconds ago`),
       cancel: "Cancel",
@@ -213,6 +213,21 @@ export const v2Messages = i18n.define({
       done: "Done",
       finaliseLater: "Finalising comes with step 7 of Grids v2.",
       percent: ({ value }: { value: string }) => `${value} %`,
+      // refusals of a schema change, worded from the API's codes
+      changeFailed: "The fields could not be changed. Try again.",
+      changedMeanwhile: "The fields were changed meanwhile. Reload the page to see them.",
+      fieldsNeedManage: "Changing fields needs Manage on the base.",
+      rowsBreak: ({ count }: { count: string }) => `${count} records do not fit the new rules.`,
+      valuesRepeat: ({ field }: { field: string }) => `Values repeat in ${field}, which should be unique.`,
+      issue: ({ code, field }: { code: string; field: string }) =>
+        ({
+          name: `${field}: the formula names something that is no field.`,
+          expression: `${field}: the formula is not complete.`,
+          table: `${field}: this table does not exist.`,
+          sum: `${field}: the sum cannot find what it adds up.`,
+          format: `${field}: the format ends with one # per digit.`,
+          app: `${field}: this app does not exist.`,
+        })[code] ?? `${field}: cannot be saved like this.`,
     },
     de: {
       app: "Grids",
@@ -281,7 +296,7 @@ export const v2Messages = i18n.define({
       changeType: "Typ ändern",
       deleteField: "Feld löschen",
       deleteFieldQuestion: ({ name }: { name: string }) => `Feld „${name}“ löschen?`,
-      deleteFieldDetail: "Seine Werte gehen mit. Die Sicherung vor der Änderung hält sie 30 Tage.",
+      deleteFieldDetail: "Seine Werte gehen mit. Die Sicherung vor der Änderung hält sie bis zur nächsten Änderung, die Daten entfernt.",
       preview: "Vorschau",
       back: "Zurück",
       becomes: ({ name, type }: { name: string; type: string }) => `„${name}“ wird ${type}`,
@@ -303,8 +318,8 @@ export const v2Messages = i18n.define({
       fix: "Korrigieren",
       clearFailing: "Werte, die keine Zahl sind, leeren",
       clearFailingDetail: "Der alte Wert bleibt in der Sicherung.",
-      backup: ({ base, version, days }: { base: string; version: number; days: number }) =>
-        `Vorher legt Grids die Sicherung „${base}, vor Version ${version}“ an. Sie bleibt ${days} Tage.`,
+      backup: ({ base, version }: { base: string; version: number }) =>
+        `Vorher legt Grids die Sicherung „${base}, vor Version ${version}“ an. Sie bleibt bis zur nächsten Änderung, die Daten entfernt.`,
       noValuesChange: "Kein gespeicherter Wert ändert sich.",
       dryRunAgo: ({ seconds }: { seconds: number }) => (seconds < 5 ? "Probelauf gerade eben" : `Probelauf vor ${seconds} Sekunden`),
       cancel: "Abbrechen",
@@ -378,6 +393,20 @@ export const v2Messages = i18n.define({
       done: "Fertig",
       finaliseLater: "Finalisieren kommt mit Schritt 7 von Grids v2.",
       percent: ({ value }: { value: string }) => `${value} %`,
+      changeFailed: "Die Felder ließen sich nicht ändern. Versuche es noch einmal.",
+      changedMeanwhile: "Die Felder wurden inzwischen geändert. Lade die Seite neu, um sie zu sehen.",
+      fieldsNeedManage: "Um Felder zu ändern, musst du die Base verwalten.",
+      rowsBreak: ({ count }: { count: string }) => `${count} Datensätze passen nicht zu den neuen Regeln.`,
+      valuesRepeat: ({ field }: { field: string }) => `In ${field} wiederholen sich Werte, die eindeutig sein sollen.`,
+      issue: ({ code, field }: { code: string; field: string }) =>
+        ({
+          name: `${field}: Die Formel nennt etwas, das kein Feld ist.`,
+          expression: `${field}: Die Formel ist nicht vollständig.`,
+          table: `${field}: Diese Tabelle gibt es nicht.`,
+          sum: `${field}: Die Summe findet nicht, was sie addiert.`,
+          format: `${field}: Das Format endet mit einem # je Ziffer.`,
+          app: `${field}: Diese App gibt es nicht.`,
+        })[code] ?? `${field}: So lässt es sich nicht speichern.`,
     },
   },
 });

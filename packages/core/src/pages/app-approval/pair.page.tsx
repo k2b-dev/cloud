@@ -1,10 +1,8 @@
 import { type AuthContext, getLocale } from "@k2b/cloud/server";
 import { accounts, appApproval } from "@k2b/cloud/services";
-import { Layout } from "@k2b/cloud/ssr";
+import { MinimalLayout } from "@k2b/cloud/ssr";
 import { z } from "zod";
 import { ssr } from "../../config";
-import { accountUserView } from "../me/account-view";
-import { accountMessages } from "../me/messages";
 import { approvalAvailability } from "./availability";
 import { appApprovalMessages } from "./messages";
 import PairScreen from "./PairScreen.island";
@@ -24,11 +22,11 @@ export default ssr<AuthContext>(async (c) => {
   const returnTo = id === actor.id ? "/me/security" : `/app/accounts/users/${id}`;
   // Returning from identity confirmation continues after the install step.
   const continuing = c.req.query("pairDevice") === id;
+  c.get("page").title = id === actor.id ? t.pair : t.pairFor({ name: user.displayName || user.uid });
   return () => (
-    // The pairing dialog's close returns to `returnTo`, so the shell draws no way up above it.
-    <Layout c={c} fullWidth ui="v2" title={t.pair}>
+    // its own page in the Empfang frame (cloud-dev/core-besucherseiten-v2, 15 and 16): one task, a share's width
+    <MinimalLayout c={c} ui="v2" reception={{ width: "share" }}>
       <PairScreen
-        self={id === actor.id ? { user: accountUserView(actor, accountMessages.resolve([locale]).t) } : null}
         userId={id}
         actorId={actor.id}
         name={`${user.displayName || user.uid} (${user.uid})`}
@@ -37,6 +35,6 @@ export default ssr<AuthContext>(async (c) => {
         admin={actor.roles.includes("admin")}
         returnTo={returnTo}
       />
-    </Layout>
+    </MinimalLayout>
   );
 });

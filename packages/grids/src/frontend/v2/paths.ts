@@ -8,8 +8,15 @@ export const GRIDS_V2_BASE = "/app/grids/v2";
 export const CONFIG_TABS = ["felder", "regeln", "darstellung"] as const;
 export type ConfigTab = (typeof CONFIG_TABS)[number];
 
+/** The areas of a base's settings, in the order of their tabs; "code" comes with a base's Code (slice 10). */
+export const BASE_SETTINGS_TABS = ["allgemein", "zugriff"] as const;
+export type BaseSettingsTab = (typeof BASE_SETTINGS_TABS)[number];
+
 export const v2Paths = {
   base: (base: string) => `${GRIDS_V2_BASE}/${base}`,
+  /** A base's settings; the tab Allgemein has the plain address. */
+  settings: (base: string, tab: BaseSettingsTab = "allgemein") =>
+    `${GRIDS_V2_BASE}/${base}/einstellungen${tab === "allgemein" ? "" : `/${tab}`}`,
   table: (base: string, table: string) => `${GRIDS_V2_BASE}/${base}/${table}`,
   record: (base: string, table: string, record: string) => `${GRIDS_V2_BASE}/${base}/${table}/${record}`,
   /** A table's configuration; the fields tab may name the field whose editor is open. */

@@ -10,6 +10,11 @@ const sdk = generateCodeSdk([sdkFixture()], {
   owner: { kind: "resource", ref: { type: "work-shop.workshop", id: "owner" } },
 });
 const analyze = (source: string) => analyzeCode({ sdk, entry: "code.ts", aiOperations: [], files: { "code.ts": source } });
+test("the native download segment cannot be declared by an author", () => {
+  expect(CodeRouteSchema.safeParse({ method: "GET", path: "/~download/:token", public: false }).success).toBe(false);
+  expect(analyze('import { app } from "@sdk"; app.get("/~download/:token", c => c.text("shadow"));').diagnostics.length).toBeGreaterThan(0);
+  expect(CodeRouteSchema.safeParse({ method: "GET", path: "/_download/:token", public: false }).success).toBe(true);
+});
 test("routes are checked entrypoints; public exposure is explicit and permissions name their handler", () => {
   const result = analyze(`import { app, work_shop } from "@sdk";
 app.get("/items/:id", async c => c.json(await work_shop.workshop("one").item.create({ title: c.req.param("id"), idempotencyKey: "one" })), { public: true });
@@ -70,13 +75,22 @@ test("route options other than literal public and layout plain fail closed", () 
     "{ public: true, public: false }",
     '{ public: true, title: "x" }',
     "{ ...more }",
+    "{ scripts: false }",
+    "{ scripts: grant }",
   ];
   const result = analyze(`import { app } from "@sdk";
 const kind = "plain";
 const more = { public: true };
+const grant = true;
 ${options.map((option, index) => `app.get("/r${index}", c => c.text("x"), ${option});`).join("\n")}`);
   expect(result.diagnostics.filter((diagnostic) => diagnostic.code === "code_static_route")).toHaveLength(options.length);
   expect(result.entrypoints).toEqual([]);
+});
+test("a page's own scripts are asked for with the literal scripts: true, and the route says so", () => {
+  const result = analyze(`import { app, html } from "@sdk";
+app.get("/", () => html\`<title>Page</title>\`, { scripts: true });`);
+  expect(result.diagnostics).toEqual([]);
+  expect(result.entrypoints.map((entry) => entry.route)).toEqual([{ method: "GET", path: "/", public: false, page: true, scripts: true }]);
 });
 test("computed exposure, unsafe paths, nested and duplicate registrations fail closed", () => {
   for (const registration of [
@@ -94,6 +108,15 @@ test("all methods, root and params share the checked route grammar", () => {
   for (const path of ["/items/a/b", "/items/%2fother", "/items/%2e%2e", "/items/%ZZ"])
     expect(matchCodeRoute(route, "GET", path)).toBeNull();
   expect(matchCodeRoute(route, "POST", "/items/one")).toBeNull();
+});
+test("literal segments may name files, never the dot segments", () => {
+  for (const path of ["/export.csv", "/vendor/chart.min.js", "/.well-known", "/a..b"])
+    expect(CodeRouteSchema.safeParse({ method: "GET", path, public: false }).success).toBe(true);
+  for (const path of ["/.", "/..", "/a/../b", "/a/./b", "/./", "/a/.."])
+    expect(CodeRouteSchema.safeParse({ method: "GET", path, public: false }).success).toBe(false);
+  const route = CodeRouteSchema.parse({ method: "GET", path: "/export.csv", public: false });
+  expect(matchCodeRoute(route, "GET", "/export.csv")).toEqual({});
+  expect(matchCodeRoute(route, "GET", "/exportXcsv")).toBeNull();
 });
 test("redirects resolve within the Code namespace and cannot escape through URL tricks", () => {
   expect(codeOwnPath("c_one", "/items?q=one")).toBe("/code/c_one/items?q=one");

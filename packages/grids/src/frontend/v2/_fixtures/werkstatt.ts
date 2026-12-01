@@ -167,9 +167,6 @@ export const dryRunFixture = (tableId: string, before: Field, after: Field): Dry
   return { kind: "convert", convertible: TABLE_CONFIGS[tableId]?.records ?? 0, empty: 0, failing: 0, samples: [], failingWord: "" };
 };
 
-/** How long a backup before a schema change is kept, in days. */
-export const BACKUP_DAYS = 30;
-
 /** Rows of a list the example of a formula column multiplies, by list field and column ("Positionen › Netto"). */
 export const FORMULA_EXAMPLES: Record<string, [string, string][]> = {
   "positionen/netto": [

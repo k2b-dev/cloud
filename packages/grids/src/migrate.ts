@@ -2,6 +2,7 @@ import { sql as defaultSql } from "@k2b/cloud";
 import type { SQL } from "bun";
 import { installGridsAppEventSchema } from "./app-event-schema";
 import { defineDocumentDataSchema } from "./service/document-data-schema";
+import { defineV2Schema } from "./v2/schema-sql";
 
 // Current Grids schema plus explicit, one-way upgrades from the preceding schema.
 // IF NOT EXISTS does not reconcile existing columns or constraints. Schema
@@ -2232,6 +2233,7 @@ export const migrate = async (sql: SQL = defaultSql): Promise<void> => {
     await defineSchema(connection);
     await defineDocumentDataSchema(connection);
     await installGridsAppEventSchema(connection);
+    await defineV2Schema(connection);
     // One-way population of the current representation; reads never fall back
     // to the old read-time calculation path for missing materializations.
     const { refreshLocalCalculations } = await import("./service/local-calculation-storage");

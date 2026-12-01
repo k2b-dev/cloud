@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { launchHookMs, settled } from "../../../../../ui/test/browser";
-import { axeViolations, expectClean, openV2, phone, shoot, startV2Browser, stopV2Browser, wide } from "../v2.browser-fixture";
+import { axeViolations, buildV2Browser, expectClean, openV2, phone, shoot, startV2Browser, stopV2Browser, v2BuildMs, wide } from "../v2.browser-fixture";
 
 // A table's view on Grids v2 (mockup cloud-dev/grids-v2-neu v19, part 1), in a real browser inside the Cloud shell:
 // the records in their groups with the groups' sums, the order and the filters in the address, a box to select,
 // "N weitere" for the next page, the phone's two-line rows, and the v2 rules and axe at 1440 and 390 px.
 
+beforeAll(buildV2Browser, v2BuildMs);
 beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
 afterAll(stopV2Browser);
 

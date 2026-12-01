@@ -302,14 +302,16 @@ of an event highlights its bars in the other rows. One-day events stack below
 the bars of their day in start-time order and show the start time before the
 title, which `renderEvent` receives as `context.leadingTime`.
 
-Each cell draws as many rows as fit its measured height. A day with more
+Each cell draws as many rows as fit its height. A day with more
 entries gives its last row to “+N more”, which counts every entry of the day
 that is not drawn, hidden bars included; days that fit keep all their rows.
 A bar is drawn only when it fits on every day it covers, so a count never
 cuts it. “+N more” and Space open the day list: every entry of the day, “Open
 day”, and, with `renderQuickCreate`, “New event”. The cells' size depends
 only on the grid, never on their content, so resizing changes the counts and
-moves nothing. The server renders three rows until the browser has measured.
+moves nothing. The stylesheet picks the row count from the cell's height
+with container queries, so the server's picture is already the final one and
+hydrating changes no entry and no count.
 On a narrow screen the entries keep their titles at a tighter padding, and
 the count shows only “+N”. Dragging a bar with `onEventDrop` moves the event
 by as many days as the pointer moved and highlights the days it would cover.
@@ -506,6 +508,13 @@ Day and week views accept `startHour`, `endHour`, `visibleStartHour`, and
 lane. `selectedDate`, `selectedEventId`, and `dayBadges` add host-owned
 selection and compact status context.
 
+When the host sends only part of each day's events, `omittedByDay` supplies
+the number of entries it left out, keyed by `YYYY-MM-DD` like `dayBadges`.
+Month and mobile-month overflow counts add these to the supplied events that
+do not fit. A day with omitted entries shows "+N" even if every supplied
+event fits or none were supplied. Only positive integers count; other values
+are ignored. Day and week views still use the supplied events alone.
+
 The day and week views mark their own scroller with `k2b-detail-trail`, so
 applications add nothing beside an
 [AppWorkspace detail panel](/en/ui/layout/workspace#detail-and-panel).
@@ -666,6 +675,7 @@ type CalendarProps<V extends string = never> = {
   visibleStartHour?: number;
   visibleEndHour?: number; allDayMaxHeightRem?: number; hideAllDay?: boolean; selectedDate?: Date | string;
   selectedEventId?: string; dayBadges?: Record<string, CalendarDayBadge>;
+  omittedByDay?: Record<string, number>;
   getViewHref?(view: CalendarView | V): string; getDateHref?(date: Date, view: CalendarView | V): string;
   getEventHref?: (event: CalendarEvent) => string | undefined;
   renderEvent?: (event: CalendarEvent, context: CalendarEventRenderContext) => JSX.Element;
@@ -686,7 +696,7 @@ type CalendarProps<V extends string = never> = {
 };
 ```
 
-Dates accept `Date` or parseable strings. Prefer date-only strings for calendar days and offset-bearing ISO instants for timed events. Recurrence is metadata; the host supplies the occurrences to display. `dayBadges` is keyed by `YYYY-MM-DD`. `dateConfig` uses [DateContext](/en/ui/content/intl#date-and-locale-options).
+Dates accept `Date` or parseable strings. Prefer date-only strings for calendar days and offset-bearing ISO instants for timed events. Recurrence is metadata; the host supplies the occurrences to display. `dayBadges` and `omittedByDay` are keyed by `YYYY-MM-DD`. `dateConfig` uses [DateContext](/en/ui/content/intl#date-and-locale-options).
 
 Defaults: `view="month"`, week starts Monday unless overridden, `visibleStartHour=0`, `visibleEndHour=24`, `startHour=8`, `endHour=18`, and `allDayMaxHeightRem=7`. Visible hours bound the grid; start/endHour mark business hours. Boolean features are opt-in except the single-click activation defaults described above. `onNavigate` uses [LinkNavigateEvent](/en/ui/getting-started#icons-tones-and-navigation); `onNavigateHref` is the separate string callback without a document view transition. `onPrefetch` receives the canonical URL to preload. Callbacks do not persist edits.
 

@@ -902,9 +902,10 @@ to Chromium. Scheduled chat routines are retired, and Studio RSQL
 `database` grants are unavailable in runner chat scripts. Use application
 capabilities for data access.
 
-Lasting Code can use its own lazy database. Configure RSQL 1.1.0 through Core's
-`core.code.rsql_url`, secret `core.code.rsql_api_token` and
-`core.code.rsql_allowed_targets` settings. No environment variable is needed.
+Lasting Code can use its own lazy database through the shared application
+connection. Configure RSQL 1.1.0 through `rsql.url`, secret `rsql.api_token` and
+`rsql.allowed_targets`. Existing Code connection settings migrate automatically;
+see [Shared application databases](/en/docs/operations/runtime-configuration#shared-application-databases). No environment variable is needed.
 `core.code.database_bytes` limits each Code's storage. Keep the original RSQL
 server reachable for execution and deletion; changing the URL does not migrate
 databases. Code without database calls continues to run without RSQL.
@@ -1020,8 +1021,8 @@ server.
 Administrators can allow internal administrator-configured endpoints with the settings
 `gateway.webhook_allowed_targets` owned by Gateway operations (default empty,
 public targets only),
-`core.code.rsql_allowed_targets` owned by Core (default `rsql`, for the
-Code database URL; edit under **Administration → Code → Limits**), and
+the platform-owned `rsql.allowed_targets` (default `rsql`, for all application
+database connections; edit under **Administration → Code → Limits**), and
 `outgoing_mail.allowed_targets` owned by the platform (default empty, covering both SMTP
 and bounce IMAP). Administrators edit them under **Observability → Health
 check** and under
@@ -1381,11 +1382,17 @@ Spaces adds read-only `calendar.list` and `calendar.events` Queries and
 `GET /api/spaces/calendar/sources` and `GET /api/spaces/calendar/events` for
 unbound user-backed callers, and the read-only page `/app/spaces/calendar`
 (**Calendar** in the Spaces sidebar), which shows every source a person can
-read. The existing Space iCal link and `event.agenda` remain available. No new service, configuration, migration, or subscription is
+read. The existing Space iCal link and `event.agenda` remain available. No new service, configuration, or subscription is
 needed. Verify source discovery and one authorized event read after upgrading;
 a healthy container alone does not prove that the caller can read a calendar.
 The aggregate reader has a 42-day view range, 100-calendar selection,
 60-call/six-concurrent-call budget, 4 MiB page budget, and caller deadline.
+
+Spaces builds two additional per-Space due-date indexes in the background
+after migration. Startup and calendar reads continue while they build;
+reads can take longer until the indexes are ready. Verify a busy week's
+entries on every day after upgrading. The first HTML carries the days in
+view and their display fields; opening an entry loads its details.
 
 ### Enable Code access to Spaces
 

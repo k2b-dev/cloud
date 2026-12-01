@@ -66,3 +66,9 @@ no × at its default; changed, it is tinted and × returns it to the default.
   `viewIcon(scope)` gives a saved view's tab its symbol.
 - A value the address cannot hold is refused at its field; nothing is
   written.
+- A grouping is `group: { key: { label, head? } }`: `label` names it in the
+  menu ("Termin"), `head` gives the head's words ("Nach Tag"; "Nach {label}"
+  without it). A list that had a grouping of its own keeps its address:
+  `groupParam` names its parameter (`groupBy`, `group` by default), and
+  `groupDefault` is the grouping without a parameter, no grouping then being
+  `groupBy=none`. Saved links, a reload and Back read the same grouping.

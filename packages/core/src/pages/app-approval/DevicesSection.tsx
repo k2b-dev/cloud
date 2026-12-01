@@ -9,13 +9,15 @@ import { approvalApi, approvalRequestOptions, checked, parsed } from "./client";
 import ApprovalFeedback from "./FeedbackV2";
 import { useInstallApp } from "./InstallApp";
 import { appApprovalMessages } from "./messages";
-import Pairing from "./Pairing";
 import RevokeDevice, { findRemoval, type RevokeRequest, revokeStorageKey, SavedRevokeSchema } from "./RevokeDevice";
 
 // Mirrors the server's readable minute after a device change expires.
 const removalResultGraceMs = 60_000;
 /** A paired device as a thing: the same mark as on the account's other pages (`me/kinds.ts`). */
 const DEVICE_MARK = { icon: "device-mobile-check", color: "#2563eb" };
+
+/** The page that pairs a device for the signed-in person. */
+const PAIR_PAGE = "/me/security/pair";
 
 /** The paired sign-in app devices of the signed-in person, as a section of the security page. */
 export default function DevicesSection(props: {
@@ -34,7 +36,6 @@ export default function DevicesSection(props: {
   const [error, setError] = createSignal<unknown>(props.initial ? undefined : new Error());
   const [editing, setEditing] = createSignal<string>();
   const [name, setName] = createSignal("");
-  const [pairingOpen, setPairingOpen] = createSignal(false);
   const [revoking, setRevoking] = createSignal<{ device: Pick<AppDeviceView, "id" | "name">; resume?: RevokeRequest }>();
   onMount(() => {
     // A revocation that was still waiting for approval continues after a reload of this tab.
@@ -91,7 +92,8 @@ export default function DevicesSection(props: {
       try {
         window.sessionStorage.removeItem(`cloud.app-pairing:${requestedUser}:${requestedUser}`);
       } catch {}
-      setPairingOpen(true);
+      // a confirmed identity continues the pairing on its own page, after the install step
+      window.location.replace(`/me/security/pair?${new URLSearchParams({ pairDevice: requestedUser })}`);
     }
   });
   let disposed = false;
@@ -157,7 +159,8 @@ export default function DevicesSection(props: {
         count={page() ? activeDevices().length : undefined}
         actions={
           props.availability === "configured"
-            ? [{ label: t().pair, icon: "plus", disabled: !props.pairing, onClick: () => setPairingOpen(true) }]
+            ? // pairing is its own page; the section leads there
+              [{ label: t().pair, icon: "plus", disabled: !props.pairing, href: PAIR_PAGE }]
             : undefined
         }
         // The next page of devices when there is one; otherwise the way to the sign-in app.
@@ -244,19 +247,6 @@ export default function DevicesSection(props: {
         </Field>
       </Dialog>
       {install.dialog()}
-      <Show when={pairingOpen() && props.pairing}>
-        {(pairing) => (
-          <Pairing
-            {...pairing()}
-            actorId={pairing().userId}
-            returnTo="/me/security"
-            onClose={() => {
-              setPairingOpen(false);
-              void load();
-            }}
-          />
-        )}
-      </Show>
       <Show when={revoking()}>
         {(current) => (
           <Show when={props.pairing}>
