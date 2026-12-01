@@ -5,4 +5,3 @@ packages/accounts/src/frontend/service-accounts/DirectoryAccessSection.tsx | 1
 packages/core/src/pages/admin/ai/BudgetsScreen.tsx | 1
 packages/core/src/pages/admin/ai/ModelDetail.tsx | 1
 packages/tools/src/frontend/tools/ImageProcessor.island.tsx | 1
-packages/venue/src/frontend/screens/VenueSettingsScreen.tsx | 1
