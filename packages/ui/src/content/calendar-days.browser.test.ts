@@ -631,6 +631,55 @@ describe(`Calendar day and week views in ${browserName}`, () => {
     }
   }, 30_000);
 
+  // The first hour a week shows (Grids' calendar, mockup v20): the earlier of its first timed entry and 08:00, at the top
+  // edge, not an empty early morning; now moves it only where it would be out of sight. The day starts at 06:00 here.
+  test("a week opens at 08:00 or at its first earlier entry, and now only moves it into sight", async () => {
+    /** The first hour whose line stands below the head, from the hour lines (one per hour from 06:00), with its label whole. */
+    const firstHour = (page: Page) =>
+      page.evaluate(() => {
+        const scroller = document.querySelector<HTMLElement>(".k2b-calendar-week__scroll")!;
+        const head = scroller.querySelector<HTMLElement>(".k2b-calendar-week__top")!.getBoundingClientRect();
+        const lines = [...scroller.querySelectorAll<HTMLElement>(".k2b-calendar-week__line")];
+        const index = lines.findIndex((line) => line.getBoundingClientRect().top >= head.bottom - 1);
+        const top = lines[index]!.getBoundingClientRect().top;
+        // its label (centred on the line) stands whole below the head, a few pixels down
+        return { hour: 6 + index, near: top - head.bottom >= 0 && top - head.bottom <= 16 };
+      });
+    // a week whose only entry is at night (23:00): 08:00, not 06:00 or 07:00
+    let page = await open(desktop, { view: "week", date: "2026-10-14" });
+    try {
+      expect(await firstHour(page)).toEqual({ hour: 8, near: true });
+    } finally {
+      await page.close();
+    }
+    // an entry at 07:00 that week: it is in sight from the start
+    page = await open(desktop, {
+      view: "week",
+      date: "2026-10-14",
+      events: [{ id: "early", title: "Delivery", start: "2026-10-15T07:00:00+02:00", end: "2026-10-15T07:30:00+02:00" }],
+    });
+    try {
+      expect(await firstHour(page)).toEqual({ hour: 7, near: true });
+    } finally {
+      await page.close();
+    }
+    // today's week at 10:48: 08:00 stays at the top, and now is in sight under it
+    page = await open(desktop, { view: "week", date: "2026-10-09" });
+    try {
+      expect(await firstHour(page)).toEqual({ hour: 8, near: true });
+      const now = await page.evaluate(() => {
+        const scroller = document.querySelector<HTMLElement>(".k2b-calendar-week__scroll")!;
+        const box = scroller.getBoundingClientRect();
+        const line = scroller.querySelector<HTMLElement>(".k2b-calendar-week__now-line");
+        const top = line?.getBoundingClientRect().top ?? Number.NaN;
+        return top > box.top && top < box.bottom;
+      });
+      expect(now).toBe(true);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
   test("the week title reserves the width of a range across the new year", async () => {
     const page = await open(desktop, { view: "week" });
     try {

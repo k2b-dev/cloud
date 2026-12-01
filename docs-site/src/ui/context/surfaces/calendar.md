@@ -361,7 +361,11 @@ and the visible hours.
   row is as high as the weeks in view need, at least one line, so a week that
   loads off screen moves nothing, and neither does an entry that arrives for an
   empty row. It opens at the start of the week of `date`, or on a phone
-  at that day within its week.
+  at that day within its week. Its first hour at the top is the earlier of
+  the week's first timed entry and 08:00, the start of a working day, so a
+  week shows its morning and not an empty early hour; its label stands whole
+  below the head. Now moves the view only where it would otherwise be out
+  of sight: then it stands in the upper third.
 - **Entries.** Timed events are bands as long as they last, filled in their
   color with a fine 1 px edge of the same hue all around and no stripe at
   their start, with their time; the running one keeps its one even tint,
@@ -725,8 +729,9 @@ state here.
 
 The day and week views scroll to `startHour` once they mount: smoothly by
 default, and at once when the person prefers reduced motion. With `dayHours`
-they open at now in the upper third today, else an hour before the first
-entry of the day; gliding and settling are instant under reduced motion, and
+the day view opens at now in the upper third today, else an hour before the
+first entry of the day; the week view opens at the earlier of its first entry
+and 08:00, and at now only where now would otherwise be out of sight; gliding and settling are instant under reduced motion, and
 the checkbox and fill animations stop.
 
 In the week view with `dayHours` the grid is one tab stop: the arrow keys move
