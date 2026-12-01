@@ -12,6 +12,7 @@ import {
   useLocale,
 } from "@k2b/ui";
 import { For, Show } from "solid-js";
+import { noteEmoji, noteSignClass } from "../../../../lib/note-appearance";
 import { openNoteSearchPrompt } from "../search/openNoteSearchPrompt";
 import NewNoteMenu from "./NewNoteMenu";
 import NoteTree, { focusTreeRow, placementForMove } from "./NoteTree";
@@ -233,9 +234,11 @@ export default function NotebookSidebarBody(props: {
                   {(note) => (
                     <AppWorkspace.NavTree.Item
                       id={note.id}
-                      label={<NoteRowLabel note={note} title={titleOf(note)} />}
+                      label={<NoteRowLabel note={note} title={titleOf(note)} emoji={isHomepage(note) ? null : noteEmoji(note.icon)} />}
                       description={listMeta(note)}
-                      icon={isHomepage(note) ? "ti ti-home" : "ti ti-file-text"}
+                      icon={
+                        isHomepage(note) ? "ti ti-home" : noteEmoji(note.icon) ? undefined : noteSignClass(note.icon, "ti ti-file-text")
+                      }
                       iconLabel={isHomepage(note) ? t().homepage : undefined}
                       href={listHref(note)}
                       navigation="document"

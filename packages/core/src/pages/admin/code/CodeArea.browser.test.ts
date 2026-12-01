@@ -39,6 +39,12 @@ const reload = async () => {
 const review = `sec=approvals&id=${FIXTURE_VERSIONS.rueckruf3}`;
 const main = () => page.locator("main");
 const button = (name: string) => main().getByRole("button", { name, exact: true }).filter({ visible: true });
+/** The policy's "Für andere sichtbar" folds under "Lesen und Ändern": open it, then choose "Automatisch" among its values. */
+const allowSharedWithoutAsking = async () => {
+  const row = main().getByRole("radiogroup", { name: "Für andere sichtbar" });
+  if (!(await row.isVisible())) await main().getByText("Lesen und Ändern", { exact: true }).click();
+  await row.getByRole("radio", { name: "Automatisch" }).check();
+};
 const tab = (name: string) =>
   main()
     .getByRole("navigation", { name: "Ansichten" })
@@ -301,10 +307,9 @@ test("a review opens as its own page on the phone, with the way back to the list
 test("a policy change names what changes and what pauses before saving, and saves at the read revision", async () => {
   await goto("sec=policy");
   await settled(page);
-  await main().getByRole("combobox", { name: "Für andere sichtbar" }).click();
-  await page.getByRole("option", { name: "Automatisch" }).click();
+  await allowSharedWithoutAsking();
   await main().getByText("3 Automationen werden pausiert, bis du ihre Version freigibst:", { exact: false }).waitFor();
-  await main().getByText("geändert · vorher Admin gibt frei", { exact: false }).waitFor();
+  await main().getByText("vorher Admin gibt frei", { exact: true }).waitFor();
   await button("Speichern und 3 pausieren").click();
   await page.getByText("Gespeichert.").waitFor();
   const update = fixture.requests.find((request) => request.path === "policy/update");
@@ -314,8 +319,7 @@ test("a policy change names what changes and what pauses before saving, and save
 
 test("a concurrent policy change keeps my change and rechecks it on the newer revision", async () => {
   await goto("sec=policy&state=conflict");
-  await main().getByRole("combobox", { name: "Für andere sichtbar" }).click();
-  await page.getByRole("option", { name: "Automatisch" }).click();
+  await allowSharedWithoutAsking();
   await main().getByText("Ein anderer Admin hat die Richtlinie inzwischen geändert.").waitFor();
   await button("Meine Änderung neu prüfen").click();
   await button("Speichern und 3 pausieren").click();
@@ -327,15 +331,13 @@ test("a concurrent policy change keeps my change and rechecks it on the newer re
 
 test("a refused policy save keeps the change; a lost answer only offers Check state", async () => {
   await goto("sec=policy&state=savefail");
-  await main().getByRole("combobox", { name: "Für andere sichtbar" }).click();
-  await page.getByRole("option", { name: "Automatisch" }).click();
+  await allowSharedWithoutAsking();
   await button("Speichern und 3 pausieren").click();
   await main().getByText("Cloud hat die Änderung abgelehnt.").waitFor();
   await button("Erneut speichern").click();
   await page.getByText("Gespeichert.").waitFor();
   await goto("sec=policy&state=lost");
-  await main().getByRole("combobox", { name: "Für andere sichtbar" }).click();
-  await page.getByRole("option", { name: "Automatisch" }).click();
+  await allowSharedWithoutAsking();
   await button("Speichern und 3 pausieren").click();
   await main().getByText("Cloud weiß noch nicht, ob die Richtlinie gespeichert ist.").waitFor();
   await button("Stand prüfen").waitFor();

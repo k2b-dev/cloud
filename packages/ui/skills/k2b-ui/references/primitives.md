@@ -738,7 +738,11 @@ height and line. Only the shown words are there for assistive technology.
   (13, 500) and its hint on the left, the control in a column of 300 px
   beside them, no line between settings; one column when its pane is
   narrower than 600 px (by the pane, not the window). Never stack `Field`s
-  as a settings page.
+  as a settings page. Every control of a group of settings starts on one
+  edge, and every word in it (a value, a placeholder, a chip of
+  `TagsInput`, a chosen entry, a date) stands in the row type, 13 px like
+  the name; a placeholder differs only by its quiet colour. Do not set type
+  on a control's parts: the rule `v2-field-type` reports it.
 - `Field`: `label`, `name`, `hint`, `error` (replaces the hint, marks the
   control), `optional` (one quiet word at the end of the label line: a unit
   such as "Sekunden", or "optional"), `action` (one quiet deed at the end
@@ -855,6 +859,14 @@ height and line. Only the shown words are there for assistive technology.
   `label`, `onChange`, `disabled` (every option dimmed). With a `label` and no `Field` around it, it shows
   that label as a field of its own; inside a `Field` the field's label is
   its question.
+- `SegmentedControl`: two to five short values side by side in one frame,
+  one chosen (a format, a unit): `options: { value, label, icon? }[]`,
+  `value`, `onChange`, `name`, `label`, `disabled`. A value, never a way
+  between views (`Tabs`). One Tab stop, arrows move and choose; the chosen
+  one fills, nothing moves. As wide as its values; a `Field` names it.
+  With `href` on every option each value is a link to its own address,
+  the chosen one current (no script; reload keeps it); `wide` shares the
+  whole width in equal parts, such as the kind of account above a sign-in.
 - `Rating`: stars from 1 to 5 as one radio group: `value`, `onChange`,
   `name`, `label` (as for `Choice`), `disabled`. One Tab stop, arrows move
   and choose, Space and Enter choose; each star is named "3 von 5

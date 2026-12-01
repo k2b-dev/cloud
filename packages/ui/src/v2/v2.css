@@ -898,6 +898,18 @@
 .k2-ui .k2-pane[data-center] > .k2-scroll > :last-child {
   margin-bottom: auto;
 }
+/* Fewer cards than a row (`perRow`) keep the width a card has in a full row and stand in the middle under the
+   centred line, as a full row does; never wider than the pane. On the phone they start at the edge, as the line
+   (below, in the phone's rules). */
+.k2-ui .k2-pane[data-center] > .k2-scroll > .k2-tiles[data-k2-part][data-per-row][data-short] {
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+}
+.k2-ui .k2-pane[data-center] > .k2-scroll > .k2-tiles[data-k2-part][data-per-row][data-short] > * {
+  flex: 0 1 max(240px, calc((100% - (var(--k2-per-row) - 1) * var(--k2-tiles-gap)) / var(--k2-per-row)));
+  min-width: 0;
+}
 /* its lines of text stand centred over what follows, as a title over the cards, and so does a line of buttons, the
    way to begin where there is only one; on the phone both at the start */
 .k2-ui .k2-pane[data-center] > .k2-scroll > .k2-text {
@@ -917,6 +929,9 @@
   }
   .k2-ui .k2-pane[data-center] > .k2-scroll > .k2-text {
     text-align: start;
+  }
+  .k2-ui .k2-pane[data-center] > .k2-scroll > .k2-tiles[data-k2-part][data-per-row][data-short] {
+    display: grid;
   }
   .k2-ui .k2-pane[data-center] > .k2-scroll > .k2-inline {
     justify-content: flex-start;
@@ -4900,6 +4915,75 @@
 .k2-ui .k2-choice[data-disabled] {
   opacity: 0.5;
 }
+/* A few values side by side, one chosen (SegmentedControl): a grey track of a control's height, the values in it
+   quiet, the chosen one lifted on the surface with a control's edge. Every value keeps its weight, so choosing moves
+   nothing; directly in a column the track stands on the text edge, as a flow part does. */
+.k2-ui .k2-seg {
+  display: inline-flex;
+  /* as wide as its values, in a column and in a field's grid */
+  align-self: flex-start;
+  justify-self: start;
+  gap: 2px;
+  box-sizing: border-box;
+  height: var(--k2-h-control);
+  padding: 3px;
+  max-width: 100%;
+  min-width: 0;
+  border-radius: var(--k2-r-control);
+  background: var(--k2-n100);
+}
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > .k2-seg {
+  margin-inline: var(--k2-edge);
+}
+.k2-ui .k2-seg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: var(--k2-t-row);
+  font-weight: 500;
+  color: var(--k2-subtle);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.k2-ui .k2-seg-item > .k2-icon {
+  font-size: 16px;
+}
+.k2-ui .k2-seg-item:hover {
+  color: var(--k2-text-2);
+}
+.k2-ui .k2-seg-item:is([aria-checked="true"], [aria-current="true"]) {
+  background: var(--k2-surface);
+  color: var(--k2-text);
+  box-shadow: 0 0 0 1px var(--k2-line-control);
+}
+/* a value with an address of its own is a link: no underline, the words as a button's */
+.k2-ui .k2-seg-item[href] {
+  text-decoration: none;
+}
+/* `wide`: the values share the whole width in equal parts, each centred */
+.k2-ui .k2-seg[data-wide] {
+  display: flex;
+  align-self: stretch;
+  justify-self: stretch;
+}
+.k2-ui .k2-seg[data-wide] > .k2-seg-item {
+  flex: 1 1 0;
+  justify-content: center;
+}
+.k2-ui .k2-seg-item:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--k2-blue-ring);
+}
+/* values that cannot be changed now: dimmed like a disabled button, the chosen one still shown */
+.k2-ui .k2-seg-item[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
 .k2-ui .k2-input > input,
 .k2-ui .k2-input > textarea {
   flex: 1;
@@ -5246,10 +5330,14 @@
   height: 24px;
   padding-left: 7px;
 }
+/* a value in a field speaks in one type step: a chip of tags reads as the typed text and the placeholder beside it
+   (row, 400, the text colour), not as a chip's meta label */
 .k2-ui .k2-input[data-tags] > .k2-chip {
   padding-right: 2px;
   background: var(--k2-n100);
   max-width: 100%;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
 }
 /* a chip with its remove button: the button sits in its round end */
 .k2-ui .k2-chip:has(> .k2-chip-x) {

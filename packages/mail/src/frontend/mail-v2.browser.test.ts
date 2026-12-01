@@ -1451,6 +1451,88 @@ describe("Mail on the v2 pilot", () => {
       }
     }
   }, 60_000);
+
+  // Valentin 30.11. on this window ("Termin Küche"): the recipients' field started further right than the subject's,
+  // and label, chip, placeholder and subject each had their own size. A window's fields are a form: To, Cc, Bcc and
+  // Subject start on one edge, and every word in and beside them stands in one type step.
+  for (const width of [1440, 390]) {
+    test(`at ${width} px a draft's window starts its fields on one edge and speaks in one type step`, async () => {
+      const { MAIL_V2_SEED_ID, mailV2SeedStorage } = await import("./mail-v2.browser-fixture");
+      const page = await browser.newPage({ viewport: { width, height: width < 768 ? 844 : 900 } });
+      const errors = pageErrors(page);
+      try {
+        await page.addInitScript((entries) => {
+          if (window !== window.top || !location.pathname.includes("/compose/local/")) return;
+          for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value);
+        }, mailV2SeedStorage(MAIL_V2_NOW));
+        await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+        await answerReplyApi(page);
+        await page.goto(`${server.url}/app/mail/Box001/compose/local/${MAIL_V2_SEED_ID}?window=1&seedPage=1`);
+        await page.waitForURL(/\/app\/mail\/Box001\?draft=DrfNew$/);
+        // the draft's window: the one that shows the seed's recipient
+        const draftWindow = page
+          .locator(".mail-compose-window")
+          .filter({ has: page.locator(".mail-recipient-pill") })
+          .first();
+        await draftWindow.waitFor();
+        await draftWindow.getByRole("button", { name: "Cc, Bcc" }).click();
+        await draftWindow.locator(".mail-inline-draft-rows").waitFor();
+        await settled(page);
+        const seen = await draftWindow.evaluate((frame) => {
+          const type = (element: Element | null, pseudo?: string) => {
+            if (!element) throw new Error("a part of the draft's fields is missing");
+            const style = getComputedStyle(element, pseudo);
+            return { size: style.fontSize, line: style.lineHeight, weight: style.fontWeight, color: style.color };
+          };
+          const left = (element: Element) => Math.round(element.getBoundingClientRect().left * 10) / 10;
+          const fields = [...frame.querySelectorAll(".mail-recipient-control, .mail-inline-draft-subject .k2b-input-shell")];
+          const recipients = frame.querySelector(".mail-inline-draft-recipients .mail-recipient-input > input");
+          /** Where an element's first word starts: its box plus its own inner space. */
+          const wordStart = (element: Element) =>
+            element.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(element).paddingLeft);
+          const firstWords = [
+            frame.querySelector(".mail-inline-draft-recipients .mail-recipient-pill"),
+            frame.querySelector(".mail-inline-draft-subject input"),
+            ...frame.querySelectorAll(".mail-inline-draft-rows .mail-recipient-input > input"),
+          ].filter((element): element is Element => element !== null);
+          return {
+            fields: fields.length,
+            lefts: fields.map(left),
+            wordStarts: firstWords.map(wordStart),
+            labels: [...frame.querySelectorAll(".mail-inline-draft-field-label")].map((label) => ({
+              text: label.textContent,
+              ...type(label),
+            })),
+            words: {
+              chip: type(frame.querySelector(".mail-recipient-pill")),
+              typed: type(recipients),
+              placeholder: type(recipients, "::placeholder"),
+              subject: type(frame.querySelector(".mail-inline-draft-subject input")),
+            },
+          };
+        });
+        // To, Cc, Bcc and Subject
+        expect(seen.fields).toBe(4);
+        expect(new Set(seen.lefts).size).toBe(1);
+        // the first words too: To's chip, the subject and the empty Cc and Bcc start on one edge inside their fields
+        expect(seen.wordStarts).toHaveLength(4);
+        expect(Math.max(...seen.wordStarts) - Math.min(...seen.wordStarts)).toBeLessThanOrEqual(0.5);
+        expect(seen.labels.map((label) => label.text)).toEqual(["An", "Betreff", "Cc", "Bcc"]);
+        // one size for all; one line for all but the placeholder, whose own box the browser gives the line `normal`
+        const { placeholder, ...written } = seen.words;
+        expect(new Set([...seen.labels, ...Object.values(seen.words)].map((each) => each.size))).toEqual(
+          new Set([seen.words.subject.size]),
+        );
+        expect(new Set([...seen.labels, ...Object.values(written)].map((each) => each.line))).toEqual(new Set([seen.words.subject.line]));
+        expect(new Set(Object.values(seen.words).map((each) => each.weight)).size).toBe(1);
+        expect(new Set(seen.labels.map((label) => label.color)).size).toBe(1);
+        expect(placeholder.color).not.toBe(written.typed.color);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+  }
 });
 
 // The live states the mockup has no picture of: each measured on its own, so a double line, a line inside one thing

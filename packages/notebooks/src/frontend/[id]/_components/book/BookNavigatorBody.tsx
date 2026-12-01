@@ -1,5 +1,6 @@
 import { AppWorkspace, Button, createNavigation, type NavigationItem, NoticeCard, Placeholder, useLocale } from "@k2b/ui";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { noteEmoji, noteSignClass } from "../../../../lib/note-appearance";
 import { withPresentationMode } from "../../../../lib/presentation-url";
 import type { SidebarTreeState } from "../../../../lib/sidebar-tree";
 import { buildGraphUrl, buildNoteUrl, buildTagPageUrl } from "../../../params";
@@ -33,6 +34,18 @@ export type BookNavigatorProps = {
   /** While the graph shows: the page it opened from, which its Links item keeps. */
   graphBack?: string;
 };
+
+/** A page's title; a page whose symbol is an emoji shows it first, in the place of the row's icon. */
+const BookRowLabel = (props: { title: string; emoji: string | null }) => (
+  <Show when={props.emoji} fallback={props.title}>
+    <span class="flex min-w-0 items-center gap-1.5">
+      <span class="nb-row-emoji" aria-hidden="true">
+        {props.emoji}
+      </span>
+      <span class="k2b-truncate-fade">{props.title}</span>
+    </span>
+  </Show>
+);
 
 /**
  * One level of the reading order as far as it is loaded, with rows that load earlier or more pages. A branch that has
@@ -72,8 +85,8 @@ function BookTreeLevel(props: { parentId: string | null; tree: SidebarTree; note
         {(node) => (
           <AppWorkspace.NavTree.Item
             id={node.id}
-            label={node.title}
-            icon="ti ti-file-text"
+            label={<BookRowLabel title={node.title} emoji={noteEmoji(node.icon)} />}
+            icon={noteEmoji(node.icon) ? undefined : noteSignClass(node.icon, "ti ti-file-text")}
             href={withPresentationMode(buildNoteUrl(props.notebookId, node.id), "book")}
             hasChildren={node.hasChildren}
           >
@@ -255,10 +268,10 @@ export function useBookNavigator(props: BookNavigatorProps) {
         : []),
     ];
   };
-  const noteEntry = (node: { id: string; title: string; hasChildren: boolean }): NavigationItem => ({
+  const noteEntry = (node: { id: string; title: string; hasChildren: boolean; icon?: string | null }): NavigationItem => ({
     id: `note:${node.id}`,
-    label: node.title,
-    icon: "ti ti-file-text",
+    label: [noteEmoji(node.icon), node.title].filter(Boolean).join(" "),
+    icon: noteEmoji(node.icon) ? undefined : noteSignClass(node.icon, "ti ti-file-text"),
     ...readingPage(withPresentationMode(buildNoteUrl(props.notebookId, node.id), "book")),
     active: currentNoteId() === node.id,
     // The sheet shows the same folds as the sidebar tree and hands its toggles back to this island.

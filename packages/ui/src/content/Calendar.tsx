@@ -449,6 +449,7 @@ const normalizeEvents = (events: CalendarEvent[], context?: DateContext): Normal
     const startKey = calendar.formatDateKey(startDate, context);
     const endKey = calendar.formatDateKey(rangeEnd, context);
     if (!event.allDay && startKey === endKey) {
+      const moment = parsedEnd !== null && validDate(parsedEnd) && parsedEnd.getTime() <= startDate.getTime();
       return [
         {
           ...event,
@@ -457,6 +458,7 @@ const normalizeEvents = (events: CalendarEvent[], context?: DateContext): Normal
           sourceStartDate: startDate,
           sourceEndDate: rangeEnd,
           dayKey: startKey,
+          ...(moment ? { moment: true as const } : {}),
         },
       ];
     }
@@ -1496,7 +1498,8 @@ const monthItems = (events: NormalizedEvent[]): MonthItem[] => {
     }
     items.set(key, {
       key,
-      event: { ...piece, startDate: piece.sourceStartDate, endDate: piece.sourceEndDate },
+      // a moment (a deadline) ends where it starts, so its label names one time, as in the day and the week
+      event: { ...piece, startDate: piece.sourceStartDate, endDate: piece.moment ? piece.sourceStartDate : piece.sourceEndDate },
       firstKey: piece.dayKey,
       lastKey: piece.dayKey,
       bar: false,
