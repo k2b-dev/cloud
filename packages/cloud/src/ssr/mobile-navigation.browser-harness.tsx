@@ -1,29 +1,13 @@
 import { createNavigation } from "@k2b/ui";
 import { render } from "solid-js/web";
 import { openCloudMobileMenu } from "./MobileNavigation";
+import V2WorkspaceNavigation from "./V2WorkspaceNavigation";
 import { provideWorkspaceNavigation } from "./workspace-navigation";
 
 const owner = document.getElementById("workspace")!;
 render(() => {
   const navigation = createNavigation({
-    // `<html data-folds>`: a mailbox with its folders, among them a fold without a symbol ("Mehr")
-    items: () =>
-      document.documentElement.dataset.folds === undefined
-        ? [{ id: "notes", label: "Notes", href: "#notes", active: true }]
-        : [
-            {
-              id: "box",
-              label: "Kontakt",
-              icon: "ti ti-mail",
-              href: "#box",
-              disclosure: false,
-              children: [
-                { id: "inbox", label: "Posteingang", icon: "ti ti-inbox", href: "#inbox", active: true },
-                { id: "more", label: "Mehr", children: [{ id: "spam", label: "Spam", icon: "ti ti-alert-octagon", href: "#spam" }] },
-                { id: "suppliers", label: "Lieferanten", icon: "ti ti-folder", href: "#suppliers" },
-              ],
-            },
-          ],
+    items: () => [{ id: "notes", label: "Notes", href: "#notes", active: true }],
     switcher: () => ({
       currentId: "work",
       label: "Work",
@@ -32,6 +16,26 @@ render(() => {
       options: [{ id: "work", label: "Work", href: "#work" }],
     }),
   });
+  // The v2 adapter supplies the same phone navigation as a page's real Nav, including the fold without a symbol.
+  if (document.documentElement.hasAttribute("data-folds"))
+    return (
+      <>
+        <V2WorkspaceNavigation
+          label="Workspace"
+          groups={[
+            {
+              items: [
+                { label: "Kontakt", icon: "mail", href: "#box" },
+                { label: "Posteingang", icon: "inbox", href: "#inbox", nested: true, current: true },
+                { label: "Mehr", nested: true, items: [{ label: "Spam", icon: "alert-octagon", href: "#spam" }] },
+                { label: "Lieferanten", icon: "folder", href: "#suppliers", nested: true },
+              ],
+            },
+          ]}
+        />
+        <button onClick={() => void openCloudMobileMenu({ apps: [], legalLinks: [] })}>Open menu</button>
+      </>
+    );
   provideWorkspaceNavigation(navigation, { label: () => "Workspace", owner: () => owner });
   return <button onClick={() => void openCloudMobileMenu({ apps: [], legalLinks: [] })}>Open menu</button>;
 }, owner);

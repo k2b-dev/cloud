@@ -122,6 +122,47 @@ test("in the phone menu a row without a symbol starts its words on the edge of t
   }
 }, 20_000);
 
+// Touch browsers keep :hover after a tap. A fold changes its contents, never its resting background (#5072).
+for (const touch of [true, false])
+  test(`v2 phone navigation: ${touch ? "a tap leaves no hover background" : "a mouse still shows the hover background"}`, async () => {
+    const page = await browser.newPage({ viewport: { width: touch ? 390 : 1440, height: 844 }, hasTouch: touch, isMobile: touch });
+    try {
+      await page.route("http://localhost/mobile-navigation", (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body:
+            `<!doctype html><html lang="de" data-folds><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head>` +
+            '<body class="k2b-ui"><div id="workspace"></div></body></html>',
+        }),
+      );
+      await page.goto("http://localhost/mobile-navigation");
+      await page.addScriptTag({ content: harness });
+      const open = page.getByRole("button", { name: "Open menu", exact: true });
+      await (touch ? open.tap() : open.click());
+      const more = page.getByRole("button", { name: "Mehr", exact: true });
+      await more.waitFor();
+      await settled(page);
+      const background = () => more.evaluate((element) => getComputedStyle(element).backgroundColor);
+      const resting = await background();
+      expect(await page.evaluate(() => matchMedia("(hover: hover) and (pointer: fine)").matches)).toBe(!touch);
+      if (touch) {
+        await more.tap();
+        await page.getByRole("link", { name: "Spam", exact: true }).waitFor();
+        await settled(page);
+        expect(await background()).toBe(resting);
+      } else {
+        await more.hover();
+        await settled(page);
+        expect(await background()).not.toBe(resting);
+        await page.mouse.move(0, 0);
+        await settled(page);
+        expect(await background()).toBe(resting);
+      }
+    } finally {
+      await page.close();
+    }
+  }, 20_000);
+
 // On a v2 page whose head has its own search, the phone bar's search button opens that search; the global search
 // stays one tap away as the sheet's first entry, "Search everywhere". Other pages keep the bar's global search and
 // show no such entry.

@@ -20,6 +20,8 @@ handler moves history with `push` or `replaceWith`, or loads the page with
 
 ## Frame
 
+Hover feedback belongs only inside `@media (hover: hover) and (pointer: fine)`; keep `:focus-visible`, `:active` and persistent states outside it so taps leave no hover tint.
+
 ### Workspace
 
 The working surface of an app: one per screen.
