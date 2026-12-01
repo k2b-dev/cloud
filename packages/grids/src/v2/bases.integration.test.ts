@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { type ServiceAccount, ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
 import type { LiveViewer } from "@k2b/cloud/events";
+import { createLiveEngine, createMemoryLiveTopic } from "@k2b/cloud/events/testing";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { Hono } from "hono";
@@ -21,7 +22,7 @@ import { testUuid } from "../integration-test-utils";
 import { gridsLiveKey } from "../service/live";
 import { type BaseCaller, grantBaseAccess, listBaseAccess, listV2BaseManagers, revokeBaseAccess, updateBaseAccess } from "./access";
 import { cleanBaseBackups, createBase, deleteBase, getBase, listBases, updateBase } from "./bases";
-import { CHANGE_BATCH, deliverChanges } from "./changes";
+import { CHANGE_BATCH, deliverChanges, sweepPage } from "./changes";
 import { people } from "./people";
 import { PlatformHost } from "./platform-store";
 import { createRecord, deleteRecord, getRecord, recordPage, updateRecord } from "./records";
@@ -739,6 +740,41 @@ describe("Grids v2 base directory", () => {
           { v: 1, k: key, a: true },
           { v: 1, k: key, d: { type: "v2.record.saved", table: "kunden", record: Number(mia.id), revision: 0 } },
         ]);
+
+        // An open screen, once subscribed, gets every update of its base without a single statement.
+        const topic = createMemoryLiveTopic();
+        const engine = createLiveEngine({ appId: "grids", topic: () => topic, channels: gridsLiveChannels });
+        const frames: { t: string; data?: unknown }[] = [];
+        const ready = Promise.withResolvers<void>();
+        const arrivals = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+        const socket = engine.open(
+          {
+            send: (frame) => {
+              const received: { t: string; data?: unknown } = JSON.parse(frame);
+              frames.push(received);
+              if (received.t === "ready") ready.resolve();
+              if (received.t === "event") arrivals[frames.filter((item) => item.t === "event").length - 1]?.resolve();
+            },
+            close: () => {},
+            getBufferedAmount: () => 0,
+          },
+          viewers[0]!,
+          async () => viewers[0]!,
+        );
+        socket.message(JSON.stringify({ t: "sub", id: "base", channel: "v2", scope: { base: id }, after: await topic.head() }));
+        await ready.promise;
+        for (const [n, arrival] of arrivals.entries()) {
+          const data = { type: "v2.record.saved", table: "kunden", record: Number(mia.id), revision: n };
+          expect(
+            await meter.during(async () => {
+              topic.publish({ v: 1, k: key, d: data });
+              await arrival.promise;
+            }),
+          ).toEqual([]);
+          expect(frames.filter((frame) => frame.t === "event").at(-1)?.data).toEqual(data);
+        }
+        socket.closed();
+        engine.stop();
       } finally {
         await meter.close();
       }
@@ -778,6 +814,25 @@ describe("Grids v2 base directory", () => {
     },
     60_000,
   );
+
+  baseTest("the sweep finds every base page by page; a page it could not read is read again on the next tick", async () => {
+    const created = await createBase({ name: "Gefegt" }, anna.caller);
+    if (!created.ok) throw new Error(created.error.message);
+    const asked: string[] = [];
+    const fail = async (after: string): Promise<{ id: string }[]> => {
+      asked.push(after);
+      throw new Error("Postgres is away");
+    };
+    await expect(sweepPage(fail)).rejects.toThrow("Postgres is away");
+    // The next tick starts where the failed one did, and the page it reads names the base.
+    const found = await sweepPage(async (after) => {
+      asked.push(after);
+      return sql<{ id: string }[]>`SELECT id::text AS id FROM grids.v2_bases WHERE id > ${after}::uuid ORDER BY id LIMIT 500`;
+    });
+    expect(asked[1]).toBe(asked[0]!);
+    expect(found).toContain(created.data.id);
+    expect((await deleteBase(created.data.id, anna.caller)).ok).toBe(true);
+  });
 
   baseTest(
     "a change waits for a cleanup that already chose which backup to keep, so its own backup survives",

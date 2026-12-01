@@ -137,13 +137,19 @@ function pump() {
 /** Where the sweep goes on: the last base of its previous page, or the start. */
 let sweptAfter = "00000000-0000-0000-0000-000000000000";
 
-/** The next page of every base, from where the sweep stopped; at the end it begins again. A failed page is read again. */
-async function sweepPage() {
-  const page = await sql<{ id: string }[]>`
-    SELECT id::text AS id FROM grids.v2_bases WHERE id > ${sweptAfter}::uuid ORDER BY id LIMIT ${SWEEP_PAGE}`;
+const readPage = (after: string) =>
+  sql<{ id: string }[]>`SELECT id::text AS id FROM grids.v2_bases WHERE id > ${after}::uuid ORDER BY id LIMIT ${SWEEP_PAGE}`;
+
+/**
+ * The next page of every base, from where the sweep stopped; at the end it begins again. A page that cannot be read
+ * leaves the cursor where it was, so the next tick reads it again. Answers the bases it found.
+ */
+export async function sweepPage(read: (after: string) => PromiseLike<{ id: string }[]> = readPage): Promise<string[]> {
+  const page = await read(sweptAfter);
   for (const row of page) pending.add(row.id);
   sweptAfter = page.length < SWEEP_PAGE ? "00000000-0000-0000-0000-000000000000" : page.at(-1)!.id;
   pump();
+  return page.map((row) => row.id);
 }
 
 const tick = () => {

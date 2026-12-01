@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { SQL } from "bun";
 import { z } from "zod";
@@ -77,8 +78,20 @@ export const buildAppEventEnvelope = <const T extends CapabilityDefinitions, Key
 };
 
 /**
- * Writes in the domain transaction; wake only after commit. Delivery is at least once. `options.id` names the event:
- * publishing the same fact again with the same UUID (a retry after a crash) adds no second event.
+ * The event ID for an ID an app supplies: a UUID (version 8, by SHA-256) of the app and its ID, so a supplied ID is
+ * unique per app and two apps that happen to pick the same one never share an event.
+ */
+export const scopedAppEventId = (appId: string, id: string) => {
+  const bytes = createHash("sha256").update(`cloud.app-event\0${appId}\0${id}`).digest();
+  bytes[6] = (bytes[6]! & 0x0f) | 0x80;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = bytes.subarray(0, 16).toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+};
+
+/**
+ * Writes in the domain transaction; wake only after commit. Delivery is at least once. `options.id` names the event,
+ * unique per app: publishing the same fact again with the same ID (a retry after a crash) adds no second event.
  */
 export const appEvents = <const T extends CapabilityDefinitions>(definitions: T | string) => ({
   publish: async <Key extends Extract<keyof EventDeclarations<T>, string>>(
@@ -88,7 +101,7 @@ export const appEvents = <const T extends CapabilityDefinitions>(definitions: T 
     options: { id?: string } = {},
   ): Promise<AppEventEnvelope> => {
     const original = buildAppEventEnvelope<T, Key>(definitions, localId, input, {
-      id: options.id ?? crypto.randomUUID(),
+      id: options.id === undefined ? crypto.randomUUID() : scopedAppEventId(appEventBinding(definitions).appId, options.id),
       time: new Date().toISOString(),
     });
     // Registration cutoffs use the same PostgreSQL clock. Process clock skew must not drop fresh resource events.
