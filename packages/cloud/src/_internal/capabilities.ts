@@ -901,6 +901,12 @@ const compileOperationSchemas = (definition: QueryDefinition | CapabilityActionD
   };
 };
 
+/** An app describes its known resources through one search Query, so a lookup of them is one request per app. */
+const assertOneSearchLookup = (queries: Iterable<{ localId: string; universalSearch?: { lookup?: boolean } }>) => {
+  const lookups = [...queries].filter((query) => query.universalSearch?.lookup).map((query) => query.localId);
+  if (lookups.length > 1) throw new Error(`Only one Universal Search Query may declare lookup; found ${lookups.join(", ")}`);
+};
+
 export const compileCapabilities = (
   appId: string,
   definitions: CapabilityDefinitions,
@@ -974,6 +980,7 @@ export const compileCapabilities = (
     });
   const typeIds = new Set(types.map((type) => qualifiedId(appId, type.localId)));
 
+  assertOneSearchLookup(Object.entries(definitions.queries ?? {}).map(([localId, query]) => ({ localId, ...query })));
   for (const [localId, definition] of Object.entries(definitions.queries ?? {}))
     if (Object.hasOwn(definition, "appOnly")) throw new Error(`Query ${localId}: appOnly is reserved for platform-generated reader checks`);
   const generated: Record<string, AppQueryDefinition> = {};
@@ -1737,6 +1744,7 @@ export const parseCapabilityManifest = (value: unknown, expectedAppId: string): 
     if (localIds.has(localId)) throw new Error(`localId ${localId} is declared more than once across Types, Queries, and Actions`);
     localIds.add(localId);
   }
+  assertOneSearchLookup(sent.queries);
   // The schema accepted `value`, so it is an object; hash all of it, not only what this release read.
   const { manifestHash: _sentHash, ...sentBase } = value as Record<string, unknown>;
   if (sent.manifestHash !== capabilityHash(sentBase)) throw new Error("manifestHash does not match the manifest");

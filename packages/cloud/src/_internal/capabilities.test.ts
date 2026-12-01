@@ -996,6 +996,16 @@ describe("capability v1 compilation", () => {
     expect(send(false)().queries[0]?.universalSearch).toEqual(search.universalSearch);
     // a lookup on the earlier input is a Query this release cannot use: it is left out
     expect(send(true)().queries).toEqual([]);
+    // one Query per app answers lookups, so a lookup of an app's resources is one request
+    const lookup = { ...search, universalSearch: { ...search.universalSearch, lookup: true } };
+    expect(() =>
+      compileCapabilities("example", defineCapabilities({ protocolVersion: 2, queries: { search: lookup, again: lookup } })),
+    ).toThrow("Only one Universal Search Query may declare lookup; found search, again");
+    const one = compileCapabilities("example", defineCapabilities({ protocolVersion: 2, queries: { search: lookup } })).manifest;
+    const { manifestHash: _hash, ...twice } = { ...one, queries: [one.queries[0]!, { ...one.queries[0]!, localId: "again" }] };
+    expect(() => parseCapabilityManifest({ ...twice, manifestHash: capabilityHash(twice) }, "example")).toThrow(
+      "Only one Universal Search Query may declare lookup",
+    );
     // the input before `refs` had exactly the four fields
     expect(Object.keys(UniversalSearchInputSchema.omit({ refs: true }).shape)).toEqual(["query", "tags", "scope", "limit"]);
   });

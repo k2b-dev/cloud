@@ -50,36 +50,32 @@ const appRows = async (
   dependencies: Required<Pick<SearchRecentDependencies, "dispatch" | "read">>,
 ): Promise<SearchItem[]> => {
   const context = searchRowContext(entry, caller.locale ?? "en");
-  const lookups = entry.manifest.queries.filter((query) => query.universalSearch?.lookup);
-  if (lookups.length) {
+  // the registry admits at most one lookup Query per app, so an app costs one request
+  const lookup = entry.manifest.queries.find((query) => query.universalSearch?.lookup);
+  if (lookup) {
     const asked = new Set(refs.map(refKey));
-    const answers = await Promise.all(
-      lookups.map(async (query) => {
-        const response = await waitWithin(
-          dependencies.dispatch({
-            request: caller.request,
-            authority: caller.authority,
-            locale: caller.locale,
-            origin: "http",
-            kind: "queries",
-            appId: entry.appId,
-            capabilityId: query.localId,
-            input: { query: "", tags: [], refs, limit: refs.length },
-          }),
-          caller.signal,
-        ).catch(() => undefined);
-        if (!response?.ok) return [];
-        const body = await readBoundedJson(response, CAPABILITY_MAX_RESULT_BYTES, caller.signal);
-        const result = body.ok ? LookupResultSchema.safeParse(body.data) : undefined;
-        const tag = query.universalSearch?.tags[0]?.tag.toLowerCase();
-        // only what was asked: an app cannot add rows to the person's history
-        return (result?.success ? result.data.data : []).flatMap((view) => {
-          const item = asked.has(refKey(view.ref)) ? searchItemFromView(context, view, tag) : undefined;
-          return item ? [item] : [];
-        });
+    const response = await waitWithin(
+      dependencies.dispatch({
+        request: caller.request,
+        authority: caller.authority,
+        locale: caller.locale,
+        origin: "http",
+        kind: "queries",
+        appId: entry.appId,
+        capabilityId: lookup.localId,
+        input: { query: "", tags: [], refs, limit: refs.length },
       }),
-    );
-    return answers.flat();
+      caller.signal,
+    ).catch(() => undefined);
+    if (!response?.ok) return [];
+    const body = await readBoundedJson(response, CAPABILITY_MAX_RESULT_BYTES, caller.signal);
+    const result = body.ok ? LookupResultSchema.safeParse(body.data) : undefined;
+    const tag = lookup.universalSearch?.tags[0]?.tag.toLowerCase();
+    // only what was asked: an app cannot add rows to the person's history
+    return (result?.success ? result.data.data : []).flatMap((view) => {
+      const item = asked.has(refKey(view.ref)) ? searchItemFromView(context, view, tag) : undefined;
+      return item ? [item] : [];
+    });
   }
   // each reference on its own: a reader that fails or answers late leaves out that one, not the app's others
   const read = await Promise.all(
