@@ -1113,9 +1113,11 @@
 .k2-ui .k2-bar[data-status-row] {
   height: var(--k2-h-status);
 }
-/* A table head belongs to the toolbar block: its bottom line alone separates that block from the data. */
-.k2-ui .k2-bar[data-status-row]:has(+ .k2-table-scroll),
-.k2-ui .k2-slot:has(+ .k2-scroll > .k2-table-scroll:first-child) > :is(.k2-bar, .k2-fbar) {
+/* A table head closes its toolbar block. The scroll owns the relation so a status row may be an island;
+   the closing bar is chosen outside :has(), where the shipped sheet skips empty islands. Only that bar
+   joins the table: a preceding FilterBar keeps its own line and wrapping height. */
+.k2-ui .k2-scroll:has(> .k2-table-scroll) > .k2-bar:where([data-status-row]),
+.k2-ui .k2-slot:has(+ .k2-scroll > .k2-table-scroll) > .k2-bar:last-child {
   border-bottom: 0;
 }
 /* A pane's head and its toolbar are one block (look rule 30, Valentin 27.11.: "diese Border weg und die Gap bissle
@@ -9537,8 +9539,8 @@
 }
 @container k2-pane (max-width: 479px) {
   /* The phone list has no column head, so the toolbar keeps the block's one closing line. */
-  .k2-ui .k2-bar[data-status-row]:has(+ .k2-table-scroll[data-phone]),
-  .k2-ui .k2-slot:has(+ .k2-scroll > .k2-table-scroll[data-phone]:first-child) > :is(.k2-bar, .k2-fbar) {
+  .k2-ui .k2-scroll:has(> .k2-table-scroll:where([data-phone])) > .k2-bar:where([data-status-row]),
+  .k2-ui .k2-slot:has(+ .k2-scroll > .k2-table-scroll:where([data-phone])) > .k2-bar:last-child {
     border-bottom: var(--k2-hairline);
   }
 
