@@ -6,6 +6,7 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type Browser, type BrowserContextOptions, type Page, devices as playwrightDevices } from "playwright";
+import { expect as playwrightExpect } from "playwright/test";
 import { browserName, hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../../../ui/test/browser";
 import { startNotebookEditorFixture } from "./shared-text-editor.browser-fixture";
 
@@ -1153,9 +1154,37 @@ describe("Notebook on the shared text editor", () => {
                 { cause },
               );
             }
-            // Locator clicks wait for the filtered option to be visible, stable, and the actual pointer target.
-            // Release the press before waiting for the picker; the slash action runs after mouseup.
-            await suggestion.filter({ visible: true }).click();
+            if (deviceName === "desktop") {
+              const visibleSuggestion = suggestion.filter({ visible: true });
+              await settled(page);
+              await visibleSuggestion.scrollIntoViewIfNeeded();
+              // A trial click checks visibility, stability and hit testing without releasing the pointer for us.
+              await visibleSuggestion.click({ trial: true });
+              // settled: The trial locator click has just verified that this visible target is stable and receives pointer events.
+              const box = await visibleSuggestion.boundingBox();
+              if (!box) throw new Error("The visible slash suggestion has no pointer target");
+              const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+              await page.mouse.move(point.x, point.y);
+              const hitAtPoint = () => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.outerHTML ?? null, point);
+              // settled: Sample the actual pointer target immediately before the press to diagnose a missed target.
+              const hitBeforePress = await hitAtPoint();
+              try {
+                await page.mouse.down();
+                // Acceptance removes the trigger on mousedown. The size popover must wait for release,
+                // otherwise WebKit dismisses it with the same press that opened it.
+                await playwrightExpect.poll(() => text(page), { timeout: 1_000 }).toBe("Intro\n");
+                await playwrightExpect.poll(() => page.locator(".k2b-ste-size-popover:popover-open").count(), { timeout: 1_000 }).toBe(0);
+              } catch (cause) {
+                // settled: A failure snapshot must describe the target at the missed press, even if its layout is changing.
+                const hitAfterPress = await hitAtPoint();
+                throw new Error(
+                  `Slash press ${entry} failed: box=${JSON.stringify(box)}; point=${JSON.stringify(point)}; hitBefore=${hitBeforePress}; hitAfter=${hitAfterPress}; doc=${JSON.stringify(await text(page))}`,
+                  { cause },
+                );
+              } finally {
+                await page.mouse.up();
+              }
+            } else await suggestion.filter({ visible: true }).click();
           } else {
             await toolbarButton(page, "More").click();
             await page.getByRole("menuitem", { name: "Table", exact: true }).click();
