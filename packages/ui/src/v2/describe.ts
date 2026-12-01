@@ -391,7 +391,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       case "Section":
       case "Group": {
         const head = kid(element, name === "Section" ? ".k2-sh" : ".k2-gh");
-        const title = head?.querySelector(name === "Section" ? "h3" : ".k2-gh-title")?.childNodes[0]?.textContent;
+        const title = head?.querySelector(name === "Section" ? ":scope > :is(h2, h3)" : ".k2-gh-title")?.childNodes[0]?.textContent;
         const count = head?.querySelector(".k2-sh-count, .k2-gh-count")?.textContent;
         const meta = head?.querySelector(".k2-sh-meta, .k2-gh-meta")?.textContent;
         const summary = kid(element, ".k2-sec-summary")?.textContent;
