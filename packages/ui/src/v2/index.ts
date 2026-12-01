@@ -122,7 +122,7 @@ export { ErrorScreen, type ErrorScreenInviteProps, type ErrorScreenProps } from 
 // the error fallback of every island: a module of its own, which loads no other part
 export { Failed, type FailedProps } from "./failed";
 // the head of a page that answers with a number: a module of its own, so a page without it loads none of it
-export { type Figure, Figures, type FiguresProps } from "./figures";
+export { type Figure, type FigureListProps, Figures, type FiguresProps } from "./figures";
 // Lists people filter, sort and group: the statements of a `defineListQuery` declaration, and values that load.
 export { FilterBar, type FilterBarProps, type FilterBarViews, ListOrder, type ListOrderProps, viewIcon } from "./filter-bar";
 export { HeadSearch } from "./head-search";
@@ -201,6 +201,8 @@ export { type ConfirmOptions, confirm, Dialog, type DialogProps, overlayParent }
 // The name of an open object in its pane's head, once its own head scrolled away.
 export { PaneName, type PaneNameProps } from "./pane-name";
 export { Popover, type PopoverPanelProps, type PopoverProps, type PopoverTipProps } from "./popover";
+// a few values side by side, one chosen (a format, a unit): a module of its own, so a page without it loads none of it
+export { SegmentedControl, type SegmentedControlProps, type SegmentOption } from "./segmented";
 // A main action with a menu of its other ways beside it.
 export { SplitButton, type SplitButtonProps } from "./split-button";
 export { Empty, type EmptyProps, Loading, type LoadingProps } from "./states";

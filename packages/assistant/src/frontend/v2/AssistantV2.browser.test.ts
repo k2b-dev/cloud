@@ -500,6 +500,12 @@ afterAll(async () => {
   await browser?.close();
 });
 
+/** Query completion belongs to the result total and idle feed, not its virtualized DOM row count. */
+const waitForHistoryResults = async (dialog: Locator, total: number) => {
+  await dialog.getByText(total === 1 ? "1 Chat" : `${total.toLocaleString("de")} Chats`, { exact: true }).waitFor();
+  await dialog.getByRole("feed", { name: "Alle Chats" }).and(dialog.locator('[aria-busy="false"]')).waitFor();
+};
+
 const open = async (view: View, address: string, scene: Scene = {}) => {
   const context = await browser.newContext({
     viewport: { width: view.width, height: view.height },
@@ -1528,11 +1534,18 @@ describe("Assistant on v2", () => {
         expect(await dialog.getByRole("button", { name: "Weiter" }).count()).toBe(0);
         // The search narrows the page as the server does.
         await dialog.getByRole("searchbox").fill("Rechnung");
-        await dialog.locator(".gc-r").nth(1).waitFor({ state: "detached" });
+        await waitForHistoryResults(dialog, 1);
         expect(await dialog.locator(".gc-r").first().textContent()).toContain("Rechnung 2026-118 prüfen");
         // Archived chats are restored from their row.
         await dialog.getByRole("searchbox").fill("");
-        await views.getByRole("button", { name: /^Archiv/ }).click();
+        // Clearing is debounced; the feed may already have loaded more than one page when it completes.
+        await waitForHistoryResults(dialog, fixtureConversations("usual").length);
+        const archive = views.getByRole("button", { name: /^Archiv/ });
+        await archive.click();
+        await views
+          .locator('button[aria-current="page"]')
+          .filter({ hasText: /^Archiv/ })
+          .waitFor();
         await dialog.getByRole("button", { name: "Chat wiederherstellen" }).first().waitFor({ state: "attached" });
         await settled(page);
         await shoot(page, `${view.name}-all-chats-archived`);

@@ -319,13 +319,20 @@ test("the open automation shows its database against its limit with export, and 
 test("policy, groups and effective rights render their rows with values and sources", () => {
   const policy = render({ sec: "policy" });
   const words = text(policy);
-  expect(words).toContain("Voreinstellung „Eigene“ gilt");
-  expect(words).toContain("Jana Probe");
+  // mockup cloud-dev/code-admin v13 `#policy`: the preset in force is the chosen of four, each row says what follows
+  // from it with its three values beside it, reading and changing are folded under how they stand, a group that differs
+  // stands under its row, and the recent changes beside the policy lead to the history
+  expect(policy).toMatch(/value="custom"[^>]*checked|checked[^>]*value="custom"/);
   expect(words).toContain("Was Automationen ohne Menschen tun dürfen.");
-  expect(words).toContain("Für andere sichtbar");
+  expect(words).toContain("Ins Internet 2 Code Die Automation ruft fremde Adressen auf.");
+  expect(words).toContain("Lesen, Nur für die eigene Person und Als Entwurf: Automatisch · Für andere sichtbar: Admin gibt frei");
+  expect(words).toContain("Gruppe Praktikum");
   expect(words).not.toContain("silent: shared");
-  expect(words).toContain("Braucht immer einen Menschen");
-  expect(policy).toContain('data-k2-part="Field"');
+  expect(words).toContain("Sendet · Löscht · Nicht rückgängig");
+  expect(words).toContain("Zuletzt geändert");
+  expect(words).toContain("Sendet (Praktikum), Ins Internet (Praktikum) Jana Probe · 2 Änderungen");
+  expect(words).toContain("Ben Schulz · 2 Änderungen");
+  expect(policy.match(/role="radiogroup"/g)?.length).toBe(10);
   expect(policy).toContain('href="/admin/code?sec=history"');
   const groups = text(render({ sec: "groups", id: data.FIXTURE_GROUPS.buchhaltung }));
   expect(groups).toContain("Buchhaltung");
@@ -439,7 +446,7 @@ test("each first view hands its island only what it shows, within a measured bud
     ["decided", { sec: "approvals", tab: "decided" }, ["decided"]],
     ["automations", { sec: "code" }, ["codes"]],
     ["automation open", { sec: "code", id: "c_rechn" }, ["codes", "code", "reports"]],
-    ["policy", { sec: "policy" }, ["policy"]],
+    ["policy", { sec: "policy" }, ["policy", "history"]],
     ["groups", { sec: "groups" }, ["policy"]],
     ["effective", { sec: "effective", id: data.FIXTURE_PEOPLE.lea }, ["effective"]],
     ["history", { sec: "history" }, ["history"]],
