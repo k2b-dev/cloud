@@ -187,14 +187,7 @@ if (variant === "worst") {
 
 const screens: Record<string, () => JSX.Element> = {
   darstellung: () => (
-    <DisplayScreen
-      base={WERKSTATT}
-      config={displayConfig}
-      settings={displaySettings}
-      preview={displayPreview}
-      views={2}
-      onChange={keep}
-    />
+    <DisplayScreen base={WERKSTATT} config={displayConfig} settings={displaySettings} preview={displayPreview} views={2} onChange={keep} />
   ),
   calendar: () => <CalendarPage />,
   tiles: () => <TilesPage />,
