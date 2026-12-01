@@ -1198,6 +1198,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
             public-link readers never get the list. */}
         <Show when={props.accessVisible}>
           <Section
+            level={3}
             title={t().access}
             summary={t().accessWholeNotebook}
             actions={
@@ -1233,7 +1234,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
         </Show>
 
         <Show when={visibleAttachments().length > 0 || attachmentMetadata.error()}>
-          <Section title={t().attachments} count={visibleAttachments().length || undefined}>
+          <Section level={3} title={t().attachments} count={visibleAttachments().length || undefined}>
             <Show
               when={!attachmentMetadata.error()}
               fallback={<Failed text={t().attachmentsLoadDescription} onRetry={() => void attachmentMetadata.refresh()} />}
@@ -1259,7 +1260,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
         </Show>
 
         <Show when={namedBlocks().length > 0}>
-          <Section title={t().references} count={namedBlocks().length}>
+          <Section level={3} title={t().references} count={namedBlocks().length}>
             <Index each={namedBlocks()}>
               {(block) => (
                 <Row
@@ -1285,6 +1286,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
         />
 
         <Section
+          level={3}
           title={t().hereNow}
           count={presencePeople().length || undefined}
           actions={[{ label: t().copyNoteLink, icon: "link", onClick: copyNoteLink }]}
@@ -1318,12 +1320,17 @@ export default function NoteDetails(props: NoteDetailsProps) {
           />
         </Section>
 
-        <Section title={t().properties} more={{ label: t().openVersionHistory, href: buildVersionsUrl(props.notebookId, noteId()) }}>
+        <Section
+          level={3}
+          title={t().properties}
+          more={{ label: t().openVersionHistory, href: buildVersionsUrl(props.notebookId, noteId()) }}
+        >
           <Facts items={propertyFacts} />
         </Section>
 
         {/* The log loads after the first paint and is the last section, so nothing above it moves when it arrives. */}
         <Section
+          level={3}
           title={t().activity}
           more={
             !noteActivity.error() && noteActivity.hasMore() && (activityExpanded() || hiddenActivity() === 0)

@@ -399,8 +399,8 @@ export type ChipProps = {
         status: State;
         /**
          * The state as its dot and its word only, without the tinted round: for a column of states in a dense table or
-         * list, where a chip on every line is too loud. The colour stays on the dot; the word, in the ink of the text,
-         * carries the meaning.
+         * list, where a chip on every line is too loud. A state that asks for nothing keeps its word in the ink of the
+         * text; `warn` and `bad` colour their word too, in 500, as an urgency reads ("● Dringend").
          */
         quiet?: boolean;
         yours?: never;
