@@ -7,7 +7,7 @@ import { signInAgainHref } from "../sign-out-others";
 import { VisitAction, VisitGap, VisitQuiet } from "../visitor.port";
 import { afterSignInHref, confirmationRequestOptions } from "./login-redirect";
 import { authMessages } from "./messages";
-import { type SignInFrame, SignInTask } from "./SignInTask";
+import { type SignInFrame, SignInTask } from "./SignInTask.port";
 
 /** Sign-in with the emergency admin token of the installation, also to win back a disabled Login. */
 export default function AdminLoginForm(props: { frame: SignInFrame; redirectTo?: string; requiresRecovery?: boolean }) {

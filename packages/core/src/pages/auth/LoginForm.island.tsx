@@ -8,7 +8,7 @@ import { FREEIPA_APP_SIGN_IN_COOKIE } from "../app-approval/availability";
 import { VisitAction, VisitFields, VisitGap, VisitInfo } from "../visitor.port";
 import { afterSignInHref, confirmationRequestOptions } from "./login-redirect";
 import { authMessages, signInFailure } from "./messages";
-import { type SignInFrame, SignInTask } from "./SignInTask";
+import { type SignInFrame, SignInTask } from "./SignInTask.port";
 
 /** Sign-in with a FreeIPA account: the name and the password; a wrong one is said at the password in the page's language. */
 export default function LoginForm(props: {

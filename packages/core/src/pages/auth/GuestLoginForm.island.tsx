@@ -10,7 +10,7 @@ import { signInAgainHref } from "../sign-out-others";
 import { VisitAction, VisitEmphasis, VisitFields, VisitGap, VisitQuiet } from "../visitor.port";
 import { afterSignInHref, confirmationRequestOptions } from "./login-redirect";
 import { authMessages } from "./messages";
-import { type SignInFrame, SignInTask } from "./SignInTask";
+import { type SignInFrame, SignInTask } from "./SignInTask.port";
 
 /**
  * Sign-in with an email link: the address, then "Schau in dein Postfach" with the code from the email; a link from the

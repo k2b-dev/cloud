@@ -15,7 +15,7 @@ import IdleSignOutFinish from "./IdleSignOutFinish.island";
 import LoginForm from "./LoginForm.island";
 import { isReauthenticationRequest } from "./login-redirect";
 import { authMessages } from "./messages";
-import type { SignInFrame } from "./SignInTask";
+import type { SignInFrame } from "./SignInTask.port";
 
 /** Login page. */
 export default ssr(async (c) => {

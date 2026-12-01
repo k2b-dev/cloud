@@ -10,7 +10,7 @@ import ApprovalFeedbackV2 from "../app-approval/FeedbackV2";
 import { appApprovalMessages } from "../app-approval/messages";
 import { VisitAction, VisitCode, VisitGap, VisitQuiet, VisitWaiting } from "../visitor.port";
 import { afterSignInHref, confirmationRequestOptions } from "./login-redirect";
-import { type SignInFrame, SignInTask } from "./SignInTask";
+import { type SignInFrame, SignInTask } from "./SignInTask.port";
 
 /**
  * Sign-in by the paired app: the account, then the code to compare while the app asks; the password or email link of
