@@ -48,9 +48,9 @@ import QuickCreate, {
   type QuickCreateKind,
   quickCreateDefaults,
   quickCreateKind,
-} from "./QuickCreate";
+} from "./QuickCreate.port";
 import { CALENDAR_DAY_HOURS, countCalendarDays, isScrollingCalendarView } from "./range";
-import TaskTray from "./TaskTray";
+import TaskTray from "./TaskTray.port";
 import { taskTrayFiltered, taskTrayFilters, taskTrayListHref } from "./tray";
 import type { CalendarProps, CalendarView } from "./types";
 
@@ -780,7 +780,7 @@ export default function Calendar(props: CalendarProps) {
   });
 
   return (
-    <div class="sp-cal-main flex min-h-0 flex-1 flex-col">
+    <div class="sp-cal-main flex min-h-0 flex-1 flex-col" data-port>
       <CoreCalendar
         class="flex-1"
         view={props.view}

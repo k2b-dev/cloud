@@ -1,11 +1,10 @@
 import type { DateContext } from "@k2b/stdlib";
-import { Checkbox, ScrollArea, toast, useLocale } from "@k2b/ui";
+import { Check, useLocale, useToast } from "@k2b/ui/v2";
 import { createComputed, createSignal, createUniqueId, For, type JSX, onCleanup, Show, untrack } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import type { SpaceItem } from "@/contracts";
 import { formatDeadline } from "@/presentation/deadline";
 import { shouldHandleDetailClick } from "../../../lib/detail";
-import { createRetryToasts } from "../../../lib/feedback";
 import { useSpaceMessages } from "../../messages";
 import { type ClaimFields, resolveCompletionClaim } from "../shared/claim/claim";
 import { setItemCompleted, showCompletion } from "../shared/completion";
@@ -43,7 +42,7 @@ const emptyTray: Tray = { overdue: { items: [], total: 0 }, undated: { items: []
 export default function TaskTray(props: Props) {
   const t = useSpaceMessages();
   const locale = useLocale();
-  const retryToast = createRetryToasts();
+  const toast = useToast();
   /** Checkbox states the reader just set, shown until the refresh after the change is in. */
   const [checking, setChecking] = createSignal<Record<string, boolean>>({});
   const settle = (id: string) =>
@@ -52,7 +51,11 @@ export default function TaskTray(props: Props) {
       delete next[id];
       return next;
     });
-  const refresh = (): Promise<void> => invalidateSpacesData().catch(() => retryToast(t.calendarRefreshFailed, t.retry, () => refresh()));
+  const refreshFailed = () => toast(t.calendarRefreshFailed, { status: "bad", retry: refresh });
+  const refresh = (): Promise<void> =>
+    invalidateSpacesData().catch(() => {
+      refreshFailed();
+    });
   /**
    * Tasks checked off here stay in the row, done, for a moment after the refresh drops them, then shrink away. While a
    * task leaves, unticking it runs the Undo its confirmation offers.
@@ -85,17 +88,13 @@ export default function TaskTray(props: Props) {
     } catch (error) {
       settle(item.id);
       leaving.release(item.id);
-      toast.error(error instanceof Error ? error.message : t.updateFailed);
+      toast(error instanceof Error ? error.message : t.updateFailed, { status: "bad", retry: () => toggle(item, completed) });
       return;
     }
     // A completed task leaves the tray, so the toast confirms it and offers Undo, which puts the task back in its place,
     // also while it is still leaving.
     const change = { spaceId: props.spaceId, previous, changed, currentUserId: props.currentUserId, completed };
-    await showCompletion(
-      change,
-      { leaving, isListed: inTray, refreshFailed: () => retryToast(t.calendarRefreshFailed, t.retry, refresh) },
-      t,
-    );
+    await showCompletion(change, { leaving, isListed: inTray, refreshFailed, toast }, t);
     settle(item.id);
   };
   // A task keeps its row while it stays in the tray, so a refresh that brings the same tasks again, such as after a
@@ -171,21 +170,12 @@ export default function TaskTray(props: Props) {
     const collapsing = () => list().items.length > 0 && list().items.every((item) => leaving.collapsing(item.id));
     return (
       <Show when={list().items.length > 0}>
-        <div
-          class={`grid shrink-0 transition-[grid-template-columns,margin,opacity] duration-200 ease-out motion-reduce:transition-none ${
-            collapsing() ? "-mr-2 grid-cols-[0fr] opacity-0" : "grid-cols-[1fr] [&:not(:last-child)]:mr-3"
-          }`}
-        >
-          <div class={`flex min-w-0 items-center gap-2 ${collapsing() ? "overflow-hidden" : ""}`}>
-            <h3
-              id={headingId}
-              class={`shrink-0 text-[11px] font-semibold uppercase tracking-wide ${
-                section.kind === "overdue" ? "text-red-600 dark:text-red-400" : "text-dimmed"
-              }`}
-            >
+        <div class="sp-tray-section sp-tray-leaving" data-collapsing={collapsing() ? "" : undefined}>
+          <div class="sp-tray-section-body" data-collapsing={collapsing() ? "" : undefined}>
+            <h3 id={headingId} class="sp-tray-heading" data-overdue={section.kind === "overdue" ? "" : undefined}>
               {section.label}
             </h3>
-            <ul aria-labelledby={headingId} class="flex shrink-0 items-center gap-2">
+            <ul aria-labelledby={headingId} class="sp-tray-items">
               <For each={list().items}>
                 {(item) => {
                   const blocked = () => item.activeBlockerCount > 0;
@@ -197,33 +187,32 @@ export default function TaskTray(props: Props) {
                     <Row
                       item={item.id}
                       dragSource={Boolean(props.onSchedulePointerDown)}
-                      class={`grid shrink-0 transition-[grid-template-columns,margin,opacity] duration-200 ease-out motion-reduce:transition-none ${
-                        collapsing() ? "-mr-2 grid-cols-[0fr] opacity-0" : "grid-cols-[1fr]"
-                      }`}
+                      class={`sp-tray-leaving${collapsing() ? " sp-tray-collapse" : ""}`}
                       onClick={(event) => {
                         // Until the change is in, the box ignores another click or Space, so it cannot get out of step
                         // with the change. Unlike disabling it, this keeps keyboard focus on the box.
                         if (event.target instanceof HTMLInputElement && busy(item.id)) event.preventDefault();
                       }}
                     >
-                      <div class={`min-w-0 ${collapsing() ? "overflow-hidden" : ""}`}>
-                        <div class="flex h-7 min-w-0 max-w-72 items-center gap-1.5 rounded-full bg-[var(--ui-surface-muted)] px-2.5 text-xs">
+                      <div class="sp-tray-item-body" data-collapsing={collapsing() ? "" : undefined}>
+                        <div class="sp-tray-chip">
                           <Show when={props.canCheck && !blocked()}>
                             {/* The field shrinks like any flex item; a long title would squeeze it under its box. */}
-                            <Checkbox
-                              class="shrink-0"
-                              aria-label={`${t.markComplete}: ${item.title}`}
-                              value={shownDone(item)}
-                              onValueChange={(completed) => void toggle(item, completed)}
-                            />
+                            <span class="sp-tray-check">
+                              <Check
+                                label={<span class="sp-tray-sr">{`${t.markComplete}: ${item.title}`}</span>}
+                                checked={shownDone(item)}
+                                onChange={(completed) => void toggle(item, completed)}
+                              />
+                            </span>
                           </Show>
                           <Show when={blocked()}>
-                            <i class="ti ti-lock shrink-0 text-amber-700 dark:text-amber-300" aria-hidden="true" />
+                            <i class="ti ti-lock sp-tray-lock" aria-hidden="true" />
                           </Show>
                           {/* It paints over the checkbox's touch area, so a tap on the task opens it. */}
                           <a
                             href={href()}
-                            class="focus-ui relative flex min-w-0 items-center gap-1.5 rounded-[var(--ui-radius-control)] text-secondary hover:app-accent-text"
+                            class="sp-tray-link"
                             draggable={props.onSchedulePointerDown ? false : undefined}
                             aria-describedby={props.onSchedulePointerDown ? dragHintId : undefined}
                             onPointerDown={(event) => {
@@ -237,20 +226,22 @@ export default function TaskTray(props: Props) {
                               requestSpacesDetailNavigation(href(), { scroll: "preserve" });
                             }}
                           >
-                            <span class={`truncate font-medium ${shownDone(item) ? "text-dimmed line-through" : ""}`}>{item.title}</span>
+                            <span class="sp-tray-title" data-done={shownDone(item) ? "" : undefined}>
+                              {item.title}
+                            </span>
                             <Show when={section.kind === "overdue" && item.deadline}>
                               {(deadline) => (
-                                <span class="shrink-0 tabular-nums text-red-600 dark:text-red-400">
-                                  <span class="sr-only">{t.deadline}: </span>
+                                <span class="sp-tray-due">
+                                  <span class="sp-tray-sr">{t.deadline}: </span>
                                   {dueDay(deadline())}
                                 </span>
                               )}
                             </Show>
                             <Show when={blocked()}>
-                              <span class="sr-only">, {t.blockedByCount({ count: item.activeBlockerCount })}</span>
+                              <span class="sp-tray-sr">, {t.blockedByCount({ count: item.activeBlockerCount })}</span>
                             </Show>
                             <Show when={props.onSchedulePointerDown}>
-                              <i class="ti ti-grip-vertical shrink-0 text-sm text-dimmed opacity-45" aria-hidden="true" />
+                              <i class="ti ti-grip-vertical sp-tray-grip" aria-hidden="true" />
                             </Show>
                           </a>
                         </div>
@@ -260,13 +251,9 @@ export default function TaskTray(props: Props) {
                 }}
               </For>
               <Show when={list().total > list().items.length}>
-                <Row class="shrink-0">
+                <Row class="sp-tray-more-row">
                   {/* The name starts with the visible words, so voice control finds the link by what it shows. */}
-                  <a
-                    href={props.listHref(section.kind)}
-                    aria-label={section.allLabel(list().total)}
-                    class="focus-ui flex h-7 items-center rounded-full px-2 text-xs font-medium text-dimmed hover:app-accent-text"
-                  >
+                  <a href={props.listHref(section.kind)} aria-label={section.allLabel(list().total)} class="sp-tray-more">
                     {t.taskTrayShowAll}
                   </a>
                 </Row>
@@ -281,11 +268,12 @@ export default function TaskTray(props: Props) {
   return (
     <section
       ref={region}
+      data-port
       // Where focus lands once the last task left.
       tabIndex={-1}
       aria-label={t.taskTray}
       aria-busy={props.tray ? undefined : "true"}
-      class="focus-ui flex h-11 shrink-0 items-center"
+      class="sp-tray"
       data-spaces-task-tray
       // Moving the pointer over the tray, maybe towards the next task, keeps the tasks that left in place a while longer.
       on:pointermove={(event) => event.pointerType === "mouse" && leaving.postpone()}
@@ -294,7 +282,7 @@ export default function TaskTray(props: Props) {
         when={!empty()}
         fallback={
           <Show when={props.tray}>
-            <p class="flex items-center gap-1.5 px-1 text-xs text-dimmed">
+            <p class="sp-tray-empty">
               <i class="ti ti-circle-check" aria-hidden="true" />
               {props.filtered ? t.taskTrayEmptyFiltered : t.taskTrayEmpty}
             </p>
@@ -303,18 +291,19 @@ export default function TaskTray(props: Props) {
       >
         {/* It contains the words only a screen reader hears, which sit absolutely, so they scroll with their task
             instead of reaching past the page. */}
-        <ScrollArea orientation="horizontal" class="no-scrollbar relative min-w-0 flex-1">
-          <div class="flex w-max items-center gap-2 px-1 py-2">
+        {/* k2b-ui gap: no v2 ScrollArea; this port's horizontal strip uses native overflow, as the calendar does. */}
+        <div class="sp-tray-scroll">
+          <div class="sp-tray-strip">
             <Section kind="overdue" label={t.overdue} allLabel={(count) => t.taskTrayAllOverdue({ count })} />
             <Section kind="undated" label={t.taskTrayUndated} allLabel={(count) => t.taskTrayAllUndated({ count })} />
             <Show when={props.onSchedulePointerDown}>
-              <span id={dragHintId} class="ml-3 shrink-0 pr-2 text-[11px] text-dimmed max-sm:sr-only">
-                <span class="pointer-coarse:hidden">{t.taskTrayDragHint}</span>
-                <span class="hidden pointer-coarse:inline">{t.taskTrayDragHintTouch}</span>
+              <span id={dragHintId} class="sp-tray-hint">
+                <span class="sp-tray-mouse-hint">{t.taskTrayDragHint}</span>
+                <span class="sp-tray-touch-hint">{t.taskTrayDragHintTouch}</span>
               </span>
             </Show>
           </div>
-        </ScrollArea>
+        </div>
       </Show>
     </section>
   );
