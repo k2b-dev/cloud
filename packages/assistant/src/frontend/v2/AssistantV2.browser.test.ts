@@ -1070,9 +1070,9 @@ describe("Assistant on v2", () => {
       expect(await row.getAttribute("aria-controls")).toBe(await unfolded.getAttribute("id"));
       // The preview is the file itself, loaded once the row unfolds: a mail draft reads as a mail.
       await unfolded.getByText("Montage ist mit 6 Stunden").waitFor();
-      expect(await unfolded.locator(".gv-mailv__f").allInnerTexts()).toEqual([
-        "An\teinkauf@berger-kuechen.example",
-        "Betreff\tRückfrage zu Rechnung 2026-118",
+      expect(await unfolded.locator(".gv-mailv__f").allTextContents()).toEqual([
+        "Aneinkauf@berger-kuechen.example",
+        "BetreffRückfrage zu Rechnung 2026-118",
       ]);
       const download = unfolded.getByRole("link", { name: "Herunterladen" });
       expect(await download.getAttribute("download")).toBe("Rueckfrage-Berger-Kuechen.eml");
