@@ -5,20 +5,34 @@ import { PublicDocumentShare } from "./documents/[token]/PublicDocumentShare";
 import { PublicFormScreen, PublicFormUnavailable } from "./forms/[token]/PublicFormScreen";
 
 /**
- * The public document share and the public form for a browser test, inside the v2 scope MinimalLayout gives them
- * (`main.k2-ui`). The data is invented; `?worst` asks for long and unbreakable names.
+ * The public document share and the public form for a browser test: the document inside the Empfang column the test
+ * drew on the server with the real `MinimalLayout reception`, the form inside the v2 scope MinimalLayout gives it
+ * (`main.k2-ui`). The data is invented in the mockup's world (Werkstatt Kern); `?worst` asks for long and unbreakable
+ * names, `?today` for a link on its last day.
  */
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
-const worst = new URLSearchParams(location.search).has("worst");
-const field = (id: string, name: string, type: string, position: number, config: Record<string, unknown> = {}) => ({
+const search = new URLSearchParams(location.search);
+const worst = search.has("worst");
+const today = search.has("today");
+const org = {
+  name: worst ? "Fahrradwerkstatt Kern & Solberg – Reparatur, Verleih und Ersatzteile" : "Werkstatt Kern",
+  logo: "/branding/logo",
+};
+const field = (
+  id: string,
+  name: string,
+  type: string,
+  position: number,
+  extra: { required?: boolean; config?: Record<string, unknown> } = {},
+) => ({
   id,
   tableId: "TABLE1",
   name,
   type,
-  config,
-  required: position === 0,
-  description: position === 1 ? "Wann soll das Gerät abgeholt werden?" : null,
+  config: extra.config ?? {},
+  required: extra.required ?? false,
+  description: null,
   deletedAt: null,
   createdAt: "2026-09-14T12:00:00Z",
   updatedAt: "2026-09-14T12:00:00Z",
@@ -29,49 +43,80 @@ const field = (id: string, name: string, type: string, position: number, config:
   indexed: false,
   uniqueConstraint: false,
 });
+const bikes = [
+  { id: "B1", label: "Gazelle Orange C7" },
+  { id: "B2", label: "Riese & Müller Load 75" },
+  { id: "B3", label: "Anderes Rad" },
+];
 const fields = [
-  field("F1", worst ? "Name-der-anfragenden-Person-oder-Abteilung-mit-Kostenstelle" : "Name", "text", 0),
-  field("F2", "Abholung", "date", 1),
-  field("F3", "Anzahl", "number", 2),
-  field("F4", "Notiz", "longtext", 3),
+  field("F1", worst ? "Name-der-anfragenden-Person-oder-Abteilung-mit-Kostenstelle" : "Name", "text", 0, { required: true }),
+  field("F2", "E-Mail", "text", 1, { required: true }),
+  field("F3", "Fahrrad", "select", 2, { config: { options: bikes } }),
+  field("F4", "Wunschtermin", "date", 3),
+  field("F5", "Was ist zu tun?", "longtext", 4),
+  field("F6", "Anzahl Räder", "number", 5, { config: { decimalPlaces: 0 } }),
+];
+const entries = [
+  { kind: "user_input" as const, fieldId: "F1", width: "compact" as const },
+  { kind: "user_input" as const, fieldId: "F2", width: "compact" as const },
+  { kind: "user_input" as const, fieldId: "F3", width: "compact" as const },
+  { kind: "user_input" as const, fieldId: "F4", width: "compact" as const },
+  { kind: "user_input" as const, fieldId: "F5", helpText: "Je genauer, desto schneller der Termin." },
+  { kind: "user_input" as const, fieldId: "F6", width: "compact" as const },
 ];
 
 render(
   () => (
     <LocaleProvider locale="de">
-      {/* the app's colour, as the layout sets it for Grids (accent #008f4c) */}
-      <main class="k2-ui minimal-layout-main" style={`--app-accent:#008f4c;${appColorStyle("#008f4c")}`}>
-        {location.pathname.includes("/documents/gone") ? (
-          <PublicDocumentShare />
-        ) : location.pathname.includes("/documents/") ? (
-          <PublicDocumentShare
-            filename={
-              worst ? "Rechnung-2026-11-0042-Werkstatt-Nordhausen-Ersatzteile-Druckluftanlage-final-v3.pdf" : "Rechnung-2026-0042.pdf"
-            }
-            mimeType="application/pdf"
-            expiresAt="2026-12-02T18:00:00.000Z"
-            expiresAtLabel="2. Dezember 2026 um 19:00"
-            downloadHref="/share/grids/documents/gdl_test/download"
-          />
-        ) : location.pathname.includes("/forms/gone") ? (
-          <PublicFormUnavailable title="Formular nicht gefunden" text="Dieses Formular ist nicht mehr verfügbar." />
-        ) : (
-          <PublicFormScreen
-            publicToken="frm_test"
-            form={{
-              id: "FORM01",
-              name: "Geräteausleihe",
-              config: {
-                title: worst ? "Ausleihe-von-Messgeräten-und-Werkzeugen-für-Außeneinsätze-der-Werkstatt-Nord" : "Geräteausleihe",
-                description: "Wir melden uns innerhalb eines Werktags.",
-                successMessage: "Danke, Ihre Anfrage ist angekommen.",
-                fields: fields.map((each) => ({ kind: "user_input" as const, fieldId: each.id })),
-              },
-            }}
-            fields={fields}
-          />
-        )}
-      </main>
+      {location.pathname.includes("/documents/gone") ? (
+        // the shared document is the content of the Empfang column the test's server drew around `#root`
+        // (`MinimalLayout reception`, with the plate, the wash and the footer)
+        <PublicDocumentShare />
+      ) : location.pathname.includes("/documents/") ? (
+        <PublicDocumentShare
+          document={{
+            filename: worst ? "Rechnung-2026-11-0042-Werkstatt-Nordhausen-Ersatzteile-Druckluftanlage-final-v3.pdf" : "RE-2026-0182.pdf",
+            kind: "PDF",
+            sentence: worst
+              ? "Rechnung mit Leistungsnachweis und Ersatzteilliste · geteilt von Mira-Charlotte Solberg-Lindqvist"
+              : "Rechnung · geteilt von Jonas Kern",
+            size: "84 KB",
+            issued: "Fr., 27.11.2026",
+            validUntil: today ? "Sa., 28.11." : "Mi., 02.12.",
+            left: today ? "noch bis 18:00" : "noch 4 Tage",
+            endsToday: today,
+            downloadHref: "/share/grids/documents/gdl_test/download",
+          }}
+        />
+      ) : (
+        /* the app's colour, as the layout sets it for Grids (accent #008f4c) */
+        <main class="k2-ui minimal-layout-main" style={`--app-accent:#008f4c;${appColorStyle("#008f4c")}`}>
+          {location.pathname.includes("/forms/gone") ? (
+            <PublicFormUnavailable
+              org={org}
+              title="Dieses Formular nimmt keine Antworten mehr an"
+              text="Frag die Person, die dir den Link geschickt hat, ob es ein neues gibt."
+            />
+          ) : (
+            <PublicFormScreen
+              org={org}
+              publicToken="frm_test"
+              form={{
+                id: "FORM01",
+                name: "Auftrag annehmen",
+                config: {
+                  title: worst ? "Auftrag-für-Reparatur-Wartung-und-Inspektion-von-Lastenrädern-der-Werkstatt-Nord" : "Auftrag annehmen",
+                  description: "Sag uns, was am Rad zu tun ist. Wir melden uns innerhalb eines Werktags.",
+                  successMessage: "Wir melden uns innerhalb eines Werktags unter der E-Mail-Adresse, die du angegeben hast.",
+                  fields: entries,
+                },
+              }}
+              fields={fields}
+              dateConfig={{ locale: "de", timeZone: "Europe/Berlin" }}
+            />
+          )}
+        </main>
+      )}
     </LocaleProvider>
   ),
   host,

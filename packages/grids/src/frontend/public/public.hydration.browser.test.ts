@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import type { BunPlugin } from "bun";
 import type { Browser, ConsoleMessage } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors } from "../../../../ui/test/browser";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
 
 // The shared document page as the server sends it and the browser takes it over: rendered with hydration keys on the
 // server, hydrated in the page, the same elements, texts and link, and no hydration error. The UI source is compiled
@@ -20,10 +20,22 @@ const fixturePath = resolve(import.meta.dir, "public.hydration-fixture.tsx");
 const fixture = `
 import { LocaleProvider } from "@k2b/ui";
 import { PublicDocumentShare } from "./documents/[token]/PublicDocumentShare";
+import { PublicFormScreen } from "./forms/[token]/PublicFormScreen";
+const org = { name: "Werkstatt Kern", logo: "/branding/logo" };
+const field = (id, name, type, config = {}) => ({ id, tableId: "TABLE1", name, type, config, required: id === "F1", description: null,
+  deletedAt: null, createdAt: "2026-09-14T12:00:00Z", updatedAt: "2026-09-14T12:00:00Z", position: 0, presentable: false,
+  hideInTable: false, defaultValue: null, indexed: false, uniqueConstraint: false });
+const fields = [field("F1", "Name", "text"), field("F2", "Wunschtermin", "date"), field("F3", "Abholung", "datetime"),
+  field("F4", "Fahrrad", "select", { options: [{ id: "B1", label: "Gazelle Orange C7" }] }), field("F5", "Anzahl", "number"),
+  field("F6", "Notiz", "longtext")];
 export function Fixture() {
   return <LocaleProvider locale="de"><main class="k2-ui minimal-layout-main">
-    <PublicDocumentShare filename="Rechnung-2026-0042.pdf" mimeType="application/pdf" expiresAt="2099-12-02T18:00:00.000Z"
-      expiresAtLabel="2. Dezember 2099 um 19:00" downloadHref="/share/grids/documents/gdl_test/download" />
+    <PublicDocumentShare document={{ filename: "RE-2026-0182.pdf", kind: "PDF", sentence: "Rechnung · geteilt von Jonas Kern",
+      size: "84 KB", issued: "Fr., 27.11.2026", validUntil: "Mi., 02.12.", left: "noch 4 Tage", endsToday: false,
+      downloadHref: "/share/grids/documents/gdl_test/download" }} />
+    <PublicFormScreen org={org} publicToken="frm_test" fields={fields} dateConfig={{ locale: "de", timeZone: "Europe/Berlin" }}
+      form={{ id: "FORM01", name: "Auftrag annehmen", config: { title: "Auftrag annehmen",
+        fields: fields.map((each) => ({ kind: "user_input", fieldId: each.id, ...(each.id === "F3" ? { defaultValue: "2026-12-02T08:30:00.000Z" } : {}) })) } }} />
   </main></LocaleProvider>;
 }
 `;
@@ -61,12 +73,17 @@ export const hydrationScript = generateHydrationScript();`,
   },
   target: "node",
   conditions: ["node"],
+  // as the server loads modules: an ES module and its chunks (one file evaluated the form's contract cycle out of order)
+  format: "esm",
+  splitting: true,
+  naming: { entry: "[name].[ext]", chunk: "[name]-[hash].[ext]" },
   plugins: [compile("ssr")],
 });
-if (!serverBuild.success) throw new AggregateError(serverBuild.logs, "Could not bundle the public document SSR fixture");
-const modulePath = resolve(directory, "server.mjs");
-writeFileSync(modulePath, await serverBuild.outputs[0]!.text());
-const { render, hydrationScript }: { render: () => string; hydrationScript: string } = await import(modulePath);
+if (!serverBuild.success) throw new AggregateError(serverBuild.logs, "Could not bundle the public pages' SSR fixture");
+for (const output of serverBuild.outputs) writeFileSync(resolve(directory, output.path), await output.text());
+const serverModule = serverBuild.outputs.find((output) => output.kind === "entry-point");
+if (!serverModule) throw new Error("the public pages' SSR fixture has no entry");
+const { render, hydrationScript }: { render: () => string; hydrationScript: string } = await import(resolve(directory, serverModule.path));
 
 const clientEntry = resolve(import.meta.dir, "public.hydration-client.ts");
 const clientBuild = await Bun.build({
@@ -82,11 +99,17 @@ document.body.dataset.hydrated = "true";`,
   },
   target: "browser",
   conditions: ["browser"],
-  format: "iife",
+  // as islands ship: an ES module and its chunks, served by address
+  format: "esm",
+  splitting: true,
+  naming: { entry: "[name].[ext]", chunk: "[name]-[hash].[ext]" },
   plugins: [compile("dom")],
 });
-if (!clientBuild.success) throw new AggregateError(clientBuild.logs, "Could not bundle the public document client fixture");
-const script = await clientBuild.outputs[0]!.text();
+if (!clientBuild.success) throw new AggregateError(clientBuild.logs, "Could not bundle the public pages' client fixture");
+const clientScripts = new Map<string, string>();
+for (const output of clientBuild.outputs) clientScripts.set(`/${output.path.replace(/^\.\//, "")}`, await output.text());
+const clientModule = clientBuild.outputs.find((output) => output.kind === "entry-point");
+if (!clientModule) throw new Error("the public pages' client fixture has no entry");
 
 let browser: Browser;
 beforeAll(async () => {
@@ -96,33 +119,48 @@ afterAll(async () => {
   await browser?.close();
 });
 
-test("the shared document page hydrates what the server sent: the same elements, texts and download link", async () => {
+test("the shared document page and the public form hydrate what the server sent: the same elements, texts, fields and download link", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
   const errors = pageErrors(page);
   page.on("console", (message: ConsoleMessage) => {
     if (message.type() === "error" || message.type() === "warning") errors.push(message.text());
   });
   try {
-    await page.route("http://cloud.test/**", (route) =>
-      route.fulfill({
+    await page.route("http://cloud.test/**", (route) => {
+      const path = new URL(route.request().url()).pathname;
+      // the installation's sign, so its picture stands on both sides
+      if (path === "/branding/logo")
+        return route.fulfill({
+          contentType: "image/svg+xml",
+          body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>',
+        });
+      const script = clientScripts.get(path);
+      if (script !== undefined) return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: script });
+      return route.fulfill({
         contentType: "text/html",
         body: `<!doctype html><html lang="de"><head><meta charset="utf-8"></head><body class="k2b-ui"><div id="app">${render()}</div>${hydrationScript}</body></html>`,
-      }),
-    );
+      });
+    });
     await page.goto("http://cloud.test/share/grids/documents/gdl_test");
     const shape = () =>
       page.evaluate(() => {
         const root = document.getElementById("app");
         return {
-          elements: root?.querySelectorAll("*").length ?? 0,
-          text: root?.textContent ?? "",
+          // what the visitor sees: a closed choice's option list comes only with the browser, hidden (v2 Select)
+          elements: [...(root?.querySelectorAll("*") ?? [])].filter((element) => element.checkVisibility()).length,
+          text: root?.innerText ?? "",
           download: root?.querySelector('a[href$="/download"]')?.getAttribute("href") ?? null,
+          fields: [...(root?.querySelectorAll("input, textarea") ?? [])].map((input) => [input.id, (input as HTMLInputElement).value]),
         };
       });
+    await settled(page);
     const server = await shape();
     expect(server.download).toBe("/share/grids/documents/gdl_test/download");
-    await page.addScriptTag({ content: script });
+    // the time of a point in time stands in the visitor's zone on both sides
+    expect(server.fields.map(([, value]) => value)).toContain("09:30");
+    await page.addScriptTag({ url: `http://cloud.test/${clientModule.path.replace(/^\.\//, "")}`, type: "module" });
     await page.locator('body[data-hydrated="true"]').waitFor();
+    await settled(page);
     expect(await shape()).toEqual(server);
     expect(errors).toEqual([]);
   } finally {
