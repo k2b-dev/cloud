@@ -20,6 +20,7 @@ import {
 import { audit } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
+import { app } from "../config";
 
 /** The resource as a resource-bound API key names it. */
 export const V2_BASE_RESOURCE = { appId: "grids", resourceType: "v2_base" } as const;
@@ -180,6 +181,10 @@ export const grantBaseAccess = async (params: {
   caller: BaseCaller;
 }): Promise<Result<AccessEntry>> =>
   sql.begin(async (tx): Promise<Result<AccessEntry>> => {
+    // As for changes and revocations: the caller's and the recipient's standing is locked first, so an expiring
+    // account or a group change cannot slip between the check and the new grant.
+    if (!(await lockAccessMutationAuthority({ subject: params.caller.accessSubject, principal: params.principal }, tx)))
+      return fail(err.forbidden("Access denied"));
     const [base] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${params.baseId}::uuid FOR UPDATE`;
     if (!base) return fail(err.notFound("Base"));
     if ((await basePermission(params.baseId, params.caller, tx)) !== "admin") return fail(err.forbidden("Access denied"));
@@ -241,7 +246,8 @@ export const revokeBaseAccess = (params: { baseId: string; accessId: string; cal
  * the platform), kept when their effective permission is Manage. Core asks for them to resolve who may grant access.
  */
 export async function listV2BaseManagers(input: { id: string; afterId?: string; userId?: string; limit: number }, signal: AbortSignal) {
-  if (!/^[0-9a-f-]{36}$/.test(input.id)) return [];
+  // While Grids v2 is switched off, its bases exist for nobody, also not for notices about them.
+  if (!/^[0-9a-f-]{36}$/.test(input.id) || !(await app.settings.get("grids.v2_preview"))) return [];
   const ids = await accessIds(input.id, sql);
   const result: string[] = [];
   let afterId = input.afterId ?? "00000000-0000-0000-0000-000000000000";

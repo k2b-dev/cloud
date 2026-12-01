@@ -1,9 +1,9 @@
 import { type Actor, type GridsBase, textToScaled } from "./base";
-import { columnDef, rowRules, searchDdl, searchExpr, tableDdl, tableIndexes, tableTriggers } from "./ddl";
+import { columnDef, rowRules, SEQUENCES_KEEP, searchDdl, searchExpr, tableDdl, tableIndexes, tableTriggers } from "./ddl";
 import { formulaSql } from "./formula";
-import { type BaseSchema, type Field, type ListField, stored, type Table } from "./model";
+import { type BaseSchema, type Field, type ListField, scaleOf, stored, type Table } from "./model";
 import { parseSchema } from "./schema";
-import { GridsDbError, type Statement } from "./store";
+import { type BaseStore, GridsDbError, type Statement } from "./store";
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 const NOW = "(SELECT now FROM grids_context WHERE id = 1)";
@@ -53,6 +53,27 @@ type Plan = {
 };
 
 const fieldsOf = (t: Table | undefined) => new Map((t?.fields ?? []).map((f) => [f.name, f]));
+
+/**
+ * Numbers are stored as integers scaled to their places, money in its currency: a field or list column that keeps its
+ * type but changes its places or its currency would give every stored value another meaning. Such a change waits for
+ * a conversion of its own; this names what it touches ("" for the field, ".column" for a list column), or null.
+ */
+function placesChanged(prev: Field | ListField, next: Field | ListField): string | null {
+  if (prev.type !== next.type) return null;
+  if ((prev.type === "decimal" || prev.type === "money") && scaleOf(prev) !== scaleOf(next)) return "";
+  if (prev.type === "money" && next.type === "money" && prev.currency !== next.currency) return "";
+  if (prev.type === "list" && next.type === "list")
+    for (const column of next.fields) {
+      const before = prev.fields.find((x) => x.name === column.name);
+      if (before && (before.type !== column.type || placesChanged(before, column) !== null)) return `.${column.name}`;
+    }
+  return null;
+}
+
+/** List columns a change takes away: their values in every stored list go with them. */
+const removedColumns = (prev: Field, next: Field) =>
+  prev.type === "list" && next.type === "list" ? prev.fields.filter((x) => !next.fields.some((y) => y.name === x.name)) : [];
 const computed = (t: Table, f: Field) => f.type === "sum" || f.type === "refsum" || ("formula" in f && !!f.formula && stored(t, f));
 const sameShape = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -95,7 +116,11 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
     if (old.fields.some((f) => f.type === "refsum")) ddl.push({ sql: `DROP TABLE ${q(`grids_sums_${name}`)}` });
     ddl.push(
       { sql: `DROP TABLE ${q(name)}` },
+      // The table's running numbers go with it. Finalised records block the removal above, so these numbers name
+      // nothing issued; the guard against deleting them steps aside for this one statement of the change.
+      { sql: "DROP TRIGGER grids_sequences_keep" },
       { sql: "DELETE FROM grids_sequences WHERE name LIKE ? ESCAPE '\\'", params: [`${name.replace(/_/g, "\\_")}.%`] },
+      { sql: SEQUENCES_KEEP },
       { sql: "DELETE FROM grids_views WHERE table_name = ?", params: [name] },
     );
   }
@@ -168,8 +193,15 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
         continue;
       }
       if (!sameShape(prev, f)) {
+        const places = placesChanged(prev, f);
+        if (places !== null) throw new GridsDbError(`changing the places of ${fname}${places} is not available yet`, "schema");
         if (computed(t, f) && !sameShape({ ...prev, label: undefined }, { ...f, label: undefined }))
           throw new GridsDbError(`changing how ${fname} is computed is not available yet`, "schema");
+        // A removed list column loses data like a removed field: a backup first, and finalised lists block it.
+        if (removedColumns(prev, f).length) {
+          destructive = true;
+          touches.push({ table: name, field: fname });
+        }
         steps.push({ kind: "edit_field", table: name, field: fname });
       }
     }
@@ -390,6 +422,8 @@ export async function applySchema(
           throw new GridsDbError(`${f.name} is computed only by Grids and can be added to an empty table only`, "schema_empty");
       }
     }
+  // The new backup is a copy of its own; the one before it stays until this change has committed, so a change that
+  // fails never leaves the base without its last backup.
   const backup = plan.destructive ? (await base.store.duplicate(opts.backupName)).name : null;
   const finalised = finalisedTouches(base.schema, plan)
     .map((x) => x.sql)
@@ -399,22 +433,45 @@ export async function applySchema(
     : plan.retypes.map((r) => `(SELECT count(*) FROM ${q(r.table)} WHERE NOT ${conversion(r.field, r.to).ok})`).join(" + ");
   const rows = plan.recheck.map((t) => `(SELECT count(*) FROM ${q(t.name)} r WHERE ${violationSql(t)})`).join(" + ");
   const report = JSON.stringify({ steps: plan.steps, backup, destructive: plan.destructive });
-  await base.store.transaction([
-    { sql: "UPDATE grids_context SET actor = ?, now = ? WHERE id = 1", params: [actor.id, new Date().toISOString()] },
-    {
-      sql: `INSERT INTO grids_migrations (version, at, actor, steps, report) VALUES (?, ${NOW}, ?, ?, json_set(?, '$.recheck', json_object('blocked', ${finalised || "0"}, 'failed', ${failed || "0"})))`,
-      params: [plan.next.version, actor.id, JSON.stringify(plan.steps), report],
-    },
-    ...plan.statements,
-    { sql: "UPDATE grids_meta SET value = ? WHERE key = 'schema'", params: [JSON.stringify(plan.next)] },
-    {
-      sql: `UPDATE grids_migrations SET report = json_set(report, '$.recheck.rows', ${rows || "0"}) WHERE version = ?`,
-      params: [plan.next.version],
-    },
-    { sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" },
-  ]);
+  try {
+    await base.store.transaction([
+      { sql: "UPDATE grids_context SET actor = ?, now = ? WHERE id = 1", params: [actor.id, new Date().toISOString()] },
+      {
+        sql: `INSERT INTO grids_migrations (version, at, actor, steps, report) VALUES (?, ${NOW}, ?, ?, json_set(?, '$.recheck', json_object('blocked', ${finalised || "0"}, 'failed', ${failed || "0"})))`,
+        params: [plan.next.version, actor.id, JSON.stringify(plan.steps), report],
+      },
+      ...plan.statements,
+      { sql: "UPDATE grids_meta SET value = ? WHERE key = 'schema'", params: [JSON.stringify(plan.next)] },
+      {
+        sql: `UPDATE grids_migrations SET report = json_set(report, '$.recheck.rows', ${rows || "0"}) WHERE version = ?`,
+        params: [plan.next.version],
+      },
+      { sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" },
+    ]);
+  } catch (error) {
+    // A reply can get lost after the commit. Only a change that certainly did not commit gives up its copy; one that
+    // did is done, and one whose outcome cannot be read keeps the copy, which a later change or deleting the base
+    // cleans up.
+    const committed = await base.store.query("SELECT count(*) AS n FROM grids_migrations WHERE version = ?", [plan.next.version]).then(
+      ([row]) => Number(row?.n ?? 0) > 0,
+      () => undefined,
+    );
+    if (committed === false && backup) await base.store.removeCopy?.(backup).catch(() => undefined);
+    if (committed !== true) throw error;
+  }
+  // The base keeps one backup: every older one its changes name goes now, also those an earlier cleanup missed.
+  if (backup) for (const stale of await staleBackups(base.store, backup)) await base.store.removeCopy?.(stale).catch(() => undefined);
   base.schema = plan.next;
   return { version: plan.next.version, preview, backup };
+}
+
+/** Backups older changes named, except `keep`; a bounded number, so each change cleans up a little of what is left. */
+export async function staleBackups(store: BaseStore, keep: string | null, limit = 20): Promise<string[]> {
+  const rows = await store.query(
+    "SELECT DISTINCT json_extract(report, '$.backup') AS name FROM grids_migrations WHERE json_extract(report, '$.backup') IS NOT NULL ORDER BY version DESC LIMIT ?",
+    [limit + 1],
+  );
+  return rows.map((row) => String(row.name)).filter((name) => name !== keep);
 }
 
 /** The versions of the schema, newest first. */
