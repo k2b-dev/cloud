@@ -3,6 +3,7 @@
    other's source. */
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "./reader.css";
+@import "./public-attachment.port.css";
 @import "./mailbox.port.css";
 @import "./mail-code.port.css";
 /* The composer frame of the v2 pilot; it draws only inside a v2 scope. */
