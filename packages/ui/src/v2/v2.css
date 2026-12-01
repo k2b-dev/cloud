@@ -124,6 +124,7 @@
 
   /* the four type roles and three weights */
   --k2-font: "IBM Plex Sans", system-ui, sans-serif;
+  --k2-font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   --k2-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --k2-t-meta: 400 12px/16px var(--k2-font);
   --k2-t-row: 400 13px/20px var(--k2-font);
@@ -8714,6 +8715,7 @@
   padding: 0 var(--k2-edge);
 }
 .k2-ui .k2-reaction-emoji {
+  font-family: var(--k2-font-emoji);
   margin-inline-end: 4px;
 }
 .k2-ui .k2-reaction-count {
@@ -8742,6 +8744,11 @@
   gap: 8px;
   min-width: 0;
   padding: 0 var(--k2-edge);
+}
+/* Reserve the labelled search (20 px label, two 4 px gaps, control) while its module loads. */
+.k2-ui .k2-emoji-search-space {
+  height: calc(28px + var(--k2-h-control));
+  flex-shrink: 0;
 }
 .k2-ui .k2-emoji-grid,
 .k2-ui .k2-emoji-state {
@@ -8773,6 +8780,8 @@
   color: var(--k2-text);
   font: var(--k2-t-body);
   font-size: 20px;
+  font-family: var(--k2-font-emoji);
+  font-variant-emoji: emoji;
   cursor: pointer;
 }
 .k2-ui .k2-emoji-cell:hover,

@@ -44,6 +44,8 @@ export const reactionsBrowser = async () => {
   for (const name of closure)
     for (const edge of outputs.get(name)?.imports ?? []) if (edge.kind === "import-statement") closure.add(basename(edge.path));
   const data = [...outputs].find(([, output]) => Object.keys(output.inputs).some((path) => path.endsWith("emoji-data.ts")));
+  const picker = [...outputs].find(([, output]) => Object.keys(output.inputs).some((path) => path.endsWith("v2/emoji-picker.tsx")));
+  if (!picker) throw new Error("emoji picker has no chunk");
   if (!data) throw new Error("emoji data has no chunk");
   const scripts = new Map(await Promise.all(build.outputs.map(async (output) => [basename(output.path), await output.text()] as const)));
   const directory = mkdtempSync(join(tmpdir(), "k2-reactions-ssr-"));
@@ -73,12 +75,14 @@ export const reactionsBrowser = async () => {
   const browser = await launchBrowser();
   return {
     dataChunk: data[0],
+    pickerChunk: picker[0],
     initialInputs: [...closure].flatMap((name) => Object.keys(outputs.get(name)?.inputs ?? {})),
     lazyInputs: [...outputs].filter(([name]) => !closure.has(name)).flatMap(([, output]) => Object.keys(output.inputs)),
     async withPage(
       width: number,
       run: (page: Page) => Promise<void>,
       options: {
+        pickerChunk?: (route: Route) => Promise<void> | void;
         chunk?: (route: Route) => Promise<void> | void;
         beforeHydrate?: (page: Page) => Promise<void>;
         fonts?: boolean;
@@ -94,6 +98,7 @@ export const reactionsBrowser = async () => {
       page.setDefaultTimeout(5000);
       const errors = pageErrors(page);
       try {
+        if (options.pickerChunk) await page.route(`**/${picker[0]}`, options.pickerChunk);
         if (options.chunk) await page.route(`**/${data[0]}`, options.chunk);
         if (options.fonts)
           await page.route("http://k2-reactions.test/**", (route) =>
