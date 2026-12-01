@@ -8,7 +8,7 @@ import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import type { CalendarItem, SpaceColumn, SpaceTag } from "@/contracts";
-import { browserName, launchBrowser } from "../../../../../../ui/test/browser";
+import { browserName, launchBrowser, settled } from "../../../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../../ui/test/ssr-test-plugin";
 import { parseCalendarRoute } from "./filter";
 import { calendarWindow } from "./range";
@@ -1105,6 +1105,8 @@ describe(`Spaces month view in ${browserName}`, () => {
 
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.waitForFunction(drawsMore, "2026-10-15");
+      // the stylesheet shows "+N" at once; the month finishes its own work after the resize before a click opens the list
+      await settled(page);
       await page.locator(`${day("2026-10-15")} .k2b-calendar-month__more:visible`).click();
       await page.locator(openPopover).waitFor();
       expect(await popoverState(page)).toEqual({ kind: "day", quiet: false });
