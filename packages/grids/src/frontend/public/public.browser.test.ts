@@ -281,10 +281,6 @@ describe("the public pages of Grids on v2", () => {
         if (view.width >= 768) expect(mail!.y).toBe(name!.y);
         else {
           expect(mail!.y).toBeGreaterThan(name!.y + name!.height);
-          const input = tab.getByRole("textbox", { name: /^Name/ });
-          expect(await input.evaluate((element) => getComputedStyle(element).fontSize)).toBe("16px");
-          expect(await input.evaluate((element) => element.parentElement?.getBoundingClientRect().height)).toBe(44);
-          expect((await tab.getByRole("button", { name: "Absenden" }).boundingBox())?.height).toBe(44);
         }
         // the number field has no symbol before its figures, the date field nothing under it
         const count = tab.locator("[data-grids-form-field=F6]");

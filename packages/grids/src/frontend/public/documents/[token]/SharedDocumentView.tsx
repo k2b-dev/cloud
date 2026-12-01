@@ -29,9 +29,6 @@ const SIGNS: Record<string, { icon: string; color: string }> = {
 };
 const signOf = (kind: string | undefined) => SIGNS[kind ?? ""] ?? { icon: "file", color: "#71717a" };
 
-/** The lines of a neutral first page: a title, two lines of address, text, a small table, the total at the end. */
-const PAGE = ["title", "sub", "sub-short", "gap", "line", "line", "line-short", "gap", "row", "row", "gap", "total"] as const;
-
 /**
  * The shared file in the Empfang column (cloud-dev/core-besucherseiten-v2 v3, motif 29, ported in
  * `styles/public.port.css` under `.gp-pubdoc`): the file with its sign, its name and one sentence, three facts in
@@ -85,19 +82,20 @@ export function SharedDocumentView(props: {
       <Show when={props.file.kind === "PDF"}>
         <div class="gp-pub-prev" aria-hidden="true">
           <div class="gp-pub-a4">
-            <For each={PAGE}>
-              {(line) =>
-                line === "row" ? (
+            <div data-line="title" />
+            <div data-line="sub" />
+            <div data-line="sub-short" />
+            <div data-line="table">
+              <For each={[0, 1, 2, 3]}>
+                {() => (
                   <div data-line="row">
                     <span />
                     <span />
-                    <span />
                   </div>
-                ) : (
-                  <div data-line={line} />
-                )
-              }
-            </For>
+                )}
+              </For>
+            </div>
+            <div data-line="total" />
           </div>
         </div>
       </Show>
