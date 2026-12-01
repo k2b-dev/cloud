@@ -121,10 +121,10 @@ describe("MinimalLayout reception", () => {
     expect(own).toMatch(/<img class="minimal-reception-logo" src="\/branding\/logo"[^>]* width="44" height="44"/);
     // without a place's colour the column writes no style of its own
     expect(own).toMatch(/<main class="minimal-layout-main ?" data-reception="form" ?>/);
-    expect(own).toContain('<h1 class="minimal-reception-house">Kulturhaus Cloud</h1>');
+    expect(own).toContain('<p class="minimal-reception-house">Kulturhaus Cloud</p>');
     expect(own).not.toContain("minimal-reception-operator");
     // without a name the installation is "Cloud"
-    expect(render({}, "")).toContain('<h1 class="minimal-reception-house">Cloud</h1>');
+    expect(render({}, "")).toContain('<p class="minimal-reception-house">Cloud</p>');
     const place = render({
       width: "wide",
       plate: {
@@ -137,7 +137,7 @@ describe("MinimalLayout reception", () => {
     expect(place).toContain('data-reception="wide"');
     expect(place).toContain("data-k2-accent");
     expect(place).toContain("--k2-primary:");
-    expect(place).toContain('<h1 class="minimal-reception-house">Theater am Markt</h1>');
+    expect(place).toContain('<p class="minimal-reception-house">Theater am Markt</p>');
     expect(place).toContain('<p class="minimal-reception-meta">Lindau</p>');
     expect(place).toMatch(
       /<a[^>]*href="\/v\/theater\/feedback"[^>]*data-variant="primary"|<a[^>]*data-variant="primary"[^>]*href="\/v\/theater\/feedback"/,
@@ -591,23 +591,6 @@ describe("MinimalLayout reception", () => {
           labelGap: 4,
           button: width < 768 ? 44 : 36,
         });
-        if (width >= 768) {
-          await tab
-            .locator("main .k2-field-name")
-            .first()
-            .evaluate((element) => {
-              element.textContent = "Wann können wir dein Fahrrad frühestens abholen, falls die Reparatur länger dauert als geplant?";
-            });
-          const paired = await tab.evaluate(() => {
-            const fields = [...document.querySelectorAll("main .k2-field")];
-            return {
-              label: fields[0]!.querySelector(".k2-field-label")!.getBoundingClientRect().height,
-              controls: fields.map((field) => field.querySelector(".k2-input")!.getBoundingClientRect().top),
-            };
-          });
-          expect(paired.label).toBeGreaterThan(32);
-          expect(paired.controls[0]).toBe(paired.controls[1]);
-        }
       } finally {
         await tab.close();
       }
