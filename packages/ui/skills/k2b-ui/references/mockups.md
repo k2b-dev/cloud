@@ -48,7 +48,9 @@ A mockup ports mechanically when it already speaks the library's language.
   sizes of `Workspace`, `Nav`, `Pane` and the head `Bar`. Mark every block
   that will be a primitive with `data-v2="<Part>"` (`data-v2="Menu"`,
   `data-v2="Avatar"`, `data-v2="Chip"`), with the props that matter after
-  it (`data-v2="Notice tone=note"`, `data-v2="Row yours"`): the port swaps
+  it (`data-v2="Notice tone=note"`, `data-v2="Row yours"`; a list's group
+  heads `data-v2="ListGroup"`, its rows `data-v2="Row"`, which the rhythm
+  check of `shoot.mjs` reads): the port swaps
   exactly those and keeps the rest as markup.
 - **Behaviour is not designed anew.** Menus, dialogs, popovers, form
   fields, pickers, toasts, focus rings and long lists are drawn in their v2
