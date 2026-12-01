@@ -37,6 +37,17 @@ describe("Datensatz", () => {
       try {
         await expectClean(tab);
         expect(await axeViolations(tab)).toEqual([]);
+        if (view === phone) {
+          const gap = await tab
+            .locator(".gv-fl dt")
+            .filter({ hasText: "Leistungsdatum" })
+            .evaluate((label) => {
+              const text = document.createRange();
+              text.selectNodeContents(label);
+              return (label.nextElementSibling?.getBoundingClientRect().left ?? 0) - text.getBoundingClientRect().right;
+            });
+          expect(gap).toBeGreaterThanOrEqual(4);
+        }
         expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         await shoot(tab, `record-worst-light-${view.name}`);
         expect(errors).toEqual([]);

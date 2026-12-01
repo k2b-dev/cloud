@@ -143,8 +143,9 @@
 }
 .gv-fl dt {
   color: var(--k2-subtle);
-  padding: 7px 0;
+  padding: 7px 4px 7px 0;
   font-size: 13px;
+  overflow-wrap: anywhere;
 }
 .gv-fl dt label {
   cursor: default;
@@ -430,7 +431,7 @@
     padding: 0 16px;
   }
   .gv-fl {
-    grid-template-columns: 96px minmax(0, 1fr);
+    grid-template-columns: 104px minmax(0, 1fr);
   }
   .gv-grid {
     display: none;
