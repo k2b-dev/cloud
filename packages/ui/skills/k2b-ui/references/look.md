@@ -156,9 +156,11 @@ end. Icons and marks centre on the text (its x-height or line centre),
 never on a different font's box. Multi-line cells keep their own lines;
 compare first lines, not a second line to a first.
 
-A row uses at most two type styles: normal plus ONE accent, by colour OR
-weight. Quiet/subtle text is an accent too; do not add quiet units and a
-red semibold state and a mono code to the same row. Keep units the same
+A row uses at most two type styles, a style being font, size and weight
+(a name in 500 and the rest in 400, or a 13 px line over a 12 px meta
+line). Colour works inside them: quiet for what recedes (units, meta),
+one state colour for what stands out. An accent is colour OR weight, never
+both: "2 beschädigt" is red in 400, not red in 500. Keep units the same
 size, only quiet. Numbers use tabular figures, which are not a new style.
 Codes such as `B-05-1` and `EP-2023` use the row's font and size, with
 tabular figures. Monospace is for reading or copying sign by sign, such as
@@ -166,8 +168,8 @@ a `Facts` value with `mono` and `copy`, not for another voice in a row.
 
 Codes and names stay whole: never `EP-20…`. Give the column room, wrap at
 word boundaries, or hide a lesser column at narrow widths. A number is
-never cut. A two-line list keeps the same family and size across each
-line; its quieter second line still counts towards the row's two styles.
+never cut. A two-line list row uses its two styles for its two lines (the name,
+then the 12 px meta), so a state in it is colour only.
 
 ### 5. The open object has a tinted head
 

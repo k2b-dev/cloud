@@ -123,6 +123,8 @@
     .positions tr:last-child td { border-bottom: 0; }
     .positions .num, .positions .code { font-variant-numeric: tabular-nums; white-space: nowrap; }
     .positions .unit { color: var(--k2-subtle); }
+    /* a state in a row is colour only, in the row font (look.md rule 4: an accent is colour OR weight) */
+    .positions .st { font: inherit; margin-left: 6px; }
     .positions .ti { vertical-align: middle; }
     .positions .ibtn { width: 28px; height: 28px; margin-block: -4px; vertical-align: middle; }
     .positions td:last-child { padding-right: 0; width: 28px; }
@@ -275,7 +277,7 @@
               <thead><tr><th>Teil</th><th>Menge</th><th class="code-column">Lagerplatz</th><th aria-label="Aktionen"></th></tr></thead>
               <tbody>
                 <tr data-v2="Row"><td><i class="ti ti-tool" aria-hidden="true"></i> Dichtung</td><td><span class="num">12</span> <span class="unit">Stück</span></td><td class="code code-column">B-05-1</td><td><button class="ibtn" aria-label="Aktionen für Dichtung"><i class="ti ti-dots" aria-hidden="true"></i></button></td></tr>
-                <tr data-v2="Row"><td><i class="ti ti-tool" aria-hidden="true"></i> Filter</td><td><span class="num">2</span> <span class="unit">Stück</span></td><td class="code code-column">EP-2023</td><td><button class="ibtn" aria-label="Aktionen für Filter"><i class="ti ti-dots" aria-hidden="true"></i></button></td></tr>
+                <tr data-v2="Row"><td><i class="ti ti-tool" aria-hidden="true"></i> Filter</td><td><span class="num">2</span> <span class="unit">Stück</span> <span class="st bad">1 fehlt</span></td><td class="code code-column">EP-2023</td><td><button class="ibtn" aria-label="Aktionen für Filter"><i class="ti ti-dots" aria-hidden="true"></i></button></td></tr>
               </tbody>
             </table>
           </section>

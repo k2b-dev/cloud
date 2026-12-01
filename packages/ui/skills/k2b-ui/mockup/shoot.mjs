@@ -129,22 +129,6 @@ try {
         // that wrap are skipped; separate lines in a list are compared within their overlapping line-box bands.
         const rowType = await page.evaluate(() => {
           const findings = [];
-          const canvas = document.createElement("canvas");
-          const context = canvas.getContext("2d", { willReadFrequently: true });
-          const colourBucket = (colour) => {
-            context.clearRect(0, 0, 1, 1);
-            context.fillStyle = colour;
-            context.fillRect(0, 0, 1, 1);
-            const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
-            // Neutral inks remain distinct: quiet/subtle is an accent, not another spelling of normal. Coloured
-            // inks share a hue bucket, so equivalent CSS colour syntaxes and tiny rounding differences agree.
-            const max = Math.max(r, g, b),
-              min = Math.min(r, g, b);
-            if (max - min < 20) return `neutral-${Math.round((r + g + b) / 3 / 24)}`;
-            let hue = max === r ? (g - b) / (max - min) : max === g ? 2 + (b - r) / (max - min) : 4 + (r - g) / (max - min);
-            hue = (hue * 60 + 360) % 360;
-            return `hue-${Math.round(hue / 30) % 12}`;
-          };
           for (const row of document.querySelectorAll('[data-v2^="Row"], table tr')) {
             if (!row.checkVisibility({ visibilityProperty: true }) || row.closest("thead, tfoot")) continue;
             const runs = [];
@@ -178,7 +162,8 @@ try {
                 top: rect.top,
                 bottom: rect.bottom,
                 baseline,
-                style: [style.fontFamily, style.fontSize, style.fontWeight, colourBucket(style.color)].join("|"),
+                // A type style is the font: family, size and weight. Colour (quiet, a state) varies inside it.
+                style: [style.fontFamily, style.fontSize, style.fontWeight].join("|"),
               });
             }
             if (runs.length < 2) continue;
@@ -204,7 +189,7 @@ try {
             const styles = new Set(runs.map((run) => run.style));
             if (styles.size > 2)
               findings.push(
-                `in "${name}" ${styles.size} type styles; use normal plus one accent by colour OR weight (quiet counts too), row-font codes and same-size units`,
+                `in "${name}" ${styles.size} type styles (family, size, weight); keep two: codes in the row font, units in its size, an accent by colour OR weight`,
               );
           }
           return findings;

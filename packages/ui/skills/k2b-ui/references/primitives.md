@@ -603,10 +603,10 @@ one.
 
 ### Text
 
-In a row, keep one shared baseline per line and at most two styles: normal
-plus one accent by colour OR weight. Codes such as `B-05-1` use the row
+In a row, keep one shared baseline per line and at most two type styles
+(font, size, weight); an accent is colour OR weight, never both. Codes such as `B-05-1` use the row
 font with tabular figures; units keep its size, only quiet. Quiet is an
-accent, so do not stack it with red semibold and mono. `mono` belongs in a
+`mono` belongs in a
 `Facts` value for sign-by-sign reading/copying. Names and codes are never
 cut mid-word: give their column room, wrap or drop a lesser column.
 
