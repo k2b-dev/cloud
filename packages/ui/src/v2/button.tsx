@@ -2,9 +2,9 @@ import { createUniqueId, type JSX, children as resolveChildren, Show } from "sol
 import { Dynamic } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { linkOr } from "./link";
-import { Face, Icon } from "./marks";
+import { Icon } from "./marks";
 import { ActionMenu } from "./menu";
-import type { Action, OnNavigate, Person } from "./types";
+import type { Action, OnNavigate } from "./types";
 
 type ButtonBase = {
   /**
@@ -14,8 +14,11 @@ type ButtonBase = {
   variant?: "primary" | "secondary" | "ghost" | "text";
   /** A Tabler icon name before the label. */
   icon?: string;
-  /** A person instead of an icon, such as the one a thread is assigned to. */
-  avatar?: Person;
+  /**
+   * A person instead of an icon, such as the one a thread is assigned to: `avatar={<Avatar {...person} decorative />}`
+   * (the label names the button). A part of its own, so a page whose buttons show no person loads no face.
+   */
+  avatar?: JSX.Element;
   /** A link that looks like a button. */
   href?: string;
   /** With `href`: opens the page in place on a plain click (see `OnNavigate`); a disabled link never calls it. */
@@ -47,6 +50,14 @@ type ButtonBase = {
   pressed?: boolean;
   /** `submit` sends the form the button stands in; `button` by default. */
   type?: "button" | "submit";
+  /**
+   * With `submit`: the `id` of the form it sends, when the button does not stand inside it, such as a form of the server
+   * whose fields are hidden.
+   */
+  form?: string;
+  /** With `submit`: the name and value the form sends for this button, so two buttons send two answers (Deny, Allow). */
+  name?: string;
+  value?: string;
   /**
    * @deprecated Every control of a head stays on the phone now; only `floats` leaves it. `keep` changes nothing and
    * goes with the next breaking release.
@@ -98,6 +109,8 @@ export type ButtonProps = ButtonBase &
 export const Button = (props: ButtonProps) => {
   // the label is made once and read from here (reading `children` again would make its JSX again)
   const label = resolveChildren(() => props.children);
+  // made once and read from here: reading `avatar` again would make its JSX again
+  const avatar = resolveChildren(() => props.avatar);
   const iconOnly = () => label() === undefined;
   // A busy button takes no second press, as a disabled one, but keeps its look under the turning sign and keeps the
   // focus a press gave it (a native `disabled` would drop it): it says "disabled" and refuses the click, which also
@@ -114,6 +127,9 @@ export const Button = (props: ButtonProps) => {
       onNavigate={off() || props.href === undefined || props.download ? undefined : props.onNavigate}
       download={off() || props.href === undefined || !props.download ? undefined : props.download === true ? "" : props.download}
       type={props.href ? undefined : (props.type ?? "button")}
+      form={props.href ? undefined : props.form}
+      name={props.href ? undefined : props.name}
+      value={props.href ? undefined : props.value}
       disabled={props.href ? undefined : props.disabled}
       aria-disabled={(props.href && props.disabled) || props.busy ? "true" : undefined}
       aria-busy={props.busy ? "true" : undefined}
@@ -138,8 +154,8 @@ export const Button = (props: ButtonProps) => {
       data-closes={props.closes ? "" : undefined}
     >
       <>
-        <Show when={props.avatar} fallback={<Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>}>
-          {(person) => <Face {...person()} decorative />}
+        <Show when={avatar()} fallback={<Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>}>
+          {avatar()}
         </Show>
         <Show when={!iconOnly()}>
           <span class="k2-btn-label">{label()}</span>

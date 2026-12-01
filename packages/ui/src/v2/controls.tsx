@@ -24,16 +24,19 @@ import { useRating } from "./behavior/controls";
 import { useFilePick } from "./behavior/files";
 import { usePopover } from "./behavior/overlays";
 import { useColor, useRange } from "./behavior/pickers";
-import { type ChoiceItem, useCombobox, useSelect } from "./behavior/select";
+import { type ChoiceItem, useCombobox } from "./behavior/select";
+import { hourCycleOf, readTime, timeExample } from "./behavior/time-text";
 import { ActionButton, Button } from "./button";
 import { useControlMessages } from "./control-messages";
 import { useDateMessages } from "./date-messages";
 import { DatePicker } from "./date-picker";
-import { Avatar, custom, Icon } from "./marks";
+import { Ends } from "./ends";
+import { Avatar, Chip, custom, Icon } from "./marks";
+import { useSettingMessages } from "./setting-messages";
 import { textEdge } from "./tokens";
 import type { Action, Person } from "./types";
 
-type FieldIds = {
+export type FieldIds = {
   /** The id of the one control the label names. */
   control: string;
   /** The id of the label line. */
@@ -71,10 +74,11 @@ export type FieldProps = {
   required?: boolean;
   /**
    * One quiet deed for this field at the end of its label line, such as "Auf Standard zurücksetzen": a text button of
-   * the label line's 20 px, so the field keeps its height with and without it. It takes the place of `optional`.
+   * the label line's 20 px, so the field keeps its height with and without it. It takes the place of `optional`. With
+   * `href` it is a way elsewhere, such as "Passwort vergessen?", and reads as a link, in the link colour.
    */
   action?: Action;
-  /** The one control: `Input`, `Select`, `DateInput`, `Choice`, `Rating`, `TagsInput`, `ImageInput`, `CodeInput`, `Slider` or `ColorInput`. */
+  /** The one control: `Input`, `Select`, `DateInput`, `TimeInput`, `Choice`, `Rating`, `TagsInput`, `ImageInput`, `CodeInput`, `Slider` or `ColorInput`. */
   children: JSX.Element;
 };
 
@@ -82,7 +86,60 @@ export type FieldProps = {
  * A field: a label line of 20 px, the control of 36 px, a hint or the error under it. The label line has a fixed
  * height, so fields in a row stand on one line (rule K5).
  */
-export const Field = (props: FieldProps) => {
+export const Field = /* @__PURE__ */ Object.assign((props: FieldProps) => <FieldFrame field={props} />, {
+  /** Fields side by side on one grid; one column on the phone. */
+  Row: (props: {
+    /** The `Field`s side by side. */
+    children: JSX.Element;
+  }) => (
+    <div class="k2-frow" data-k2-part="Field.Row">
+      {props.children}
+    </div>
+  ),
+});
+
+export type SettingProps = Omit<FieldProps, "optional" | "required"> & {
+  /**
+   * The value before an unsaved change, such as "12 Std.": the setting then says "geändert · vorher 12 Std." below
+   * its control, so a page that saves as a whole shows what will change.
+   */
+  was?: string;
+  /**
+   * One quiet deed for this setting, such as "Auf Standard zurücksetzen" while the value differs from its default: a
+   * text button at the end of the name's line, as `Field action` has it. The value's column keeps its place, so the
+   * deed coming or going moves nothing.
+   */
+  action?: Action;
+};
+
+/**
+ * One setting of a settings page: its name and a quiet hint on the left, the control beside them in a column of
+ * 300 px, so the values stand in one line down the page and are read at a glance. On a narrow column the control
+ * goes under the name. The control is the same as in a `Field`: `Input`, `Select`, `DateInput`, `TimeInput`, `Check` or `Choice`.
+ */
+export const Setting = (props: SettingProps) => {
+  const t = useSettingMessages();
+  // a changed setting says what it was below its control (inside the content, so the control keeps its place); made
+  // here, so a page with plain fields loads neither the chip nor the catalog
+  return (
+    <FieldFrame
+      field={props}
+      setting
+      was={
+        <Show when={props.was}>
+          {(before) => (
+            <span class="k2-field-was">
+              <Chip yours>{t().changedFrom({ value: before() })}</Chip>
+            </span>
+          )}
+        </Show>
+      }
+    />
+  );
+};
+
+const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action }; setting?: boolean; was?: JSX.Element }) => {
+  const props = frame.field;
   const control = createUniqueId();
   const label = createUniqueId();
   const message = createUniqueId();
@@ -130,13 +187,20 @@ export const Field = (props: FieldProps) => {
     <Show when={props.error ?? props.hint}>
       {(text) => (
         <span class="k2-field-message" id={message} data-error={props.error ? "" : undefined} role={props.error ? "alert" : undefined}>
+          {/* an error carries its sign before its words, never its colour alone */}
+          <Show when={props.error}>
+            <Icon name="alert-circle" />
+          </Show>
           {text()}
         </span>
       )}
     </Show>
   );
-  // The deed stands beside the label line, never in it: a button inside a <label> would be pressed with it.
-  const actionLine = (
+  const part = frame.setting ? "Setting" : "Field";
+  const setting = frame.setting ? "" : undefined;
+  // the deed stands beside the name, never in it: a button inside a <label> would be pressed with it. It comes before
+  // the control, as it stands, so Tab reaches the name's deed and then the value (the grid places both)
+  const deed = (
     <Show when={props.action}>
       {(action) => (
         <span class="k2-field-action">
@@ -145,49 +209,64 @@ export const Field = (props: FieldProps) => {
       )}
     </Show>
   );
+  const was = frame.was;
   // A group of choices is named by its label line; one control is labelled by it.
   return grouped ? (
-    <div class="k2-field" data-k2-part="Field" data-action={props.action ? "" : undefined} role="group" aria-labelledby={label}>
+    <div
+      class="k2-field"
+      data-k2-part={part}
+      data-setting={setting}
+      data-action={props.action ? "" : undefined}
+      data-was={props.was ? "" : undefined}
+      role="group"
+      aria-labelledby={label}
+    >
       <span class="k2-field-label" id={label}>
         {labelLine}
       </span>
-      {actionLine}
+      {deed}
       {content}
+      {was}
       {messageLine}
     </div>
   ) : named ? (
-    <div class="k2-field" data-k2-part="Field" data-action={props.action ? "" : undefined}>
+    <div
+      class="k2-field"
+      data-k2-part={part}
+      data-setting={setting}
+      data-action={props.action ? "" : undefined}
+      data-was={props.was ? "" : undefined}
+    >
       {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: a pointer shortcut like a native label's; the control it names is the keyboard target. A <label for> would press the button and open its list. */}
       <span class="k2-field-label" id={label} onClick={() => named?.()}>
         {labelLine}
       </span>
-      {actionLine}
+      {deed}
       {content}
+      {was}
       {messageLine}
     </div>
   ) : (
-    <div class="k2-field" data-k2-part="Field" data-action={props.action ? "" : undefined}>
+    <div
+      class="k2-field"
+      data-k2-part={part}
+      data-setting={setting}
+      data-action={props.action ? "" : undefined}
+      data-was={props.was ? "" : undefined}
+    >
       <label class="k2-field-label" id={label} for={control}>
         {labelLine}
       </label>
-      {actionLine}
+      {deed}
       {content}
+      {was}
       {messageLine}
     </div>
   );
 };
 
-/** Fields side by side on one grid; one column on the phone. */
-Field.Row = (props: {
-  /** The `Field`s side by side. */
-  children: JSX.Element;
-}) => (
-  <div class="k2-frow" data-k2-part="Field.Row">
-    {props.children}
-  </div>
-);
-
-const useField = () => useContext(FieldContext);
+/** The field around a control, if any: its ids, its name and whether it is required. */
+export const useField = () => useContext(FieldContext);
 
 type InputBase = {
   /** The text in the field. */
@@ -217,6 +296,13 @@ type InputBase = {
   max?: number;
   /** The name the value is sent under in a form; the field's name by default. */
   name?: string;
+  /** The `id` of the form the value is sent with, when the field does not stand inside it (a form of the server). */
+  form?: string;
+  /**
+   * The field takes the focus as the page opens, already in the server's markup: only for the one field a page is for,
+   * such as the code to enter on a page of its own; never in a dialog or beside other content.
+   */
+  autofocus?: boolean;
   /** A name when the input stands without a Field, such as a search in a head. */
   label?: string;
   /** Called with the new text on every change. */
@@ -383,9 +469,22 @@ export const Input = (props: InputProps) => {
   const head = props.type === "search" ? useContext(HeadSearchContext)?.(props, () => end()) : undefined;
   // the end is made once, here (reading the prop twice would make its JSX twice)
   const end = resolveChildren(() => props.end);
+  // The browser honours `autofocus` once, for the server's markup. A field made again in the browser (an island
+  // renders anew) takes the focus itself, unless the person already put it elsewhere; the page does not scroll for it.
+  let control: HTMLInputElement | HTMLTextAreaElement | undefined;
+  onMount(() => {
+    if (!props.autofocus || !control) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== control) return;
+    control.focus({ preventScroll: true });
+  });
   const shared = () => ({
     id: field?.control,
     name: props.name ?? field?.name,
+    form: props.form,
+    // in the server's markup only: a browser that honours a late attribute itself (WebKit) would take the focus from
+    // where the person put it; a field made in the browser focuses itself on mount (below)
+    autofocus: isServer ? props.autofocus : undefined,
     placeholder: props.placeholder,
     value: props.value ?? "",
     "aria-label": field ? undefined : props.label,
@@ -438,6 +537,7 @@ export const Input = (props: InputProps) => {
             {...shared()}
             ref={(element) => {
               input = element;
+              control = element;
               forwardRef(props.ref, element);
             }}
             tabIndex={hosted() ? -1 : undefined}
@@ -459,6 +559,7 @@ export const Input = (props: InputProps) => {
           {...shared()}
           rows={rowsFor(props.value, props.rows)}
           ref={(element) => {
+            control = element;
             forwardRef(props.ref, element);
             if (!sizesToText()) followText(element, () => props.value);
           }}
@@ -505,103 +606,178 @@ export type SelectProps = {
   disabled?: boolean;
 };
 
+/** The behaviour of every Select, loaded once: when the page is idle, or when someone opens one first. */
+let selectLive: Promise<typeof import("./select-live")> | undefined;
+const loadSelectLive = () =>
+  (selectLive ??= import("./select-live").catch((error: unknown) => {
+    // the next press asks again
+    selectLive = undefined;
+    throw error;
+  }));
+const whenIdle = (run: () => void) => (typeof requestIdleCallback === "function" ? requestIdleCallback(run) : setTimeout(run, 200));
+
 /**
  * One value from a list: the round field shows it with a chevron, and the list opens below it with the keyboard,
  * typeahead and a check at the chosen option (the behaviour layer on the ui-sdk core). The list is at least as wide as
  * its field. The value reaches a form through core's form input: sent under the field's name, validated when the
  * field is required, put back by the form's reset, with a `change` event.
+ *
+ * The server and the first picture draw the trigger and the form input alone; the behaviour (`select-live.tsx`) loads
+ * when the page is idle and takes their place when someone opens the select. Until it is there one opening (a press,
+ * Enter, Space or an arrow) waits for it, quietly busy, and Escape or leaving the trigger lets it go; other keys do
+ * nothing yet. If it cannot load, the field says so and the next press asks again.
  */
-/**
- * A value in one line that keeps what tells it apart: an address like `Anna Berg <anna@werkstatt.example>` shows its
- * start and its domain, and gives way in its middle (`Anna Be…@werkstatt.example>`); any other value gives way at its
- * end. The whole value is its hint, and its words stay whole for assistive technology.
- */
-const Ends = (props: { text: string }) => {
-  const at = () => props.text.lastIndexOf("@");
-  return (
-    <Show when={at() > 0} fallback={props.text}>
-      {/* `dir="auto"`: an address keeps its own order (name, then domain) also in a right-to-left page */}
-      <span class="k2-ends" title={props.text} dir="auto">
-        {/* the two parts are boxes, which assistive technology would read with a space between: it reads the whole */}
-        <span class="k2-ends-start" data-start="" aria-hidden="true">
-          {props.text.slice(0, at())}
-        </span>
-        <span class="k2-ends-end" data-end="" aria-hidden="true">
-          {props.text.slice(at())}
-        </span>
-        <span class="k2-hidden-text">{props.text}</span>
-      </span>
-    </Show>
-  );
-};
-
 export const Select = (props: SelectProps) => {
   const field = useField();
-  let trigger: HTMLElement | undefined;
-  // the behaviour layer owns the trigger's id, so the field names it through aria-labelledby; its label focuses it
+  const t = useControlMessages();
+  const failure = createUniqueId();
+  let trigger: HTMLButtonElement | undefined;
   field?.named(() => trigger?.focus());
-  const items = (): ChoiceItem[] => props.options.map((option) => (typeof option === "string" ? { value: option, label: option } : option));
-  // Without `onChange` core holds the choice (so a form's reset puts it back); the field only follows it.
-  const [chosen, setChosen] = createSignal<string | null>(props.value ?? null);
-  const value = () => (props.onChange ? (props.value ?? null) : chosen());
-  const select = useSelect(() => ({
-    items: items(),
-    ...(props.onChange ? { value: props.value ?? null } : { defaultValue: props.value ?? null }),
-    onValueChange: (next: string | null) => {
-      // a form's reset may put back "nothing chosen"; the caller hears only of a value
-      setChosen(next);
-      if (next !== null) props.onChange?.(next);
-    },
-    placeholder: props.placeholder,
-    disabled: props.disabled,
-    required: field?.required,
-    name: props.name ?? field?.name,
-  }));
+  const label = () => {
+    const chosen = props.options.find((option) => (typeof option === "string" ? option : option.value) === props.value);
+    return chosen === undefined ? undefined : typeof chosen === "string" ? chosen : chosen.label;
+  };
+  const placeholder = () => (label() === undefined ? "" : undefined);
+  const [Live, setLive] = createSignal<typeof import("./select-live").SelectLive>();
+  const [pending, setPending] = createSignal(false);
+  const [failed, setFailed] = createSignal(false);
+  let focused = false;
+  let input: HTMLInputElement | undefined;
+  // the value it began with is the input's default too, which a form's reset puts back
+  createRenderEffect(() => {
+    const value = props.value ?? "";
+    if (input) input.defaultValue = value;
+  });
+  onMount(() => whenIdle(() => void loadSelectLive().catch(() => undefined)));
+  // A waiting opening goes with Escape anywhere, a press elsewhere or the focus moving elsewhere, also when the trigger
+  // never had the focus (a mouse press does not focus a button in WebKit).
+  const elsewhere = (event: Event) => {
+    if (!(event.target instanceof Node && trigger?.contains(event.target))) setPending(false);
+  };
+  const escape = (event: KeyboardEvent) => {
+    if (event.key === "Escape") setPending(false);
+  };
+  createEffect(() => {
+    if (!pending()) return;
+    document.addEventListener("pointerdown", elsewhere, true);
+    document.addEventListener("focusin", elsewhere, true);
+    document.addEventListener("keydown", escape, true);
+    onCleanup(() => {
+      document.removeEventListener("pointerdown", elsewhere, true);
+      document.removeEventListener("focusin", elsewhere, true);
+      document.removeEventListener("keydown", escape, true);
+    });
+  });
+  const open = () => {
+    if (props.disabled || pending()) return;
+    setFailed(false);
+    setPending(true);
+    loadSelectLive().then(
+      (module) => {
+        if (!pending()) return;
+        setPending(false);
+        focused = document.activeElement === trigger;
+        setLive(() => module.SelectLive);
+      },
+      () => {
+        if (!pending()) return;
+        setPending(false);
+        setFailed(true);
+      },
+    );
+  };
   return (
-    <>
-      <select.Trigger
-        ref={(element: HTMLElement) => {
-          trigger = element;
-        }}
-        class="k2-input"
-        data-k2-part="Select"
-        data-select=""
-        data-invalid={field?.invalid ? "" : undefined}
-        data-disabled={props.disabled ? "" : undefined}
-        aria-labelledby={field?.label}
-        aria-label={field ? undefined : props.label}
-        aria-describedby={field?.described}
-        aria-invalid={field?.invalid ? "true" : undefined}
-      >
-        <span class="k2-input-value" data-placeholder={value() === null ? "" : undefined}>
-          {/* the value part of core, with the chosen label in a form that keeps its start and its domain */}
-          <select.Value placeholder={props.placeholder ?? ""}>
-            <Show when={items().find((item) => item.value === value())} fallback={props.placeholder ?? ""}>
-              {(item) => <Ends text={item().label} />}
-            </Show>
-          </select.Value>
-        </span>
-        <Icon name="chevron-down" />
-      </select.Trigger>
-      {/* core's form input: sent, validated (`required`), reset with the form, and it fires `change` */}
-      <select.FormInput />
-      <select.Popup
-        class="k2-menu"
-        data-listbox=""
-        sideOffset={4}
-        collisionPadding={8}
-        option={(item: ChoiceItem) => (
-          <select.Item class="k2-mi" value={item.value} label={item.label} disabled={item.disabled}>
-            <span class="k2-mi-label">
-              <Ends text={item.label} />
+    <Show
+      when={Live()}
+      fallback={
+        <>
+          <button
+            ref={(element) => {
+              trigger = element;
+            }}
+            type="button"
+            class="k2-input"
+            data-k2-part="Select"
+            data-select=""
+            data-slot="select-trigger"
+            role="combobox"
+            aria-haspopup="listbox"
+            aria-expanded="false"
+            aria-labelledby={field?.label}
+            aria-label={field ? undefined : props.label}
+            aria-describedby={[field?.described, failed() ? failure : undefined].filter(Boolean).join(" ") || undefined}
+            aria-invalid={field?.invalid ? "true" : undefined}
+            aria-required={field?.required ? "true" : undefined}
+            aria-busy={pending() ? "true" : undefined}
+            disabled={props.disabled}
+            title={failed() ? t().listFailed : undefined}
+            data-placeholder={placeholder()}
+            data-closed=""
+            data-required={field?.required ? "" : undefined}
+            data-invalid={field?.invalid ? "" : undefined}
+            data-disabled={props.disabled ? "" : undefined}
+            data-pending={pending() ? "" : undefined}
+            data-failed={failed() ? "" : undefined}
+            onClick={open}
+            onFocusOut={() => setPending(false)}
+            onKeyDown={(event) => {
+              // a composition belongs to an input method, not to the list
+              if (event.isComposing || event.keyCode === 229) return;
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                // Enter and Space press the button, which its click carries
+                event.preventDefault();
+                open();
+              }
+            }}
+          >
+            <span class="k2-input-value" data-placeholder={placeholder()}>
+              <span data-slot="select-value" data-placeholder={placeholder()}>
+                <Show when={label()} fallback={props.placeholder ?? ""}>
+                  {(text) => <Ends text={text()} />}
+                </Show>
+              </span>
             </span>
-            <select.ItemIndicator item={item.value} class="k2-mi-meta">
-              <Icon name="check" />
-            </select.ItemIndicator>
-          </select.Item>
-        )}
-      />
-    </>
+            <Icon name={failed() ? "alert-circle" : "chevron-down"} />
+          </button>
+          <Show when={failed()}>
+            <span class="k2-hidden-text" id={failure}>
+              {t().listFailed}
+            </span>
+          </Show>
+          {/* the form input core puts beside its trigger: sent under the name, required, and reset with the form to
+              the value it began with; a form that finds it empty and required focuses it, and it hands that on */}
+          <input
+            data-slot="select-form-input"
+            name={props.name ?? field?.name}
+            ref={(element) => {
+              input = element;
+              element.defaultValue = props.value ?? "";
+            }}
+            value={props.value ?? ""}
+            required={field?.required}
+            disabled={props.disabled}
+            aria-hidden="true"
+            tabIndex={-1}
+            onFocus={() => trigger?.focus()}
+            style={{
+              position: "absolute",
+              width: "1px",
+              height: "1px",
+              margin: "-1px",
+              padding: "0",
+              border: "0",
+              overflow: "hidden",
+              "clip-path": "inset(50%)",
+              "white-space": "nowrap",
+              opacity: "0",
+              "pointer-events": "none",
+            }}
+          />
+        </>
+      }
+    >
+      {(SelectLive) => <Dynamic component={SelectLive()} select={props} field={field} focus={focused} />}
+    </Show>
   );
 };
 
@@ -1141,6 +1317,11 @@ export type ColorInputProps = {
    * the arrows move and Enter or Space picks; no code and no picker of an own colour.
    */
   custom?: boolean;
+  /**
+   * What the colour marks, shown in the chosen colour before the swatches, such as the space's `Mark` with
+   * `color={value}`: the caller tints it, so it follows each pick. With `custom={false}`.
+   */
+  preview?: JSX.Element;
   /** The name the colour is sent under in a form; the field's name by default. */
   name?: string;
   /** A name when the picker stands without a Field. */
@@ -1199,6 +1380,9 @@ export const ColorInput = (props: ColorInputProps) => {
             />
           </color.Slider>
         </picker.Popup>
+      </Show>
+      <Show when={props.preview}>
+        <span class="k2-color-preview">{props.preview}</span>
       </Show>
       <Show when={props.swatches?.length}>
         <color.Swatches
@@ -1364,6 +1548,200 @@ export const DateInput = (props: DateInputProps) => {
   );
 };
 
+export type TimeInputProps = {
+  /** The time of day as "HH:MM" on the 24-hour clock ("09:30"); "" or left out while there is none. */
+  value?: string;
+  /**
+   * A typed time as "HH:MM", or "" when the field was emptied. Typed text applies on Enter or when the field is left;
+   * an arrow key applies at once. Text that is no time marks the field and applies nothing.
+   */
+  onInput?: (value: string) => void;
+  /**
+   * The end of a span of a day, such as opening hours until midnight: "24" or "24:00" is the midnight that ends the
+   * day and applies as "24:00". Without it a time runs from 00:00 to 23:59.
+   */
+  dayEnd?: boolean;
+  /** The minutes the Up and Down keys move the time, on a grid of them; 15 by default. */
+  step?: number;
+  /** A quiet example time while the field is empty, such as "09:00". */
+  placeholder?: string;
+  /** The name a form sends the "HH:MM" value under; the field's name by default. */
+  name?: string;
+  /** A name when the time stands without a Field. */
+  label?: string;
+  disabled?: boolean;
+};
+
+const DAY_MINUTES = 24 * 60;
+const minutesOf = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
+const hhmm = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+/** "24", "24:00", "2400", "24 Uhr": the midnight that ends a day. */
+const dayEndText = /^24(?:\s*[:.h]?\s*0{1,2})?(?:\s*uhr)?$/i;
+
+/**
+ * A time of day: typed as people write it ("9", "930", "9:30", "14 Uhr", "2:30 pm"), shown as the locale writes it
+ * ("09:30", "9:30 AM"), sent as "HH:MM". Up and Down move it by `step` minutes. It has the metrics of `Input`, and the
+ * phone offers digits where the locale's clock needs none of its words.
+ */
+export const TimeInput = (props: TimeInputProps) => {
+  const field = useField();
+  const locale = useLocale();
+  const t = useDateMessages();
+  /** The "HH:MM" a text means, or `undefined` when it is no time. */
+  const keyOf = (text: string): string | undefined => {
+    const typed = text.trim();
+    if (!typed) return undefined;
+    if (props.dayEnd && dayEndText.test(typed)) return "24:00";
+    return readTime(typed, locale());
+  };
+  const shown = (value: string | undefined) => {
+    if (!value || !/^\d{2}:\d{2}$/.test(value)) return value ?? "";
+    if (value === "24:00") return value;
+    const [hour = 0, minute = 0] = value.split(":").map(Number);
+    return new Intl.DateTimeFormat(locale(), {
+      hour: hourCycleOf(locale()) === 12 ? "numeric" : "2-digit",
+      minute: "2-digit",
+      hourCycle: hourCycleOf(locale()) === 12 ? "h12" : "h23",
+      numberingSystem: "latn",
+      timeZone: "UTC",
+    }).format(Date.UTC(2000, 0, 1, hour, minute));
+  };
+  // Without `onInput` the field keeps what was typed itself, so it always shows the time it holds.
+  const [own, setOwn] = createSignal(props.value ?? "");
+  createRenderEffect(() => setOwn(props.value ?? ""));
+  const [text, setText] = createSignal(shown(props.value));
+  createRenderEffect(() => setText(shown(own())));
+  const [unreadable, setUnreadable] = createSignal(false);
+  let input: HTMLInputElement | undefined;
+  const take = (value: string) => {
+    setUnreadable(false);
+    setOwn(value);
+    setText(shown(value));
+    props.onInput?.(value);
+  };
+  const commit = (typed: string) => {
+    if (!typed.trim()) {
+      if (own()) take("");
+      setUnreadable(false);
+      return;
+    }
+    const value = keyOf(typed);
+    if (value === undefined) return setUnreadable(true);
+    if (value !== own()) take(value);
+    else {
+      setUnreadable(false);
+      setText(shown(value));
+    }
+  };
+  /** Up and Down: the next line of the grid of `step` minutes, within the day; the end of the day only with `dayEnd`. */
+  const move = (direction: 1 | -1) => {
+    const from = keyOf(text()) ?? (own() || undefined);
+    if (from === undefined) return;
+    const step = Math.max(1, props.step ?? 15);
+    const minutes = minutesOf(from);
+    const next = direction > 0 ? Math.floor(minutes / step) * step + step : Math.ceil(minutes / step) * step - step;
+    if (next < 0 || next > (props.dayEnd ? DAY_MINUTES : DAY_MINUTES - 1)) return;
+    take(hhmm(next));
+  };
+  const invalid = () => field?.invalid || unreadable();
+  // text that is no time makes the form invalid too, so it never sends the time the field held before
+  createRenderEffect(() => {
+    const message = unreadable() ? t().timeUnreadable({ example: timeExample(locale()) }) : "";
+    input?.setCustomValidity(message);
+  });
+  return (
+    <span
+      class="k2-input"
+      data-k2-part="TimeInput"
+      data-invalid={invalid() ? "" : undefined}
+      data-disabled={props.disabled ? "" : undefined}
+    >
+      <input
+        ref={input}
+        id={field?.control}
+        type="text"
+        // a 24-hour clock needs only digits; a 12-hour one also its "am" and "pm"
+        inputmode={hourCycleOf(locale()) === 12 ? "text" : "numeric"}
+        autocomplete="off"
+        value={text()}
+        placeholder={props.placeholder}
+        disabled={props.disabled}
+        aria-label={field ? undefined : props.label}
+        aria-invalid={invalid() ? "true" : undefined}
+        aria-describedby={field?.described}
+        title={unreadable() ? t().timeUnreadable({ example: timeExample(locale()) }) : undefined}
+        required={field?.required || undefined}
+        onInput={(event) => setText(event.currentTarget.value)}
+        onChange={(event) => commit(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.isComposing) return;
+          if (event.key === "Enter") commit(event.currentTarget.value);
+          if ((event.key === "ArrowUp" || event.key === "ArrowDown") && !event.altKey && !props.disabled) {
+            event.preventDefault();
+            move(event.key === "ArrowUp" ? 1 : -1);
+          }
+        }}
+      />
+      <Show when={props.name ?? field?.name}>{(name) => <input type="hidden" name={name()} value={own()} />}</Show>
+    </span>
+  );
+};
+
+export type DateTimeInputProps = {
+  /** The moment as a wall time "YYYY-MM-DDTHH:MM" ("2026-12-01T09:30"); "" or left out while there is none. */
+  value?: string;
+  /** The day and the time as "YYYY-MM-DDTHH:MM" once both are there, "" while one of them is missing. */
+  onInput?: (value: string) => void;
+  /** The zone that says which day "heute" is in the day's field; "UTC" by default, as for `DateInput`. */
+  timeZone?: string;
+  /** The name a form sends the "YYYY-MM-DDTHH:MM" value under; the field's name by default. */
+  name?: string;
+  /** A name when it stands without a Field. */
+  label?: string;
+};
+
+/**
+ * A moment as a day and a time side by side under one label, such as "Von" of a span: a `DateInput` and a `TimeInput`
+ * that the field's label names as one group ("Tag" and "Uhrzeit" name each part), also side by side on the phone.
+ */
+export const DateTimeInput = (props: DateTimeInputProps) => {
+  const field = useField();
+  field?.group();
+  const t = useDateMessages();
+  const split = (value: string | undefined) => {
+    const [date = "", time = ""] = (value ?? "").split("T");
+    return { date, time: time.slice(0, 5) };
+  };
+  const [parts, setParts] = createSignal(split(props.value));
+  const joined = () => (parts().date && parts().time ? `${parts().date}T${parts().time}` : "");
+  // a value from outside replaces the parts, but not the "" that only says one part is still missing
+  createRenderEffect(() => {
+    const value = props.value ?? "";
+    if (value !== untrack(joined)) setParts(split(value));
+  });
+  const set = (next: { date?: string; time?: string }) => {
+    setParts({ ...parts(), ...next });
+    props.onInput?.(joined());
+  };
+  return (
+    <span
+      class="k2-dtinput"
+      data-k2-part="DateTimeInput"
+      role="group"
+      aria-labelledby={field?.label}
+      aria-label={field ? undefined : props.label}
+      aria-describedby={field?.described}
+    >
+      {/* each part is named by its own word; the field's label names the pair */}
+      <FieldContext.Provider value={undefined}>
+        <DateInput value={parts().date} onInput={(date) => set({ date })} timeZone={props.timeZone} label={t().day} />
+        <TimeInput value={parts().time} onInput={(time) => set({ time })} label={t().time} />
+      </FieldContext.Provider>
+      <Show when={props.name ?? field?.name}>{(name) => <input type="hidden" name={name()} value={joined()} />}</Show>
+    </span>
+  );
+};
+
 export type CheckProps = {
   /** The words beside the box; they say what is turned on. */
   label: JSX.Element;
@@ -1491,7 +1869,15 @@ export const MarkCheck = (
 );
 
 /** An option of a `Choice`: words, or a value with its words and, for a person, their face before the words. */
-export type ChoiceOption = string | { value: string; label: string; person?: Person };
+export type ChoiceOption =
+  | string
+  | {
+      value: string;
+      label: string;
+      person?: Person;
+      /** The short form an `inline` choice shows, such as "Mo"; `label` still names the option ("Montag"). */
+      short?: string;
+    };
 
 export type ChoiceProps = {
   /** The name the choice is sent under in a form. */
@@ -1513,6 +1899,12 @@ export type ChoiceProps = {
   | {
       /** Several options may be chosen: boxes instead of points; the form sends one entry per chosen value. */
       multiple: true;
+      /**
+       * A few short options as one row of chips to press instead of a column of boxes, such as the days of a week:
+       * 36 px high like a field, a chosen one in the accent (tint and edge). The row wraps on a narrow column. Give each option its `short`
+       * form where its words are long.
+       */
+      inline?: boolean;
       /** The chosen values. */
       value?: readonly string[];
       /** Called with all chosen values after each change. */
@@ -1540,6 +1932,8 @@ const ChoiceGroup = (props: ChoiceProps) => {
   const field = useField();
   field?.group();
   const t = useControlMessages();
+  /** A row of chips instead of a column of boxes; only for several to choose. */
+  const inline = () => props.multiple === true && props.inline === true;
   const options = () => props.options.map((option) => (typeof option === "string" ? { value: option, label: option } : option));
   const given = (): readonly string[] => (props.multiple ? (props.value ?? []) : props.value === undefined ? [] : [props.value]);
   // the values the choice started with: a form's reset puts them back (the inputs' default, and what the choice holds)
@@ -1589,44 +1983,70 @@ const ChoiceGroup = (props: ChoiceProps) => {
       aria-labelledby={field?.label}
       aria-describedby={field?.described}
       aria-disabled={props.disabled ? "true" : undefined}
+      data-inline={inline() ? "" : undefined}
     >
       <For each={options()}>
         {(option, index) => {
           const on = () => chosen().includes(option.value);
+          const box = () => (
+            <input
+              class="k2-mark-input"
+              type={props.multiple ? "checkbox" : "radio"}
+              name={props.name}
+              value={option.value}
+              checked={on()}
+              // points: the group is required; boxes: while none is chosen the first one says "choose at least one",
+              // so the form asks for one, and no box sounds mandatory on its own
+              required={(field?.required && !props.multiple) || undefined}
+              ref={(input: HTMLInputElement) => {
+                input.defaultChecked = initial.includes(option.value);
+                // the box that is first now: options that change their order hand the sentence on
+                if (props.multiple)
+                  createRenderEffect(() =>
+                    input.setCustomValidity(index() === 0 && field?.required && chosen().length === 0 ? t().chooseOne : ""),
+                  );
+              }}
+              disabled={props.disabled}
+              onChange={(event) => choose(option.value, event.currentTarget.checked)}
+            />
+          );
           return (
-            <label class="k2-choice" data-disabled={props.disabled ? "" : undefined}>
-              <span class="k2-mark">
-                <input
-                  class="k2-mark-input"
-                  type={props.multiple ? "checkbox" : "radio"}
-                  name={props.name}
-                  value={option.value}
-                  checked={on()}
-                  // points: the group is required; boxes: while none is chosen the first one says "choose at least one",
-                  // so the form asks for one, and no box sounds mandatory on its own
-                  required={(field?.required && !props.multiple) || undefined}
-                  ref={(input: HTMLInputElement) => {
-                    input.defaultChecked = initial.includes(option.value);
-                    // the box that is first now: options that change their order hand the sentence on
-                    if (props.multiple)
-                      createRenderEffect(() =>
-                        input.setCustomValidity(index() === 0 && field?.required && chosen().length === 0 ? t().chooseOne : ""),
-                      );
-                  }}
-                  disabled={props.disabled}
-                  onChange={(event) => choose(option.value, event.currentTarget.checked)}
-                />
-                <Show when={props.multiple} fallback={<span class="k2-radio" data-checked={on() ? "" : undefined} data-k2-mark="" />}>
-                  <span class="k2-check" data-checked={on() ? "" : undefined} data-k2-mark="">
-                    <Show when={on()}>
-                      <Icon name="check" />
+            <Show
+              when={inline()}
+              fallback={
+                // biome-ignore lint/a11y/noLabelWithoutControl: box() renders the input inside the label
+                <label class="k2-choice" data-disabled={props.disabled ? "" : undefined}>
+                  <span class="k2-mark">
+                    {box()}
+                    <Show when={props.multiple} fallback={<span class="k2-radio" data-checked={on() ? "" : undefined} data-k2-mark="" />}>
+                      <span class="k2-check" data-checked={on() ? "" : undefined} data-k2-mark="">
+                        <Show when={on()}>
+                          <Icon name="check" />
+                        </Show>
+                      </span>
                     </Show>
                   </span>
-                </Show>
-              </span>
-              <Show when={"person" in option && option.person}>{(person) => <Avatar {...person()} decorative />}</Show>
-              <span class="k2-choice-text">{option.label}</span>
-            </label>
+                  <Show when={"person" in option && option.person}>{(person) => <Avatar {...person()} decorative />}</Show>
+                  <span class="k2-choice-text">{option.label}</span>
+                </label>
+              }
+            >
+              {/* a chip to press: the box lies over it unseen, so keys, the form and assistive technology keep the box */}
+              {/* biome-ignore lint/a11y/noLabelWithoutControl: box() renders the input inside the label */}
+              <label class="k2-choice-chip" data-disabled={props.disabled ? "" : undefined}>
+                {box()}
+                <span class="k2-chip" data-kind="control" data-pressed={on() ? "" : undefined}>
+                  <Show when={"short" in option && option.short} fallback={option.label}>
+                    {(short) => (
+                      <>
+                        <span aria-hidden="true">{short()}</span>
+                        <span class="k2-hidden-text">{option.label}</span>
+                      </>
+                    )}
+                  </Show>
+                </span>
+              </label>
+            </Show>
           );
         }}
       </For>

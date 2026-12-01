@@ -32,7 +32,7 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### Text
 
-Words in one of the four type roles (meta, row, body, lead); emphasis is a weight, never a size.
+Words in one of the four type roles (meta, row, body, lead); emphasis is a weight, never a size. The fifth step, figure (600 30px/34px), belongs to `Figures` alone.
 
 <Props of="Text" />
 
@@ -50,9 +50,15 @@ Values with their labels; `mono` and `copy` make a key, a token or an ID easy to
 
 ### Tiles
 
-Like things to press, such as attachments and media files; each opens its file. A plain tile can carry its own deeds at its end: a copy button for a value (an endpoint's address) and its further deeds behind "…".
+Like things to press, such as attachments and media files; each opens its file. A plain tile can carry its own deeds at its end: a copy button for a value (an endpoint's address) and its further deeds behind "…". `variant="media"` shows photos, pages and videos as a grid of pictures that people select.
 
 <Props of="Tiles Tile" />
+
+### Preview
+
+The large picture of the open thing at the top of its detail, 4:3; its symbol stands while the picture loads, fails or is missing.
+
+<Props of="Preview" />
 
 ### Canvas
 
@@ -83,6 +89,12 @@ Its `label` says the range in words, such as "2,9° bis 9,1°": assistive techno
 A year of days as a picture, such as the mails of a mailbox: one column per week with the newest at the end of the writing direction, one row per weekday, each day in a tone of one colour by its count. The four tones split the distinct counts into quarters, so the busiest day is always the strongest and one busy day does not leave the rest pale. It takes 53 weeks from one bounded aggregate (one entry per day) and `today` from the server, so the first paint needs no measuring. It fits its place by layout alone: the days shrink and never cut the newest weeks, up to 12 px each. The arrows walk the days; one tip, shared by every day, shows the day and its count (and a `detail` line) on hover and keyboard focus. Its `summary` line sums it up above it, such as "2.262 Mails in den letzten 12 Monaten · Ø 6 pro Tag". As the `hero` of a `Workspace`'s `detailEmpty`, make it once in the component and hand it over. A `color` must keep 3:1 to the surface at its strongest; without one the days take the app's readable ink.
 
 <Props of="Heat HeatDay" />
+
+### DayBar
+
+A day as a bar over its whole hours (`from` to `to`), such as the appointments of today above their list: each span at its time in its data colour, a red line at `now`, and the hours under it at the start, every third hour and the end. `now` comes from the server, as hours with a fraction, so the first paint is final. Spans outside the hours are cut at the bar's edges. It is one picture with one `label` for assistive technology; the list after it says the same in words.
+
+<Props of="DayBar DaySpan" />
 
 ### Disclosure
 

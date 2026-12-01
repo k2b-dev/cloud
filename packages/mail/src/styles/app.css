@@ -3,6 +3,9 @@
    other's source. */
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "./reader.css";
+@import "./public-attachment.port.css";
+@import "./mailbox.port.css";
+@import "./mail-code.port.css";
 /* The composer frame of the v2 pilot; it draws only inside a v2 scope. */
 @import "@k2b/editor/composer.css";
 @source "../**/*.{ts,tsx}";
@@ -521,10 +524,26 @@
     border-radius: var(--ui-radius-control);
     background: var(--k2b-surface);
     box-shadow: 0 0 0 var(--k2b-edge-ring-width) var(--k2b-edge-ring);
+    /* One type step for the whole field: the chips, the typed text and the placeholder read in the row size; the
+       placeholder differs only by its quiet colour. */
+    font-size: var(--k2b-type-13);
+    font-weight: 400;
+    line-height: 1.25rem;
     transition:
       background-color 150ms ease,
       border-color 150ms ease,
       box-shadow 150ms ease;
+  }
+
+  .mail-recipient-control input {
+    font: inherit;
+  }
+
+  /* Touch devices edit at 16 px, as @k2b/ui's fields do, so iOS does not zoom into the field. */
+  @media (pointer: coarse) {
+    .mail-recipient-control input {
+      font-size: max(1rem, 16px);
+    }
   }
 
   .mail-recipient-control:hover {
@@ -1199,8 +1218,10 @@
 .k2b-ui .mail-inline-draft-intent .ti {
   font-size: 0.9375rem;
 }
+/* "To", "Cc", "Bcc" and "Subject" read in the size of what is typed beside them, in one quiet colour. */
 .k2b-ui .mail-inline-draft-field-label {
-  font-size: 0.75rem;
+  font-size: var(--k2b-type-13);
+  line-height: 1.25rem;
   color: var(--k2b-text-muted);
 }
 .k2b-ui .mail-inline-draft-recipients {
@@ -1254,6 +1275,14 @@
 .k2b-ui .mail-inline-draft-subject {
   min-width: 0;
   flex: 1;
+}
+/* The subject is a field like the recipients: the same type step, never larger. Touch devices keep @k2b/ui's 16 px
+   while editing, so iOS does not zoom into the field. */
+@media not (pointer: coarse) {
+  .k2b-ui .mail-inline-draft-subject .k2b-input {
+    font-size: var(--k2b-type-13);
+    line-height: 1.25rem;
+  }
 }
 /* A reply's recipients and subject read as one quiet line, as the approved mockup shows: the field edge appears on
    hover and focus, so the draft is text first and still says where to type. */
@@ -1440,6 +1469,7 @@
   gap: 0.375rem;
   margin-block: 0.75rem 0.5rem;
   padding: 0.125rem 0 0.125rem 0.75rem;
+  /* accent-stripes: allow the quote mark the sent mail itself carries (3 px, compose-renderer), mirrored here */
   border-inline-start: 3px solid var(--k2b-border-strong);
 }
 .k2b-ui .mail-quote-card-head {
@@ -1647,8 +1677,11 @@
 .k2b-ui .mail-compose-window-slot > div {
   display: contents;
 }
+/* The save state stays whole ("Gespeichert", "Offline …"): where the head is short, the sender gives way and ends
+   with "…" (390 px, #4947). */
 .k2b-ui .mail-compose-window-status {
   display: inline-flex;
+  flex-shrink: 0;
   min-width: 0;
   align-items: center;
   gap: 0.3125rem;
@@ -1746,10 +1779,35 @@
 .k2b-ui .mail-compose-window .mail-inline-draft-head::after {
   content: none;
 }
-/* "To" and "Subject" take one label width, so both fields start on one edge. */
-.k2b-ui .mail-compose-window .mail-inline-draft-head > .mail-inline-draft-field-label,
-.k2b-ui .mail-compose-window .mail-inline-draft-meta-subject > :first-child {
-  min-width: 3rem;
+/* A window's fields are a form with one label column: To, Cc, Bcc and Subject take the same label width and the same
+   gap, so their fields start on one edge. A reply's or a suggestion's intent stands on its own line above them, never
+   in front of "To". */
+.k2b-ui .mail-compose-window {
+  --mail-field-label: 3.5rem;
+}
+.k2b-ui .mail-compose-window .mail-inline-draft-head > .mail-inline-draft-intent {
+  flex-basis: 100%;
+}
+.k2b-ui .mail-compose-window :is(.mail-inline-draft-head, .mail-inline-draft-meta-subject) > .mail-inline-draft-field-label {
+  flex: 0 0 var(--mail-field-label);
+}
+.k2b-ui .mail-compose-window .mail-inline-draft-meta-subject {
+  gap: 0.5rem;
+}
+.k2b-ui .mail-compose-window .mail-inline-draft-rows {
+  grid-template-columns: var(--mail-field-label) minmax(0, 1fr);
+  column-gap: 0.5rem;
+}
+/* The words start on one edge too: a chip, the typed text and the placeholder as far inside the field as the subject's
+   text (10 px), without the @ in front, in To as in Cc and Bcc. */
+.k2b-ui .mail-compose-window :is(.mail-inline-draft-recipients, .mail-inline-draft-rows) .mail-recipient-control {
+  padding-inline-start: 0.625rem;
+}
+.k2b-ui .mail-compose-window .mail-inline-draft-rows .mail-recipient-control > .ti-at {
+  display: none;
+}
+.k2b-ui .mail-compose-window :is(.mail-inline-draft-recipients, .mail-inline-draft-rows) .mail-recipient-control > .ti-at + input {
+  padding-inline-start: 0;
 }
 /* The trash stands at the end of the bar, as far from Send as the bar allows. */
 .k2b-ui .mail-compose-window-foot > :last-child {
@@ -2305,6 +2363,9 @@
    cuts a single name short). */
 .k2b-ui .mail-reply-frame-to :is(.mail-recipient-pill-shell, .mail-recipient-input input) {
   max-width: none;
+  font: inherit;
+}
+.k2b-ui .mail-reply-frame-to .mail-recipient-control {
   font: inherit;
 }
 /* The text and its placeholder take the composer's own type and quiet colour, so the empty reply reads as at rest;

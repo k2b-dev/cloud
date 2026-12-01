@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, setDefaultTimeout, 
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
+import { paneStartsAtTop } from "../head-rule.test-fixture";
 import { codeAreaBrowserFixture } from "./CodeArea.browser-fixture";
 import { FIXTURE_NOW, FIXTURE_VERSIONS, fixtureApprovalDetail } from "./CodeArea.fixture-data";
 
@@ -38,6 +39,12 @@ const reload = async () => {
 const review = `sec=approvals&id=${FIXTURE_VERSIONS.rueckruf3}`;
 const main = () => page.locator("main");
 const button = (name: string) => main().getByRole("button", { name, exact: true }).filter({ visible: true });
+/** The policy's "Für andere sichtbar" folds under "Lesen und Ändern": open it, then choose "Automatisch" among its values. */
+const allowSharedWithoutAsking = async () => {
+  const row = main().getByRole("radiogroup", { name: "Für andere sichtbar" });
+  if (!(await row.isVisible())) await main().getByText("Lesen und Ändern", { exact: true }).click();
+  await row.getByRole("radio", { name: "Automatisch" }).check();
+};
 const tab = (name: string) =>
   main()
     .getByRole("navigation", { name: "Ansichten" })
@@ -90,6 +97,10 @@ test("every section keeps the v2 rules at every width, the worst case included, 
       expect({ path, width, problems }).toEqual({ path, width, problems: [] });
       expect(await page.locator('main [data-k2-part="Loading"], main [aria-busy="true"]').count()).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      // head rule: the places without a list beside an open entry draw no head that only names them; the lists with one
+      // keep theirs, since an open entry turns the admin bar into a drawer at 1024 px and its button needs the head
+      if (/sec=(cleanup|databases|runners|limits|effective|history)/.test(path))
+        expect({ path, width, top: await paneStartsAtTop(page) }).toEqual({ path, width, top: true });
     }
 }, 240_000);
 
@@ -283,11 +294,11 @@ test("a review opens as its own page on the phone, with the way back to the list
   await main().getByText("Version 3 von Rückruf bestätigen freigeben?").waitFor();
   const back = main().getByRole("link", { name: "Freigaben" }).filter({ visible: true }).first();
   expect(await back.getAttribute("href")).toBe("/admin/code?sec=approvals");
-  // The approval card decides on the phone too: both decisions side by side, the approve once on the page.
-  const card = main().locator(".cloud-approval-frame");
-  await card.getByRole("button", { name: "Ablehnen / ändern", exact: true }).waitFor();
+  // The decisions stand at the review's foot on the phone too (mockup code-admin v13): both, the approve once on the page.
+  const deck = main().locator(".ca-deck");
+  await deck.getByRole("button", { name: "Ablehnen oder ändern …", exact: true }).waitFor();
   expect(await main().getByRole("button", { name: "Version 3 freigeben" }).filter({ visible: true }).count()).toBe(1);
-  expect(await card.getByRole("button", { name: "Version 3 freigeben" }).isVisible()).toBe(true);
+  await deck.getByRole("button", { name: "Version 3 freigeben" }).waitFor();
   await back.click();
   await reload();
   await main().getByText("4 Freigaben warten").waitFor();
@@ -296,10 +307,9 @@ test("a review opens as its own page on the phone, with the way back to the list
 test("a policy change names what changes and what pauses before saving, and saves at the read revision", async () => {
   await goto("sec=policy");
   await settled(page);
-  await main().getByRole("combobox", { name: "Für andere sichtbar" }).click();
-  await page.getByRole("option", { name: "Automatisch" }).click();
+  await allowSharedWithoutAsking();
   await main().getByText("3 Automationen werden pausiert, bis du ihre Version freigibst:", { exact: false }).waitFor();
-  await main().getByText("geändert · vorher Admin gibt frei", { exact: false }).waitFor();
+  await main().getByText("vorher Admin gibt frei", { exact: true }).waitFor();
   await button("Speichern und 3 pausieren").click();
   await page.getByText("Gespeichert.").waitFor();
   const update = fixture.requests.find((request) => request.path === "policy/update");
@@ -309,8 +319,7 @@ test("a policy change names what changes and what pauses before saving, and save
 
 test("a concurrent policy change keeps my change and rechecks it on the newer revision", async () => {
   await goto("sec=policy&state=conflict");
-  await main().getByRole("combobox", { name: "Für andere sichtbar" }).click();
-  await page.getByRole("option", { name: "Automatisch" }).click();
+  await allowSharedWithoutAsking();
   await main().getByText("Ein anderer Admin hat die Richtlinie inzwischen geändert.").waitFor();
   await button("Meine Änderung neu prüfen").click();
   await button("Speichern und 3 pausieren").click();
@@ -322,15 +331,13 @@ test("a concurrent policy change keeps my change and rechecks it on the newer re
 
 test("a refused policy save keeps the change; a lost answer only offers Check state", async () => {
   await goto("sec=policy&state=savefail");
-  await main().getByRole("combobox", { name: "Für andere sichtbar" }).click();
-  await page.getByRole("option", { name: "Automatisch" }).click();
+  await allowSharedWithoutAsking();
   await button("Speichern und 3 pausieren").click();
   await main().getByText("Cloud hat die Änderung abgelehnt.").waitFor();
   await button("Erneut speichern").click();
   await page.getByText("Gespeichert.").waitFor();
   await goto("sec=policy&state=lost");
-  await main().getByRole("combobox", { name: "Für andere sichtbar" }).click();
-  await page.getByRole("option", { name: "Automatisch" }).click();
+  await allowSharedWithoutAsking();
   await button("Speichern und 3 pausieren").click();
   await main().getByText("Cloud weiß noch nicht, ob die Richtlinie gespeichert ist.").waitFor();
   await button("Stand prüfen").waitFor();
@@ -366,17 +373,31 @@ test("filtering all automations writes the address with the old parameter names 
   expect(await main().getByText("Anfragen sortieren").count()).toBe(0);
 });
 
+test("an approved version's approval is taken back after asking, for exactly that version", async () => {
+  await goto(`${review}&state=approved`);
+  await button("Zurücknehmen …").click();
+  const dialog = page.getByRole("alertdialog").or(page.getByRole("dialog"));
+  await dialog.getByText("Freigabe von Version 3 zurücknehmen?").waitFor();
+  // Cancelling sends nothing.
+  await dialog.getByRole("button", { name: "Abbrechen" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  expect(fixture.requests).toEqual([]);
+  await button("Zurücknehmen …").click();
+  await Promise.all([page.waitForEvent("load"), dialog.getByRole("button", { name: "Freigabe zurücknehmen" }).click()]);
+  expect(fixture.requests).toEqual([{ path: "revoke", body: { codeId: "c_rueck", versionId: FIXTURE_VERSIONS.rueckruf3 } }]);
+});
+
 test("a Cloud admin pauses any automation from its detail, and a refused resume says why", async () => {
   await goto("sec=code&id=c_rechn");
-  await button("Pausieren").click();
+  await button("Automationen pausieren").click();
   await Promise.all([
     page.waitForEvent("load"),
-    page.getByRole("alertdialog").or(page.getByRole("dialog")).getByRole("button", { name: "Pausieren" }).click(),
+    page.getByRole("alertdialog").or(page.getByRole("dialog")).getByRole("button", { name: "Automationen pausieren" }).click(),
   ]);
   expect(fixture.requests).toEqual([{ path: "pause", body: { codeId: "c_rechn", paused: true } }]);
   await goto("sec=code&id=c_woche&state=savefail");
-  await button("Fortsetzen").click();
-  await page.getByRole("alertdialog").or(page.getByRole("dialog")).getByRole("button", { name: "Fortsetzen" }).click();
+  await button("Automationen fortsetzen").click();
+  await page.getByRole("alertdialog").or(page.getByRole("dialog")).getByRole("button", { name: "Automationen fortsetzen" }).click();
   await main().getByText("braucht unter der aktuellen Richtlinie eine neue Freigabe", { exact: false }).waitFor();
 });
 

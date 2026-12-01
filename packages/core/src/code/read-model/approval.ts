@@ -20,6 +20,8 @@ export function approvalReason(row: CodePolicyRow, locale: string) {
       return t.approval_public_routes;
     case "owner_data":
       return t.approval_owner_data;
+    case "page_scripts":
+      return t.approval_page_scripts;
     default:
       return t.approval_silent_shared;
   }

@@ -1,0 +1,38 @@
+import { createIndexes } from "@k2b/cloud/services/migration-ddl";
+import type { SQL } from "bun";
+
+/**
+ * The base directory of Grids v2. The base itself (tables, rules, records) lives in its own rsql namespace, which
+ * the platform places by the base id (`connectRsql(...).database(id)`); Postgres keeps only the name, its icon and
+ * colour, the stamps
+ * and who may do what (`grids.v2_base_access` links platform grants in `auth.access`).
+ */
+export const defineV2Schema = async (sql: SQL): Promise<void> => {
+  await sql`
+    CREATE TABLE IF NOT EXISTS grids.v2_bases (
+      id uuid DEFAULT gen_random_uuid() NOT NULL,
+      name text NOT NULL,
+      icon text DEFAULT 'database' NOT NULL,
+      color text DEFAULT 'blue' NOT NULL,
+      created_by uuid,
+      created_at timestamp with time zone DEFAULT now() NOT NULL,
+      updated_at timestamp with time zone DEFAULT now() NOT NULL,
+      CONSTRAINT v2_bases_pkey PRIMARY KEY (id),
+      CONSTRAINT v2_bases_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id) ON DELETE SET NULL,
+      CONSTRAINT v2_bases_name_chk CHECK (char_length(btrim(name)) BETWEEN 1 AND 200),
+      CONSTRAINT v2_bases_icon_chk CHECK (icon ~ '^[a-z0-9]+(-[a-z0-9]+)*$' AND char_length(icon) <= 40),
+      CONSTRAINT v2_bases_color_chk CHECK (color IN ('blue', 'emerald', 'violet', 'orange', 'red', 'amber', 'zinc', 'cyan', 'rose'))
+    )
+  `.simple();
+  await sql`
+    CREATE TABLE IF NOT EXISTS grids.v2_base_access (
+      base_id uuid NOT NULL,
+      access_id uuid NOT NULL,
+      CONSTRAINT v2_base_access_pkey PRIMARY KEY (base_id, access_id),
+      CONSTRAINT v2_base_access_base_fkey FOREIGN KEY (base_id) REFERENCES grids.v2_bases(id) ON DELETE CASCADE,
+      CONSTRAINT v2_base_access_access_fkey FOREIGN KEY (access_id) REFERENCES auth.access(id) ON DELETE CASCADE
+    )
+  `.simple();
+  // Only a missing index takes the table lock, not every start.
+  await createIndexes(sql, "grids.v2_base_access", [{ name: "idx_grids_v2_base_access_access", definition: "(access_id)" }]);
+};

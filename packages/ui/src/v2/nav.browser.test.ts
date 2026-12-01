@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import type axeCore from "axe-core";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
@@ -10,6 +11,13 @@ import type {} from "../../test/v2-nav.demo";
 // says whether it is open and which entries it controls, opened by the pointer and by Enter or Space, its entries one
 // level further in. It starts open while it holds the open entry, also in the server's markup, and remembers nothing.
 
+declare global {
+  interface Window {
+    axe?: typeof axeCore;
+  }
+}
+
+const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", import.meta.dir), "utf8");
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
   "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; padding: 8px; } .ti { display: inline-block; width: 1em; height: 1em; }";
@@ -80,6 +88,7 @@ test("a fold opens and closes by the pointer and by Enter and Space; its entries
       "Rechnungen",
       "Offen",
       "Bezahlt",
+      "12 weitere",
     ]);
     await settled(page);
     const left = (name: string) =>
@@ -263,5 +272,25 @@ test("an entry that runs turns a spinner in the place of its dot and says so", a
     });
     expect(mark.width).toBe(mark.dot);
     expect(mark.turns).toBe("k2-spin");
+  });
+});
+
+test("an entry whose words alone do not say what it shows is named by its spoken label, which starts with its words (axe)", async () => {
+  expect(markup).toMatch(/aria-label="12 weitere Postfächer"/);
+  await withPage(async (page) => {
+    const more = page.getByRole("button", { name: "12 weitere Postfächer", exact: true });
+    expect(await more.textContent()).toBe("12 weitere");
+    await more.click();
+    expect(await deeds(page)).toEqual(["more-mailboxes"]);
+    await page.addScriptTag({ content: axeSource });
+    const found = await page.evaluate(async () => {
+      const result = await window.axe!.run(".k2-nav", {
+        runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa", "best-practice"] },
+        // the visible words are part of the spoken name (WCAG 2.5.3)
+        rules: { "label-content-name-mismatch": { enabled: true } },
+      });
+      return result.violations.map((one) => one.id);
+    });
+    expect(found).toEqual([]);
   });
 });

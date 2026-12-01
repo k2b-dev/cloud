@@ -1,0 +1,654 @@
+/* PORT (30.11., mockup-port standard): the open chat's side panel, from the approved mockup
+   cloud-dev/v2-assistant-panel-tabs v24, variant B (panel.css `.pnl`, `.ptabs`, `.pbody`, `.rz`, `.drop`, `.grid`,
+   `.tile`, `.feedgrp`, `.edgebtn`, `.sheet`; chat.css `.pnl.arrive`; taste.css `.rows`, `.r`, `.mark`, `.btn.sm`;
+   gustav.css `.chead`). Values map to @k2b/ui v2 tokens where one exists; the rest keep the mockup's number: the
+   44 px tab row, 20 px edges, 28 px marks, 44 px rows, the 8 px grip.
+   Scope: `.gv-pnl` (the column), `.gv-sheet` (the phone's sheet), `.gv-phead` and `.gv-edgebtn`, and the chat layout
+   around the panel only where it holds it. The timeline, its messages and cards keep main's look: nothing here names
+   them. */
+
+/* ── the chat beside its panel: the panel takes its own width (dragged, from Gustav's cookie), the timeline the rest ── */
+@container assistant-chat (min-width: 56rem) {
+  .k2b-ui .assistant-chat-layout:not([data-tabs="open"]):has(> .assistant-context-boxcol:not([data-empty]) > .gv-pnl) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .k2b-ui .assistant-chat-layout:not([data-tabs="open"]):has(> .assistant-context-boxcol:not([data-empty]) > .gv-pnl) .assistant-chat-messages {
+    grid-column: 1;
+  }
+  .k2b-ui .assistant-chat-layout:not([data-tabs="open"]):has(> .assistant-context-boxcol:not([data-empty]) > .gv-pnl) .k2b-chat-timeline__viewport {
+    padding-inline-end: 0;
+  }
+  .k2b-ui .assistant-chat-layout:not([data-tabs="open"]):has(> .assistant-context-boxcol:not([data-empty]) > .gv-pnl) .k2b-chat-timeline__latest {
+    left: 50%;
+  }
+  .k2b-ui .assistant-chat-layout:not([data-tabs="open"]) > .assistant-context-boxcol:not([data-empty]):has(> .gv-pnl) {
+    display: flex;
+    padding: 0;
+    pointer-events: auto;
+    min-height: 0;
+  }
+  /* The panel names the chat's alarms (Now · "Als Nächstes", the tab Wecker), so the alarm row or chip above the field
+     gives way while the panel stands beside the chat: said once, as the mockup has no alarm row there (QA 29). Folded
+     away or on the phone the panel shows nothing, and the row stays. */
+  .k2b-ui .assistant-chat-layout:not([data-tabs="open"]):has(> .assistant-context-boxcol:not([data-empty]) > .gv-pnl) .assistant-wakeups {
+    display: none;
+  }
+  /* Folded away: the timeline keeps the whole width; the button stands at its top end (`.edgebtn`). */
+  .k2b-ui .assistant-chat-layout:not([data-tabs="open"]) > .assistant-context-boxcol:not([data-empty]):has(> .gv-edgebtn) {
+    position: static;
+    padding: 0;
+  }
+  /* The panel stands beside the chat: the phone's row gives way. */
+  .k2b-ui .assistant-chat-layout:not([data-tabs="open"]) > .gv-phead {
+    display: none;
+  }
+}
+
+/* ── the chat's row where the panel has no room beside it (gustav.css .chead, phone: 48 px, 16/12 px edges) ── */
+.k2b-ui .assistant-chat-layout:has(> .gv-phead) {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.k2b-ui .assistant-chat-layout:has(> .gv-phead) .assistant-chat-messages {
+  grid-row: 2;
+}
+.k2b-ui .assistant-chat-layout:has(> .gv-phead) .assistant-chat-composer {
+  grid-row: 3;
+}
+.k2b-ui .assistant-chat-layout > .gv-phead {
+  display: flex;
+  grid-column: 1 / -1;
+  grid-row: 1;
+  align-items: center;
+  gap: 12px;
+  height: 48px;
+  min-width: 0;
+  padding: 0 12px 0 16px;
+  border-bottom: 1px solid var(--k2-line);
+}
+.gv-phead__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--k2-n950);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.gv-phead__panel {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-left: auto;
+  flex: none;
+  border: 1px solid var(--k2-edge);
+  border-radius: 8px;
+  background: var(--k2-surface);
+  color: var(--k2-n600);
+  font-size: 17px;
+  cursor: pointer;
+}
+.gv-phead__panel em {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--k2-n600);
+}
+
+/* ── folded away: the button that brings the panel back (.edgebtn) ── */
+.gv-edgebtn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0 7px;
+  border: 1px solid var(--k2-edge);
+  border-radius: 8px;
+  background: var(--k2-surface);
+  color: var(--k2-n600);
+  font: 500 12px var(--k2-font);
+  cursor: pointer;
+}
+.gv-edgebtn .ti {
+  font-size: 17px;
+}
+.gv-edgebtn em {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--k2-n500);
+  font-variant-numeric: tabular-nums;
+}
+.gv-edgebtn:hover {
+  color: var(--k2-n950);
+  border-color: var(--k2-n300);
+}
+
+/* ── the panel (.pnl): a column behind a line, its grip on the inner edge ── */
+.gv-pnl {
+  position: relative;
+  display: flex;
+  flex: none;
+  min-height: 0;
+  height: 100%;
+  border-left: 1px solid var(--k2-line);
+  background: var(--k2-surface);
+}
+.gv-pnl .gv-col,
+.gv-sheet {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+@keyframes gv-panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+.gv-pnl[data-arrive] {
+  animation: gv-panel-in 0.32s ease-out;
+}
+
+:is(.gv-pnl, .gv-sheet) {
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+:is(.gv-pnl, .gv-sheet) :where(h3, p, ul) {
+  margin: 0;
+  padding: 0;
+}
+:is(.gv-pnl, .gv-sheet) :where(ul) {
+  list-style: none;
+}
+:is(.gv-pnl, .gv-sheet) :where(button, a) {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-decoration: none;
+  cursor: pointer;
+}
+:is(.gv-pnl, .gv-sheet, .gv-phead, .gv-edgebtn) :focus-visible,
+:is(.gv-phead__panel, .gv-edgebtn):focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+
+/* the tab row is the panel's one head (.ptabs) */
+:is(.gv-pnl, .gv-sheet) .gv-ptabs {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  gap: 12px;
+  height: 44px;
+  padding: 0 8px 0 20px;
+  border-bottom: 1px solid var(--k2-line);
+}
+/* the tabs themselves are v2's `Tabs` (look, focus ring, the fold into "Mehr"); the row only places them */
+:is(.gv-pnl, .gv-sheet) .gv-ptabs > nav {
+  flex: 0 1 auto;
+}
+:is(.gv-pnl, .gv-sheet) .gv-working h3 em {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--k2-n500);
+  font-variant-numeric: tabular-nums;
+}
+:is(.gv-pnl, .gv-sheet) .gv-x {
+  display: grid;
+  place-items: center;
+  align-self: flex-end;
+  width: 30px;
+  height: 30px;
+  margin: 0 0 7px auto;
+  flex: none;
+  border-radius: 8px;
+  color: var(--k2-n500);
+  font-size: 17px;
+}
+:is(.gv-pnl, .gv-sheet) .gv-x:hover {
+  background: var(--k2-n100);
+  color: var(--k2-n950);
+}
+/* "New · n" while the person reads: over the body's top end, always there, so nothing moves */
+.gv-pnl .gv-col,
+.gv-sheet {
+  position: relative;
+}
+:is(.gv-pnl, .gv-sheet) .gv-new {
+  position: absolute;
+  top: 56px;
+  right: 20px;
+  z-index: 2;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--k2-r-round);
+  background: var(--k2-app, var(--k2-blue));
+  color: var(--k2-white);
+  font: var(--k2-t-meta);
+  font-weight: 600;
+  visibility: hidden;
+}
+:is(.gv-pnl, .gv-sheet) .gv-new[data-pending] {
+  visibility: visible;
+}
+
+/* the open tab's body (.pbody) */
+:is(.gv-pnl, .gv-sheet) .gv-pbody {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 20px 20px;
+}
+:is(.gv-pnl, .gv-sheet) .gv-feedgrp {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 16px 0 4px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--k2-n500);
+}
+:is(.gv-pnl, .gv-sheet) .gv-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 0 10px;
+}
+:is(.gv-pnl, .gv-sheet) .gv-hint {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--k2-n500);
+}
+:is(.gv-pnl, .gv-sheet) .gv-more {
+  margin-top: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--k2-app-text, var(--k2-n950));
+}
+
+/* rows (taste.css .rows/.r; in the panel: two lines, 44 px, the whole row takes the pointer) */
+:is(.gv-pnl, .gv-sheet) .gv-rows {
+  display: flex;
+  flex-direction: column;
+}
+:is(.gv-pnl, .gv-sheet) .gv-r {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0 -20px;
+  padding: 0 20px;
+}
+/* rows of one group stand apart by a hairline (taste.css `.r`); the first has none */
+:is(.gv-pnl, .gv-sheet) .gv-rows > .gv-r + .gv-r {
+  border-top: 1px solid var(--k2-line-subtle);
+}
+:is(.gv-pnl, .gv-sheet) .gv-r:hover {
+  background: var(--k2-n50);
+}
+:is(.gv-pnl, .gv-sheet) .gv-r__main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 0;
+  text-align: start;
+}
+:is(.gv-pnl, .gv-sheet) .gv-r__main:disabled {
+  cursor: default;
+}
+:is(.gv-pnl, .gv-sheet) .gv-r__main:focus-visible {
+  outline-offset: -2px;
+}
+:is(.gv-pnl, .gv-sheet) .gv-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+:is(.gv-pnl, .gv-sheet) .gv-nm {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  font-weight: 500;
+  color: var(--k2-n950);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+:is(.gv-pnl, .gv-sheet) .gv-meta {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--k2-n500);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+:is(.gv-pnl, .gv-sheet) .gv-meta[data-bad] {
+  color: var(--k2-bad);
+}
+:is(.gv-pnl, .gv-sheet) .gv-r__end {
+  flex: none;
+  font-size: 12px;
+  color: var(--k2-n500);
+  font-variant-numeric: tabular-nums;
+}
+/* the row's one action shows while the pointer rests on it, or while it has focus */
+:is(.gv-pnl, .gv-sheet) .gv-r__act {
+  display: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 8px;
+  color: var(--k2-n500);
+  font-size: 16px;
+}
+:is(.gv-pnl, .gv-sheet) .gv-r:hover .gv-r__act,
+:is(.gv-pnl, .gv-sheet) .gv-r:focus-within .gv-r__act {
+  display: grid;
+}
+:is(.gv-pnl, .gv-sheet) .gv-r__act:hover {
+  background: var(--k2-n100);
+  color: var(--k2-n950);
+}
+@media (hover: none) {
+  :is(.gv-pnl, .gv-sheet) .gv-r__act {
+    display: grid;
+  }
+}
+/* a row or a page that just came glows once (.fresh) */
+@keyframes gv-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+@keyframes gv-glow {
+  from {
+    background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 10%, var(--k2-surface));
+  }
+  to {
+    background: transparent;
+  }
+}
+:is(.gv-pnl, .gv-sheet) :is(.gv-r, .gv-tile)[data-fresh] {
+  animation:
+    gv-slide-in 0.3s ease-out,
+    gv-glow 2.6s ease-out;
+}
+
+/* mark (taste.css .mark.m28): the thing's sign on its colour; a file takes its kind's, everything else Gustav's */
+:is(.gv-pnl, .gv-sheet) .gv-mark {
+  --gv-tone: var(--gv-c, var(--k2-app, var(--k2-blue)));
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 8px;
+  font-size: 16px;
+  color: color-mix(in srgb, var(--gv-tone) 88%, var(--k2-ink-mix));
+  background: color-mix(in srgb, var(--gv-tone) 13%, var(--k2-surface));
+}
+:is(.gv-pnl, .gv-sheet) [data-kind="pdf"] {
+  --gv-c: #dc2626;
+}
+:is(.gv-pnl, .gv-sheet) [data-kind="image"] {
+  --gv-c: #0e7490;
+}
+:is(.gv-pnl, .gv-sheet) [data-kind="table"] {
+  --gv-c: #15803d;
+}
+:is(.gv-pnl, .gv-sheet) :is([data-kind="text"], [data-kind="html"]) {
+  --gv-c: #1d4ed8;
+}
+:is(.gv-pnl, .gv-sheet) :is([data-kind="script"], [data-kind="other"]) {
+  --gv-c: #71717a;
+}
+
+/* small button (taste.css .btn.sm) */
+:is(.gv-pnl, .gv-sheet) .gv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  flex: none;
+  border: 1px solid var(--k2-line-control);
+  border-radius: 7px;
+  background: var(--k2-surface);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--k2-n950);
+  white-space: nowrap;
+}
+:is(.gv-pnl, .gv-sheet) .gv-btn > .ti {
+  font-size: 14px;
+  color: var(--k2-n600);
+}
+:is(.gv-pnl, .gv-sheet) .gv-btn:hover {
+  background: var(--k2-n50);
+}
+
+/* files as pages (.grid, .tile): a sketch of a page until thumbnails exist; an image or a sheet shows its sign */
+:is(.gv-pnl, .gv-sheet) .gv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 14px 10px;
+  padding: 12px 0;
+}
+:is(.gv-pnl, .gv-sheet) .gv-tile {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  border-radius: 8px;
+  text-align: start;
+}
+:is(.gv-pnl, .gv-sheet) .gv-pg {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  aspect-ratio: 3 / 4;
+  padding: 12px 10px;
+  overflow: hidden;
+  border: 1px solid var(--k2-line);
+  border-radius: 6px;
+  background: var(--k2-surface);
+  transition: border-color 0.12s;
+}
+:is(.gv-pnl, .gv-sheet) .gv-tile:hover .gv-pg {
+  border-color: var(--k2-n300);
+}
+:is(.gv-pnl, .gv-sheet) .gv-pg > i:not(.ti) {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--k2-n200) 70%, var(--k2-surface));
+}
+:is(.gv-pnl, .gv-sheet) .gv-pg > i:not(.ti):first-child {
+  width: 55%;
+  height: 5px;
+  background: var(--k2-n300);
+}
+:is(.gv-pnl, .gv-sheet) .gv-pg > i.gv-s {
+  width: 40%;
+}
+:is(.gv-pnl, .gv-sheet) .gv-pg:has(> .ti) {
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  color: color-mix(in srgb, var(--gv-c, var(--k2-n500)) 88%, var(--k2-ink-mix));
+  background: color-mix(in srgb, var(--gv-c, var(--k2-n500)) 8%, var(--k2-surface));
+}
+:is(.gv-pnl, .gv-sheet) .gv-tile .gv-nm {
+  margin-top: 6px;
+  font-size: 12.5px;
+}
+:is(.gv-pnl, .gv-sheet) .gv-tile .gv-meta {
+  font-size: 11.5px;
+}
+
+/* Gustav's working files, folded (details.wk), and the chat folder's room (.meter) */
+:is(.gv-pnl, .gv-sheet) .gv-working {
+  padding: 16px 0 12px;
+  border-top: 1px solid var(--k2-line);
+}
+:is(.gv-pnl, .gv-sheet) .gv-working summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+  cursor: pointer;
+}
+:is(.gv-pnl, .gv-sheet) .gv-working summary::-webkit-details-marker {
+  display: none;
+}
+:is(.gv-pnl, .gv-sheet) .gv-working summary .ti {
+  font-size: 14px;
+  color: var(--k2-n400);
+  transition: transform 0.15s;
+}
+:is(.gv-pnl, .gv-sheet) .gv-working details[open] summary .ti {
+  transform: rotate(90deg);
+}
+:is(.gv-pnl, .gv-sheet) .gv-working h3 {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+:is(.gv-pnl, .gv-sheet) .gv-working details > .gv-hint {
+  margin: 6px 0 4px;
+}
+:is(.gv-pnl, .gv-sheet) .gv-storage {
+  margin-top: 12px;
+}
+:is(.gv-pnl, .gv-sheet) .gv-meter {
+  height: 4px;
+  margin-top: 6px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--k2-n200) 60%, var(--k2-surface));
+}
+:is(.gv-pnl, .gv-sheet) .gv-meter > i {
+  display: block;
+  height: 100%;
+  background: var(--k2-n400);
+}
+
+/* the grip on the panel's inner edge (.rz) */
+.gv-pnl .gv-rz {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  z-index: 5;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.gv-pnl .gv-rz::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  transition: background 0.12s;
+}
+.gv-pnl .gv-rz:hover::after {
+  background: var(--k2-n300);
+}
+.gv-pnl .gv-rz:focus-visible {
+  outline: 0;
+}
+.gv-pnl .gv-rz:focus-visible::after,
+.gv-pnl .gv-rz[data-dragging]::after {
+  background: var(--k2-app, var(--k2-blue));
+}
+
+/* files dragged over the panel (.drop) */
+.gv-pnl .gv-drop {
+  position: absolute;
+  inset: 8px;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  border: 1.5px dashed color-mix(in srgb, var(--k2-app, var(--k2-blue)) 55%, var(--k2-surface));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 5%, var(--k2-surface));
+  text-align: center;
+  pointer-events: none;
+}
+.gv-pnl .gv-drop .ti {
+  font-size: 26px;
+  color: var(--k2-app-text, var(--k2-n950));
+}
+.gv-pnl .gv-drop b {
+  display: block;
+  margin-top: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.gv-pnl .gv-drop span {
+  font-size: 12.5px;
+  color: var(--k2-n600);
+}
+
+/* the phone's sheet (.sheet): 86 % of the screen, the same tabs and bodies, 16 px edges; the tab row starts under the
+   handle, so the sheet's own body brings no padding of its own */
+.k2b-ui .k2b-bottom-sheet-viewport:has(.gv-sheet) .k2b-panel-dialog .k2b-panel-dialog__body {
+  padding: 0;
+  overflow: hidden;
+}
+.gv-sheet {
+  flex: none;
+  height: calc(86dvh - 32px);
+}
+/* the phone has no room to grow: Close keeps to the row's end with no gap of its own, so the four tabs keep theirs */
+.gv-sheet .gv-ptabs {
+  gap: 0;
+  padding: 0 4px 0 16px;
+}
+.gv-sheet .gv-pbody {
+  padding: 0 16px 24px;
+}
+.gv-sheet .gv-r {
+  margin: 0 -16px;
+  padding: 0 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gv-pnl[data-arrive],
+  :is(.gv-pnl, .gv-sheet) :is(.gv-r, .gv-tile)[data-fresh] {
+    animation: none;
+  }
+}

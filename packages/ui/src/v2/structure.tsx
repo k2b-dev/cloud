@@ -1,9 +1,10 @@
-import { createSignal, For, type JSX, children as resolveChildren, Show } from "solid-js";
+import { createSignal, For, type JSX, children as resolveChildren, Show, useContext } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useDisclosure } from "./behavior/files";
 import { Button } from "./button";
 import { linkOr } from "./link";
 import { custom, Icon } from "./marks";
+import { SectionLevel } from "./section-level";
 import type { Action, TwoActions } from "./types";
 
 const HeadActions = (props: { actions?: TwoActions }) => (
@@ -33,8 +34,18 @@ export type SectionProps = {
   color?: string;
   /** The title of the section. */
   title: string;
+  /**
+   * The level of its heading: 2 on a page by default, under the page's one `h1`, and 3 inside a `Dialog`, whose title
+   * is the `h2`. Pass 3 where a pane's own head names its thing with an `h2`, such as a details panel.
+   */
+  level?: 2 | 3;
   /** A quiet count after the title. */
   count?: number | string;
+  /**
+   * A quiet note after the count, on the title's line, such as the day of a day list ("Mon 30 Nov"): the meta type in
+   * the quiet ink; where the line has no room it is cut with "…" before the deeds, which keep their place.
+   */
+  meta?: string;
   /** At most two text buttons in the head; on the phone they keep only their symbol. */
   actions?: TwoActions;
   /** One sentence under the head that sums the section up. */
@@ -71,6 +82,8 @@ export type SectionProps = {
  * server and the first render show it as `open` says.
  */
 export const Section = (props: SectionProps) => {
+  const context = useContext(SectionLevel);
+  const heading = () => `h${props.level ?? context}` as const;
   const summary = resolveChildren(() => props.summary);
   // a section folds only where the caller holds its state; the others stay as they were, without a toggle or a body
   const fold = props.onOpenChange
@@ -101,9 +114,14 @@ export const Section = (props: SectionProps) => {
             </Show>
           )}
         </Show>
-        <h3>{props.title}</h3>
+        <Dynamic component={heading()}>{props.title}</Dynamic>
         <Show when={props.count !== undefined}>
           <span class="k2-sh-count">{props.count}</span>
+        </Show>
+        <Show when={props.meta}>
+          <span class="k2-sh-meta" title={props.meta}>
+            {props.meta}
+          </span>
         </Show>
         <Show when={props.actions?.length || fold}>
           <span class="k2-sh-end">

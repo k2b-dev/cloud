@@ -2,7 +2,7 @@ import { MAINTENANCE_MESSAGE_MAX_LENGTH, type MaintenanceStatus } from "@k2b/clo
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import type { DateContext } from "@k2b/stdlib";
 import { DateTimePicker, useLocale } from "@k2b/ui";
-import { Band, Bar, Button, Chip, Dialog, Facts, Field, Input, type NavProps, Notice, Pane, Text } from "@k2b/ui/v2";
+import { Band, Bar, Button, Chip, Dialog, Facts, Field, Inline, Input, type NavProps, Notice, Pane, Text } from "@k2b/ui/v2";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { enterThroughBypass, maintenanceApi, refusedField } from "./client";
 import { maintenanceAdminMessages } from "./messages";
@@ -130,22 +130,24 @@ export default function Maintenance(props: {
     activeRows(status(), { t: t(), locale: locale(), dateConfig: props.dateConfig, appNames: props.appNames, now: now() });
 
   return (
-    <AdminWorkspace
-      nav={props.nav}
-      head={
-        <Bar
-          start={
+    <AdminWorkspace nav={props.nav}>
+      <Pane label={t().title} scrollKey="admin-maintenance">
+        {/* the state leads the first line of the content, before what it means, in a band of its own as a settings page
+            leads with its purpose; no head only for it (head rule) */}
+        <Band>
+          <Inline>
             <Show when={status().active} fallback={<Chip>{t().off}</Chip>}>
               <Chip status="warn">{t().active}</Chip>
             </Show>
-          }
-        />
-      }
-    >
-      <Pane label={t().title} scrollKey="admin-maintenance">
-        <Text muted>
-          {status().active ? (failure()?.message === t().startedNoLink ? t().activeLockedOut : t().activeDescription) : t().offDescription}
-        </Text>
+            <Text muted>
+              {status().active
+                ? failure()?.message === t().startedNoLink
+                  ? t().activeLockedOut
+                  : t().activeDescription
+                : t().offDescription}
+            </Text>
+          </Inline>
+        </Band>
         <Show when={failure()}>
           {(current) => (
             <Notice

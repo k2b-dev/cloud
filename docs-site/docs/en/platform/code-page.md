@@ -29,9 +29,10 @@ their type ("a space you cannot see").
   automation starts directly; several open a menu with their titles and timing.
   Menus become a sheet on phones. **Change with <panel>** is secondary unless
   the Code needs attention or has no launch action. A waiting version keeps the
-  launch action secondary. Paused editors get **Resume**; readers get a
-  focusable disabled Open action with the reason. The **…** menu offers pause
-  or resume, **Copy handle**, **Copy link** and, for editors, **Get the source
+  launch action secondary. Paused editors get **Resume automations**. A manual automation pause
+  keeps **Open** and page links available; a policy pause or revoked version
+  keeps them unavailable. The **…** menu offers **Pause automations**
+  or **Resume automations**, **Copy handle**, **Copy link** and, for editors, **Get the source
   locally**, which shows the `cld code pull` command.
 - **Tabs** in one row: Overview, Runs, Secrets (editors), Versions and Code
   (editors). The tab is in the address (`?tab=`), so reload and back return to
@@ -124,7 +125,8 @@ when reading manifest content (null otherwise). The Code page uses that result
 for its head and overview, without repeating eligibility or home selection in
 the browser. Handoffs may project a submitted version, but only offer Open after
 that version is active and the Code is enabled. Waiting versions do not expose
-Open yet. Paused pages explain why Open is unavailable.
+Open yet. On the Code page, a manual automation pause keeps page links available;
+policy pauses and revoked versions explain why Open is unavailable.
 
 **Run now** stays available in **When it runs** and shares its pending state
 with the head. A pending menu start disables only its own entry, which says
@@ -214,6 +216,37 @@ export default function StoreCode(props: { code: CodePageData }) {
 Import the page from its own entry, `@k2b/cloud/ssr/code-page`, so other
 islands do not load its schemas. `loadCodePage` reads the tab and selection from the URL (`?tab=runs&run=<id>`,
 `?tab=secrets&secret=<name>`, `?tab=versions&version=<id>`), so reload, back and shared links keep the view.
+
+## Show Code as a project on UI v2
+
+A page on UI v2 renders the same data with `CodeProject` from
+`@k2b/cloud/ssr/code-project`. It shows the Code like a small repository: a
+tinted head with the name, four facts (automations, version, whose rights it
+runs with, last run) and the tabs **Overview**, **Runs** and **Files**. Files
+appear only for people who may change the Code. Put it in a `Canvas` that fills
+its pane; on **Runs** and **Files** the head stays and the list, the chosen
+run, the tree and the file scroll in themselves.
+
+```tsx
+import type { CodePageData } from "@k2b/cloud/ssr/code-page";
+import CodeProject from "@k2b/cloud/ssr/code-project";
+import { Canvas, Pane } from "@k2b/ui/v2";
+
+export default function StoreCodeV2(props: { code: CodePageData }) {
+  return (
+    <Pane label={props.code.owner.title}>
+      <Canvas label={props.code.owner.title} height="fill">
+        <CodeProject data={props.code} />
+      </Canvas>
+    </Pane>
+  );
+}
+```
+
+The view keeps the deeds of `CodePage`: switching on a waiting version,
+running an automation now, pausing and resuming, and the versions and secrets,
+which open from **…**. It uses the same addresses (`?tab=runs&run=<id>`,
+`?filter=failed`, `?tab=code&file=<path>&compare=<id>`).
 
 ## Say where the page lives
 

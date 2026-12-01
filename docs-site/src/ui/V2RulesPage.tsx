@@ -63,6 +63,7 @@ const rules: readonly V2Rule[] = [
         "  row: { size: 13, lineHeight: 20, weight: 400 },",
         "  body: { size: 14, lineHeight: 20, weight: 400 },",
         "  lead: { size: 18, lineHeight: 24, weight: 600 },",
+        "  figure: { size: 30, lineHeight: 34, weight: 600 },",
         "} as const;",
         "export const fontWeights = [400, 500, 600] as const;",
       ].join("\n"),
@@ -215,6 +216,7 @@ const roleExamples: Record<keyof typeof typeRoles, string> = {
   body: "a title in a head, reading text",
   row: "rows and controls",
   meta: "labels, times, counters",
+  figure: "the one number that answers the page's question (Figures)",
 };
 
 export function V2RulesPage(props: { title: string; description: string }) {

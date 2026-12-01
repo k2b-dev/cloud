@@ -30,6 +30,8 @@ suite("Mail rule retirement", () => {
   const workflowId = crypto.randomUUID();
   const versionId = crypto.randomUUID();
   const runId = crypto.randomUUID();
+  /** A later run of the same rule that ended well: the list shows it first. */
+  const laterRunId = crypto.randomUUID();
   const eventId = crypto.randomUUID();
   const mandateId = crypto.randomUUID();
   let reader: MailRequestContext;
@@ -79,9 +81,12 @@ suite("Mail rule retirement", () => {
       await db`INSERT INTO mail.workflow_profile(id,mailbox_id,enabled) VALUES(${workflowId}::uuid,${mailboxId}::uuid,true)`;
       await db`INSERT INTO workflows.event(id,app_id,scope_id,type,data,context,dedupe_key,occurred_at)
         VALUES(${eventId}::uuid,'mail',${mailboxId},'mail.message.received','{"message":"historical"}','{}','old-receipt','2026-11-01T12:00:00Z')`;
-      await db`INSERT INTO workflows.run(id,app_id,scope_id,workflow_id,workflow_version_id,event_id,mode,state,authorization_snapshot,idempotency_key,occurred_at)
+      await db`INSERT INTO workflows.run(id,app_id,scope_id,workflow_id,workflow_version_id,event_id,mode,state,authorization_snapshot,idempotency_key,occurred_at,created_at)
         VALUES(${runId}::uuid,'mail',${mailboxId},${workflowId}::uuid,${versionId}::uuid,${eventId}::uuid,
-          'execute','queued','{"private":"never exposed"}','old-run','2026-11-01T12:00:00Z')`;
+          'execute','queued','{"private":"never exposed"}','old-run','2026-11-01T12:00:00Z','2026-11-01T12:00:00Z')`;
+      await db`INSERT INTO workflows.run(id,app_id,scope_id,workflow_id,workflow_version_id,mode,state,authorization_snapshot,idempotency_key,occurred_at,created_at)
+        VALUES(${laterRunId}::uuid,'mail',${mailboxId},${workflowId}::uuid,${versionId}::uuid,
+          'execute','succeeded','{}','later-run','2026-11-01T13:00:00Z','2026-11-01T13:00:00Z')`;
       await db`INSERT INTO workflows.step_outcome(run_id,step_key,source_path,kind,action,mode,state,outcome,execution_generation,effect_output)
         VALUES(${runId}::uuid,'move','["steps",0]','action','mail.move','execute','failed',
           '{"state":"failed","error":{"code":"folder_gone","message":"Folder Invoices is gone","retryable":false,"details":{"input":"step payload"}}}',
@@ -215,6 +220,17 @@ suite("Mail rule retirement", () => {
     expect(source).toEqual({ name: "Frozen rule", active: false });
     const [other] = await sql<{ id: string }[]>`INSERT INTO mail.mailboxes(short_id,name) VALUES(${newShortId()},'Other') RETURNING id`;
     expect(await readRetiredRuleRuns(manager, other!.id, { run: runId })).toMatchObject({ ok: false, error: { status: 403 } });
+  });
+
+  test("the runs list newest first, each with its first failed step in words, and pages on from the last run shown", async () => {
+    const first = await readRetiredRuleRuns(manager, mailboxId, {});
+    if (!first.ok) throw new Error(first.error.message);
+    expect(first.data.items.map((item) => item.id)).toEqual([laterRunId, runId]);
+    expect(first.data.items.map((item) => item.failure)).toEqual([null, { key: "move", error: "Folder Invoices is gone" }]);
+    for (const hidden of ["step payload", "effect payload", "never exposed"]) expect(JSON.stringify(first.data)).not.toContain(hidden);
+    const next = await readRetiredRuleRuns(manager, mailboxId, { after: laterRunId });
+    if (!next.ok) throw new Error(next.error.message);
+    expect(next.data.items.map((item) => item.id)).toEqual([runId]);
   });
 
   test("the Code page reads a run's steps from an allowlist: key, state and error text, never source or payloads", async () => {

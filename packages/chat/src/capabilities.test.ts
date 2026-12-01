@@ -69,6 +69,7 @@ test("publishes exactly five item operations and a required-id message reader", 
   const manifest = compileCapabilityManifest("chat", chatCapabilities);
   expect(Object.keys(chatCapabilities.queries).sort()).toEqual([
     "conversation.read",
+    "conversation.search",
     "discussion.list",
     "message.read",
     "notifications.read",

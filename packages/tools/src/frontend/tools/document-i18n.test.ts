@@ -17,7 +17,7 @@ describe("document tool messages", () => {
     expect(de.conversionBusy).toBe("Der Dokumentkonverter ist ausgelastet. Versuche es gleich erneut.");
     expect(de.cancel).toBe("Abbrechen");
     expect(de.convertingFile({ filename: "bericht.pdf" })).toBe("bericht.pdf wird konvertiert…");
-    expect(de.resultFacts({ input: "2 KB", output: "48 B" })).toBe("2 KB → 48 B Markdown · nichts gespeichert");
+    expect(de.resultFacts({ format: "Word", input: "2 KB", output: "48 B" })).toBe("Word · 2 KB → 48 B Markdown · nichts gespeichert");
     expect(de.lines({ count: 12 })).toBe("12 Zeilen");
 
     const pdfDe = markdownPdfMessages.resolve(["de"]).t;

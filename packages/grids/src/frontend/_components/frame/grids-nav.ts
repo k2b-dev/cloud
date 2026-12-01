@@ -27,6 +27,12 @@ export const v2Icon = (value: string | null | undefined, fallback: string) => (v
  * overview, the headings, the other places and "N weitere"; 12 remain for the long group.
  */
 export const NAV_GROUP_LIMIT = 12;
+/**
+ * How many more places one "N weitere" shows: the list stays bounded after a press too. Showing the whole rest of a
+ * base with a thousand tables at once blocked WebKit for more than 10 s (#4772); a page of 100 is the paging of the
+ * base home (#4775) and of every v2 list.
+ */
+export const NAV_GROUP_PAGE = 100;
 
 export type GridsNav = {
   /** The sidebar's places: the base with its overview, its groups and "Auswertung". */
@@ -85,7 +91,7 @@ export function createGridsNav(state: NavigationState): GridsNav {
       form: entry.form,
       tableFields: state.catalog.fieldsByTable[entry.table.id] ?? [],
       onSaved: refreshCurrentPath,
-      onDelete: refreshCurrentPath,
+      onDelete: () => void refreshCurrentPath(),
     }).catch(failed(t().openFormFailed));
   };
 
@@ -189,13 +195,13 @@ export function createGridsNav(state: NavigationState): GridsNav {
     ...ways(),
   ]);
 
-  // the long groups this person opened in place; the server and the first render show every group bounded
-  const [opened, setOpened] = createSignal<ReadonlySet<string>>(new Set());
-  /** Shows the rest of a group and moves the focus from its "N weitere" to the first place that came into view. */
+  // how many pages of places each long group shows beyond its first; the server and the first render show none
+  const [opened, setOpened] = createSignal<ReadonlyMap<string, number>>(new Map());
+  /** Shows the next page of a group and moves the focus from its "N weitere" to the first place that came into view. */
   const open = (key: string, first: NavItem) => {
     const from = document.activeElement;
     const nav = (from instanceof Element ? from.closest("[data-k2-part=Nav]") : null) ?? document.querySelector("[data-k2-part=Nav]");
-    setOpened((keys) => new Set([...keys, key]));
+    setOpened((pages) => new Map(pages).set(key, (pages.get(key) ?? 0) + 1));
     // the row of "N weitere" made way for the places: the first of them takes the focus it had
     const isFirst = (entry: Element) =>
       first.href !== undefined ? entry.getAttribute("href") === first.href : !!entry.textContent?.startsWith(first.label);
@@ -207,10 +213,11 @@ export function createGridsNav(state: NavigationState): GridsNav {
    * Ressourcen" in the base switcher still lists everything. A place is its row with the rows of its views.
    */
   const bounded = (key: string, units: { items: NavItem[]; current: boolean }[]): NavItem[] => {
-    const shown = units.filter((unit, index) => index < NAV_GROUP_LIMIT || unit.current);
-    const first = units.find((unit, index) => index >= NAV_GROUP_LIMIT && !unit.current)?.items[0];
+    const limit = NAV_GROUP_LIMIT + (opened().get(key) ?? 0) * NAV_GROUP_PAGE;
+    const shown = units.filter((unit, index) => index < limit || unit.current);
+    const first = units.find((unit, index) => index >= limit && !unit.current)?.items[0];
     // one hidden place takes the row its "1 weitere" would take
-    if (opened().has(key) || !first || units.length - shown.length < 2) return units.flatMap((unit) => unit.items);
+    if (!first || units.length - shown.length < 2) return units.flatMap((unit) => unit.items);
     const more: NavItem = {
       label: t().morePlaces({ formatted: (units.length - shown.length).toLocaleString(locale()) }),
       icon: "dots",

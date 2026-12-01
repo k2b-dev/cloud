@@ -66,6 +66,8 @@ type Props = {
   add: NonNullable<ReactionBarProps["add"]>;
   focusFallback?: () => HTMLElement | null | undefined;
   max?: number;
+  /** Without chips, only "Add reaction": a board card counts its reactions in a chip of its own (ReactionCount). */
+  chips?: boolean;
   class?: string;
 };
 
@@ -173,7 +175,7 @@ export default function ItemReactions(props: Props) {
       }}
     >
       <ReactionBar
-        reactions={items()}
+        reactions={props.chips === false ? [] : items()}
         density={props.density}
         max={props.max}
         overflow="wrap"

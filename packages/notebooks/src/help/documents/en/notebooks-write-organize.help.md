@@ -54,7 +54,7 @@ Open the note details and choose **Version history**. Pick a version to see its 
 
 **Restore this version** makes it the current content for everyone working in the note. The note then opens in **Write**. The previous content stays in the history. Choose **Undo** in the confirmation to bring it back.
 
-**Restore as copy** creates a new note directly below the original, under the same parent. The original stays unchanged.
+**As new note** creates a new note directly below the original, under the same parent. The original stays unchanged.
 
 You need **Edit** access to restore. A locked note can only be restored as a copy.
 
@@ -105,6 +105,19 @@ Use short paragraphs. Keep one idea per section.
 - Visit the old town early
 - Keep one evening open
 ```
+
+## Give a note a symbol and a cover {icon="mood-smile"}
+
+A symbol and a cover make a note easy to find again. Both stand above the title, outside the text. The title stays the first line of the note.
+
+Move the pointer over the title. Choose **Add symbol** or **Add cover**. On a phone, open the note's menu with the round button and choose **Symbol** or **Cover**.
+
+:::reference
+- **Symbol:** Choose an emoji or a sign. Both tabs have a search and show your recent choices first. The symbol also shows in the sidebar, the notes list, Book, and the note details.
+- **Cover:** Choose a colour, an image of the note, or **Upload image**. An uploaded image becomes an attachment of the note, up to 10 MB. If you delete that attachment, the note shows no cover.
+- **Change or remove:** Choose the symbol to change it. Point at the cover for **Change cover** and **Remove**.
+- **Who:** With **Edit** access, you can change both. A locked note keeps its symbol and cover. Readers see them in **Read-only** and **Book**.
+:::
 
 ## Format text {icon="typography"}
 
@@ -172,7 +185,7 @@ Lists in the note editor follow their structure. The keys work the same for bull
 The sidebar shows the notebook's notes as a tree, with the homepage first. Filters turn it into a list.
 
 :::reference
-- **Notebook name:** Choose the name at the top to switch to another notebook or to open **All notebooks**.
+- **Notebook name:** Choose the name at the top to switch to another notebook or to create a new one.
 - **Search and new notes:** Choose **Search notes**, or press **Cmd/Ctrl+Shift+K**. With **Edit** or **Manage** access, choose the pencil next to the name, or press **Cmd/Ctrl+Alt+N**, to create a note. The last word you type also matches the start of a word: *meet* finds *meetings*. Notes whose title is or starts with what you typed come first.
 - **Large notebooks:** In a notebook with more than 100 notes, the tree opens only the way to the open note. Open a note with sub-notes to load them. Around the open note, a level first shows 20 notes. Choose **… more notes** at its end or **… earlier notes** at its start to show up to 100 more.
 - **Favorites, Recent, and Tags:** These filters show a list instead of the tree, with the most recently changed note first. **Recent** shows the 12 most recently changed notes. Each note shows when it changed and its first two tags. Choose the filter again, or **×** above the list, to see the tree again.
@@ -287,7 +300,7 @@ In the editor, the controls appear when you point at the diagram or focus it. Af
 ## Connect notes with links, tags, and attachments {icon="link"}
 
 :::reference
-- **See how notes link:** Choose **Links** at the bottom of the navigation. **Network** shows every note of the notebook and the links between them. The open note has a ring in the app color. This also works with **View** access, in Book view.
+- **See how notes link:** Choose **Links** in the navigation. **Network** shows every note of the notebook and the links between them. The open note has a ring in the app color. This also works with **View** access, in Book view.
 - **Circle:** All notes stand on one circle, grouped by area in page order. The area name is inside the circle. Links cross the circle in the color of the area they start from. Point at a note to keep only its links visible. Solid lines go out. Dashed lines come in. When there are many notes, some titles appear only when you point at a note or zoom in.
 - **Neighborhood:** The current note is in the middle. Notes it links to are on the right. Notes linking to it are on the left. The second step is on the outer ring. On a tall, narrow screen such as a phone, incoming links are above and outgoing links are below.
 - **Timeline:** Notes are rows, with the last change first. Groups start with **Today**, **Yesterday**, **This week**, and **Last week**, then months and years. Links are arcs on the left, in the color of the area they start from. Point at a row or focus it to see its links. Incoming links are dashed. This display scrolls instead of zooming. It opens at the open note.
@@ -316,7 +329,7 @@ In the editor, the controls appear when you point at the diagram or focus it. Af
 - **Move between files:** When you open a file from the details panel or the attachments view, the preview holds all files of that list. Use the arrow keys, the buttons at the edges, or the strip at the bottom to move between them. On a phone, swipe sideways.
 - **Other files:** Notebooks downloads other files, such as archives, audio, and video, after you confirm. The same applies to very large files and to images that the note cannot display. In the preview, such files show **Download**.
 - **Where this works:** You can open attachments in the editor, in Book view, in the details panel, and in the attachments view.
-- **All notebook files:** Open **Attachments** at the bottom of the notebook sidebar to list and search all files in the notebook.
+- **All notebook files:** Open **Attachments** in the notebook sidebar to list and search all files in the notebook.
 :::
 
 **Hub note with links**

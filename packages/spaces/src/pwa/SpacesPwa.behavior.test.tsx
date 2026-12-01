@@ -31,6 +31,7 @@ const work: OverviewWork = {
   view: "mine",
   counts: { mine: 2, today: 0, upcoming: 0 },
   items: [row("Item01", "Order the tents"), row("Item02", "Write the flyer")],
+  nextOffset: null,
 };
 const detail = (shortId: string, title: string): PwaTask => ({
   ...row(shortId, title),

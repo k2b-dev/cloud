@@ -14,7 +14,7 @@ import type { SettingFieldDef } from "../settings/_components/setting-field";
 import { codeAreaHref } from "./area";
 import { CODE_COLOR, type CodeScreenBase, type Loaded, ok } from "./data";
 import { createDatabaseDelete, databaseExportHref } from "./database";
-import { CodeHead, Lead, LoadFailed, useCodeText } from "./parts";
+import { Lead, LoadFailed, useCodeText } from "./parts";
 
 export type OperationsScreenProps = CodeScreenBase & {
   section: "cleanup" | "databases" | "limits" | "runners";
@@ -341,12 +341,12 @@ export default function OperationsScreen(props: OperationsScreenProps) {
         side={recentSide(props.recent)}
       >
         <Show when={ok(props.limits) ? props.limits : null} fallback={<LoadFailed />}>
-          {(entries) => <RegistryForm groups={["core"]} sections={props.limitSections} entries={entries()} />}
+          {(entries) => <RegistryForm groups={["core", "rsql"]} sections={props.limitSections} entries={entries()} />}
         </Show>
       </AreaFrame>
     );
   return (
-    <AdminWorkspace nav={props.nav} head={<CodeHead section={props.section} />}>
+    <AdminWorkspace nav={props.nav}>
       {props.section === "cleanup" ? cleanupPane() : props.section === "databases" ? databasesPane() : runnersPane()}
     </AdminWorkspace>
   );

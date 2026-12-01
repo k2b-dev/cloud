@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser } from "../../test/browser";
+import { browserName, launchBrowser, settled } from "../../test/browser";
+import { layoutProblems } from "../../test/layout-check";
 
 // Uniform weeks, sticky geometry, pinned focus, and edge autoscroll need a real engine and the shipped CSS.
 const packageRoot = resolve(import.meta.dir, "../..");
@@ -75,9 +76,13 @@ type MonthFixture = {
   setRange: (from: string, to: string) => void;
   release: () => number;
 };
+type Edges = { top: number; bottom: number };
+/** What the first picture showed: today's cell, the area below the weekday row, and the scroll position with the row height. */
+type FirstPicture = { today: Edges; area: Edges; rows: { top: number; height: number } };
 declare global {
   interface Window {
     monthFixture: MonthFixture;
+    firstPicture: FirstPicture;
   }
 }
 let browser: Browser;
@@ -208,7 +213,7 @@ describe(`continuous month in ${browserName}`, () => {
       expect(await page.locator(cell("2026-10-01")).getAttribute("data-outside")).toBeNull();
       expect(await page.locator(`${cell("2026-11-01")} .k2b-calendar-month__day-number`).textContent()).toBe("Nov 1");
       expect(await page.locator(".k2b-calendar-month__scroll-label").getAttribute("data-show")).toBe("false");
-      expect(await page.evaluate(() => window.monthFixture.visible.at(-1))).toEqual(["2026-09-28", "2026-11-01", "2026-10-09"]);
+      expect(await page.evaluate(() => window.monthFixture.visible.at(-1))).toEqual(["2026-09-28", "2026-11-08", "2026-10-09"]);
     } finally {
       await page.close();
     }
@@ -255,7 +260,7 @@ describe(`continuous month in ${browserName}`, () => {
       expect(await title(page)).toBe("November 2026");
       expect(await page.locator(cell("2026-10-31")).getAttribute("data-outside")).toBe("true");
       expect(await page.locator(cell("2026-11-01")).getAttribute("data-outside")).toBeNull();
-      expect(await page.evaluate(() => window.monthFixture.visible.at(-1))).toEqual(["2026-10-26", "2026-11-29", "2026-11-01"]);
+      expect(await page.evaluate(() => window.monthFixture.visible.at(-1))).toEqual(["2026-10-26", "2026-12-06", "2026-11-01"]);
       await page.waitForFunction(() => document.querySelector(".k2b-calendar-month__scroll-label")?.getAttribute("data-show") === "false");
     } finally {
       await page.close();
@@ -451,7 +456,7 @@ describe(`crowded month in ${browserName}`, () => {
         await page.setContent(
           `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>body{margin:0}#host{height:100vh;display:flex;flex-direction:column}#host>*{flex:1}</style></head><body class="k2b-ui"><div id="host"></div><script>${crowdedScript}</script></body></html>`,
         );
-        await page.locator(".k2b-calendar-month__more").first().waitFor();
+        await page.locator(".k2b-calendar-month__more:visible").first().waitFor();
         const rows = await page.evaluate(() => {
           const weeks = Array.from(document.querySelectorAll(".k2b-calendar-month__week"));
           const day = document.querySelector('[data-calendar-day-key="2026-11-05"]')!.getBoundingClientRect();
@@ -459,7 +464,7 @@ describe(`crowded month in ${browserName}`, () => {
           return {
             heights: new Set(weeks.map((week) => Math.round(week.getBoundingClientRect().height))).size,
             inside: entries.every((entry) => entry.getBoundingClientRect().bottom <= day.bottom + 0.5),
-            more: document.querySelector('[data-calendar-day-key="2026-11-05"] .k2b-calendar-month__more')?.textContent ?? "",
+            more: document.querySelector<HTMLElement>('[data-calendar-day-key="2026-11-05"] .k2b-calendar-month__more')?.innerText ?? "",
           };
         });
         expect(rows.heights).toBe(1);
@@ -470,4 +475,96 @@ describe(`crowded month in ${browserName}`, () => {
       }
     }, 30_000);
   }
+});
+
+// A scrolling month whose first picture is a six-week month with today in its last week: November 2026 starts on
+// Monday 26 October, and today is Monday 30 November. Spaces loads five weeks before the month's first week and eleven
+// from it, so mount must scroll past the weeks the first paint left out. The head carries about as much as Spaces'
+// "Filter" and count.
+const firstEntry = resolve(import.meta.dir, "calendar-month-first.fixture.ts");
+const firstBuild = await Bun.build({
+  entrypoints: [firstEntry],
+  files: {
+    [firstEntry]: `
+import { createComponent } from "solid-js";
+import { render } from "solid-js/web";
+import { Calendar } from ${JSON.stringify(resolve(packageRoot, "dist/browser/index.js"))};
+render(() => createComponent(Calendar, {
+  view: "month", date: "2026-11-30", range: { from: "2026-09-21", to: "2027-01-11" }, timeZone: "Europe/Berlin",
+  events: [], onLoadEarlier: () => new Promise(() => {}), onLoadLater: () => new Promise(() => {}),
+  get toolbarContent() {
+    const content = document.createElement("span");
+    content.className = "head-content";
+    content.style.cssText = "display:inline-block;width:172px;white-space:nowrap";
+    content.textContent = "Filter · 5 shown";
+    return content;
+  },
+}), document.getElementById("host"));
+const grid = document.querySelector(".k2b-calendar-month");
+const box = (element) => { const rect = element.getBoundingClientRect(); return { top: rect.top, bottom: rect.bottom }; };
+window.firstPicture = {
+  today: box(grid.querySelector('[data-calendar-day-key="2026-11-30"]')),
+  area: { top: box(grid.querySelector(".k2b-calendar-month__weekdays")).bottom, bottom: box(grid).bottom },
+  rows: { top: grid.scrollTop, height: grid.querySelector(".k2b-calendar-month__week").getBoundingClientRect().height },
+};
+`,
+  },
+  target: "browser",
+  conditions: ["browser"],
+  format: "iife",
+});
+if (!firstBuild.success) throw new AggregateError(firstBuild.logs, "Could not bundle the first picture fixture.");
+const firstScript = await firstBuild.outputs[0]!.text();
+
+describe(`first picture of a six-week month in ${browserName}`, () => {
+  const openFirst = async (viewport: { width: number; height: number }) => {
+    const page = await browser.newPage({ viewport, timezoneId: "Europe/Berlin", reducedMotion: "reduce" });
+    await page.evaluate(pinPageClock, Date.parse("2026-11-30T09:40:00Z"));
+    await page.setContent(
+      `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>body{margin:0}#host{height:100vh;display:flex;flex-direction:column}#host>*{flex:1}</style></head><body class="k2b-ui"><div id="host"></div><script>${firstScript}</script></body></html>`,
+    );
+    return page;
+  };
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 390, height: 844 },
+  ]) {
+    test(`today's week shows whole in the first picture at ${viewport.width} px`, async () => {
+      const page = await openFirst(viewport);
+      try {
+        const first = await page.evaluate(() => window.firstPicture);
+        // Mount puts the month's first week, the sixth loaded one, on top: the browser clamps nothing.
+        expect(Math.abs(first.rows.top - 5 * first.rows.height)).toBeLessThanOrEqual(1);
+        expect(first.today.top).toBeGreaterThanOrEqual(first.area.top - 0.5);
+        expect(first.today.bottom).toBeLessThanOrEqual(first.area.bottom + 0.5);
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
+  }
+  test("at 390 px the head content takes a row of its own, so nothing covers the arrows", async () => {
+    const page = await openFirst({ width: 390, height: 844 });
+    try {
+      await settled(page);
+      expect((await page.evaluate(layoutProblems, { root: ".k2b-calendar-header" })).problems).toEqual([]);
+      const rows = await page.evaluate(() => {
+        const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        return { navigation: box(".k2b-calendar-header__navigation").bottom, content: box(".k2b-calendar-header__content").top };
+      });
+      expect(rows.content).toBeGreaterThanOrEqual(rows.navigation);
+      for (const label of ["Previous", "Next"]) {
+        const hit = await page.locator(`.k2b-calendar-header__nav-button[aria-label="${label}"]`).evaluate((button) => {
+          const rect = button.getBoundingClientRect();
+          return button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+        });
+        expect({ label, hit }).toEqual({ label, hit: true });
+      }
+      await page.locator('.k2b-calendar-header__nav-button[aria-label="Next"]').click();
+      await page.waitForFunction(() => document.querySelector(".k2b-calendar-header__title > span")?.textContent === "December 2026");
+      await page.locator('.k2b-calendar-header__nav-button[aria-label="Previous"]').click();
+      await page.waitForFunction(() => document.querySelector(".k2b-calendar-header__title > span")?.textContent === "November 2026");
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
 });
