@@ -103,13 +103,11 @@ test("the toolbar follows the shared phone condition at fractional viewport widt
       await frame.evaluate(pinPageClock, Date.parse("2026-12-01T10:00:00Z"));
       await frame.addScriptTag({ content: script });
       await frame.locator("[data-week]").waitFor();
+      await settled(page);
       const desktop = await frame.evaluate(() => matchMedia("(min-width: 768px)").matches);
       const filter = frame.getByRole("button", { name: "Filter", exact: true });
-      if (desktop) expect(await filter.count()).toBe(0);
-      else {
-        await filter.waitFor();
-        expect(await filter.getAttribute("data-icon-only")).toBe("");
-      }
+      await filter.waitFor();
+      expect(await filter.getAttribute("data-icon-only")).toBe(desktop ? null : "");
     }
   } finally {
     await page.close();
