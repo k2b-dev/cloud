@@ -25,6 +25,7 @@ import { bindSettingValue, resolveBoundSetting, settingOwners, unwrapSettingValu
 import { decryptValue, encryptValue } from "./crypto";
 import { SETTINGS, SETTINGS_MAP, type SettingDef, validateSettingValue } from "./defaults";
 import { SettingUnreadableError } from "./errors";
+import { lockLegalDocuments, touchesLegalDocuments } from "./legal-lock";
 import { ENCRYPTED_SETTING_PREFIX, encodeSecretCache, readSecretCache } from "./secret-cache";
 
 export { SettingUnreadableError } from "./errors";
@@ -331,6 +332,7 @@ export const writeKey = async (key: string, value: unknown, db?: SqlClient, opti
   const storedValue =
     def.kind === "image" && typeof validated.value === "string" ? stripImageDataUrlMetadata(validated.value) : validated.value;
   const write = async (tx: SqlClient) => {
+    if (touchesLegalDocuments([key])) await lockLegalDocuments(tx);
     await lockSettingChanges(tx, key);
     await resetChangedSettings(tx, key, validated.value);
     const encrypted = await encryptValue(
@@ -384,6 +386,7 @@ export const writeKey = async (key: string, value: unknown, db?: SqlClient, opti
 export const deleteKey = async (key: string, db?: SqlClient): Promise<void> => {
   const def = SETTINGS_MAP.get(key);
   const remove = async (tx: SqlClient) => {
+    if (touchesLegalDocuments([key])) await lockLegalDocuments(tx);
     await lockSettingChanges(tx, key);
     await resetChangedSettings(tx, key, resolveFallback(def));
     await tx`DELETE FROM settings.entries WHERE key = ${key}`;

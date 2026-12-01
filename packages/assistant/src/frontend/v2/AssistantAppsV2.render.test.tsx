@@ -6,9 +6,10 @@ import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
 
-// My apps & automations on v2 (screen brief 1, recipe "overview") in every state, from the fixtures v1's test uses.
+// Gustav › Code on v2 (mockup cloud-dev/code-projekte v21, `#list` and `#empty`) in every state, from the fixtures of
+// the person's Code list.
 
-const root = mkdtempSync(join(tmpdir(), "assistant-apps-v2-render-"));
+const root = mkdtempSync(join(tmpdir(), "assistant-code-list-render-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 
 const fixtures = await import("../code-overview.fixture");
@@ -17,10 +18,10 @@ afterAll(() => {
   setSystemTime();
   rmSync(root, { recursive: true, force: true });
 });
-const [{ default: AppsV2 }, { LocaleProvider }] = await Promise.all([import("./AssistantAppsV2"), import("@k2b/ui")]);
+const [{ default: CodeList }, { LocaleProvider }] = await Promise.all([import("./AssistantAppsV2"), import("@k2b/ui")]);
 
 type Locale = "de" | "en";
-const apps = (state: import("../code-overview.fixture").AppsState, locale: Locale = "de", pauseReason?: string | null) => {
+const list = (state: import("../code-overview.fixture").AppsState, locale: Locale = "de", pauseReason?: string | null) => {
   const fixture = fixtures.myAppsFixture(state);
   if (fixture.initial && pauseReason !== undefined)
     fixture.initial = {
@@ -31,7 +32,7 @@ const apps = (state: import("../code-overview.fixture").AppsState, locale: Local
     createComponent(LocaleProvider, {
       locale,
       get children() {
-        return createComponent(AppsV2, {
+        return createComponent(CodeList, {
           onCreateInChat: () => undefined,
           userId: "fixture",
           timeZone: fixtures.FIXTURE_TIME_ZONE,
@@ -51,87 +52,70 @@ const visible = (html: string) =>
     .trim();
 const count = (html: string, needle: string) => html.split(needle).length - 1;
 
-describe("My apps & automations on v2", () => {
+describe("Code list on v2", () => {
   test.each([
     ["manual", "Automationen pausiert", "Automations paused"],
     ["policy_changed", "Pausiert: Richtlinie", "Paused: policy"],
     ["revoked", "Freigabe widerrufen", "Approval revoked"],
     [null, "Pausiert", "Paused"],
   ] as const)("the overview names a %s pause by its reason in both languages", (reason, de, en) => {
-    expect(visible(apps("normal", "de", reason))).toContain(de);
-    expect(visible(apps("normal", "en", reason))).toContain(en);
+    expect(visible(list("normal", "de", reason))).toContain(de);
+    expect(visible(list("normal", "en", reason))).toContain(en);
   });
-  test("one statement of today's runs, the day line, then one table row per app in the server's order", () => {
-    const html = apps("normal");
+  test("one bar with the count and Gustav's create action, then one row per Code in the server's order", () => {
+    const html = list("normal");
     const text = visible(html);
-    // The hero (mockup screen 2): today's runs as its figure, the number of apps below it.
-    expect(html).toContain('class="ga-statement"');
-    expect(text).toContain("15 Läufe heute, 4 Apps");
-    // The day line as the hero's picture, with every run opening that run.
-    expect(text).toContain("9 Läufe erfolgreich, 1 fehlgeschlagen, 4 geplante Starts, 1 läuft gerade");
-    expect(count(html, "?tab=runs&amp;run=")).toBe(11);
-    // The table: one row per app, each opening its Code, in the server's order.
-    expect(html).toContain('class="ga-tbl"');
+    expect(text).toContain("4 Code-Projekte");
+    // Gustav's own deed is the list's primary; the page's ai scope makes it plum (the browser test reads its colour).
+    expect(html).toMatch(/data-variant="primary"[^>]*>[\s\S]*?Mit Gustav anlegen/);
+    // The table's columns as the mockup names them, and the group "Dein Code" with its count.
+    for (const head of ["Projekt", "Zustand", "Letzter Lauf", "Seiten"]) expect(html).toContain(`>${head}</th>`);
+    expect(text).toContain("Dein Code 4");
     const order = [">Wochenbericht Vertrieb<", ">Rückfragen sammeln<", ">Stoffpreise prüfen<", ">Angebote nachfassen<"].map((part) =>
       html.indexOf(part),
     );
     expect(order.every((position) => position >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    expect(count(html, 'href="/app/assistant/code/c_')).toBeGreaterThanOrEqual(4);
-    // State as the mockup says it: a badge only where it needs the person, a dot and its word otherwise.
-    expect(html).toMatch(/class="ga-badge"[^>]*>[\s\S]*?Letzter Lauf fehlgeschlagen/);
-    expect(html).toMatch(/class="ga-badge"[^>]*>[\s\S]*?Pausiert/);
-    expect(html).not.toMatch(/class="ga-badge"[^>]*>(?:(?!<\/span>)[\s\S])*Eingeschaltet/);
-    // One meaning per column: the schedule, what happened last, the next run (else "–").
-    for (const part of ["Montags um 07:00", "Preisliste von stoffe-nord.example nicht erreichbar", "Mo, 16.11."])
-      expect(text).toContain(part);
-    expect(text).not.toContain("nächster Lauf");
+    // Each Code links to its project, in the table and in the phone's rows.
+    expect(count(html, 'href="/app/assistant/code/c_')).toBe(8);
+    // State in words: colour only where it needs the person, "An" with a dot alone when all is well.
+    expect(html).toMatch(/class="cp-state" data-tone="bad"[^>]*>Letzter Lauf fehlgeschlagen/);
+    expect(html).toMatch(/class="cp-state" data-tone="warn"[^>]*>Pausiert/);
+    expect(html).toMatch(/class="cp-state" data-tone="ok"[^>]*>An</);
+    // One meaning per column: the schedule under the name, when it last ran, its pages (else "–").
+    for (const part of ["Montags um 07:00", "Mo, 09.11."]) expect(text).toContain(part);
     expect(text).toContain("–");
-    // B rule 1: the exceptions stand beside the hero, each with the first one it names; the create action beside them.
-    // "Im Chat erstellen" stands in the page's head (AssistantPageFrame), not in the status row.
-    for (const part of ["1 braucht dich", "1 läuft", "1 pausiert"]) expect(text).toContain(part);
-    // Explanations belong to the empty state, not to every day.
-    expect(text).not.toContain("Dein Code läuft als du");
-  });
-
-  test("each app's name leads with Gustav's mark, its symbol from what starts the Code", () => {
-    const html = apps("normal");
-    expect(html).toMatch(/class="ga-mark"[^>]*><i class="ti ti-clock"/);
-    // Its last runs stand beside it, in words for assistive technology.
-    expect(html).toContain('class="ga-ticks"');
-    expect(visible(html)).not.toContain("Letzte 14 Tage");
   });
 
   test("English names the same parts", () => {
-    const text = visible(apps("normal", "en"));
-    for (const part of ["15 runs today", "1 needs you", "1 running"]) expect(text).toContain(part);
+    const text = visible(list("normal", "en"));
+    for (const part of ["4 Code projects", "Create with Gustav", "Your Code 4", "Last run failed"]) expect(text).toContain(part);
   });
 
-  test("the exceptions beside the hero are the filters: pressing one shows only those apps", () => {
-    const html = apps("lang");
-    expect(html).toMatch(/aria-pressed="false"[^>]*>[\s\S]*?brauchen dich/);
-    expect(html).toMatch(/aria-pressed="false"[^>]*>[\s\S]*?pausiert/);
+  test("further pages: the count says there are more and a button loads them", () => {
+    const text = visible(list("schlimm"));
+    expect(text).toMatch(/\d+\+ Code-Projekte/);
+    expect(text).toContain("Mehr laden");
   });
 
-  test("empty says so without a table and offers to create in the chat, once", () => {
-    const html = apps("leer");
-    expect(html).toContain('data-k2-part="Empty"');
-    // HEAD RULE: no head holds it; the empty state's action is the one way, beside no other.
-    expect(visible(html).split("Im Chat erstellen").length - 1).toBe(1);
-    // The empty state explains what Code is here.
-    expect(visible(html)).toContain("Dein Code läuft als du, mit deinen Rechten und nicht mehr.");
-    expect(html).not.toContain('class="ga-tbl"');
+  test("the first project: two example sentences that start a chat, and Gustav's create action, once", () => {
+    const html = list("leer");
+    const text = visible(html);
+    expect(text).toContain("Noch kein Code.");
+    expect(text).toContain("„Fasse mir jeden Montag meine offenen Angebote zusammen“");
+    expect(text).toContain("„Leg Rechnungen aus meinen Mails im Ordner Buchhaltung ab“");
+    expect(text.split("Mit Gustav anlegen").length - 1).toBe(1);
+    expect(html).not.toContain('class="cp-t"');
   });
 
-  test("loading says so without a statement that is not true yet", () => {
-    const html = apps("laedt");
-    expect(visible(html)).toContain("Apps werden geladen");
-    expect(html).not.toContain('class="ga-statement"');
+  test("loading names no number that is not true yet", () => {
+    const text = visible(list("laedt"));
+    expect(text).toContain("Code wird geladen");
+    expect(text).not.toContain("Code-Projekte");
   });
 
-  test("an error says the automations stay as they are and offers to try again", () => {
-    const html = apps("fehler");
-    expect(html).toContain('data-k2-part="Failed"');
-    expect(visible(html)).toContain("Das Laden ändert nichts an ihnen.");
+  test("an error says that the Code stays as it is and offers to try again", () => {
+    const text = visible(list("fehler"));
+    expect(text).toContain("Das Laden ändert nichts an ihnen.");
   });
 });

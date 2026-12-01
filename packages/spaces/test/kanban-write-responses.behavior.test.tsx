@@ -18,6 +18,7 @@ const reacted: SpaceItem = {
   endsAt: null,
   allDay: false,
   deadline: null,
+  deadlineAllDay: false,
   estimatedDurationMinutes: null,
   activeBlockerCount: 0,
   priority: null,
@@ -112,6 +113,10 @@ describe("Spaces Kanban write responses", () => {
     const { attachCommandShortcuts } = await import("../../cloud/src/browser/command-shortcuts");
     const { runContextAwareCommand } = await import("@k2b/cloud/browser/commands");
     const { invalidateSpacesData } = await import("../src/frontend/[id]/_components/workspace/workspace-events");
+    // The open item's detail toggles reactions through this queue, which the card's count reads too.
+    const { queueReaction } = await import("../src/frontend/[id]/_components/shared/reactions/reaction-queue");
+    const quiet = { failed: () => undefined, limitReached: () => undefined, refreshFailed: () => undefined };
+    const toggle = (on: boolean) => queueReaction({ spaceId: "Space1", itemId: "Item04" }, { emoji: "👍", on }, quiet);
     const stopKeyboard = attachCommandShortcuts((command) => void runContextAwareCommand(command));
     const dispose = render(
       () =>
@@ -161,33 +166,25 @@ describe("Spaces Kanban write responses", () => {
       dom.root,
     );
     try {
-      if (newerRead) {
-        const chipNow = () => dom.root.querySelector<HTMLButtonElement>('[data-reaction-key="👍"]');
-        chipNow()!.click();
-        expect(calls).toEqual(["PUT:Item04"]);
-        const saved = { ...reacted, reactions: [{ emoji: "👍", count: 2, own: true, people: [] }] };
-        waitingReactions.shift()!(saved.reactions);
-        await flush();
-        // The reaction reload probes the columns before reading their pages.
-        expect(waitingReads).toHaveLength(2);
-        answerReads([saved]);
-        await flush();
-        expect(waitingReads).toHaveLength(2);
-        answerReads([saved]);
-        await flush();
-        expect(chipNow()?.textContent).toBe("👍2");
-        expect(chipNow()?.getAttribute("aria-pressed")).toBe("true");
-
-        // Another tab removed the person's reaction; this read must retire the older write answer.
+      // A card shows its reactions as one count chip (approved board, mockup v6, #4711); the item's detail toggles them.
+      const countNow = () =>
+        dom.root.querySelector<HTMLElement>('article:has([data-item-id="Item04"]) [data-spaces-reaction-count]')?.textContent;
+      /** A reload of the board's columns, answered with these items. */
+      const reload = async (items: SpaceItem[]) => {
         const coverage = invalidateSpacesData(["view"]);
         await flush();
         expect(waitingReads).toHaveLength(2);
-        answerReads([reacted]);
+        answerReads(items);
         await coverage;
-        expect(chipNow()?.textContent).toBe("👍1");
-        expect(chipNow()?.getAttribute("aria-pressed")).toBe("false");
+      };
+      expect(countNow()).toBe("👍 1");
+      if (newerRead) {
+        // Another tab reacted; the newer read shows it, and a later one that takes it back shows that.
+        await reload([{ ...reacted, reactions: [{ emoji: "👍", count: 2, own: true, people: [] }] }]);
+        expect(countNow()).toBe("👍 2");
+        await reload([reacted]);
+        expect(countNow()).toBe("👍 1");
       }
-      const priorCalls = newerRead ? ["PUT:Item04"] : [];
       const board = dom.root.querySelector<HTMLElement>('[role="region"][aria-label="Kanban"]')!;
       board.focus();
       key(board, "ArrowDown");
@@ -202,54 +199,41 @@ describe("Spaces Kanban write responses", () => {
         key(grip, " ");
       }
       await flush();
-      expect(calls).toEqual([...priorCalls, `${action}:Item04`]);
-      const article = dom.root.querySelector('article:has([data-item-id="Item04"])')!;
-      // The write response leaves out reactions; the initial column read still has them.
-      expect(article.querySelector('[data-reaction-key="👍"]')).not.toBeNull();
+      expect(calls).toEqual([`${action}:Item04`]);
+      // The write response leaves out reactions; the card keeps the ones it had.
+      expect(countNow()).toBe("👍 1");
       expect(waitingReads).toHaveLength(2);
       answerReads([]);
       await flush();
-      // No loaded page contains the card now, but its board copy keeps the last known chips.
-      const chipNow = () => dom.root.querySelector<HTMLButtonElement>('article:has([data-item-id="Item04"]) [data-reaction-key="👍"]');
+      // No loaded page contains the card now, but its board copy keeps the last known count.
       expect(dom.root.querySelector('[data-item-id="Item04"]')).not.toBeNull();
-      expect(chipNow()?.textContent).toBe("👍1");
-      expect(chipNow()?.getAttribute("aria-pressed")).toBe("false");
-      chipNow()!.click();
-      expect(calls).toEqual([...priorCalls, `${action}:Item04`, "PUT:Item04"]);
+      expect(countNow()).toBe("👍 1");
+      // A saved reaction's answer (the detail toggles through the queue the card reads) survives the reads that follow
+      // it and leave the card out: first the person's 👍, then taking it back.
+      toggle(true);
+      expect(calls).toEqual([`${action}:Item04`, "PUT:Item04"]);
       waitingReactions.shift()!([{ emoji: "👍", count: 2, own: true, people: [] }]);
       await flush();
       expect(waitingReads).toHaveLength(2);
       answerReads([]);
       await flush();
-      expect(chipNow()?.textContent).toBe("👍2");
-      expect(chipNow()?.getAttribute("aria-pressed")).toBe("true");
-      chipNow()!.click();
-      expect(calls).toEqual([...priorCalls, `${action}:Item04`, "PUT:Item04", "DELETE:Item04"]);
+      expect(countNow()).toBe("👍 2");
+      toggle(false);
+      expect(calls).toEqual([`${action}:Item04`, "PUT:Item04", "DELETE:Item04"]);
       waitingReactions.shift()!(reacted.reactions!);
       await flush();
       expect(waitingReads).toHaveLength(2);
       answerReads([]);
       await flush();
-      expect(chipNow()?.textContent).toBe("👍1");
-      expect(chipNow()?.getAttribute("aria-pressed")).toBe("false");
-      // A column that holds the card wins over the last DELETE answer.
-      const coverage = invalidateSpacesData(["view"]);
-      await flush();
-      expect(waitingReads).toHaveLength(2);
-      answerReads([{ ...reacted, reactions: [{ emoji: "👍", count: 2, own: true, people: [] }] }]);
-      await coverage;
-      const chip = chipNow();
-      expect(chip?.getAttribute("aria-pressed")).toBe("true");
-      expect(chip?.textContent).toBe("👍2");
+      expect(countNow()).toBe("👍 1");
+      // A column that holds the card wins over the board copy and the last saved answer.
+      await reload([{ ...reacted, reactions: [{ emoji: "👍", count: 2, own: true, people: [] }] }]);
+      expect(countNow()).toBe("👍 2");
       // A later read that leaves the card out keeps that newer read, not the board copy or an older answer.
-      const omitted = invalidateSpacesData(["view"]);
-      await flush();
-      expect(waitingReads).toHaveLength(2);
-      answerReads([]);
-      await omitted;
-      expect(chipNow()?.textContent).toBe("👍2");
-      expect(chipNow()?.getAttribute("aria-pressed")).toBe("true");
-      chipNow()!.click();
+      await reload([]);
+      expect(countNow()).toBe("👍 2");
+      // The newer read's own reaction is what the next toggle takes back.
+      toggle(false);
       expect(calls.at(-1)).toBe("DELETE:Item04");
     } finally {
       for (const answer of waitingReactions.splice(0)) answer(reacted.reactions!);

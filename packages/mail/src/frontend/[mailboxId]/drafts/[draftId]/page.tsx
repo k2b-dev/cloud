@@ -8,7 +8,7 @@ import { drafts, mailboxes } from "../../../../service";
 import { requireMailboxAccess } from "../../../../service/access";
 import { loadSendReviewContent } from "../../../../service/capability-review-readers";
 import { mailConversationUiMessages } from "../../../_components/mail-conversation-ui-messages";
-import { MailDraftReviewChangedV2, MailDraftReviewV2 } from "../../../MailDraftReviewV2";
+import { draftsFolderShortId, mailDraftViewHref } from "../../../mail-draft-reader-data";
 import { readMailV2Pilot, showsMailV2 } from "../../../mail-v2-pilot";
 import { mailPageMessages } from "../../../pages-messages";
 import { pageReadStatus, resolveSsrMailboxId, resolveSsrMailboxResourceId } from "../../../ssr-public-boundary";
@@ -16,7 +16,7 @@ import { pageReadStatus, resolveSsrMailboxId, resolveSsrMailboxResourceId } from
 const addressList = (addresses: MailAddress[]): string =>
   addresses.map((address) => (address.name ? `${address.name} <${address.address}>` : address.address)).join(", ");
 
-/** The draft as its readers see it, and a review whose version is gone; on v2 a writer is led into the editor. */
+/** The draft as its readers see it, and a review whose version is gone; on v2 it opens in its mailbox (or its editor). */
 export default ssr<AuthContext>(async (c) => {
   const locale = getLocale(c);
   const { t } = mailPageMessages.resolve([locale]);
@@ -37,28 +37,18 @@ export default ssr<AuthContext>(async (c) => {
   const user = actor.kind === "user" ? actor.user : actor.delegatedUser;
   // the same pilot as the mailbox page: who sees mailboxes on v2 also sees this page on v2
   const v2 = showsMailV2(readMailV2Pilot(c), user?.mail);
-  const mailboxPlace = { name: mailbox.data.name, href: `/app/mail/${encodeURIComponent(mailboxShortId)}` };
-  // On v2 a review whose version is gone says so in the page, with the way to the draft as it is now (still 409).
-  const changed = () => {
-    if (!v2) return ssr.error(c, 409, { title: t.reviewChanged, description: t.reviewChangedDescription });
-    c.status(409);
-    return () => (
-      <Layout
-        c={c}
-        printHint={t.printHint}
-        ui="v2"
-        title={[{ title: mailbox.data.name, href: mailboxPlace.href }, { title: draft.subject || ui.noSubject }]}
-      >
-        <MailDraftReviewChangedV2
-          mailbox={mailboxPlace}
-          subject={draft.subject || ui.noSubject}
-          title={t.reviewChanged}
-          description={t.reviewChangedDescription}
-          current={{ label: t.openCurrentDraft, href: new URL(c.req.url).pathname }}
-        />
-      </Layout>
-    );
-  };
+  // On v2 a draft is read in its mailbox: the Drafts list with the draft in the reader place (`draftView`), where a
+  // review link's version is checked. Someone who may write gets the draft's editor instead, unless a review link asks
+  // for the version under review.
+  if (v2) {
+    const review = new URL(c.req.url).searchParams;
+    const reviewing = review.has("revision") || review.has("sendContent");
+    if (!reviewing && (await requireMailboxAccess(context, mailboxId, "write")).ok)
+      return c.redirect(`/app/mail/${encodeURIComponent(mailboxShortId)}/compose/${encodeURIComponent(c.req.param("draftId") ?? "")}`, 302);
+    const folder = await draftsFolderShortId(context, mailboxId);
+    return c.redirect(mailDraftViewHref(mailboxShortId, folder, c.req.param("draftId") ?? "", review), 302);
+  }
+  const changed = () => ssr.error(c, 409, { title: t.reviewChanged, description: t.reviewChangedDescription });
   const revision = c.req.query("revision");
   // Review overflow links must show the exact effective message or fail visibly;
   // never replace a reviewed revision with today's raw draft.
@@ -72,11 +62,6 @@ export default ssr<AuthContext>(async (c) => {
   if (sendContent && !sendContent.ok) return ssr.error(c, sendContent.error.status);
   const content = sendContent?.ok ? sendContent.data : null;
   if (content && content.contentHash !== sendHash) return changed();
-  // On v2 someone who may write gets the draft's editor, also from a review link whose version is still current: the
-  // composer's own address opens the draft's window over the mailbox, a reply in its conversation, and keeps a draft
-  // with an open approval in its page. This page stays for readers and for a review whose version is gone.
-  if (v2 && (await requireMailboxAccess(context, mailboxId, "write")).ok)
-    return c.redirect(`/app/mail/${encodeURIComponent(mailboxShortId)}/compose/${encodeURIComponent(c.req.param("draftId") ?? "")}`, 302);
   const shown = content?.draft ?? draft;
   const subject = draft.subject || ui.noSubject;
   const recipients = [
@@ -87,22 +72,6 @@ export default ssr<AuthContext>(async (c) => {
     { label: "Cc", value: addressList(shown.cc) },
     { label: "Bcc", value: addressList(shown.bcc) },
   ].filter((row) => row.value);
-  // On v2 only readers come this far: without a version under review the page says that they may only read.
-  const readOnly = v2 && revision === undefined;
-  if (v2)
-    return () => (
-      <Layout c={c} printHint={t.printHint} ui="v2" title={[{ title: mailbox.data.name, href: mailboxPlace.href }, { title: subject }]}>
-        <MailDraftReviewV2
-          mailbox={mailboxPlace}
-          subject={subject}
-          note={revision !== undefined ? t.draftReviewedRevision({ revision: draft.revision }) : readOnly ? t.draftReadOnly : null}
-          facts={recipients}
-          body={shown.body.trim() ? { format: shown.format === "markdown" ? "markdown" : "text", text: shown.body } : null}
-          attachments={shown.attachments.map((attachment) => attachment.filename)}
-          text={{ attachments: ui.attachments, noMessageBody: ui.noMessageBody, text: t.draftText }}
-        />
-      </Layout>
-    );
   return () => (
     <Layout
       c={c}

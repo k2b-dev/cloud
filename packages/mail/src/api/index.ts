@@ -53,6 +53,7 @@ import {
   conversationTriageUndoInputSchema,
   conversationTriageUndoResultSchema,
   conversationViewSchema,
+  copyDraftAsNewInputSchema,
   createAttachmentLinkInputSchema,
   createComposeTemplateInputSchema,
   createConversationCommentSchema,
@@ -3456,6 +3457,38 @@ const mailOperationsApi = new Hono<MailApiContext>()
         rejectOccupiedContent: drafts.hasDraftCreationContent(c.req.valid("json")),
       }),
     ),
+  )
+  .post(
+    "/mailboxes/:mailboxId/drafts/:draftId/copy",
+    describeRoute({
+      tags: ["Mail:Drafts"],
+      summary: "Copy a readable draft as a new message",
+      ...requiresAuth,
+      responses: {
+        201: jsonResponse(draftSchema, "New own draft in the target mailbox"),
+        400: jsonResponse(ErrorResponseSchema, "No verified target sender or attachment limits exceeded"),
+        403: jsonResponse(ErrorResponseSchema, "Target mailbox does not allow new drafts"),
+        404: jsonResponse(ErrorResponseSchema, "Source draft or target mailbox not found"),
+        409: jsonResponse(ErrorResponseSchema, "Source changes are awaiting durable storage or the idempotency key conflicts"),
+      },
+    }),
+    v("param", mailboxAndIdParamSchema("draftId")),
+    v("json", copyDraftAsNewInputSchema),
+    async (c) => {
+      const body = c.req.valid("json");
+      const target = await internalInput(c, { mailboxId: body.targetMailboxId });
+      return respondPublic(
+        c,
+        drafts.copyDraftAsNew({
+          context: requestContext(c),
+          ...internalParams(c, c.req.valid("param") as { mailboxId: string; draftId: string }),
+          targetMailboxId: target.mailboxId,
+          idempotencyKey: body.idempotencyKey,
+        }),
+        "drafts",
+        201,
+      );
+    },
   )
   .put("/mailboxes/:mailboxId/drafts/:draftId", v("param", mailboxAndIdParamSchema("draftId")), v("json", updateDraftSchema), async (c) => {
     const params = internalParams(c, c.req.valid("param")) as {

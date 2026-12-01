@@ -15,15 +15,14 @@ Gib jeder Person und Gruppe nur den Zugriff, den sie in diesem Space braucht.
 2. Wähle **Space-Einstellungen**.
 :::
 
-Die Einstellungen öffnen sich in einem Dialog. Schließt du ihn, kehrst du zur aktuellen Ansicht zurück.
+Die Einstellungen öffnen sich als eigene Seite. Der Name des Space im Kopfbereich bringt dich zum Space zurück.
 
-Die Kategorien ordnen die Einstellungen nach Zuständigkeit und Auswirkung:
+Vier Tabs ordnen die Einstellungen nach dem, was sie ändern:
 
-- **Space** enthält den gemeinsamen Namen und die Angaben, Tags und Workflow-Status.
-- **Persönlich** enthält deine Browser-Voreinstellungen. Sie gelten sofort und nur für dich.
-- **Verbindungen** enthält das Kalender-Abonnement, die Wormholes und das GitHub-Token für Linkvorschauen. Wormholes und Token ändern nur Personen mit Zugriff **Verwalten**.
-- **Freigabe** enthält Zugriff und API Keys. Sie ist für Personen mit Zugriff **Verwalten**.
-- **Verwaltung** enthält das endgültige Löschen des Space.
+- **Allgemein** enthält den gemeinsamen Namen, die Beschreibung und die Farbe. An seinem Ende löscht **Gefahrenbereich** den Space endgültig.
+- **Arbeitsablauf** enthält die Status, Tags und Vorlagen sowie deine eigenen Voreinstellungen für diesen Space. Deine Voreinstellungen gelten sofort und nur für dich.
+- **Integrationen** enthält das Kalender-Abonnement, die Wormholes, das GitHub-Token für Linkvorschauen und die API Keys. Wormholes, Token und API Keys ändern nur Personen mit Zugriff **Verwalten**.
+- **Zugriff** zeigt, wer welche Zugriffsstufe hat. Er ist für Personen mit Zugriff **Verwalten**.
 
 Formulare mit einer Fußzeile zeigen die Anzahl der Änderungen. Prüfe diese Zahl und wähle **Änderungen speichern**. Aktionen in einer Liste, etwa einen Status hinzufügen oder einen Schlüssel widerrufen, speichern sofort nach deiner Bestätigung. Änderungen am Zugriff gelten, wenn du in **Zugriff bearbeiten** **Speichern** wählst.
 
@@ -39,7 +38,7 @@ Wer eigenen Zugriff hat, direkt, über eine Gruppe oder als angemeldete Person, 
 
 ## Einer Integration oder einem Agenten Zugriff geben {icon="key"}
 
-Füge den Agenten unter **Freigabe → Zugriff** hinzu. Der Eintrag zeigt Name und Kontoart. Mit Zugriff **Verwalten** und dem Token-Scope `admin` kann das Konto Freigaben über die API verwalten. Ein Token mit dem Scope `read` kann keine Freigaben ändern.
+Füge den Agenten unter **Space-Einstellungen → Zugriff** hinzu. Der Eintrag zeigt Name und Kontoart. Mit Zugriff **Verwalten** und dem Token-Scope `admin` kann das Konto Freigaben über die API verwalten. Ein Token mit dem Scope `read` kann keine Freigaben ändern.
 
 Gib dem neuen Konto zuerst Zugriff **Verwalten**, bevor du deinen eigenen Zugriff herabsetzt oder entfernst. Ein Agent kann als einziges verwaltendes Konto verbleiben. Den letzten verwaltenden Eintrag kannst du nicht entfernen; füge vorher einen weiteren hinzu. Ressourcenbezogene API Keys zählen dafür nicht und bleiben auf ihren Space beschränkt.
 
@@ -49,7 +48,7 @@ Code eines Postfachs oder eines anderen Objekts läuft als sein Dienstkonto. Das
 
 :::steps
 1. Frage die Person, die den Code schreibt, nach seiner Kennung, etwa `code-7k2q9m4xwt`.
-2. Öffne **Space-Einstellungen → Freigabe → Zugriff** und wähle **Zugriff bearbeiten**.
+2. Öffne **Space-Einstellungen → Zugriff** und wähle **Zugriff bearbeiten**.
 3. Wähle unter **Dienstkonten** **Dienstkonto hinzufügen** und füge die Kennung ein.
 4. Wähle **Ansehen** oder **Bearbeiten**.
 5. Wähle **Speichern**.

@@ -53,11 +53,19 @@ and the **…** menu for **Space settings**, **Copy iCal URL** when enabled, and
 **+** button. If you can edit the Space, the header previews people with access
 beside the menu or inside it when space is limited.
 
+**For me** lists the open tasks assigned to you, **Today** every task and event
+of today, and **Upcoming** the open work that does not start today and is not
+past: overdue tasks and events that ended before today are left out. Each count
+is the number of rows its list holds. A list shows its first rows, and **Load
+more** under it adds the next ones until every counted row is shown.
+
 The selected work view and its counters arrive with the page. Switching work
 views loads the selected list on demand; Back and Forward restore the view
 from the URL. A failed load shows a retry action instead of an empty list.
 The app's `/api/spaces/overview/work?view=mine|today|upcoming` endpoint uses the
 same permission-filtered reads as SSR and requires an unbound user-backed actor.
+Its answer names `nextOffset` while more rows follow; pass it as `offset` for the
+next page.
 
 Activity is recorded by the Spaces service, so authorized changes made through
 the web interface, CLI, or capabilities appear consistently. Repeated edits
@@ -111,7 +119,7 @@ returns to the list by replacing its entry, so Back does not reopen the task.
   read. A line under the field says how many tasks match.
 - The selected list is part of the address, so a reload keeps it.
 - Each list shows a bounded number of items, the same as the start page on the
-  web: up to 100 for **For me**, 5 for **Today**, and 30 for **Upcoming**. When
+  web: up to 100 for **For me** and 30 for **Today** and **Upcoming**. When
   the count is higher, a line under the list says how many more are in Spaces
   on the web.
 
@@ -333,8 +341,10 @@ selection.
 The calendar offers day, week, month, and year views. Below the day view, a
 row shows up to five overdue open tasks of the Space and up to five open tasks
 without a deadline assigned to you, each with **Show all** for the list view
-with the same query. Spaces no longer has a timeline view; an old link with
-`cv=timeline` opens the month view of its day.
+with the same query. The week and the month also show what was completed in
+their days: a done task keeps its place, struck through, with a check in its
+ring. Spaces no longer has a timeline view; an old link with `cv=timeline`
+opens the month view of its day.
 
 The month scrolls up and down through week rows, with the weekday names
 kept on top. The title follows the month in the center; other months' days

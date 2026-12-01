@@ -51,6 +51,14 @@ type ButtonBase = {
   /** `submit` sends the form the button stands in; `button` by default. */
   type?: "button" | "submit";
   /**
+   * With `submit`: the `id` of the form it sends, when the button does not stand inside it, such as a form of the server
+   * whose fields are hidden.
+   */
+  form?: string;
+  /** With `submit`: the name and value the form sends for this button, so two buttons send two answers (Deny, Allow). */
+  name?: string;
+  value?: string;
+  /**
    * @deprecated Every control of a head stays on the phone now; only `floats` leaves it. `keep` changes nothing and
    * goes with the next breaking release.
    */
@@ -119,6 +127,9 @@ export const Button = (props: ButtonProps) => {
       onNavigate={off() || props.href === undefined || props.download ? undefined : props.onNavigate}
       download={off() || props.href === undefined || !props.download ? undefined : props.download === true ? "" : props.download}
       type={props.href ? undefined : (props.type ?? "button")}
+      form={props.href ? undefined : props.form}
+      name={props.href ? undefined : props.name}
+      value={props.href ? undefined : props.value}
       disabled={props.href ? undefined : props.disabled}
       aria-disabled={(props.href && props.disabled) || props.busy ? "true" : undefined}
       aria-busy={props.busy ? "true" : undefined}

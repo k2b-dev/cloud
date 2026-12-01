@@ -765,7 +765,7 @@ const shot = async (page: Page, name: string) => {
 };
 
 /** My apps & automations on v2: its pane, and the words of each app's row (the day line's marks are links too). */
-const appsPane = (page: Page) => page.locator('[data-k2-part="Pane"][aria-label="Meine Apps & Automationen"]');
+const appsPane = (page: Page) => page.locator('[data-k2-part="Pane"][aria-label="Code"]');
 const appRows = (page: Page) =>
   appsPane(page).evaluate((root) =>
     [...root.querySelectorAll<HTMLAnchorElement>('a[href^="/app/assistant/code/"]')]
@@ -790,30 +790,23 @@ describe("Gustav", () => {
       try {
         const list = appsPane(h.page);
         await list.locator("text=Wochenbericht Vertrieb >> visible=true").first().waitFor();
-        // The day line reads every Code's day; the axis names its counts, the exceptions stand beside the hero.
-        await list
-          .getByRole("img", { name: "Läufe heute: 1 Lauf erfolgreich, 1 fehlgeschlagen, 1 geplanter Start" })
-          .waitFor({ state: "attached" });
-        // The port of mockup screen 2: today's runs as the figure, the exceptions beside it.
-        const hero = await list.locator(".ga-statement").textContent();
-        expect(hero).toContain("Läufe heute");
-        expect(hero).toContain("1 braucht dich");
+        // The port of mockup code-projekte v21 `#list`: the count in the bar, one row per Code.
+        expect((await list.locator(".cp-stmt").textContent())?.trim()).toBe("4 Code-Projekte");
         // Explanations stand in the empty state only.
         expect(await list.getByText("Dein Code läuft als du, mit deinen Rechten und nicht mehr.").count()).toBe(0);
-        // The schedule is the second line of the name; the phone shows when the app runs next instead.
-        if (view !== phone) await list.locator("text=Montags um 07:00 >> visible=true").first().waitFor();
-        // The failed run and the pause are the states that need the person; the rest say "Eingeschaltet".
+        // The schedule is the second line of the name, at every width.
+        await list.locator("text=Montags um 07:00 >> visible=true").first().waitFor();
+        // The failed run and the pause are the states that need the person; the rest say "An".
         await until(async () => (await appRows(h.page)).length === 4);
         const rows = await appRows(h.page);
         expect(rows).toHaveLength(4);
-        expect(rows[0]).toContain("Eingeschaltet");
+        expect(rows[0]).toContain("An");
         expect(rows[2]).toContain("Letzter Lauf fehlgeschlagen");
         expect(rows[3]).toContain("Pausiert");
-        if (view !== phone) expect(rows[2]).toContain("Preisliste von stoffe-nord.example nicht erreichbar");
         if (view === desktop) {
           // The v2 sidebar leads with what waits and the person's own Code; Personalize stands at its foot.
           const entries = await h.page.locator('[data-k2-part="Nav"] .k2-ni-name').allTextContents();
-          expect(entries.slice(0, 3)).toEqual(["Wartet auf dich", "Meine Apps & Automationen", "Alle Chats"]);
+          expect(entries.slice(0, 3)).toEqual(["Wartet auf dich", "Code", "Alle Chats"]);
           expect(entries.at(-1)).toBe("Personalisieren");
         }
         await shot(h.page, `a-meine-apps-${view.name}-${theme}`);
@@ -831,8 +824,8 @@ describe("Gustav", () => {
         await until(async () => (await appRows(h.page)).some((row) => row.includes(LONG.title)));
         await settled(h.page);
         if (view === desktop) {
-          // The name leads its row's link (mockup screen 2: mark, name, then its schedule and last run on the same line).
-          const title = appsPane(h.page).locator(`a.ga-cellnm b:text-is("${LONG.title}")`);
+          // The name is its row's link and stays on one line (mockup code-projekte v21: name, its schedule below it).
+          const title = appsPane(h.page).locator(`table a.cp-ttl:text-is("${LONG.title}")`);
           const lines = await title.evaluate((element) =>
             Math.round(element.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(element).lineHeight)),
           );
@@ -1214,13 +1207,11 @@ describe("Gustav", () => {
     for (const view of [desktop, phone]) {
       const h = await open(view, { detail: true }, { path: "/app/assistant/code/c_woche1" });
       try {
-        const page = h.page.locator(".cloud-code");
+        const page = h.page.locator(".cp");
         await page.getByRole("heading", { level: 1, name: "Wochenbericht Vertrieb" }).waitFor();
-        // The shared Code page owns its words. On a phone the sidebar is out of sight, so a link leads back to the list.
-        const back = h.page.locator("a.assistant-code-detail__back");
-        expect(await back.isVisible()).toBe(view === phone);
-        expect(await back.getAttribute("href")).toBe("/app/assistant?code=1");
-        if (view === phone) expect((await back.textContent())?.trim()).toBe("Meine Apps & Automationen");
+        // The shared Code project view owns its words. On a phone the sidebar is out of sight: a way back to the list.
+        const back = h.page.locator('[data-k2-part="Pane"] a[href="/app/assistant?code=1"]').filter({ hasText: "Code" });
+        if (view === phone) expect(await back.first().isVisible()).toBe(true);
         if (view === desktop)
           expect(await h.page.locator('[data-k2-part="Nav"] a[href="/app/assistant?code=1"]').getAttribute("aria-current")).toBe("page");
         await shot(h.page, `c-code-detail-${view.name}-light`);
@@ -1243,12 +1234,12 @@ describe("Gustav", () => {
         for (const theme of view === desktop ? (["light", "dark"] as const) : (["light"] as const)) {
           const h = await open(view, { detail: true, detailState }, { path: "/app/assistant/code/c_woche1", theme });
           try {
-            const page = h.page.locator(".cloud-code");
+            const page = h.page.locator(".cp");
             await page.getByRole("heading", { level: 1, name: "Wochenbericht Vertrieb" }).waitFor();
-            const may = page.locator(".cloud-code__may");
+            // The chat it writes to stands under "Läuft als"; a missing one is the head's problem line.
             if (detailState === "personal") {
-              await may.getByText("In den Chat „Wochenbericht“ schreiben, Gustav antwortet").waitFor();
-              expect(await may.getByRole("button", { name: "Anderen Chat wählen" }).count()).toBe(1);
+              await page.locator(".cp-ctx").getByText("Wochenbericht", { exact: true }).waitFor();
+              expect(await page.getByRole("button", { name: "Anderen Chat wählen" }).count()).toBe(1);
             } else {
               await page.getByText("Der Chat „Wochenbericht“ ist archiviert.").waitFor();
               expect(await page.getByRole("button", { name: "Chat wählen …" }).count()).toBeGreaterThan(0);

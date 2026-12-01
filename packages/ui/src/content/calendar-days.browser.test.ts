@@ -320,6 +320,39 @@ describe(`Calendar day and week views in ${browserName}`, () => {
     }
   }, 30_000);
 
+  // Spaces' week (mockup v7) opened at 06:00 with its first entry at 08:00: two empty hours pushed the afternoon out of
+  // sight. A week starts on screen at the full hour of its earliest entry; earlier hours are a scroll up.
+  test("a week starts at the hour of its earliest entry, also not today's, and a step to the next week keeps the hour", async () => {
+    const firstHour = (page: Page) =>
+      page.evaluate((selector) => {
+        const scroller = document.querySelector(selector)!;
+        const top = scroller.querySelector(".k2b-calendar-week__top")!.getBoundingClientRect().bottom;
+        return [...scroller.querySelectorAll<HTMLElement>(".k2b-calendar-week__hour:not([data-night])")]
+          .map((hour) => {
+            const box = hour.getBoundingClientRect();
+            return { text: hour.textContent, middle: box.top + box.height / 2 };
+          })
+          .find((hour) => hour.middle >= top - 1)?.text;
+      }, WEEK);
+    // today's week (now 10:48): the stand-up at 09:00 is its earliest entry, and now stands in sight below it
+    const today = await open(desktop, { view: "week" });
+    try {
+      expect(await firstHour(today)).toBe("09:00");
+      const before = await scrollTop(today, WEEK);
+      await today.getByRole("link", { name: "Next" }).click();
+      await settledOnDay(today);
+      expect(await scrollTop(today, WEEK)).toBe(before);
+    } finally {
+      await today.close();
+    }
+    const later = await open(desktop, { view: "week", date: "2026-10-20" });
+    try {
+      expect(await firstHour(later)).toBe("09:00");
+    } finally {
+      await later.close();
+    }
+  }, 30_000);
+
   test("the week gives its tab stop and lost focus to a heading when the focused event leaves", async () => {
     const page = await open(desktop, { view: "week" });
     try {
