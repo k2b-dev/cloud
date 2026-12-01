@@ -1,25 +1,31 @@
 // Screenshot a v2 mockup at every width and state, after its fonts have loaded.
 // Usage: node shoot.mjs <mockup.html> <out-dir> [--states default,empty,loading,failed,worst,detail] [--widths 390,1440]
-//        [--dark] [--name screen]
+//        [--dark] [--name screen] [--browser chromium|webkit] [--endpoint ws-url]
 // Each state is the page's #hash (such as #detail or #worst-detail). A state written as
 // label=hash (`01-list=default`) names its images by the label, for numbered frames in a review gallery.
 // Needs Playwright with Chromium, pinned so every agent sees the same rendering
-// (`npm i -D playwright@1.65.1 && npx playwright install chromium`). It stops when a font did not load and warns
+// (`npm i -D playwright@1.65.1 && npx playwright install chromium`).
+// Test infrastructure can select WebKit and connect to a Playwright server; files are served over loopback HTTP.
+// It stops when a font did not load and warns
 // when lines have no rhythm, row type drifts, nav names repeat, table rows have amount chips, phone heads stack,
 // threads open away from their newest entry, a floating primary covers an open surface, links nest in linked rows,
 // or overview chevrons point at content on the same page. Writes
 // <name>-<state>-<theme>-<width>.png (or <label>-<theme>-<width>.png), the naming a review gallery groups by theme and
 // width.
 import { mkdirSync } from "node:fs";
-import { basename, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
-import { chromium } from "playwright";
+import { readFile, realpath, stat } from "node:fs/promises";
+import { createServer } from "node:http";
+import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from "node:path";
+import { chromium, webkit } from "playwright";
 
 const [file, out, ...rest] = process.argv.slice(2);
-if (!file || !out) {
-  console.error("usage: node shoot.mjs <mockup.html> <out-dir> [--states a,b] [--dark] [--name screen]");
+const usage = () => {
+  console.error(
+    "usage: node shoot.mjs <mockup.html> <out-dir> [--states a,b] [--widths 390,1440] [--dark] [--name screen] [--browser chromium|webkit] [--endpoint ws-url]",
+  );
   process.exit(2);
-}
+};
+if (!file || !out) usage();
 const option = (name) => {
   const index = rest.indexOf(name);
   return index === -1 ? undefined : rest[index + 1];
@@ -28,11 +34,64 @@ const states = (option("--states") ?? "default").split(",");
 const themes = rest.includes("--dark") ? ["light", "dark"] : ["light"];
 const name = option("--name") ?? basename(file, ".html");
 const widths = (option("--widths") ?? "390,1024,1440,1920").split(",").map(Number);
+const browserName = option("--browser") ?? "chromium";
+if ((rest.includes("--browser") && !option("--browser")) || !["chromium", "webkit"].includes(browserName)) usage();
+const endpoint = option("--endpoint");
+if (rest.includes("--endpoint") && (!endpoint || endpoint.startsWith("--"))) usage();
 mkdirSync(out, { recursive: true });
 
+const root = await realpath(dirname(resolve(file)));
+const insideRoot = (path) => {
+  const part = relative(root, path);
+  return part !== ".." && !part.startsWith(`..${sep}`) && !isAbsolute(part);
+};
+const contentTypes = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".woff2": "font/woff2",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+};
+const server = createServer(async (request, response) => {
+  if (!["GET", "HEAD"].includes(request.method)) {
+    response.writeHead(405, { Allow: "GET, HEAD" }).end();
+    return;
+  }
+  try {
+    const pathname = decodeURIComponent(new URL(request.url, "http://127.0.0.1").pathname);
+    const path = resolve(root, `.${pathname}`);
+    if (!insideRoot(path)) {
+      response.writeHead(403).end();
+      return;
+    }
+    const target = await realpath(path);
+    if (!insideRoot(target)) {
+      response.writeHead(403).end();
+      return;
+    }
+    if (!(await stat(target)).isFile()) {
+      response.writeHead(404).end();
+      return;
+    }
+    const body = await readFile(target);
+    response.writeHead(200, { "Content-Type": contentTypes[extname(target)] ?? "application/octet-stream" });
+    response.end(request.method === "HEAD" ? undefined : body);
+  } catch (error) {
+    response.writeHead(error instanceof URIError ? 400 : 404).end();
+  }
+});
 let failed = false;
-const browser = await chromium.launch();
+let browser;
 try {
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const url = `http://127.0.0.1:${server.address().port}/${encodeURIComponent(basename(file))}`;
+  const engine = browserName === "webkit" ? webkit : chromium;
+  browser = endpoint ? await engine.connect(endpoint) : await engine.launch();
   for (const theme of themes)
     for (const width of widths) {
       const page = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 900 } });
@@ -41,7 +100,7 @@ try {
         const [label, state] = entry.includes("=") ? entry.split("=") : [`${name}-${entry}`, entry];
         // a fresh page per state: a state that changed the page must not leak into the next one
         await page.goto("about:blank");
-        await page.goto(`${pathToFileURL(resolve(file)).href}#${state}`);
+        await page.goto(`${url}#${state}`);
         await page.evaluate(async (dark) => {
           if (dark) document.body.dataset.theme = "dark";
           await document.fonts.ready;
@@ -536,6 +595,11 @@ try {
       await page.close();
     }
 } finally {
-  await browser.close();
+  try {
+    await browser?.close();
+  } finally {
+    server.closeAllConnections();
+    if (server.listening) await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+  }
 }
 if (failed) process.exit(1);

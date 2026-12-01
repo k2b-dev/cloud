@@ -133,8 +133,9 @@
     .row[aria-current] { background: var(--k2-app-tint); }
 
     /* a state: a dot and its word; colour only where it asks for something */
-    .st { display: inline-flex; align-items: center; gap: 7px; font: var(--k2-t-meta); white-space: nowrap; }
-    .st::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--k2-n400); }
+    /* Keep the decorative dot out of flex baseline calculation: the text supplies the baseline in every engine. */
+    .st { position: relative; display: inline-flex; align-items: center; padding-inline-start: 14px; font: var(--k2-t-meta); white-space: nowrap; }
+    .st::before { content: ""; position: absolute; inset-inline-start: 0; top: 50%; transform: translateY(-50%); width: 7px; height: 7px; border-radius: 50%; background: var(--k2-n400); }
     .st.warn { color: var(--k2-warn-ink); font-weight: 500; } .st.warn::before { background: var(--k2-warn-dot); }
     .st.bad { color: var(--k2-bad); font-weight: 500; } .st.bad::before { background: var(--k2-bad-dot); }
     .row .st:is(.bad, .warn) { font-weight: 400; }

@@ -186,7 +186,11 @@ Start from the kit beside the skill, not from an empty file:
   when Plex or the symbols did not load. It needs Playwright, pinned so every
   agent sees the same rendering:
   `npm i -D playwright@1.65.1 && npx playwright install chromium`. A state for one width only takes `--widths`:
-  `--states 06-detail=detail --widths 390`.
+  `--states 06-detail=detail --widths 390`. Chromium stays the default;
+  test infrastructure can select `--browser chromium|webkit` and use
+  `--endpoint <ws-url>` to connect to a running Playwright server. The script
+  serves the mockup's directory read-only over loopback HTTP for the run, so
+  a browser in a container with host networking can load its files too.
 
 **Let the data make room.** The starter measures the table's full names
 after `document.fonts.ready` and on resize. If they would be cut with
