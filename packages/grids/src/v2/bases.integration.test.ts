@@ -226,6 +226,12 @@ describe("Grids v2 base directory", () => {
       });
       expect(late.ok ? 200 : late.error.status).toBe(403);
       expect((await listBaseAccess(base.data.id)).some((entry) => entry.principal.type === "authenticated")).toBe(false);
+      // Nor does an expired account create a base: no row, no namespace, no grant.
+      const rows = async () => (await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM grids.v2_bases`)[0]!.n;
+      const before = await rows();
+      const stale = await createBase({ name: "Nach Ablauf" }, ben.caller);
+      expect(stale.ok ? 200 : stale.error.status).toBe(403);
+      expect(await rows()).toBe(before);
     } finally {
       await sql`UPDATE auth.users SET account_expires = NULL WHERE id = ${ben.user.id}::uuid`;
     }
