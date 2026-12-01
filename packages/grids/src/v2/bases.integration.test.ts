@@ -294,6 +294,13 @@ describe("Grids v2 base directory", () => {
     const writing = await createBase({ name: "Schreiben" }, key(["read", "write"]));
     if (!writing.ok) throw new Error(writing.error.message);
     created.push(writing.data.id);
+    // Keys name their scopes for the app too, as Grids does everywhere else.
+    const appRead = await createBase({ name: "Nur lesen" }, key(["grids:read"]));
+    expect(appRead.ok ? 200 : appRead.error.status).toBe(403);
+    expect((await getBase(writing.data.id, key(["grids:read"]))).ok).toBe(true);
+    const appWrite = await createBase({ name: "Schreiben" }, key(["grids:write"]));
+    if (!appWrite.ok) throw new Error(appWrite.error.message);
+    created.push(appWrite.data.id);
 
     // Ben manages a base; once his account has expired, the grant he tries is refused.
     const base = await createBase({ name: "Ablauf" }, anna.caller);
