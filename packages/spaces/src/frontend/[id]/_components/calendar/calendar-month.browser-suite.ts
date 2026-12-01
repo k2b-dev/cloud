@@ -594,14 +594,14 @@ describe(`Spaces month view in ${browserName}`, () => {
       await page.keyboard.press("Escape");
       await scrollWeek(page, "2026-10-19");
       // Oct 19 through Nov 22 paint the trip, recap, and autumn break from the fixture.
-      await page.waitForFunction((text) => document.querySelector(".sp-cal-count-value")?.textContent?.includes(text), "3 entries");
+      await page.waitForFunction((text) => document.querySelector("[data-slot=\"end\"] > span:first-child")?.textContent?.includes(text), "3 entries");
       await page.waitForURL(/cd=2026-11-01/);
       await shoot(page, "month-midscroll-en");
       await settled(page);
       expect(await page.locator(day("2026-10-16")).getAttribute("aria-selected")).toBe("true");
       await scrollWeek(page, "2026-11-02");
       // Nov 2 through Dec 6 contain only the last two days of the autumn break.
-      await page.waitForFunction((text) => document.querySelector(".sp-cal-count-value")?.textContent?.includes(text), "1 entry");
+      await page.waitForFunction((text) => document.querySelector("[data-slot=\"end\"] > span:first-child")?.textContent?.includes(text), "1 entry");
       await clickDay(page, "2026-11-03");
       await page.waitForURL(/cd=2026-11-03/);
       await page.keyboard.press("Escape");
@@ -652,7 +652,7 @@ describe(`Spaces month view in ${browserName}`, () => {
       expect(bar.y).toBeGreaterThanOrEqual(header.y);
       expect(bar.y + bar.height).toBeLessThanOrEqual(header.y + header.height);
       expect(bar.height).toBeLessThanOrEqual(56);
-      expect(await page.locator(".sp-cal-count-value").textContent()).toBe("13 entries");
+      expect(await page.locator("[data-slot=\"end\"] > span:first-child").textContent()).toBe("13 entries");
       // A filter stands in the bar as a statement; the bar keeps its one row.
       await addFilter(page).click();
       await page.getByRole("menuitem", { name: "Priority" }).click();
@@ -663,7 +663,7 @@ describe(`Spaces month view in ${browserName}`, () => {
       await settle(page);
       // One row: the statement, "+ Filter", the count and the colour choice share their vertical middle.
       const before = await barControls(page);
-      expect(before.map((control) => control.name)).toEqual(expect.arrayContaining(["Filter", "Colour by: Tags"]));
+      expect(before.map((control) => control.name)).toEqual(expect.arrayContaining(["Filter", "Tags (Color by)"]));
       // The statements, the visible buttons beside them and the count.
       const middles = await page.locator(".sp-cal-toolbar").evaluate(
         (element, count) =>
@@ -1293,11 +1293,7 @@ describe(`Spaces month view in ${browserName}`, () => {
       const header = await box(page, ".k2b-calendar-header");
       expect(bar.height).toBeLessThanOrEqual(56);
       expect(bar.y >= header.y && bar.y + bar.height <= header.y + header.height).toBe(true);
-      await filterBar(page)
-        .locator("button:visible")
-        .filter({ hasText: /^\s*Filter\s*\d*\s*$/ })
-        .first()
-        .tap();
+      await filterBar(page).getByRole("button", { name: "Filter", exact: true }).tap();
       const filters = page.getByRole("dialog", { name: "Filter" });
       await filters.waitFor();
       for (const name of ["Art", "Zuständigkeit", "Priorität", "Status", "Tags"])

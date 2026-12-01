@@ -69,6 +69,7 @@ type Props = {
   currentUserId: string;
   /** Hands the page the calendar's create, which knows the selected days, for the head's create menu. */
   onCreateReady?: (choose: (choice: CreateMenuChoice) => void) => void;
+  onShortcutsReady?: CalendarProps["onShortcutsReady"];
 };
 
 export default function SpacesCalendarRoute(props: Props) {
@@ -298,8 +299,10 @@ export default function SpacesCalendarRoute(props: Props) {
               props.onCreateReady?.(next.choose);
             }}
             onShownCount={setShownCount}
-            toolbarContent={
+            onShortcutsReady={props.onShortcutsReady}
+            toolbarContent={(toolbar) => (
               <CalendarToolbar
+                weekLabel={toolbar.weekLabel}
                 view={state().view}
                 date={new Date(state().date)}
                 filter={state().filter}
@@ -313,7 +316,7 @@ export default function SpacesCalendarRoute(props: Props) {
                 dayHref={(view, day) => href(view, day)}
                 onOpen={(target) => void navigation.open(target)}
               />
-            }
+            )}
           />
           <Show when={phoneView()}>
             {(view) => (

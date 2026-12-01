@@ -186,6 +186,30 @@ export default function SpaceScreen(props: SpaceScreenProps) {
 
   const ical = createIcalCopy({ icalToken: state.space.icalToken });
   const shortcuts = createKanbanShortcuts({ canWrite: state.canWrite });
+  const [calendarShortcuts, setCalendarShortcuts] = createSignal<() => Promise<void>>();
+  // Menu selection closes first. Focus the visible page-menu trigger before the dialog captures its opener,
+  // also when the same command starts with ? rather than a menu item.
+  const openCalendarShortcuts = () =>
+    queueMicrotask(() => {
+      const trigger = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find(
+        (button) => button.getAttribute("aria-label") === t.headSpaceMenu && button.getClientRects().length > 0,
+      );
+      trigger?.focus({ preventScroll: true });
+      void calendarShortcuts()?.().then(() => trigger?.focus({ preventScroll: true }));
+    });
+  createEffect(() => {
+    if (view !== "calendar") return;
+    onCleanup(
+      registerContextAwareCommand({
+        id: "spaces.calendar.shortcuts",
+        title: t.keyboardShortcuts,
+        description: t.keyboardShortcuts,
+        icon: "ti ti-keyboard",
+        shortcut: "shift+/",
+        action: openCalendarShortcuts,
+      }),
+    );
+  });
   const cloudId = useCloudIdCopy();
   /**
    * The Space's main action, at the top of the sidebar and floating on the phone: a command link (the view's address with
@@ -217,7 +241,9 @@ export default function SpaceScreen(props: SpaceScreenProps) {
           },
         ]
       : []),
-    ...(view === "kanban" ? [{ label: t.keyboardShortcuts, icon: "keyboard", onClick: () => void shortcuts() }] : []),
+    ...(view === "calendar" || view === "kanban"
+      ? [{ label: t.keyboardShortcuts, icon: "keyboard", onClick: view === "calendar" ? openCalendarShortcuts : () => void shortcuts() }]
+      : []),
     ...(cloudId.available()
       ? [
           {
@@ -381,6 +407,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
         <Show when={view === "calendar"}>
           <SpacesCalendarRoute
             onCreateReady={(choose) => setCalendarChoose(() => choose)}
+            onShortcutsReady={(open) => setCalendarShortcuts(() => open)}
             spaceId={state.space.id}
             baseUrl={route.itemLinkBaseUrl}
             spaceColor={state.space.color}
