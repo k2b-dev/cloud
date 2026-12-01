@@ -1638,6 +1638,10 @@ describe("Assistant on v2", () => {
         await page.getByRole("heading", { level: 1, name: heading }).waitFor();
         await settled(page);
         await shoot(page, `390-${name}`);
+        if (name === "project-settings") {
+          await page.locator('[data-k2-part="Select"]').first().scrollIntoViewIfNeeded();
+          await shoot(page, "390-project-settings-model");
+        }
         // One column on the phone: a section's words stand above its fields, never beside them.
         const columns = await page
           .locator(".gs-sec")
@@ -1664,6 +1668,9 @@ describe("Assistant on v2", () => {
       expect(await name.inputValue()).toBe("Buchhaltung 2026");
       await settled(page);
       await shoot(page, "1440-project-settings");
+      // The default model is v2's Select, as wide as the name above it: one field width on the page.
+      const width = (locator: Locator) => locator.evaluate((element) => Math.round(element.getBoundingClientRect().width));
+      expect(await width(pane.locator('[data-k2-part="Select"]'))).toBe(await width(pane.locator('[data-k2-part="Input"]').first()));
       expect(await layoutProblems(page)).toEqual([]);
       await name.fill("Buchhaltung 2027");
       await pane.getByRole("button", { name: "Speichern" }).click();
