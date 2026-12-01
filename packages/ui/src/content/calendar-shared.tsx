@@ -4,21 +4,11 @@ import { createMemo, Show } from "solid-js";
 import { cssColor } from "../internal/color";
 import { AvatarFaces } from "../surfaces/AvatarStack";
 import type { CalendarEvent, CalendarProps } from "./Calendar";
+import type { NormalizedEvent } from "./calendar-events";
 import { useCalendarMessages } from "./calendar-messages";
 
-/** One piece of an event in one day, with the times of the whole event. */
-export type NormalizedEvent = CalendarEvent & {
-  startDate: Date;
-  endDate: Date;
-  dayKey: string;
-  sourceStartDate: Date;
-  sourceEndDate: Date;
-  /**
-   * A moment, such as a deadline: its end is no later than its start. It still takes an hour's room on a day, but
-   * its label names one time.
-   */
-  moment?: true;
-};
+export type { NormalizedEvent } from "./calendar-events";
+export { parseDate, validDate } from "./calendar-events";
 
 /** A keyboard stop of the week grid. */
 export type CalendarStop = { id: string; column: number; minute: number };
@@ -55,20 +45,6 @@ export const ownerDateConfig = (owner: CalendarOwner): DateContext => ({
   timeZone: owner.timeZone ?? owner.dateConfig?.timeZone,
   firstDayOfWeek: owner.firstDayOfWeek ?? owner.dateConfig?.firstDayOfWeek ?? owner.dateConfig?.weekStartsOn ?? 1,
 });
-
-const dateOnlyPattern = /^\d{4}-\d{2}-\d{2}$/;
-
-export const parseDate = (value: Date | string, context?: DateContext): Date => {
-  if (value instanceof Date) return new Date(value);
-  if (dateOnlyPattern.test(value)) return calendar.parseCalendarDate(value, context);
-  const normalized = value.includes("T") ? value : value.replace(" ", "T");
-  const parsed = new Date(normalized);
-  if (!Number.isNaN(parsed.getTime())) return parsed;
-  const [year, month = "1", day = "1"] = value.split("-");
-  return new Date(Number(year), Number(month) - 1, Number(day), 12);
-};
-
-export const validDate = (value: Date): boolean => !Number.isNaN(value.getTime());
 
 export const formatTime = (date: Date, context?: DateContext): string => calendar.formatTime(date, context);
 
