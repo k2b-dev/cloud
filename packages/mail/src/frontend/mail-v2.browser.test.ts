@@ -1231,6 +1231,8 @@ describe("Mail on the v2 pilot", () => {
           };
         })
         .then((handle) => handle.jsonValue());
+      // waitForFunction resolves only on a truthy value; the check narrows its type
+      if (!measured) throw new Error("the draft's text was never laid out");
       expect(measured.chars).toBeGreaterThanOrEqual(65);
       expect(measured.chars).toBeLessThanOrEqual(75);
       expect(measured.gap).toBeGreaterThanOrEqual(8);
