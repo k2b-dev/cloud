@@ -535,16 +535,18 @@ describe("Grids v2 base directory", () => {
     const actor = { id: `account:${anna.user.id}` };
     await writer.insert(actor, "kunden", { name: "vorher" });
     version = must(await changeFields(id, "kunden", { version, fields: [name] }, anna.caller)).schemaVersion;
+    // A write names the schema it was built from: after the change, a screen reads the base again.
+    const current = await GridsBase.open(await host.open(id), frozenClock());
     const codeOf = (error: unknown) => (error instanceof GridsDbError ? error.code : String(error));
 
     // Held: the base refuses a record write and a field change in their own transaction, with a reason.
-    await holdForRestore(writer.store, "probe");
-    expect(await writer.insert(actor, "kunden", { name: "gehalten" }).then(() => "ok", codeOf)).toBe("restoring");
+    await holdForRestore(current.store, "probe");
+    expect(await current.insert(actor, "kunden", { name: "gehalten" }).then(() => "ok", codeOf)).toBe("restoring");
     const record = await createRecord(id, "kunden", { name: "gehalten" }, anna.caller);
     expect(record.ok ? "ok" : [record.error.status, record.error.code]).toEqual([409, "BASE_RESTORING"]);
     const held = await changeFields(id, "kunden", { version, fields: [name, note] }, anna.caller);
     expect(held.ok ? "ok" : held.error.code).toBe("BASE_RESTORING");
-    await releaseRestore(writer.store, "probe");
+    await releaseRestore(current.store, "probe");
 
     // A writer runs while the restore does: every write it was told about survives, in the base or in the new backup.
     const acknowledged: string[] = [];
@@ -555,7 +557,7 @@ describe("Grids v2 base directory", () => {
     });
     for (let n = 0; !done && n < 2000; n++) {
       const value = `w${n}`;
-      await writer.insert(actor, "kunden", { name: value }).then(
+      await current.insert(actor, "kunden", { name: value }).then(
         () => acknowledged.push(value),
         (error: unknown) => refused.add(codeOf(error)),
       );
@@ -566,10 +568,11 @@ describe("Grids v2 base directory", () => {
     const backup = await currentBackup(await host.open(id));
     const survived = new Set([...(await kept(await host.open(id))), ...(await kept(await host.open(backup!)))]);
     expect(acknowledged.filter((value) => !survived.has(value))).toEqual([]);
-    expect([...refused].filter((code) => code !== "restoring" && code !== "unavailable")).toEqual([]);
+    // Refused while held, unavailable while swapped, and built from the old schema once the restore is a version.
+    expect([...refused].filter((code) => !["restoring", "unavailable", "schema_changed"].includes(code))).toEqual([]);
 
-    // Afterwards the base takes writes again.
-    await writer.insert(actor, "kunden", { name: "danach" });
+    // Afterwards the base takes writes again, from a screen that read it anew.
+    await (await GridsBase.open(await host.open(id), frozenClock())).insert(actor, "kunden", { name: "danach" });
     expect(await kept(await host.open(id))).toContain("danach");
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
   });
@@ -591,7 +594,7 @@ describe("Grids v2 base directory", () => {
     const actor = { id: `account:${anna.user.id}` };
     await writer.insert(actor, "kunden", { name: "vorher", notiz: "alt" });
     version = must(await changeFields(id, "kunden", { version, fields: [name] }, anna.caller)).schemaVersion;
-    await writer.insert(actor, "kunden", { name: "nach der Änderung" });
+    await (await GridsBase.open(await host.open(id), frozenClock())).insert(actor, "kunden", { name: "nach der Änderung" });
     const names = async (store: Awaited<ReturnType<PlatformHost["open"]>>) =>
       (await store.query("SELECT name FROM kunden ORDER BY id")).map((row) => String(row.name));
     const backup = (await currentBackup(await host.open(id)))!;
@@ -611,7 +614,7 @@ describe("Grids v2 base directory", () => {
     // The copy it made of the base went again; the base keeps exactly the copies it had.
     expect(await host.copies(id)).toEqual(before);
     // The aborted restore released its hold: the base takes writes at once, and the next restore brings the backup back.
-    await writer.insert(actor, "kunden", { name: "nach dem Abbruch" });
+    await (await GridsBase.open(await host.open(id), frozenClock())).insert(actor, "kunden", { name: "nach dem Abbruch" });
     must(await restoreBackup(id, { version, before: version }, anna.caller));
     expect(must(await tableConfig(id, "kunden", anna.caller)).fields.map((f) => f.id)).toEqual(["name", "notiz"]);
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
