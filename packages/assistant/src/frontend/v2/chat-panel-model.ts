@@ -34,7 +34,12 @@ export type ChatPanelRow = {
     | { kind: "href"; href: string; label: string; icon: string };
   /** What always stands at the row's end: a time, or the one way out of a missed alarm. */
   end?: { kind: "text"; text: string } | { kind: "catch-up"; id: string; label: string };
+  /** A file that unfolds under its row in Now, as a preview with "Open large" and "Download" (mockup: Einträge aufklappen). */
+  unfold?: ChatPanelUnfold;
 };
+
+/** The file a row unfolds: a view is drawn as in the chat, an image as itself, anything else in the file viewer. */
+export type ChatPanelUnfold = { path: string; name: string; view: boolean; image: boolean };
 
 export type ChatPanelGroup = { key: string; label: string; rows: ChatPanelRow[] };
 export type ChatPanelTile = { key: string; path: string; name: string; size: string; kind: FileKindName; title: string };
@@ -119,6 +124,7 @@ const fileRow = (file: AiFileStat, input: ChatPanelInput, meta: string): ChatPan
     tooltip: file.path,
     open: { kind: "file", path: file.path, title: name },
     act: { kind: "download", path: file.path, name, label: input.t.download, icon: "ti ti-download" },
+    unfold: { path: file.path, name, view: false, image: kind === "image" },
   };
 };
 
@@ -208,6 +214,9 @@ export const buildChatPanel = (snapshot: AssistantChatContextSnapshot, input: Ch
       tooltip: row.tooltip,
       open: row.open,
       ...(jump ? { act: { kind: "jump" as const, target: jump, label: t.showInChat, icon: "ti ti-message-2" } } : {}),
+      ...(result.file
+        ? { unfold: { path: result.file.path, name: fileName(result.file.path), view: !!result.view, image: kind === "image" } }
+        : {}),
     };
     const group = turns.find((entry) => entry.key === `turn:${turn}`);
     if (group) group.rows.push(panelRow);

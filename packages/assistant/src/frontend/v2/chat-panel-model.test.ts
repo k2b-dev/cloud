@@ -124,6 +124,30 @@ describe("the chat's side panel (mockup v2-assistant-panel-tabs, variant B)", ()
     expect(model.live.groups[2]!.rows[0]!.act?.kind).toBe("download");
   });
 
+  test("a result with a file and the person's own files unfold in Now; a view as a view, an image as an image", () => {
+    const model = build({
+      results: [
+        result("mail", "t1", "2026-11-26T09:28:00.000Z"),
+        {
+          ...result("chart", "t1", "2026-11-26T09:27:00.000Z"),
+          view: "chart" as const,
+          file: { path: "/chart.view.json", mediaType: "application/json", size: 900 },
+        },
+        { ...result("link", "t1", "2026-11-26T09:26:00.000Z"), file: undefined },
+      ],
+      files: [file("/Foto.jpg", "user", "2026-11-26T09:20:00.000Z", "image/jpeg")],
+      fileCount: 1,
+    });
+    const rows = model.live.groups.flatMap((group) => group.rows);
+    expect(rows.map((row) => [row.title, row.unfold ?? null])).toEqual([
+      ["Ergebnis mail", { path: "/mail.eml", name: "mail.eml", view: false, image: false }],
+      ["Ergebnis chart", { path: "/chart.view.json", name: "chart.view.json", view: true, image: false }],
+      ["Ergebnis link", null],
+      ["Foto.jpg", { path: "/Foto.jpg", name: "Foto.jpg", view: false, image: true }],
+      ["Buchhaltung 2026", null],
+    ]);
+  });
+
   test("a turn's head says what it did, in its work line's words, where the chat's messages hold it", () => {
     const model = buildChatPanel(
       { ...empty, results: [result("a", "t1", "2026-11-26T08:40:00.000Z"), result("b", "t2", "2026-11-26T09:28:00.000Z")] },

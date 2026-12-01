@@ -178,6 +178,10 @@ const WORKING = [
  * panel-tabs v24): the mail draft, the two PDFs, Gustav's two working files, Monday's alarm and three sources.
  * `alarms` gives a chat that holds only alarms, one of them missed.
  */
+/** The mail draft Gustav delivered in the fixture's chat, as its file reads. */
+const FIXTURE_DRAFT_TEXT =
+  "An: einkauf@berger-kuechen.example\nBetreff: Rückfrage zu Rechnung 2026-118\n\nGuten Tag, die Montage ist mit 6 Stunden statt 5 berechnet.\n";
+
 const contextOf = (chatId: string, results = false, alarms = false) => ({
   ...(alarms || results ? { wakeups: { limit: 20, paused: false, items: alarms ? [ALARM_NEXT, ALARM_MISSED] : [ALARM_NEXT] } } : {}),
   chatId,
@@ -793,6 +797,9 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
       "/api/apps/badges": { total: 0, apps: {} },
     };
     if (url.pathname in quiet) return route.fulfill({ json: quiet[url.pathname] });
+    // A chat file's content, for a row of the side panel unfolded under Now: the mail draft Gustav wrote.
+    if (method === "GET" && /^\/api\/ai\/conversations\/\w+\/files\/content$/.test(url.pathname))
+      return route.fulfill({ contentType: "text/plain; charset=utf-8", body: FIXTURE_DRAFT_TEXT });
     // A chat's stored tabs: a new chat (or one without a stored arrangement) has none; a change is taken.
     if (/^\/api\/assistant\/workspace\/conversations\/\w+\/tabs$/.test(url.pathname))
       return route.fulfill({
@@ -1045,6 +1052,36 @@ describe("Assistant on v2", () => {
         "Antwort von Berger prüfen",
         "Skontofrist Berger nachhaken",
       ]);
+      expect(errors).toEqual([]);
+      expect(unanswered).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+  test("1440: a result under Now unfolds in place with its preview, opens large and downloads from there, and folds again", async () => {
+    const { context, page, errors, unanswered } = await open(wide, "/app/assistant", { results: true });
+    try {
+      const panel = page.getByRole("complementary", { name: "Seitenpanel" });
+      const row = panel.locator(".gv-r__main", { hasText: "Rückfrage an Berger Küchen" });
+      expect(await row.getAttribute("aria-expanded")).toBe("false");
+      await row.click();
+      expect(await row.getAttribute("aria-expanded")).toBe("true");
+      const unfolded = panel.getByRole("listitem", { name: "Vorschau von Rückfrage an Berger Küchen" });
+      expect(await row.getAttribute("aria-controls")).toBe(await unfolded.getAttribute("id"));
+      // The preview is the file itself, loaded once the row unfolds.
+      await unfolded.getByText("Montage ist mit 6 Stunden").waitFor();
+      const download = unfolded.getByRole("link", { name: "Herunterladen" });
+      expect(await download.getAttribute("download")).toBe("Rueckfrage-Berger-Kuechen.eml");
+      expect(await download.getAttribute("href")).toContain("Rueckfrage-Berger-Kuechen.eml");
+      await settled(page);
+      await shoot(page, "1440-chat-panel-unfold");
+      expect(await layoutProblems(page)).toEqual([]);
+      // "Groß öffnen" is the way a click on the row went before: the file opens as a tab beside the chat.
+      await unfolded.getByRole("button", { name: "Groß öffnen" }).click();
+      await until(() => (new URL(page.url()).searchParams.get("workspace") ?? "").includes("Rueckfrage-Berger-Kuechen.eml"));
+      await row.click();
+      expect(await row.getAttribute("aria-expanded")).toBe("false");
+      expect(await unfolded.count()).toBe(0);
       expect(errors).toEqual([]);
       expect(unanswered).toEqual([]);
     } finally {
