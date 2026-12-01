@@ -521,7 +521,9 @@ overlapping timed entries retain their own overflow buttons.
 month, day, and week overflow opening. It replaces that list with the returned
 entries, including those absent from `events`; it does not change the grid.
 The popover shows list placeholders while loading and an error with Retry
-when loading fails. Closing aborts the signal and discards late answers;
+when loading fails. Long lists scroll inside the viewport while the date title
+stays visible. Tab reaches each entry; Escape returns to the overflow button
+that opened the list. Closing aborts the signal and discards late answers;
 opening again loads again, without a cache. The loader runs only in the
 browser when a list opens. Without it, overflow lists keep showing their
 supplied entries. Mobile-month keeps its link to the day agenda.

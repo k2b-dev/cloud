@@ -436,8 +436,8 @@ const crowded = Array.from({ length: 9 }, (_, index) => ({
 render(() => createComponent(Calendar, {
   view: "month", date: "2026-11-05", timeZone: "Europe/Berlin",
   range: overflowOptions.continuous ? { from: "2026-10-26", to: "2026-12-07" } : undefined,
-  omittedByDay: overflowOptions.omittedByDay, loadDay: overflowOptions.load ? window.calendarOverflowFixture.loadDay : undefined,
-  events: [...crowded, { id: "fair", title: "Fair", start: "2026-11-03", end: "2026-11-07", allDay: true, color: "emerald" }],
+  omittedByDay: overflowOptions.fullDay ? { ...overflowDayOmitted, ...overflowOptions.omittedByDay } : overflowOptions.omittedByDay, loadDay: overflowOptions.load ? window.calendarOverflowFixture.loadDay : undefined,
+  events: overflowOptions.fullDay ? overflowDaySnapshot : [...crowded, { id: "fair", title: "Fair", start: "2026-11-03", end: "2026-11-07", allDay: true, color: "emerald" }],
 }), document.getElementById("host"));
 `,
   },

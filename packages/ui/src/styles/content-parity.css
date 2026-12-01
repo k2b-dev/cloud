@@ -1516,6 +1516,44 @@
   min-width: 0;
 }
 
+.k2b-ui .k2b-calendar-popover:is([data-kind="day"], [data-kind="more"]) {
+  overflow: hidden;
+}
+
+.k2b-ui .k2b-calendar-popover:is([data-kind="day"], [data-kind="more"]):popover-open {
+  display: flex;
+  flex-direction: column;
+}
+
+.k2b-ui .k2b-calendar-popover:is([data-kind="day"], [data-kind="more"]) > .k2b-calendar-day-list {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.k2b-ui .k2b-calendar-popover:is([data-kind="day"], [data-kind="more"]) .k2b-calendar-day-list > :not(.k2b-calendar-day-list__events) {
+  flex-shrink: 0;
+}
+
+.k2b-ui .k2b-calendar-popover:is([data-kind="day"], [data-kind="more"]) .k2b-calendar-day-list__events {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.k2b-ui .k2b-calendar-popover:is([data-kind="day"], [data-kind="more"]) .k2b-calendar-day-list__events li {
+  flex-shrink: 0;
+}
+
+/* Keep the shared track visible with a mouse, including before WebKit paints an overflowing list. */
+@media (pointer: fine) and (forced-colors: none) {
+  @supports selector(::-webkit-scrollbar) {
+    .k2b-ui .k2b-calendar-popover:is([data-kind="day"], [data-kind="more"]) .k2b-calendar-day-list__events {
+      overflow-y: scroll;
+    }
+  }
+}
+
 .k2b-ui .k2b-calendar-day-list__title {
   margin: 0 0.25rem 0.5rem;
   font-size: 0.875rem;

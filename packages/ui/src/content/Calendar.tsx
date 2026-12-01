@@ -1413,7 +1413,7 @@ type MonthHandle = Pick<CalendarController, "quickCreate" | "createTarget"> & {
 };
 
 type MonthPopover =
-  | { kind: "day"; dayKey: string; anchor: HTMLElement }
+  | { kind: "day"; dayKey: string; anchor: HTMLElement; trigger?: HTMLElement }
   | { kind: "create"; range: MonthSelection; anchor: HTMLElement; create?: string };
 
 /** Room a bar keeps beside its title and date hint: padding, torn edge, gap, and an icon such as a task box or a flag. */
@@ -2145,10 +2145,14 @@ const MonthView = (props: {
   /** Whether the focus is in the popover, or fell to the page as it hid: only then does a close return it. */
   const focusInPopover = () => popoverElement?.contains(document.activeElement) || document.activeElement === document.body;
   const closePopover = (restoreFocus = true) => {
-    if (!popover()) return;
+    const current = popover();
+    if (!current) return;
     setPopover(null);
     setCreateActive(false);
-    if (restoreFocus) focusCell(rovingKey());
+    if (restoreFocus) {
+      if (current.kind === "day" && current.trigger?.isConnected) current.trigger.focus({ preventScroll: true });
+      else focusCell(rovingKey());
+    }
   };
   const popoverFocusable = () =>
     popoverElement?.querySelector<HTMLElement>("input,textarea,select,button,a[href],[tabindex]:not([tabindex='-1'])") ?? null;
@@ -2203,11 +2207,11 @@ const MonthView = (props: {
     }),
   );
   onCleanup(() => props.register?.(null));
-  const openDayList = (key: string) => {
+  const openDayList = (key: string, trigger?: HTMLElement) => {
     const anchor = cells.get(key);
     if (!anchor) return;
     setCreateActive(true);
-    setPopover({ kind: "day", dayKey: key, anchor });
+    setPopover({ kind: "day", dayKey: key, anchor, trigger });
   };
   /** A quiet quick create follows the selection; any other popover closes when the selection changes. */
   const followSelection = () => {
@@ -2244,7 +2248,11 @@ const MonthView = (props: {
     followSelection();
   };
   const onCellKeyDown = (event: KeyboardEvent, key: string) => {
-    if (event.target !== event.currentTarget || event.ctrlKey || event.metaKey || event.altKey) return;
+    const fromOverflow =
+      event.target instanceof Element &&
+      event.target.matches(".k2b-calendar-month__more") &&
+      ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(event.key);
+    if ((!fromOverflow && event.target !== event.currentTarget) || event.ctrlKey || event.metaKey || event.altKey) return;
     const current = popover();
     const quiet = current?.kind === "create" && !createActive();
     // The quiet quick create takes over once the person types or tabs into it. Space stays the grid's key for the day
@@ -2729,10 +2737,10 @@ const MonthView = (props: {
                           const current = popover();
                           return current?.kind === "day" && current.dayKey === key;
                         })()}
-                        onClick={() => {
+                        onClick={(event) => {
                           const current = popover();
                           if (current?.kind === "day" && current.dayKey === key) closePopover(false);
-                          else openDayList(key);
+                          else openDayList(key, event.currentTarget);
                         }}
                       >
                         {/* One text per count; the stylesheet shows the one for the cell's row count, and hidden texts name nothing. */}
@@ -2946,7 +2954,13 @@ const MonthView = (props: {
         data-kind={popover()?.kind}
         data-quiet={popover()?.kind === "create" && !createActive() ? "true" : undefined}
         onFocusIn={() => setCreateActive(true)}
-        onBeforeToggle={(event) => setPopoverOpen(event.newState === "open")}
+        onBeforeToggle={(event) => {
+          const current = popover();
+          if (event.newState === "closed" && current?.kind === "day" && popoverElement?.contains(document.activeElement)) {
+            current.trigger?.focus({ preventScroll: true });
+          }
+          setPopoverOpen(event.newState === "open");
+        }}
         onToggle={(event) => {
           // A late close of the popover that another opening already replaced keeps the new one. Focus returns to the
           // grid only from inside the popover, never from what a click outside it chose.

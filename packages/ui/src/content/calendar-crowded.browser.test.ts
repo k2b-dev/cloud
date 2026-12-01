@@ -52,7 +52,7 @@ events.push({
   attendees: [{ name: "Lea Berg" }, { name: "Jonas Hahn" }],
   links: [{ label: "Agenda", href: "https://example.org/agenda" }],
 });
-render(() => createComponent(Calendar, { view: options.view, date: "2026-11-05", events, timeZone: "Europe/Berlin", dayHours: overflowOptions.legacy ? undefined : [7, 21], range: overflowOptions.omittedByDay ? { from: "2026-11-05", to: "2026-11-09" } : undefined, omittedByDay: overflowOptions.omittedByDay, loadDay: overflowOptions.load ? window.calendarOverflowFixture.loadDay : undefined }), document.getElementById("host"));
+render(() => createComponent(Calendar, { view: options.view, date: "2026-11-05", events: overflowOptions.fullDay ? overflowDaySnapshot : events, timeZone: "Europe/Berlin", dayHours: overflowOptions.legacy ? undefined : [7, 21], range: overflowOptions.omittedByDay ? { from: "2026-11-05", to: "2026-11-09" } : undefined, omittedByDay: overflowOptions.fullDay ? { ...overflowDayOmitted, ...overflowOptions.omittedByDay } : overflowOptions.omittedByDay, loadDay: overflowOptions.load ? window.calendarOverflowFixture.loadDay : undefined }), document.getElementById("host"));
 `;
 const build = await Bun.build({
   entrypoints: [entry],
