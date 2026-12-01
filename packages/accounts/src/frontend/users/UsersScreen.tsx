@@ -150,10 +150,14 @@ export default function UsersScreen(props: UsersScreenProps) {
       return { source: params, entries: body.accounts, total: body.pagination.total, now: new Date().toISOString() };
     },
   });
-  // the server's rows are the first picture; a later load (filter, page, refetch) shows placeholders in the shape of the
-  // rows it replaces, so nothing moves when they come (#5101); a failed load shows Failed
+  // The server's rows are the first picture. A load for another filter or page shows placeholders in the shape of the
+  // rows it replaces, so nothing moves when they come (#5101); a refresh of the same rows keeps them, and an empty
+  // result keeps its empty state. A failed load shows Failed.
   const entries = () => (accounts.error() ? null : (accounts.data()?.entries ?? null));
-  const placeholders = () => (accounts.refreshing() ? { rows: Math.max(entries()?.length ?? 0, 1), lines: 2 as const } : undefined);
+  const placeholders = () => {
+    const shown = entries()?.length ?? 0;
+    return accounts.refreshing() && accounts.data()?.source !== source() && shown > 0 ? { rows: shown, lines: 2 as const } : undefined;
+  };
   const total = () => accounts.data()?.total ?? props.total;
   const now = () => new Date(accounts.data()?.now ?? props.now);
   const refreshing = () => accounts.refreshing() || accounts.loading();
