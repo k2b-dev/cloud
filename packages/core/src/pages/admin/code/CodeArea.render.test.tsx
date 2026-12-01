@@ -68,6 +68,29 @@ const text = (html: string) =>
     .replaceAll(" .", ".");
 const review = { sec: "approvals", id: data.FIXTURE_VERSIONS.rueckruf3 };
 
+test.each(["de", "en"])("%s: admin list distinguishes a manual automation pause from policy and revocation", (locale) => {
+  const page = text(
+    render({ sec: "code" }, "normal", locale, (area) => {
+      if (!area.codes || typeof area.codes === "string") throw new Error("Expected Code list");
+      const base = area.codes.items[0]!;
+      return {
+        ...area,
+        codes: {
+          ...area.codes,
+          items: [
+            { ...base, id: "c_manual", status: "paused", state: "paused", pauseReason: "manual", pausedByName: "Lea Muster" },
+            { ...base, id: "c_policy", status: "paused", state: "paused", pauseReason: "policy_changed", pausedByName: null },
+            { ...base, id: "c_revoke", status: "paused", state: "paused", pauseReason: "revoked", pausedByName: null },
+          ],
+        },
+      };
+    }),
+  );
+  expect(page).toContain(locale === "de" ? "Automationen pausiert (Lea Muster)" : "Automations paused (Lea Muster)");
+  expect(page).toContain(locale === "de" ? "Pausiert: Richtlinie" : "Paused: policy");
+  expect(page).toContain(locale === "de" ? "Pausiert: Freigabe widerrufen" : "Paused: approval revoked");
+});
+
 test("every section renders on v2: one workspace, no v1 frame, no loader in the first picture", () => {
   for (const sec of ["approvals", "code", "policy", "groups", "effective", "history", "cleanup", "databases", "limits", "runners"]) {
     const html = render({ sec });
@@ -223,9 +246,15 @@ test("all automations: filters in the address, owner, state and last run per row
     }),
   ).toBe("ein Ort in Mail, den du nicht öffnen darfst");
   const detail = text(render({ sec: "code", id: "c_rechn" }));
-  for (const value of ["In „Freigaben“ öffnen", "selbst freigegeben (einziger Admin)", "Letzte Läufe", "Pausieren", "Fehlgeschlagen"])
+  for (const value of [
+    "In „Freigaben“ öffnen",
+    "selbst freigegeben (einziger Admin)",
+    "Letzte Läufe",
+    "Automationen pausieren",
+    "Fehlgeschlagen",
+  ])
     expect(detail).toContain(value);
-  expect(text(render({ sec: "code", id: "c_woche" }))).toContain("Fortsetzen");
+  expect(text(render({ sec: "code", id: "c_woche" }))).toContain("Automationen fortsetzen");
   expect(text(render({ sec: "code" }, "empty"))).toContain("Sobald jemand eine Automation einreicht");
   const none = (area: AreaData): AreaData => ({ ...area, codes: { items: [], total: 0, owners: 0, nextCursor: null } });
   expect(text(render({ sec: "code", status: "deleting" }, "normal", "de", none))).toContain("Kein Code passt zu diesen Filtern");

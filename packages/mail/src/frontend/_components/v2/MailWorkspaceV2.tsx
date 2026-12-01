@@ -22,7 +22,6 @@ import {
 } from "@k2b/ui/v2";
 import { type Accessor, createComputed, createEffect, createMemo, createSignal, Match, on, Show, Switch } from "solid-js";
 import { apiClient } from "../../../api/client";
-import { mailFolderNames } from "../../../folder-names";
 import type { MailReceivedPerDay } from "../../../service/received-per-day";
 import type { MailListItem } from "../../../service/workspace";
 import { mailOverviewMessages } from "../../mail-overview-messages";
@@ -32,13 +31,13 @@ import type { MailSidebarMailbox } from "../MailSidebar";
 import { createMailSearchFilterMenu } from "../MailWorkspaceHead";
 import { getMailAction, type MailActionId, spamActionForConversation } from "../mail-actions";
 import { useMailCloudId } from "../mail-cloud-id";
+import { mailCodeEntry } from "../mail-code-entry";
 import { useMailContactDirectory } from "../mail-contact-directory-context";
 import { mailConversationRowMenuItems } from "../mail-conversation-menu";
 import { buildVisibleMailFolderTree, flattenMailFolderTree } from "../mail-folder-tree";
 import { mailListRowKey } from "../mail-list-projection";
 import { createMailboxManagement } from "../mail-mailbox-management";
 import type { MailboxPreferences } from "../mail-mailbox-preferences";
-import { orderMailboxes } from "../mail-mailbox-preferences";
 import { mailMailboxViewMessages } from "../mail-mailbox-view-messages";
 import { buildMailListHref, buildMailSearchHref, buildMailSelectionHref, mailRouteUrl } from "../mail-navigation";
 import { ListHero } from "./MailboxPort";
@@ -51,14 +50,10 @@ import MailScheduledListV2 from "./MailScheduledListV2";
 import { copyMailAsText, loadConversationMessages } from "./mail-copy-text-action";
 import { mailV2MenuEntries } from "./mail-v2-menu";
 import { mailV2Messages } from "./mail-v2-messages";
+import { mailV2NavFoot, mailV2NavItems } from "./mail-v2-nav";
 
 /** The head shows these views as tabs; the others wait under "More". */
 const HEAD_TABS = new Set(["all", "needs_action", "mine", "waiting"]);
-const PRIMARY_ROLES = ["inbox", "drafts", "sent"] as const;
-const SECONDARY_ROLES = new Set(["archive", "trash", "junk"]);
-
-const folderIcon = (role: string): string =>
-  ({ inbox: "inbox", drafts: "file-pencil", sent: "send", archive: "archive", trash: "trash", junk: "alert-octagon" })[role] ?? "folder";
 
 /**
  * Where the v2 rows stand in the DOM, for the controller's focus and keys. A row opens its conversation through its
@@ -268,83 +263,32 @@ export default function MailWorkspaceV2(props: {
     },
     contactDirectory,
   });
-  // A pinned mailbox wears its flag, as in the mockup.
-  const mailboxIcon = (id: string) => (props.shell.preferences.isPinned(id) ? "flag" : "mail");
   const navItems = createMemo((): NavItem[] => {
     const data = c().data;
-    const openId = data.mailbox.id;
-    const folders = c().listCounts().folders;
-    const atRoot = !data.folderId && !data.scheduledMode && !data.query && !data.activeView;
-    const folderItem = (folder: (typeof folders)[number]): NavItem => ({
-      label: mailFolderNames(locale())(folder),
-      icon: folderIcon(folder.role),
-      href: folder.selectable ? `/app/mail/${openId}?folder=${encodeURIComponent(folder.id)}` : undefined,
-      onNavigate: openView,
-      nested: true,
-      current: data.folderId === folder.id,
-      count:
-        folder.role === "drafts"
-          ? folder.total > 0
-            ? formatCount(folder.total)
-            : undefined
-          : folder.unread > 0
-            ? formatCount(folder.unread)
-            : undefined,
-    });
-    const tree = flattenMailFolderTree(buildVisibleMailFolderTree(folders))
-      .filter((entry) => !entry.hiddenByParent)
-      .map((entry) => entry.folder);
-    const primary = PRIMARY_ROLES.flatMap((role) => tree.filter((folder) => folder.role === role)).map(folderItem);
-    const outbox: NavItem[] = c().canWrite()
-      ? [
-          {
-            label: c().sidebarText().scheduled,
-            icon: "calendar-time",
-            href: `/app/mail/${openId}?scheduled=1`,
-            onNavigate: openView,
-            nested: true,
-            current: data.scheduledMode,
-            count: data.scheduledCount > 0 ? formatCount(data.scheduledCount) : undefined,
-          },
-        ]
-      : [];
-    const secondary = tree.filter((folder) => SECONDARY_ROLES.has(folder.role)).map(folderItem);
-    const own = tree.filter((folder) => !SECONDARY_ROLES.has(folder.role) && !(PRIMARY_ROLES as readonly string[]).includes(folder.role));
-    // Archive, bin and spam fold under "Mehr", as in v1's sidebar; the fold opens by itself while one of them is open.
-    const more: NavItem[] = secondary.length > 0 ? [{ label: c().sidebarText().more, nested: true, items: secondary }] : [];
-    const opened: NavItem[] = [
-      {
-        label: data.mailbox.name,
-        icon: mailboxIcon(data.mailbox.id),
-        href: `/app/mail/${openId}`,
-        onNavigate: props.shell.openMailbox,
-        current: atRoot,
-        menu: rowMenu(data.mailbox.id, data.mailbox.name),
+    return mailV2NavItems({
+      locale: locale(),
+      open: {
+        id: data.mailbox.id,
+        name: data.mailbox.name,
+        folders: flattenMailFolderTree(buildVisibleMailFolderTree(c().listCounts().folders))
+          .filter((entry) => !entry.hiddenByParent)
+          .map((entry) => entry.folder),
+        canWrite: c().canWrite(),
+        scheduledCount: data.scheduledCount,
+        current: {
+          root: !data.folderId && !data.scheduledMode && !data.query && !data.activeView,
+          folderId: data.folderId,
+          scheduled: data.scheduledMode,
+        },
       },
-      ...primary.slice(0, 2),
-      ...outbox,
-      ...primary.slice(2),
-      ...more,
-      ...own.map(folderItem),
-    ];
-    const ordered = orderMailboxes(props.shell.mailboxes, props.shell.preferences.pinnedMailboxIds());
-    const visible = ordered.filter((mailbox) => mailbox.id === openId || !props.shell.preferences.isHidden(mailbox.id));
-    if (!visible.some((mailbox) => mailbox.id === openId)) return opened;
-    return visible.flatMap((mailbox) =>
-      mailbox.id === openId
-        ? opened
-        : [
-            {
-              label: mailbox.name,
-              icon: mailboxIcon(mailbox.id),
-              href: `/app/mail/${mailbox.id}`,
-              onNavigate: props.shell.openMailbox,
-              menu: rowMenu(mailbox.id, mailbox.name),
-            } satisfies NavItem,
-          ],
-    );
+      mailboxes: props.shell.mailboxes,
+      preferences: props.shell.preferences,
+      labels: { scheduled: c().sidebarText().scheduled, more: c().sidebarText().more },
+      openView,
+      openMailbox: props.shell.openMailbox,
+      rowMenu,
+    });
   });
-  const hiddenCount = () => props.shell.mailboxes.filter((mailbox) => props.shell.preferences.isHidden(mailbox.id)).length;
   // The sidebar's entries, also in the shell's phone menu ("Mail ⌄"), where the sidebar gives way.
   const navGroups = createMemo((): NavGroup[] => [
     {
@@ -373,27 +317,23 @@ export default function MailWorkspaceV2(props: {
       items: navItems(),
     },
   ]);
-  // Hidden mailboxes fold into one quiet entry at the foot, as in v1's sidebar: it opens them below itself.
-  const navFoot = createMemo((): NavItem[] | undefined => {
-    if (hiddenCount() === 0) return undefined;
-    const hidden = orderMailboxes(props.shell.mailboxes, props.shell.preferences.pinnedMailboxIds()).filter(
-      (mailbox) => mailbox.id !== c().data.mailbox.id && props.shell.preferences.isHidden(mailbox.id),
-    );
-    return [
-      {
-        label: text().hidden({ count: hiddenCount() }),
-        items: hidden.map(
-          (mailbox): NavItem => ({
-            label: mailbox.name,
-            icon: "mail",
-            href: `/app/mail/${mailbox.id}`,
-            onNavigate: props.shell.openMailbox,
-            menu: rowMenu(mailbox.id, mailbox.name),
-          }),
-        ),
-      },
-    ];
-  });
+  // The open mailbox's Code (administrators always, others once Core said they may see it), then the hidden mailboxes.
+  const navFoot = createMemo(() =>
+    mailV2NavFoot({
+      open: { id: c().data.mailbox.id, name: c().data.mailbox.name },
+      code: mailCodeEntry({
+        mailboxAdmin: c().canAdmin() && !c().assignedOnly(),
+        attention: c().data.codeAttention ?? null,
+        active: false,
+      }),
+      codeLabel: text().codeOf({ name: c().data.mailbox.name }),
+      mailboxes: props.shell.mailboxes,
+      preferences: props.shell.preferences,
+      hiddenLabel: (count) => text().hidden({ count }),
+      openMailbox: props.shell.openMailbox,
+      rowMenu,
+    }),
+  );
 
   // ── Head ───────────────────────────────────────────────────────────────────────────────────────────────────────
   const tabs = createMemo((): Tab[] => {

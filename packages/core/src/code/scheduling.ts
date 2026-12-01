@@ -261,8 +261,9 @@ export async function claimCodeRuns(
     // At most the configured slots are examined. Fairness is per Code, including Codes of the same owner.
     for (let index = 0; index < slots; index++) {
       const [candidate] = await db<{ id: string }[]>`
-        SELECT c.id FROM code.codes c WHERE c.state='active'
+        SELECT c.id FROM code.codes c WHERE (c.state='active' OR (c.state='paused' AND c.pause_reason='manual'))
         AND EXISTS(SELECT 1 FROM code.runs r WHERE r.code_id=c.id AND r.state='queued'
+          AND (c.state='active' OR r.trigger='path')
           AND r.version_id=c.active_version_id AND (r.deadline_at IS NULL OR r.deadline_at>clock_timestamp())
           AND (r.event_subject_key IS NULL OR NOT EXISTS(SELECT 1 FROM code.runs earlier WHERE earlier.code_id=r.code_id
             AND earlier.event_subject_key IS NOT NULL AND earlier.input->'place'=r.input->'place'
@@ -306,6 +307,7 @@ export async function claimCodeRuns(
       // Envelope places also match runs admitted before rollout with event-qualified ordering keys.
       const [run] = await db<ClaimedRun[]>`WITH next AS (
         SELECT r.id FROM code.runs r WHERE r.code_id=${code.id} AND r.version_id=${code.activeVersionId}::uuid AND r.state='queued'
+        AND (${code.state}='active' OR r.trigger='path')
         AND (r.deadline_at IS NULL OR r.deadline_at>clock_timestamp())
         AND (r.event_subject_key IS NULL OR NOT EXISTS(SELECT 1 FROM code.runs earlier WHERE earlier.code_id=r.code_id
           AND earlier.event_subject_key IS NOT NULL AND earlier.input->'place'=r.input->'place'
@@ -354,10 +356,11 @@ export async function codeRunnerLease(
     await stopClaimedRun(run, "failed", "code_route_account_required");
     return null;
   }
-  let check = code ? options.ownerChecks?.get(code.id) : undefined;
+  const ownerCheckKey = `${run.code_id}:${run.trigger === "path" ? "path" : "automation"}`;
+  let check = code ? options.ownerChecks?.get(ownerCheckKey) : undefined;
   if (code && !check) {
-    check = checkCodeOwnerBeforeRun(code, signal);
-    options.ownerChecks?.set(code.id, check);
+    check = checkCodeOwnerBeforeRun(code, signal, run.trigger);
+    options.ownerChecks?.set(ownerCheckKey, check);
   }
   if (!code || !(await check)) {
     const current = await findCode(run.code_id);
@@ -503,7 +506,10 @@ export async function reconcileCodeRuns(): Promise<void> {
       { id: string; generation: number }[]
     >`UPDATE code.runs r SET state='failed',outcome=CASE WHEN r.deadline_at<=clock_timestamp() THEN 'wall_clock_limit' ELSE 'code_not_active' END,ended_at=clock_timestamp()
       WHERE r.id IN(SELECT q.id FROM code.runs q JOIN code.codes c ON c.id=q.code_id WHERE q.state='queued'
-        AND ((c.state<>'active' AND NOT(q.trigger='event' AND q.generation=0)) OR q.version_id IS DISTINCT FROM c.active_version_id OR q.deadline_at<=clock_timestamp())
+        AND ((c.state<>'active' AND NOT(q.trigger='event' AND q.generation=0
+            AND NOT(c.state='paused' AND c.pause_reason IS NOT DISTINCT FROM 'manual'))
+          AND NOT(q.trigger='path' AND c.state='paused' AND c.pause_reason IS NOT DISTINCT FROM 'manual'))
+          OR q.version_id IS DISTINCT FROM c.active_version_id OR q.deadline_at<=clock_timestamp())
         ORDER BY q.created_at,q.id LIMIT 100 FOR UPDATE OF q SKIP LOCKED) RETURNING r.id,r.generation`;
     for (const run of stopped) await persistCodeOutput(run.id, db, run.generation);
     // Periodic outbox repair covers queue retention, delivery exhaustion and a ticket consumed while all Codes were busy.

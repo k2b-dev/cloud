@@ -326,7 +326,7 @@ databaseSuite()("Administration › Code: statements per first view and the inde
     expect(starts("decided")).toEqual([area, "SELECT v.code_id,d.version_id,v.number,c.title,d"]);
     expect(starts("automations")).toEqual([
       area,
-      "SELECT * FROM (SELECT b.*,CASE WHEN b.state='del",
+      "SELECT * FROM (SELECT b.*,CASE WHEN b.state IN (",
       "SELECT count(*)::int AS total, count(DISTINCT CO",
     ]);
     // The audit page reads its count and its rows in parallel (`audit.list`), so that pair is compared as a set.
@@ -351,6 +351,17 @@ databaseSuite()("Administration › Code: statements per first view and the inde
       "COMMIT",
     ]);
   }, 120_000);
+
+  test("a manually paused Code stays paused in the list while its newer version waits for approval", async () => {
+    await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id='c_pins01'`;
+    try {
+      const data = await (await load({ sec: "code" }))();
+      if (!data.codes || typeof data.codes === "string") throw new Error("Code list unavailable");
+      expect(data.codes.items.find((code) => code.id === "c_pins01")).toMatchObject({ status: "paused", pauseReason: "manual" });
+    } finally {
+      await sql`UPDATE code.codes SET state='active',pause_reason=NULL WHERE id='c_pins01'`;
+    }
+  });
 
   test("the lists cost the same statements with more rows and more people", async () => {
     const meter = await meterSql();
@@ -488,7 +499,7 @@ databaseSuite()("Administration › Code: statements per first view and the inde
           LEFT JOIN auth.users o ON o.id=c.owner_user_id
         ORDER BY d.decided_at DESC,d.version_id DESC LIMIT 20`),
       automations:
-        explain(sql`EXPLAIN (ANALYZE, FORMAT JSON) SELECT * FROM (SELECT b.*,CASE WHEN b.state='deleting' THEN 'deleting' WHEN b.waiting THEN 'waiting' ELSE b.state END AS status
+        explain(sql`EXPLAIN (ANALYZE, FORMAT JSON) SELECT * FROM (SELECT b.*,CASE WHEN b.state IN ('deleting','paused') THEN b.state WHEN b.waiting THEN 'waiting' ELSE b.state END AS status
         FROM (SELECT c.id,c.title,c.state,c.owner_kind,c.owner_user_id,c.owner_type,c.owner_id,c.owner_app_id,
           COALESCE(NULLIF(u.display_name,''),u.uid) AS owner_name,
           EXISTS(SELECT 1 FROM code.version_submissions s JOIN approvals.requests r ON r.id=s.approval_id

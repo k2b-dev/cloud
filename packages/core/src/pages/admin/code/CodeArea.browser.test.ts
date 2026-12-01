@@ -387,15 +387,15 @@ test("an approved version's approval is taken back after asking, for exactly tha
 
 test("a Cloud admin pauses any automation from its detail, and a refused resume says why", async () => {
   await goto("sec=code&id=c_rechn");
-  await button("Pausieren").click();
+  await button("Automationen pausieren").click();
   await Promise.all([
     page.waitForEvent("load"),
-    page.getByRole("alertdialog").or(page.getByRole("dialog")).getByRole("button", { name: "Pausieren" }).click(),
+    page.getByRole("alertdialog").or(page.getByRole("dialog")).getByRole("button", { name: "Automationen pausieren" }).click(),
   ]);
   expect(fixture.requests).toEqual([{ path: "pause", body: { codeId: "c_rechn", paused: true } }]);
   await goto("sec=code&id=c_woche&state=savefail");
-  await button("Fortsetzen").click();
-  await page.getByRole("alertdialog").or(page.getByRole("dialog")).getByRole("button", { name: "Fortsetzen" }).click();
+  await button("Automationen fortsetzen").click();
+  await page.getByRole("alertdialog").or(page.getByRole("dialog")).getByRole("button", { name: "Automationen fortsetzen" }).click();
   await main().getByText("braucht unter der aktuellen Richtlinie eine neue Freigabe", { exact: false }).waitFor();
 });
 
