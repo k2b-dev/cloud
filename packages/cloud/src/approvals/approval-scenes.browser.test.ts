@@ -783,8 +783,7 @@ describe("Approval scenes", () => {
           })),
         );
         for (const look of looks) {
-          // the head line "Freigabe · Code" adds its 18 px in every state
-          expect(look).toMatchObject({ height: width === 390 ? 174 : 82, radius: "12px", shadow: "none", sentence: "14px", boxes: 0 });
+          expect(look).toMatchObject({ height: width === 390 ? 156 : 64, radius: "12px", shadow: "none", sentence: "14px", boxes: 0 });
           expect(look.actions).toBeLessThanOrEqual(2);
         }
         expect(await frames.first().getByRole("link", { name: "Alles ansehen" }).getAttribute("href")).toBe("/app/code/info");

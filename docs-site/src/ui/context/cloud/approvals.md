@@ -60,8 +60,9 @@ with its own data. The frame knows no Capability:
 
 - `locale`, `state` (`open`, `sending`, `decided`, `expired`, `loading`) and
   `mode` (`approve`, `edit`) describe the current interaction.
-- `source` names the app in the head and for accessibility; `expires`, when
-  set, says at the end of the head when the request expires. `status` supplies state metadata;
+- `source` names the app for accessibility. `head` adds the line above the
+  sentence that `ApprovalCard` always shows (**Freigabe · Grids**), with
+  `expires` at its end; without it the frame keeps the pause row's form. `status` supplies state metadata;
   the visible `sentence` says the state once, without a separate state label.
 - `sentence` accepts plain text or `ActionText`. Chips become their full text
   in the summary. `reason.text` is the quiet line, with `quietTitle` when its
