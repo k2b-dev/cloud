@@ -31,7 +31,7 @@ import { openCalendarGoTo, openCalendarShortcuts } from "./calendar-dialogs";
 import { type CalendarDetailState, CalendarEventDetail } from "./calendar-event-detail";
 import { layoutCalendarIntervals } from "./calendar-event-layout";
 import { useCalendarMessages } from "./calendar-messages";
-import { fitMonthWeek, layoutMonthWeek, monthLaneCapacity } from "./calendar-month-layout";
+import { layoutMonthWeek, MONTH_LANE_GAP_REM, MONTH_LANE_REM, planMonthWeek } from "./calendar-month-layout";
 import {
   MONTH_LOAD_AHEAD_ROWS,
   MONTH_ROW_BLOCK,
@@ -1468,11 +1468,6 @@ type MonthPopover =
   | { kind: "day"; dayKey: string; anchor: HTMLElement }
   | { kind: "create"; range: MonthSelection; anchor: HTMLElement; create?: string };
 
-/** Lane height and gap of the month entries, in rem; the stylesheet reads both from the grid's custom properties. */
-const MONTH_LANE_REM = 1.25;
-const MONTH_LANE_GAP_REM = 0.125;
-/** Rows drawn before the browser has measured the cells, as in the server response. */
-const MONTH_DEFAULT_LANES = 3;
 /** Room a bar keeps beside its title and date hint: padding, torn edge, gap, and an icon such as a task box or a flag. */
 const MONTH_HINT_SLACK_REM = 2.25;
 
@@ -1564,7 +1559,6 @@ const MonthView = (props: {
   const weekendColumn = (index: number) => isWeekendColumn(index, dateConfig().firstDayOfWeek ?? 1, dateConfig().locale);
   const todayKey = createMemo(() => calendar.formatDateKey(props.now, dateConfig()));
   const items = createMemo(() => monthItems(props.events));
-  const [capacities, setCapacities] = createSignal<number[]>([]);
   const [cellWidth, setCellWidth] = createSignal(0);
   const [barFont, setBarFont] = createSignal("");
   const [anchorKey, setAnchorKey] = createSignal<string | null>(null);
@@ -2542,32 +2536,17 @@ const MonthView = (props: {
     });
   };
 
-  // Each week row measures the room below its day numbers; the rows only resize with the grid, never with content.
+  // The first cell measures its width for the date hints of bars; how many rows a cell draws is the stylesheet's.
   let observer: ResizeObserver | undefined;
-  const lanesOf = new WeakMap<Element, number>();
-  const measure = (element: Element, week: number) => {
-    const style = getComputedStyle(element);
+  const measure = (element: Element) => {
     const rootSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-    const capacity = monthLaneCapacity(element.clientHeight, MONTH_LANE_REM * rootSize, MONTH_LANE_GAP_REM * rootSize);
-    setCapacities((current) => {
-      if (current[week] === capacity) return current;
-      const next = [...current];
-      next[week] = capacity;
-      return next;
-    });
-    if (week === 0) {
-      setCellWidth(element.clientWidth);
-      setBarFont(`600 ${0.6875 * rootSize}px ${style.fontFamily}`);
-    }
+    setCellWidth(element.clientWidth);
+    setBarFont(`600 ${0.6875 * rootSize}px ${getComputedStyle(element).fontFamily}`);
   };
-  const observeLanes = (element: HTMLElement, week: number) => {
-    lanesOf.set(element, week);
+  const observeWidth = (element: HTMLElement) => {
     if (typeof ResizeObserver === "undefined") return;
     observer ??= new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const index = lanesOf.get(entry.target);
-        if (index !== undefined) measure(entry.target, index);
-      }
+      for (const entry of entries) measure(entry.target);
     });
     observer.observe(element);
     onCleanup(() => observer?.unobserve(element));
@@ -2632,9 +2611,7 @@ const MonthView = (props: {
         items().map((item) => ({ item, firstKey: item.firstKey, lastKey: item.lastKey, bar: item.bar })),
       ),
     );
-    // The continuous rows are all as high as the first, so they share its measured capacity.
-    const capacity = () => capacities()[continuous() ? 0 : weekIndex()] ?? MONTH_DEFAULT_LANES;
-    const fit = createMemo(() => fitMonthWeek(layout(), capacity()));
+    const plan = createMemo(() => planMonthWeek(layout()));
     const weekHref = () => viewHref(week()[0]!.key, "week");
     const weekNumber = () => zonedWeekNumber(week()[0]!.day, dateConfig());
     return (
@@ -2688,8 +2665,8 @@ const MonthView = (props: {
             const dayBadge = props.owner.dayBadges?.[key];
             const sameMonth = () => calendar.isSameMonth(day, continuous() ? parseKey(focusMonthKey()) : props.date, dateConfig());
             const label = dayLabel(day);
-            const bars = createMemo(() => fit().bars.filter((bar) => bar.startColumn === column()));
-            const cell = () => fit().cells[column()] ?? { top: 0, shown: [], hidden: 0 };
+            const bars = createMemo(() => plan().bars.filter((bar) => bar.startColumn === column()));
+            const cell = () => plan().cells[column()] ?? { singles: [], more: null };
             return (
               <div
                 ref={(element) => {
@@ -2745,7 +2722,7 @@ const MonthView = (props: {
                 <div
                   class="k2b-calendar-month__lanes"
                   ref={(element) => {
-                    if (column() === 0) observeLanes(element, continuous() ? 0 : weekIndex());
+                    if (column() === 0) observeWidth(element);
                   }}
                 >
                   <For each={bars()}>
@@ -2764,7 +2741,7 @@ const MonthView = (props: {
                       return (
                         <div
                           class="k2b-calendar-month__segment"
-                          style={{ "--k2b-calendar-span": String(span), "--k2b-calendar-row": String(bar.lane) }}
+                          style={{ ...bar.style, "--k2b-calendar-span": String(span) }}
                           data-bar="true"
                           data-linked={linkedItem() === bar.item.key && bar.item.firstKey !== bar.item.lastKey ? "true" : undefined}
                           data-continues-before={bar.continuesBefore ? "true" : undefined}
@@ -2793,12 +2770,9 @@ const MonthView = (props: {
                       );
                     }}
                   </For>
-                  <For each={cell().shown}>
-                    {(item, index) => (
-                      <div
-                        class="k2b-calendar-month__segment"
-                        style={{ "--k2b-calendar-span": "1", "--k2b-calendar-row": String(cell().top + index()) }}
-                      >
+                  <For each={cell().singles}>
+                    {({ item, style }) => (
+                      <div class="k2b-calendar-month__segment" style={{ ...style, "--k2b-calendar-span": "1" }}>
                         <EventChip
                           event={item.event}
                           owner={props.owner}
@@ -2813,27 +2787,40 @@ const MonthView = (props: {
                       </div>
                     )}
                   </For>
-                  <Show when={cell().hidden > 0}>
-                    <button
-                      type="button"
-                      class="k2b-calendar-month__more"
-                      tabIndex={-1}
-                      style={{ "--k2b-calendar-row": String(cell().top + cell().shown.length) }}
-                      aria-label={calendarMessages().calendarMoreEventsOn({ count: cell().hidden, label })}
-                      aria-haspopup="dialog"
-                      aria-expanded={(() => {
-                        const current = popover();
-                        return current?.kind === "day" && current.dayKey === key;
-                      })()}
-                      onClick={() => {
-                        const current = popover();
-                        if (current?.kind === "day" && current.dayKey === key) closePopover(false);
-                        else openDayList(key);
-                      }}
-                    >
-                      <span class="k2b-calendar-month__more-long">{calendarMessages().calendarMoreEvents({ count: cell().hidden })}</span>
-                      <span class="k2b-calendar-month__more-short">+{cell().hidden}</span>
-                    </button>
+                  <Show when={cell().more}>
+                    {(more) => (
+                      <button
+                        type="button"
+                        class="k2b-calendar-month__more"
+                        tabIndex={-1}
+                        style={more().style}
+                        aria-haspopup="dialog"
+                        aria-expanded={(() => {
+                          const current = popover();
+                          return current?.kind === "day" && current.dayKey === key;
+                        })()}
+                        onClick={() => {
+                          const current = popover();
+                          if (current?.kind === "day" && current.dayKey === key) closePopover(false);
+                          else openDayList(key);
+                        }}
+                      >
+                        {/* One text per count; the stylesheet shows the one for the cell's row count, and hidden texts name nothing. */}
+                        <For each={more().counts}>
+                          {(group) => (
+                            <span class="k2b-calendar-month__more-count" style={group.style}>
+                              <span class="k2b-calendar-month__more-long" aria-hidden="true">
+                                {calendarMessages().calendarMoreEvents({ count: group.count })}
+                              </span>
+                              <span class="k2b-calendar-month__more-short" aria-hidden="true">
+                                +{group.count}
+                              </span>
+                              <span class="k2b-sr-only">{calendarMessages().calendarMoreEventsOn({ count: group.count, label })}</span>
+                            </span>
+                          )}
+                        </For>
+                      </button>
+                    )}
                   </Show>
                 </div>
               </div>
