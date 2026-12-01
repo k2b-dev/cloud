@@ -2,16 +2,7 @@
 # This list only shrinks and must be empty to close #5080.
 # The rule never raises counts or adds entries.
 # `bun scripts/check.ts v2-data-pattern --fix` lowers or removes entries whose findings are gone.
-packages/accounts/src/frontend/notifications/NotificationScreen.tsx | 2
-packages/accounts/src/frontend/requests/RequestsScreen.tsx | 1
 packages/accounts/src/frontend/service-accounts/ApiKeysSection.tsx | 1
-packages/accounts/src/frontend/service-accounts/MachineKeyDialog.tsx | 1
-packages/accounts/src/frontend/service-accounts/credential-dialogs.tsx | 1
-packages/accounts/src/frontend/users/UsersScreen.tsx | 1
-packages/accounts/src/frontend/users/detail/pair-cloud-app.tsx | 1
-packages/accounts/src/frontend/users/detail/user-dialogs.tsx | 4
-packages/accounts/src/frontend/users/new/DenyRequestDialog.tsx | 1
-packages/accounts/src/frontend/users/new/NewUserScreen.tsx | 1
 packages/cloud/src/ssr/code-page/v2/CodeProject.tsx | 1
 packages/core/src/pages/admin/_area/CacheSection.tsx | 1
 packages/core/src/pages/admin/_area/LegacySection.tsx | 1

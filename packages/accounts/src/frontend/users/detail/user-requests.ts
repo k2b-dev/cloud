@@ -57,15 +57,18 @@ export const removeMembership = async (groupId: string, userId: string, t: Accou
   await showAccountActionNotice({ action: "group.member.remove", id: groupId, relatedId: userId }, t);
 };
 
-export const addMembership = async (groupId: string, userId: string, t: AccountsMessages) => {
-  await taken(await apiClient.groups[":id"].members.$post({ param: { id: groupId }, json: { type: "user", id: userId } }), t.addUserFailed);
+export const addMembership = async (groupId: string, userId: string, t: AccountsMessages, signal?: AbortSignal) => {
+  await taken(
+    await apiClient.groups[":id"].members.$post({ param: { id: groupId }, json: { type: "user", id: userId } }, { init: { signal } }),
+    t.addUserFailed,
+  );
   await showAccountActionNotice({ action: "group.member.add", id: groupId, relatedId: userId }, t);
 };
 
 export type UserEdit = { givenname: string; sn: string; displayName: string; mail?: string | null; ipa?: { phone?: string } };
 
-export const editUser = async (user: User, edit: UserEdit, t: AccountsMessages) => {
-  await taken(await apiClient.users[":id"].$patch({ param: { id: user.id }, json: edit }), t.updateUserFailed);
+export const editUser = async (user: User, edit: UserEdit, t: AccountsMessages, signal?: AbortSignal) => {
+  await taken(await apiClient.users[":id"].$patch({ param: { id: user.id }, json: edit }, { init: { signal } }), t.updateUserFailed);
   const email = edit.mail === undefined ? user.mail : edit.mail;
   await showAccountActionNotice(
     { action: "user.update", ...noticeOf(user), email: email ?? "", firstName: edit.givenname, lastName: edit.sn },
@@ -74,8 +77,11 @@ export const editUser = async (user: User, edit: UserEdit, t: AccountsMessages) 
 };
 
 /** `null` lets the account never expire. */
-export const setExpiry = async (user: User, expiryDate: string | null, t: AccountsMessages) => {
-  await taken(await apiClient.users[":id"].expiry.$put({ param: { id: user.id }, json: { expiryDate } }), t.setExpiryFailed);
+export const setExpiry = async (user: User, expiryDate: string | null, t: AccountsMessages, signal?: AbortSignal) => {
+  await taken(
+    await apiClient.users[":id"].expiry.$put({ param: { id: user.id }, json: { expiryDate } }, { init: { signal } }),
+    t.setExpiryFailed,
+  );
   await showAccountActionNotice({ action: "user.expiry", ...noticeOf(user) }, t);
 };
 
@@ -156,13 +162,22 @@ export const toSafeParagraphHtml = (value: string): string =>
     .join("");
 
 /** The server's sentence about the sent notification. */
-export const notifyUser = async (user: User, subject: string, content: string, t: AccountsMessages): Promise<string | null> =>
+export const notifyUser = async (
+  user: User,
+  subject: string,
+  content: string,
+  t: AccountsMessages,
+  signal?: AbortSignal,
+): Promise<string | null> =>
   messageOf(
     await taken(
-      await apiClient.users[":id"].notifications.$post({
-        param: { id: user.id },
-        json: { subject, rawHtml: toSafeParagraphHtml(content) },
-      }),
+      await apiClient.users[":id"].notifications.$post(
+        {
+          param: { id: user.id },
+          json: { subject, rawHtml: toSafeParagraphHtml(content) },
+        },
+        { init: { signal } },
+      ),
       t.notifyFailed,
     ),
   );
