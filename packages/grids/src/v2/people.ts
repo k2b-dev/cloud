@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { codeAccountPresenter } from "@k2b/cloud/server";
 
 /** Who did something in a base, as the engine stores it: `account:<user id>` or `service_account:<id>`. */
 export type V2Person = {
@@ -29,16 +30,34 @@ export async function people(ids: Iterable<string>): Promise<Map<string, V2Perso
     .filter((id) => UUID.test(id));
   const found = new Map<string, V2Person>();
   if (users.length || accounts.length) {
-    const rows = await sql<{ id: string; name: string | null; kind: string; avatar_hash: string | null }[]>`
-      SELECT 'account:' || id::text AS id, coalesce(nullif(display_name, ''), uid) AS name, 'user' AS kind, avatar_hash
+    const rows = await sql<
+      {
+        id: string;
+        name: string | null;
+        kind: string;
+        avatar_hash: string | null;
+        account_name: string | null;
+        title: string | null;
+        status: string | null;
+      }[]
+    >`
+      SELECT 'account:' || id::text AS id, coalesce(nullif(display_name, ''), uid) AS name, 'user' AS kind, avatar_hash,
+        NULL AS account_name, NULL AS title, NULL AS status
       FROM auth.users WHERE id = ANY(${users}::uuid[])
       UNION ALL
-      SELECT 'service_account:' || id::text AS id, coalesce(nullif(title, ''), name) AS name, kind, NULL AS avatar_hash
+      SELECT 'service_account:' || id::text AS id, coalesce(nullif(title, ''), name) AS name, kind, NULL AS avatar_hash,
+        name AS account_name, title, status
       FROM auth.service_accounts WHERE id = ANY(${accounts}::uuid[])`;
+    // A Code account is named as the platform names it to someone who does not manage its owner: never by a title
+    // that could name a resource the viewer cannot see.
+    const presentCode = codeAccountPresenter({});
     for (const row of rows)
       found.set(row.id, {
         id: row.id,
-        name: row.name ?? row.id,
+        name:
+          row.kind === "code"
+            ? (await presentCode({ name: row.account_name ?? "", title: row.title, status: row.status ?? undefined })).displayName
+            : (row.name ?? row.id),
         kind: row.kind === "user" ? "user" : row.kind === "code" ? "code" : "service_account",
         ...(row.avatar_hash ? { avatarHash: row.avatar_hash } : {}),
       });

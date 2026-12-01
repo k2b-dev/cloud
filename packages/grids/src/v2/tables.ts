@@ -1,11 +1,13 @@
+import { sql } from "@k2b/cloud";
+import { hasPermission, lockAccessMutationAuthority } from "@k2b/cloud/server";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { GridsBase } from "../engine/base";
 import type { BaseSchema, Table } from "../engine/model";
 import { applySchema, previewSchema, type SchemaPreview, type SchemaStep, schemaVersions } from "../engine/schema-change";
 import { GridsDbError } from "../engine/store";
 import type { Field as UiField } from "../frontend/v2/model";
-import type { BaseCaller } from "./access";
-import { openBase } from "./bases";
+import { type BaseCaller, basePermission } from "./access";
+import { cleanBaseBackups, openBase, openEngine } from "./bases";
 import { actorIdOf, people, type V2Person } from "./people";
 import { baseBytes } from "./platform-store";
 import { fieldsOfTable, identifierOf, type MapIssue, withTableFields } from "./schema-map";
@@ -141,17 +143,31 @@ export const previewFields = async (
 
 /** One schema change of the whole base; Manage is required. A destructive change takes the base's backup first. */
 async function change(baseId: string, caller: BaseCaller, version: number, next: (schema: BaseSchema) => Result<BaseSchema>) {
-  const opened = await openBase(baseId, caller, "admin");
-  if (!opened.ok) return opened;
-  const base = opened.data;
-  if (base.schema.version !== version) return refused(new GridsDbError("changed", "changed"));
-  const schema = next(base.schema);
-  if (!schema.ok) return schema;
+  let attempted = false;
   try {
-    await applySchema(base, engineActor(caller), schema.data, { expectVersion: version, backupName: `v${version + 1}` });
-    return ok(base);
+    return await sql.begin(async (tx): Promise<Result<GridsBase>> => {
+      // As for every grant: the caller's standing is locked first, then the base; Manage is checked under both, so a
+      // grant revoked while this change waited for the base counts. One change of a base at a time.
+      if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
+      const [row] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${baseId}::uuid FOR UPDATE`;
+      const permission = row ? await basePermission(baseId, caller, tx) : "none";
+      if (!row || permission === "none") return fail(err.notFound("Base"));
+      if (!hasPermission(permission, "admin")) return fail(err.forbidden("This needs Manage."));
+      const opened = await openEngine(baseId);
+      if (!opened.ok) return opened;
+      const base = opened.data;
+      if (base.schema.version !== version) return refused(new GridsDbError("changed", "changed"));
+      const schema = next(base.schema);
+      if (!schema.ok) return schema;
+      attempted = true;
+      await applySchema(base, engineActor(caller), schema.data, { expectVersion: version, backupName: `v${version + 1}` });
+      return ok(base);
+    });
   } catch (error) {
     return refused(error);
+  } finally {
+    // Whatever came of it, every change (also one that removed nothing) leaves the base with one backup.
+    if (attempted) await cleanBaseBackups(baseId);
   }
 }
 
