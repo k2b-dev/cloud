@@ -1,24 +1,43 @@
 import { appApproval } from "@k2b/cloud/browser/app-approval";
 import { AppPairingConfirmResultSchema, AppPairingInspectionSchema, AppPairingPayloadSchema } from "@k2b/cloud/contracts";
 import { qr } from "@k2b/stdlib/qr";
-import { Band, Bar, Button, Canvas, Dialog, Notice, Text, useLocale, useToast } from "@k2b/ui/v2";
+import { Button, Notice, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { z } from "zod";
+import {
+  VisitAction,
+  VisitCode,
+  VisitEmphasis,
+  VisitGap,
+  VisitInfo,
+  VisitNote,
+  VisitQr,
+  VisitQuiet,
+  VisitSteps,
+  VisitTask,
+} from "../visitor.port";
 import { ApprovalError, approvalApi, approvalRequestOptions, checked, parsed, pollApproval } from "./client";
 import ApprovalFeedback from "./FeedbackV2";
-import { InstallLink } from "./InstallApp";
 import { appApprovalMessages } from "./messages";
 
 const ResumeSchema = z.object({
   pairingId: z.string().uuid(),
   expiresAt: z.string().datetime(),
 });
+/**
+ * Pairing a device with the sign-in app, as its own page in the Empfang frame (cloud-dev/core-besucherseiten-v2,
+ * motifs 15 and 16): installing the app, the QR code and link for it, then comparing the code. Leaving it cancels a
+ * pairing under way; a reload resumes it.
+ */
 export default function Pairing(props: {
   userId: string;
   actorId: string;
   name: string;
   appOrigin: string;
+  /** The pairing's own page: identity confirmation comes back here. */
   returnTo: string;
+  /** Where leaving the pairing leads, such as the security page. */
+  leaveTo: string;
   /** Show how to install the sign-in app before a new pairing starts. */
   install?: boolean;
   onClose: () => void;
@@ -26,7 +45,6 @@ export default function Pairing(props: {
   const locale = useLocale();
   const t = () => appApprovalMessages.resolve([locale()]).t;
   const toast = useToast();
-  const [open, setOpen] = createSignal(true);
   const [reference, setReference] = createSignal<z.infer<typeof ResumeSchema>>();
   const [link, setLink] = createSignal("");
   const [inspection, setInspection] = createSignal<z.infer<typeof AppPairingInspectionSchema>>();
@@ -44,8 +62,6 @@ export default function Pairing(props: {
   const [retrying, setRetrying] = createSignal(false);
   // The code was confirmed while the account already had a paired device: one of them approves the pairing.
   const awaitingApproval = () => state() === "waiting" && !needsAuthentication() && inspection()?.approval?.state === "pending";
-  const canCancelResume = () =>
-    state() === "waiting" && !needsAuthentication() && ((!link() && !inspection()?.comparison) || awaitingApproval());
   const canRestart = () => !needsAuthentication() && (state() === "expired" || state() === "denied" || (state() === "idle" && !!error()));
   const canConfirm = () =>
     state() === "waiting" &&
@@ -176,14 +192,13 @@ export default function Pairing(props: {
     if (closed) return;
     closed = true;
     // The pairing is settled before the dialog closes, so a failing close never leaves it claimable.
-    if (disposed) return setOpen(false);
+    if (disposed) return;
     stop();
     const pending = reference();
     // The saved reference stays until Cloud confirms the cancellation, so reopening the dialog can retry it.
     if (pending) void cancelPending(pending.pairingId, true);
     else forget();
     props.onClose();
-    setOpen(false);
   };
   const start = async () => {
     if (busy()) return;
@@ -294,84 +309,59 @@ export default function Pairing(props: {
     target.searchParams.set("reauthenticate", "1");
     window.location.assign(`/auth/login?${new URLSearchParams({ redirectTo: target.pathname + target.search })}`);
   };
-  const qrImage = (value: string) => (
-    // k2b-ui gap: no primitive shows a QR code; it is a drawing in a Canvas.
-    <Band>
-      <Canvas label={t().qr} height={256}>
-        <img
-          alt={t().qr}
-          width="256"
-          height="256"
-          style={{ display: "block", margin: "0 auto", "max-width": "100%", height: "100%" }}
-          src={`data:image/svg+xml,${encodeURIComponent(qr.toSvg(value))}`}
-        />
-      </Canvas>
-    </Band>
-  );
-  // k2b-ui gap: no polite live status in v2 (Notice speaks only when "bad"), and a dialog takes the height of each step.
+  const copyInstall = async () => {
+    try {
+      await navigator.clipboard.writeText(props.appOrigin);
+      toast(t().installLinkCopied, { status: "ok" });
+    } catch {
+      toast(t().copyFailedToast, { status: "bad" });
+    }
+  };
+  const forOther = () => props.actorId !== props.userId;
   return (
-    <Dialog
-      title={props.actorId !== props.userId ? t().pairFor({ name: props.name }) : t().pair}
-      open={open()}
-      dismissible={false}
-      onOpenChange={(next) => {
-        if (!next) close();
-      }}
-      foot={
-        <Show
-          when={step() !== "install"}
-          fallback={
-            <>
-              <Button onClick={next}>{t().alreadyInstalled}</Button>
-              <Button variant="primary" onClick={next}>
-                {t().next}
-              </Button>
-            </>
-          }
-        >
-          <Show when={!checkingIdentity() && canRestart()}>
-            <Button variant="primary" busy={busy()} onClick={() => void start()}>
-              {t().tryAgain}
-            </Button>
-          </Show>
-          <Show when={!checkingIdentity() && canCancelResume()}>
-            <Button onClick={close}>{t().cancel}</Button>
-          </Show>
-          <Show when={!checkingIdentity() && needsAuthentication()}>
-            <Button variant="primary" onClick={confirmIdentity}>
-              {t().reauthenticate}
-            </Button>
-          </Show>
-          <Show when={!checkingIdentity() && !needsAuthentication() && canConfirm()}>
-            <Button variant="primary" busy={busy()} onClick={() => void change(true)}>
-              {t().confirm}
-            </Button>
-          </Show>
-        </Show>
+    <VisitTask
+      title={forOther() ? t().pairFor({ name: props.name }) : t().pair}
+      lede={
+        // the person's name in the strong colour, the short name after it quiet
+        <VisitEmphasis
+          text={forOther() ? t().pairLedeOther({ name: props.name }) : t().pairLede({ name: props.name })}
+          part={props.name.replace(/ \([^)]*\)$/, "")}
+        />
       }
     >
       <Show
         when={step() !== "install"}
         fallback={
           <>
-            <Text muted type="meta">
-              {t().step({ number: 1 })}
-            </Text>
-            <Text weight="strong">{t().installStep}</Text>
-            <Text muted>{t().installStepHint}</Text>
-            <InstallLink origin={props.appOrigin} />
+            <VisitSteps total={2} done={1} label={`${t().step({ number: 1 })} · ${t().installStep}`} />
+            <VisitQr label={t().installQr} svg={qr.toSvg(props.appOrigin)}>
+              <p>{t().installStepHint}</p>
+              <VisitGap small>
+                <Button icon="copy" onClick={() => void copyInstall()}>
+                  {t().copyInstallLink}
+                </Button>
+              </VisitGap>
+            </VisitQr>
+            <VisitAction>
+              <Button variant="primary" onClick={next}>
+                {t().next}
+              </Button>
+              <Button onClick={next}>{t().alreadyInstalled}</Button>
+            </VisitAction>
           </>
         }
       >
+        {/* the steps show where the install step came first */}
         <Show when={step() === "pair"}>
-          <Text muted type="meta">
-            {t().step({ number: 2 })}
-          </Text>
-          <Text weight="strong">{t().pairStep}</Text>
+          <VisitSteps total={2} done={2} label={`${t().step({ number: 2 })} · ${t().pairStep}`} />
         </Show>
-        <Show when={!checkingIdentity()} fallback={<Text muted>{t().checkingIdentity}</Text>}>
-          <Show when={props.actorId !== props.userId && !needsAuthentication()}>
-            <Notice tone="warn">{t().assistedWarning}</Notice>
+        <Show when={!checkingIdentity()} fallback={<VisitGap>{t().checkingIdentity}</VisitGap>}>
+          <Show when={forOther() && !needsAuthentication()}>
+            <VisitGap>
+              <Notice tone="warn" inset>
+                {t().assistedWarning}
+              </Notice>
+            </VisitGap>
           </Show>
           <Show
             when={needsAuthentication()}
@@ -383,77 +373,96 @@ export default function Pairing(props: {
               />
             }
           >
-            <Notice tone="warn" icon="shield-lock">
-              {props.actorId !== props.userId ? t().confirmAdminIdentity : t().confirmPairingIdentity}
-            </Notice>
+            <VisitGap>
+              <Notice tone="warn" icon="shield-lock" inset>
+                {forOther() ? t().confirmAdminIdentity : t().confirmPairingIdentity}
+              </Notice>
+            </VisitGap>
+            <VisitAction>
+              <Button variant="primary" onClick={confirmIdentity}>
+                {t().reauthenticate}
+              </Button>
+            </VisitAction>
           </Show>
           <Show when={retrying()}>
-            <Text muted>{t().retrying}</Text>
+            <VisitGap>{t().retrying}</VisitGap>
           </Show>
           <Show when={state() === "expired"}>
-            <Text muted>{t().expired}</Text>
+            <VisitGap>{t().expired}</VisitGap>
           </Show>
           <Show when={state() === "done"}>
-            <Notice tone="note" icon="circle-check">
-              {t().done}
-            </Notice>
+            <VisitInfo icon="circle-check">{t().done}</VisitInfo>
           </Show>
           <Show when={state() === "denied"}>
-            <Notice tone="warn">{t().pairDenied}</Notice>
+            <VisitGap>
+              <Notice tone="warn" inset>
+                {t().pairDenied}
+              </Notice>
+            </VisitGap>
           </Show>
           <Show when={state() === "waiting" && !needsAuthentication()}>
             <Show
               when={link()}
               fallback={
                 <Show when={!inspection()?.comparison}>
-                  <Text muted>{t().resumed}</Text>
+                  <VisitGap>{t().resumed}</VisitGap>
                 </Show>
               }
             >
               {(value) => (
-                <>
-                  <Text muted>{t().instructions}</Text>
-                  {qrImage(value())}
-                  <Bar
-                    end={
-                      <Button icon="copy" onClick={copy}>
-                        {t().copy}
-                      </Button>
-                    }
-                  />
-                </>
+                <VisitQr label={t().qr} svg={qr.toSvg(value())}>
+                  <p>{t().scanHint}</p>
+                  <VisitNote>{t().linkValidity}</VisitNote>
+                  <VisitGap small>
+                    <Button icon="copy" onClick={copy}>
+                      {t().copy}
+                    </Button>
+                  </VisitGap>
+                </VisitQr>
               )}
             </Show>
             <Show when={canConfirm()}>
-              <Text>{t().confirmHint({ name: inspection()?.name ?? "" })}</Text>
-              <Text muted>{t().comparison}</Text>
-              {/* k2b-ui gap: no primitive shows a short code to compare at a glance; it is drawn in a Canvas. */}
-              <Band>
-                <Canvas label={t().comparison} height={72}>
-                  <span
-                    style={{
-                      display: "grid",
-                      "place-items": "center",
-                      height: "100%",
-                      "font-family": "var(--k2-font-mono, ui-monospace, monospace)",
-                      "font-size": "40px",
-                      "letter-spacing": "0.2em",
-                      "font-variant-numeric": "tabular-nums",
-                    }}
-                  >
-                    {inspection()?.comparison}
-                  </span>
-                </Canvas>
-              </Band>
+              <VisitGap>{t().confirmHint({ name: inspection()?.name ?? "" })}</VisitGap>
+              <VisitCode label={t().comparison} code={inspection()?.comparison ?? ""} xl />
+              <VisitAction>
+                <Button variant="primary" icon="check" busy={busy()} onClick={() => void change(true)}>
+                  {t().confirm}
+                </Button>
+              </VisitAction>
             </Show>
             <Show when={awaitingApproval()}>
-              <Text weight="strong">{t().approvalTitle}</Text>
-              <Text>{t().pairApprovalHint({ name: inspection()?.name ?? "" })}</Text>
-              <Text muted>{t().pairApprovalHelp}</Text>
+              <VisitGap>
+                <b>{t().approvalTitle}</b>
+              </VisitGap>
+              <VisitGap small>{t().pairApprovalHint({ name: inspection()?.name ?? "" })}</VisitGap>
+              <VisitNote>{t().pairApprovalHelp}</VisitNote>
             </Show>
+          </Show>
+          <Show when={canRestart()}>
+            <VisitAction>
+              <Button variant="primary" busy={busy()} onClick={() => void start()}>
+                {t().tryAgain}
+              </Button>
+            </VisitAction>
           </Show>
         </Show>
       </Show>
-    </Dialog>
+      <Show when={state() !== "done"}>
+        <VisitQuiet
+          href={props.leaveTo}
+          onClick={(event) => {
+            event.preventDefault();
+            close();
+          }}
+        >
+          {t().cancel}
+        </VisitQuiet>
+      </Show>
+      <Show when={state() === "done"}>
+        <VisitQuiet href={props.leaveTo} back>
+          {t().back}
+        </VisitQuiet>
+      </Show>
+    </VisitTask>
   );
 }

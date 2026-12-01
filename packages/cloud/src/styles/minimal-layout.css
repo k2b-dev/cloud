@@ -89,6 +89,20 @@
   }
 }
 
+/* A task (`measure="task"`) ends with its last part on every width, also when an island holds that part (a form):
+   no line under it, neither above the empty window on the phone nor beside the card's own edge. */
+.minimal-layout-main[data-measure="task"] .k2-pane > .k2-scroll > :last-child,
+.minimal-layout-main[data-measure="task"] .k2-pane > .k2-scroll > solid-island:last-child > :last-child {
+  border-bottom: 0;
+}
+
+/* Inside the task its parts (the words, the fields, the action line) part by space alone: one card, one head line,
+   no line between its bands, also when an island holds them. */
+.minimal-layout-main[data-measure="task"] .k2-pane > .k2-scroll > .k2-band,
+.minimal-layout-main[data-measure="task"] .k2-pane > .k2-scroll > solid-island > .k2-band {
+  border-bottom: 0;
+}
+
 /* The Empfang frame (`MinimalLayout reception`, cloud-dev/core-besucherseiten-v2): a faint wash of the house colour
    at the top, the plate of who runs this door, and one calm column centred in the window; the footer stays quiet.
    Four widths: a form, a share, a document, a place's wide page. Plain CSS on the server's markup: the column keeps

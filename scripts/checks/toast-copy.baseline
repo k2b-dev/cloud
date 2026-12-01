@@ -249,7 +249,6 @@ packages/notebooks/src/frontend/[id]/_components/sidebar/useFavoriteNotes.ts | u
 packages/notebooks/src/frontend/[id]/_components/versions/restore-notice.ts | untitled | error instanceof Error ? error.message : t.restoreFailed
 packages/notebooks/src/frontend/[id]/_components/versions/restore-notice.ts | untitled | t.restoreUndone
 packages/notebooks/src/frontend/lib/attachment-preview.tsx | untitled | t.previewAttachmentFailed
-packages/oauth/src/frontend/_components/ClientActions.island.tsx | untitled | t().copyClientIdFailed
 packages/pwa/src/frontend/_components/PairingNotice.island.tsx | tone-icon | "ti ti-info-circle"
 packages/pwa/src/frontend/_components/PairingNotice.island.tsx | untitled | text
 packages/pwa/src/frontend/_components/PhoneSettings.island.tsx | untitled | answer.status === 0 ? t().offline : t().failed
