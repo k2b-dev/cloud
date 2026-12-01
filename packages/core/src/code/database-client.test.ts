@@ -65,6 +65,7 @@ test("upstream quota, timeout and missing RSQL are stable payload-free Code erro
     ["sql_timeout", 408, "code_db_timeout"],
     ["sql_limit_exceeded", 413, "code_db_limit"],
     ["unauthorized", 401, "code_db_unavailable"],
+    ["database_busy", 503, "code_db_unavailable"],
   ] as const) {
     reply = () => Response.json({ error: upstream, message: "private upstream detail" }, { status });
     await expect(client().execute("code_c_first", { operation: "db.query", sql: "SELECT 1", params: [] })).rejects.toMatchObject({ code });
@@ -72,6 +73,49 @@ test("upstream quota, timeout and missing RSQL are stable payload-free Code erro
   expect(() =>
     codeRsqlResult({ ok: false, status: 500, headers: new Headers(), error: { error: "internal", message: "private upstream detail" } }),
   ).toThrow(CodeBridgeRefusal);
+});
+
+test("a reserved namespace is retryable rather than a SQL error", async () => {
+  reply = () => Response.json({ error: "conflict", message: "namespace name is busy; retry shortly" }, { status: 409 });
+  await expect(client().execute("code_c_first", { operation: "db.query", sql: "SELECT 1", params: [] })).rejects.toMatchObject({
+    code: "code_db_unavailable",
+    errorStatus: 503,
+  });
+  reply = () => Response.json({ error: "conflict", message: "UNIQUE constraint failed: notes.id" }, { status: 409 });
+  await expect(
+    client().execute("code_c_first", { operation: "db.exec", sql: "INSERT INTO notes VALUES (1)", params: [] }),
+  ).rejects.toMatchObject({
+    code: "code_db_sql",
+  });
+});
+
+test("only an existing namespace makes provisioning idempotent", async () => {
+  const database = await connection.database("code_c_first");
+  const result = {
+    ok: false,
+    status: 409,
+    headers: new Headers(),
+    error: { error: "conflict", message: "namespace already exists" },
+  } as const;
+  const bound = spyOn(connection, "database").mockResolvedValue({ ...database, create: async () => result });
+  try {
+    await client().create("code_c_first", 104857600, 15000);
+    bound.mockResolvedValue({
+      ...database,
+      create: async () => ({ ...result, error: { error: "conflict", message: "namespace name is busy; retry shortly" } }),
+    });
+    await expect(client().create("code_c_first", 104857600, 15000)).rejects.toMatchObject({
+      code: "code_db_unavailable",
+      errorStatus: 503,
+    });
+    bound.mockResolvedValue({
+      ...database,
+      create: async () => ({ ...result, error: { error: "conflict", message: "another conflict" } }),
+    });
+    await expect(client().create("code_c_first", 104857600, 15000)).rejects.toMatchObject({ code: "code_db_sql" });
+  } finally {
+    bound.mockRestore();
+  }
 });
 
 test("the response stream is bounded before the client parses JSON", async () => {

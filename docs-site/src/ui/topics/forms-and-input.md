@@ -49,6 +49,13 @@ The sign-in settings of an app: a field that goes back to its default through th
 - People to choose show their face: give an option a `person`; the option is still named by its words.
 - With `multiple` several options can be chosen, as boxes; the form sends one entry for each.
 
+### SegmentedControl
+
+- Two to five short values side by side, such as the format of an image ("JPEG", "PNG", "WebP") or a unit.
+- A choice of a value, never a way between views: views are `Tabs`.
+- Takes one line; the values are words, not sentences.
+- A value the page is about, such as the kind of account above a sign-in form, is an address of its own: give every option an `href`, and each value is a link, the chosen one current, so reload and back keep it. `wide` lets the values share the whole width.
+
 ### Select
 
 - Many options, or options that come from data, such as customers.
@@ -137,6 +144,12 @@ One thing on or off; `switch` when it acts at once. A `description` says under i
 One choice from a few options, all visible.
 
 <Props of="Choice" />
+
+### SegmentedControl
+
+A few short values side by side on one grey track, as tall as a field, one of which is chosen: the format of an image, a unit, a size. It chooses a value and never switches between views, which is `Tabs`. It is one radio group with one Tab stop on the chosen value; the arrows move and choose. The chosen value is lifted on the surface with a control's edge, and every value keeps its weight and width, so choosing moves nothing. It is as wide as its values. Directly in a column it stands on the text edge; in a `Field` the field's label names it and its `name` is sent with the form.
+
+<Props of="SegmentedControl" />
 
 ### Rating
 

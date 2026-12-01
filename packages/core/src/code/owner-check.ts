@@ -2,6 +2,7 @@ import { getApp, sql } from "@k2b/cloud";
 import { cancelResourceEventSubscriptions } from "@k2b/cloud/services/app-events";
 import type { SQL } from "bun";
 import { CodeOwnerUnavailableError } from "./access";
+import { codeAllowsTrigger } from "./admission";
 import type { Code } from "./contracts";
 import { persistCodeOutput } from "./output";
 import { readCodeResourceOwnerTitle } from "./owner-transport";
@@ -41,17 +42,18 @@ export async function readCodeRunOwnerTitle(code: Code, db: SQL = sql, signal?: 
  * or dispatch lock: network reads precede the short transaction that commits the
  * pause. On false, C13 must skip its claimed run without issuing a runner token.
  */
-export async function checkCodeOwnerBeforeRun(code: Code, signal?: AbortSignal): Promise<boolean> {
+export async function checkCodeOwnerBeforeRun(code: Code, signal?: AbortSignal, trigger = "manual"): Promise<boolean> {
   signal?.throwIfAborted();
   const title = await readCodeRunOwnerTitle(code, sql, signal);
   signal?.throwIfAborted();
   return sql.begin(async (tx) => {
-    const [current] = await tx<{ state: string }[]>`SELECT state FROM code.codes WHERE id=${code.id} FOR UPDATE`;
+    const [current] = await tx<{ state: string; pauseReason: string | null }[]>`
+      SELECT state,pause_reason AS "pauseReason" FROM code.codes WHERE id=${code.id} FOR UPDATE`;
     if (!current || current.state === "deleting") return false;
     if (title !== null) {
       if (code.serviceAccountId)
         await tx`UPDATE auth.service_accounts SET title=${title} WHERE id=${code.serviceAccountId}::uuid AND title IS DISTINCT FROM ${title}`;
-      return current.state === "active";
+      return codeAllowsTrigger(current, trigger);
     }
     await cancelResourceEventSubscriptions(tx, "core.code", code.id);
     await tx`UPDATE code.codes SET state='paused',pause_reason='owner_not_found',pause_rows='{}',pause_policy_revision=NULL

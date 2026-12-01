@@ -1,18 +1,14 @@
-/* PORT of the approved mockup cloud-dev/w5-rest v1 ("Venue · Besucherseiten v2", page 2: feedback), following the
-   MOCKUP-PORT STANDARD (29.11.): the mockup's markup and CSS nearly 1:1, scoped to `.venue-feedback`, which stands
-   inside the page's Canvas. The frame (MinimalLayout measure, Workspace accent, head, slim Cover) and the controls
-   (Field, Rating, Input, Button) stay @k2b/ui. Values read @k2b/ui v2 tokens where one exists; the rest keep the
-   mockup's number and are listed in the PR. It only reads tokens and never names a v2 class or sets a `--k2-` token. */
+/* PORT of the approved mockup cloud-dev/core-besucherseiten-v2 v3 ("Empfang", motifs 27 feedback and 28 thanks),
+   following the MOCKUP-PORT STANDARD: the mockup's markup and CSS nearly 1:1, scoped to `.venue-feedback`, which
+   stands in the form's column of the Empfang frame under the venue's plate. The frame and the controls (Field, Rating,
+   Input, Button) stay @k2b/ui. Values read @k2b/ui v2 tokens where one exists; the rest keep the mockup's number and
+   are listed in the PR. It only reads tokens and never names a v2 class or sets a `--k2-` token. */
 
 .venue-feedback {
-  /* mockup --tint2 (13 % of the venue's colour): no token; a second step of the tint, stronger in dark too */
-  --vf-tint2: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 7%, var(--k2-app-tint));
-  /* mockup --bad-line #f6d0d0: no token */
-  --vf-bad-line: color-mix(in srgb, var(--k2-bad-dot) 25%, var(--k2-surface));
   font: var(--k2-t-row);
   color: var(--k2-text);
 }
-.venue-feedback :where(h2, p) {
+.venue-feedback :where(h1, p) {
   margin: 0;
 }
 /* a sign keeps its square while the icon font loads, so nothing beside it moves when the glyph arrives */
@@ -25,145 +21,89 @@
   flex: none;
 }
 
-/* ── the form ── */
-.venue-feedback .vf-fb {
-  padding: 24px var(--k2-edge) 0;
-}
-.venue-feedback .vf-fb h2 {
+/* ── the task: the question, what is stored, the fields (mockup .task, h1, .lede, .field) ── */
+.venue-feedback > h1 {
   font: var(--k2-t-lead);
   color: var(--k2-text);
+  overflow-wrap: anywhere;
 }
-.venue-feedback .vf-lead {
+.venue-feedback .vf-lede {
   margin-top: 4px;
-  color: var(--k2-n600);
+  font: var(--k2-t-body);
+  color: var(--k2-muted);
+  overflow-wrap: anywhere;
 }
 .venue-feedback .vf-fields {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
+  display: grid;
+  row-gap: 16px;
   margin-top: 20px;
 }
-.venue-feedback .vf-bar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 20px var(--k2-edge) 24px;
-}
-.venue-feedback .vf-sp {
-  flex: 1;
-}
 
-/* a failed send: a boxed bad notice under the fields */
-.venue-feedback .vf-ntc {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
+/* a failed send: a tinted note under the fields, no edge line (mockup .note.bad) */
+.venue-feedback .vf-note {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 8px;
   margin-top: 16px;
-  padding: 12px 14px;
-  background: var(--k2-bad-tint);
-  border: 1px solid var(--vf-bad-line);
+  padding: 10px 12px;
   border-radius: 10px;
+  background: var(--k2-bad-tint);
+  color: var(--k2-text-2);
 }
-.venue-feedback .vf-ntc > .vf-sign {
-  font-size: 18px;
+.venue-feedback .vf-note > .ti {
+  font-size: 16px;
+  margin-top: 2px;
   color: var(--k2-bad);
 }
-.venue-feedback .vf-ntc b {
+.venue-feedback .vf-note b {
   display: block;
   font-weight: 600;
   color: var(--k2-text);
 }
-.venue-feedback .vf-ntc p {
-  margin-top: 1px;
-  color: var(--k2-muted);
+
+/* the one action across the column: its button stretches as the grid's one item (mockup .btn.wide.gap) */
+.venue-feedback .vf-wide {
+  display: grid;
+  margin-top: 20px;
+}
+/* the way back, quiet and centred under send (mockup .quiet) */
+.venue-feedback .vf-quiet {
+  display: flex;
+  justify-content: center;
+  margin-top: 8px;
 }
 
-/* ── the thanks: what arrived ── */
-.venue-feedback .vf-sent {
-  padding: 36px var(--k2-edge) 8px;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-.venue-feedback .vf-ok {
+/* ── the thanks and the closed page: a sign, the title, one sentence (mockup motif 28, .mark.l) ── */
+.venue-feedback .vf-mark {
   width: 44px;
   height: 44px;
-  border-radius: var(--k2-r-round);
+  border-radius: 8px;
   display: grid;
   place-items: center;
-  background: var(--vf-tint2);
-  color: var(--k2-app-text);
   font-size: 24px;
-  margin-bottom: 14px;
+  background: var(--k2-n100);
+  color: var(--k2-text-2);
 }
-.venue-feedback .vf-sent h2 {
-  font: var(--k2-t-lead);
-  color: var(--k2-text);
+.venue-feedback .vf-mark.vf-ok {
+  background: var(--k2-ok-tint);
+  color: var(--k2-ok);
 }
-.venue-feedback .vf-sent p {
-  margin-top: 4px;
-  color: var(--k2-n600);
+.venue-feedback .vf-mark + h1 {
+  margin-top: 16px;
 }
+/* what arrived: the stars and the comment on a quiet ground (mockup: padding 12px 14px, radius 10px, n50) */
 .venue-feedback .vf-echo {
+  display: grid;
+  justify-items: start;
+  row-gap: 6px;
   margin-top: 20px;
-  width: 100%;
-  max-width: 420px;
-  text-align: left;
-  border-top: 1px solid var(--k2-line-subtle);
-  border-bottom: 1px solid var(--k2-line-subtle);
-  padding: 12px 0;
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--k2-n50);
 }
 .venue-feedback .vf-echo q {
   color: var(--k2-text-2);
   quotes: "„" "“";
   overflow-wrap: anywhere;
   min-width: 0;
-}
-.venue-feedback .vf-sent-bar {
-  display: flex;
-  justify-content: center;
-  padding: 20px var(--k2-edge) 28px;
-}
-
-/* ── closed: one sentence and the way back ── */
-.venue-feedback .vf-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  padding: 56px var(--k2-edge);
-}
-.venue-feedback .vf-big {
-  width: 40px;
-  height: 40px;
-  border-radius: 11px;
-  display: grid;
-  place-items: center;
-  font-size: 21px;
-  background: var(--k2-n100);
-  color: var(--k2-n600);
-  margin-bottom: 14px;
-}
-.venue-feedback .vf-empty h2 {
-  font-size: 15px;
-  line-height: 22px;
-  font-weight: 600;
-  color: var(--k2-text);
-}
-.venue-feedback .vf-empty p {
-  margin: 4px 0 16px;
-  max-width: 380px;
-  color: var(--k2-n600);
-  overflow-wrap: anywhere;
-}
-
-/* ── phone (below 768, as v2's phone) ── */
-@media not all and (min-width: 768px) {
-  .venue-feedback .vf-fb {
-    padding-top: 20px;
-  }
 }

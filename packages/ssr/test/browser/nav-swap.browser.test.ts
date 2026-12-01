@@ -85,7 +85,9 @@ beforeAll(async () => {
   root = makeTempRoot(".ssr-nav-swap-");
   prefix = join(root, "_ssr");
   const file = join(root, "Page.island.tsx");
-  const broken = join(root, "Broken.island.tsx");
+  // Island ids come from the file's path below its root, and every file of this runner shares one island registry: a
+  // name another test file registers (island-errors has a working Broken) would count as loaded and skip this import.
+  const broken = join(root, "SwapBroken.island.tsx");
   const slow = join(root, "Slow.island.tsx");
   writeFileSync(
     file,
@@ -887,7 +889,6 @@ test.each(["navigate", "Link push"])("newer %s cancels a pending swap and keeps 
 test.each([
   ["documentNavigate", () => documentNavigate("/x"), "/x"],
   ["navigateTo", () => navigateTo("/y"), "/y"],
-  ["refreshCurrentPath", () => refreshCurrentPath(), "/app/old"],
 ] as const)("%s aborts a pending swap and produces only its own document load", async (_name, go, href) => {
   install();
   const requests = deferredFetch(true);
@@ -903,6 +904,27 @@ test.each([
   expect(document.title).toBe("old");
   expect(document.querySelector("main b")!.textContent).toBe("old");
   expect(events).toEqual([]);
+});
+
+test("refreshCurrentPath in the scope aborts a pending swap and updates the shown page in place, without a document load", async () => {
+  install();
+  const requests = deferredFetch(true);
+  const pending = swapPage("/app/A");
+  const refreshed = refreshCurrentPath();
+  expect(requests[0]!.signal.aborted).toBe(true);
+  requests[0]!.resolve(response(html("A"), {}, "https://example.test/app/A"));
+  requests[1]!.resolve(response(html("refreshed"), {}, "https://example.test/app/old"));
+  await Promise.all([pending, refreshed]);
+  expect(assign).not.toHaveBeenCalled();
+  expect(replace).not.toHaveBeenCalled();
+  expect(window.location.pathname).toBe("/app/old");
+  expect(document.title).toBe("refreshed");
+  expect(document.querySelector("main b")!.textContent).toBe("refreshed");
+});
+
+test("refreshCurrentPath without an installed swap loads the document", async () => {
+  await refreshCurrentPath();
+  expect(assign).toHaveBeenCalledWith("/app/old");
 });
 
 test("a malformed hash escape commits without document navigation", async () => {
