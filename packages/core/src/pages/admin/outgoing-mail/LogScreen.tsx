@@ -1,6 +1,7 @@
 import type { AdminMailApp, AdminMailRecord, MailPage, MailRetention, MailStatus } from "@k2b/cloud/contracts";
 import { formatBytes, principalLabel } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
   Bar,
@@ -78,123 +79,100 @@ export default function LogScreen(props: LogScreenProps) {
   const recipientsShort = (to: readonly string[], shown = 1) =>
     `${to.slice(0, shown).join(", ")}${to.length > shown ? ` ${t().moreRecipients({ count: to.length - shown })}` : ""}`;
   const toast = useToast();
-  const query = createMemo(() => logQuery(locale(), props.apps));
+  const querySpec = createMemo(() => logQuery(locale(), props.apps));
   const [state, setState] = createSignal(props.state);
-  const [page, setPage] = createSignal(props.page);
-  const [loading, setLoading] = createSignal(false);
-  const [failed, setFailed] = createSignal<string | null>(null);
-  const [loadingMore, setLoadingMore] = createSignal(false);
   const [retention, setRetention] = createSignal(props.retention);
   const [retentionOpen, setRetentionOpen] = createSignal(false);
   const [record, setRecord] = createSignal(props.message);
-  const [content, setContent] = createSignal<Content | null>(null);
-  const [busy, setBusy] = createSignal(false);
-  let generation = 0;
+  const [contentRequest, setContentRequest] = createSignal<string | null>(null);
+  const busy = () => contentQuery.loading() || cancelMutation.loading() || cancelBatchMutation.loading();
   const time = (iso: string) =>
     new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short", timeZone: props.timeZone }).format(new Date(iso));
   const appName = (appId: string) => props.apps.find((app) => app.appId === appId)?.name ?? appId;
 
-  const fetchPage = async (current: LogState, cursor?: string) => {
-    const filter = logFilter(current);
-    const response = await api.messages.$get({
-      query: {
-        ...(filter.app ? { app: filter.app } : {}),
-        ...(filter.status ? { status: filter.status[0] } : {}),
-        ...(filter.recipient ? { recipient: filter.recipient } : {}),
-        limit: String(SEND_LOG_PAGE_SIZE),
-        ...(cursor ? { cursor } : {}),
-      },
-    });
-    if (!response.ok) throw new Error(await errorText(response, t().logFailed));
-    return (await response.json()) as MailPage<AdminMailRecord>;
-  };
-  const load = async (next: LogState) => {
-    const asked = ++generation;
-    setLoading(true);
-    try {
-      const fresh = await fetchPage(next);
-      if (asked !== generation) return;
-      setPage(fresh);
-      setFailed(null);
-    } catch (error) {
-      if (asked === generation) setFailed(error instanceof Error ? error.message : t().logFailed);
-    } finally {
-      if (asked === generation) setLoading(false);
-    }
-  };
-  /** The filter bar already wrote the address; the log loads in place. */
-  const change = (next: LogState) => {
-    setState(next);
-    void load(next);
-  };
-  const loadMore = async () => {
-    const cursor = page().nextCursor;
-    if (!cursor || loadingMore()) return;
-    const asked = generation;
-    setLoadingMore(true);
-    try {
-      const next = await fetchPage(state(), cursor);
-      if (asked !== generation) return;
-      setPage((current) => ({ ...next, items: [...current.items, ...next.items] }));
-    } catch (error) {
-      toast(error instanceof Error ? error.message : t().logFailed, { status: "bad" });
-    } finally {
-      setLoadingMore(false);
-    }
-  };
+  const pages = query.createInfinite<LogState, MailPage<AdminMailRecord>, string>({
+    source: state,
+    initial: { source: props.state, pages: [props.page] },
+    loadPage: async (current, { cursor, abortSignal }) => {
+      const filter = logFilter(current);
+      const response = await api.messages.$get(
+        {
+          query: {
+            ...(filter.app ? { app: filter.app } : {}),
+            ...(filter.status ? { status: filter.status[0] } : {}),
+            ...(filter.recipient ? { recipient: filter.recipient } : {}),
+            limit: String(SEND_LOG_PAGE_SIZE),
+            ...(cursor ? { cursor } : {}),
+          },
+        },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) throw new Error(await errorText(response, t().logFailed));
+      return (await response.json()) as MailPage<AdminMailRecord>;
+    },
+    getNextCursor: (page) => page.nextCursor,
+  });
+  const page = () => ({ ...props.page, ...pages.pages().at(-1), items: pages.pages().flatMap((page) => page.items) });
+  const loading = () => pages.loading() || pages.refreshing();
+  const loadingMore = pages.loadingMore;
+  const failed = () => pages.error()?.message ?? null;
+  const change = setState;
+  const load = () => pages.refresh();
+  const loadMore = pages.loadMore;
 
-  const showContent = async () => {
-    const current = record();
-    if (!current) return;
-    setBusy(true);
-    try {
-      const response = await api.messages[":id"].content.$get({ param: { id: current.id } });
+  const contentQuery = query.create({
+    source: contentRequest,
+    enabled: () => contentRequest() !== null,
+    load: async (id, { abortSignal }): Promise<Content | null> => {
+      if (!id) return null;
+      const response = await api.messages[":id"].content.$get({ param: { id } }, { init: { signal: abortSignal } });
       if (!response.ok) throw new Error(await errorText(response, t().contentFailed));
-      setContent((await response.json()) as Content);
-    } catch (error) {
-      toast(error instanceof Error ? error.message : t().contentFailed, { status: "bad" });
-    } finally {
-      setBusy(false);
-    }
+      return (await response.json()) as Content;
+    },
+  });
+  const content = contentQuery.data;
+  const showContent = () => {
+    const id = record()?.id;
+    if (!id) return;
+    if (contentRequest() === id) void contentQuery.refresh();
+    else setContentRequest(id);
   };
-  const cancel = async () => {
-    const current = record();
-    // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
-    if (!current || !(await Dialog.confirm({ title: t().cancelTitle, description: t().cancelConfirm, confirm: t().cancelMail }))) return;
-    setBusy(true);
-    try {
-      const response = await api.messages[":id"].cancel.$post({ param: { id: current.id } });
+  const cancelMutation = mutation.create({
+    onBefore: () => ({ intent: { record: record() } }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      const current = intent.record;
+      // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
+      if (!current || !(await Dialog.confirm({ title: t().cancelTitle, description: t().cancelConfirm, confirm: t().cancelMail }))) return;
+
+      const response = await api.messages[":id"].cancel.$post({ param: { id: current.id } }, { init: { signal: abortSignal } });
       if (!response.ok) throw new Error(await errorText(response, t().cancelFailed));
       setRecord((await response.json()) as AdminMailRecord);
       toast(t().cancelDone, { status: "ok" });
-      void load(state());
-    } catch (error) {
-      toast(error instanceof Error ? error.message : t().cancelFailed, { status: "bad" });
-    } finally {
-      setBusy(false);
-    }
-  };
+      void load();
+    },
+  });
+  const cancel = async () => cancelMutation.mutate();
   const [batchCancelled, setBatchCancelled] = createSignal(false);
-  const cancelBatch = async (batchId: string) => {
-    // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
-    if (!(await Dialog.confirm({ title: t().cancelBatch, description: t().cancelBatchConfirm, confirm: t().cancelBatch }))) return;
-    setBusy(true);
-    try {
-      const response = await api.batches[":batchId"].cancel.$post({ param: { batchId } });
+  const cancelBatchMutation = mutation.create({
+    onBefore: () => ({ intent: { record: record() } }),
+    mutation: async ([batchId]: [batchId: string], { abortSignal, intent }) => {
+      // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
+      if (!(await Dialog.confirm({ title: t().cancelBatch, description: t().cancelBatchConfirm, confirm: t().cancelBatch }))) return;
+
+      const response = await api.batches[":batchId"].cancel.$post({ param: { batchId } }, { init: { signal: abortSignal } });
       if (!response.ok) throw new Error(await errorText(response, t().cancelBatchFailed));
       const { cancelled } = (await response.json()) as { cancelled: number };
       setBatchCancelled(true);
       toast(cancelled === 0 ? t().cancelBatchEmpty : t().cancelBatchDone({ count: cancelled }), { status: "ok" });
-      const current = record();
-      const fresh = current ? await api.messages[":id"].$get({ param: { id: current.id } }).catch(() => undefined) : undefined;
+      const current = intent.record;
+      const fresh = current
+        ? await api.messages[":id"].$get({ param: { id: current.id } }, { init: { signal: abortSignal } }).catch(() => undefined)
+        : undefined;
       if (fresh?.ok) setRecord((await fresh.json()) as AdminMailRecord);
-      void load(state());
-    } catch (error) {
-      toast(error instanceof Error ? error.message : t().cancelBatchFailed, { status: "bad" });
-    } finally {
-      setBusy(false);
-    }
-  };
+      void load();
+    },
+  });
+  const cancelBatch = async (batchId: string) => cancelBatchMutation.mutate([batchId]);
   const purged = () => !!record()?.contentPurgedAt || content()?.purged === true;
   const body = () => {
     const value = content();
@@ -246,7 +224,7 @@ export default function LogScreen(props: LogScreenProps) {
           scrollKey="admin-outgoing-mail-log"
           status={
             <>
-              <FilterBar query={query()} state={state()} onChange={change} />
+              <FilterBar query={querySpec()} state={state()} onChange={change} />
               {/* k2b-ui gap: the hero band comes with DP; until then the log's size is the statement, the retention is
                   the Retention dialog's to tell */}
               <StatusRow lead={t().mailCount({ count: page().total ?? page().items.length })} loading={loading()} />
@@ -265,7 +243,7 @@ export default function LogScreen(props: LogScreenProps) {
             rows={page().items}
             rowKey={(row) => row.id}
             current={record()?.id}
-            open={(row) => ({ href: logHref(query(), state(), row.id) })}
+            open={(row) => ({ href: logHref(querySpec(), state(), row.id) })}
             empty={filtered() ? { icon: "filter-off", text: t().noMatches } : { icon: "mail-off", text: t().noMailDescription }}
             phone={(row) => ({
               lines: [row.subject, `${statusLabel(row.status, t())} · ${time(row.createdAt)}`],
@@ -297,11 +275,11 @@ export default function LogScreen(props: LogScreenProps) {
           <Pane
             detail
             label={record()!.subject}
-            back={{ label: t().sendLog, href: logHref(query(), state()) }}
+            back={{ label: t().sendLog, href: logHref(querySpec(), state()) }}
             head={
               <Bar
                 start={<Text type="body">{record()!.subject}</Text>}
-                end={<Button variant="ghost" icon="x" label={t().close} href={logHref(query(), state())} />}
+                end={<Button variant="ghost" icon="x" label={t().close} href={logHref(querySpec(), state())} />}
               />
             }
             status={
@@ -310,13 +288,25 @@ export default function LogScreen(props: LogScreenProps) {
                 end={
                   <>
                     <Show when={record()!.status === "queued"}>
-                      <Button icon="mail-x" disabled={busy()} onClick={() => void cancel()}>
+                      <Button
+                        icon="mail-x"
+                        disabled={busy()}
+                        mutation={cancelMutation}
+                        failed={t().cancelFailed}
+                        action={() => void cancel()}
+                      >
                         {t().cancelMail}
                       </Button>
                     </Show>
                     <Show when={!batchCancelled() && record()!.batchId}>
                       {(batchId) => (
-                        <Button variant="text" disabled={busy()} onClick={() => void cancelBatch(batchId())}>
+                        <Button
+                          variant="text"
+                          disabled={busy()}
+                          mutation={cancelBatchMutation}
+                          failed={t().cancelBatchFailed}
+                          action={() => void cancelBatch(batchId())}
+                        >
                           {t().cancelBatch}
                         </Button>
                       )}
@@ -360,6 +350,7 @@ export default function LogScreen(props: LogScreenProps) {
                   : undefined
               }
             >
+              <Show when={contentQuery.error()}>{(error) => <Notice tone="bad">{error().message}</Notice>}</Show>
               <Show when={purged()}>
                 <Text muted>{t().contentPurged}</Text>
               </Show>

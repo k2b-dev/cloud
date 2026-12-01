@@ -1,6 +1,7 @@
 import { coreClient } from "@k2b/cloud/clients/core";
 import { type AiQuotaBalance, type AiQuotaReportQuery, type AiQuotaReportRow, aiQuotaHref, formatDateTime } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { mutation } from "@k2b/stdlib/solid";
 import {
   Avatar,
   Bar,
@@ -116,32 +117,42 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
     });
 
   // The open person's allowances, read by the server; a reset asks first and then shows the new state.
-  const [busy, setBusy] = createSignal<string | null>(null);
+  const busy = () => resetMutation.loading();
   const [failure, setFailure] = createSignal<string | null>(null);
-  const reset = async (balance: AiQuotaBalance) => {
-    const who = selected();
-    if (!who || busy()) return;
-    const scope = modelName(balance.scope);
-    if (!(await Dialog.confirm({ title: `${t().reset}: ${scope}`, description: `${who.label} · ${t().resetConfirm}`, confirm: t().reset })))
-      return;
-    setBusy(balance.scope);
-    setFailure(null);
-    try {
-      const response = await api.reset.$post({
-        json: { type: who.type, id: who.id, scope: balance.scope, requestId: crypto.randomUUID() },
-      });
-      if (!response.ok) {
-        const body: unknown = await response.json().catch(() => null);
-        const message = body && typeof body === "object" && "message" in body ? body.message : undefined;
-        throw new Error(typeof message === "string" ? message : t().error);
+  const resetMutation = mutation.create({
+    onBefore: () => ({ intent: { selected: selected(), requestId: crypto.randomUUID() } }),
+    mutation: async ([balance]: [balance: AiQuotaBalance], { abortSignal, intent }) => {
+      const who = intent.selected;
+      if (!who) return;
+      const scope = modelName(balance.scope);
+      if (
+        !(await Dialog.confirm({ title: `${t().reset}: ${scope}`, description: `${who.label} · ${t().resetConfirm}`, confirm: t().reset }))
+      )
+        return;
+
+      setFailure(null);
+      try {
+        const response = await api.reset.$post(
+          {
+            json: { type: who.type, id: who.id, scope: balance.scope, requestId: intent.requestId },
+          },
+          { init: { signal: abortSignal } },
+        );
+        if (!response.ok) {
+          const body: unknown = await response.json().catch(() => null);
+          const message = body && typeof body === "object" && "message" in body ? body.message : undefined;
+          throw new Error(typeof message === "string" ? message : t().error);
+        }
+        toast(t().resetDone, { status: "ok" });
+        window.location.reload();
+      } catch (error) {
+        if (abortSignal.aborted) throw error;
+        setFailure(error instanceof Error ? error.message : t().error);
+        throw error;
       }
-      toast(t().resetDone, { status: "ok" });
-      window.location.reload();
-    } catch (error) {
-      setFailure(error instanceof Error ? error.message : t().error);
-      setBusy(null);
-    }
-  };
+    },
+  });
+  const reset = async (balance: AiQuotaBalance) => resetMutation.mutate([balance]);
 
   const balanceFacts = (balance: AiQuotaBalance) => [
     {
@@ -388,7 +399,7 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
                               {
                                 label: t().reset,
                                 icon: "refresh",
-                                disabled: busy() !== null,
+                                disabled: busy(),
                                 onClick: () => void reset(balance),
                               },
                             ]}

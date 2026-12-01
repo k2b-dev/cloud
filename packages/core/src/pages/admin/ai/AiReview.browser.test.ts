@@ -74,6 +74,20 @@ afterAll(async () => {
   fixture?.close();
 });
 
+test("a refused model test preserves the draft and reports the failure in the detail", async () => {
+  await page.route("**/api/admin/core/ai/providers/cortecs/test", (route) =>
+    json(route, { message: "The provider test is unavailable." }, 503),
+  );
+  await goto("sec=providers&p=cortecs&m=gpt-oss-120b");
+  const name = page.getByRole("textbox", { name: /^Display name/ });
+  await name.fill("Keep my draft");
+  await moreActions("Test");
+  await main().locator('[data-k2-part="Notice"]').getByText("The provider test is unavailable.", { exact: true }).waitFor();
+  expect(await name.inputValue()).toBe("Keep my draft");
+  expect(new URL(page.url()).searchParams.get("m")).toBe("gpt-oss-120b");
+  expect(errors).toEqual([]);
+});
+
 test("classes, providers and budgets keep the v2 rules at every width, with no loader in the first picture", async () => {
   const paths = [
     "sec=classes",

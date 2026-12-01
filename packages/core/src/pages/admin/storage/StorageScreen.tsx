@@ -2,6 +2,7 @@ import type { AdminStorageBucket, StorageBucketAccess, StorageBucketUsage } from
 import { StorageBucketUsageSchema } from "@k2b/cloud/contracts/storage-buckets";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { navigateTo } from "@k2b/ssr/nav";
+import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
   Bar,
@@ -25,7 +26,7 @@ import {
   Text,
   useToast,
 } from "@k2b/ui/v2";
-import { createSignal, For, type JSX, Match, Show, Switch } from "solid-js";
+import { createEffect, createSignal, For, type JSX, Match, Show, Switch } from "solid-js";
 import RegistryForm from "../_area/RegistryForm";
 import StateWord from "../_area/StateWord";
 import type { SettingFieldDef } from "../settings/_components/setting-field";
@@ -104,22 +105,26 @@ const CheckNotice = (props: { t: StorageAreaMessages; bucket: AdminStorageBucket
 
 /** Which app areas have data in a bucket. It is read from the bucket on request, so the page never waits for it. */
 const Usage = (props: { t: StorageAreaMessages; id: string; onLoaded?: (usage: StorageBucketUsage | null) => void }) => {
-  const [state, setState] = createSignal<"idle" | "loading" | "failed" | StorageBucketUsage>("idle");
-  const load = async () => {
-    setState("loading");
-    try {
-      const usage = await readStorageAdmin(
-        await storageAdminApi.buckets[":id"].usage.$get({ param: { id: props.id } }),
+  const [requested, setRequested] = createSignal(false);
+  const usage = query.create({
+    source: () => props.id,
+    enabled: requested,
+    load: async (id, { abortSignal }) =>
+      readStorageAdmin(
+        await storageAdminApi.buckets[":id"].usage.$get({ param: { id } }, { init: { signal: abortSignal } }),
         StorageBucketUsageSchema,
         "usage",
-      );
-      setState(usage);
-      props.onLoaded?.(usage);
-    } catch {
-      setState("failed");
-      props.onLoaded?.(null);
-    }
+      ),
+  });
+  const state = () => (!requested() ? "idle" : usage.loading() || usage.refreshing() ? "loading" : usage.error() ? "failed" : usage.data());
+  const load = async () => {
+    if (!requested()) setRequested(true);
+    else await usage.refresh();
   };
+  createEffect(() => {
+    if (usage.data()) props.onLoaded?.(usage.data()!);
+    else if (usage.error()) props.onLoaded?.(null);
+  });
   const ready = () => {
     const value = state();
     return typeof value === "object" ? value : undefined;
@@ -166,8 +171,8 @@ const BucketForm = (props: { t: StorageAreaMessages; bucket: AdminStorageBucket 
   const toast = useToast();
   const [base, setBase] = createSignal<AdminStorageBucket | null>(props.bucket);
   const [draft, setDraft] = createSignal<Draft>(draftOf(props.bucket));
-  const [saving, setSaving] = createSignal(false);
-  const [testing, setTesting] = createSignal(false);
+  const saving = () => saveMutation.loading() || removeMutation.loading() || restoreMutation.loading();
+  const testing = () => testMutation.loading();
   const [error, setError] = createSignal("");
   const [fieldErrors, setFieldErrors] = createSignal<Partial<Record<keyof Draft, string>>>({});
   const [conflict, setConflict] = createSignal<AdminStorageBucket | null>(null);
@@ -210,130 +215,168 @@ const BucketForm = (props: { t: StorageAreaMessages; bucket: AdminStorageBucket 
     }
     setError(failure instanceof Error && failure.message ? failure.message : fallback);
   };
-  const save = async (revision = base()?.revision ?? null) => {
-    const errors = missing();
-    if (Object.keys(errors).length) return void setFieldErrors(errors);
-    setSaving(true);
-    setError("");
-    const current = draft();
-    try {
-      const keys = {
-        ...(current.accessKeyId.trim() ? { accessKeyId: current.accessKeyId.trim() } : {}),
-        ...(current.secretAccessKey ? { secretAccessKey: current.secretAccessKey } : {}),
-      };
-      const stored = base();
-      const bucket =
-        stored === null
-          ? await readBucket(
-              await storageAdminApi.buckets.$post({
-                json:
-                  current.access === "inherit"
-                    ? { access: "inherit", name: current.name, bucket: current.bucket }
-                    : {
-                        access: "own",
-                        name: current.name,
-                        endpoint: current.endpoint,
-                        region: current.region,
-                        bucket: current.bucket,
-                        accessKeyId: current.accessKeyId.trim(),
-                        secretAccessKey: current.secretAccessKey,
-                      },
-              }),
-              t().saveFailed,
-            )
-          : await readBucket(
-              await storageAdminApi.buckets[":id"].$put({
-                param: { id: stored.id },
-                json:
-                  current.access === "inherit"
-                    ? { access: "inherit", revision: revision ?? 1, name: current.name, bucket: current.bucket }
-                    : {
-                        access: "own",
-                        revision: revision ?? 1,
-                        name: current.name,
-                        endpoint: current.endpoint,
-                        region: current.region,
-                        bucket: current.bucket,
-                        ...keys,
-                      },
-              }),
-              t().saveFailed,
-            );
-      if (bucket.check.state === "ok") toast(stored === null ? t().createdOk({ name: bucket.name }) : t().saved, { status: "ok" });
-      else toast(stored === null ? t().createdFailed({ name: bucket.name }) : t().saved, { status: stored === null ? "bad" : "ok" });
-      navigateTo(storageBucketHref(bucket.id));
-    } catch (failure) {
-      fail(failure, t().saveFailed);
-      setSaving(false);
-    }
-  };
-  const test = async () => {
-    const stored = base();
-    if (!stored) return;
-    setTesting(true);
-    setError("");
-    try {
-      const bucket = await readBucket(await storageAdminApi.buckets[":id"].test.$post({ param: { id: stored.id } }), t().testFailed);
-      if (bucket.check.state === "ok") toast(t().testOk, { status: "ok" });
-      navigateTo(storageBucketHref(bucket.id));
-    } catch (failure) {
-      fail(failure, t().testFailed);
-      setTesting(false);
-    }
-  };
-  const remove = async () => {
-    const stored = base();
-    if (!stored) return;
-    const known = usage();
-    const where =
-      known === undefined || known === null
-        ? t().removeUsageUnknown
-        : known.packages.length
-          ? t().removeUsage({ list: known.packages.join(", ") + (known.truncated ? `, ${t().usageMore}` : "") })
-          : t().removeUsageNone;
-    // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
-    const confirmed = await Dialog.confirm({
-      title: t().removeTitle({ name: stored.name }),
-      description: [t().removeLead, where, t().removeLimits, t().removeReserved].join(" "),
-      confirm: t().remove,
-    });
-    if (!confirmed) return;
-    setSaving(true);
-    try {
-      await readBucket(await storageAdminApi.buckets[":id"].$delete({ param: { id: stored.id } }), t().saveFailed);
-      toast(t().removedOk({ name: stored.name }), { status: "ok" });
-      navigateTo(storageBucketHref(stored.id));
-    } catch (failure) {
-      fail(failure, t().saveFailed);
-      setSaving(false);
-    }
-  };
-  const restore = async () => {
-    const stored = base();
-    if (!stored) return;
-    if (keysNeeded()) {
-      const errors = Object.fromEntries(
-        (["accessKeyId", "secretAccessKey"] as const).filter((key) => !draft()[key].trim()).map((key) => [key, t().required]),
-      );
+  const saveMutation = mutation.create({
+    onBefore: () => ({ intent: { draft: draft(), base: base() } }),
+    mutation: async ([revision]: [revision: number | null], { abortSignal, intent }) => {
+      const errors = missing();
       if (Object.keys(errors).length) return void setFieldErrors(errors);
-    }
-    setSaving(true);
-    setError("");
-    try {
-      const bucket = await readBucket(
-        await storageAdminApi.buckets[":id"].restore.$post({
-          param: { id: stored.id },
-          json: stored.access === "own" ? { accessKeyId: draft().accessKeyId.trim(), secretAccessKey: draft().secretAccessKey } : {},
-        }),
-        t().saveFailed,
-      );
-      toast(t().restoredOk({ name: bucket.name }), { status: "ok" });
-      navigateTo(storageBucketHref(bucket.id));
-    } catch (failure) {
-      fail(failure, t().saveFailed);
-      setSaving(false);
-    }
-  };
+
+      setError("");
+      const current = intent.draft;
+      try {
+        const keys = {
+          ...(current.accessKeyId.trim() ? { accessKeyId: current.accessKeyId.trim() } : {}),
+          ...(current.secretAccessKey ? { secretAccessKey: current.secretAccessKey } : {}),
+        };
+        const stored = intent.base;
+        const bucket =
+          stored === null
+            ? await readBucket(
+                await storageAdminApi.buckets.$post(
+                  {
+                    json:
+                      current.access === "inherit"
+                        ? { access: "inherit", name: current.name, bucket: current.bucket }
+                        : {
+                            access: "own",
+                            name: current.name,
+                            endpoint: current.endpoint,
+                            region: current.region,
+                            bucket: current.bucket,
+                            accessKeyId: current.accessKeyId.trim(),
+                            secretAccessKey: current.secretAccessKey,
+                          },
+                  },
+                  { init: { signal: abortSignal } },
+                ),
+                t().saveFailed,
+              )
+            : await readBucket(
+                await storageAdminApi.buckets[":id"].$put(
+                  {
+                    param: { id: stored.id },
+                    json:
+                      current.access === "inherit"
+                        ? { access: "inherit", revision: revision ?? 1, name: current.name, bucket: current.bucket }
+                        : {
+                            access: "own",
+                            revision: revision ?? 1,
+                            name: current.name,
+                            endpoint: current.endpoint,
+                            region: current.region,
+                            bucket: current.bucket,
+                            ...keys,
+                          },
+                  },
+                  { init: { signal: abortSignal } },
+                ),
+                t().saveFailed,
+              );
+        if (bucket.check.state === "ok") toast(stored === null ? t().createdOk({ name: bucket.name }) : t().saved, { status: "ok" });
+        else toast(stored === null ? t().createdFailed({ name: bucket.name }) : t().saved, { status: stored === null ? "bad" : "ok" });
+        navigateTo(storageBucketHref(bucket.id));
+      } catch (failure) {
+        if (abortSignal.aborted) throw failure;
+        fail(failure, t().saveFailed);
+        throw failure;
+      }
+    },
+  });
+  const save = async (revision = base()?.revision ?? null) => saveMutation.mutate([revision]);
+  const testMutation = mutation.create({
+    onBefore: () => ({ intent: { base: base() } }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      const stored = intent.base;
+      if (!stored) return;
+
+      setError("");
+      try {
+        const bucket = await readBucket(
+          await storageAdminApi.buckets[":id"].test.$post({ param: { id: stored.id } }, { init: { signal: abortSignal } }),
+          t().testFailed,
+        );
+        if (bucket.check.state === "ok") toast(t().testOk, { status: "ok" });
+        navigateTo(storageBucketHref(bucket.id));
+      } catch (failure) {
+        if (abortSignal.aborted) throw failure;
+        fail(failure, t().testFailed);
+        throw failure;
+      }
+    },
+  });
+  const test = async () => testMutation.mutate();
+  const removeMutation = mutation.create({
+    onBefore: () => ({ intent: { base: base(), usage: usage() } }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      const stored = intent.base;
+      if (!stored) return;
+      const known = intent.usage;
+      const where =
+        known === undefined || known === null
+          ? t().removeUsageUnknown
+          : known.packages.length
+            ? t().removeUsage({ list: known.packages.join(", ") + (known.truncated ? `, ${t().usageMore}` : "") })
+            : t().removeUsageNone;
+      // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
+      const confirmed = await Dialog.confirm({
+        title: t().removeTitle({ name: stored.name }),
+        description: [t().removeLead, where, t().removeLimits, t().removeReserved].join(" "),
+        confirm: t().remove,
+      });
+      if (!confirmed) return;
+
+      try {
+        await readBucket(
+          await storageAdminApi.buckets[":id"].$delete({ param: { id: stored.id } }, { init: { signal: abortSignal } }),
+          t().saveFailed,
+        );
+        toast(t().removedOk({ name: stored.name }), { status: "ok" });
+        navigateTo(storageBucketHref(stored.id));
+      } catch (failure) {
+        if (abortSignal.aborted) throw failure;
+        fail(failure, t().saveFailed);
+        throw failure;
+      }
+    },
+  });
+  const remove = async () => removeMutation.mutate();
+  const restoreMutation = mutation.create({
+    onBefore: () => ({ intent: { base: base(), keysNeeded: keysNeeded(), draft: draft() } }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      const stored = intent.base;
+      if (!stored) return;
+      if (intent.keysNeeded) {
+        const errors = Object.fromEntries(
+          (["accessKeyId", "secretAccessKey"] as const).filter((key) => !intent.draft[key].trim()).map((key) => [key, t().required]),
+        );
+        if (Object.keys(errors).length) return void setFieldErrors(errors);
+      }
+
+      setError("");
+      try {
+        const bucket = await readBucket(
+          await storageAdminApi.buckets[":id"].restore.$post(
+            {
+              param: { id: stored.id },
+              json:
+                stored.access === "own"
+                  ? { accessKeyId: intent.draft.accessKeyId.trim(), secretAccessKey: intent.draft.secretAccessKey }
+                  : {},
+            },
+            { init: { signal: abortSignal } },
+          ),
+          t().saveFailed,
+        );
+        toast(t().restoredOk({ name: bucket.name }), { status: "ok" });
+        navigateTo(storageBucketHref(bucket.id));
+      } catch (failure) {
+        if (abortSignal.aborted) throw failure;
+        fail(failure, t().saveFailed);
+        throw failure;
+      }
+    },
+  });
+  const restore = async () => restoreMutation.mutate();
   const keyFields = () => (
     <>
       <Field
@@ -424,7 +467,7 @@ const BucketForm = (props: { t: StorageAreaMessages; bucket: AdminStorageBucket 
             <Show when={base()?.access === "own"}>{keyFields()}</Show>
             <Bar
               end={
-                <Button variant="primary" busy={saving()} onClick={() => void restore()}>
+                <Button variant="primary" mutation={restoreMutation} failed={false} action={() => void restore()}>
                   {t().restore}
                 </Button>
               }
@@ -481,7 +524,7 @@ const BucketForm = (props: { t: StorageAreaMessages; bucket: AdminStorageBucket 
           <Bar
             start={
               <Show when={!isNew()}>
-                <Button variant="text" icon="trash" disabled={busy()} onClick={() => void remove()}>
+                <Button variant="text" icon="trash" disabled={busy()} mutation={removeMutation} failed={false} action={() => void remove()}>
                   {t().remove}
                 </Button>
               </Show>
@@ -489,15 +532,23 @@ const BucketForm = (props: { t: StorageAreaMessages; bucket: AdminStorageBucket 
             end={
               <>
                 <Show when={!isNew()}>
-                  <Button icon="plug-connected" busy={testing()} disabled={dirty() || saving()} onClick={() => void test()}>
+                  <Button
+                    icon="plug-connected"
+                    disabled={dirty() || saving()}
+                    mutation={testMutation}
+                    failed={false}
+                    action={() => void test()}
+                  >
                     {base()?.check.state === "failed" ? t().testAgain : t().test}
                   </Button>
                 </Show>
                 <Button
                   variant="primary"
-                  busy={saving()}
                   disabled={(!isNew() && !dirty()) || !!conflict() || testing()}
-                  onClick={() => void save()}
+                  mutation={saveMutation}
+                  busy={removeMutation.loading() || restoreMutation.loading()}
+                  failed={false}
+                  action={() => void save()}
                 >
                   {isNew() ? t().create : t().save}
                 </Button>
@@ -520,22 +571,28 @@ const DefaultDetail = (props: {
 }) => {
   const toast = useToast();
   const [bucket, setBucket] = createSignal(props.bucket);
-  const [testing, setTesting] = createSignal(false);
+  const testing = () => testMutation.loading();
   const [error, setError] = createSignal("");
   // Testing updates the notice in place, so an unsaved draft in the form stays as it is.
-  const test = async () => {
-    setTesting(true);
-    setError("");
-    try {
-      const tested = await readBucket(await storageAdminApi.buckets[":id"].test.$post({ param: { id: bucket().id } }), props.t.testFailed);
-      setBucket(tested);
-      if (tested.check.state === "ok") toast(props.t.testOk, { status: "ok" });
-    } catch (failure) {
-      setError(failure instanceof Error && failure.message ? failure.message : props.t.testFailed);
-    } finally {
-      setTesting(false);
-    }
-  };
+  const testMutation = mutation.create({
+    onBefore: () => ({ intent: { bucket: bucket() } }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      setError("");
+      try {
+        const tested = await readBucket(
+          await storageAdminApi.buckets[":id"].test.$post({ param: { id: intent.bucket.id } }, { init: { signal: abortSignal } }),
+          props.t.testFailed,
+        );
+        setBucket(tested);
+        if (tested.check.state === "ok") toast(props.t.testOk, { status: "ok" });
+      } catch (failure) {
+        if (abortSignal.aborted) throw failure;
+        setError(failure instanceof Error && failure.message ? failure.message : props.t.testFailed);
+        throw failure;
+      }
+    },
+  });
+  const test = async () => testMutation.mutate();
   return (
     <>
       <CheckNotice t={props.t} bucket={bucket()} time={props.time} />

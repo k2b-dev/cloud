@@ -1,3 +1,4 @@
+import { mutation } from "@k2b/stdlib/solid";
 import { Disclosure, Notice, Text, useLocale } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { aiAreaHref } from "./area";
@@ -22,19 +23,25 @@ export function AiProviderNotice(props: {
 }) {
   const locale = useLocale();
   const t = () => aiAreaMessages.resolve([locale()]).t;
-  const [busy, setBusy] = createSignal(false);
+  const busy = () => retryMutation.loading();
   const [error, setError] = createSignal("");
-  const retry = async () => {
-    setBusy(true);
-    setError("");
-    try {
-      await readAiAdmin(await aiAdminApi.providers[":id"].test.$post({ param: { id: props.providerId } }), t().loadFailed);
-      reloadAiArea();
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : t().loadFailed);
-      setBusy(false);
-    }
-  };
+  const retryMutation = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      setError("");
+      try {
+        await readAiAdmin(
+          await aiAdminApi.providers[":id"].test.$post({ param: { id: props.providerId } }, { init: { signal: abortSignal } }),
+          t().loadFailed,
+        );
+        reloadAiArea();
+      } catch (failure) {
+        if (abortSignal.aborted) throw failure;
+        setError(failure instanceof Error ? failure.message : t().loadFailed);
+        throw failure;
+      }
+    },
+  });
+  const retry = async () => retryMutation.mutate();
   const time = () => formatAiTime(locale(), props.checkedAt);
   const technical = () => [props.statusCode, props.statusMessage].filter(Boolean).join(" · ");
   const broken = () => props.state === "unreachable" || props.state === "badkey";
