@@ -88,7 +88,9 @@ The working surface of an app: one per screen.
   button: the sidebar's seam, dragged below half the sidebar's minimum,
   snaps it shut and stays at the workspace's start, dragged out again it
   opens; on the seam Enter shuts and opens it, the arrow past the minimum
-  shuts it, the other arrow opens it; Mod+Alt+S does both from anywhere),
+  shuts it, the other arrow opens it; Mod+Alt+S does both from anywhere;
+  `onSidebarCollapsedChange` of `attachWorkspaces` also hears the Workspaces
+  islands render, which start from the mark `WorkspaceLayout` writes),
   the grips of its seams and tables
   and the folds of the `Nav`, and answers `Dialog.confirm` and `useToast`; the
   drawer, the alert dialog and the toaster load on their first use, a grip

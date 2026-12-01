@@ -80,9 +80,9 @@ export function useGrip(options: GripOptions) {
   const sign = () => options.direction() * (grip && getComputedStyle(grip).direction === "rtl" ? -1 : 1);
   const shut = () => options.collapse?.collapsed() === true;
   const said = () => (shut() ? 0 : (seen()?.now ?? Math.round(options.value())));
-  const collapse = (next: boolean) => {
-    if (options.collapse && shut() !== next) options.collapse.onCollapse(next);
-  };
+  // the column's owner ignores a state it already has; the signal may still hold the state before a move this same task
+  // flushed (a drag that ends on Escape right after crossing half the minimum), so ask it every time
+  const collapse = (next: boolean) => options.collapse?.onCollapse(next);
 
   if (!isServer) {
     onMount(() => {

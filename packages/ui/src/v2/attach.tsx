@@ -24,6 +24,9 @@ const confirmKey = Symbol.for("k2b.ui.v2.confirm");
 const sidebarKey = Symbol.for("k2b.ui.v2.toggleSidebar");
 // the way the sidebar's seam shuts and opens the sidebar (also in layout.tsx)
 const collapseKey = Symbol.for("k2b.ui.v2.collapseSidebar");
+// the options of the page's frame entry (`attachWorkspaces`), which a Workspace that attaches itself (an island) uses too
+const pageKey = Symbol.for("k2b.ui.v2.pageOptions");
+const pageOptions = (): AttachOptions | undefined => Reflect.get(document, pageKey);
 const toasterKey = Symbol.for("k2b.ui.v2.toaster");
 const island = "solid-island, solid-client";
 
@@ -351,7 +354,9 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
       element.toggleAttribute("data-collapsed", collapsed);
       if (inside) seam.focus();
       wakeSeam?.();
-      options.onSidebarCollapsedChange?.(collapsed);
+      // the page's mark follows, so a Workspace an island renders later starts the same way (`WorkspaceLayout`)
+      document.querySelector("[data-k2-workspace-layout]")?.toggleAttribute("data-sidebar-collapsed", collapsed);
+      (options.onSidebarCollapsedChange ?? pageOptions()?.onSidebarCollapsedChange)?.(collapsed);
     };
     Reflect.set(element, collapseKey, set);
     stops.push(() => Reflect.deleteProperty(element, collapseKey));
@@ -460,13 +465,17 @@ export const toggleWorkspaceSidebar = (root?: ParentNode): boolean => {
 /**
  * Attaches every Workspace of the page that is not inside an island (those attach themselves). The frame entry of a
  * page calls it once, after the page is there: in Cloud the `ui: "v2"` layout does; a standalone app writes a
- * `.client.tsx` with `onMount(() => onCleanup(attachWorkspaces()))` and renders it once on the page.
+ * `.client.tsx` with `onMount(() => onCleanup(attachWorkspaces()))` and renders it once on the page. Its options also
+ * reach the Workspaces that islands render, such as `onSidebarCollapsedChange` for their collapsed sidebar.
  */
 export const attachWorkspaces = (options: AttachOptions = {}, root: ParentNode = document): (() => void) => {
   const stops = [...root.querySelectorAll<HTMLElement>("[data-k2-workspace]")]
     .filter((element) => !element.closest(island))
     .map((element) => attachWorkspace(element, options));
+  // a Workspace in an island attaches itself, and hands its changes to the same options
+  Reflect.set(document, pageKey, options);
   return () => {
     for (const stop of stops) stop();
+    if (pageOptions() === options) Reflect.deleteProperty(document, pageKey);
   };
 };

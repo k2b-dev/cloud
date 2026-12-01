@@ -609,8 +609,10 @@
 .k2-ui .k2-ws[data-collapsed] > .k2-ws-side + .k2-seam {
   background: none;
 }
+/* at the start of the workspace, inside its edge, in a right-to-left page too */
 .k2-ui .k2-ws[data-collapsed] > .k2-ws-side + .k2-seam > .k2-grip {
-  left: 0;
+  left: auto;
+  inset-inline-start: 0;
 }
 /* a person's place leads with their face, 20 px like a mark in the sidebar */
 .k2-ui .k2-ni > .k2-av {
@@ -6421,7 +6423,11 @@
   display: grid;
   flex: none;
   min-width: 0;
-  margin: -8px 0 4px;
+  margin-bottom: 4px;
+}
+/* right under the name, it reaches 8 px into the name's row; under a search it keeps the nav's gap */
+.k2-ui .k2-nav-title + .k2-nav-switcher {
+  margin-top: -8px;
 }
 /* The nav's search stands under the app's name, across the column, before the groups */
 .k2-ui .k2-nav-search {

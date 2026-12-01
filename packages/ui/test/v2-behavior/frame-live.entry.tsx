@@ -11,6 +11,9 @@ declare global {
     __sidebar: (visible: boolean) => void;
     /** Makes the sidebar collapsible, or not: its seam then shuts it, or only moves its width. */
     __collapsible: (collapsible: boolean) => void;
+    /** Attaches the page as its frame entry does, which keeps every collapse in `__pageCollapsed`. */
+    __attachPage: () => Promise<void>;
+    __pageCollapsed: boolean[];
   }
 }
 
@@ -22,6 +25,12 @@ const [collapsible, setCollapsible] = createSignal(false);
 window.__collapsible = setCollapsible;
 window.__more = setMore;
 window.__sidebar = setSidebar;
+window.__pageCollapsed = [];
+// loaded when called, so the frame's own chunk stays apart (the test that holds it back)
+window.__attachPage = async () => {
+  const { attachWorkspaces } = await import("../../src/v2/attach");
+  attachWorkspaces({ onSidebarCollapsedChange: (collapsed) => window.__pageCollapsed.push(collapsed) });
+};
 const root = document.getElementById("root");
 if (!root) throw new Error("frame-live: #root is missing");
 root.textContent = "";

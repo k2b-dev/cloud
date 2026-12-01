@@ -772,6 +772,33 @@ test("an island's sidebar that becomes collapsible collapses by its seam: the Wo
   }
 });
 
+test("an island's Workspace starts as the page's layout says and keeps its collapse through the page's frame entry", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
+  page.setDefaultTimeout(2000);
+  const errors = pageErrors(page);
+  try {
+    // the mark `WorkspaceLayout` writes on the server: the sidebar was left collapsed
+    await page.setContent(
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body><solid-island><div id="root"></div></solid-island><span hidden data-k2-workspace-layout data-sidebar-collapsed></span></body></html>`,
+    );
+    await page.addScriptTag({ content: live });
+    await page.waitForFunction(() => window.__mounted === true);
+    await page.evaluate(() => window.__attachPage());
+    await page.evaluate(() => window.__collapsible(true));
+    await page.locator(".k2-ws-side").waitFor({ state: "hidden" });
+    await settled(page);
+    await page.locator(SEAM).focus();
+    await page.keyboard.press("Enter");
+    await page.locator(".k2-ws-side").waitFor({ state: "visible" });
+    // the island hands its change to the page's frame entry, and the page's mark follows for the next island
+    expect(await page.evaluate(() => window.__pageCollapsed)).toEqual([false]);
+    expect(await page.locator("[data-k2-workspace-layout]").getAttribute("data-sidebar-collapsed")).toBeNull();
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
 test("two workspaces that fail to load share one notice, which leaves with the workspaces that wait", async () => {
   await withSplitPage(
     (_fulfil, abort) => abort(),

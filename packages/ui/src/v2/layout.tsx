@@ -19,7 +19,7 @@ import {
   untrack,
   useContext,
 } from "solid-js";
-import { Dynamic } from "solid-js/web";
+import { Dynamic, isServer } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import type { PageAccent } from "./accent";
 import { Announcer } from "./announce";
@@ -247,7 +247,11 @@ export type WorkspaceProps = {
 export type WorkspaceLayoutProps = { sidebarCollapsed?: boolean; children: JSX.Element };
 const LayoutContext = createContext<{ sidebarCollapsed?: boolean }>({});
 
-/** Hands every `Workspace` inside it the page's layout, such as whether its sidebar starts hidden. */
+/**
+ * Hands every `Workspace` inside it the page's layout, such as whether its sidebar starts hidden. It also writes that
+ * state into the page as a hidden mark, for a Workspace an island renders again in the browser, where this provider is
+ * not: it starts as the server rendered it, so nothing moves.
+ */
 export const WorkspaceLayout = (props: WorkspaceLayoutProps) => (
   <LayoutContext.Provider
     value={{
@@ -257,8 +261,16 @@ export const WorkspaceLayout = (props: WorkspaceLayoutProps) => (
     }}
   >
     {props.children}
+    <span hidden data-k2-workspace-layout="" data-sidebar-collapsed={props.sidebarCollapsed ? "" : undefined} />
   </LayoutContext.Provider>
 );
+
+/** The page's layout as `WorkspaceLayout` wrote it (and `attachWorkspace` keeps it), for a Workspace in an island. */
+const pageLayout = (): { sidebarCollapsed?: boolean } => {
+  if (isServer || typeof document === "undefined") return {};
+  const mark = document.querySelector("[data-k2-workspace-layout]");
+  return mark ? { sidebarCollapsed: mark.hasAttribute("data-sidebar-collapsed") } : {};
+};
 
 const sidebarDefault: Width = { min: 200, default: 248 };
 /** Where `attachWorkspace` keeps the way to shut or open a workspace's sidebar (also in attach.tsx). */
@@ -343,7 +355,9 @@ export const Workspace = (props: WorkspaceProps) => {
     return width().default + 1 + list.reduce((sum, column) => sum + column.need, 0) + detail + Math.max(0, panes - 1);
   };
   const collapsible = () => props.collapsible !== false && !!sidebar();
-  const collapsed = () => collapsible() && (props.sidebarCollapsed ?? layout.sidebarCollapsed ?? false);
+  // without the provider (an island in the browser) from the page's mark, read once
+  const page = layout.sidebarCollapsed === undefined ? pageLayout() : {};
+  const collapsed = () => collapsible() && (props.sidebarCollapsed ?? layout.sidebarCollapsed ?? page.sidebarCollapsed ?? false);
   // whether the sidebar is shut now: the server's state, then every change `attachWorkspace` makes (its seam, Mod+Alt+S)
   const [shut, setShut] = createSignal(untrack(collapsed));
   const accent = () => props.accent?.vars;

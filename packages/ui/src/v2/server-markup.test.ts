@@ -460,6 +460,15 @@ test("a Workspace's sidebar collapses by its seam from the server on; no button 
   expect(plain).not.toContain("data-min");
 });
 
+// An island renders its Workspace again in the browser, without the provider: the page carries the state as a mark.
+test("WorkspaceLayout writes the page's sidebar state as a hidden mark for the Workspaces islands render", async () => {
+  const { WorkspaceLayout } = await import("./layout");
+  const mark = (sidebarCollapsed?: boolean) => renderToString(() => createComponent(WorkspaceLayout, { sidebarCollapsed, children: "" }));
+  expect(mark(true)).toMatch(/<span hidden[^>]*data-k2-workspace-layout[^>]*data-sidebar-collapsed=""/);
+  expect(mark(false)).toContain("data-k2-workspace-layout");
+  expect(mark(false)).not.toContain("data-sidebar-collapsed");
+});
+
 test("Failed writes out the button a `Button` with its icon and words draws, so a change to Button reaches it", async () => {
   const { Failed } = await import("./failed");
   const { Button } = await import("./button");
