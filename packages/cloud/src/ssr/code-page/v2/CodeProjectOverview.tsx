@@ -4,7 +4,7 @@ import { codeOwnPath } from "../../../contracts/code-routes";
 import { missingCodeChat } from "../CodeChatBinding";
 import type { CodeLive } from "../CodeLiveStrip";
 import type { CodeChatBinding, CodePageAutomation, CodePageData, CodePageReady, CodePageRun } from "../data";
-import { opensPage, routeTitle, timing } from "../launch";
+import { opensPage, pagesReachable, routeTitle, timing } from "../launch";
 import { personal, sentence, withQuery } from "../page-kit";
 import type { CodeProjectText } from "./CodeProject";
 import { copyText, RunRow } from "./parts";
@@ -107,7 +107,7 @@ export function CodeProjectOverview(props: {
                       <td>{forWho(automation, props.text)}</td>
                       <td class="cp-end">
                         <span class="cp-tacts">
-                          <Show when={opensPage(automation) && props.state.code.state === "active"}>
+                          <Show when={opensPage(automation) && pagesReachable(props.state)}>
                             <a class="cp-tact" href={automation.pageLink!.href}>
                               <i class="ti ti-external-link" aria-hidden="true" />
                               {v().open}

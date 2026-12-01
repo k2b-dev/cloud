@@ -76,7 +76,7 @@ function CodeCard(props: { item: CodeOverviewItem; timeZone: string; now: Date }
         start: (
           <span class="assistant-apps__state" data-tone={shown().tone}>
             <i class={shown().icon} aria-hidden="true" />
-            {shown().word(t())}
+            {shown().word(t(), locale(), props.item.pauseReason)}
           </span>
         ),
         end: <span class="assistant-apps__card-when">{cardWhen(props.item, status(), t(), locale(), props.timeZone, props.now)}</span>,

@@ -21,8 +21,14 @@ afterAll(() => {
 const [{ default: CodeList }, { LocaleProvider }] = await Promise.all([import("./AssistantAppsV2"), import("@k2b/ui")]);
 
 type Locale = "de" | "en";
-const list = (state: import("../code-overview.fixture").AppsState, locale: Locale = "de") =>
-  renderToString(() =>
+const list = (state: import("../code-overview.fixture").AppsState, locale: Locale = "de", pauseReason?: string | null) => {
+  const fixture = fixtures.myAppsFixture(state);
+  if (fixture.initial && pauseReason !== undefined)
+    fixture.initial = {
+      ...fixture.initial,
+      items: fixture.initial.items.map((item) => (item.state === "paused" ? { ...item, pauseReason } : item)),
+    };
+  return renderToString(() =>
     createComponent(LocaleProvider, {
       locale,
       get children() {
@@ -30,11 +36,12 @@ const list = (state: import("../code-overview.fixture").AppsState, locale: Local
           onCreateInChat: () => undefined,
           userId: "fixture",
           timeZone: fixtures.FIXTURE_TIME_ZONE,
-          ...fixtures.myAppsFixture(state),
+          ...fixture,
         });
       },
     }),
   );
+};
 const visible = (html: string) =>
   html
     .replace(/<!--[\s\S]*?-->/g, "")
@@ -46,6 +53,15 @@ const visible = (html: string) =>
 const count = (html: string, needle: string) => html.split(needle).length - 1;
 
 describe("Code list on v2", () => {
+  test.each([
+    ["manual", "Automationen pausiert", "Automations paused"],
+    ["policy_changed", "Pausiert: Richtlinie", "Paused: policy"],
+    ["revoked", "Freigabe widerrufen", "Approval revoked"],
+    [null, "Pausiert", "Paused"],
+  ] as const)("the overview names a %s pause by its reason in both languages", (reason, de, en) => {
+    expect(visible(list("normal", "de", reason))).toContain(de);
+    expect(visible(list("normal", "en", reason))).toContain(en);
+  });
   test("one bar with the count and Gustav's create action, then one row per Code in the server's order", () => {
     const html = list("normal");
     const text = visible(html);

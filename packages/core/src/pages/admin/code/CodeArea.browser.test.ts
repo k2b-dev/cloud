@@ -288,11 +288,11 @@ test("a review opens as its own page on the phone, with the way back to the list
   await main().getByText("Version 3 von Rückruf bestätigen freigeben?").waitFor();
   const back = main().getByRole("link", { name: "Freigaben" }).filter({ visible: true }).first();
   expect(await back.getAttribute("href")).toBe("/admin/code?sec=approvals");
-  // The approval card decides on the phone too: both decisions side by side, the approve once on the page.
-  const card = main().locator(".cloud-approval-frame");
-  await card.getByRole("button", { name: "Ablehnen / ändern", exact: true }).waitFor();
+  // The decisions stand at the review's foot on the phone too (mockup code-admin v13): both, the approve once on the page.
+  const deck = main().locator(".ca-deck");
+  await deck.getByRole("button", { name: "Ablehnen oder ändern …", exact: true }).waitFor();
   expect(await main().getByRole("button", { name: "Version 3 freigeben" }).filter({ visible: true }).count()).toBe(1);
-  expect(await card.getByRole("button", { name: "Version 3 freigeben" }).isVisible()).toBe(true);
+  await deck.getByRole("button", { name: "Version 3 freigeben" }).waitFor();
   await back.click();
   await reload();
   await main().getByText("4 Freigaben warten").waitFor();
@@ -371,17 +371,31 @@ test("filtering all automations writes the address with the old parameter names 
   expect(await main().getByText("Anfragen sortieren").count()).toBe(0);
 });
 
+test("an approved version's approval is taken back after asking, for exactly that version", async () => {
+  await goto(`${review}&state=approved`);
+  await button("Zurücknehmen …").click();
+  const dialog = page.getByRole("alertdialog").or(page.getByRole("dialog"));
+  await dialog.getByText("Freigabe von Version 3 zurücknehmen?").waitFor();
+  // Cancelling sends nothing.
+  await dialog.getByRole("button", { name: "Abbrechen" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  expect(fixture.requests).toEqual([]);
+  await button("Zurücknehmen …").click();
+  await Promise.all([page.waitForEvent("load"), dialog.getByRole("button", { name: "Freigabe zurücknehmen" }).click()]);
+  expect(fixture.requests).toEqual([{ path: "revoke", body: { codeId: "c_rueck", versionId: FIXTURE_VERSIONS.rueckruf3 } }]);
+});
+
 test("a Cloud admin pauses any automation from its detail, and a refused resume says why", async () => {
   await goto("sec=code&id=c_rechn");
-  await button("Pausieren").click();
+  await button("Automationen pausieren").click();
   await Promise.all([
     page.waitForEvent("load"),
-    page.getByRole("alertdialog").or(page.getByRole("dialog")).getByRole("button", { name: "Pausieren" }).click(),
+    page.getByRole("alertdialog").or(page.getByRole("dialog")).getByRole("button", { name: "Automationen pausieren" }).click(),
   ]);
   expect(fixture.requests).toEqual([{ path: "pause", body: { codeId: "c_rechn", paused: true } }]);
   await goto("sec=code&id=c_woche&state=savefail");
-  await button("Fortsetzen").click();
-  await page.getByRole("alertdialog").or(page.getByRole("dialog")).getByRole("button", { name: "Fortsetzen" }).click();
+  await button("Automationen fortsetzen").click();
+  await page.getByRole("alertdialog").or(page.getByRole("dialog")).getByRole("button", { name: "Automationen fortsetzen" }).click();
   await main().getByText("braucht unter der aktuellen Richtlinie eine neue Freigabe", { exact: false }).waitFor();
 });
 

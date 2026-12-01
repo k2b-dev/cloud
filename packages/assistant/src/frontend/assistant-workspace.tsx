@@ -10,7 +10,7 @@ import type {
   AiSettingsError,
   AiStoredMessage,
 } from "@k2b/cloud/ai";
-import { aiQuotesWith, createLiveDictationSource, parseAiTodoPlan } from "@k2b/cloud/ai/browser";
+import { aiQuotesWith, aiWorkSummary, buildAiMessageTimeline, createLiveDictationSource, parseAiTodoPlan } from "@k2b/cloud/ai/browser";
 import { createAiChatController } from "@k2b/cloud/ai/solid";
 import {
   AI_COMPOSER_TEXT_MAX_CHARS,
@@ -203,7 +203,9 @@ import { placeMessages } from "./place-messages";
 import { quotaText } from "./quota-messages";
 import { finishedPlanShown, shownTasks, type TaskHostChoice, taskHostOpen } from "./task-host";
 import { useAssistantCopy, useAssistantText } from "./ui-copy";
-import { ChatContextColumnV2 } from "./v2/ChatContextColumnV2";
+import { type ChatPanelActions, ChatPanelV2 } from "./v2/ChatPanelV2";
+import { chatPanelMessages } from "./v2/chat-panel-messages";
+import { type ChatPanelLayout, DEFAULT_CHAT_PANEL } from "./v2/chat-panel-state";
 import { type WaitingAttention, waitingQuestionsView } from "./waiting-questions";
 import type { AssistantWakeupLineText } from "./wakeup-line";
 import { AssistantWakeupLine, type AssistantWakeupLineHost } from "./wakeup-line-view";
@@ -271,6 +273,8 @@ export type AssistantWorkspaceProps = {
   initialWakeupLines?: Record<string, AssistantWakeupLineText>;
   /** The open tabs of the initial chat as the person left them, from the server. */
   initialTabs?: { chatId: string; snapshot: ChatWorkspaceSnapshot } | null;
+  /** How the person left the v2 page's side panel (its cookie), so the first frame has its width. */
+  initialChatPanel?: ChatPanelLayout;
   projects: AiProject[];
   initialProject: AiProject | null;
   initialProjectChats: AiConversationPage | null;
@@ -1981,28 +1985,69 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const [tabsBackToChat, setTabsBackToChat] = createSignal(true);
   // The v2 page's tabs: the pane's head leaves the title to the tab chip, and "Kontext" shows v2's rows.
   const [v2Tabs, setV2Tabs] = createSignal(false);
+  // What each loaded turn did, in the words of its work line, for the heads of its results in the v2 panel. A memo:
+  // read only while the panel draws, built again when the chat's stored messages change, not on every streamed word.
+  const turnLabels = createMemo(() => {
+    const labels = new Map<string, string>();
+    for (const item of buildAiMessageTimeline(chat.messages())) {
+      if (item.type !== "assistant" || !item.loopId) continue;
+      const did = aiWorkSummary(item.blocks, locale(), props.timeZone);
+      if (did) labels.set(item.loopId, did);
+    }
+    return labels;
+  });
+  const turnLabel = (turnId: string) => turnLabels().get(turnId) ?? null;
+  // The v2 page's side panel: its rows' actions, and the composer that takes files added or dropped there.
+  const chatPanelActions = (): ChatPanelActions => ({
+    ...contextBoxActions(),
+    onCatchUp: (wakeupId) => void wakeupLineHost.act("catch-up", wakeupId),
+  });
+  const addPanelFiles = () => {
+    const key = composerSessionKey();
+    if (!requireComposerAttachmentsAvailable(key)) return;
+    void trackComposerFileChoice(chooseComposerFiles(key)).then((files) => (files.length ? addComposerFiles(key, files) : undefined));
+  };
+  const dropPanelFiles = (files: File[]) => {
+    const key = composerSessionKey();
+    if (requireComposerAttachmentsAvailable(key)) void addComposerFiles(key, files);
+  };
   const openContextSheet = () =>
-    // The phone sheet loads when it opens.
-    void import("./AssistantChatContextSheet")
-      .then(({ openAssistantContextBoxSheet }) =>
-        openAssistantContextBoxSheet({
-          state: contextState,
-          actions: contextBoxActions(),
-          project: activeConversationProject(),
-          wrap: (content) => (
-            <LocaleProvider locale={locale()}>
-              <AssistantLiveProvider value={liveHub}>{content()}</AssistantLiveProvider>
-            </LocaleProvider>
-          ),
-        }),
-      )
-      .catch(() =>
-        toast.error(t().partLoadFailed, {
-          title: t().partNotLoaded,
-          duration: 0,
-          action: { label: t().reloadPage, onClick: () => window.location.reload() },
-        }),
-      );
+    // The phone sheet loads when it opens: the v2 page's panel, or v1's box.
+    void (
+      v2Tabs()
+        ? import("./v2/ChatPanelSheet").then(({ openChatPanelSheet }) =>
+            openChatPanelSheet({
+              state: contextState,
+              actions: chatPanelActions(),
+              project: activeConversationProject(),
+              onAddFiles: addPanelFiles,
+              turnLabel,
+              wrap: (content) => (
+                <LocaleProvider locale={locale()}>
+                  <AssistantLiveProvider value={liveHub}>{content()}</AssistantLiveProvider>
+                </LocaleProvider>
+              ),
+            }),
+          )
+        : import("./AssistantChatContextSheet").then(({ openAssistantContextBoxSheet }) =>
+            openAssistantContextBoxSheet({
+              state: contextState,
+              actions: contextBoxActions(),
+              project: activeConversationProject(),
+              wrap: (content) => (
+                <LocaleProvider locale={locale()}>
+                  <AssistantLiveProvider value={liveHub}>{content()}</AssistantLiveProvider>
+                </LocaleProvider>
+              ),
+            }),
+          )
+    ).catch(() =>
+      toast.error(t().partLoadFailed, {
+        title: t().partNotLoaded,
+        duration: 0,
+        action: { label: t().reloadPage, onClick: () => window.location.reload() },
+      }),
+    );
   // The tabs belong to the chat and the person: another chat shows its own tabs.
   createEffect(
     on(
@@ -3713,21 +3758,20 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                     title={activeConversation()?.title ?? null}
                     onSheet={openContextSheet}
                     head={contextHead()}
+                    panelLabel={contextHead() ? undefined : chatPanelMessages.resolve([locale()]).t.tabs}
                     column={
                       contextHead()
                         ? undefined
                         : () => (
-                            <ChatContextColumnV2
+                            <ChatPanelV2
                               state={contextState}
-                              actions={contextBoxActions()}
+                              actions={chatPanelActions()}
                               project={activeConversationProject()}
-                              onAddFiles={() => {
-                                const key = composerSessionKey();
-                                if (!requireComposerAttachmentsAvailable(key)) return;
-                                void trackComposerFileChoice(chooseComposerFiles(key)).then((files) =>
-                                  files.length ? addComposerFiles(key, files) : undefined,
-                                );
-                              }}
+                              initial={props.initialChatPanel ?? DEFAULT_CHAT_PANEL}
+                              cookiePath={basePath}
+                              onAddFiles={addPanelFiles}
+                              turnLabel={turnLabel}
+                              onDropFiles={dropPanelFiles}
                             />
                           )
                     }

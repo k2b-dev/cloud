@@ -25,6 +25,7 @@ import { aiCapabilities } from "../capabilities";
 import { migrate as migrateAuth } from "../migrate/core/auth";
 import { migrate as migrateCode } from "../migrate/core/code";
 import { migrate as migrateCodeLive } from "../migrate/core/code-live";
+import { migrate as migratePolicy } from "../migrate/core/code-policy";
 import { migrate as migrateScheduling } from "../migrate/core/code-scheduling";
 import { migrate as migrateEvents } from "../migrate/core/events";
 import { migrate as migrateSettings } from "../migrate/core/settings";
@@ -93,7 +94,8 @@ suiteFor(
     sync = createSync({ connection, namespace: testSyncNamespace("code-output"), application: "core", defaults: { replicas: 1 } });
     bindProcessSync(sync, connection);
     await sync.ready();
-    for (const migrate of [migrateAuth, migrateEvents, migrateSettings, migrateCode, migrateScheduling, migrateCodeLive]) await migrate();
+    for (const migrate of [migrateAuth, migrateEvents, migrateSettings, migrateCode, migratePolicy, migrateScheduling, migrateCodeLive])
+      await migrate();
     for (const [uid, id] of Object.entries({ owner, reader }))
       await sql`INSERT INTO auth.users(id,uid,provider,profile) VALUES(${id}::uuid,${uid},'local','user')`;
     await sql`INSERT INTO code.codes(id,owner_kind,owner_user_id,title) VALUES(${codeId},'person',${owner}::uuid,'Output fixture')`;

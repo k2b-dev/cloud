@@ -334,6 +334,23 @@ function ChatMissing(props: { state: CodePageReady; binding: CodeChatBinding; te
   );
 }
 
+/**
+ * A pause in one sentence. A manual pause stops only the automations and says the pages stay reachable, who paused
+ * them and when, as the Code page does (#4905); any other pause keeps its short day.
+ */
+const pausedSentence = (state: CodePageReady, text: CodeProjectText): string => {
+  const code = state.code;
+  if (code.pauseReason === "manual" && code.pausedAt) {
+    const date = text.date(code.pausedAt);
+    return code.pausedBy?.isYou
+      ? text.t().manualPauseNotice({ date })
+      : code.pausedBy?.name
+        ? text.t().manualPauseByNotice({ date, name: code.pausedBy.name })
+        : text.t().manualPauseSinceNotice({ date });
+  }
+  return code.pausedAt ? text.v().pausedOn({ date: text.day(code.pausedAt) }) : text.v().pausedNow;
+};
+
 /** The one thing that needs someone, right in the head: a pause, a missing chat, or a version that waits. */
 function Problem(props: { state: CodePageReady; data: CodePageData; text: CodeProjectText; onActivate: () => void }) {
   const v = props.text.v;
@@ -343,7 +360,7 @@ function Problem(props: { state: CodePageReady; data: CodePageData; text: CodePr
       <Match when={props.state.code.state === "paused"}>
         <p class="cp-problem">
           <i class="ti ti-player-pause" aria-hidden="true" />
-          <span>{props.state.code.pausedAt ? v().pausedOn({ date: props.text.day(props.state.code.pausedAt) }) : v().pausedNow}</span>
+          <span>{pausedSentence(props.state, props.text)}</span>
         </p>
       </Match>
       <Match when={missingCodeChat(props.state) && props.state.chatBinding}>

@@ -23,6 +23,7 @@ import {
   isCardToolName,
   isChartToolName,
   isFeatCodeTool,
+  isGustavViewTool,
   isRecord,
   isSurveyToolName,
   isTextEditorToolName,
@@ -439,7 +440,7 @@ function ToolBlockView(props: { turnId: string; block: ToolBlock; active?: boole
           {untrack(() => actions.renderCodePresentation?.(() => props.block.result))}
         </Match>
         <Match when={props.block.name === "present" && !props.block.isError}>
-          <PresentToolBlock block={props.block} />
+          <PresentToolBlock block={props.block} turnId={props.turnId} live={props.active ?? false} />
         </Match>
         <Match when={props.block.name === "web_search" && !props.block.isError}>
           <WebSearchToolBlock block={props.block} />
@@ -500,6 +501,14 @@ function ToolBlockView(props: { turnId: string; block: ToolBlock; active?: boole
         <Match when={isChartToolName(props.block.name) && !props.block.isError}>
           <CloudChartBlock args={props.block.args} completed={status() === "completed"} />
         </Match>
+        <Match when={props.block.name === "show" && hasCapabilityView(props.block)}>
+          <CapabilityViewBlock
+            block={props.block}
+            turnId={props.turnId}
+            live={props.active ?? false}
+            {...gustavOrigin(props.block, locale())}
+          />
+        </Match>
         <Match when={isSurveyToolName(props.block.name) && !props.block.isError}>
           <SurveyToolView turnId={props.turnId} block={props.block} active={props.active} />
         </Match>
@@ -518,7 +527,7 @@ function ToolBlockView(props: { turnId: string; block: ToolBlock; active?: boole
       <Show when={websiteReceipts(props.block).length > 0}>
         <WebsiteReceipts block={props.block} />
       </Show>
-      <Show when={hasCapabilityView(props.block) && !isChartToolName(props.block.name) && !isCardToolName(props.block.name)}>
+      <Show when={hasCapabilityView(props.block) && !isGustavViewTool(props.block.name)}>
         <CapabilityViewBlock block={props.block} turnId={props.turnId} live={props.active ?? false} />
       </Show>
     </>
