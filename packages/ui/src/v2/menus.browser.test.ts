@@ -681,6 +681,22 @@ test("phone: the head keeps the '…', its menu is a sheet at the bottom; a subm
   );
 });
 
+test("phone touch: a tapped submenu entry returns to its resting background", async () => {
+  await withPage(
+    async (page) => {
+      await headMenu(page).tap();
+      await sheetAtRest(page);
+      const entry = page.getByRole("menuitem", { name: "Verschieben nach" });
+      const resting = await entry.evaluate((element) => getComputedStyle(element).backgroundColor);
+      await entry.tap();
+      await page.getByRole("menuitem", { name: "Werkstatt" }).waitFor();
+      await sheetAtRest(page);
+      expect(await entry.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(resting);
+    },
+    { width: 390, touch: true },
+  );
+});
+
 test("dark: the menu is the dark surface with the dark hairline", async () => {
   await withPage(
     async (page) => {

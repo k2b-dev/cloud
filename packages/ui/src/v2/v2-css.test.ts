@@ -8,6 +8,23 @@ import { heights, radii, textEdge, typeRoles } from "./tokens";
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const root = postcss.parse(css);
 
+test("hover feedback requires a hovering fine pointer, so taps cannot leave it behind", () => {
+  const ungated: string[] = [];
+  root.walkRules((rule) => {
+    if (!rule.selector.includes(":hover")) return;
+    let parent: postcss.Container | postcss.Document | undefined = rule.parent;
+    while (parent) {
+      if (parent.type === "atrule") {
+        const at = parent as postcss.AtRule;
+        if (at.name === "media" && at.params === "(hover: hover) and (pointer: fine)") return;
+      }
+      parent = parent.parent;
+    }
+    ungated.push(rule.selector);
+  });
+  expect(ungated).toEqual([]);
+});
+
 /** The declarations of the rule whose selector is exactly `selector`, outside any at-rule unless `media` names one. */
 const declarations = (selector: string, media?: string): Map<string, string> => {
   const found = new Map<string, string>();
