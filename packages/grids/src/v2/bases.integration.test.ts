@@ -13,7 +13,7 @@ import { GridsDbError } from "../engine/store";
 import { TABLE_CONFIGS } from "../frontend/v2/_fixtures/werkstatt";
 import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess, listBaseAccess, listV2BaseManagers, revokeBaseAccess, updateBaseAccess } from "./access";
-import { createBase, deleteBase, getBase, listBases, updateBase } from "./bases";
+import { cleanBaseBackups, createBase, deleteBase, getBase, listBases, updateBase } from "./bases";
 import { people } from "./people";
 import { PlatformHost } from "./platform-store";
 import { addTable, changeFields, previewFields, removeTable, renameTable, setGroups, tableConfig } from "./tables";
@@ -543,5 +543,56 @@ describe("Grids v2 base directory", () => {
     await sql`DELETE FROM rsql.namespaces WHERE app_id = 'grids' AND object_id = ${`${id}:backup:unreachable`}`;
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
     expect(await host.copies(id)).toEqual([]);
+  });
+
+  baseTest("a change waits for a cleanup that already chose which backup to keep, so its own backup survives", async () => {
+    const created = await createBase({ name: "Gleichzeitig" }, anna.caller);
+    if (!created.ok) throw new Error(created.error.message);
+    const id = created.data.id;
+    const host = new PlatformHost(async () => 1_048_576);
+    const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
+      if (!result.ok) throw new Error(result.error.message);
+      return result.data;
+    };
+    const name = { id: "name", name: "Name", type: "text" as const };
+    const note = { id: "notiz", name: "Notiz", type: "text" as const };
+    let version = must(await addTable(id, { version: created.data.schemaVersion, name: "Kunden" }, anna.caller)).schemaVersion;
+    version = must(await changeFields(id, "kunden", { version, fields: [name, note] }, anna.caller)).schemaVersion;
+    version = must(await changeFields(id, "kunden", { version, fields: [name] }, anna.caller)).schemaVersion;
+    version = must(await changeFields(id, "kunden", { version, fields: [name, note] }, anna.caller)).schemaVersion;
+    const older = await currentBackup(await host.open(id));
+    expect(await host.copies(id)).toEqual([older!]);
+
+    // A cleanup has read which backup to keep and stops there; a change that removes data starts meanwhile.
+    let reached!: () => void;
+    let release!: () => void;
+    const atPause = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    const cleaning = cleanBaseBackups(id, async () => {
+      reached();
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    });
+    await atPause;
+    let changed = false;
+    const changing = changeFields(id, "kunden", { version, fields: [name] }, anna.caller).finally(() => {
+      changed = true;
+    });
+    const waiting = async () =>
+      (
+        await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE wait_event_type = 'Lock' AND query LIKE '%v2_bases%FOR UPDATE%'`
+      )[0]!.n;
+    while (!changed && (await waiting()) === 0) await Bun.sleep(20);
+    expect(changed).toBe(false);
+    release();
+    await cleaning;
+    must(await changing);
+    const newer = await currentBackup(await host.open(id));
+    expect(newer).not.toBe(older);
+    expect(await host.copies(id)).toEqual([newer!]);
+    expect((await deleteBase(id, anna.caller)).ok).toBe(true);
   });
 });
