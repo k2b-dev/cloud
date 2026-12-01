@@ -214,6 +214,7 @@ describe("the public pages of Grids on v2", () => {
             expect(await required.getAttribute("required")).not.toBeNull();
             const label = tab.locator('[data-grids-form-field="F1"] .gp-pub-req');
             expect(await label.textContent()).toBe(" *");
+            await settled(tab);
             expect(
               await label.evaluate((mark) => {
                 const reference = document.createElement("span");
