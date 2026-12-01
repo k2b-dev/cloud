@@ -434,3 +434,73 @@ test("a picker module arriving after Escape stays closed and leaves focus on +",
     release();
   }
 });
+
+/** Decode the actual screenshot in the browser: only saturated glyph pixels count, never the neutral cell surface. */
+const colouredPixels = async (page: Page, png: Buffer) =>
+  page.evaluate(async (data) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    let coloured = 0;
+    for (let at = 0; at < pixels.length; at += 4) {
+      const red = pixels[at]!;
+      const green = pixels[at + 1]!;
+      const blue = pixels[at + 2]!;
+      if (pixels[at + 3]! > 200 && Math.max(red, green, blue) > 100 && Math.max(red, green, blue) - Math.min(red, green, blue) > 50)
+        coloured += 1;
+    }
+    return coloured;
+  }, png.toString("base64"));
+
+for (const width of [1440, 390])
+  test(`${width} px: every cell uses emoji presentation, and text-default emoji paint in colour without changing the pick`, async () => {
+    await harness.withPage(
+      width,
+      async (page) => {
+        await add(page).click();
+        await page.getByRole("gridcell").first().waitFor();
+        const styles = await page.getByRole("gridcell").evaluateAll((cells) => ({
+          supported: CSS.supports("font-variant-emoji", "emoji"),
+          variants: [...new Set(cells.map((cell) => getComputedStyle(cell).getPropertyValue("font-variant-emoji")))],
+          fonts: [...new Set(cells.map((cell) => getComputedStyle(cell).fontFamily))],
+        }));
+        if (styles.supported) expect(styles.variants).toEqual(["emoji"]);
+        expect(styles.fonts).toHaveLength(1);
+        for (const font of ["Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji"]) expect(styles.fonts[0]).toContain(font);
+        expect(
+          await group(page)
+            .locator(".k2-reaction-emoji")
+            .first()
+            .evaluate((element) => getComputedStyle(element).fontFamily),
+        ).toBe(styles.fonts[0]!);
+        // All of the first rows paint in colour, including faces that the body font drew as monochrome outlines.
+        const firstRows = page.getByRole("row").first();
+        for (const cell of await firstRows.getByRole("gridcell").all())
+          expect(await colouredPixels(page, await cell.screenshot())).toBeGreaterThan(20);
+        // The shared data generator already qualifies text-default code points with VS16. Keep that identity on pick.
+        for (const [query, emoji] of [
+          ["relaxed", "☺️"],
+          ["heart", "❤️"],
+          ["v", "✌️"],
+        ]) {
+          await search(page).fill(query!);
+          const cell = page.getByRole("gridcell").filter({ hasText: new RegExp(`^${emoji}$`) });
+          await cell.waitFor();
+          expect(await cell.textContent()).toContain("\uFE0F");
+          expect(await colouredPixels(page, await cell.screenshot())).toBeGreaterThan(20);
+          await cell.click();
+          await search(page).waitFor({ state: "hidden" });
+          expect(await log(page)).toContain(`pick:${emoji}`);
+          await add(page).click();
+          await page.getByRole("gridcell").first().waitFor();
+        }
+      },
+      { fonts: true },
+    );
+  }, 30_000);
