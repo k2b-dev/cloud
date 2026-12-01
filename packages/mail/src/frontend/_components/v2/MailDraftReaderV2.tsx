@@ -73,10 +73,10 @@ const facts = (items: MailDraftFact[]): ReaderFact[] =>
   }));
 
 /** Takes the draft over as a new own draft in a mailbox the person may write in, and opens its window there. */
-const copyDraft = async (deed: Extract<MailDraftDeed, { kind: "copy" }>, currentMailboxId: string) => {
+const copyDraft = async (deed: Extract<MailDraftDeed, { kind: "copy" }>, currentMailboxId: string, idempotencyKey: string) => {
   const response = await apiClient.mailboxes[":mailboxId"].drafts[":draftId"].copy.$post({
     param: { mailboxId: deed.source.mailboxId, draftId: deed.source.draftId },
-    json: { targetMailboxId: deed.targetMailboxId ?? "" },
+    json: { targetMailboxId: deed.targetMailboxId ?? "", idempotencyKey },
   });
   if (!response.ok) throw new Error(await readApiError(response, deed.failed));
   const created = (await response.json()) as MailDraft;
@@ -92,11 +92,16 @@ const copyDraft = async (deed: Extract<MailDraftDeed, { kind: "copy" }>, current
 export function MailDraftReaderV2(props: { draft: MailDraftReaderData; mailboxId: string }) {
   const d = () => props.draft;
   const [copying, setCopying] = createSignal(false);
+  // One take-over, one key: a retry after a lost answer sends the same key, so the server returns the copy it already
+  // made instead of a second one; only a copy that arrived starts a new key.
+  let takeOverKey: string | undefined;
   const run = async (deed: Extract<MailDraftDeed, { kind: "copy" }>) => {
     if (copying()) return;
     setCopying(true);
+    takeOverKey ??= crypto.randomUUID();
     try {
-      await copyDraft(deed, props.mailboxId);
+      await copyDraft(deed, props.mailboxId, takeOverKey);
+      takeOverKey = undefined;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : deed.failed);
     } finally {

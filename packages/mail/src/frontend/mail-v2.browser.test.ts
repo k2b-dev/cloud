@@ -1313,7 +1313,29 @@ describe("Mail on the v2 pilot", () => {
       expect(errorsOf.get(page)).toEqual([]);
       // a reader may not write here: the copy goes to the mailbox they may write in, which opens with its window
       await page.waitForURL(/\/app\/mail\/Box002\?draft=DrfNew$/);
-      expect(asked).toEqual([{ targetMailboxId: "Box002" }, { targetMailboxId: "Box002" }]);
+      // one take-over, one key: the retry sends the key of the first try, so a lost answer never makes a second copy
+      const keys = asked.map((body) => (body as { idempotencyKey: string }).idempotencyKey);
+      expect(asked).toEqual(keys.map((idempotencyKey) => ({ targetMailboxId: "Box002", idempotencyKey })));
+      expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+      expect(keys[1]).toBe(keys[0]!);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // A search from Drafts shows its results alone: the draft read beside the list closes (sol review, #4947).
+  test("a search from a draft read beside the Drafts list closes the draft", async () => {
+    const page = await open(`${MAIL_V2_PATH}?folder=Drafts1&draftView=Drf001&reader=1`);
+    try {
+      const detail = page.locator('[data-k2-part="Pane"][data-detail] .mail-rp.ohead');
+      await detail.waitFor();
+      const search = page.locator('.k2-ws-main > [data-slot="head"] input[type="search"]');
+      await search.fill("Treppe");
+      await search.press("Enter");
+      await page.waitForURL((url) => url.searchParams.has("searchFrom"));
+      expect(["draftView", "revision", "sendContent"].filter((name) => new URL(page.url()).searchParams.has(name))).toEqual([]);
+      await detail.waitFor({ state: "detached" });
+      expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
     }

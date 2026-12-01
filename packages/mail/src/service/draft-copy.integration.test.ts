@@ -84,7 +84,7 @@ for (const mode of ["shared", "lock"] as const)
       unwrap(await grantMailboxAccess({ context: owner, mailboxId, principal: context.accessSubject, permission, scope }));
     };
 
-    const source = async () => {
+    const source = async (cc = [{ address: "cc@example.test" }]) => {
       const draft = unwrap(
         await createDraft({
           context: owner,
@@ -92,7 +92,7 @@ for (const mode of ["shared", "lock"] as const)
           input: {
             senderIdentityId: sourceSenderId,
             to: [{ name: "Recipient", address: "recipient@example.test" }],
-            cc: [{ address: "cc@example.test" }],
+            cc,
             bcc: [{ address: "bcc@example.test" }],
             subject: "Invented draft copy",
             body: mode === "shared" ? "**A shared draft**" : "A locked draft",
@@ -168,7 +168,15 @@ for (const mode of ["shared", "lock"] as const)
       try {
         const before = await snapshot(original.id);
         const leaseBefore = await getDraftLease(target);
-        const copied = unwrap(await copyDraftAsNew({ context: reader, mailboxId: sourceMailboxId, draftId: original.id, targetMailboxId }));
+        const copied = unwrap(
+          await copyDraftAsNew({
+            context: reader,
+            mailboxId: sourceMailboxId,
+            draftId: original.id,
+            targetMailboxId,
+            idempotencyKey: crypto.randomUUID(),
+          }),
+        );
         expect(copied.id).not.toBe(original.id);
         expect(copied).toMatchObject({
           mailboxId: targetMailboxId,
@@ -225,13 +233,86 @@ for (const mode of ["shared", "lock"] as const)
       }
     });
 
+    test("200 Cc recipients remain valid without applying the target's default Cc or Bcc", async () => {
+      const original = await source(Array.from({ length: 200 }, (_, index) => ({ address: `cc-${index}@example.test` })));
+      const copied = unwrap(
+        await copyDraftAsNew({
+          context: reader,
+          mailboxId: sourceMailboxId,
+          draftId: original.id,
+          targetMailboxId,
+          idempotencyKey: crypto.randomUUID(),
+        }),
+      );
+      expect(copied.to).toEqual(original.to);
+      expect(copied.cc).toEqual(original.cc);
+      expect(copied.bcc).toEqual(original.bcc);
+    });
+
+    test("concurrent requests and a lost-response retry produce one draft, attachment set and activity", async () => {
+      const original = await source();
+      const before = await counts();
+      const request = {
+        context: reader,
+        mailboxId: sourceMailboxId,
+        draftId: original.id,
+        targetMailboxId,
+        idempotencyKey: crypto.randomUUID(),
+      };
+      const copies = (await Promise.all([copyDraftAsNew(request), copyDraftAsNew(request)])).map(unwrap);
+      const retried = unwrap(await copyDraftAsNew(request));
+      expect(copies[1]!.id).toBe(copies[0]!.id);
+      expect(retried.id).toBe(copies[0]!.id);
+      expect(retried.attachments.map((attachment) => attachment.id)).toEqual(copies[0]!.attachments.map((attachment) => attachment.id));
+      expect(await counts()).toEqual({ drafts: before!.drafts + 1, attachments: before!.attachments + 1, events: before!.events + 1 });
+      const [activity] = await sql<{ count: number }[]>`
+        SELECT count(*)::int AS count FROM mail.activity_events WHERE target_id = ${retried.id}::uuid AND action = 'draft.copied'
+      `;
+      expect(activity?.count).toBe(1);
+    });
+
+    test("the same author's key conflicts with a different source or target", async () => {
+      const original = await source();
+      const another = await source();
+      const request = {
+        context: owner,
+        mailboxId: sourceMailboxId,
+        draftId: original.id,
+        targetMailboxId,
+        idempotencyKey: crypto.randomUUID(),
+      };
+      unwrap(await copyDraftAsNew(request));
+      const before = await counts();
+      for (const changed of [{ draftId: another.id }, { targetMailboxId: sourceMailboxId }]) {
+        expect(await copyDraftAsNew({ ...request, ...changed })).toMatchObject({
+          ok: false,
+          error: { status: 409, code: "IDEMPOTENCY_CONFLICT" },
+        });
+      }
+      expect(await counts()).toEqual(before);
+    });
+
+    test("different authors may use the same key independently", async () => {
+      const original = await source();
+      const request = { mailboxId: sourceMailboxId, draftId: original.id, targetMailboxId, idempotencyKey: crypto.randomUUID() };
+      const first = unwrap(await copyDraftAsNew({ ...request, context: owner }));
+      const second = unwrap(await copyDraftAsNew({ ...request, context: reader }));
+      expect(second.id).not.toBe(first.id);
+    });
+
     test("a target without write access creates no draft, attachment or audit entry", async () => {
       const original = await source();
       const target = await mailbox("Read only");
       await grant(target.mailboxId, reader, "read");
       const before = await counts();
       expect(
-        await copyDraftAsNew({ context: reader, mailboxId: sourceMailboxId, draftId: original.id, targetMailboxId: target.mailboxId }),
+        await copyDraftAsNew({
+          context: reader,
+          mailboxId: sourceMailboxId,
+          draftId: original.id,
+          targetMailboxId: target.mailboxId,
+          idempotencyKey: crypto.randomUUID(),
+        }),
       ).toMatchObject({ ok: false, error: { status: 403 } });
       expect(await counts()).toEqual(before);
     });
@@ -240,7 +321,7 @@ for (const mode of ["shared", "lock"] as const)
       const original = await source();
       await grant(targetMailboxId, outsider, "write");
       const before = await counts();
-      const request = { context: outsider, mailboxId: sourceMailboxId, targetMailboxId };
+      const request = { context: outsider, mailboxId: sourceMailboxId, targetMailboxId, idempotencyKey: crypto.randomUUID() };
       const denied = await copyDraftAsNew({ ...request, draftId: original.id });
       expect(denied).toMatchObject({ ok: false, error: { status: 404 } });
       expect(await copyDraftAsNew({ ...request, draftId: crypto.randomUUID() })).toEqual(denied);
@@ -251,7 +332,13 @@ for (const mode of ["shared", "lock"] as const)
       const original = await source();
       const before = await snapshot(original.id);
       const copied = unwrap(
-        await copyDraftAsNew({ context: owner, mailboxId: sourceMailboxId, draftId: original.id, targetMailboxId: sourceMailboxId }),
+        await copyDraftAsNew({
+          context: owner,
+          mailboxId: sourceMailboxId,
+          draftId: original.id,
+          targetMailboxId: sourceMailboxId,
+          idempotencyKey: crypto.randomUUID(),
+        }),
       );
       expect(copied).toMatchObject({ mailboxId: sourceMailboxId, senderIdentityId: sourceSenderId, intent: "new", conversationId: null });
       expect(copied.id).not.toBe(original.id);
@@ -276,7 +363,15 @@ for (const mode of ["shared", "lock"] as const)
         }),
       );
       const before = await snapshot(original.id);
-      const copied = unwrap(await copyDraftAsNew({ context: reader, mailboxId: sourceMailboxId, draftId: original.id, targetMailboxId }));
+      const copied = unwrap(
+        await copyDraftAsNew({
+          context: reader,
+          mailboxId: sourceMailboxId,
+          draftId: original.id,
+          targetMailboxId,
+          idempotencyKey: crypto.randomUUID(),
+        }),
+      );
       expect(copied.body).toBe(original.body);
       expect(await snapshot(original.id)).toEqual(before);
     });
@@ -287,7 +382,13 @@ for (const mode of ["shared", "lock"] as const)
       await grant(target.mailboxId, reader, "write", "assigned");
       const before = await counts();
       expect(
-        await copyDraftAsNew({ context: reader, mailboxId: sourceMailboxId, draftId: original.id, targetMailboxId: target.mailboxId }),
+        await copyDraftAsNew({
+          context: reader,
+          mailboxId: sourceMailboxId,
+          draftId: original.id,
+          targetMailboxId: target.mailboxId,
+          idempotencyKey: crypto.randomUUID(),
+        }),
       ).toMatchObject({ ok: false, error: { status: 403, message: "New conversations require mailbox-wide write access" } });
       expect(await counts()).toEqual(before);
     });
@@ -303,7 +404,13 @@ for (const mode of ["shared", "lock"] as const)
           ${original.attachments[0]!.contentHash}, item.position::int
         FROM unnest(${shortIds}::text[]) WITH ORDINALITY AS item(short_id, position)
       `;
-      const request = { context: reader, mailboxId: sourceMailboxId, draftId: original.id, targetMailboxId };
+      const request = {
+        context: reader,
+        mailboxId: sourceMailboxId,
+        draftId: original.id,
+        targetMailboxId,
+        idempotencyKey: crypto.randomUUID(),
+      };
       let before = await counts();
       expect(await copyDraftAsNew(request)).toMatchObject({ ok: false, error: { status: 400 } });
       expect(await counts()).toEqual(before);

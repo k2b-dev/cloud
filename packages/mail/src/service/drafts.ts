@@ -743,6 +743,7 @@ const prepareComposeDraftInTransaction = async (params: {
   context: MailRequestContext;
   mailboxId: string;
   input: DraftContentInput;
+  applyRecipientDefaults?: boolean;
 }): Promise<Result<PreparedComposeDraft>> => {
   const parsed = internalDraftContentSchema.safeParse(params.input);
   if (!parsed.success) return fail(draftInputError(parsed.error, "Invalid draft"));
@@ -813,22 +814,28 @@ const prepareComposeDraftInTransaction = async (params: {
         })
       : parsed.data.subject || mode.data.subject;
   const initialRecipients = draftContext.data.intent === "forward" ? { to: parsed.data.to, cc: parsed.data.cc } : mode.data;
-  const initialCc = mergeDefaultCc({
-    to: initialRecipients.to,
-    cc: initialRecipients.cc,
-    bcc: parsed.data.bcc,
-    defaultCc: identity.data.defaultCc,
-  });
+  const initialCc =
+    params.applyRecipientDefaults === false
+      ? initialRecipients.cc
+      : mergeDefaultCc({
+          to: initialRecipients.to,
+          cc: initialRecipients.cc,
+          bcc: parsed.data.bcc,
+          defaultCc: identity.data.defaultCc,
+        });
   const initialContent = internalDraftEditableContentSchema.safeParse({
     senderIdentityId: parsed.data.senderIdentityId,
     to: initialRecipients.to,
     cc: initialCc,
-    bcc: mergeDefaultBcc({
-      to: initialRecipients.to,
-      cc: initialCc,
-      bcc: parsed.data.bcc,
-      defaultBcc: identity.data.defaultBcc,
-    }),
+    bcc:
+      params.applyRecipientDefaults === false
+        ? parsed.data.bcc
+        : mergeDefaultBcc({
+            to: initialRecipients.to,
+            cc: initialCc,
+            bcc: parsed.data.bcc,
+            defaultBcc: identity.data.defaultBcc,
+          }),
     subject: initialSubject,
     body: parsed.data.body,
     signatureTemplateId,
@@ -1078,13 +1085,44 @@ export const copyDraftAsNew = async (params: {
   mailboxId: string;
   draftId: string;
   targetMailboxId: string;
+  idempotencyKey: string;
 }): Promise<Result<MailDraft>> => {
+  if (!z.uuid().safeParse(params.idempotencyKey).success) return fail(err.badInput("Invalid idempotency key"));
   const actor = mutableActor(params.context);
   if (!actor) return fail(err.forbidden("Draft author is invalid"));
   try {
     const result = await sql.begin(async (db) => {
       const allowed = await requireDraftAccess(params.context, params.mailboxId, params.draftId, "read", db);
       if (!allowed.ok) return fail(err.notFound("Draft"));
+      const target = await requireMailboxAccess(params.context, params.targetMailboxId, "write", db);
+      if (!target.ok) return target;
+      if (target.data.scope === "assigned") return fail(err.forbidden("New conversations require mailbox-wide write access"));
+      const requestHash = await sha256Json({
+        kind: "copy",
+        sourceMailboxId: params.mailboxId,
+        sourceDraftId: params.draftId,
+        targetMailboxId: params.targetMailboxId,
+      });
+      // Serialize copies across targets as well, so reusing a take-over key for another mailbox conflicts.
+      const copyLockKey = [actor.kind, actorId(actor), "draft-copy", params.idempotencyKey].join(":");
+      await db`SELECT pg_advisory_xact_lock(hashtextextended(${copyLockKey}, 0))`;
+      // Share the ordinary compose lock and columns: another materialization cannot claim this target/key.
+      const lockKey = [params.targetMailboxId, actor.kind, actorId(actor), "materialization", params.idempotencyKey].join(":");
+      await db`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
+      const [existing] = await db<(DbDraft & { request_hash: string })[]>`
+        SELECT ${draftColumns()}, d.materialization_request_hash AS request_hash
+        FROM mail.drafts d
+        WHERE d.author_kind = ${actor.kind} AND d.author_id = ${actorId(actor)}::uuid
+          AND d.materialization_key = ${params.idempotencyKey}
+        ORDER BY d.mailbox_id = ${params.targetMailboxId}::uuid DESC
+        LIMIT 1
+      `;
+      if (existing) {
+        if (existing.request_hash !== requestHash)
+          return fail(capabilityIdempotencyConflict("Draft copy idempotency key conflicts with a different request"));
+        const access = await requireDraftAccess(params.context, params.targetMailboxId, existing.id, "write", db);
+        return access.ok ? ok(mapDraft(existing)) : access;
+      }
       const [source] = await db<(DbDraft & { doc_seq: string | null; doc_history_complete: boolean })[]>`
         SELECT ${draftColumns()}, d.doc_seq, d.doc_history_complete
         FROM mail.drafts d
@@ -1100,9 +1138,6 @@ export const copyDraftAsNew = async (params: {
         if (!source.doc_history_complete || (head && topic.cursorSequence(head) > Number(source.doc_seq ?? 0)))
           return conflict("The draft's latest changes are awaiting durable storage. Retry before copying this revision.");
       }
-      // Use exactly the creation permission and assigned-scope rules before looking up the target sender.
-      const target = await requireMailboxAccess(params.context, params.targetMailboxId, "write", db);
-      if (!target.ok) return target;
       const [sender] = await db<{ id: string }[]>`
         SELECT id FROM mail.sender_identities
         WHERE mailbox_id = ${params.targetMailboxId}::uuid AND status = 'verified'
@@ -1114,6 +1149,7 @@ export const copyDraftAsNew = async (params: {
         db,
         context: params.context,
         mailboxId: params.targetMailboxId,
+        applyRecipientDefaults: false,
         input: {
           senderIdentityId: sender.id,
           intent: "new",
@@ -1164,8 +1200,9 @@ export const copyDraftAsNew = async (params: {
         mailboxId: params.targetMailboxId,
         actor,
         prepared: prepared.data,
-        // Preserve the copied recipients exactly, without adding the target sender's default Cc/Bcc.
-        content: { ...prepared.data.content, to: content.to, cc: content.cc, bcc: content.bcc },
+        content: prepared.data.content,
+        materializationKey: params.idempotencyKey,
+        materializationRequestHash: requestHash,
         copiedAttachments: attachments,
         activity: {
           action: "draft.copied",

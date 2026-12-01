@@ -12,8 +12,6 @@ import { type DraftFileShown, mailDraftView } from "./mail-draft-view";
 import { mailPageMessages } from "./pages-messages";
 import { projectComposeData, projectSsrMailboxList, resolveSsrMailboxResourceId } from "./ssr-public-boundary";
 
-const MAILBOX_PAGE = 200;
-
 const person = (address: Pick<MailAddress, "name" | "address">) =>
   address.name ? `${address.name} <${address.address}>` : address.address;
 
@@ -123,8 +121,9 @@ export const loadMailDraftReader = async (
   const [projected, identities, writable] = await Promise.all([
     projectComposeData({ mailbox: { id: mailboxId }, identities: [], draft }),
     !reviewed && draft.senderIdentityId ? senderIdentities.listSenderIdentities(context, mailboxId) : null,
-    // the copy goes where the person may write new mail: this mailbox if they may, else the first one they may
-    !write.ok && draft.state === "draft" ? mailboxes.listMailboxes(context, MAILBOX_PAGE) : null,
+    // the copy goes where the person may write new mail: this mailbox if they may, else the first one they may, found
+    // among all their mailboxes (not only a first page of the readable ones)
+    !write.ok && draft.state === "draft" ? mailboxes.writableMailboxForNewMail(context, mailboxId) : null,
   ]);
   const own = projected.draft ?? draft;
   // A review shows the send's files: the draft's own (in their order, with their download), then what the send adds
@@ -143,15 +142,7 @@ export const loadMailDraftReader = async (
     : sender
       ? person({ name: sender.displayName || null, address: sender.fromAddress })
       : undefined;
-  const writableIds = writable?.ok
-    ? (
-        await projectSsrMailboxList(
-          writable.data.filter(
-            (mailbox) => mailbox.accessScope === "mailbox" && (mailbox.permission === "write" || mailbox.permission === "admin"),
-          ),
-        )
-      ).map((mailbox) => mailbox.id)
-    : [];
+  const target = writable?.ok && writable.data ? (await projectSsrMailboxList([writable.data]))[0]?.id : undefined;
   const deed: MailDraftDeed | undefined =
     draft.state === "draft"
       ? write.ok
@@ -169,8 +160,8 @@ export const loadMailDraftReader = async (
             kind: "copy",
             label: t.draftCopy,
             source: { mailboxId: mailboxShortId, draftId: draftShortId },
-            targetMailboxId: writableIds.includes(mailboxShortId) ? mailboxShortId : (writableIds[0] ?? null),
-            ...(writableIds.length === 0 ? { reason: t.draftCopyNowhere } : {}),
+            targetMailboxId: target ?? null,
+            ...(target ? {} : { reason: t.draftCopyNowhere }),
             failed: t.draftCopyFailed,
           }
       : own.conversationId && draft.state !== "discarded"

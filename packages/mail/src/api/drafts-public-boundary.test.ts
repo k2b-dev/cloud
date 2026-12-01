@@ -40,6 +40,7 @@ suite("Mail draft public boundary", () => {
     const copiedId = "55555555-5555-4555-8555-555555555555";
     const senderId = "66666666-6666-4666-8666-666666666666";
     const attachmentId = "77777777-7777-4777-8777-777777777777";
+    const idempotencyKey = "88888888-8888-4888-8888-888888888888";
     const publicIds: Record<string, string> = {
       [mailboxId]: "mbx123",
       [draftId]: "src123",
@@ -112,16 +113,29 @@ suite("Mail draft public boundary", () => {
         "content-type": "application/json",
         "x-forwarded-for": uniqueCallerAddress(),
       },
-      body: JSON.stringify({ targetMailboxId: "tgt123" }),
+      body: JSON.stringify({ targetMailboxId: "tgt123", idempotencyKey }),
     });
     expect(response.status).toBe(201);
-    expect(copy).toHaveBeenCalledWith(expect.objectContaining({ mailboxId, draftId, targetMailboxId }));
+    expect(copy).toHaveBeenCalledWith(expect.objectContaining({ mailboxId, draftId, targetMailboxId, idempotencyKey }));
     expect(await response.json()).toMatchObject({
       id: "new123",
       mailboxId: "tgt123",
       senderIdentityId: "snd123",
       attachments: [{ id: "att123" }],
     });
+    for (const invalidBody of [{ targetMailboxId: "tgt123" }, { targetMailboxId: "tgt123", idempotencyKey: "invalid" }]) {
+      const invalid = await app.request("/mailboxes/mbx123/drafts/src123/copy", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer draft-copy-boundary-test",
+          "content-type": "application/json",
+          "x-forwarded-for": uniqueCallerAddress(),
+        },
+        body: JSON.stringify(invalidBody),
+      });
+      expect(invalid.status).toBe(400);
+    }
+    expect(copy).toHaveBeenCalledTimes(1);
   });
 
   test("signature fragment resolves public IDs and returns its browser contract", async () => {

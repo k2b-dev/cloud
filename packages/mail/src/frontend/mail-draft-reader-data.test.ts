@@ -71,15 +71,9 @@ beforeEach(() => {
     spyOn(senderIdentities, "listSenderIdentities").mockResolvedValue(
       ok([{ id: draft.senderIdentityId, displayName: "Kontakt", fromAddress: "kontakt@solberg-kramer.example" }] as never),
     ),
-    spyOn(mailboxes, "listMailboxes").mockImplementation(async () =>
-      ok(
-        [otherMailboxId, mailboxId].map((id) => ({
-          id,
-          name: id,
-          accessScope: "mailbox",
-          permission: writable.includes(id) ? "write" : "read",
-        })) as never,
-      ),
+    // as the service answers: the preferred mailbox if the person may start new mail there, else the first one they may
+    spyOn(mailboxes, "writableMailboxForNewMail").mockImplementation(async (_context, preferred) =>
+      ok(preferred && writable.includes(preferred) ? { id: preferred } : writable[0] ? { id: writable[0] } : null),
     ),
   );
 });
