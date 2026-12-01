@@ -588,12 +588,8 @@ test('Personalization\'s "About you" comes filled from the server: name, role an
   // when the page comes alive.
   expect(html).toMatch(/<input[^>]*value="Mira Solberg"/);
   expect(html).toMatch(/<textarea[^>]*>\n?Führt die Buchhaltung der Werkstatt<\/textarea>/);
-  expect(html).toMatch(
-    /data-k2-part="Select"[^>]*aria-label="How Gustav should answer"[\s\S]*?class="k2-input-value"[^>]*>[\s\S]*?Short and direct/,
-  );
-  expect(html).not.toMatch(
-    /data-k2-part="Select"[^>]*aria-label="How Gustav should answer"[\s\S]*?class="k2-input-value"[^>]*>[^<]*No preference/,
-  );
+  expect(html).toMatch(/data-k2-part="Select"[\s\S]{0,600}?class="k2-input-value"[^>]*>(?:<[^>]+>)*Short and direct/);
+  expect(html).not.toMatch(/data-k2-part="Select"[\s\S]{0,600}?class="k2-input-value"[^>]*>(?:<[^>]+>)*No preference/);
 });
 
 test("an unknown Code answer keeps the entry, and the list shows its error with a way to retry", async () => {

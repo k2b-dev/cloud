@@ -6,7 +6,7 @@ import type { Draft } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import type { createProjectSettings, ProjectFields } from "../AssistantProjectSettingsDialog";
 import { assistantV2Messages } from "./assistant-v2-messages";
-import { PortTextField } from "./port-controls";
+import { PortField, PortTextField } from "./port-controls";
 
 const initials = (name: string) =>
   name
@@ -42,33 +42,24 @@ export function ProjectSettingsBody(props: {
           <p class="gs-desc">{t().settingsGeneralHint}</p>
         </div>
         <div class="gs-fields">
-          <label class="gs-label">
-            <span>{t().settingsName}</span>
-            <input
-              class="gs-field"
-              value={value().name}
-              maxLength={120}
-              required
-              disabled={readOnly()}
-              aria-invalid={value().name.trim() ? undefined : "true"}
-              onInput={(event) => props.draft.set("name", event.currentTarget.value)}
-            />
-            <Show when={!value().name.trim()}>
-              <small class="gs-error">{t().settingsNameRequired}</small>
-            </Show>
-          </label>
-          <div class="gs-label">
-            <span aria-hidden="true">{t().settingsDescription}</span>
-            <PortTextField
-              multiline
-              rows={2}
-              label={t().settingsDescription}
-              value={value().description}
-              maxLength={500}
-              disabled={readOnly()}
-              onInput={(next) => props.draft.set("description", next)}
-            />
-          </div>
+          <PortField
+            label={t().settingsName}
+            required
+            error={value().name.trim() ? undefined : t().settingsNameRequired}
+            value={value().name}
+            maxLength={120}
+            disabled={readOnly()}
+            onInput={(next) => props.draft.set("name", next)}
+          />
+          <PortField
+            multiline
+            rows={2}
+            label={t().settingsDescription}
+            value={value().description}
+            maxLength={500}
+            disabled={readOnly()}
+            onInput={(next) => props.draft.set("description", next)}
+          />
         </div>
       </section>
 

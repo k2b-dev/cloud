@@ -3,7 +3,7 @@ import { aiModelClassLabel } from "@k2b/cloud/ai/ui";
 import type { AiModelRequest } from "@k2b/cloud/shared";
 import { Link } from "@k2b/ssr/nav";
 import { confirmDiscardIfDirty, toast, useLocale } from "@k2b/ui";
-import { Canvas, createDraft, Failed, Input, Loading, Menu, Pane, Select, UnsavedBar } from "@k2b/ui/v2";
+import { Canvas, createDraft, Failed, Field, Input, Loading, Menu, Pane, Select, UnsavedBar } from "@k2b/ui/v2";
 import { createEffect, createResource, createSignal, For, Match, Show, Switch } from "solid-js";
 import { assistantApi } from "../../api/client";
 import { openAssistantMemoryLearningActivity } from "../AssistantMemoryLearningActivity";
@@ -183,32 +183,26 @@ export default function AssistantPrefsV2(props: {
                               <p class="gs-desc">{v2().aboutHint}</p>
                             </div>
                             <div class="gs-fields">
-                              {/* v2's own controls: they carry their values in the server's first picture (a textarea's
-                                  text as its content, the chosen option marked) and keep the shared look */}
-                              <div class="gs-label">
-                                <span aria-hidden="true">{v2().aboutName}</span>
+                              {/* v2's own fields: the shared label line and controls, which carry their values in the
+                                  server's first picture (a textarea's text as its content, the chosen style shown) */}
+                              <Field label={v2().aboutName}>
                                 <Input
-                                  label={v2().aboutName}
                                   value={form().value().name}
                                   maxLength={ABOUT_LIMITS.name}
                                   onInput={(value) => form().set("name", value)}
                                 />
-                              </div>
-                              <div class="gs-label">
-                                <span aria-hidden="true">{v2().aboutRole}</span>
+                              </Field>
+                              <Field label={v2().aboutRole}>
                                 <Input
                                   multiline
                                   rows={2}
-                                  label={v2().aboutRole}
                                   value={form().value().role}
                                   maxLength={ABOUT_LIMITS.role}
                                   onInput={(value) => form().set("role", value)}
                                 />
-                              </div>
-                              <div class="gs-label">
-                                <span aria-hidden="true">{v2().aboutStyle}</span>
+                              </Field>
+                              <Field label={v2().aboutStyle}>
                                 <Select
-                                  label={v2().aboutStyle}
                                   options={[
                                     { value: NO_STYLE, label: v2().aboutStyleNone },
                                     ...ANSWER_STYLES.map((style) => ({ value: style, label: v2().aboutStyleOf({ style }) })),
@@ -216,7 +210,7 @@ export default function AssistantPrefsV2(props: {
                                   value={form().value().answerStyle ?? NO_STYLE}
                                   onChange={(picked) => form().set("answerStyle", ANSWER_STYLES.find((style) => style === picked) ?? null)}
                                 />
-                              </div>
+                              </Field>
                             </div>
                           </section>
                           <section class="gs-sec" aria-labelledby="gs-memories">
