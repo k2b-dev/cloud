@@ -62,13 +62,7 @@ export default function AssistantQueueBoxV2(props: Omit<AssistantQueueProps, "la
             </span>
             <span class="gq-text">{open() ? "" : next().text}</span>
             {/* Always there, also for one entry: the list is the way to remove or edit it. */}
-            <button
-              type="button"
-              class="gq-btn gq-ghost"
-              aria-expanded={open()}
-              aria-controls={listId}
-              onClick={() => setOpen(!open())}
-            >
+            <button type="button" class="gq-btn gq-ghost" aria-expanded={open()} aria-controls={listId} onClick={() => setOpen(!open())}>
               {open() ? t().showLess : props.entries.length > 1 ? t().showAllCount({ count: props.entries.length }) : t().showAllShort}
             </button>
             <Show when={!open()}>
