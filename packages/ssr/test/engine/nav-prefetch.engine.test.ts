@@ -179,6 +179,40 @@ test(`${browserName}: resting on a link fetches nothing; its press starts the cl
   }
 });
 
+test(`${browserName}: an early answered page with loaded islands commits before the next frame`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    await page.hover("#b");
+    const pressed = answered(page, "/app/b");
+    await page.mouse.down();
+    await pressed;
+    await page.evaluate(() => {
+      const record = { frames: 0, framesAtSwap: -1 };
+      Object.assign(window, { record });
+      window.addEventListener(
+        "click",
+        () => {
+          const count = () => {
+            record.frames++;
+            if (record.framesAtSwap < 0) requestAnimationFrame(count);
+          };
+          requestAnimationFrame(count);
+        },
+        { capture: true, once: true },
+      );
+      window.addEventListener("ssr:nav-swapped", () => (record.framesAtSwap = record.frames), { once: true });
+    });
+    await page.mouse.up();
+    await shows(page, "b r0");
+    // An import() of a loaded island module settles a task later, in Chromium after a frame: the swap must not wait.
+    expect(await page.evaluate(() => (window as unknown as { record: { framesAtSwap: number } }).record.framesAtSwap)).toBe(0);
+  } finally {
+    await context.close();
+  }
+});
+
 test(`${browserName}: a tap starts the request at the touch`, async () => {
   const context = await browser.newContext({ hasTouch: true });
   try {

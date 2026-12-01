@@ -6,7 +6,7 @@ import type { Finding, Rule } from "./rule";
 
 const testSources = /\.(?:test|spec)\.tsx?$|[.-](?:test-)?fixtures?\.tsx?$|^test-.*\.tsx?$/;
 const message =
-  "Fixture short IDs come from testShortId() in scripts/fixtures/test-short-id; a random value cut to short-ID length repeats and fails the unique index at random (#1594).";
+  "Fixture short IDs come from testShortId() in scripts/fixtures/test-short-id; a random or hashed value cut to short-ID length repeats and fails the unique index at random (#1594, #4938).";
 const shortIdName = /short_?id/i;
 
 const numericLiteral = (node: ts.Expression | undefined): number | undefined => {
@@ -61,9 +61,9 @@ const isFixtureValue = (node: ts.Node): boolean => {
   return false;
 };
 
-/** Reports short random expressions in SQL values or declarations named shortId/short_id. */
+/** Reports short random expressions and SQL hash cuts in test fixtures. */
 export const checkTestShortIdsSource = (file: string, source: string): Finding[] => {
-  if (!/\b(?:randomUUID|randomUUIDv7|getRandomValues|testUuid|uuid|random|gen_random_uuid)\b/.test(source)) return [];
+  if (!/\b(?:randomUUID|randomUUIDv7|getRandomValues|testUuid|uuid|random|gen_random_uuid|md5)\b/i.test(source)) return [];
   const { sourceFile, findings } = parseSource(file, source);
   const report = (position: number) => findings.push({ file, line: sourceFile.getLineAndCharacterOfPosition(position).line + 1, message });
   const visit = (node: ts.Node): void => {
@@ -78,17 +78,27 @@ export const checkTestShortIdsSource = (file: string, source: string): Finding[]
         return; // A random base36 conversion followed by slice is one finding.
       }
     }
-    // Cheap coverage for literal SQL cuts; leave interpolated SQL and arbitrary SQL parsing alone.
+    // Keep interpolation offsets and newlines, but inspect only SQL text, never an interpolation's TypeScript.
     if (ts.isTaggedTemplateExpression(node)) {
-      const parts = ts.isNoSubstitutionTemplateLiteral(node.template)
-        ? [node.template]
-        : [node.template.head, ...node.template.templateSpans.map((span) => span.literal)];
-      for (const part of parts) {
-        const sql = part.getText(sourceFile);
-        for (const match of sql.matchAll(
-          /\b(?:substr(?:ing)?|left)\s*\(\s*(?:md5\s*\(\s*)?(?:random|gen_random_uuid)\s*\(\s*\)[^,]*,\s*(?:\d+\s*,\s*)?(?:10|[1-9])\s*\)/gi,
-        ))
-          report(part.getStart(sourceFile) + match.index);
+      const start = node.template.getStart(sourceFile);
+      let sql = node.template.getText(sourceFile);
+      if (ts.isTemplateExpression(node.template)) {
+        for (const { expression } of node.template.templateSpans) {
+          const from = expression.getStart(sourceFile) - start;
+          const to = expression.end - start;
+          sql = sql.slice(0, from) + sql.slice(from, to).replace(/[^\r\n]/g, " ") + sql.slice(to);
+        }
+      }
+      for (const match of sql.matchAll(
+        /\b(?:substr(?:ing)?|left)\s*\(\s*(?:random|gen_random_uuid)\s*\(\s*\)[^,]*,\s*(?:\d+\s*,\s*)?(?:10|[1-9])\s*\)/gi,
+      ))
+        report(start + match.index);
+      // Hashing a seed or row key still has birthday collisions when cut to a short ID, including across interpolations.
+      for (const match of sql.matchAll(
+        /\b(substr(?:ing)?|left|right)\s*\(\s*md5\s*\((?:[^()]|\([^()]*\))*\)\s*(?:::text\s*)?(?:,\s*(\d+)(?:\s*,\s*(\d+))?|\s+from\s+\d+\s+for\s+(\d+))\s*\)/gi,
+      )) {
+        const length = /^substr/i.test(match[1]!) ? Number(match[3] ?? match[4]) : match[3] === undefined ? Number(match[2]) : NaN;
+        if (length >= 1 && length <= 10) report(start + match.index);
       }
     }
     ts.forEachChild(node, visit);

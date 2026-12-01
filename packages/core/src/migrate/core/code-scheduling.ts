@@ -54,7 +54,8 @@ export async function migrate(db: SQL = sql): Promise<void> {
           INSERT INTO code.run_outbox(run_id)
             SELECT r.id FROM code.runs r JOIN code.codes c ON c.id=r.code_id
             JOIN code.codes owner ON owner.id=NEW.code_id WHERE r.state='queued'
-              AND c.state='active' AND r.version_id=c.active_version_id
+              AND (c.state='active' OR (c.state='paused' AND c.pause_reason='manual' AND r.trigger='path'))
+              AND r.version_id=c.active_version_id
               AND ROW(c.owner_kind,c.owner_user_id,c.owner_type,c.owner_id,c.owner_app_id)
                 IS NOT DISTINCT FROM ROW(owner.owner_kind,owner.owner_user_id,owner.owner_type,owner.owner_id,owner.owner_app_id)
             ORDER BY r.created_at,r.id LIMIT 1 ON CONFLICT DO NOTHING;

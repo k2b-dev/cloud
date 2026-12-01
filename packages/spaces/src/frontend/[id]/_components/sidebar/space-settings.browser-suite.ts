@@ -235,18 +235,24 @@ describe(`Space settings survive access changes in ${browserName}`, () => {
         const before = await dialog.boundingBox();
         expect(before).not.toBeNull();
         await edit.click();
-        // The access dialog opens over the settings in the same dialog element; nothing applies before Save.
-        const input = dialog.locator("input[role=combobox]");
+        // The shared v2 access dialog opens over the settings, as a dialog of its own; nothing applies before Save.
+        const access = page.locator('[data-k2-part="Dialog"]');
+        const input = access.getByRole("searchbox");
         await input.waitFor();
         await input.fill("Jo");
-        await dialog.getByRole("option", { name: /Jonas Weber/ }).click();
-        // The mark sits beside the name, on a phone in the line below; only one of the two places shows.
-        await dialog
+        // the search waits a moment after typing; the page's clock is installed, so let that moment pass
+        await page.clock.runFor(300);
+        await access.getByRole("button", { name: /Jonas Weber/ }).click();
+        await access
           .getByText(locale === "de" ? "Neu" : "New", { exact: true })
           .filter({ visible: true })
           .waitFor();
         expect(postHeld).toBe(false);
-        await dialog.getByRole("button", { name: locale === "de" ? "Speichern" : "Save", exact: true }).click();
+        // Save stands in the unsaved bar of the dialog's foot
+        await access
+          .getByRole("region", { name: locale === "de" ? "Ungespeicherte Änderungen" : "Unsaved changes" })
+          .getByRole("button", { name: locale === "de" ? "Speichern" : "Save", exact: true })
+          .click();
         await waitFor(() => postHeld, "the held access POST");
         await shoot(page, `${label}-pending`);
 
@@ -258,6 +264,7 @@ describe(`Space settings survive access changes in ${browserName}`, () => {
         await event;
         expect(eventsSent).toBeGreaterThan(0);
         // The saved list shows in the settings' summary, which stay open with focus back on Edit access.
+        await access.waitFor({ state: "detached" });
         await accessTab.waitFor();
         await dialog
           .getByRole("button", {
