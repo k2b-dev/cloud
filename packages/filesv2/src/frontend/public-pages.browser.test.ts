@@ -306,9 +306,22 @@ const open = async (view: View, state: State, theme: "light" | "dark" = "light",
     return route.fulfill({ status: 404, body: "" });
   });
   await tab.goto(`${origin}/share/filesv2/s/tok_Example01`, { waitUntil: "domcontentloaded" });
-  await tab.evaluate(() => window.document.fonts.ready);
-  await settled(tab);
+  if (preview) await settledWhileLoading(tab);
+  else {
+    await tab.evaluate(() => window.document.fonts.ready);
+    await settled(tab);
+  }
   return { context, tab, errors };
+};
+
+/**
+ * While the test holds the preview on purpose, WebKit keeps `document.fonts.ready` pending until the document has
+ * loaded (Chromium resolves it as soon as no font is loading), so `settled` would wait for the held picture forever.
+ * The page's own condition instead: no font loading any more, then two frames.
+ */
+const settledWhileLoading = async (tab: Page) => {
+  await tab.waitForFunction(() => document.fonts.status === "loaded");
+  await tab.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 };
 
 /** The first page of the shared poster, as the preview route answers with a picture. */
@@ -513,10 +526,11 @@ describe("the approved file on the reception wash", () => {
           share,
           meta: publicShareMeta(share, { dateConfig: { locale: "de", timeZone: "Europe/Berlin" } }),
         });
-        await settled(tab);
+        await settledWhileLoading(tab);
         expect(await measure()).toEqual(server);
         release();
         await tab.locator(".fp-preview > img").evaluate((image) => (image as HTMLImageElement).decode());
+        await settled(tab);
         const loaded = await measure();
         expect(Math.abs(loaded.preview.height - server.preview.height)).toBeLessThan(1);
         expect(loaded.preview.y).toBe(server.preview.y);
