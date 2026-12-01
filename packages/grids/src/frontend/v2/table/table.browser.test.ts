@@ -86,6 +86,7 @@ describe("Tabelle", () => {
         expect(await axeViolations(tab)).toEqual([]);
         const newView = tab.getByRole("button", { name: "Neue Ansicht", exact: true });
         expect(await newView.isVisible()).toBe(true);
+        await settled(tab);
         expect(
           await newView.evaluate((button) => {
             const box = button.getBoundingClientRect();
