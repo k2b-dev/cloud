@@ -133,6 +133,7 @@ describe("Tabelle", () => {
       await settled(tab);
       expect(await table(tab).locator("tbody tr").count()).toBe(3);
       await tab.getByRole("checkbox", { name: "Mia Lindqvist · Mo., 30.11. auswählen" }).check();
+      await tab.locator(".gv-count").filter({ hasText: "1 ausgewählt" }).waitFor({ state: "visible" });
       expect(await words(tab.locator(".gv-count"))).toContain("1 ausgewählt");
       // the selected row keeps open and "…" at its end, as the mockup draws it
       await tab.mouse.move(0, 0);
