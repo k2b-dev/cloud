@@ -5,7 +5,7 @@ section: Platform services
 order: 537
 description: Use the installation's shared RSQL connection for app-owned SQLite databases.
 tags: [storage, sqlite, rsql, services]
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 # Application databases
@@ -17,7 +17,7 @@ ordinary durable domain state in Postgres; RSQL supplies object databases such
 as a Grids base or a Code database.
 
 ```ts
-import { connectRsql } from "@k2b/cloud/services/rsql";
+import { connectRsql, rsqlFailure } from "@k2b/cloud/services/rsql";
 
 // Create once after app.start(), with budgets from this application's public limits.
 const connection = connectRsql({
@@ -29,7 +29,9 @@ const connection = connectRsql({
 // In each authorized request, forward its cancellation or deadline.
 const database = await connection.database(base.id, { signal: request.signal });
 const created = await database.create(limits.databaseBytes, limits.statementMs);
-if (!created.ok && created.status !== 409) throw new Error("Database provisioning failed.");
+const failure = rsqlFailure(created);
+if (failure === "retryable") throw new Error("Database temporarily unavailable. Retry provisioning shortly.");
+if (!created.ok && failure !== "exists") throw new Error("Database provisioning failed.");
 const configured = await database.configure(limits.databaseBytes, limits.statementMs);
 if (!configured.ok) throw new Error("Database configuration failed.");
 const result = await database.query.run({ sql: "SELECT ? AS value", params: ["bound"] });
@@ -50,14 +52,45 @@ connection settings stay the same. Known placements are cached per process in a
 URL reloads placement from Postgres; `remove()` clears that process's cached
 placement. Repeated access to a cached placement performs no Postgres statements.
 
-`database()` resolves placement without creating a database. `create()` commits
+`database()` resolves placement without creating a database. Its `signal` also
+cancels the Postgres statements behind placement: the lookup and the removal of
+a placement after `remove()`. `create()` commits
 placement before contacting RSQL, so retry after a lost response addresses the
-same database. Creation can return 409 for an existing database; use
-`configure(bytes, timeoutMs)` to enforce the current quota before execution.
+same database. For namespace lifecycle operations (create, duplicate, import
+and delete), use `rsqlFailure(result)` to distinguish an existing database
+(`"exists"`) from temporary contention or timeouts (`"retryable"`); success and
+other failures return `null`. Only 409 with `error: "conflict"` and message
+`"namespace already exists"` means the database already exists. A 409 alone
+does not prove successful provisioning. For these lifecycle operations, retry
+namespace reservations, `database_busy` and `sql_timeout` failures shortly afterward. If an import's
+target was recreated during upload, retry the upload. A timeout can leave a
+write's outcome unknown; check that outcome before retrying the write.
+This classifier is not a query retry policy. A query that exceeds its deadline
+can need a cheaper query or a larger configured budget; repeating it unchanged
+does not resolve that limit.
+Use `configure(bytes, timeoutMs)` to enforce the current quota before execution.
 Quotas must be positive safe integers. Query timeouts must fit the connection's
 statement deadline. Namespaces use WAL, foreign keys and a busy timeout of at
 most five seconds. Removing an absent database returns RSQL's 404 result and
 also clears its placement; other failures retain placement for recovery.
+
+`connection.objects(prefix, { after, limit })` lists this application's object
+keys that start with `prefix`, one page at a time. The listing reads placement,
+not RSQL, so it costs one Postgres statement and contacts no RSQL server.
+
+- The prefix is literal text: `%`, `_` and other characters have no wildcard
+  meaning. An empty prefix throws a `TypeError`.
+- Keys come in byte order of their UTF-8 text, the same under every database
+  collation. Pass the last key of a page as `after` to read the next page; an
+  empty page ends the listing.
+- `limit` defaults to 100 and is clamped to 1 through 1000.
+- `signal` cancels the listing, also while it waits for a connection or a lock.
+- Placement exists from the start of `create()`, or of `duplicate()` for its
+  target, until a successful `remove()`.
+  The listing therefore also names an object whose creation was interrupted or
+  whose removal failed, so a cleanup that removes every listed object leaves no
+  database behind.
+- A failed placement read throws `RsqlTransportError` with `rsql_unavailable`.
 
 The returned database exposes the RSQL namespace's `query`, `tables`, `table`,
 `changelog` and `overview` APIs. Methods return `RsqlResult<T>`; check

@@ -26,6 +26,7 @@ const canonicalSharedStylesheetImports: readonly string[] = [
   "blocks.css",
   "blocks-panels.port.css",
   "code-page.css",
+  "code-project.port.css",
   "feat-code.css",
   "input.css",
   "resource-search.css",

@@ -16,9 +16,24 @@ The layout puts the scope class `k2-ui` on the page's main area and loads `@k2b/
 import { Bar, List, Pane, Row, Workspace } from "@k2b/ui/v2";
 ```
 
-## Start from a recipe
+## How a screen comes about
 
-A screen is a component that returns one `Workspace`. Do not compose it from scratch:
+The mockup becomes the product. A new or rebuilt screen is designed once as an HTML mockup and then ported without reinterpretation:
+
+1. **Brief.** Who uses the screen for what, the three most important things ranked, the one hero, and what 390, 1024, 1440 and 1920 px show.
+2. **Mockup.** Plain HTML and CSS on the real v2 tokens and fonts (load `@k2b/ui/fonts/plex.css`, `@k2b/ui/icons/tabler.css` and `@k2b/ui/v2.css`; screenshots after `document.fonts.ready`; `class="k2-ui"` on `<body>`), frames at 390, 1024, 1440 and 1920 px with real, dense data and every state, inside the app's frame. Each block that will be a part is marked with `data-v2="<Part>"`. It is published for review.
+3. **The approved mockup is the specification.** It is ported 1:1: structure, density and values. Nothing is reinterpreted or improved on the way; a better idea goes back into the mockup first.
+4. **Port.** The frame comes from the parts (`Workspace`, `Nav`, `Pane`, the head `Bar`). The body is a `Canvas` with the mockup's markup in `<screen>.port.tsx` and its CSS in `<screen>.port.css`, which reads the v2 tokens only and names the mockup and its version at its top. The marked blocks become their part (`Button`, `Menu`, `Dialog`, fields, `Avatar`, `Mark`, `Chip`), which brings keyboard, focus and accessibility.
+5. **Done is a side-by-side:** the mockup left, the built screen right, at 390, 1024 and 1440 px, light, in the real frame, with no visible difference. Without an approved mockup, no new or rebuilt screen is ready.
+6. **Lift what repeats.** After the screen landed, a block that repeats in the ports of three or more apps becomes a part or a default of one, and those ports move onto it with screenshots before and after that are equal or explained.
+
+A head that only says where you are (a path, a search, the main action) is left out even when a mockup draws it: the active sidebar entry shows the place.
+
+The skill `k2b-ui` ships the mockup kit (`mockup/starter.html` with every state behind a `#hash`, `mockup/shoot.mjs` for the images at every width after the fonts loaded), the 12/10 bar with the self-review and three gold references (`references/gold.md`), and a handoff for agents of apps outside Cloud (`HANDOFF.md`). A mockup is shown only when it clears the bar: next to today's version it must be visibly clearer, otherwise it is an MVP. The mockup phase needs only the package's `v2.css` and fonts and works with every published version; the port phase needs the first `@k2b/ui` release after 0.66.0, and `port/check.mjs` in the skill says whether an app's installed version has every part the port uses.
+
+## Without a mockup: start from a recipe
+
+A small change to an existing screen needs no mockup of its own. Anything else built without a mockup is a draft: it can show an idea or serve as the base for the mockup, but a new or rebuilt screen does not go ready from it. A draft starts from a recipe. A screen is a component that returns one `Workspace`. Do not compose it from scratch:
 
 1. Find the job on a [topic page](/en/ui) and open its example. The code tab is the whole recipe file, the same file the skill `k2b-ui` ships in `packages/ui/skills/k2b-ui/recipes/`.
 2. Copy the recipe, keep its structure, replace the data. Strings come from the app's message catalog; recipes write German sample text only to look like the real thing.

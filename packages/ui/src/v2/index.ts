@@ -18,6 +18,8 @@ export { addressOf } from "./addresses";
 // News for assistive technology that the page shows nowhere as it happens (a run that changed its state).
 export { announce } from "./announce";
 export { type AttachOptions, attachWorkspace, attachWorkspaces, toggleWorkspaceSidebar } from "./attach";
+// The grip of a column a screen draws itself (a side panel in a Canvas): the seams' drag and keys, values in px.
+export { type GripOptions, useGrip } from "./behavior/resize";
 // An overview of tiles that the person arranges (the start page's widgets); a module of its own, so a page without a
 // board loads none of its drag and drop.
 export { Board, type BoardArrange, type BoardProps, type BoardSize, BoardSizes, type BoardTile } from "./board";
@@ -88,6 +90,8 @@ export {
   type ColorInputProps,
   DateInput,
   type DateInputProps,
+  DateTimeInput,
+  type DateTimeInputProps,
   Field,
   type FieldProps,
   ImageInput,
@@ -106,6 +110,8 @@ export {
   type SliderProps,
   TagsInput,
   type TagsInputProps,
+  TimeInput,
+  type TimeInputProps,
 } from "./controls";
 // The deeds of a page that cannot be taken back, framed at its end.
 export { type DangerItem, DangerZone, type DangerZoneProps } from "./danger-zone";
@@ -120,7 +126,7 @@ export { ErrorScreen, type ErrorScreenInviteProps, type ErrorScreenProps } from 
 // the error fallback of every island: a module of its own, which loads no other part
 export { Failed, type FailedProps } from "./failed";
 // the head of a page that answers with a number: a module of its own, so a page without it loads none of it
-export { type Figure, Figures, type FiguresProps } from "./figures";
+export { type Figure, type FigureListProps, Figures, type FiguresProps } from "./figures";
 // Lists people filter, sort and group: the statements of a `defineListQuery` declaration, and values that load.
 export { FilterBar, type FilterBarProps, type FilterBarViews, ListOrder, type ListOrderProps, viewIcon } from "./filter-bar";
 export { HeadSearch } from "./head-search";
@@ -150,6 +156,8 @@ export {
   type WorkspaceLayoutProps,
   type WorkspaceProps,
 } from "./layout";
+// groups inside one list ("Heute · 20"): a module of its own, so a list without groups loads none of it
+export { ListGroup, type ListGroupProps } from "./list-group";
 export { Lookup, type LookupLoad, type LookupProps, type LookupResolve } from "./lookup";
 export {
   Avatar,
@@ -193,10 +201,12 @@ export { type NavTree, type NavTreeGroup, type NavTreeNode, navTree } from "./na
 // "Now" between two rows of a list in time order, and where it stands.
 export { NowLine, type NowLineProps, nowIndex } from "./now-line";
 // The overlays: v2 shapes on the behaviour layer.
-export { type ConfirmOptions, confirm, Dialog, type DialogProps } from "./overlays";
+export { type ConfirmOptions, confirm, Dialog, type DialogProps, overlayParent } from "./overlays";
 // The name of an open object in its pane's head, once its own head scrolled away.
 export { PaneName, type PaneNameProps } from "./pane-name";
 export { Popover, type PopoverPanelProps, type PopoverProps, type PopoverTipProps } from "./popover";
+// a few values side by side, one chosen (a format, a unit): a module of its own, so a page without it loads none of it
+export { SegmentedControl, type SegmentedControlProps, type SegmentOption } from "./segmented";
 // A main action with a menu of its other ways beside it.
 export { SplitButton, type SplitButtonProps } from "./split-button";
 export { Empty, type EmptyProps, Loading, type LoadingProps } from "./states";

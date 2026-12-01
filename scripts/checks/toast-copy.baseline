@@ -113,8 +113,6 @@ packages/core/src/pages/admin/settings/_components/CoreSettingsForm.island.tsx |
 packages/core/src/pages/admin/settings/_components/LegacySettingsSection.tsx | untitled | t().legacyDeleted({ count: result.deleted.length })
 packages/editor/src/markdown/mermaid-viewport.tsx | untitled | t().exportFailed
 packages/editor/src/markdown/notebook-charts.tsx | untitled | t().copyFailed
-packages/filesv2/src/frontend/AdminShares.tsx | untitled | error instanceof Error ? error.message : a().actionFailed
-packages/filesv2/src/frontend/AdminShares.tsx | untitled | error instanceof Error ? error.message : b().revokeFailed
 packages/filesv2/src/frontend/Browser.tsx | untitled | [b().opCreated(result.entry.name), operation.summary].filter(Boolean).join(" · ")
 packages/filesv2/src/frontend/Browser.tsx | untitled | b().cursorReset
 packages/filesv2/src/frontend/Browser.tsx | untitled | b().hiddenLeftOut(input.hidden)
@@ -164,9 +162,6 @@ packages/grids/src/frontend/custom-app/RecordsTable.tsx | untitled | cause insta
 packages/grids/src/frontend/custom-app/RecordsTable.tsx | untitled | cause instanceof Error ? cause.message : messages().workflowStartFailed
 packages/grids/src/frontend/custom-app/WorkflowActionRecovery.island.tsx | untitled | messages().workflowStatusUnavailable
 packages/grids/src/frontend/custom-app/document-preview.ts | untitled | reason
-packages/ipa-hosts/src/frontend/EditHost.island.tsx | untitled | t().hostAdded
-packages/ipa-hosts/src/frontend/EditHost.island.tsx | untitled | t().hostRemoved
-packages/ipa-hosts/src/frontend/HostSettings.island.tsx | untitled | t().scheduleUpdated
 packages/mail/src/frontend/_components/MailAdminKeptActions.island.tsx | untitled | t().downloadStarted
 packages/mail/src/frontend/_components/MailAdminKeptActions.island.tsx | untitled | t().stopKeepingDone
 packages/mail/src/frontend/_components/MailAdminKeptTable.island.tsx | untitled | t().downloadStarted
@@ -231,22 +226,13 @@ packages/mail/src/frontend/mail-workspace.tsx | untitled | t().openViewFailed
 packages/mail/src/frontend/mail-workspace.tsx | untitled | t().restoreViewFailed
 packages/mail/src/frontend/mail-workspace.tsx | untitled | t().restoreViewFailed
 packages/mail/src/frontend/mail-workspace.tsx | untitled | t().settingsRefreshFailed
-packages/notebooks/src/frontend/[id]/_components/attachments-overview/AttachmentsOverview.island.tsx | untitled | t().attachmentMarkdownCopied
-packages/notebooks/src/frontend/[id]/_components/attachments-overview/AttachmentsOverview.island.tsx | untitled | t().attachmentMarkdownCopyFailed
 packages/notebooks/src/frontend/[id]/_components/comments/CommentCard.tsx | untitled | t().actionFailed
 packages/notebooks/src/frontend/[id]/_components/comments/comments-ui.ts | untitled | error instanceof CommentRequestError ? error.message : options.t().actionFailed
 packages/notebooks/src/frontend/[id]/_components/comments/comments-ui.ts | untitled | options.t().actionFailed
 packages/notebooks/src/frontend/[id]/_components/comments/comments-ui.ts | untitled | options.t().undoFailed
-packages/notebooks/src/frontend/[id]/_components/detail/NoteCommentsSection.tsx | untitled | error.message
-packages/notebooks/src/frontend/[id]/_components/detail/NoteCommentsSection.tsx | untitled | t().commentSavedReloadFailed
-packages/notebooks/src/frontend/[id]/_components/detail/NotebookDetailPanel.island.tsx | untitled | t().contentCopied
-packages/notebooks/src/frontend/[id]/_components/detail/NotebookDetailPanel.island.tsx | untitled | t().contentCopyFailed
-packages/notebooks/src/frontend/[id]/_components/detail/NotebookDetailPanel.island.tsx | untitled | t().noteLinkCopyFailed
 packages/notebooks/src/frontend/[id]/_components/detail/duplicate-note.ts | untitled | err.message
 packages/notebooks/src/frontend/[id]/_components/detail/save-as-template.tsx | untitled | t().templateReplaced({ name: saved.name })
 packages/notebooks/src/frontend/[id]/_components/detail/save-as-template.tsx | untitled | t().templateSaved({ name: saved.name })
-packages/notebooks/src/frontend/[id]/_components/editor/NoteEditor.client.tsx | untitled | t().contentCopied
-packages/notebooks/src/frontend/[id]/_components/editor/NoteEditor.client.tsx | untitled | t().contentCopyFailed
 packages/notebooks/src/frontend/[id]/_components/editor/page-templates.ts | untitled | error instanceof Error ? error.message : messages(locale).failedApplyTemplate
 packages/notebooks/src/frontend/[id]/_components/editor/sync-ended.tsx | untitled | t().contentCopied
 packages/notebooks/src/frontend/[id]/_components/editor/sync-ended.tsx | untitled | t().contentCopyFailed
@@ -260,8 +246,6 @@ packages/notebooks/src/frontend/[id]/_components/sidebar/NoteTree.tsx | untitled
 packages/notebooks/src/frontend/[id]/_components/sidebar/NoteTree.tsx | untitled | err.message
 packages/notebooks/src/frontend/[id]/_components/sidebar/WorkspaceEventBridge.island.tsx | untitled | t().liveUpdatesStopped
 packages/notebooks/src/frontend/[id]/_components/sidebar/useFavoriteNotes.ts | untitled | t().favoriteUpdateFailed
-packages/notebooks/src/frontend/[id]/_components/versions/VersionHistory.island.tsx | untitled | error.message
-packages/notebooks/src/frontend/[id]/_components/versions/VersionHistory.island.tsx | untitled | error.message
 packages/notebooks/src/frontend/[id]/_components/versions/restore-notice.ts | untitled | error instanceof Error ? error.message : t.restoreFailed
 packages/notebooks/src/frontend/[id]/_components/versions/restore-notice.ts | untitled | t.restoreUndone
 packages/notebooks/src/frontend/lib/attachment-preview.tsx | untitled | t.previewAttachmentFailed
@@ -277,25 +261,6 @@ packages/spaces/src/frontend/[id]/_components/calendar/index.tsx | untitled | er
 packages/spaces/src/frontend/[id]/_components/calendar/index.tsx | untitled | error instanceof Error ? error.message : t.updateFailed
 packages/spaces/src/frontend/[id]/_components/calendar/index.tsx | untitled | error.message
 packages/spaces/src/frontend/[id]/_components/calendar/index.tsx | untitled | t.taskScheduled({ title: item.title, when: `${day}, ${time(slot.start)}–${time(slot.end)}` })
-packages/spaces/src/frontend/[id]/_components/detail/CommentsSection.tsx | untitled | err.message
-packages/spaces/src/frontend/[id]/_components/detail/EventInvitations.tsx | untitled | props.method === "cancel" ? t.cancellationOpened : t.invitationOpened
-packages/spaces/src/frontend/[id]/_components/detail/ItemDetailPanel.tsx | untitled | err.message
-packages/spaces/src/frontend/[id]/_components/detail/ItemDetailPanel.tsx | untitled | err.message
-packages/spaces/src/frontend/[id]/_components/detail/ItemDetailPanel.tsx | untitled | err.message
-packages/spaces/src/frontend/[id]/_components/detail/ItemDetailPanel.tsx | untitled | err.message
-packages/spaces/src/frontend/[id]/_components/detail/ItemDetailPanel.tsx | untitled | error.message
-packages/spaces/src/frontend/[id]/_components/detail/ItemDetailPanel.tsx | untitled | error.message
-packages/spaces/src/frontend/[id]/_components/detail/ItemDetailPanel.tsx | untitled | error.message
-packages/spaces/src/frontend/[id]/_components/detail/ItemDetailPanel.tsx | untitled | message
-packages/spaces/src/frontend/[id]/_components/detail/ItemLinksSection.tsx | untitled | error.message
-packages/spaces/src/frontend/[id]/_components/detail/ItemLinksSection.tsx | untitled | error.message
-packages/spaces/src/frontend/[id]/_components/detail/TaskAttachmentsSection.tsx | untitled | error instanceof Error ? error.message : t.uploadMediaFilesFailed
-packages/spaces/src/frontend/[id]/_components/detail/TaskAttachmentsSection.tsx | untitled | t.addMediaFileFailed({ filename: firstFailure.filename, message: firstFailure.message })
-packages/spaces/src/frontend/[id]/_components/detail/TaskAttachmentsSection.tsx | untitled | t.addMediaFilesFailed({ count: failures.length })
-packages/spaces/src/frontend/[id]/_components/detail/TaskChecklistSection.tsx | untitled | error.message
-packages/spaces/src/frontend/[id]/_components/detail/TaskChecklistSection.tsx | untitled | error.message
-packages/spaces/src/frontend/[id]/_components/detail/TaskChecklistSection.tsx | untitled | error.message
-packages/spaces/src/frontend/[id]/_components/edit/TemplateDialog.tsx | untitled | t.templateSaved({ name: template.name })
 packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.tsx | untitled | ctx.gatheredBy === "blocked" ? t.movedStaysBlocked({ status: ctx.targetLabel }) : t.movedStaysOverdue({ status: ctx.targetLabel })
 packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.tsx | untitled | error.message
 packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.tsx | untitled | error.message
@@ -306,9 +271,6 @@ packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.tsx | untitled 
 packages/spaces/src/frontend/[id]/_components/shared/completion.ts | untitled | error.message
 packages/spaces/src/frontend/[id]/_components/shared/completion.ts | untitled | t.listRefreshFailed
 packages/spaces/src/frontend/[id]/_components/shared/reactions/ItemReactions.tsx | untitled | t.reactionLimitReached({ count: MAX_ITEM_REACTION_EMOJI })
-packages/spaces/src/frontend/[id]/_components/sidebar/CreateItemButton.tsx | untitled | t.templateGone
-packages/spaces/src/frontend/[id]/_components/workspace/SpaceHeadActions.island.tsx | untitled | t.headCopyFailed
-packages/spaces/src/frontend/[id]/_components/workspace/SpaceLiveEvents.island.tsx | untitled | t.liveUpdatesUnavailable
 packages/spaces/src/frontend/lib/feedback.ts | untitled | message
 packages/spaces/src/pwa/SpacesPwa.island.tsx | untitled | t().createdHidden
 packages/spaces/src/pwa/SpacesPwa.island.tsx | untitled | t().linkCopyFailed
@@ -321,7 +283,6 @@ packages/spaces/src/pwa/TaskFields.tsx | untitled | await readResponseError(resp
 packages/spaces/src/pwa/TaskFields.tsx | untitled | response && response.status < 500 ? await readResponseError(response, t().titleFailed) : t().titleFailed
 packages/spaces/src/pwa/TaskFields.tsx | untitled | t().movedTo({ title: task.title, status: next.name })
 packages/spaces/src/pwa/completion.ts | untitled | message
-packages/tools/src/frontend/tools/ImageConverter.island.tsx | title | t().copiedToClipboard
 packages/tools/src/frontend/tools/WebhookTester.island.tsx | untitled | error.message
 packages/tools/src/frontend/tools/WebhookTester.island.tsx | untitled | error?.message || t().endpointCreateFailed
 packages/tools/src/frontend/tools/WebhookTester.island.tsx | untitled | error?.message || t().endpointDeleteFailed
@@ -331,14 +292,3 @@ packages/tools/src/frontend/tools/WebhookTester.island.tsx | untitled | t().endp
 packages/tools/src/frontend/tools/WebhookTester.island.tsx | untitled | t().enterEndpointName
 packages/tools/src/frontend/tools/WebhookTester.island.tsx | untitled | t().requestSentRefreshFailed
 packages/ui/src/inputs/file-drop.ts | untitled | fileDropRejectionMessage(rejected, options, messages, entry.locale())
-packages/venue/src/frontend/_components/VenueWorkspace.island.tsx | untitled | successMessage
-packages/venue/src/frontend/_components/venue-workspace/calendar-subscription.tsx | untitled | t().copyCalendarLinkFailed
-packages/venue/src/frontend/_components/venue-workspace/public-display.tsx | untitled | error instanceof Error ? error.message : t.copyPublicPageFailed
-packages/venue/src/frontend/_components/venue-workspace/public-display.tsx | untitled | error instanceof Error ? error.message : t.openPageOptionsFailed
-packages/venue/src/frontend/_components/venue-workspace/public-display.tsx | untitled | error instanceof Error ? error.message : t.openPublicPageFailed
-packages/venue/src/frontend/_components/venue-workspace/public-display.tsx | untitled | t.publicPageLinkCopied
-packages/venue/src/frontend/_components/venue-workspace/public-page-editor.tsx | untitled | error instanceof Error ? error.message : t().copyPublicPageFailed
-packages/venue/src/frontend/_components/venue-workspace/public-page-editor.tsx | untitled | kind === "monitor" ? t().monitorLinkCopied : t().publicPageLinkCopied
-packages/venue/src/frontend/_components/venue-workspace/settings.tsx | untitled | successMessage
-packages/venue/src/frontend/_components/venue-workspace/shift-actions.ts | untitled | t.noShiftsTaken
-packages/venue/src/frontend/_components/venue-workspace/signup.tsx | untitled | t().shiftLeft

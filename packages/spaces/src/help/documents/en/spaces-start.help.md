@@ -75,7 +75,7 @@ Every item shows Cloud resources and external pages in its **Links** section. In
 
 A link to a GitHub issue or pull request shows `repository#number`, the title, and whether it is open, closed, or merged. Other links show the icon and host of the site, or the label that you gave them. Previews are read-only. They refresh a few minutes after the state changes on GitHub. Spaces never writes to GitHub.
 
-Public repositories need no setup. For private repositories, a person with **Manage** access can store a GitHub token under **Space settings → GitHub**. Without a token, private links appear as plain links. Link a task to its issue instead of repeating the issue in the description.
+Public repositories need no setup. For private repositories, a person with **Manage** access can store a GitHub token under **Space settings → Integrations → GitHub**. Without a token, private links appear as plain links. Link a task to its issue instead of repeating the issue in the description.
 
 An item can keep stable references to resources that other Cloud apps own. Mail uses the same model to link a whole conversation to an existing task or event. Mail can also create a linked item from the conversation details. Imported calendar invitations add the same conversation reference automatically.
 

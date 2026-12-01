@@ -1,14 +1,31 @@
-import { createRsqlClient } from "@k2b/rsql";
+import { createRsqlClient, type RsqlResult } from "@k2b/rsql";
 import { z } from "zod";
 import { sql } from "../runtime/clients";
 import { parseNetworkAllowlistEnv } from "../shared/network-address";
 import { createAllowedNetworkFetch } from "./allowed-network-fetch";
-import { forgetRsqlNamespace, resolveRsqlNamespace, rsqlApplicationId } from "./rsql-namespace";
+import { forgetRsqlNamespace, placedObjectsQuery, resolveRsqlNamespace, rsqlApplicationId, withinSignal } from "./rsql-namespace";
 import { bulkRead } from "./settings/store";
 
 type ConnectionConfig = { url: string; token: string; allowedTargets: string[] };
 export type RsqlBudgets = { statementMs: number; resultBytes: number; exportMs: number };
 export type RsqlRequestOptions = { signal?: AbortSignal };
+
+/**
+ * Classify namespace lifecycle results (create, duplicate, import, delete).
+ * This is not a query retry policy: a query timeout can need a cheaper query or a larger budget.
+ */
+export function rsqlFailure(result: RsqlResult<unknown>): "exists" | "retryable" | null {
+  if (result.ok) return null;
+  const { error, message } = result.error;
+  if (error === "database_busy" || error === "sql_timeout") return "retryable";
+  // RSQL 1.2.1 shares the conflict code between reservations and existing names.
+  if (result.status !== 409 || error !== "conflict") return null;
+  if (message === "namespace already exists") return "exists";
+  if (message === "namespace name is busy; retry shortly" || message === "namespace was recreated during import; retry the upload")
+    return "retryable";
+  return null;
+}
+
 export class RsqlTransportError extends Error {
   constructor(readonly code: "rsql_unavailable" | "rsql_timeout" | "rsql_limit") {
     super(code);
@@ -80,7 +97,7 @@ function createConnection(config: ConnectionConfig, budgets: RsqlBudgets, appId:
       const client = options.signal ? clientFor(options.signal) : sharedClient;
       let namespace: string;
       try {
-        namespace = await resolveRsqlNamespace(appId, objectId, config.url);
+        namespace = await resolveRsqlNamespace(appId, objectId, config.url, options.signal);
       } catch {
         throw new RsqlTransportError("rsql_unavailable");
       }
@@ -142,7 +159,10 @@ function createConnection(config: ConnectionConfig, budgets: RsqlBudgets, appId:
           const result = await client.namespaces.delete(namespace);
           if (result.ok || result.status === 404) {
             try {
-              await sql`DELETE FROM rsql.namespaces WHERE app_id=${appId} AND object_id=${objectId} AND namespace=${namespace}`;
+              await withinSignal(
+                sql`DELETE FROM rsql.namespaces WHERE app_id=${appId} AND object_id=${objectId} AND namespace=${namespace}`,
+                options.signal,
+              );
               forgetRsqlNamespace(appId, objectId);
             } catch {
               throw new RsqlTransportError("rsql_unavailable");
@@ -175,13 +195,11 @@ function createHandle(appId: string, budgets: RsqlBudgets) {
      * object before its database exists and forgets it only once the database is gone, so the listing names every
      * database the app may hold under that prefix, also one an interrupted operation left.
      */
-    async objects(prefix: string, opts: { after?: string; limit?: number } = {}): Promise<string[]> {
+    async objects(prefix: string, opts: { after?: string; limit?: number; signal?: AbortSignal } = {}): Promise<string[]> {
       if (!prefix) throw new TypeError("A prefix names the objects to list.");
       const limit = Math.min(Math.max(1, Math.trunc(opts.limit ?? 100)), 1000);
       try {
-        const rows = await sql<{ object_id: string }[]>`SELECT object_id FROM rsql.namespaces
-          WHERE app_id=${appId} AND object_id >= ${prefix} AND starts_with(object_id, ${prefix}) AND object_id > ${opts.after ?? ""}
-          ORDER BY object_id LIMIT ${limit}`;
+        const rows = await withinSignal(placedObjectsQuery(appId, prefix, opts.after ?? "", limit), opts.signal);
         return rows.map((row) => row.object_id);
       } catch {
         throw new RsqlTransportError("rsql_unavailable");

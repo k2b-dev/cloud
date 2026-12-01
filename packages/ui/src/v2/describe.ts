@@ -118,7 +118,9 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
   const inFlow = (element: Element) => {
     const parent = parentOf(element);
     if (!parent) return false;
-    if (parent.classList.contains("k2-scroll") || parent.classList.contains("k2-ws-main") || parent.hasAttribute("data-slot")) return true;
+    // the places of a column; the FilterBar's statements and end are named for tests, inside the bar
+    const place = parent.hasAttribute("data-slot") && !parent.matches(".k2-fbar > [data-slot]");
+    if (parent.classList.contains("k2-scroll") || parent.classList.contains("k2-ws-main") || place) return true;
     // the content of an open folded group, and of an open disclosure, stands in their flow
     if (parent.classList.contains("k2-group-body") || parent.classList.contains("k2-disc-body")) return true;
     return flow.has(part(parent));
@@ -191,7 +193,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
         .map((step) => `${clip(step.querySelector(".k2-step-label")?.textContent ?? "", 20)} ${step.getAttribute("data-state")}`)
         .join(" → ")}`;
     if (name === "Toast") return `Toast ${quote(element.textContent)}`;
-    if (name === "Input" || name === "Select" || name === "DateInput") {
+    if (name === "Input" || name === "Select" || name === "DateInput" || name === "TimeInput") {
       const control = element.querySelector("input, textarea, select");
       // A select without a choice shows its placeholder in the value's place, marked `data-placeholder`.
       const shownValue = element.querySelector(".k2-input-value");
@@ -244,12 +246,15 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     if (name === "Choice") {
       const options = [...element.querySelectorAll("label")].map((label) => {
         const input = label.querySelector("input") as HTMLInputElement | null;
-        return `${clip(label.textContent ?? "", 20)}${input?.checked || input?.hasAttribute("checked") ? " ✓" : ""}`;
+        // a chip of an inline choice shows its short form and names the option in hidden text
+        const words = label.querySelector(".k2-hidden-text")?.textContent ?? label.textContent ?? "";
+        return `${clip(words, 20)}${input?.checked || input?.hasAttribute("checked") ? " ✓" : ""}`;
       });
+      const inline = element.hasAttribute("data-inline") ? " inline" : "";
       // A choice in a field is named by the field's label; alone it names itself.
       const label = element.getAttribute("aria-label");
       const disabled = element.getAttribute("aria-disabled") === "true" ? " disabled" : "";
-      return `Choice${label ? ` ${quote(label)}` : ""}${disabled}: ${options.join(", ")}`;
+      return `Choice${inline}${label ? ` ${quote(label)}` : ""}${disabled}: ${options.join(", ")}`;
     }
     if (name === "Inline") return words(element).join(" ");
     if (name === "Nav.Item" || name === "Digest.Entry" || name === "Cells.Cell") return quote(element.textContent);
@@ -389,7 +394,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       case "Section":
       case "Group": {
         const head = kid(element, name === "Section" ? ".k2-sh" : ".k2-gh");
-        const title = head?.querySelector(name === "Section" ? "h3" : ".k2-gh-title")?.childNodes[0]?.textContent;
+        const title = head?.querySelector(name === "Section" ? ":scope > :is(h2, h3)" : ".k2-gh-title")?.childNodes[0]?.textContent;
         const count = head?.querySelector(".k2-sh-count, .k2-gh-count")?.textContent;
         const meta = head?.querySelector(".k2-sh-meta, .k2-gh-meta")?.textContent;
         const summary = kid(element, ".k2-sec-summary")?.textContent;

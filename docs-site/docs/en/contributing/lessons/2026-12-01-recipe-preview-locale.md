@@ -1,0 +1,6 @@
+### Recipe pictures mixed German with English filter words
+
+- **What happened:** The `filtered-table` recipe picture showed its German screen with an English filter bar ("Status is … or …", "and", "from", "Reset", "No groups"). Other pictures had English words of their own, such as "Change image" in `settings`. These pictures are the model that external app agents copy.
+- **Root cause:** `packages/ui/scripts/v2-preview.ts` renders a screen with `renderToString` on the server and puts the markup into a page with `<html lang="de">`. On the server `useLocale` has no `<html lang>` to read and no `LocaleProvider` was around the screen, so every @k2b/ui text fell back to English.
+- **Error class:** A server render without a `LocaleProvider`, whose page claims a language that the render never received.
+- **Guard:** `v2-preview` takes `--locale` (default `de`, the recipes' language) and passes the same tag to the server render's `LocaleProvider` and to `<html lang>`. `packages/ui/scripts/v2-preview.test.ts` renders the `filtered-table` recipe and expects the filter bar to read "Status ist … oder …" by default and "Status is … or …" with `--locale en`. All recipe pictures were redrawn and compared pixel by pixel; every changed text is now German.

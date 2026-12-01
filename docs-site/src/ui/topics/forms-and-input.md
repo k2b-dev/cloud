@@ -14,7 +14,7 @@ A new source with required fields, a range limit, an option and a switch. The se
 
 ## A form beside a list
 
-A new appointment, opened from the head's "Neuer Termin" as a `Pane detail`, so the week's appointments stay in view while it is filled in. The page keeps that one primary, so the form saves with a default button in its own footer. On the phone the form is the page, with one way back to the list. A form that opens over the page is a `Dialog`; see [Dialogs and overlays](/en/ui/v2/dialogs-and-overlays).
+A new appointment, opened from the Nav's "+" ("Neuer Termin") as a `Pane detail`, so the week's appointments stay in view while it is filled in. Creating stays the page's one primary, so the form saves with a default button in its own footer. On the phone the form is the page, with one way back to the list. A form that opens over the page is a `Dialog`; see [Dialogs and overlays](/en/ui/v2/dialogs-and-overlays).
 
 <Example recipe="form-detail" height="640" default="Filled" />
 
@@ -37,7 +37,7 @@ The sign-in settings of an app: a field that goes back to its default through th
 - **Conflict:** what blocks the whole form, such as a change by someone else, is a `Notice tone="warn"` above the fields with the deed that solves it. The save button is `disabled` while it lasts.
 - **Saving:** `Button busy` while the save runs. The button keeps its width and focus, and a second press does nothing.
 - **Unsaved changes:** settings that change stored values keep them in a `createDraft` and save with the `UnsavedBar`, last in the form's `Pane`. It floats at the bottom of the pane, in the middle (across the pane on the phone, above the safe area), and shows only while something changed: a light card with a warning dot, "**1 Änderung** nicht gespeichert", a quiet "Verwerfen" and "Speichern". While it shows, the pane keeps a room of its own at its bottom and the column ends above that room, so it covers no field, scrolled or not, also where a `Canvas` draws the form; nothing moves when it comes. A save that throws keeps it with the reason and "Erneut versuchen". A save that takes a step first names it with `saveLabel` ("Vorschau" for a schema change checked in a dialog); its `onSave` resolves `false` when the person steps back, and the bar and the changes stay. Escape discards and asks first when more than one change would go. Leaving the page with changes asks first: a page swap with `Dialog.confirm`, a reload or a closed tab with the browser's own question.
-- **One primary:** a form that makes something new has "Speichern" as its one primary in the footer `Bar`. A form beside a page with a head primary saves with a default button. Settings with the `UnsavedBar` have no footer save.
+- **One primary:** a form that makes something new has "Speichern" as its one primary in the footer `Bar`. A form beside a page whose one primary is creating (`Nav primary`) saves with a default button. Settings with the `UnsavedBar` have no footer save.
 
 ## Choice or select?
 
@@ -48,6 +48,14 @@ The sign-in settings of an app: a field that goes back to its default through th
 - Inside a `Field` the field's label is its question.
 - People to choose show their face: give an option a `person`; the option is still named by its words.
 - With `multiple` several options can be chosen, as boxes; the form sends one entry for each.
+- With `multiple inline` a few short options stand as one row of chips to press, such as the days of a week. A chosen chip stands in the accent, with its tint and its edge. Give each option a `short` form ("Mo"), and its `label` ("Montag") still names it. The row wraps on a narrow column.
+
+### SegmentedControl
+
+- Two to five short values side by side, such as the format of an image ("JPEG", "PNG", "WebP") or a unit.
+- A choice of a value, never a way between views: views are `Tabs`.
+- Takes one line; the values are words, not sentences.
+- A value the page is about, such as the kind of account above a sign-in form, is an address of its own: give every option an `href`, and each value is a link, the chosen one current, so reload and back keep it. `wide` lets the values share the whole width.
 
 ### Select
 
@@ -62,7 +70,7 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### Field
 
-Names one control with a label, a hint or an error, and "optional" or a unit, or one deed at the end of its label line (`action`, such as "Auf Standard zurücksetzen"); `Field.Row` puts fields side by side.
+Names one control with a label, a hint or an error, and "optional" or a unit, or one deed at the end of its label line (`action`, such as "Auf Standard zurücksetzen"); `Field.Row` puts fields side by side. An `action` with `href` leads elsewhere, such as "Passwort vergessen?", and reads as a link in the link colour. An error carries the alert sign before its words.
 
 <Props of="Field Field.Row" />
 
@@ -74,7 +82,7 @@ One setting of a settings page: name and hint on the left, the control in a colu
 
 ### Input
 
-A text field of one line or several (`multiline`), a number, an address or a search. A field of several lines shows `rows` lines at least (3 by default) and grows with its words up to ten lines, then it scrolls.
+A text field of one line or several (`multiline`), a number, an address or a search. A field of several lines shows `rows` lines at least (3 by default) and grows with its words up to ten lines, then it scrolls. `autofocus` gives the focus to the one field a page is for, such as the code on a page of its own: the server's markup carries it, and a field rendered anew in the browser takes the focus itself without scrolling, unless the person already put it elsewhere. Never in a dialog or beside other content.
 
 <Props of="Input" />
 
@@ -120,6 +128,18 @@ A day, typed as the person reads it ("24.11.2026", also "heute" or "+3"), or pic
 
 <Props of="DateInput" />
 
+### TimeInput
+
+A time of day, in the size of an `Input`. People type it as they write it: "9", "930", "9:30", "14 Uhr" or "2:30 pm". It applies on Enter or when the field is left, and shows as the locale writes it. Up and Down move it by `step` minutes, a quarter by default. With `dayEnd`, the end of a span such as opening hours may be "24", the midnight that ends the day. The form gets "HH:MM". Text that is no time marks the field and keeps the form from sending.
+
+<Props of="TimeInput" />
+
+### DateTimeInput
+
+A moment, such as the start of a span: a `DateInput` and a `TimeInput` side by side under one label, also on the phone. The field's label names the pair, and "Tag" and "Uhrzeit" name each part. The form gets "YYYY-MM-DDTHH:MM" once both parts are there; while one is missing it gets nothing, and the other part stays as typed.
+
+<Props of="DateTimeInput" />
+
 ### DatePicker
 
 One month of days to pick from, inside a popover or a sheet: the arrows by day and week, PageUp and PageDown by month, Home and End to the week's ends, the locale's names and first weekday, and always six weeks. With `time` it adds hour and minute.
@@ -138,6 +158,12 @@ One choice from a few options, all visible.
 
 <Props of="Choice" />
 
+### SegmentedControl
+
+A few short values side by side on one grey track, as tall as a field, one of which is chosen: the format of an image, a unit, a size. It chooses a value and never switches between views, which is `Tabs`. It is one radio group with one Tab stop on the chosen value; the arrows move and choose. The chosen value is lifted on the surface with a control's edge, and every value keeps its weight and width, so choosing moves nothing. It is as wide as its values. Directly in a column it stands on the text edge; in a `Field` the field's label names it and its `name` is sent with the form.
+
+<Props of="SegmentedControl" />
+
 ### Rating
 
 Stars from 1 to 5 to rate something, such as a visit: five large stars as one radio group. It is one Tab stop; the arrows move and choose, Space and Enter choose the star in focus, and Enter on the chosen star sends the form, as on any radio. Each star is named by its value ("3 von 5 Sternen"). A star is 56 px high and 44 to 96 px wide, so a thumb meets it on the phone, where the row still fits. A chosen star fills in the amber of a toggle that is on; amber is for the choice alone, so the stars under a pointer preview in neutral ink and the choice stays amber beneath them. A given rating in `readOnly` stays on the scale from 0 to 5. The `Field` around it gives the question, `required` (the form is not sent without stars), the hint (such as the reading "4 von 5 · Gut") and the error. With `readOnly` it shows a given rating as small stars in a line, one picture with its words; an average such as 4.2 fills part of a star.
@@ -152,7 +178,6 @@ The deeds of a settings page that cannot be taken back, at its end: deleting, ha
 
 ## Not in v2 yet
 
-- A time field: a time is an `Input` with a placeholder such as "09:00".
 - `DateInput` takes no `disabled`.
 - An image cropper: `ImageInput` makes a square picture of the chosen file, or what its `transform` returns.
 - A template editor with a preview: until it ships, a field shows the v1 `TemplateEditor` in a `Dialog`.
@@ -172,7 +197,7 @@ Until they ship, use the nearest part and write `// k2b-ui gap: …` at that pla
 
 - Write a red line of your own under the form.
 - Mark required fields with a star; mark the optional ones.
-- Add a second primary button beside the head's primary.
+- Add a second filled button beside the page's one primary.
 - Confirm a form with `Workspace primary`.
 
 ## Next

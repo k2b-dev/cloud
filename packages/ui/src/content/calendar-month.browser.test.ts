@@ -456,7 +456,7 @@ describe(`crowded month in ${browserName}`, () => {
         await page.setContent(
           `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>body{margin:0}#host{height:100vh;display:flex;flex-direction:column}#host>*{flex:1}</style></head><body class="k2b-ui"><div id="host"></div><script>${crowdedScript}</script></body></html>`,
         );
-        await page.locator(".k2b-calendar-month__more").first().waitFor();
+        await page.locator(".k2b-calendar-month__more:visible").first().waitFor();
         const rows = await page.evaluate(() => {
           const weeks = Array.from(document.querySelectorAll(".k2b-calendar-month__week"));
           const day = document.querySelector('[data-calendar-day-key="2026-11-05"]')!.getBoundingClientRect();
@@ -464,7 +464,7 @@ describe(`crowded month in ${browserName}`, () => {
           return {
             heights: new Set(weeks.map((week) => Math.round(week.getBoundingClientRect().height))).size,
             inside: entries.every((entry) => entry.getBoundingClientRect().bottom <= day.bottom + 0.5),
-            more: document.querySelector('[data-calendar-day-key="2026-11-05"] .k2b-calendar-month__more')?.textContent ?? "",
+            more: document.querySelector<HTMLElement>('[data-calendar-day-key="2026-11-05"] .k2b-calendar-month__more')?.innerText ?? "",
           };
         });
         expect(rows.heights).toBe(1);
