@@ -1,6 +1,6 @@
 import { type DateContext, instantToZonedInput, zonedDateTimeToInstant } from "@k2b/stdlib";
 import { Button, Check, Choice, DateInput, DateTimeInput, Field, Input, Lookup, Select, useLocale } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, Index, type JSX, Match, onMount, Show, Switch } from "solid-js";
+import { createMemo, createSignal, Index, type JSX, Match, onMount, Show, Switch } from "solid-js";
 import { apiClient } from "@/api/client";
 import { resolvePublicMessages } from "../../public/messages";
 import { fetchRecordLookup } from "../records/record-lookup";
@@ -9,7 +9,8 @@ import { formFieldError } from "./form-input-validation";
 import type { InlineCreateDraft, InlineCreateState } from "./form-submit-payload";
 import { gridsFormMessages } from "./messages";
 import { displayNumberInput, normalizeNumberInput } from "./number-input";
-import { PublicFieldCell, PublicFieldDeed, PublicFieldGrid, PublicFormLine, PublicInlineRecord, PublicQuestion } from "./public-form-parts";
+import { PublicFieldRows } from "./public-form-field-rows";
+import { PublicFieldControl, PublicFieldDeed, PublicFieldUnit, PublicFormLine, PublicInlineRecord } from "./public-form-parts";
 
 type Props = {
   field: Pick<FrontendField, "id" | "name" | "type" | "config" | "required">;
@@ -19,6 +20,7 @@ type Props = {
   error?: string;
   validate?: boolean;
   relationLabels?: Record<string, string>;
+  onRelationLabels?: (labels: Record<string, string>) => void;
   relationLookupUrl?: string;
   dateConfig?: DateContext;
   inlineCreates?: () => InlineCreateState;
@@ -43,9 +45,9 @@ const compact = (canonical: string) =>
 
 /**
  * One field of the public form on v2 controls (mockup `p-pubform`, #4626): text, multi-line text, numbers without a
- * prefix (the unit stands quiet at the end of the label line), a date with its calendar inside the field (and a time
+ * prefix (the unit stands quiet at the end of its input), a date with its calendar inside the field (and a time
  * beside it where the field keeps one), a choice, several choices, a box, and a linked record looked up through the
- * form's own address, with a record created along with the form. The label says "*" for a required field; the error
+ * form's own address, with a record created along with the form. Optional questions say "optional"; the error
  * stands at the field in one sentence. Values keep the shapes of the shared form renderer (`form-fields.tsx`), so
  * validation and the sent payload stay the same.
  */
@@ -54,11 +56,7 @@ export function PublicFormField(props: Props): JSX.Element {
   const t = () => gridsFormMessages.resolve([locale()]).t;
   const p = () => resolvePublicMessages(locale()).t;
   const label = () => props.entry.label || props.field.name;
-  const required = () => Boolean(props.entry.required ?? props.field.required);
-  // the star of the mockup (k2b-ui gap: `Field required` shows no mark; it marks the optional fields instead)
-  // k2b-ui gap: a long Field label stays on one line on the phone; keep its full accessible label on the shared control.
-  const question = () => (required() ? `${label()} *` : label());
-  const markedQuestion = () => <PublicQuestion label={label()} required={required()} />;
+  const required = () => Boolean(props.entry.required || props.field.required);
   const hint = () => props.entry.helpText || undefined;
   const config = () => props.field.config as Record<string, unknown>;
   const zone = () => props.dateConfig?.timeZone ?? "UTC";
@@ -66,15 +64,15 @@ export function PublicFormField(props: Props): JSX.Element {
   // the control is made inside its Field, so it takes the Field's ids (label, hint, error) from its context
   const field = (control: () => JSX.Element, extra: { optional?: string; name?: string } = {}) => (
     <Field
-      label={markedQuestion()}
+      label={label()}
       labelText={label()}
       name={extra.name}
       hint={hint()}
       error={props.error}
       required={required()}
-      optional={extra.optional}
+      optional={required() ? extra.optional : [p().optional, extra.optional].filter(Boolean).join(" · ")}
     >
-      {control()}
+      <PublicFieldControl fieldId={props.field.id}>{control()}</PublicFieldControl>
     </Field>
   );
   // Keep the existing rich controls until their v2 counterparts exist; the page loads their stylesheet with v1Islands.
@@ -94,7 +92,7 @@ export function PublicFormField(props: Props): JSX.Element {
     case "longtext":
       // k2b-ui gap: preserve the Markdown editor, including its toolbar and keyboard behavior.
       if (config().markdown) return legacyInput();
-      return field(() => <Input multiline rows={4} value={text(props.value)} onInput={(value) => props.onChange(value)} />, {
+      return field(() => <Input multiline rows={3} value={text(props.value)} onInput={(value) => props.onChange(value)} />, {
         name: props.field.id,
       });
     case "json":
@@ -106,12 +104,23 @@ export function PublicFormField(props: Props): JSX.Element {
       );
     case "number": {
       // the person's own text stays while they type; the form keeps the canonical number ("12.5" for "12,5")
-      const [draft, setDraft] = createSignal(displayNumberInput(compact(numberText(props.value)), locale()));
       const unit = () => (typeof config().unit === "string" && config().unit ? String(config().unit) : undefined);
+      const currency = () => unit() && Intl.supportedValuesOf("currency").includes(unit()!);
+      const suffix = () =>
+        currency()
+          ? new Intl.NumberFormat(locale(), { style: "currency", currency: unit(), currencyDisplay: "narrowSymbol" })
+              .formatToParts(0)
+              .find((part) => part.type === "currency")?.value
+          : unit();
+      const [draft, setDraft] = createSignal(
+        displayNumberInput(currency() ? numberText(props.value) : compact(numberText(props.value)), locale()),
+      );
       return field(
         () => (
           <Input
             inputMode={config().decimalPlaces === 0 ? "numeric" : "decimal"}
+            align={currency() ? "end" : undefined}
+            end={suffix() ? <PublicFieldUnit>{suffix()}</PublicFieldUnit> : undefined}
             value={draft()}
             onInput={(value) => {
               setDraft(value);
@@ -119,7 +128,7 @@ export function PublicFormField(props: Props): JSX.Element {
             }}
           />
         ),
-        { optional: unit(), name: props.field.id },
+        { name: props.field.id },
       );
     }
     case "percent": {
@@ -150,15 +159,20 @@ export function PublicFormField(props: Props): JSX.Element {
       );
     case "boolean":
       return (
-        <>
+        <Field
+          label={required() ? null : label()}
+          required={required()}
+          error={props.error}
+          optional={required() ? undefined : p().optional}
+        >
           <Check
-            label={markedQuestion()}
+            label={label()}
+            labelHidden={!required()}
             description={hint()}
             checked={props.value === true}
             onChange={(checked) => props.onChange(checked)}
           />
-          <Show when={props.error}>{(message) => <PublicFormLine tone="bad">{message()}</PublicFormLine>}</Show>
-        </>
+        </Field>
       );
     case "date":
     case "datetime": {
@@ -213,6 +227,16 @@ export function PublicFormField(props: Props): JSX.Element {
             onChange={(values) => props.onChange(values)}
           />
         ));
+      // Short, required/defaulted choices read in place. Optional choices without a default stay clearable Selects.
+      if (options().length <= 4 && (required() || list(props.entry.defaultValue).length > 0))
+        return field(() => (
+          <Choice
+            name={props.field.id}
+            options={options()}
+            value={list(props.value)[0] ?? ""}
+            onChange={(value) => props.onChange(value ? [value] : null)}
+          />
+        ));
       return field(() => (
         <Select
           options={required() ? options() : [{ value: "", label: p().noSelection }, ...options()]}
@@ -222,7 +246,7 @@ export function PublicFormField(props: Props): JSX.Element {
       ));
     }
     case "relation":
-      return <RelationField {...props} question={question()} label={label()} hint={hint()} required={required()} />;
+      return <RelationField {...props} question={label()} label={label()} hint={hint()} required={required()} />;
     case "object_list":
     case "resource":
     case "principal":
@@ -240,6 +264,7 @@ export function PublicFormField(props: Props): JSX.Element {
 function RelationField(props: Props & { question: string; label: string; hint?: string; required: boolean }) {
   const locale = useLocale();
   const t = () => gridsFormMessages.resolve([locale()]).t;
+  const p = () => resolvePublicMessages(locale()).t;
   const target = () => (props.field.config as { targetTableId?: unknown }).targetTableId;
   const multi = () => (props.field.config as { cardinality?: unknown }).cardinality !== "single";
   const drafts = () => props.inlineCreates?.()[props.field.id] ?? [];
@@ -264,9 +289,11 @@ function RelationField(props: Props & { question: string; label: string; hint?: 
       when={typeof target() === "string" && (target() as string)}
       fallback={
         <Field
-          label={<PublicQuestion label={props.label} required={props.required} />}
+          label={props.label}
           labelText={props.label}
           hint={t().relationMissingTarget}
+          required={props.required}
+          optional={props.required ? undefined : p().optional}
         >
           <Input value="" disabled />
         </Field>
@@ -276,11 +303,12 @@ function RelationField(props: Props & { question: string; label: string; hint?: 
         <>
           <Show when={showLookup()}>
             <Field
-              label={<PublicQuestion label={props.label} required={props.required} />}
+              label={props.label}
               labelText={props.label}
               hint={props.hint}
               error={props.error}
               required={props.required}
+              optional={props.required ? undefined : p().optional}
             >
               <Lookup
                 label={props.question}
@@ -298,6 +326,7 @@ function RelationField(props: Props & { question: string; label: string; hint?: 
                     locale: locale(),
                   });
                   setNames((known) => ({ ...known, ...Object.fromEntries(items.map((item) => [item.id, item.label])) }));
+                  props.onRelationLabels?.(Object.fromEntries(items.map((item) => [item.id, item.label])));
                   return { items: items.map((item) => ({ value: item.id, label: item.label })) };
                 }}
                 onChange={(next) => {
@@ -405,33 +434,34 @@ function InlineRecords(
           }
         >
           <Show when={fields().length > 0} fallback={<PublicFormLine>{t().noInlineFields}</PublicFormLine>}>
-            <PublicFieldGrid>
-              <For each={fields()}>
-                {(field) => (
-                  <PublicFieldCell wide={entryFor(field).width !== "compact"}>
-                    <PublicFormField
-                      field={field}
-                      entry={entryFor(field)}
-                      value={draft().data[field.id]}
-                      onChange={(value) => setValue(index, field.id, value)}
-                      error={
-                        props.validate
-                          ? formFieldError(
-                              field,
-                              entryFor(field),
-                              draft().data[field.id] !== undefined
-                                ? draft().data[field.id]
-                                : (entryFor(field).defaultValue ?? field.defaultValue),
-                              { locale: locale(), dateConfig: props.dateConfig },
-                            )
-                          : undefined
-                      }
-                      dateConfig={props.dateConfig}
-                    />
-                  </PublicFieldCell>
-                )}
-              </For>
-            </PublicFieldGrid>
+            <PublicFieldRows
+              entries={fields().map((field) => ({ field, width: entryFor(field).width }))}
+              pairable={({ field }) =>
+                !["relation", "boolean", "object_list", "resource", "principal"].includes(field.type) && !field.config.markdown
+              }
+            >
+              {({ field }) => (
+                <PublicFormField
+                  field={field}
+                  entry={entryFor(field)}
+                  value={draft().data[field.id]}
+                  onChange={(value) => setValue(index, field.id, value)}
+                  error={
+                    props.validate
+                      ? formFieldError(
+                          field,
+                          entryFor(field),
+                          draft().data[field.id] !== undefined
+                            ? draft().data[field.id]
+                            : (entryFor(field).defaultValue ?? field.defaultValue),
+                          { locale: locale(), dateConfig: props.dateConfig },
+                        )
+                      : undefined
+                  }
+                  dateConfig={props.dateConfig}
+                />
+              )}
+            </PublicFieldRows>
           </Show>
         </PublicInlineRecord>
       )}

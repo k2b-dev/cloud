@@ -1,4 +1,4 @@
-import type { DateContext } from "@k2b/stdlib";
+import { type DateContext, dates } from "@k2b/stdlib";
 import { Button, Notice, useLocale } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
@@ -12,16 +12,18 @@ import { formValidationFailures } from "./form-validation-failures";
 import { gridsFormMessages } from "./messages";
 import { normalizeNumberInput } from "./number-input";
 import { PublicFormField } from "./PublicFormField";
+import { PublicFieldRows } from "./public-form-field-rows";
 import {
   PublicFieldCell,
-  PublicFieldGrid,
   PublicFieldset,
   PublicFormFoot,
   PublicFormFrame,
   PublicFormHead,
   PublicFormPart,
+  type PublicReceiptAnswer,
   PublicThanks,
 } from "./public-form-parts";
+import { publicFormReceipt } from "./public-form-receipt";
 
 export type PublicFormProps = {
   publicToken: string;
@@ -39,7 +41,7 @@ export type PublicFormProps = {
 const TEXT_TYPES = new Set(["text", "longtext", "json", "number", "duration"]);
 
 /**
- * The public form on v2 (mockup `p-pubform`): its head, its fields in reading order (two short ones share a row from
+ * The public form on v2 (mockup Besucherseiten-Verlauf v2): its head, its fields in reading order (two short ones share a row from
  * 768 px), the one filled action "Absenden" that stays pressable and jumps to the first error, and after a send a
  * thank-you in its place that says what happens next, with "Noch eine Antwort senden". It posts to the form's public
  * submit address with the payload of the shared form renderer, once per attempt (idempotency key).
@@ -61,6 +63,9 @@ export default function PublicForm(props: PublicFormProps) {
   const [pending, setPending] = createSignal<Record<string, unknown> | null>(null);
   const [error, setError] = createSignal<string | null>(null);
   const [done, setDone] = createSignal(false);
+  const [receipt, setReceipt] = createSignal<PublicReceiptAnswer[]>([]);
+  const [sentTime, setSentTime] = createSignal("");
+  const [relationLabels, setRelationLabels] = createSignal<Record<string, string>>({});
   const [clientReady, setClientReady] = createSignal(false);
   const [attempted, setAttempted] = createSignal(false);
   const failures = createMemo(() =>
@@ -77,7 +82,16 @@ export default function PublicForm(props: PublicFormProps) {
       : [],
   );
   const errors = createMemo(() => Object.fromEntries(failures().map((failure) => [failure.errorFieldId, failure.message])));
-  const anyRequired = entries.some((entry) => entry.required ?? fieldsById.get(entry.fieldId)?.required);
+  const failureCount = () => new Set(failures().map((failure) => failure.errorFieldId)).size;
+  // This changes only after the visitor sends successfully. SSR and initial hydration keep the same start frame.
+  let reception: HTMLElement | null = null;
+  const messageFrame = (message: boolean) => {
+    reception ??= formRef?.closest<HTMLElement>("main[data-reception]") ?? null;
+    if (!reception) return;
+    reception.dataset.reception = message ? "share" : "document";
+    reception.dataset.align = message ? "middle" : "start";
+  };
+  onCleanup(() => messageFrame(false));
   const linksNewRecords = () =>
     entries.some((entry) => {
       if (!entry.inlineCreate?.enabled) return false;
@@ -96,12 +110,15 @@ export default function PublicForm(props: PublicFormProps) {
     setDirty(true);
   };
   const again = () => {
+    messageFrame(false);
     setValues(initialValues());
     setInlineCreates({});
     setAttempted(false);
     setPending(null);
     setError(null);
     setDone(false);
+    setReceipt([]);
+    setRelationLabels({});
   };
 
   onMount(() => {
@@ -162,7 +179,22 @@ export default function PublicForm(props: PublicFormProps) {
         window.location.href = redirect;
         return;
       }
+      const data = payload.data;
+      setReceipt(
+        publicFormReceipt({
+          entries,
+          fields: props.fields,
+          data: data && typeof data === "object" && !Array.isArray(data) ? Object.fromEntries(Object.entries(data)) : {},
+          relationLabels: relationLabels(),
+          inlineCreates: inlineCreates(),
+          inlineTargetFields: props.inlineTargetFields,
+          dateConfig: { ...props.dateConfig, locale: locale() },
+        }),
+      );
+      setSentTime(dates.formatTime(new Date(), { ...props.dateConfig, locale: locale() }));
+      messageFrame(true);
       setDone(true);
+      window.scrollTo(0, 0);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : t().submitFailed);
     } finally {
@@ -174,25 +206,28 @@ export default function PublicForm(props: PublicFormProps) {
     const entry = entries.find((each) => each.fieldId === entryId);
     const field = fieldsById.get(entryId);
     if (!entry || !field || field.deletedAt) return null;
-    return (
-      <PublicFieldCell fieldId={entry.fieldId} wide={entry.width !== "compact"} narrow={field.type === "number"}>
-        <PublicFormField
-          field={field}
-          entry={entry}
-          value={values()[entry.fieldId]}
-          onChange={(value) => setValue(entry.fieldId, value)}
-          error={errors()[entry.fieldId]}
-          validate={attempted()}
-          relationLookupUrl={
-            entry.relationFilter ? `/api/grids/forms/public/${props.publicToken}/relations/${entry.fieldId}/lookup` : undefined
-          }
-          inlineCreates={inlineCreates}
-          onInlineCreatesChange={setDrafts}
-          inlineTargetFields={props.inlineTargetFields}
-          dateConfig={props.dateConfig}
-        />
-      </PublicFieldCell>
+    const control = (
+      <PublicFormField
+        field={field}
+        entry={entry}
+        value={values()[entry.fieldId]}
+        onChange={(value) => setValue(entry.fieldId, value)}
+        error={errors()[entry.fieldId]}
+        validate={attempted()}
+        relationLookupUrl={
+          entry.relationFilter ? `/api/grids/forms/public/${props.publicToken}/relations/${entry.fieldId}/lookup` : undefined
+        }
+        inlineCreates={inlineCreates}
+        onInlineCreatesChange={setDrafts}
+        inlineTargetFields={props.inlineTargetFields}
+        dateConfig={props.dateConfig}
+        relationLabels={relationLabels()}
+        onRelationLabels={(labels) => setRelationLabels((current) => ({ ...current, ...labels }))}
+      />
     );
+    if (["relation", "boolean", "object_list", "resource", "principal"].includes(field.type) || field.config.markdown)
+      return <PublicFieldCell fieldId={field.id}>{control}</PublicFieldCell>;
+    return field.type === "number" && entry.width !== "compact" ? <PublicFieldCell narrow>{control}</PublicFieldCell> : control;
   };
 
   return (
@@ -201,7 +236,12 @@ export default function PublicForm(props: PublicFormProps) {
       fallback={
         <PublicThanks
           title={p().thanks}
-          text={props.form.config.successMessage || undefined}
+          text={
+            props.form.config.successMessage ||
+            p().sent({ title: props.form.config.title ?? props.form.name, time: p().sentToday({ time: sentTime() }) })
+          }
+          receiptTitle={p().receipt}
+          receipt={receipt()}
           action={
             <Button type="button" onClick={again}>
               {p().sendAnother}
@@ -229,9 +269,19 @@ export default function PublicForm(props: PublicFormProps) {
           <For each={sections.groups}>
             {(group) => {
               const grid = () => (
-                <PublicFieldGrid>
-                  <For each={group.entries}>{(entry) => fieldOf(entry.fieldId)}</For>
-                </PublicFieldGrid>
+                <PublicFieldRows
+                  entries={group.entries}
+                  pairable={(entry) => {
+                    const field = fieldsById.get(entry.fieldId);
+                    return Boolean(
+                      field &&
+                        !["relation", "boolean", "object_list", "resource", "principal"].includes(field.type) &&
+                        !field.config.markdown,
+                    );
+                  }}
+                >
+                  {(entry) => fieldOf(entry.fieldId)}
+                </PublicFieldRows>
               );
               return (
                 <Show when={group.config} fallback={grid()}>
@@ -263,7 +313,7 @@ export default function PublicForm(props: PublicFormProps) {
           )}
         </Show>
         <PublicFormFoot
-          required={anyRequired ? p().requiredNote : undefined}
+          error={failureCount() ? p().missingAnswers({ count: failureCount() }) : undefined}
           onlyTo={p().onlyTo({ name: props.recipient })}
           action={
             <Button variant="primary" type="submit" icon="send" busy={submitting()}>

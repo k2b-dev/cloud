@@ -1,560 +1,91 @@
-/* PORT of cloud-dev/w4-grids-home v3, sections p-pubdoc (shared document, its dead link) and p-pubform (public form,
-   its thank-you, its dead link): the mockup's CSS nearly 1:1, both pages share the frame (reading column, head, mark).
-   Every value maps to an @k2b/ui v2 token where one exists; the rest keep the mockup's number. It only reads tokens
-   and never names a v2 class. Scope: `.gp-pub`, inside each page's Canvas; the phone version follows the mockup's
-   390 frame below a column of 768 px. The shared document has moved into the Empfang frame
-   (cloud-dev/core-besucherseiten-v2 v3, motif 29): its own scope `.gp-pubdoc` at the end reuses the parts above. */
+/* PORT: cloud/besucherseiten-verlauf v2 (approved 2026-12-01), form, errors, thanks, document and gone.
+   MinimalLayout reception owns the wash, plate, column and footer. This draws only the task on that wash.
+   Distances without tokens retain the drawing: sign 40/10, message 48, fields 20, head→fields 32,
+   fields→actions 28, receipt 32. The neutral document illustration remains until first-page bytes exist. */
+:where(.gp-pub, .gp-pubdoc, .gp-pub-message) { min-width: 0; font: var(--k2-t-row); color: var(--k2-text); }
+:where(.gp-pub, .gp-pubdoc, .gp-pub-message) :where(h1, h2, h3, p, dl, dt, dd) { margin: 0; padding: 0; }
+:where(.gp-pub, .gp-pubdoc, .gp-pub-message, .gp-pub *, .gp-pubdoc *) { box-sizing: border-box; }
+.gp-pub-mark { --gp-c: var(--k2-n500); display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 10px; font-size: 22px; color: color-mix(in srgb, var(--gp-c) 86%, var(--k2-ink-mix)); background: color-mix(in srgb, var(--gp-c) 14%, var(--k2-surface)); }
+.gp-pub-head { display: flex; align-items: flex-start; gap: 14px; }
+.gp-pub-head > div { flex: 1; min-width: 0; }
+.gp-pub-head :where(h1, h2) { font: var(--k2-t-lead); overflow-wrap: break-word; hyphens: auto; }
+.gp-pub-head p { margin-top: 4px; font: var(--k2-t-body); color: var(--k2-text-2); white-space: pre-line; }
+.gp-pub-head > .gp-pub-acts { flex: none; margin-top: 2px; }
+.gp-pub-banner { display: block; width: 100%; max-height: 160px; object-fit: contain; margin-bottom: 24px; border-radius: 4px; }
 
-.gp-pub {
-  container: gp-pub / inline-size;
-  font: var(--k2-t-row);
-  color: var(--k2-text);
-}
-.gp-pub :where(h1, h2, p, dl, dd) {
-  margin: 0;
-}
+/* Field.Row owns the shared label/control/message tracks. The focus targets inside its Fields have no box. */
+.gp-pub-form { display: grid; gap: 20px; min-width: 0; margin-top: 32px; }
+.gp-pub-fields { display: grid; gap: 20px; min-width: 0; padding: 0; margin: 0; border: 0; }
+.gp-pub-grid { display: grid; gap: 20px; min-width: 0; }
+.gp-pub-cell { min-width: 0; }
+.gp-pub-control { display: contents; }
+.gp-pub-cell[data-narrow] > * { max-width: 200px; }
+.gp-pub-unit { color: var(--k2-subtle); }
+.gp-pub-part { display: grid; gap: 12px; min-width: 0; border-top: 1px solid var(--k2-line); padding-top: 16px; }
+.gp-pub-part-title { display: flex; flex-direction: column; min-width: 0; }
+.gp-pub-part-title > span:first-child { font: var(--k2-t-row); font-weight: 600; }
+.gp-pub-part-title > span + span { font: var(--k2-t-meta); color: var(--k2-subtle); }
+.gp-pub-fold { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.gp-pub-fold > .ti { font-size: 16px; color: var(--k2-subtle); }
+.gp-pub-fold:focus-visible { outline: 2px solid var(--k2-blue); outline-offset: 2px; border-radius: var(--k2-r-mark); }
+.gp-pub-inline { display: grid; gap: 12px; min-width: 0; margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--k2-line); }
+.gp-pub-inline-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.gp-pub-inline-head > span:first-child { display: flex; flex-direction: column; min-width: 0; font: var(--k2-t-meta); color: var(--k2-subtle); }
+.gp-pub-inline-head > span:first-child > span:first-child { font-weight: 600; color: var(--k2-text); }
+.gp-pub-inline-head > span + span { display: flex; flex: none; align-items: center; gap: 4px; }
+.gp-pub-deed { display: flex; margin-top: 8px; }
+.gp-pub-line { margin-top: 4px; font: var(--k2-t-meta); color: var(--k2-subtle); }
+.gp-pub-line[data-tone="warn"] { color: var(--k2-warn); }
+.gp-pub-line[data-tone="bad"] { color: var(--k2-bad); }
+.gp-pub-foot { display: flex; align-items: center; gap: 16px; margin-top: 8px; }
+.gp-pub-note { flex: 1; min-width: 0; font: var(--k2-t-meta); color: var(--k2-subtle); }
+.gp-pub-note[data-error] { display: flex; align-items: flex-start; gap: 6px; font: var(--k2-t-row); color: var(--k2-bad); }
+.gp-pub-note[data-error] > .ti { font-size: 16px; margin-top: 2px; }
+.gp-pub-foot > :last-child { flex: none; }
 
-/* ── the sign of a thing: 40 px in its data colour (the documents screen's mark) ── */
-.gp-pub-mark {
-  --gp-c: var(--k2-n500);
-  width: 40px;
-  height: 40px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  border-radius: 11px;
-  font-size: 21px;
-  color: color-mix(in srgb, var(--gp-c) 88%, var(--k2-ink-mix));
-  background: color-mix(in srgb, var(--gp-c) 16%, var(--k2-surface));
-}
-.gp-pub-mark[data-tone="ok"] {
-  color: var(--k2-ok);
-  background: var(--k2-ok-tint);
-}
+/* A successful send switches the existing frame and its plate to share/middle after the response.
+   SSR and initial hydration retain document/start; this selector never applies to the first paint. */
+.minimal-layout-main[data-reception="share"] .minimal-reception-task:has(.gp-pub-message) { margin-top: 48px; }
+.gp-pub-message { display: grid; justify-items: center; text-align: center; }
+.gp-pub-big { display: grid; place-items: center; width: 48px; height: 48px; border-radius: var(--k2-r-round); font-size: 24px; color: var(--k2-subtle); background: var(--k2-n100); }
+.gp-pub-big[data-tone="ok"] { background: var(--k2-ok-tint); color: var(--k2-ok); }
+.gp-pub-message h1 { margin-top: 16px; font: var(--k2-t-lead); overflow-wrap: break-word; hyphens: auto; }
+.gp-pub-message > p { margin-top: 6px; max-width: 400px; font: var(--k2-t-body); color: var(--k2-text-2); white-space: pre-line; }
+.gp-pub-message-action { margin-top: 24px; }
+.gp-pub-receipt { width: 100%; margin-top: 32px; text-align: left; }
+.gp-pub-receipt h2 { margin: 0 0 10px; text-align: center; font: var(--k2-t-meta); font-weight: 500; color: var(--k2-subtle); }
+.gp-pub-receipt dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 6px 16px; }
+.gp-pub-receipt dt { color: var(--k2-subtle); text-align: right; overflow-wrap: break-word; hyphens: auto; }
+.gp-pub-receipt dd { color: var(--k2-text); overflow-wrap: anywhere; }
 
-/* ── the reading column of 680 px ── */
-.gp-pub-col {
-  width: 100%;
-  max-width: 680px;
-  margin: 0 auto;
-  padding: 32px 24px 40px;
-}
-.gp-pub-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-}
-.gp-pub-head > div:not(.gp-pub-acts) {
-  min-width: 0;
-  flex: 1;
-}
-.gp-pub-head h1 {
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 26px;
-  color: var(--k2-text);
-  overflow-wrap: anywhere;
-}
-.gp-pub-head p {
-  margin-top: 3px;
-  font: var(--k2-t-row);
-  color: var(--k2-muted);
-  white-space: pre-line;
-}
-.gp-pub-acts {
-  margin-left: auto;
-  flex: none;
-}
-.gp-pub-banner {
-  display: block;
-  width: 100%;
-  max-height: 96px;
-  margin-bottom: 20px;
-  border-radius: var(--k2-r-control);
-  object-fit: contain;
-}
+/* Shared document: the paper's own card edge is its only frame. No grey preview stage. */
+.gp-pub-facts { display: flex; flex-wrap: wrap; gap: 8px 0; margin-top: 16px; }
+.gp-pub-facts > div { padding: 0 16px; border-left: 1px solid var(--k2-line); }
+.gp-pub-facts > div:first-child { padding-left: 0; border-left: 0; }
+.gp-pub-facts dt { font: var(--k2-t-meta); color: var(--k2-subtle); }
+.gp-pub-facts dd { font: var(--k2-t-row); font-weight: 500; font-variant-numeric: tabular-nums; }
+.gp-pub-facts [data-ends-today] { color: var(--k2-warn); }
+.gp-pub-prev { margin-top: 24px; }
+.gp-pub-a4 { width: 100%; max-width: 520px; aspect-ratio: 1 / 1.414; padding: 7% 8%; border: 1px solid var(--k2-card-edge); border-radius: 4px; background: white; display: grid; align-content: start; gap: 10px; overflow: hidden; }
+.gp-pub-a4 [data-line] { height: 6px; border-radius: 3px; background: var(--k2-n200); }
+.gp-pub-a4 [data-line="title"] { width: 40%; height: 10px; background: var(--k2-n300); }
+.gp-pub-a4 [data-line="sub"] { width: 55%; }
+.gp-pub-a4 [data-line="sub-short"] { width: 35%; }
+.gp-pub-a4 [data-line="table"] { height: auto; margin-top: 14px; background: none; display: grid; gap: 7px; }
+.gp-pub-a4 [data-line="row"] { height: auto; background: none; display: grid; grid-template-columns: 3fr 1fr; gap: 12px; }
+.gp-pub-a4 [data-line="row"] span { height: 6px; border-radius: 3px; background: var(--k2-n200); }
+.gp-pub-a4 [data-line="row"] span:last-child { justify-self: end; width: 70%; }
+.gp-pub-a4 [data-line="total"] { justify-self: end; width: 35%; height: 10px; margin-top: 8px; background: var(--k2-n300); }
 
-/* ── shared document: three facts in words, its first page, the one download ── */
-.gp-pub-facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 32px;
-  margin: 18px 0 0 54px;
-}
-.gp-pub-facts dt {
-  font: var(--k2-t-meta);
-  color: var(--k2-subtle);
-}
-.gp-pub-facts dd {
-  margin-top: 3px;
-  font: var(--k2-t-row);
-  font-weight: 500;
-  color: var(--k2-text);
-  white-space: nowrap;
-}
-.gp-pub-facts [data-ends-today] {
-  color: var(--k2-warn);
-}
-.gp-pub-prev {
-  margin-top: 24px;
-  background: var(--k2-n50);
-  border-radius: 10px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 22px 0 16px;
-}
-.gp-pub-a4 {
-  width: 260px;
-  height: 340px;
-  background: var(--k2-surface);
-  border: 1px solid var(--k2-line);
-  border-radius: var(--k2-r-mark);
-  /* the drawn page lifts off its stage as an island does (mockup: 0 1px 2px at 4 %) */
-  box-shadow: var(--k2b-island-shadow);
-  padding: 28px 26px;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-.gp-pub-a4 [data-line] {
-  height: 6px;
-  border-radius: 3px;
-  background: var(--k2-n100);
-  width: 100%;
-}
-.gp-pub-a4 [data-line="title"] {
-  height: 10px;
-  width: 46%;
-  background: var(--k2-n200);
-}
-.gp-pub-a4 [data-line="sub"] {
-  width: 58%;
-}
-.gp-pub-a4 [data-line="sub-short"] {
-  width: 38%;
-}
-.gp-pub-a4 [data-line="line-short"] {
-  width: 72%;
-}
-.gp-pub-a4 [data-line="total"] {
-  width: 34%;
-  align-self: flex-end;
-  background: var(--k2-n200);
-  height: 8px;
-}
-.gp-pub-a4 [data-line="gap"] {
-  height: 12px;
-  background: none;
-}
-.gp-pub-a4 [data-line="row"] {
-  height: auto;
-  background: none;
-  display: grid;
-  grid-template-columns: 3fr 1fr 1fr;
-  gap: 10px;
-}
-.gp-pub-a4 [data-line="row"] span {
-  height: 6px;
-  border-radius: 3px;
-  background: var(--k2-n100);
-}
-.gp-pub-down {
-  display: none;
-  margin-top: 16px;
-}
-
-/* ── public form: fields on the name's edge, two short ones in a row ── */
-.gp-pub-form {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  min-width: 0;
-  margin: 24px 0 0 54px;
-}
-.gp-pub-fields {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.gp-pub-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 18px 16px;
-  min-width: 0;
-}
-.gp-pub-cell {
-  min-width: 0;
-}
-.gp-pub-cell[data-wide] {
-  grid-column: span 2;
-}
-.gp-pub-cell[data-narrow] > * {
-  max-width: 180px;
-}
-.gp-pub-pair {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 112px;
-  gap: 8px;
-  min-width: 0;
-}
-.gp-pub-part {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-  border-top: 1px solid var(--k2-line);
-  padding-top: 16px;
-}
-.gp-pub-part-title {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.gp-pub-part-title > span:first-child {
-  font: var(--k2-t-row);
-  font-weight: 600;
-  color: var(--k2-text);
-}
-.gp-pub-part-title > span + span {
-  font: var(--k2-t-meta);
-  color: var(--k2-muted);
-}
-.gp-pub-fold {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.gp-pub-fold > .ti {
-  font-size: 16px;
-  color: var(--k2-subtle);
-}
-.gp-pub-fold:focus-visible {
-  outline: 2px solid var(--k2-blue);
-  outline-offset: 2px;
-  border-radius: var(--k2-r-mark);
-}
-.gp-pub-inline {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-  margin-top: 8px;
-  padding: 12px;
-  border: 1px solid var(--k2-line);
-  border-radius: var(--k2-r-control);
-}
-.gp-pub-inline-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-}
-.gp-pub-inline-head > span:first-child {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  font: var(--k2-t-meta);
-  color: var(--k2-subtle);
-}
-.gp-pub-inline-head > span:first-child > span:first-child {
-  font-weight: 600;
-  color: var(--k2-text);
-}
-.gp-pub-inline-head > span + span {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-}
-.gp-pub-deed {
-  display: flex;
-  margin-top: 8px;
-}
-.gp-pub-line {
-  margin-top: 4px;
-  font: var(--k2-t-meta);
-  color: var(--k2-subtle);
-}
-.gp-pub-line[data-tone="warn"] {
-  color: var(--k2-warn);
-}
-.gp-pub-line[data-tone="bad"] {
-  color: var(--k2-bad);
-}
-.gp-pub-foot {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 6px;
-}
-.gp-pub-note {
-  font: var(--k2-t-meta);
-  color: var(--k2-subtle);
-}
-.gp-pub-req {
-  color: var(--k2-bad);
-}
-.gp-pub-foot > :last-child {
-  margin-left: auto;
-}
-
-/* ── after sending: a thank-you in the form's place ── */
-.gp-pub-thanks {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  /* the column's 32 px above make the mockup's 64 */
-  padding: 32px 0;
-}
-.gp-pub-thanks .gp-pub-mark {
-  margin-bottom: 14px;
-}
-.gp-pub-thanks h1 {
-  font-size: 17px;
-  font-weight: 600;
-  line-height: 24px;
-  color: var(--k2-text);
-}
-.gp-pub-thanks p {
-  margin-top: 6px;
-  max-width: 380px;
-  font: var(--k2-t-row);
-  color: var(--k2-muted);
-  white-space: pre-line;
-}
-.gp-pub-thanks > div {
-  margin-top: 18px;
-}
-
-/* ── a link that no longer works: what happened and what the person can do ── */
-.gp-pub-gone {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  padding: 96px 24px;
-}
-.gp-pub-gone .gp-pub-mark {
-  margin-bottom: 14px;
-}
-.gp-pub-gone h1 {
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 20px;
-  color: var(--k2-text);
-}
-.gp-pub-gone p {
-  margin-top: 4px;
-  max-width: 360px;
-  font: var(--k2-t-row);
-  color: var(--k2-muted);
-}
-
-/* ── the phone (the mockup's 390 frame) ── */
-@container gp-pub (width < 768px) {
-  .gp-pub-col {
-    padding: 20px 16px 28px;
-  }
-  /* k2b-ui gap: the approved form has 44 px controls and 16 px input text on the phone;
-     the controls currently expose no supported phone sizing contract. */
-  .gp-pub-head .gp-pub-mark {
-    width: 36px;
-    height: 36px;
-  }
-  .gp-pub-head h1 {
-    font-size: 17px;
-    line-height: 24px;
-  }
-  .gp-pub-acts,
-  .gp-pub-facts [data-wide-only],
-  .gp-pub-a4 [data-line="sub-short"] {
-    display: none;
-  }
-  .gp-pub-facts {
-    margin: 14px 0 0;
-    gap: 12px 22px;
-  }
-  .gp-pub-a4 {
-    width: 250px;
-    height: 354px;
-    padding: 22px 20px;
-  }
-  .gp-pub-down {
-    display: grid;
-  }
-  .gp-pub-head[data-form] .gp-pub-mark {
-    display: none;
-  }
-  .gp-pub-head[data-form] h1 {
-    font: var(--k2-t-lead);
-  }
-  .gp-pub-form {
-    margin-left: 0;
-  }
-  .gp-pub-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .gp-pub-cell[data-wide] {
-    grid-column: auto;
-  }
-  .gp-pub-foot {
-    flex-direction: column-reverse;
-    align-items: stretch;
-  }
-  .gp-pub-foot > :last-child {
-    display: grid;
-    margin-left: 0;
-  }
-  .gp-pub-foot [data-wide-only] {
-    display: none;
-  }
-}
-
-/* ── PORT of cloud-dev/core-besucherseiten-v2 v3, motif 29: the shared document in the Empfang column. The frame (the
-   operator's plate, the column of 640 px, the wash, the footer) is MinimalLayout reception's; this is its content:
-   the head of the file, its facts in one strip with a line between them, its first page across the column. Its own
-   container, as the column is 640 px from a 672 px window and the window less 32 px below: the phone version starts
-   below 560 px of column (the reading column's 768 px would turn every desktop into the phone). ── */
-.gp-pubdoc {
-  container: gp-pubdoc / inline-size;
-  font: var(--k2-t-row);
-  color: var(--k2-text);
-}
-.gp-pubdoc :where(h1, p, dl, dd) {
-  margin: 0;
-}
-/* Core's v2.css brings no reset: the sizes below are the boxes' outer sizes */
-:where(.gp-pubdoc, .gp-pubdoc *) {
-  box-sizing: border-box;
-}
-.gp-pubdoc .gp-pub-head {
-  gap: 12px;
-}
-/* the sign's ground is a lighter tint of its colour in the Empfang frame */
-.gp-pubdoc .gp-pub-mark {
-  width: 44px;
-  height: 44px;
-  border-radius: 8px;
-  font-size: 24px;
-  background: color-mix(in srgb, var(--gp-c) 8%, var(--k2-surface));
-}
-.gp-pubdoc .gp-pub-head h1 {
-  font-size: 18px;
-  line-height: 24px;
-}
-.gp-pubdoc .gp-pub-head p {
-  margin-top: 2px;
-  font: var(--k2-t-body);
-}
-.gp-pubdoc .gp-pub-facts {
-  gap: 12px 0;
-  margin: 20px 0 0;
-}
-.gp-pubdoc .gp-pub-facts dd {
-  margin-top: 2px;
-}
-.gp-pubdoc .gp-pub-facts > div + div {
-  margin-left: 20px;
-  padding-left: 20px;
-  border-left: 1px solid var(--k2-line);
-}
-.gp-pubdoc .gp-pub-prev {
-  margin-top: 20px;
-  padding: 28px;
-  border-radius: 12px;
-  background: var(--k2-n100);
-}
-/* the first page as an A4 sheet: 420 px wide on the desktop, the stage's width on the phone */
-.gp-pubdoc .gp-pub-a4 {
-  width: 420px;
-  max-width: 100%;
-  height: auto;
-  aspect-ratio: 1 / 1.414;
-  padding: 9%;
-  border: 0;
-  outline: 1px solid var(--k2-line);
-  border-radius: 3px;
-  display: grid;
-  align-content: start;
-  gap: 10px;
-}
-.gp-pubdoc .gp-pub-a4 [data-line] {
-  background: var(--k2-n200);
-}
-.gp-pubdoc .gp-pub-a4 [data-line="title"] {
-  width: 40%;
-  background: var(--k2-n300);
-}
-.gp-pubdoc .gp-pub-a4 [data-line="sub"] {
-  width: 55%;
-}
-.gp-pubdoc .gp-pub-a4 [data-line="sub-short"] {
-  width: 35%;
-}
-.gp-pubdoc .gp-pub-a4 [data-line="table"] {
-  height: auto;
-  margin-top: 14px;
-  background: none;
-  display: grid;
-  gap: 7px;
-}
-.gp-pubdoc .gp-pub-a4 [data-line="row"] {
-  background: none;
-  grid-template-columns: 3fr 1fr;
-  gap: 12px;
-}
-.gp-pubdoc .gp-pub-a4 [data-line="row"] span {
-  background: var(--k2-n200);
-}
-.gp-pubdoc .gp-pub-a4 [data-line="row"] span:last-child {
-  justify-self: end;
-  width: 70%;
-}
-.gp-pubdoc .gp-pub-a4 [data-line="total"] {
-  justify-self: end;
-  width: 35%;
-  height: 10px;
-  margin-top: 8px;
-  background: var(--k2-n300);
-}
-@container gp-pubdoc (width < 560px) {
-  .gp-pubdoc .gp-pub-acts {
-    display: none;
-  }
-  .gp-pubdoc .gp-pub-down {
-    display: grid;
-    margin-top: 12px;
-  }
-  .gp-pubdoc .gp-pub-facts {
-    margin-top: 20px;
-  }
-  .gp-pubdoc .gp-pub-facts > div + div {
-    margin-left: 14px;
-    padding-left: 14px;
-  }
-  .gp-pubdoc .gp-pub-prev {
-    margin-top: 20px;
-    padding: 16px;
-  }
-  .gp-pubdoc .gp-pub-a4 {
-    width: 100%;
-    padding: 9%;
-  }
+@media not all and (min-width: 768px) {
+  .gp-pub-cell[data-narrow] > * { max-width: none; }
+  .gp-pub-foot { flex-direction: column-reverse; align-items: stretch; gap: 12px; }
+  .gp-pub-foot > :last-child { display: grid; }
+  .gp-pub-note { text-align: center; }
+  .gp-pub-note[data-error] { justify-content: center; }
+  .gp-pub-head { flex-wrap: wrap; }
+  .gp-pub-head > .gp-pub-acts { flex-basis: 100%; display: grid; margin-top: 4px; }
+  .gp-pub-receipt dl { grid-template-columns: minmax(0, 1fr); gap: 0; text-align: center; }
+  .gp-pub-receipt dt { text-align: center; font: var(--k2-t-meta); }
+  .gp-pub-receipt dd { margin-bottom: 10px; }
 }

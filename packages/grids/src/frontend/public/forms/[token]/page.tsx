@@ -39,7 +39,7 @@ export default ssr<AuthContext>(async (c) => {
     c.get("page").title = t.formNotFound;
     const gone = resolvePublicMessages(locale).t;
     return () => (
-      <MinimalLayout c={c} ui="v2">
+      <MinimalLayout c={c} ui="v2" reception={{ width: "share", align: "middle" }}>
         <PublicFormUnavailable org={org} title={gone.formGoneTitle} text={gone.formGoneText} />
       </MinimalLayout>
     );
@@ -96,7 +96,7 @@ export default ssr<AuthContext>(async (c) => {
   );
 
   return () => (
-    <MinimalLayout c={c} ui="v2" v1Islands={v1Islands}>
+    <MinimalLayout c={c} ui="v2" v1Islands={v1Islands} reception={{ width: "document", align: "start" }}>
       <PublicFormScreen
         org={org}
         publicToken={token}

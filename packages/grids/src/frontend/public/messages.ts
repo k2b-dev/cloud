@@ -16,10 +16,18 @@ export const publicMessages = i18n.define({
       documentGoneText: "Shared documents stay open only for a while. Ask the person who sent you the link for a new one.",
       formGoneTitle: "This form no longer takes answers",
       formGoneText: "Ask the person who sent you the link whether there is a new one.",
-      requiredNote: "Required",
+      optional: "optional",
+      missingAnswers: ({ count }: { count: number }) => {
+        const words = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"];
+        return count === 1 ? "One field still needs an answer." : `${words[count] ?? count} fields still need an answer.`;
+      },
+      receipt: "Your answers",
+      sentToday: ({ time }: { time: string }) => `today, ${time}`,
+      sent: ({ title, time }: { title: string; time: string }) => `${title} · sent ${time}`,
+      sharedBy: ({ name }: { name: string }) => `Invoice · shared by ${name}`,
       onlyTo: ({ name }: { name: string }) => `Your answers go only to ${name}.`,
       submit: "Send",
-      thanks: "Thank you, your answer is in.",
+      thanks: "Thank you, your answers have arrived.",
       sendAnother: "Send another answer",
       timeLabel: "Time",
       timePlaceholder: "HH:MM",
@@ -38,7 +46,15 @@ export const publicMessages = i18n.define({
         "Geteilte Dokumente sind nur eine Zeit lang offen. Frag die Person, die dir den Link geschickt hat, nach einem neuen.",
       formGoneTitle: "Dieses Formular nimmt keine Antworten mehr an",
       formGoneText: "Frag die Person, die dir den Link geschickt hat, ob es ein neues gibt.",
-      requiredNote: "Pflichtfeld",
+      optional: "optional",
+      missingAnswers: ({ count }) => {
+        const words = ["", "Ein", "Zwei", "Drei", "Vier", "Fünf", "Sechs", "Sieben", "Acht", "Neun", "Zehn", "Elf", "Zwölf"];
+        return count === 1 ? "Ein Feld braucht noch eine Angabe." : `${words[count] ?? count} Felder brauchen noch eine Angabe.`;
+      },
+      receipt: "Deine Angaben",
+      sentToday: ({ time }) => `heute, ${time}`,
+      sent: ({ title, time }) => `${title} · gesendet ${time}`,
+      sharedBy: ({ name }) => `Rechnung · geteilt von ${name}`,
       onlyTo: ({ name }) => `Deine Angaben gehen nur an ${name}.`,
       submit: "Absenden",
       thanks: "Danke, deine Angaben sind angekommen.",

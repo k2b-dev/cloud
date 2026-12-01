@@ -1,30 +1,16 @@
-import { type JSX, Show } from "solid-js";
-
-/** A required question keeps the mockup's red mark beside its readable label. */
-export function PublicQuestion(props: { label: string; required: boolean }) {
-  return (
-    <>
-      {props.label}
-      <Show when={props.required}>
-        <span class="gp-pub-req"> *</span>
-      </Show>
-    </>
-  );
-}
+import { For, type JSX, Show } from "solid-js";
 
 /*
- * The drawing of the public form's reading column (mockup `p-pubform`, ported in `styles/public.port.css`): where its
- * head, fields, sections and foot stand. It stands in the Canvas of the public form page, inside `.gp-pub`; every
- * control inside is a v2 control.
+ * Besucherseiten-Verlauf v2, ported in styles/public.port.css: the task on MinimalLayout reception's wash.
  */
 
-/** The form's head: an optional banner, its sign (from 768 px), title and sentence. */
+/** The form's head: an optional banner, its sign, title and sentence. */
 export function PublicFormHead(props: { title: string; description?: string; image?: string }) {
   return (
     <>
       <Show when={props.image}>{(src) => <img src={src()} alt="" class="gp-pub-banner" />}</Show>
       <header class="gp-pub-head" data-form="">
-        <span class="gp-pub-mark" style={{ "--gp-c": "#be185d" }} aria-hidden="true">
+        <span class="gp-pub-mark" style={{ "--gp-c": "#c026d3" }} aria-hidden="true">
           <i class="ti ti-forms" />
         </span>
         <div>
@@ -38,7 +24,7 @@ export function PublicFormHead(props: { title: string; description?: string; ima
   );
 }
 
-/** The form: its fields stand on the name's edge (after the 40 px sign and its gap) from 768 px. */
+/** The questions span the reception column directly on the wash. */
 export function PublicFormFrame(props: {
   ref: (form: HTMLFormElement) => void;
   ready: boolean;
@@ -63,26 +49,28 @@ export function PublicFieldGrid(props: { children: JSX.Element }) {
   return <div class="gp-pub-grid">{props.children}</div>;
 }
 
+/** A focus target inside a Field; display:contents preserves the primitive's direct grid items. */
+export function PublicFieldControl(props: { fieldId: string; children: JSX.Element }) {
+  return (
+    <span class="gp-pub-control" data-grids-form-field={props.fieldId}>
+      {props.children}
+    </span>
+  );
+}
+export function PublicFieldUnit(props: { children: JSX.Element }) {
+  return <span class="gp-pub-unit">{props.children}</span>;
+}
+
 /**
  * One field's place in the grid; `fieldId` lets a failed send focus it. A `narrow` field (a number) keeps the
- * mockup's 180 px.
+ * mockup's 200 px.
  */
-export function PublicFieldCell(props: { fieldId?: string; wide: boolean; narrow?: boolean; children: JSX.Element }) {
+export function PublicFieldCell(props: { fieldId?: string; narrow?: boolean; children: JSX.Element }) {
   return (
-    <div
-      class="gp-pub-cell"
-      data-wide={props.wide ? "" : undefined}
-      data-narrow={props.narrow ? "" : undefined}
-      data-grids-form-field={props.fieldId}
-    >
+    <div class="gp-pub-cell" data-narrow={props.narrow ? "" : undefined} data-grids-form-field={props.fieldId}>
       {props.children}
     </div>
   );
-}
-
-/** Several controls of one field side by side (a date and its time). */
-export function PublicFieldPair(props: { children: JSX.Element }) {
-  return <div class="gp-pub-pair">{props.children}</div>;
 }
 
 /**
@@ -140,20 +128,18 @@ export function PublicFieldDeed(props: { children: JSX.Element }) {
 }
 
 /**
- * The form's foot: what the star means and to whom the answers go, and the one filled action. From 768 px the note
+ * The form's foot: who receives the answers, or how many questions still need an answer, and the one filled action. From 768 px the note
  * stands at the start and the action at the end; on the phone the action takes the column's width, the note under it.
  */
-export function PublicFormFoot(props: { required?: string; onlyTo: string; action: JSX.Element }) {
+export function PublicFormFoot(props: { error?: string; onlyTo: string; action: JSX.Element }) {
   return (
     <div class="gp-pub-foot">
-      <span class="gp-pub-note">
-        <Show when={props.required}>
-          <span class="gp-pub-req">* </span>
-          {props.required}
-          <span data-wide-only=""> · </span>
+      <p class="gp-pub-note" data-error={props.error ? "" : undefined} role={props.error ? "alert" : undefined}>
+        <Show when={props.error}>
+          <i class="ti ti-alert-circle" aria-hidden="true" />
         </Show>
-        <span data-wide-only="">{props.onlyTo}</span>
-      </span>
+        <span>{props.error || props.onlyTo}</span>
+      </p>
       <span>{props.action}</span>
     </div>
   );
@@ -178,17 +164,39 @@ export function PublicFieldset(props: { disabled: boolean; children: JSX.Element
 }
 
 /** The thank-you in the form's place: a green check, that it arrived, what happens next, and a way to send again. */
-export function PublicThanks(props: { title: string; text?: string; action: JSX.Element }) {
+export type PublicReceiptAnswer = { label: string; value: string };
+export function PublicThanks(props: {
+  title: string;
+  text?: string;
+  action: JSX.Element;
+  receiptTitle: string;
+  receipt: PublicReceiptAnswer[];
+}) {
   return (
-    <div class="gp-pub-thanks" role="status">
-      <span class="gp-pub-mark" data-tone="ok" aria-hidden="true">
+    <section class="gp-pub-thanks gp-pub-message" role="status">
+      <span class="gp-pub-big" data-tone="ok" aria-hidden="true">
         <i class="ti ti-check" />
       </span>
       <h1>{props.title}</h1>
       <Show when={props.text}>
         <p>{props.text}</p>
       </Show>
-      <div>{props.action}</div>
-    </div>
+      <div class="gp-pub-message-action">{props.action}</div>
+      <Show when={props.receipt.length}>
+        <div class="gp-pub-receipt">
+          <h2>{props.receiptTitle}</h2>
+          <dl>
+            <For each={props.receipt}>
+              {(answer) => (
+                <>
+                  <dt>{answer.label}</dt>
+                  <dd>{answer.value}</dd>
+                </>
+              )}
+            </For>
+          </dl>
+        </div>
+      </Show>
+    </section>
   );
 }

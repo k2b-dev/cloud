@@ -1,16 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
+import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { receptionStylesheet, renderReceptionFrame } from "../../../../../tests/fixtures/reception-frame";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import { fixtureNow, publicHouse } from "./public-fixtures";
 
-// The public document share and the public form on v2, in a real browser: the v2 rules hold at 1440, 1024 and 390 px
-// for the plain and the worst case, and a link that no longer works says so without its task. The test stands in for
-// the server: the pages answer from invented data. The shared document stands in the real Empfang frame
-// (`MinimalLayout ui="v2" reception={{ width: "document" }}`), drawn here on the server as the page draws it.
+// The approved visitor states in the real SSR reception frame, with real controls and fonts.
 const ui = resolve(import.meta.dir, "../../../../ui");
 const origin = "https://cloud.example.test";
 const shots = process.env.GRIDS_PUBLIC_SHOTS;
@@ -23,8 +21,8 @@ const appAccent = frame.bodyStyle("#008f4c");
 const reception = (address: string) =>
   frame.html({
     url: new URL(address, origin).href,
-    operator: address.includes("?worst") ? "Fahrradwerkstatt Kern & Solberg – Reparatur, Verleih und Ersatzteile" : "Werkstatt Kern",
-    reception: { width: "document" },
+    operator: publicHouse(new URL(address, origin).searchParams.has("worst")),
+    reception: address.includes("/gone") ? { width: "share", align: "middle" } : { width: "document", align: "start" },
     legalLinks: [
       { label: "Impressum", href: "/impressum" },
       { label: "Datenschutz", href: "/datenschutz" },
@@ -78,7 +76,6 @@ const buildCss = async (entry: string): Promise<string> => {
 };
 
 let browser: Browser;
-let css: string;
 // Core's v2.css (`MinimalLayout ui="v2"` links it alone, the Empfang frame included) and Grids' sheet
 let receptionCss: string;
 let harness: Awaited<ReturnType<typeof buildHarness>>;
@@ -94,12 +91,6 @@ beforeAll(async () => {
   icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
   const plexCss = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css"));
   plex = { css: (await Bun.file(plexCss).text()).replaceAll("./fonts/", "/fonts/"), dir: join(plexCss, "..", "fonts") };
-  css = [
-    "@layer properties, theme, base, components, utilities;",
-    await buildCss(resolve(import.meta.dir, "../../../../../styles.css")),
-    await buildCss(resolve(import.meta.dir, "../../styles/app.css")),
-    readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css")), "utf8"),
-  ].join("\n");
   receptionCss = [
     "@layer properties, theme, base, components, utilities;",
     await buildCss(receptionStylesheet),
@@ -116,44 +107,31 @@ afterAll(async () => {
 type View = { width: number; height: number; touch: boolean; name: string };
 const views: View[] = [
   { width: 1440, height: 900, touch: false, name: "1440" },
-  { width: 1024, height: 768, touch: false, name: "1024" },
+  { width: 1024, height: 900, touch: false, name: "1024" },
   { width: 390, height: 844, touch: true, name: "390" },
 ];
+const page = (address: string, theme: "light" | "dark") =>
+  `<!doctype html><html lang="de" class="${theme}"><head><meta charset="utf-8"><title>Auftrag annehmen</title><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler-icons.css"><style>${receptionCss}</style></head><body class="k2b-ui k2-ui app-accent-scope" style="${appAccent}">${reception(address)}<script type="module" src="${harness.entry}"></script></body></html>`;
 
-const page = (address: string) => {
-  const head =
-    // the title the server sets from the file or the form (page.title)
-    `<!doctype html><html lang="de" class="light"><head><meta charset="utf-8"><title>RE-2026-0182.pdf</title>` +
-    `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${origin}/plex.css"><link rel="stylesheet" href="${origin}/tabler-icons.css">`;
-  const script = `<script type="module" src="${harness.entry}"></script>`;
-  // the shared document: Core's v2.css and Grids' sheet, the body a v2 scope in Grids' colour, as the page sends it
-  if (address.includes("/documents/"))
-    return (
-      `${head}<style>${receptionCss}</style></head>` +
-      `<body class="k2b-ui k2-ui app-accent-scope" style="${appAccent}">${reception(address)}${script}</body></html>`
-    );
-  return (
-    `${head}<style>${css}</style><style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
-    `<body class="k2b-ui"><div id="root"></div>${script}</body></html>`
-  );
-};
-
-const open = async (view: View, address: string) => {
+let submitAnswer: { status: number; json: unknown } = { status: 200, json: {} };
+const submissions: unknown[] = [];
+const open = async (view: View, address: string, theme: "light" | "dark" = "light") => {
   const context = await browser.newContext({
     viewport: { width: view.width, height: view.height },
     deviceScaleFactor: 1,
     isMobile: view.touch,
     hasTouch: view.touch,
     reducedMotion: "reduce",
-    colorScheme: "light",
+    colorScheme: theme,
   });
   const tab = await context.newPage();
   tab.setDefaultTimeout(10_000);
+  await tab.clock.install({ time: new Date(fixtureNow) });
   const errors = pageErrors(tab);
   await tab.route(`${origin}/**`, async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.startsWith("/share/"))
-      return route.fulfill({ contentType: "text/html; charset=utf-8", body: page(url.pathname + url.search) });
+      return route.fulfill({ contentType: "text/html; charset=utf-8", body: page(url.pathname + url.search, theme) });
     const script = harness.scripts.get(url.pathname);
     if (script !== undefined) return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: script });
     if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
@@ -171,186 +149,161 @@ const open = async (view: View, address: string) => {
   await settled(tab);
   return { context, tab, errors };
 };
-
-/** What the form's submit answers, and what the page sent to it. */
-let submitAnswer: { status: number; json: unknown } = { status: 200, json: {} };
-const submissions: unknown[] = [];
-
 const shoot = async (tab: Page, name: string) => {
-  if (shots) await tab.screenshot({ path: join(shots, `${name}.png`) });
+  if (shots) {
+    await tab.screenshot({ path: join(shots, `${name}.png`), fullPage: false });
+    writeFileSync(
+      join(shots, `${name}.json`),
+      JSON.stringify(
+        await tab.evaluate(() =>
+          [
+            ...document.querySelectorAll(
+              '.minimal-layout-main, .minimal-layout-footer, .minimal-reception-col, .minimal-reception-plate, .minimal-reception-task, .gp-pub-head, .gp-pub-form, .gp-pub-grid, .gp-pub-cell, [data-k2-part="Field.Row"], [data-k2-part="Field"], .k2-field-label, .k2-input, .k2-choices, .gp-pub-foot',
+            ),
+          ].map((element) => {
+            const box = element.getBoundingClientRect();
+            const css = getComputedStyle(element);
+            return {
+              selector: element.className,
+              text: element.textContent?.slice(0, 40),
+              x: box.x,
+              y: box.y,
+              width: box.width,
+              height: box.height,
+              rows: css.gridTemplateRows,
+              gap: css.gap,
+              font: css.font,
+              color: css.color,
+              margin: css.margin,
+              padding: css.padding,
+            };
+          }),
+        ),
+        null,
+        2,
+      ),
+    );
+  }
+};
+const send = async (tab: Page) => {
+  await tab.getByRole("button", { name: "Absenden", exact: true }).click();
+  await tab.getByRole("button", { name: "Noch eine Antwort senden" }).waitFor();
+  await settled(tab);
+};
+const centred = async (tab: Page) => {
+  const main = await tab.locator("main[data-reception]").boundingBox();
+  const col = await tab.locator(".minimal-reception-col").boundingBox();
+  expect(Math.abs(col!.x + col!.width / 2 - (main!.x + main!.width / 2))).toBeLessThan(1);
+  // A tall message overflows from the safe start. Otherwise the entire identity + message are centred together.
+  if (col!.height < main!.height - 96) expect(Math.abs(col!.y + col!.height / 2 - (main!.y + main!.height / 2))).toBeLessThan(1);
 };
 
-describe("the public pages of Grids on v2", () => {
-  for (const [name, address] of [
-    ["document", "/share/grids/documents/gdl_test"],
-    ["document-worst", "/share/grids/documents/gdl_test?worst"],
-    ["document-today", "/share/grids/documents/gdl_test?today"],
-    ["document-gone", "/share/grids/documents/gone"],
-    ["form", "/share/grids/forms/frm_test"],
-    ["form-worst", "/share/grids/forms/frm_test?worst"],
-    ["form-gone", "/share/grids/forms/gone"],
+describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
+  for (const [state, address, prepare] of [
+    ["01-formular", "/share/grids/forms/frm_test", "focus"],
+    ["02-fehler", "/share/grids/forms/frm_test?errors", "errors"],
+    ["03-danke", "/share/grids/forms/frm_test?thanks", "thanks"],
+    ["04-dokument", "/share/grids/documents/gdl_test", ""],
+    ["06-link-weg", "/share/grids/forms/gone", ""],
+    ["07-worst-formular", "/share/grids/forms/frm_test?worst", "worst"],
+    ["08-worst-ende", "/share/grids/forms/frm_test?worst", "end"],
+    ["09-worst-danke", "/share/grids/forms/frm_test?worst&thanks", "thanks"],
   ] as const)
-    test(`${name} keeps the v2 rules at 1440, 1024 and 390 px`, async () => {
-      for (const view of views) {
-        const { context, tab, errors } = await open(view, address);
-        try {
-          await shoot(tab, `grids-public-${name}-light-${view.name}`);
-          await tab.mouse.move(0, 0);
-          // the form stands in its workspace and is outlined as v2 parts; the shared document is the Empfang frame's
-          // column content, without v2 structure to outline: the frame is measured, the ported content (like a
-          // Canvas) is free
-          if (name.startsWith("document")) {
-            // The reception plate has its own approved type scale. Core tests it separately; measure this task column.
-            const frame = await measureV2Layout(tab, { root: ".minimal-reception-task", skip: "[data-k2-canvas], .gp-pubdoc" });
-            expect(frame.problems).toEqual([]);
-          } else {
-            const outline = await describeV2Page(tab, "#root");
-            expect(outline.includes("Problems (") ? outline : "").toBe("");
-            expect((await measureV2Layout(tab, { root: "[data-k2-workspace]" })).problems).toEqual([]);
-          }
-          expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(view.width);
-          if (name === "form") {
-            const required = tab.getByRole("textbox", { name: "Name *", exact: true });
-            expect(await required.getAttribute("required")).not.toBeNull();
-            const label = tab.locator('[data-grids-form-field="F1"] .gp-pub-req');
-            expect(await label.textContent()).toBe(" *");
-            await settled(tab);
-            expect(
-              await label.evaluate((mark) => {
-                const reference = document.createElement("span");
-                reference.style.color = "var(--k2-bad)";
-                mark.append(reference);
-                const matches = getComputedStyle(mark).color === getComputedStyle(reference).color;
-                reference.remove();
-                return matches;
-              }),
-            ).toBe(true);
-            if (view.width === 390) {
-              const phoneInput = await required.evaluate((input) => ({
-                height: input.closest('[data-k2-part="Input"]')?.getBoundingClientRect().height,
-                fontSize: Number.parseFloat(getComputedStyle(input).fontSize),
-              }));
-              expect(phoneInput).toEqual({ height: 44, fontSize: 16 });
+    test(`${state}: light/dark, 1440/1024/390, exact fixture and no overflow`, async () => {
+      for (const view of views)
+        for (const theme of view.width === 1024 ? (["light"] as const) : (["light", "dark"] as const)) {
+          const { context, tab, errors } = await open(view, address, theme);
+          try {
+            if (prepare === "focus") await tab.getByRole("textbox", { name: "Was ist zu tun?", exact: true }).focus();
+            if (prepare === "errors" || prepare === "worst" || prepare === "end") {
+              await tab.getByRole("button", { name: "Absenden", exact: true }).click();
+              await tab.locator(".gp-pub-note[data-error]").waitFor();
+              await tab.evaluate(() => (document.activeElement as HTMLElement)?.blur());
+              await tab.evaluate((end) => window.scrollTo(0, end ? document.body.scrollHeight : 0), prepare === "end");
             }
+            if (prepare === "thanks") await send(tab);
+            await settled(tab);
+            await shoot(tab, `${state}-${theme}-${view.name}`);
+            expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(view.width);
+            expect(await tab.locator(".minimal-reception-house").textContent()).toBe(publicHouse(address.includes("worst")));
+            expect(await tab.locator(".gp-pub-req").count()).toBe(0);
+            expect(await tab.locator(".minimal-reception-task").textContent()).not.toContain("*");
+            if (prepare === "thanks" || state === "06-link-weg") await centred(tab);
+            if (prepare === "thanks") {
+              expect(await tab.locator(".gp-pub-receipt dd").allTextContents()).toContain(
+                address.includes("worst") ? "150,00\u00a0€" : "Mia Lindqvist",
+              );
+              expect(await tab.locator(".gp-pub-thanks > p").textContent()).toContain("heute, 21:14");
+            }
+            if (state === "02-fehler")
+              expect(await tab.locator(".gp-pub-note").textContent()).toContain("Zwei Felder brauchen noch eine Angabe.");
+            if (state === "06-link-weg") expect(await tab.locator("form, .minimal-reception-task button").count()).toBe(0);
+            expect(errors).toEqual([]);
+          } finally {
+            await context.close();
           }
-          // a link that no longer works offers no download and no form
-          if (name.endsWith("-gone")) expect(await tab.locator("a[href*='/download'], form").count()).toBe(0);
-          expect(errors).toEqual([]);
-        } finally {
-          await context.close();
         }
-      }
-    }, 90_000);
+    }, 120_000);
 
-  test("the document stands in the Empfang frame: the operator's plate, a column of 640 px, the wash and the footer", async () => {
-    for (const view of views) {
-      const { context, tab, errors } = await open(view, "/share/grids/documents/gdl_test");
-      try {
-        const found = await tab.evaluate(() => {
-          const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
-          return {
-            column: box(".minimal-reception-col")?.width,
-            content: box(".gp-pubdoc")?.width,
-            house: document.querySelector(".minimal-reception-house")?.textContent,
-            wash: getComputedStyle(document.querySelector("main[data-reception='document']")!).backgroundImage,
-            footer: document.querySelectorAll("footer[data-reception] nav a").length,
-            previewRowBackground: getComputedStyle(document.querySelector('.gp-pub-a4 [data-line="row"]')!).backgroundColor,
-          };
-        });
-        expect(found.column).toBe(Math.min(640, view.width - 32));
-        // the content fills the column, with no width or edge of its own
-        expect(found.content).toBe(found.column);
-        expect(found.house).toBe("Werkstatt Kern");
-        expect(found.wash).toContain("linear-gradient");
-        expect(found.footer).toBe(3);
-        // The illustration has two separated columns; a row background must not paint over their gap.
-        expect(found.previewRowBackground).toBe("rgba(0, 0, 0, 0)");
-        // one page title: the file's name (the plate names the house, not a heading)
-        expect(await tab.locator("h1").allTextContents()).toEqual(["RE-2026-0182.pdf"]);
-        expect(errors).toEqual([]);
-      } finally {
-        await context.close();
-      }
-    }
-  }, 60_000);
-
-  test("the pages stand in their column with the one action, across the column on the phone", async () => {
-    for (const [address, action] of [
-      ["/share/grids/documents/gdl_test", "Herunterladen"],
-      ["/share/grids/forms/frm_test", "Absenden"],
-    ] as const) {
-      for (const view of [views[0]!, views[2]!]) {
-        const { context, tab, errors } = await open(view, address);
+  test("short questions share aligned controls; optional labels, full-width phone controls and worst labels wrap", async () => {
+    for (const view of [views[0]!, views[2]!])
+      for (const worst of [false, true]) {
+        const { context, tab } = await open(view, "/share/grids/forms/frm_test" + (worst ? "?worst" : ""));
         try {
-          // the form's reading column of 680 px; the document's the Empfang frame's of 640 px
-          const column = await tab.locator(address.includes("/documents/") ? ".gp-pubdoc" : ".gp-pub-col").boundingBox();
-          if (address.includes("/documents/")) expect(column?.width).toBe(view.width >= 768 ? 640 : view.width - 32);
-          else expect(column?.width).toBe(view.width >= 768 ? 680 : view.width);
-          const visible = tab.getByRole("link", { name: action }).or(tab.getByRole("button", { name: action }));
-          const box = await visible.locator("visible=true").boundingBox();
-          // from 768 px the action stands at the end of its line; on the phone it spans the column inside its edge
-          if (view.width < 768) expect(box?.width).toBe(view.width - 32);
-          else expect(box!.width).toBeLessThan(200);
-          expect(errors).toEqual([]);
+          const name = await tab.locator("[data-grids-form-field=F1] input").boundingBox();
+          const mail = await tab.locator("[data-grids-form-field=F2] input").boundingBox();
+          if (view.width >= 768) expect(name!.y).toBe(mail!.y);
+          else expect(mail!.y).toBeGreaterThan(name!.y + name!.height);
+          const optional = tab
+            .locator(`[data-grids-form-field=${worst ? "F3" : "F4"}]`)
+            .locator("..")
+            .locator(".k2-field-optional");
+          expect(await optional.textContent()).toBe("optional");
+          const rows = await tab.locator('[data-k2-part="Field.Row"]').count();
+          expect(rows).toBeGreaterThan(0);
+          if (view.width === 390) {
+            expect(await tab.locator("[data-grids-form-field=F1] input").evaluate((input) => getComputedStyle(input).fontSize)).toBe(
+              "16px",
+            );
+            expect((await tab.getByRole("button", { name: "Absenden", exact: true }).boundingBox())!.width).toBe(358);
+          }
         } finally {
           await context.close();
         }
       }
-    }
-  }, 90_000);
-
-  test("two short fields share a row from 768 px, stack on the phone, and no field carries a prefix or a gap under it", async () => {
-    for (const view of [views[0]!, views[2]!]) {
-      const { context, tab } = await open(view, "/share/grids/forms/frm_test");
-      try {
-        const name = await tab.getByRole("textbox", { name: /^Name/ }).boundingBox();
-        const mail = await tab.getByRole("textbox", { name: /^E-Mail/ }).boundingBox();
-        if (view.width >= 768) expect(mail!.y).toBe(name!.y);
-        else {
-          expect(mail!.y).toBeGreaterThan(name!.y + name!.height);
-        }
-        // the number field has no symbol before its figures, the date field nothing under it
-        const count = tab.locator("[data-grids-form-field=F6]");
-        expect(await count.locator(".ti-number").count()).toBe(0);
-        // the date field is exactly as tall as the choice beside it: label and control, nothing under it
-        const date = await tab.locator("[data-grids-form-field=F4]").boundingBox();
-        const bike = await tab.locator("[data-grids-form-field=F3]").boundingBox();
-        expect(date!.height).toBe(bike!.height);
-      } finally {
-        await context.close();
-      }
-    }
   }, 60_000);
 
-  test("the form sends nothing while a required field is empty, says what the server refused, and thanks once it is in", async () => {
+  test("required validation focuses the field, server failures stay visible, receipt keeps the sent values and clears on reload", async () => {
     submissions.length = 0;
     const { context, tab, errors } = await open(views[0]!, "/share/grids/forms/frm_test");
     try {
-      const send = tab.getByRole("button", { name: "Absenden" });
-      await send.click();
+      await tab.getByRole("textbox", { name: "Name", exact: true }).fill("");
+      await tab.getByRole("button", { name: "Absenden", exact: true }).click();
       expect(submissions).toHaveLength(0);
-      // the error stands at the field, and the send jumps to the first one
-      const name = tab.getByRole("textbox", { name: /^Name/ });
-      expect(await name.evaluate((input) => input === document.activeElement)).toBe(true);
-      expect(await name.getAttribute("aria-invalid")).toBe("true");
-      await name.fill("Mia Lindqvist");
-      await tab.getByRole("textbox", { name: /^E-Mail/ }).fill("mia.lindqvist@example.org");
-      await tab.getByRole("textbox", { name: /^Anzahl/ }).fill("2");
+      expect(await tab.getByRole("textbox", { name: "Name", exact: true }).evaluate((input) => input === document.activeElement)).toBe(
+        true,
+      );
+      await tab.getByRole("textbox", { name: "Name", exact: true }).fill("Mia Lindqvist");
       submitAnswer = { status: 422, json: { message: "Diese Anzahl ist nicht verfügbar." } };
-      await send.click();
+      await tab.getByRole("button", { name: "Absenden", exact: true }).click();
       await tab.getByText("Diese Anzahl ist nicht verfügbar.").waitFor();
-      expect(submissions).toHaveLength(1);
-      expect(submissions[0]).toMatchObject({ data: { F1: "Mia Lindqvist", F2: "mia.lindqvist@example.org", F6: "2" } });
-      submitAnswer = { status: 200, json: {} };
-      await send.click();
-      await tab.getByText("Danke, deine Angaben sind angekommen.").waitFor();
-      await tab.getByText("Wir melden uns innerhalb eines Werktags unter der E-Mail-Adresse, die du angegeben hast.").waitFor();
-      expect(submissions).toHaveLength(2);
-      await shoot(tab, "grids-public-form-thanks-light-1440");
-      // another answer starts from an empty form
+      submitAnswer = { status: 200, json: { data: { secret: "server-only" } } };
+      await send(tab);
+      expect(await tab.locator(".gp-pub-receipt dd").allTextContents()).toEqual([
+        "Mia Lindqvist",
+        "mia.lindqvist@example.org",
+        "Gazelle Orange C7",
+        "Bremsen hinten quietschen, Rücklicht flackert bei Regen.",
+        "Ich bringe es vorbei",
+        "1",
+      ]);
+      expect(await tab.locator(".gp-pub-receipt").textContent()).not.toContain("server-only");
       await tab.getByRole("button", { name: "Noch eine Antwort senden" }).click();
-      expect(await tab.getByRole("textbox", { name: /^Name/ }).inputValue()).toBe("");
-      // the refused request is the one error the browser reports
+      expect(await tab.locator("main[data-reception]").getAttribute("data-align")).toBe("start");
+      expect(await tab.locator(".gp-pub-receipt").count()).toBe(0);
+      await send(tab);
+      await tab.reload();
+      expect(await tab.locator(".gp-pub-receipt").count()).toBe(0);
       expect(errors.filter((error) => !error.includes("422"))).toEqual([]);
     } finally {
       submitAnswer = { status: 200, json: {} };
@@ -358,117 +311,101 @@ describe("the public pages of Grids on v2", () => {
     }
   }, 60_000);
 
-  test("an optional choice can be cleared; a datetime uses the shared zoned date/time control", async () => {
-    submissions.length = 0;
-    const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test?rich");
+  test("money ends at its currency and a failed consent marks the self-labelled checkbox", async () => {
+    const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test?worst");
     try {
-      await tab.getByRole("textbox", { name: /^Name/ }).fill("Mia Lindqvist");
-      await tab.getByRole("textbox", { name: /^E-Mail/ }).fill("mia.lindqvist@example.org");
-      const bike = tab.getByRole("combobox", { name: "Fahrrad" });
+      const money = tab.locator("[data-grids-form-field=F9] input");
+      expect(await money.evaluate((input) => getComputedStyle(input).textAlign)).toBe("end");
+      expect(await money.locator("..").textContent()).toContain("€");
+      await tab.getByRole("button", { name: "Absenden", exact: true }).click();
+      const consent = tab.locator("[data-grids-form-field=F13]");
+      expect(await consent.getByRole("checkbox").getAttribute("aria-invalid")).toBe("true");
+      expect(await consent.locator(".k2-field-label").count()).toBe(0);
+      expect(await consent.getByRole("alert").textContent()).toContain("Bitte bestätige das");
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("a custom message replaces the time line; keyboard submission and configured redirects still work", async () => {
+    const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test?message");
+    try {
+      await tab.getByRole("textbox", { name: "Name", exact: true }).press("Enter");
+      await tab.getByRole("button", { name: "Noch eine Antwort senden" }).waitFor();
+      expect(await tab.locator(".gp-pub-thanks > p").textContent()).toBe("Wir melden uns morgen bei dir.");
+      expect(await tab.locator(".gp-pub-receipt dd").allTextContents()).toContain("Mia Lindqvist");
+      await tab.goto(`${origin}/share/grids/forms/frm_test?redirect`);
+      await tab.getByRole("button", { name: "Absenden", exact: true }).click();
+      await tab.waitForURL(`${origin}/share/grids/forms/finished`);
+      expect(await tab.locator(".gp-pub-receipt").count()).toBe(0);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("short defaulted choices are radios; optional choices without a default stay clearable and larger choices stay Selects", async () => {
+    const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test?rich&empty&short");
+    try {
+      expect(await tab.getByRole("radio").count()).toBe(2); // required Abholung
+      const bike = tab.getByRole("combobox", { name: /^Fahrrad/ });
       await bike.click();
-      await tab.getByRole("option", { name: "Gazelle Orange C7" }).click();
+      await tab.getByRole("option", { name: "Gazelle Orange C7", exact: true }).click();
       await bike.click();
-      await tab.getByRole("option", { name: "Keine Auswahl" }).click();
-      const pickup = tab.getByRole("group", { name: "Abholung" });
-      await pickup.getByRole("textbox", { name: "Tag", exact: true }).fill("03.12.2026");
-      await pickup.getByRole("textbox", { name: "Tag", exact: true }).press("Tab");
-      await pickup.getByRole("textbox", { name: "Uhrzeit", exact: true }).fill("9:30");
-      await pickup.getByRole("textbox", { name: "Uhrzeit", exact: true }).press("Tab");
-      await tab.getByRole("button", { name: "Absenden" }).click();
-      await tab.getByText("Danke, deine Angaben sind angekommen.").waitFor();
-      expect(submissions).toHaveLength(1);
-      expect(submissions[0]).toMatchObject({ data: { F7: "2026-12-03T08:30:00.000Z" } });
-      expect(submissions[0]).not.toHaveProperty("data.F3");
+      await tab.getByRole("option", { name: "Keine Auswahl", exact: true }).click();
+      expect(await bike.textContent()).toContain("Keine Auswahl");
+      const time = tab.getByRole("group", { name: /^Abholzeit/ });
+      await time.getByRole("textbox", { name: "Tag", exact: true }).fill("03.12.2026");
+      await time.getByRole("textbox", { name: "Tag", exact: true }).press("Tab");
+      await time.getByRole("textbox", { name: "Uhrzeit", exact: true }).fill("9:30");
+      await time.getByRole("textbox", { name: "Uhrzeit", exact: true }).press("Tab");
+      await tab.goto(`${origin}/share/grids/forms/frm_test?rich&short`);
+      await settled(tab);
+      expect(await tab.getByRole("radio").count()).toBe(5); // optional Fahrrad has a default
+      expect(await tab.getByRole("combobox", { name: /^Fahrrad/ }).count()).toBe(0);
+      await tab.goto(`${origin}/share/grids/forms/frm_test`);
+      await settled(tab);
+      expect(await tab.getByRole("combobox", { name: /^Fahrrad/ }).count()).toBe(1); // five options
     } finally {
       await context.close();
     }
   }, 60_000);
 
-  test("an empty send shows each error at its field, on the phone too", async () => {
-    const { context, tab } = await open(views[2]!, "/share/grids/forms/frm_test");
+  test("the document is paper directly on the wash, with one download and inline facts", async () => {
+    const { context, tab } = await open(views[0]!, "/share/grids/documents/gdl_test");
     try {
-      await tab.getByRole("button", { name: "Absenden" }).click();
-      await tab.locator("[data-grids-form-field=F2] [role=alert]").waitFor();
-      await shoot(tab, "grids-public-form-errors-light-390");
+      expect(await tab.getByRole("link", { name: "Herunterladen" }).count()).toBe(1);
+      expect(await tab.locator(".gp-pub-head p").textContent()).toBe("Rechnung · geteilt von Werkstatt Kern");
+      expect(
+        await tab.locator(".gp-pub-a4").evaluate((paper) => ({
+          width: paper.getBoundingClientRect().width,
+          radius: getComputedStyle(paper).borderRadius,
+          border: getComputedStyle(paper).borderTopWidth,
+          stage: getComputedStyle(paper.parentElement!).backgroundColor,
+        })),
+      ).toEqual({ width: 520, radius: "4px", border: "1px", stage: "rgba(0, 0, 0, 0)" });
+      expect((await measureV2Layout(tab, { root: ".minimal-reception-task", skip: ".gp-pubdoc" })).problems).toEqual([]);
     } finally {
       await context.close();
     }
-  }, 60_000);
+  }, 30_000);
 
-  test("no page breaks an accessibility rule (axe) at 1440, 1024 and 390 px, the thank-you included", async () => {
-    for (const address of [
-      "/share/grids/documents/gdl_test",
-      "/share/grids/documents/gone",
-      "/share/grids/forms/frm_test",
-      "/share/grids/forms/gone",
-    ])
-      for (const view of views) {
-        const { context, tab, errors } = await open(view, address);
+  test("the form, receipt and unavailable message pass axe on desktop and phone", async () => {
+    for (const view of [views[0]!, views[2]!])
+      for (const address of ["/share/grids/forms/frm_test", "/share/grids/forms/gone", "/share/grids/documents/gdl_test"]) {
+        const { context, tab } = await open(view, address);
         try {
-          expect({ address, view: view.name, violations: await violations(tab) }).toEqual({ address, view: view.name, violations: [] });
+          expect(await violations(tab)).toEqual([]);
           if (address.includes("frm_test")) {
-            await tab.getByRole("textbox", { name: /^Name/ }).fill("Mia Lindqvist");
-            await tab.getByRole("textbox", { name: /^E-Mail/ }).fill("mia.lindqvist@example.org");
-            await tab.getByRole("button", { name: "Absenden" }).click();
-            await tab.getByRole("button", { name: "Noch eine Antwort senden" }).waitFor();
-            if (view.name === "390") await shoot(tab, "grids-public-form-thanks-light-390");
-            expect({ address, view: view.name, violations: await violations(tab) }).toEqual({ address, view: view.name, violations: [] });
+            await send(tab);
+            expect(await violations(tab)).toEqual([]);
           }
-          expect(errors).toEqual([]);
         } finally {
           await context.close();
         }
       }
   }, 120_000);
-
-  test("the keyboard reaches the download first, past the plate, on the phone the one across the column under the head", async () => {
-    for (const view of [views[0]!, views[2]!]) {
-      const { context, tab } = await open(view, "/share/grids/documents/gdl_test");
-      try {
-        await tab.keyboard.press("Tab");
-        const focused = tab.locator(":focus");
-        expect(await focused.getAttribute("href")).toBe("/share/grids/documents/gdl_test/download");
-        expect(await focused.textContent()).toContain("Herunterladen");
-        await settled(tab);
-        // the one visible download, inside the column above the first page (the head's on a wide column, the one under the
-        // head on the phone, across the column)
-        const box = await focused.boundingBox();
-        const preview = await tab.locator(".gp-pub-prev").boundingBox();
-        expect(box!.y).toBeLessThan(preview!.y);
-        if (view.width < 768) expect(box!.width).toBe(view.width - 32);
-      } finally {
-        await context.close();
-      }
-    }
-  }, 60_000);
-
-  test("the keyboard fills and sends the form, and starts another answer from the thank-you", async () => {
-    submissions.length = 0;
-    const { context, tab, errors } = await open(views[0]!, "/share/grids/forms/frm_test");
-    try {
-      await tab.keyboard.press("Tab");
-      expect(await tab.getByRole("textbox", { name: /^Name/ }).evaluate((input) => input === document.activeElement)).toBe(true);
-      await tab.keyboard.type("Mia Lindqvist");
-      await tab.keyboard.press("Tab");
-      expect(await tab.getByRole("textbox", { name: /^E-Mail/ }).evaluate((input) => input === document.activeElement)).toBe(true);
-      await tab.keyboard.type("mia.lindqvist@example.org");
-      // Enter in a field sends the form, as a form does
-      await tab.keyboard.press("Enter");
-      await tab.getByText("Danke, deine Angaben sind angekommen.").waitFor();
-      expect(submissions).toHaveLength(1);
-      await tab.keyboard.press("Tab");
-      const again = tab.getByRole("button", { name: "Noch eine Antwort senden" });
-      expect(await again.evaluate((button) => button === document.activeElement)).toBe(true);
-      await tab.keyboard.press("Enter");
-      await tab.getByRole("textbox", { name: /^Name/ }).waitFor();
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 60_000);
 });
 
-/** The rule violations axe finds on the page as it stands (the WCAG 2.1 AA and best-practice rules). */
 const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", ui), "utf8");
 const violations = async (tab: Page): Promise<string[]> => {
   await tab.addScriptTag({ content: axeSource });

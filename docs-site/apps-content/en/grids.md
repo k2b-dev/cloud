@@ -701,6 +701,20 @@ changes do not override the user’s choice to open or close a section. Invalid 
 focus; sections do not change required fields, validation, or submission rules.
 The form field editor configures this on the first field in a section.
 
+Public forms show the installation's name above the questions. Fields that may
+stay empty say **optional**; required fields have no asterisk. After a failed
+send, a note counts the fields that still need an answer, and each field keeps
+its own error. Single choices with up to four options appear as radio buttons
+when required or given an initial choice. Optional choices without an initial
+choice and longer option lists use a dropdown. Optional dropdowns can be cleared.
+
+After a successful send, the confirmation shows **Your answers**, including the
+choice labels, formatted dates and amounts, and linked record titles. Empty
+answers and values applied by the form author are omitted. This receipt lasts
+only until the visitor reloads the page or starts another answer. A configured
+success message replaces the sent-time line; a configured redirect still opens
+its destination.
+
 Object-list columns marked `detailsOnly` appear under additional details.
 This includes optional inputs as well as calculated helper values. Required
 inputs remain visible. Validation reveals an invalid additional input, even

@@ -25,31 +25,30 @@ const file = {
 };
 
 describe("public document share page", () => {
-  test("stands in the Empfang frame's document column on v2, the found file and the dead link alike", async () => {
+  test("stands at the document start for a file and in the middle for a dead link", async () => {
     const source = await Bun.file(new URL("./page.tsx", import.meta.url)).text();
 
-    expect(source.match(/<MinimalLayout c=\{c\} ui="v2" reception=\{\{ width: "document" \}\}>/g)).toHaveLength(2);
-    // the frame's plate names the installation: the page reads no name of its own for it
-    expect(source).not.toContain("publicOrg");
+    expect(source).toContain('reception={{ width: "document", align: "start" }}');
+    expect(source).toContain('reception={{ width: "share", align: "middle" }}');
     expect(source).not.toContain('c.get("page").theme = "light"');
     expect(source).not.toContain("<LocaleProvider");
   });
 
   test("is the column's content: the file, three facts, its first page and the download", () => {
-    const html = renderToString(() => createComponent(PublicDocumentShare, { document: file }));
+    const html = renderToString(() => createComponent(PublicDocumentShare, { document: file, sharedBy: "Werkstatt Kern" }));
     // no frame, head or footer of its own: the plate, the column and the footer are MinimalLayout's
     expect(html).not.toContain('data-k2-part="Workspace"');
     expect(html).not.toContain('data-k2-part="Pane"');
     expect(html).not.toContain("<main");
     expect(html).toContain('<article class="gp-pubdoc"');
     expect(html).toContain(">RE-2026-0182.pdf</h1>");
-    expect(html).not.toContain("shared by");
+    expect(html).toContain("Invoice · shared by Werkstatt Kern");
     expect(html).toContain("ti-file-type-pdf");
     expect(html).toContain("gp-pub-a4");
     for (const fact of ["Size", "84 kB", "Issued", "Fri, 11/27/2026", "Link valid until", "Wed, 12/02", " · 4 days left"])
       expect(html).toContain(fact);
     // one task: the head's download on a wide column and the phone's under the head, both saving the file
-    expect(html.match(/href="\/share\/grids\/documents\/gdl_test\/download"/g)).toHaveLength(2);
+    expect(html.match(/href="\/share\/grids\/documents\/gdl_test\/download"/g)).toHaveLength(1);
     expect(html).toContain("download");
     expect(html).toContain("Download");
     // no v1 card, no application chrome, no embedded viewer
