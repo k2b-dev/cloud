@@ -1620,6 +1620,8 @@ const groupSection = <F extends Fields, S extends string, G extends string>(
 export type ListOrderProps<F extends Fields, S extends string, G extends string> = {
   query: ListQuery<F, S, G>;
   state: ListQueryState<F, S, G>;
+  /** Show the sort and grouping signs, including in a quiet FilterBar; by default the bar decides. */
+  icons?: boolean;
   /** Every change, already written to the address, as `FilterBar` does. */
   onChange: (state: ListQueryState<F, S, G>) => void;
 };
@@ -1646,7 +1648,7 @@ export const ListOrder = <F extends Fields, S extends string, G extends string>(
   // them: "41 offen · Fällig ↑ · Nach Tag" (mockup v6)
   const quiet = useContext(QuietBar);
   const variant = () => (quiet?.() ? "text" : undefined);
-  const icon = (name: string) => (quiet?.() ? undefined : name);
+  const icon = (name: string) => ((props.icons ?? !quiet?.()) ? name : undefined);
   return (
     <span class="k2-order" data-k2-part="ListOrder">
       <Show
