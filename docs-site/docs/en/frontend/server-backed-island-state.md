@@ -180,9 +180,12 @@ const items = query.createInfinite<string, Page, string>({
 });
 ```
 
-The query keeps pages intact. The island flattens and deduplicates items,
-renders the load-more control or viewport observer, and rejects a repeated next
-cursor to prevent a pagination loop.
+The query keeps pages intact. The island flattens and deduplicates items and
+renders the load-more control or viewport observer. A page that returns the
+cursor it was loaded with fails with `error()` and keeps the loaded pages, so
+that repeat cannot cause a pagination loop. Longer cycles such as A → B → A
+are not detected; the server owns cursors that always advance. Empty pages
+are fine as long as their cursor advances.
 
 Concurrent `loadMore()` calls share one request. Refresh and invalidation
 supersede load-more and atomically rebuild the number of pages already loaded.
