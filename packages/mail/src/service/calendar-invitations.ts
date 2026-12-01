@@ -84,12 +84,17 @@ const attachCalendar = async (params: {
     const attached = await sql.begin(async (tx): Promise<Result<void>> => {
       const access = await requireDraftAccess(params.context, params.mailboxId, params.draftId, "write", tx);
       if (!access.ok) return access;
-      const writable = await requireDraftContentWrite({ db: tx, context: params.context, draftId: params.draftId });
-      if (!writable.ok) return writable;
       const [draft] = await tx<
         { state: string }[]
       >`SELECT state FROM mail.drafts WHERE id = ${params.draftId}::uuid AND mailbox_id = ${params.mailboxId}::uuid FOR UPDATE`;
       if (draft?.state !== "draft") return fail(err.conflict("Draft can no longer accept attachments"));
+      const writable = await requireDraftContentWrite({
+        db: tx,
+        context: params.context,
+        mailboxId: params.mailboxId,
+        draftId: params.draftId,
+      });
+      if (!writable.ok) return writable;
       const rows = await withShortIdDb(
         tx,
         "draftAttachment",

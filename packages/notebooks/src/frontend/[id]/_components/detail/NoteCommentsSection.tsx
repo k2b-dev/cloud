@@ -328,6 +328,7 @@ export default function NoteCommentsSection(props: Props) {
   return (
     <Show when={props.canWrite || commentsPage().total > 0}>
       <Section
+        level={3}
         title={t().comments}
         count={commentsPage().total || undefined}
         // Stays in the head while the composer is open, so the head never changes its shape; offline it waits, disabled.

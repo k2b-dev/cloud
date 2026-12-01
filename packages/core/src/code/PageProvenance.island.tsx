@@ -3,8 +3,8 @@ import { Avatar, HoverCard, LocaleProvider, Skeleton } from "@k2b/ui";
 import { createSignal, For, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { openPageReport } from "./PageReport";
 import type { CodePageLabel, CodePageOwner, CodePageProvenance, CodePageProvenanceSeed } from "./page-provenance-contracts";
-import { CODE_PAGE_TREE_EVENT } from "./page-request";
-import { type ProvenanceMessages, provenanceMessages } from "./provenance-messages";
+import { CODE_PAGE_CHANGED_EVENT } from "./page-request";
+import { type ProvenanceMessages, pillLabel, provenanceMessages } from "./provenance-messages";
 import { type CodePageRef, readCodePageProvenance } from "./provenance-request";
 
 /** Below 48rem HoverCard opens as a sheet on a tap; the same width where the footer becomes one centred line. */
@@ -14,12 +14,12 @@ type Props = {
   /** Hosting's seed: the label for this viewer, the delivered version value, the page path, the Cloud's name. */
   provenance: CodePageProvenanceSeed;
   codeId: string;
-  /** Whether the first tree has a form; CSS follows the tree after that. */
-  form: boolean;
   locale: string;
+  /** The first page runs its own scripts (its route's approved grant). */
+  scripts: boolean;
 };
 
-/** What the card knows. Nothing is asked before the first opening, and nothing survives a new tree. */
+/** What the card knows. Nothing is asked before the first opening, and nothing survives another page. */
 type Facts =
   | { kind: "idle" }
   | { kind: "loading" }
@@ -27,13 +27,6 @@ type Facts =
   | { kind: "failed"; message: string }
   /** The page is not the one the facts would describe anymore; only a reload helps. */
   | { kind: "stale"; message: string };
-
-const pillLabel = (t: ProvenanceMessages, label: CodePageLabel) =>
-  label.kind === "anonymous"
-    ? t.selfBuilt
-    : label.kind === "resource"
-      ? t.pageOfResource({ type: label.type })
-      : t.pageOf({ name: label.name });
 
 /** The card's title from the loaded owner, or from the pill's label until it is loaded. */
 const cardTitle = (t: ProvenanceMessages, label: CodePageLabel, owner: CodePageOwner | null | undefined) => {
@@ -49,7 +42,7 @@ const cardTitle = (t: ProvenanceMessages, label: CodePageLabel, owner: CodePageO
 /**
  * The feat/code label of a Code page: one pill in the page's footer and the card behind it. Hosting draws the pill
  * from the label in the first paint; a press or Enter opens the card, which asks for its facts once and forgets them
- * when the tree changes. Members can report the page from the card's last line.
+ * when the page changes. Members can report the page from the card's last line.
  */
 export default function PageProvenance(props: Props) {
   return (
@@ -65,12 +58,14 @@ function ProvenanceLabel(props: Props) {
   /** A report sent from this page view: the card says "Reported" instead of the date. */
   const [reportedHere, setReportedHere] = createSignal(false);
   const [path, setPath] = createSignal(props.provenance.path);
+  /** The page in the frame runs its own scripts; the frame's host says so for each page it shows. */
+  const [scripts, setScripts] = createSignal(props.scripts);
   const ready = () => {
     const current = facts();
     return current.kind === "ready" ? current.data : undefined;
   };
   let trigger: HTMLButtonElement | undefined;
-  /** Counts loads; an answer counts only while its load is the latest and the tree has not changed since. */
+  /** Counts loads; an answer counts only while its load is the latest and the page has not changed since. */
   let generation = 0;
 
   const page = (): CodePageRef => ({ codeId: props.codeId, path: path(), version: props.provenance.version });
@@ -89,17 +84,18 @@ function ProvenanceLabel(props: Props) {
 
   onMount(() => {
     const host = trigger?.closest("[data-code-page-host]");
-    // The tree replaced itself: the facts may describe another page or version now. An open card asks again.
-    const treeChanged = () => {
+    // The frame shows another page: the facts may describe another page or version now. An open card asks again.
+    const pageChanged = () => {
       generation++;
       const prefix = `/code/${props.codeId}`;
       if (location.pathname.startsWith(prefix)) setPath(location.pathname.slice(prefix.length) || "/");
+      setScripts(host?.hasAttribute("data-scripts") ?? false);
       setReportedHere(false);
       setFacts({ kind: "idle" });
       if (open()) void load();
     };
-    host?.addEventListener(CODE_PAGE_TREE_EVENT, treeChanged);
-    onCleanup(() => host?.removeEventListener(CODE_PAGE_TREE_EVENT, treeChanged));
+    host?.addEventListener(CODE_PAGE_CHANGED_EVENT, pageChanged);
+    onCleanup(() => host?.removeEventListener(CODE_PAGE_CHANGED_EVENT, pageChanged));
   });
 
   const pressed = () => {
@@ -144,7 +140,16 @@ function ProvenanceLabel(props: Props) {
       onClick={pressed}
       title={cardTitle(t(), props.provenance.label, ready() ? ready()!.owner : undefined)}
       detail={t().inCloud({ cloud: props.provenance.cloudName })}
-      content={<CardBody t={t()} locale={props.locale} facts={facts()} reportedHere={reportedHere()} retry={() => void load()} />}
+      content={
+        <CardBody
+          t={t()}
+          locale={props.locale}
+          facts={facts()}
+          scripts={scripts()}
+          reportedHere={reportedHere()}
+          retry={() => void load()}
+        />
+      }
       // Always a slot, so the card is a dialog that only a press opens, also while it loads or for visitors.
       actions={
         <span class="code-page-provenance__report">
@@ -175,13 +180,21 @@ function ProvenanceLabel(props: Props) {
         </>
       }
     >
-      {/* Shown without a press while the page has a form. The server decides the first paint (`data-form`); CSS
-          follows the tree when a form arrives or leaves later, so the pill grows to the left and nothing else moves. */}
-      <span class="code-page-provenance__password" data-code-provenance-warning="" data-form={props.form ? "" : undefined}>
+      {/* Shown on every Code page without a press: any page's script can draw a field at any time, and the frame cannot
+          reach this label to hide it. */}
+      <span class="code-page-provenance__password" data-code-provenance-warning="">
         <span class="code-page-provenance__segment">
           <i class="ti ti-lock" aria-hidden="true" />
           <span class="code-page-provenance__long">{t().noPasswords}</span>
           <span class="code-page-provenance__short">{t().noPasswordsShort}</span>
+        </span>
+        <span class="code-page-provenance__divider" aria-hidden="true" />
+      </span>
+      {/* The page runs scripts of its own; the host page shows this part whenever the page in the frame has the grant. */}
+      <span class="code-page-provenance__scripts" data-code-provenance-scripts="">
+        <span class="code-page-provenance__segment">
+          <i class="ti ti-code" aria-hidden="true" />
+          <span>{t().ownScripts}</span>
         </span>
         <span class="code-page-provenance__divider" aria-hidden="true" />
       </span>
@@ -194,7 +207,14 @@ function ProvenanceLabel(props: Props) {
   );
 }
 
-function CardBody(props: { t: ProvenanceMessages; locale: string; facts: Facts; reportedHere: boolean; retry: () => void }) {
+function CardBody(props: {
+  t: ProvenanceMessages;
+  locale: string;
+  facts: Facts;
+  scripts: boolean;
+  reportedHere: boolean;
+  retry: () => void;
+}) {
   const data = () => (props.facts.kind === "ready" ? props.facts.data : undefined);
   const since = (value: string) =>
     new Intl.DateTimeFormat(props.locale, { day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(value));
@@ -270,7 +290,7 @@ function CardBody(props: { t: ProvenanceMessages; locale: string; facts: Facts; 
         <For
           each={
             [
-              ["ti ti-shield-check", "checked", props.t.checkedLead, props.t.checked],
+              ["ti ti-shield-check", "checked", props.t.checkedLead, props.scripts ? props.t.checkedScripts : props.t.checked],
               ["ti ti-eye-off", "unchecked", props.t.uncheckedLead, props.t.unchecked],
               ["ti ti-lock", "passwords", props.t.passwordsLead, props.t.passwords],
             ] as const

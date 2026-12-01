@@ -53,6 +53,13 @@ export class GridsBase {
     return new GridsBase(store, checked, clock);
   }
 
+  /** Open an existing base: its schema is read from the file and checked like any schema from outside. */
+  static async open(store: BaseStore, clock: () => string) {
+    const [row] = await store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
+    if (!row) throw new GridsDbError("not a Grids base", "not_found");
+    return new GridsBase(store, parseSchema(JSON.parse(String(row.value))), clock);
+  }
+
   table(name: string): Table {
     const t = this.schema.tables.find((x) => x.name === name);
     if (!t) throw new Error(`unknown table ${name}`);

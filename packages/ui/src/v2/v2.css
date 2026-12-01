@@ -322,7 +322,7 @@
 .k2-ui :where(.k2-table th, .k2-table td, .k2-fact-pair > dt, .k2-fact-pair > dd, .k2-path > b, .k2-tile > span) {
   box-sizing: border-box;
 }
-.k2-ui :where(.k2-record-name, .k2-sh > h3, .k2-sec-summary, .k2-facts, .k2-fact-pair > dt, .k2-fact-pair > dd) {
+.k2-ui :where(.k2-record-name, .k2-sh > :is(h2, h3), .k2-sec-summary, .k2-facts, .k2-fact-pair > dt, .k2-fact-pair > dd) {
   margin: 0;
   padding: 0;
 }
@@ -2015,14 +2015,14 @@
   padding: 8px var(--k2-edge) 0;
   min-width: 0;
 }
-.k2-ui .k2-sh > h3 {
+.k2-ui .k2-sh > :is(h2, h3) {
   font: var(--k2-t-body);
   font-weight: 600;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 /* the symbol, the count and the deeds keep their size; only the title wraps */
-.k2-ui .k2-sh > :not(h3) {
+.k2-ui .k2-sh > :not(h2, h3) {
   flex: none;
 }
 .k2-ui .k2-sh > .k2-sh-count {
@@ -2072,7 +2072,7 @@
 }
 /* the 20 px tile stands on the symbol axis; the title after it keeps the one text edge of 44 px */
 /* one primitive: the symbol and the title of a Section head */
-.k2-ui .k2-sh > .k2-stile + h3 {
+.k2-ui .k2-sh > .k2-stile + :is(h2, h3) {
   margin-left: -4px;
 }
 /* Rule 9: lines separate groups, not the items of a group. No line under the head, none between its rows. */
@@ -2112,7 +2112,7 @@
   min-height: var(--k2-h-control-small);
   padding: 0 var(--k2-edge);
 }
-.k2-ui .k2-pane[data-side] .k2-sh > h3 {
+.k2-ui .k2-pane[data-side] .k2-sh > :is(h2, h3) {
   font: var(--k2-t-row);
   font-weight: 600;
 }
@@ -3721,12 +3721,24 @@
 }
 /* a quiet state: its dot and its word in the ink of the text, without the tinted round, for a column of states in a
    dense table or list; the height stays, so a chip and a quiet state stand on one line */
+/* a quiet state: its dot and its word, without the tinted round, for a column of states in a dense table or list; the
+   height stays, so a chip and a quiet state stand on one line. A state that asks for nothing (ok, neutral, open,
+   running) keeps its word in the ink of the text; a warning says it in amber, a failure in red, both in 500, as the
+   look page draws them ("● Dringend") */
 .k2-ui .k2-chip[data-quiet] {
   gap: 6px;
   padding: 0;
   background: none;
   color: var(--k2-text);
   font-weight: 400;
+}
+.k2-ui .k2-chip[data-quiet][data-status="warn"] {
+  color: var(--k2-warn-ink);
+  font-weight: 500;
+}
+.k2-ui .k2-chip[data-quiet][data-status="bad"] {
+  color: var(--k2-bad);
+  font-weight: 500;
 }
 .k2-ui .k2-chip[data-kind="ai"] {
   background: var(--k2-ai-tint);
@@ -4880,6 +4892,48 @@
   flex-direction: column;
   min-width: 0;
 }
+/* An inline choice: its options as one row of chips to press, 36 px high like a field, the row wraps on a narrow
+   column. A chosen chip stands in the accent, its tint and its edge, as a chosen value does. */
+.k2-ui .k2-choices[data-inline] {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.k2-ui .k2-choice-chip {
+  position: relative;
+  display: inline-flex;
+}
+.k2-ui .k2-choice-chip > .k2-mark-input {
+  cursor: pointer;
+}
+.k2-ui .k2-choice-chip > .k2-chip {
+  height: var(--k2-h-control);
+  min-width: 44px;
+  justify-content: center;
+  font: var(--k2-t-body);
+}
+.k2-ui .k2-choice-chip > .k2-chip[data-pressed] {
+  background: var(--k2-blue-tint);
+  border-color: var(--k2-blue);
+  color: var(--k2-blue-ink);
+}
+.k2-ui .k2-choice-chip > .k2-mark-input:focus-visible + .k2-chip {
+  border-color: var(--k2-blue);
+  box-shadow: 0 0 0 3px var(--k2-blue-ring);
+}
+.k2-ui .k2-choice-chip[data-disabled] {
+  opacity: 0.5;
+}
+/* A moment: its day and its time side by side under one label, also on the phone; the time takes what "23:45" needs */
+.k2-ui .k2-dtinput {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(96px, 120px);
+  gap: 8px;
+  min-width: 0;
+}
+.k2-ui .k2-choice-chip[data-disabled] > .k2-mark-input {
+  cursor: default;
+}
 .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > :is(.k2-choice, .k2-choices) {
   padding-inline: var(--k2-edge);
 }
@@ -5131,6 +5185,14 @@
 .k2-ui .k2-field-action > .k2-btn > .k2-icon {
   font-size: 14px;
 }
+/* a deed that leads elsewhere (`href`), such as "Passwort vergessen?", reads as a link: the link colour, underlined
+   under the pointer */
+.k2-ui .k2-field-action > a.k2-btn {
+  color: var(--k2-blue-ink);
+}
+.k2-ui .k2-field-action > a.k2-btn:hover {
+  text-decoration: underline;
+}
 /* the press area reaches the grip of a control (44 px on the phone) while the button draws 20 px */
 .k2-ui .k2-field-action > .k2-btn::after {
   content: "";
@@ -5142,7 +5204,16 @@
   color: var(--k2-subtle);
 }
 .k2-ui .k2-field-message[data-error] {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
   color: var(--k2-bad);
+}
+/* the error's sign, on the first line of its words */
+.k2-ui .k2-field-message[data-error] > .k2-icon {
+  flex: none;
+  margin-top: 1px;
+  font-size: 14px;
 }
 /* Setting: the name (13, 500) and its hint on the left, the control in a column of 300 px beside them, so the values
    of a settings page stand in one line and are read at a glance; "geändert · vorher …" under the control. No line

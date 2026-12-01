@@ -32,7 +32,7 @@ test("catalog keeps one ordered grouping and search through reload and Back with
       await tab.goto("http://tools-catalog.test/tools");
       const search = tab.getByRole("searchbox", { name: "Werkzeuge suchen" });
       await search.waitFor();
-      expect(await tab.locator('[data-k2-part="Pane"] [data-k2-part="Section"] h3').allTextContents()).toEqual([
+      expect(await tab.locator('[data-k2-part="Pane"] [data-k2-part="Section"] h2').allTextContents()).toEqual([
         "Oft gebraucht",
         "Bilder",
         "Dokumente",
