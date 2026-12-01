@@ -606,6 +606,16 @@ export type SelectProps = {
   disabled?: boolean;
 };
 
+/** The behaviour of every Select, loaded once: when the page is idle, or when someone opens one first. */
+let selectLive: Promise<typeof import("./select-live")> | undefined;
+const loadSelectLive = () =>
+  (selectLive ??= import("./select-live").catch((error: unknown) => {
+    // the next press asks again
+    selectLive = undefined;
+    throw error;
+  }));
+const whenIdle = (run: () => void) => (typeof requestIdleCallback === "function" ? requestIdleCallback(run) : setTimeout(run, 200));
+
 /**
  * One value from a list: the round field shows it with a chevron, and the list opens below it with the keyboard,
  * typeahead and a check at the chosen option (the behaviour layer on the ui-sdk core). The list is at least as wide as
@@ -613,11 +623,14 @@ export type SelectProps = {
  * field is required, put back by the form's reset, with a `change` event.
  *
  * The server and the first picture draw the trigger and the form input alone; the behaviour (`select-live.tsx`) loads
- * when the pointer or the focus comes to the trigger and takes its place on the first press or key, which it then
- * carries out. A page with selects so loads none of the list's code until someone opens one.
+ * when the page is idle and takes their place when someone opens the select. Until it is there one opening (a press,
+ * Enter, Space or an arrow) waits for it, quietly busy, and Escape or leaving the trigger lets it go; other keys do
+ * nothing yet. If it cannot load, the field says so and the next press asks again.
  */
 export const Select = (props: SelectProps) => {
   const field = useField();
+  const t = useControlMessages();
+  const failure = createUniqueId();
   let trigger: HTMLButtonElement | undefined;
   field?.named(() => trigger?.focus());
   const label = () => {
@@ -626,22 +639,40 @@ export const Select = (props: SelectProps) => {
   };
   const placeholder = () => (label() === undefined ? "" : undefined);
   const [Live, setLive] = createSignal<typeof import("./select-live").SelectLive>();
-  let wake: import("./select-live").SelectWake | undefined;
-  let loading = false;
-  const load = () => import("./select-live");
-  // what the person does before the behaviour is there is kept and done by it, in order
-  const reach = (step: (wake: import("./select-live").SelectWake) => void) => {
-    if (props.disabled) return;
-    wake ??= { press: false, keys: [] };
-    step(wake);
-    if (loading) return;
-    loading = true;
-    load().then(
-      (module) => setLive(() => module.SelectLive),
+  const [pending, setPending] = createSignal(false);
+  const [failed, setFailed] = createSignal(false);
+  let focused = false;
+  let input: HTMLInputElement | undefined;
+  // the value it began with is the input's default too, which a form's reset puts back
+  createRenderEffect(() => {
+    const value = props.value ?? "";
+    if (input) input.defaultValue = value;
+  });
+  onMount(() => whenIdle(() => void loadSelectLive().catch(() => undefined)));
+  // a press elsewhere lets a waiting opening go, as leaving the trigger does
+  const elsewhere = (event: PointerEvent) => {
+    if (!(event.target instanceof Node && trigger?.contains(event.target))) setPending(false);
+  };
+  createEffect(() => {
+    if (!pending()) return;
+    document.addEventListener("pointerdown", elsewhere, true);
+    onCleanup(() => document.removeEventListener("pointerdown", elsewhere, true));
+  });
+  const open = () => {
+    if (props.disabled || pending()) return;
+    setFailed(false);
+    setPending(true);
+    loadSelectLive().then(
+      (module) => {
+        if (!pending()) return;
+        setPending(false);
+        focused = document.activeElement === trigger;
+        setLive(() => module.SelectLive);
+      },
       () => {
-        // the code did not arrive: the next press or key asks again
-        loading = false;
-        wake = undefined;
+        if (!pending()) return;
+        setPending(false);
+        setFailed(true);
       },
     );
   };
@@ -664,29 +695,32 @@ export const Select = (props: SelectProps) => {
             aria-expanded="false"
             aria-labelledby={field?.label}
             aria-label={field ? undefined : props.label}
-            aria-describedby={field?.described}
+            aria-describedby={[field?.described, failed() ? failure : undefined].filter(Boolean).join(" ") || undefined}
             aria-invalid={field?.invalid ? "true" : undefined}
             aria-required={field?.required ? "true" : undefined}
+            aria-busy={pending() ? "true" : undefined}
             disabled={props.disabled}
+            title={failed() ? t().listFailed : undefined}
             data-placeholder={placeholder()}
             data-closed=""
             data-required={field?.required ? "" : undefined}
             data-invalid={field?.invalid ? "" : undefined}
             data-disabled={props.disabled ? "" : undefined}
-            onFocus={() => void load()}
-            onPointerEnter={() => void load()}
-            onPointerDown={(event) => {
-              if (event.button === 0 && event.pointerType !== "touch") reach((next) => (next.press = true));
-            }}
-            onClick={() => reach((next) => (next.press = true))}
+            data-pending={pending() ? "" : undefined}
+            data-failed={failed() ? "" : undefined}
+            onClick={open}
+            onFocusOut={() => setPending(false)}
             onKeyDown={(event) => {
-              // Enter and Space press the button, which its click carries; arrows and letters are the list's keys
-              if (event.key === "Enter" || event.key === " " || event.key === "Tab" || event.key === "Escape") return;
-              if (event.ctrlKey || event.metaKey || event.altKey) return;
-              if (!event.key.startsWith("Arrow") && event.key !== "Home" && event.key !== "End" && event.key.length !== 1) return;
-              event.preventDefault();
-              const { key, code, shiftKey } = event;
-              reach((next) => next.keys.push({ key, code, shiftKey }));
+              // a composition belongs to an input method, not to the list
+              if (event.isComposing || event.keyCode === 229) return;
+              if (event.key === "Escape" && pending()) {
+                event.preventDefault();
+                setPending(false);
+              } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                // Enter and Space press the button, which its click carries
+                event.preventDefault();
+                open();
+              }
             }}
           >
             <span class="k2-input-value" data-placeholder={placeholder()}>
@@ -696,17 +730,28 @@ export const Select = (props: SelectProps) => {
                 </Show>
               </span>
             </span>
-            <Icon name="chevron-down" />
+            <Icon name={failed() ? "alert-circle" : "chevron-down"} />
           </button>
-          {/* the form input core puts beside its trigger: sent under the name, required, and reset with the form */}
+          <Show when={failed()}>
+            <span class="k2-hidden-text" id={failure}>
+              {t().listFailed}
+            </span>
+          </Show>
+          {/* the form input core puts beside its trigger: sent under the name, required, and reset with the form to
+              the value it began with; a form that finds it empty and required focuses it, and it hands that on */}
           <input
             data-slot="select-form-input"
             name={props.name ?? field?.name}
+            ref={(element) => {
+              input = element;
+              element.defaultValue = props.value ?? "";
+            }}
             value={props.value ?? ""}
             required={field?.required}
             disabled={props.disabled}
             aria-hidden="true"
             tabIndex={-1}
+            onFocus={() => trigger?.focus()}
             style={{
               position: "absolute",
               width: "1px",
@@ -724,7 +769,7 @@ export const Select = (props: SelectProps) => {
         </>
       }
     >
-      {(SelectLive) => <Dynamic component={SelectLive()} select={props} field={field} wake={wake ?? { press: false, keys: [] }} />}
+      {(SelectLive) => <Dynamic component={SelectLive()} select={props} field={field} focus={focused} />}
     </Show>
   );
 };

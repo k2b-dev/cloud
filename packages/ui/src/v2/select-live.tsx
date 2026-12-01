@@ -1,18 +1,16 @@
 /**
  * The behaviour of a v2 `Select`: the listbox, its keys and typeahead, its position and core's form input, on the
- * ui-sdk core. It loads when a person first reaches for the select (`Select` in `controls.tsx` draws the same trigger
- * until then), so a page with selects carries none of it in its first bundle.
+ * ui-sdk core. `Select` in `controls.tsx` draws the same trigger until someone opens it, so a page with selects
+ * carries none of this in its first bundle.
  */
-import { createSignal, onMount, Show } from "solid-js";
+import { createRenderEffect, createSignal, onMount, Show } from "solid-js";
 import { type ChoiceItem, useSelect } from "./behavior/select";
 import type { FieldIds, SelectProps } from "./controls";
 import { Ends } from "./ends";
 import { Icon } from "./marks";
 
-/** What a person did on the trigger before this loaded: a press (a click, Enter or Space) and the keys they typed. */
-export type SelectWake = { press: boolean; keys: KeyboardEventInit[] };
-
-export const SelectLive = (props: { select: SelectProps; field?: FieldIds; wake: SelectWake }) => {
+/** Takes the place of the page's trigger when someone opened it: with its focus, if it had it, and open. */
+export const SelectLive = (props: { select: SelectProps; field?: FieldIds; focus: boolean }) => {
   const field = props.field;
   let trigger: HTMLElement | undefined;
   // the behaviour layer owns the trigger's id, so the field names it through aria-labelledby; its label focuses it
@@ -35,13 +33,17 @@ export const SelectLive = (props: { select: SelectProps; field?: FieldIds; wake:
     required: field?.required,
     name: props.select.name ?? field?.name,
   }));
-  // The trigger took the place of the one the page drew: it keeps the focus, and what the person did there happens
-  // here, in order, so no press and no key is lost.
+  // A form's reset puts the input back to its default and core's choice to the one it began with: both are the value
+  // the select began with (the caller's, while the caller holds it).
+  const began = props.select.value ?? "";
+  let input: HTMLInputElement | undefined;
+  createRenderEffect(() => {
+    const value = props.select.onChange ? (props.select.value ?? "") : began;
+    if (input) input.defaultValue = value;
+  });
   onMount(() => {
-    if (!trigger) return;
-    trigger.focus();
-    if (props.wake.press) trigger.click();
-    for (const key of props.wake.keys) trigger.dispatchEvent(new KeyboardEvent("keydown", { ...key, bubbles: true, cancelable: true }));
+    if (props.focus) trigger?.focus();
+    trigger?.click();
   });
   return (
     <>
@@ -70,7 +72,13 @@ export const SelectLive = (props: { select: SelectProps; field?: FieldIds; wake:
         <Icon name="chevron-down" />
       </select.Trigger>
       {/* core's form input: sent, validated (`required`), reset with the form, and it fires `change` */}
-      <select.FormInput />
+      <select.FormInput
+        ref={(element: HTMLElement) => {
+          if (!(element instanceof HTMLInputElement)) return;
+          input = element;
+          element.defaultValue = props.select.onChange ? (props.select.value ?? "") : began;
+        }}
+      />
       <select.Popup
         class="k2-menu"
         data-listbox=""

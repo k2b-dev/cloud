@@ -1,36 +1,85 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import type { Browser, Page } from "playwright";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join, resolve } from "node:path";
+import type { Browser, Page, Route } from "playwright";
+import { transform } from "../../../ssr/src/transform";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
-import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-select-lazy.client";
 
-// A Select draws its trigger at once and loads the list's behaviour when a person reaches for it (#4783: the list
-// cost the Assistant 50 KB in its first bundle). Before it loads the trigger is named, takes the focus and is sent
-// with its form; the first press or key opens and moves the list as the loaded select does, nothing is lost.
+// A Select draws its trigger at once and loads the list's behaviour apart from the page (#4783: the list cost the
+// Assistant 40 KB in its first bundle). The page is built with its chunks as in production, so a test can hold the
+// behaviour's chunk back or let it fail. Before it is there one opening waits for it; nothing else is kept or replayed.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss = "html, body { margin: 0; } .ti { display: inline-block; width: 1em; height: 1em; }";
+const directory = mkdtempSync(join(tmpdir(), "k2-v2-select-lazy-"));
+process.once("exit", () => rmSync(directory, { recursive: true, force: true }));
 
 let browser: Browser;
-let client: string;
+let server: ReturnType<typeof Bun.serve>;
+/** The file name of the chunk that holds select-live.tsx. */
+let liveChunk = "";
 beforeAll(async () => {
-  [client, browser] = await Promise.all([bundleV2Entry("v2-select-lazy.client.tsx", "dom"), launchBrowser()]);
+  const entry = resolve(import.meta.dir, "../../test/v2-select-lazy.client.tsx");
+  const result = await Bun.build({
+    entrypoints: [entry],
+    outdir: join(directory, "out"),
+    target: "browser",
+    format: "esm",
+    splitting: true,
+    metafile: true,
+    naming: { entry: "[name].js", chunk: "[name]-[hash].js" },
+    plugins: [
+      {
+        name: "select-lazy-solid",
+        setup(builder) {
+          builder.onResolve({ filter: /^solid-js(?:\/(?:web|store))?$/ }, (args) => {
+            const module = args.path === "solid-js" ? "solid" : args.path.slice("solid-js/".length);
+            return { path: Bun.resolveSync(`${args.path}/dist/${module}.js`, import.meta.dir) };
+          });
+          builder.onLoad({ filter: /\.(tsx|jsx)$/ }, async ({ path }) => ({
+            contents: await transform(await Bun.file(path).text(), path, "dom"),
+            loader: "js",
+          }));
+        },
+      },
+    ],
+  });
+  if (!result.success || !result.metafile) throw new AggregateError(result.logs, "select lazy build failed");
+  const chunk = Object.entries(result.metafile.outputs).find(([, output]) =>
+    Object.keys(output.inputs).some((input) => input.endsWith("select-live.tsx")),
+  );
+  if (!chunk) throw new Error("select-live.tsx has no chunk of its own");
+  liveChunk = basename(chunk[0]);
+  const out = join(directory, "out");
+  server = Bun.serve({
+    port: 0,
+    fetch(request) {
+      const path = new URL(request.url).pathname;
+      if (path === "/")
+        return new Response(
+          `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div><script type="module" src="/v2-select-lazy.client.js"></script></body></html>`,
+          { headers: { "Content-Type": "text/html" } },
+        );
+      return new Response(Bun.file(join(out, path.slice(1))), { headers: { "Content-Type": "text/javascript" } });
+    },
+  });
+  browser = await launchBrowser();
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
+  server?.stop(true);
 });
 
-const withPage = async (run: (page: Page) => Promise<void>) => {
+/** Opens the page; `chunk` decides what happens to the request for the behaviour's chunk. */
+const withPage = async (run: (page: Page) => Promise<void>, chunk?: (route: Route) => Promise<void> | void) => {
   const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
   page.setDefaultTimeout(5000);
   const errors = pageErrors(page);
   try {
-    await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
-    );
-    await page.addScriptTag({ content: client });
+    if (chunk) await page.route(`**/${liveChunk}`, chunk);
+    await page.goto(`http://localhost:${server.port}/`);
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
     await run(page);
@@ -39,82 +88,163 @@ const withPage = async (run: (page: Page) => Promise<void>) => {
     await page.close();
   }
 };
+/** Holds the behaviour's chunk back until `release` is called. */
+const held = () => {
+  let release = () => {};
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { release: () => release(), route: async (route: Route) => waiting.then(() => route.continue()) };
+};
 
-const customer = (page: Page) => page.getByRole("combobox", { name: "Kunde" });
+const trigger = (page: Page, name: string) => page.getByRole("combobox", { name });
 const listbox = '[data-slot="select-content"]';
 /** Whether the behaviour took the trigger's place: core gives its trigger an id, the page's trigger has none. */
-const live = (page: Page, name: string) => page.getByRole("combobox", { name }).evaluate((trigger) => trigger.id !== "");
+const live = (page: Page, name: string) => trigger(page, name).evaluate((element) => element.id !== "");
+const focusedOn = (page: Page, name: string) => trigger(page, name).evaluate((element) => element === document.activeElement);
+const sent = (page: Page, name: string) =>
+  page.locator("#form").evaluate((form: HTMLFormElement, field) => new FormData(form).get(field), name);
 
-test("before anyone reaches for it, the trigger is named, shows its placeholder and carries no list", async () => {
+test("before anyone opens it, the trigger is named, shows its value or placeholder and carries no list", async () => {
   await withPage(async (page) => {
     expect(await live(page, "Kunde")).toBe(false);
-    expect(await customer(page).getAttribute("aria-expanded")).toBe("false");
-    expect(await customer(page).innerText()).toBe("Kunde wählen");
-    expect(await page.getByRole("combobox", { name: "Status" }).innerText()).toBe("Offen");
+    expect(await trigger(page, "Kunde").getAttribute("aria-expanded")).toBe("false");
+    expect(await trigger(page, "Kunde").innerText()).toBe("Kunde wählen");
+    expect(await trigger(page, "Farbe").innerText()).toBe("Rot");
     expect(await page.locator(listbox).count()).toBe(0);
-    // the form sends it under its name and holds it back while required and empty
+    expect(await sent(page, "farbe")).toBe("rot");
     expect(await page.locator("#form").evaluate((form: HTMLFormElement) => form.checkValidity())).toBe(false);
-  });
+  }, held().route);
 });
 
-test("Tab focuses the trigger at once; the first ArrowDown opens the list, Enter chooses, the focus stays", async () => {
+test("with the behaviour loaded: Tab focuses, ArrowDown opens, Enter chooses and the focus stays; the box keeps its place", async () => {
   await withPage(async (page) => {
+    const before = await trigger(page, "Kunde").boundingBox();
     await page.keyboard.press("Tab");
-    expect(await customer(page).evaluate((trigger) => trigger === document.activeElement)).toBe(true);
+    expect(await focusedOn(page, "Kunde")).toBe(true);
     await page.keyboard.press("ArrowDown");
     await page.locator(listbox).waitFor();
+    expect(await trigger(page, "Kunde").boundingBox()).toEqual(before);
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
     await page.locator(listbox).waitFor({ state: "hidden" });
-    await settled(page);
-    expect(await live(page, "Kunde")).toBe(true);
-    expect(await customer(page).innerText()).not.toBe("Kunde wählen");
-    expect(await customer(page).evaluate((trigger) => trigger === document.activeElement)).toBe(true);
-    expect(await page.locator("#form").evaluate((form: HTMLFormElement) => new FormData(form).get("kunde"))).toBe(
-      await customer(page).innerText(),
-    );
+    expect(await focusedOn(page, "Kunde")).toBe(true);
+    expect(await sent(page, "kunde")).toBe(await trigger(page, "Kunde").innerText());
   });
 });
 
-test("a letter typed before the behaviour loaded moves the select as it does once loaded", async () => {
+test("a click opens the list, and a choice reaches the caller", async () => {
   await withPage(async (page) => {
-    await page.getByRole("combobox", { name: "Status" }).focus();
-    await page.keyboard.press("f");
-    await settled(page);
-    const status = page.getByRole("combobox", { name: "Status" });
-    expect(await live(page, "Status")).toBe(true);
-    // the key reached the list: the select chose "Fertig" or the open list highlights it
-    const reached = await page.evaluate(
-      (selector) => ({
-        value: document.querySelector('[data-k2-part="Select"][aria-label="Status"]')?.textContent?.trim(),
-        highlighted: document.querySelector(`${selector} [data-highlighted]`)?.textContent?.replace("✓", "").trim(),
-      }),
-      listbox,
-    );
-    expect([reached.value, reached.highlighted]).toContain("Fertig");
-    expect(await status.evaluate((trigger) => trigger === document.activeElement)).toBe(true);
-  });
-});
-
-test("a click opens the list at once, and a choice reaches the caller", async () => {
-  await withPage(async (page) => {
-    await page.getByRole("combobox", { name: "Status" }).click();
+    await trigger(page, "Status").click();
     await page.locator(listbox).waitFor();
     await page.locator(`${listbox} [role="option"]`, { hasText: "In Arbeit" }).click();
     await page.locator(listbox).waitFor({ state: "hidden" });
     expect(await page.evaluate(() => window.__k2Chosen)).toEqual(["arbeit"]);
-    expect(await page.getByRole("combobox", { name: "Status" }).innerText()).toBe("In Arbeit");
+    expect(await trigger(page, "Status").innerText()).toBe("In Arbeit");
   });
 });
 
-test("the trigger keeps its place and size when the behaviour takes over", async () => {
+// (1) A late load takes no focus back from where the person went, and Escape lets the opening go.
+test("an opening that waits is let go by Tab and by Escape: the late behaviour takes neither the focus nor opens", async () => {
+  const chunk = held();
   await withPage(async (page) => {
-    const box = async () => (await customer(page).boundingBox())!;
-    const before = await box();
-    await customer(page).focus();
+    await trigger(page, "Kunde").focus();
     await page.keyboard.press("ArrowDown");
-    await page.locator(listbox).waitFor();
+    expect(await trigger(page, "Kunde").getAttribute("aria-busy")).toBe("true");
+    await page.keyboard.press("Tab");
+    expect(await focusedOn(page, "Farbe")).toBe(true);
+    expect(await trigger(page, "Kunde").getAttribute("aria-busy")).toBeNull();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Escape");
+    expect(await trigger(page, "Farbe").getAttribute("aria-busy")).toBeNull();
+    chunk.release();
+    await page.waitForResponse((response) => response.url().endsWith(liveChunk));
     await settled(page);
-    expect(await box()).toEqual(before);
+    expect(await focusedOn(page, "Farbe")).toBe(true);
+    expect(await live(page, "Kunde")).toBe(false);
+    expect(await live(page, "Farbe")).toBe(false);
+    expect(await page.locator(listbox).count()).toBe(0);
+  }, chunk.route);
+});
+
+// (2) Keys while the opening waits are not queued: the list opens once, and nothing is chosen behind the person's back.
+test("keys pressed while the behaviour loads do nothing; the waiting opening opens the list without a choice", async () => {
+  const chunk = held();
+  await withPage(async (page) => {
+    await trigger(page, "Kunde").focus();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    chunk.release();
+    await page.locator(listbox).waitFor();
+    expect(await live(page, "Kunde")).toBe(true);
+    expect(await sent(page, "kunde")).toBe("");
+    await page.keyboard.press("Escape");
+    await page.locator(listbox).waitFor({ state: "hidden" });
+    expect(await focusedOn(page, "Kunde")).toBe(true);
+    expect(await trigger(page, "Kunde").innerText()).toBe("Kunde wählen");
+  }, chunk.route);
+});
+
+// (3) An input method's composition is no key of the list.
+test("a key of a composition neither opens nor waits", async () => {
+  const chunk = held();
+  await withPage(async (page) => {
+    await trigger(page, "Kunde").focus();
+    await trigger(page, "Kunde").evaluate((element) =>
+      element.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", isComposing: true, bubbles: true, cancelable: true })),
+    );
+    expect(await trigger(page, "Kunde").getAttribute("aria-busy")).toBeNull();
+    chunk.release();
+  }, chunk.route);
+});
+
+// (4) A form that finds the required select empty focuses its trigger, and typing writes into nothing hidden.
+test("an invalid form focuses the visible trigger, and typed letters reach no hidden input", async () => {
+  await withPage(async (page) => {
+    expect(await page.locator("#form").evaluate((form: HTMLFormElement) => form.reportValidity())).toBe(false);
+    expect(await focusedOn(page, "Kunde")).toBe(true);
+    await page.keyboard.type("x");
+    expect(await sent(page, "kunde")).toBe("");
+    expect(await trigger(page, "Kunde").innerText()).toBe("Kunde wählen");
   });
+});
+
+// (5) A form's reset puts back what the select began with, before and after its behaviour took over.
+test("the form's reset puts back the value the select began with, shown and sent", async () => {
+  await withPage(async (page) => {
+    await page.locator("#form").evaluate((form: HTMLFormElement) => form.reset());
+    expect(await sent(page, "farbe")).toBe("rot");
+    expect(await trigger(page, "Farbe").innerText()).toBe("Rot");
+    await trigger(page, "Farbe").click();
+    await page.locator(listbox).waitFor();
+    await page.locator(`${listbox} [role="option"]`, { hasText: "Blau" }).click();
+    await page.locator(listbox).waitFor({ state: "hidden" });
+    expect(await sent(page, "farbe")).toBe("blau");
+    await page.locator("#form").evaluate((form: HTMLFormElement) => form.reset());
+    await settled(page);
+    expect(await sent(page, "farbe")).toBe("rot");
+    expect(await trigger(page, "Farbe").innerText()).toBe("Rot");
+  });
+});
+
+// (6) A behaviour that cannot load leaves a visible state and no unhandled error; the next press asks again.
+test("a behaviour that cannot load says so on the field, and the next press asks for it again", async () => {
+  let requests = 0;
+  await withPage(
+    async (page) => {
+      await trigger(page, "Status").click();
+      await page.locator('[data-k2-part="Select"][data-failed]').waitFor();
+      expect(await trigger(page, "Status").getAttribute("aria-describedby")).toBeTruthy();
+      expect(await trigger(page, "Status").getAttribute("aria-busy")).toBeNull();
+      const asked = requests;
+      await trigger(page, "Status").click();
+      await page.waitForFunction(() => document.querySelector('[data-k2-part="Select"][aria-busy]') === null);
+      expect(requests).toBeGreaterThan(asked);
+    },
+    (route) => {
+      requests += 1;
+      return route.abort();
+    },
+  );
 });

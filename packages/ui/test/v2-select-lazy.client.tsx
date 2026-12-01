@@ -2,8 +2,8 @@ import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { Field, Select } from "../src/v2";
 
-// Selects whose behaviour loads when a person first reaches for them: one in a required field of a form, one that
-// names itself. `__k2Chosen` holds what the second one reported.
+// Selects whose behaviour loads apart from the page: a required one in a form, one that keeps its own choice (and is
+// put back by the form's reset), and one whose caller holds the value. `__k2Chosen` holds what the last one reported.
 
 declare global {
   interface Window {
@@ -22,6 +22,15 @@ render(
       <form id="form" onSubmit={(event) => event.preventDefault()}>
         <Field label="Kunde" name="kunde" required>
           <Select placeholder="Kunde wählen" options={["Anna Berg", "Ben Kraus", "Clara Wolf"]} />
+        </Field>
+        <Field label="Farbe" name="farbe">
+          <Select
+            value="rot"
+            options={[
+              { value: "rot", label: "Rot" },
+              { value: "blau", label: "Blau" },
+            ]}
+          />
         </Field>
       </form>
       <Select
