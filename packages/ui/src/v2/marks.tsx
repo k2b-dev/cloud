@@ -336,6 +336,11 @@ export type SparkProps = {
    * same height in each; a value above it stands at the top. Without it a spark scales to its own highest value.
    */
   max?: number;
+  /**
+   * The data colour of the thing the history belongs to, where it is not the colour around it: a hex colour, an
+   * `oklch()` or `var(--…)`. The bars take its soft tone and the last one its ink.
+   */
+  color?: string;
 };
 
 /**
@@ -345,7 +350,7 @@ export type SparkProps = {
 export const Spark = (props: SparkProps) => {
   const top = () => props.max ?? Math.max(...props.values, 0);
   return (
-    <span class="k2-spark" data-k2-part="Spark" role="img" aria-label={props.label}>
+    <span class="k2-spark" data-k2-part="Spark" role="img" aria-label={props.label} style={custom({ "--k2-c": props.color })}>
       <For each={props.values}>
         {(value) => (
           <i style={custom({ "--k2-v": `${top() > 0 ? Math.max(8, Math.round((Math.min(value, top()) / top()) * 100)) : 8}%` })} />

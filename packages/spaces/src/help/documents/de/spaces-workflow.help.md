@@ -43,7 +43,7 @@ Eine Vorlage kann Daten vorschlagen:
 
 **Vorlage erstellen …** öffnet das Formular für eine neue Vorlage. **Als Vorlage speichern** im Menü **…** eines Eintrags füllt das Formular aus dem Eintrag. Datum, Kommentare, Anhänge, Verknüpfungen und erledigte Haken übernimmt es nicht. Steht im Titel eine Woche wie „KW 44“ oder ein Datum, schlägt das Formular einen Platzhalter vor. Es ersetzt den Text erst, wenn du **Ersetzen** wählst.
 
-Mit Zugriff **Bearbeiten** erstellst, änderst und löschst du Vorlagen auch in den Space-Einstellungen unter **Vorlagen**: Name, optionales Symbol, Vorgaben, Datumsregel und Fälligkeits- oder Startzeit. **Mir zuweisen** weist die Person zu, die den Eintrag anlegt. Eine geänderte oder gelöschte Vorlage ändert keine Einträge, die schon daraus entstanden sind. Alle, die Einträge anlegen können, können die Vorlagen nutzen. Ohne eigenes Symbol verwendet die Vorlage das Standardsymbol für Aufgaben oder Termine.
+Mit Zugriff **Bearbeiten** erstellst, änderst und löschst du Vorlagen auch in den Space-Einstellungen unter **Arbeitsablauf → Vorlagen**: Name, optionales Symbol, Vorgaben, Datumsregel und Fälligkeits- oder Startzeit. **Mir zuweisen** weist die Person zu, die den Eintrag anlegt. Eine geänderte oder gelöschte Vorlage ändert keine Einträge, die schon daraus entstanden sind. Alle, die Einträge anlegen können, können die Vorlagen nutzen. Ohne eigenes Symbol verwendet die Vorlage das Standardsymbol für Aufgaben oder Termine.
 
 ## Eintrag strukturieren {icon="point"}
 

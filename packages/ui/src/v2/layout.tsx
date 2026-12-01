@@ -34,7 +34,7 @@ import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./mark
 import { BarFold, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
 import { Empty, PlaceholderValue } from "./states";
-import { StatusToolbarContext } from "./status-toolbar";
+import { type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
 import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, type Person, type Status, type Width } from "./types";
 import { useWorkspaceMessages } from "./workspace-messages";
 
@@ -99,9 +99,55 @@ const SeamGrip = (props: { grip: SeamGrip }) => {
 };
 
 /** The seam between two columns: the one 1 px line, and on a line that moves its grip. */
-const Seam = (props: { grip?: SeamGrip }) => (
+const PaneSeam = (props: { grip?: SeamGrip }) => (
   <div class="k2-seam" aria-hidden={props.grip ? undefined : "true"}>
     <Show when={props.grip}>{(grip) => <SeamGrip grip={grip()} />}</Show>
+  </div>
+);
+
+export type SeamProps = {
+  /** The grip's name, such as the column's: "Breite der Trefferliste". */
+  label: string;
+  /** The width of the column before the seam, in px. */
+  value: number;
+  /** Called with the new width while the grip moves, and with `reset` on Enter or a double click. */
+  onChange: (px: number) => void;
+  /** The narrowest the column gets. */
+  min: number;
+  /** The width Enter and a double click put the column back to: its default. */
+  reset: number;
+  /** The most the column may take now, from the row of columns the seam stands in, such as 55 % of its width. */
+  max: (row: HTMLElement) => number;
+};
+
+/**
+ * The seam between two columns that a layout of its own places (a grid in a dialog), with the grip of `Workspace` and
+ * `Pane.Split`: the 1 px line, blue with its pill on hover and focus, a separator that a drag or the keys move (8 px,
+ * Shift 64; Home and End to the minimum and the most; Enter and a double click back to the default). The column
+ * before it has the width `value`; the layout clamps it as it likes, the grip reads the width the column has. Place
+ * it between the two columns, as their row's child; its root is one 1 px column of that row.
+ */
+export const Seam = (props: SeamProps) => (
+  // its own root, so the seam inside stays an inner part of a primitive (scripts/v2-parts.ts), as in a Pane.Split
+  <div class="k2-seam-host" data-k2-part="Seam">
+    <PaneSeam
+      grip={{
+        label: props.label,
+        width: { min: props.min, default: props.reset },
+        value: () => props.value,
+        onChange: (px) => props.onChange(px),
+        direction: () => 1,
+        measure: (grip) => {
+          // grip → seam → this root, which stands between the two columns of the row
+          const host = grip.parentElement?.parentElement;
+          const column = host?.previousElementSibling;
+          const row = host?.parentElement;
+          if (!column || !row) return undefined;
+          const now = column.getBoundingClientRect().width;
+          return now > 0 ? { now, max: props.max(row) } : undefined;
+        },
+      }}
+    />
   </div>
 );
 
@@ -219,6 +265,8 @@ type HeadBlock = () =>
   | {
       /** The pane's toolbar, while its status is one. */
       toolbar: () => JSX.Element | undefined;
+      /** Whether the toolbar holds nothing set (a FilterBar without a filter): it then stands in the head's own row. */
+      quiet: () => boolean;
       tell: (block: string | undefined) => void;
     }
   | undefined;
@@ -364,7 +412,7 @@ export const Workspace = (props: WorkspaceProps) => {
           {/* one stable box (no box of its own) around the sidebar: the drawer holds it, with what Solid renders in it */}
           <div class="k2-ws-side-body">{sidebar()}</div>
         </aside>
-        <Seam grip={sideGrip()} />
+        <PaneSeam grip={sideGrip()} />
       </Show>
       <div class="k2-ws-main" data-k2-column="">
         <Show when={head() || sidebar()}>
@@ -626,7 +674,7 @@ export const Pane = (props: PaneProps) => {
     },
   });
   // whether the status is a toolbar of the list (StatusRow, FilterBar): only a toolbar joins the head as one block
-  const [toolbars, setToolbars] = createSignal(0);
+  const [toolbars, setToolbars] = createSignal<readonly StatusToolbar[]>([]);
   const status = resolveChildren(() => <StatusToolbarContext.Provider value={setToolbars}>{props.status}</StatusToolbarContext.Provider>);
   // the head's bar takes the toolbar between its start and its end, and says what it made of it
   const [block, setBlock] = createSignal<string>();
@@ -639,7 +687,11 @@ export const Pane = (props: PaneProps) => {
         taken = false;
         setBlock();
       });
-      return { toolbar: () => (toolbars() > 0 ? status() : undefined), tell: setBlock };
+      return {
+        toolbar: () => (toolbars().length > 0 ? status() : undefined),
+        quiet: () => toolbars().length > 0 && toolbars().every((toolbar) => toolbar.quiet()),
+        tell: setBlock,
+      };
     };
     return <HeadBlockContext.Provider value={claim}>{props.head}</HeadBlockContext.Provider>;
   });
@@ -899,7 +951,7 @@ const SplitBody = (props: {
           {(pane, index) => (
             <>
               {pane}
-              <Seam grip={grip(index())} />
+              <PaneSeam grip={grip(index())} />
             </>
           )}
         </For>
@@ -972,7 +1024,11 @@ export const Bar = (props: BarProps) => {
   const start = resolveChildren(() => <InBarStart.Provider value={true}>{props.start}</InBarStart.Provider>);
   // the pane's toolbar, which this head bar stands between its start and its end (one block, one box, one Tab order)
   const toolbar = () => headBlock?.toolbar();
-  createRenderEffect(() => headBlock?.tell(toolbar() === undefined ? undefined : start() === undefined ? "row" : ""));
+  // `"line"`: a quiet toolbar (no filter set) stands in the head's own row between the start and the end, on every
+  // width, so the head takes one row until a filter is set; then the toolbar takes its row under them (`""`)
+  createRenderEffect(() =>
+    headBlock?.tell(toolbar() === undefined ? undefined : start() === undefined ? "row" : headBlock.quiet() ? "line" : ""),
+  );
   // the end is made inside the fold's context, so a menu "…" in it can offer itself to take the folded buttons
   const end = resolveChildren(() => <BarFold.Provider value={{ offer, host, entries: folded }}>{props.end}</BarFold.Provider>);
   const hasEnd = createMemo(() => end() !== undefined);
@@ -1034,13 +1090,21 @@ export type BandProps = {
   tone?: "note" | "ai" | "yours" | "bad" | "warn" | "app";
   /** A name for the band, for assistive technology. */
   label?: string;
+  /** What prints of the page: the band alone, without the page around it (`data-print-region`), such as a legal text. */
+  print?: boolean;
   /** `Text`, `Row`s, `Prose`, `Tiles` or fields. */
   children: JSX.Element;
 };
 
 /** A band of free height with one line below, from edge to edge. What stands in it draws no line of its own. */
 export const Band = (props: BandProps) => (
-  <section class="k2-band" data-k2-part="Band" data-tone={props.tone} aria-label={props.label}>
+  <section
+    class="k2-band"
+    data-k2-part="Band"
+    data-tone={props.tone}
+    aria-label={props.label}
+    data-print-region={props.print ? "" : undefined}
+  >
     {props.children}
   </section>
 );

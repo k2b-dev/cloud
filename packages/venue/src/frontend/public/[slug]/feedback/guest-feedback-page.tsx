@@ -3,7 +3,7 @@ import { type JSX, Show } from "solid-js";
 import type { PublicStatus } from "../../../../contracts";
 import { venueMessages } from "../../../../messages";
 import { GuestUnavailable } from "../guest-page";
-import GuestFeedback from "./GuestFeedback.island";
+import GuestFeedback from "./GuestFeedback.port.island";
 import { FeedbackClosed } from "./guest-feedback.port";
 
 /**

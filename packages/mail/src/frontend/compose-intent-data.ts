@@ -19,17 +19,15 @@ export const loadMailComposeIntent = async (
   user: { id: string; mail: string | null } | null | undefined,
   currentMailboxId: string | null = null,
 ): Promise<MailComposeIntentProps> => {
-  const result = await mailboxes.listMailboxes(context, MAILBOX_PAGE);
+  // New mail needs mailbox-wide write access; filter before the page limit.
+  const result = await mailboxes.listMailboxes(context, MAILBOX_PAGE, undefined, undefined, "write", undefined, "mailbox");
   const internalWritableMailboxes = result.ok
-    ? result.data
-        // New mail needs mailbox-wide write access; a writer of assigned conversations only replies in them.
-        .filter((mailbox) => mailbox.accessScope === "mailbox" && (mailbox.permission === "write" || mailbox.permission === "admin"))
-        .map((mailbox) => ({
-          id: mailbox.id,
-          name: mailbox.name,
-          description: mailbox.description,
-          canManage: mailbox.permission === "admin",
-        }))
+    ? result.data.map((mailbox) => ({
+        id: mailbox.id,
+        name: mailbox.name,
+        description: mailbox.description,
+        canManage: mailbox.permission === "admin",
+      }))
     : [];
   const writableMailboxes = await projectSsrMailboxList(internalWritableMailboxes);
   // One sending mailbox with one verified sender leaves nothing to choose, so the page opens that composer directly.

@@ -59,7 +59,7 @@ domTest("Add image or video chooses through the shared chooser and uploads like 
     ),
   );
   let changed = 0;
-  const { default: TaskAttachmentsSection } = await import("./TaskAttachmentsSection");
+  const { default: TaskAttachmentsSection } = await import("./TaskAttachmentsSection.port");
   const dispose = render(
     () => (
       <TaskAttachmentsSection

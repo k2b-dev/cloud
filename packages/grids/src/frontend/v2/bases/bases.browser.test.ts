@@ -102,8 +102,8 @@ describe("Grids v2 › bases", () => {
     const { context, tab, errors } = await openV2(phone, HOME);
     try {
       const row = (name: string) => tab.locator(".gp-tbl tr").filter({ has: tab.getByRole("link", { name, exact: true }) });
-      expect(await row("Aufträge").locator(".gp-new").isVisible()).toBe(true);
-      expect(await row("Ersatzteile").locator(".gp-new").isVisible()).toBe(false);
+      await row("Aufträge").locator(".gp-new").waitFor({ state: "visible" });
+      await row("Ersatzteile").locator(".gp-new").waitFor({ state: "hidden" });
       expect(errors).toEqual([]);
     } finally {
       await context.close();

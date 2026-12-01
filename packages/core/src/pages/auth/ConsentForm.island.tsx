@@ -1,10 +1,42 @@
 import { signOutBrowserSession } from "@k2b/cloud/browser/session";
 import { apiClient } from "@k2b/cloud/clients/core";
-import { Button, Checkbox, NoticeCard, useLocale } from "@k2b/ui";
-import { createSignal, Show } from "solid-js";
+import { useLocale } from "@k2b/ui";
+import { Button, Check, Notice } from "@k2b/ui/v2";
+import { createSignal, createUniqueId, Show } from "solid-js";
+import { VisitAction, VisitChangedDocs, VisitDocs, VisitGap, VisitMark, VisitQuiet, VisitTask } from "../visitor.port";
 import { authMessages } from "./messages";
 
-export default function ConsentForm(props: { userId: string; version: string; redirectTo: string }) {
+/**
+ * A document to agree to: which one, where it opens, and its quiet line (when it was last changed, how long it reads,
+ * or where it lives). After a change since the visitor agreed, `change` says when and what is new, and an unchanged
+ * document reads `unchanged`.
+ */
+export type ConsentDocument = {
+  kind: "terms" | "privacy";
+  href: string;
+  meta: string;
+  unchanged: string;
+  change?: { when: string; meta: string; points: readonly string[] };
+};
+
+// the documents' colours of the mockup: the blue and the teal ink
+const documentMark = {
+  terms: { icon: "file-text", color: "var(--k2-blue-ink)" },
+  privacy: { icon: "shield-lock", color: "#0f766e" },
+} as const;
+
+/**
+ * The consent: the documents to read, one box to agree, and the way out that signs out. At first use it asks for
+ * both documents; once they changed since the visitor agreed (`changedSince`, the day they did), it shows what is new
+ * and asks only for the changed ones.
+ */
+export default function ConsentForm(props: {
+  userId: string;
+  version: string;
+  redirectTo: string;
+  documents: readonly ConsentDocument[];
+  changedSince?: string;
+}) {
   const locale = useLocale();
   const t = () => authMessages.resolve([locale()]).t;
   const [accepted, setAccepted] = createSignal(false);
@@ -18,7 +50,7 @@ export default function ConsentForm(props: { userId: string; version: string; re
     try {
       if (!accept) {
         await signOutBrowserSession(props.userId, t().consentFailed);
-        window.location.assign("/auth/login");
+        window.location.assign("/auth/login?signedOut=1");
         return;
       }
       // Authentication and consent middleware also return 401/409 before the handler.
@@ -42,46 +74,96 @@ export default function ConsentForm(props: { userId: string; version: string; re
       setBusy(false);
     }
   };
+  // the form stands apart and hidden; its fields and buttons name it, so no form box stands in the column
+  const formId = createUniqueId();
+  const changed = () => (props.changedSince ? props.documents.filter((document) => document.change) : []);
+  // which of the documents changed, for the words of the title, the sentence and the box
+  const which = () => (changed().length > 1 ? "both" : (changed()[0]?.kind ?? "terms"));
+  const name = (kind: ConsentDocument["kind"]) => (kind === "terms" ? t().terms : t().privacy);
+  const mark = (kind: ConsentDocument["kind"]) => <VisitMark icon={documentMark[kind].icon} color={documentMark[kind].color} />;
   return (
-    <form
-      class="mt-6 flex flex-col gap-5"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void submit(true);
-      }}
+    <VisitTask
+      title={changed().length ? t().consentChangedTitle({ which: which() }) : t().consentTitle}
+      lede={changed().length ? t().consentChangedLede({ which: which(), date: props.changedSince ?? "" }) : t().consentDescription}
     >
-      <Checkbox
-        value={accepted}
-        onValueChange={setAccepted}
-        disabled={busy()}
-        label={
-          <span>
-            {t().termsPrefix}{" "}
-            <a href="/legal/terms" target="_blank" rel="noopener" class="underline">
-              {t().terms}
-            </a>{" "}
-            {t().consentPrivacyJoin}{" "}
-            <a href="/legal/privacy" target="_blank" rel="noopener" class="underline">
-              {t().privacy}
-            </a>
-            {t().consentPrivacyEnd}
-          </span>
-        }
+      {/* The nightly, release and Chat smokes read the pending version from this attribute. */}
+      <form
+        id={formId}
+        hidden
+        data-legal-version={props.version}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit(true);
+        }}
       />
+      <Show
+        when={changed().length}
+        fallback={
+          <VisitDocs
+            docs={props.documents.map((document) => ({
+              mark: mark(document.kind),
+              name: name(document.kind),
+              meta: document.meta,
+              href: document.href,
+            }))}
+          />
+        }
+      >
+        <VisitChangedDocs
+          changed={changed().map((document) => ({
+            icon: documentMark[document.kind].icon,
+            color: documentMark[document.kind].color,
+            name: name(document.kind),
+            when: document.change?.when ?? "",
+            meta: document.change?.meta ?? "",
+            intro: t().consentNew,
+            points: document.change?.points ?? [],
+            read: { label: document.kind === "terms" ? t().consentReadTerms : t().consentReadPrivacy, href: document.href },
+          }))}
+          unchanged={props.documents
+            .filter((document) => !document.change)
+            .map((document) => ({ mark: mark(document.kind), name: name(document.kind), meta: document.unchanged, href: document.href }))}
+        />
+      </Show>
+      <VisitGap small>
+        <Check
+          checked={accepted()}
+          onChange={setAccepted}
+          disabled={busy() || stale()}
+          label={
+            changed().length
+              ? t().consentChangedCheck({ which: which() })
+              : `${t().termsPrefix} ${t().terms} ${t().consentPrivacyJoin} ${t().privacy}${t().consentPrivacyEnd}`
+          }
+        />
+      </VisitGap>
       <Show when={error()}>
-        <NoticeCard tone="danger">{error()}</NoticeCard>
+        {(message) => (
+          <VisitGap small>
+            <Notice
+              tone="bad"
+              inset
+              actions={stale() ? [{ label: t().consentReload, icon: "refresh", onClick: () => window.location.reload() }] : undefined}
+            >
+              {message()}
+            </Notice>
+          </VisitGap>
+        )}
       </Show>
-      <Show when={stale()}>
-        <Button variant="secondary" onClick={() => window.location.reload()}>
-          {t().consentReload}
+      <VisitAction>
+        <Button variant="primary" type="submit" form={formId} busy={busy()} disabled={!accepted() || stale()}>
+          {t().consentContinue}
         </Button>
-      </Show>
-      <Button type="submit" size="lg" loading={busy()} disabled={!accepted() || stale()}>
-        {t().consentContinue}
-      </Button>
-      <Button type="button" variant="secondary" disabled={busy()} onClick={() => void submit(false)}>
+      </VisitAction>
+      <VisitQuiet
+        href="/auth/login"
+        onClick={(event) => {
+          event.preventDefault();
+          if (!busy()) void submit(false);
+        }}
+      >
         {t().consentCancel}
-      </Button>
-    </form>
+      </VisitQuiet>
+    </VisitTask>
   );
 }
