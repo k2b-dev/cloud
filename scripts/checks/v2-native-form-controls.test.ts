@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { rawFormControls, rule } from "./v2-native-form-controls";
+import { rawFormControls, rule, v1FormControls } from "./v2-native-form-controls";
 
 test("finds raw textareas and selects, not inputs or v2 controls", () => {
   const source = ["<textarea value={x} />", "<Input multiline />", '<select value="a">', "<SelectMenu />", "<input />"].join("\n");
@@ -12,23 +12,54 @@ test("finds raw textareas and selects, not inputs or v2 controls", () => {
   ]);
 });
 
-test("reports v2 screens of applications only: by their v2 import or v2 folder; not tests, harnesses or @k2b/ui", async () => {
+test("finds v1 controls from @k2b/ui and v1 parts whose Cloud area has a v2 entry with the same name", () => {
+  const parts = new Map([["ai", new Set(["AiModelField"])]]);
+  const source = [
+    'import { Button, RichSelect, type SelectOption, TextInput as Text } from "@k2b/ui";',
+    'import type { Select } from "@k2b/ui";',
+    'import { AiModelField, aiModelClassLabel } from "@k2b/cloud/ai/ui";',
+    'import { AiModelField as Field } from "@k2b/cloud/ai/v2";',
+    'import { AccessSummary } from "@k2b/cloud/access/ui";',
+  ].join("\n");
+  expect(v1FormControls(source, parts).map(({ line, message }) => [line, message.split(" in ")[0]])).toEqual([
+    [1, "v1 RichSelect from @k2b/ui"],
+    [1, "v1 TextInput from @k2b/ui"],
+    [3, "v1 AiModelField from @k2b/cloud/ai/ui"],
+  ]);
+});
+
+test("reports v2 screens of applications only, beyond their baseline; not tests, harnesses or @k2b/ui", async () => {
   const root = await mkdtemp(join(tmpdir(), "v2-native-form-controls-"));
   const app = join(root, "packages/notes/src/frontend");
   await mkdir(join(app, "v2"), { recursive: true });
   await mkdir(join(root, "packages/ui/src/v2"), { recursive: true });
+  await mkdir(join(root, "packages/cloud/src/ai"), { recursive: true });
+  await mkdir(join(root, "scripts/checks"), { recursive: true });
+  await writeFile(
+    join(root, "packages/cloud/package.json"),
+    JSON.stringify({ exports: { "./ai/ui": "./src/ai/ui.tsx", "./ai/v2": "./src/ai/v2.ts" } }),
+  );
+  await writeFile(join(root, "packages/cloud/src/ai/v2.ts"), 'export { AiModelFieldV2 as AiModelField } from "./model-field-v2";\n');
   await writeFile(join(app, "Screen.tsx"), 'import { Pane } from "@k2b/ui/v2";\n<textarea />\n');
-  await writeFile(join(app, "v2", "part.tsx"), "<select />\n");
-  await writeFile(join(app, "Old.tsx"), 'import { Button } from "@k2b/ui";\n<textarea />\n');
+  await writeFile(join(app, "v2", "part.tsx"), '\nimport { AiModelField } from "@k2b/cloud/ai/ui";\n');
+  await writeFile(join(app, "v2", "known.tsx"), 'import { TextInput } from "@k2b/ui";\n');
+  await writeFile(join(app, "v2", "gone.tsx"), 'import { Input } from "@k2b/ui/v2";\n');
+  await writeFile(join(app, "Old.tsx"), 'import { TextInput } from "@k2b/ui";\n<textarea />\n');
   await writeFile(join(app, "Screen.test.tsx"), 'import { Pane } from "@k2b/ui/v2";\n<textarea />\n');
   await writeFile(join(app, "v2", "Screen.browser-harness.tsx"), "<textarea />\n");
   await writeFile(join(root, "packages/ui/src/v2/controls.tsx"), "<textarea />\n");
+  const baseline = join(root, "scripts/checks/v2-native-form-controls.baseline");
+  await writeFile(baseline, "packages/notes/src/frontend/v2/known.tsx | 1\npackages/notes/src/frontend/v2/gone.tsx | 1\n");
   try {
     const findings = await rule.run({ workspaceRoot: root, fix: false, flags: new Set() });
     expect(findings.map((finding) => [finding.file, finding.line]).sort()).toEqual([
       ["packages/notes/src/frontend/Screen.tsx", 2],
-      ["packages/notes/src/frontend/v2/part.tsx", 1],
+      ["packages/notes/src/frontend/v2/part.tsx", 2],
+      ["scripts/checks/v2-native-form-controls.baseline", undefined],
     ]);
+    await rule.run({ workspaceRoot: root, fix: true, flags: new Set() });
+    expect(await readFile(baseline, "utf8")).toContain("packages/notes/src/frontend/v2/known.tsx | 1\n");
+    expect(await readFile(baseline, "utf8")).not.toContain("gone.tsx");
   } finally {
     await rm(root, { recursive: true, force: true });
   }

@@ -261,6 +261,7 @@ test("a Project's settings at ?project=…&settings=1 draw their models and acce
     permission: "admin" as const,
     description: "Belege und Rechnungen der Werkstatt",
     instructions: "Prüfe jede Rechnung gegen ihr Angebot.",
+    defaultModel: { class: "balanced" as const },
   };
   const models = {
     status: "ok" as const,
@@ -293,6 +294,9 @@ test("a Project's settings at ?project=…&settings=1 draw their models and acce
   // browsers ignore: no field stands empty until the page comes alive.
   expect(html).toMatch(/<textarea[^>]*>\n?Belege und Rechnungen der Werkstatt<\/textarea>/);
   expect(html).toMatch(/<textarea[^>]*>\n?Prüfe jede Rechnung gegen ihr Angebot.<\/textarea>/);
+  // The default model is v2's Select, with the saved class and its subtitle as the hint in the server's first picture.
+  expect(html).toMatch(/data-k2-part="Select"[\s\S]*?class="k2-input-value"[^>]*>[\s\S]*?Balanced[\s\S]*?For most tasks/);
+  expect(html).not.toContain("No Project default");
 });
 
 const chat = {

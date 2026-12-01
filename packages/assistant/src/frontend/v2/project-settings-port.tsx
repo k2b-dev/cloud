@@ -1,6 +1,6 @@
 import { principalLabel } from "@k2b/cloud/access/ui";
 import type { AiProject } from "@k2b/cloud/ai";
-import { AiModelField } from "@k2b/cloud/ai/ui";
+import { AiModelField } from "@k2b/cloud/ai/v2";
 import { useLocale } from "@k2b/ui";
 import type { Draft } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
@@ -88,7 +88,7 @@ export function ProjectSettingsBody(props: {
           <p class="gs-desc">{t().settingsModelHint}</p>
         </div>
         <div class="gs-fields">
-          {/* Cloud's shared model field (`@k2b/cloud/ai/ui`) chooses among the models people may use. */}
+          {/* Cloud's shared model field in its v2 form (`@k2b/cloud/ai/v2`) chooses among the models people may use. */}
           <AiModelField
             label={t().settingsModel}
             noneLabel={text("No Project default")}

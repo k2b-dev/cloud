@@ -1,7 +1,7 @@
-import { AccessSummary } from "@k2b/cloud/access/ui";
+import { AccessSummary } from "@k2b/cloud/access/v2";
 import type { AiProject } from "@k2b/cloud/ai";
-import { AiModelField } from "@k2b/cloud/ai/ui";
-import { Bar, Button, Canvas, Failed, Field, Inline, Input, Loading, Notice, Pane, RecordHead, Section } from "@k2b/ui/v2";
+import { AiModelField } from "@k2b/cloud/ai/v2";
+import { Bar, Button, Failed, Field, Inline, Input, Loading, Notice, Pane, RecordHead, Section } from "@k2b/ui/v2";
 import { Show } from "solid-js";
 import { type AssistantProjectSettingsSeed, createProjectSettings } from "../AssistantProjectSettingsDialog";
 
@@ -38,28 +38,18 @@ export default function AssistantProjectSettingsV2(props: {
         >
           <Input multiline value={s.instructions()} onInput={s.setInstructions} maxLength={16_000} disabled={s.saving() || readOnly()} />
         </Field>
-        {/* k2b-ui gap: #4405: the model choice is Cloud's shared v1 field (`@k2b/cloud/ai/ui`); it draws itself here until it
-            has a v2 form. */}
-        <Canvas label={text("Default model")}>
-          <div class="assistant-project-settings-v2__model">
-            <AiModelField
-              label={text("Default model")}
-              description={text("Chats in this Project use it. Without a default, they use the person's choice, otherwise Balanced.")}
-              noneLabel={text("No Project default")}
-              state={
-                s.models.data()
-                  ? { status: "ready", models: s.models.data()! }
-                  : s.models.error()
-                    ? { status: "error" }
-                    : { status: "loading" }
-              }
-              onRetry={() => void s.models.refresh()}
-              value={s.defaultModel()}
-              onChange={s.setDefaultModel}
-              disabled={s.saving() || readOnly()}
-            />
-          </div>
-        </Canvas>
+        <AiModelField
+          label={text("Default model")}
+          description={text("Chats in this Project use it. Without a default, they use the person's choice, otherwise Balanced.")}
+          noneLabel={text("No Project default")}
+          state={
+            s.models.data() ? { status: "ready", models: s.models.data()! } : s.models.error() ? { status: "error" } : { status: "loading" }
+          }
+          onRetry={() => void s.models.refresh()}
+          value={s.defaultModel()}
+          onChange={s.setDefaultModel}
+          disabled={s.saving() || readOnly()}
+        />
         <Show when={s.saveError()}>
           {(message) => (
             <Notice tone="bad" title={text("Could not save Project")}>
@@ -93,14 +83,7 @@ export default function AssistantProjectSettingsV2(props: {
               </Show>
             }
           >
-            {(entries) => (
-              // k2b-ui gap: #4405: the access summary is Cloud's shared v1 part (`@k2b/cloud/access/ui`).
-              <Canvas label={text("Project access")}>
-                <div class="assistant-project-settings-v2__access">
-                  <AccessSummary entries={entries()} />
-                </div>
-              </Canvas>
-            )}
+            {(entries) => <AccessSummary entries={entries()} />}
           </Show>
         </Section>
       </Show>
