@@ -59,7 +59,8 @@ export type UndoTracking = {
  * Confirms a completion the view no longer shows where the user acted, such as a row the status filter now hides or
  * a card a shortcut moved to the done column. Undo restores the item as it was. The toast outlives the row or card
  * that showed it, because they are gone by design. Returns the toast's Undo, for a view that offers it elsewhere too,
- * such as unticking the row while it is still leaving; it closes the toast and runs once unless it failed.
+ * such as unticking the row while it is still leaving; it runs once unless it failed. The v1 toast is dismissed;
+ * a v2 toast currently closes through its own action or timeout.
  */
 export const confirmCompletion = (change: CompletionChange, t: Messages, tracking?: UndoTracking, notify?: ShowToast): (() => void) => {
   let used = false;
@@ -84,7 +85,6 @@ export const confirmCompletion = (change: CompletionChange, t: Messages, trackin
     );
   };
   const message = change.previous.completedAt ? t.itemReopened : t.itemCompleted;
-  // k2b-ui gap: v2 closes its action itself, but has no dismiss handle for Undo from the leaving checkbox.
   if (notify) notify(message, { status: "ok", undo });
   else {
     const notice = toast.success(message, { action: { label: t.undo, variant: "ghost", onClick: undo } });

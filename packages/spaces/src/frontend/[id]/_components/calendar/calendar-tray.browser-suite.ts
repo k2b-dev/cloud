@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { dates } from "@k2b/stdlib";
 import tailwind from "bun-plugin-tailwind";
@@ -178,7 +178,7 @@ let holdCompletion: () => Promise<void> = async () => {};
 let browser: Browser;
 
 beforeAll(async () => {
-  axeScript = await Bun.file(resolve(ui, "../node_modules/axe-core/axe.min.js")).text();
+  axeScript = await Bun.file(Bun.resolveSync("axe-core/axe.min.js", ui)).text();
   const built = await Promise.all(styleEntries.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   css = [
@@ -386,7 +386,6 @@ describe(`Spaces task tray in ${browserName}`, () => {
           "axe.run('.sp-tray').then(result => result.violations.map(({id, nodes}) => ({id, targets: nodes.map(node => node.target)})))",
         ),
       ).toEqual([]);
-      writeFileSync(join(shots, `tray-font-${view.width}.json`), JSON.stringify(font, null, 2));
       await full.screenshot({ path: join(shots, `${name}.png`) });
       await full.context().close();
 
@@ -562,7 +561,7 @@ describe(`Spaces task tray in ${browserName}`, () => {
     }
   }, 60_000);
 
-  test("a refused tray completion restores the box and retries through the v2 toast", async () => {
+  test("a refused tray completion retries at the box without a stale toast action", async () => {
     const page = await open(desktop);
     try {
       completions.splice(0);
@@ -572,12 +571,16 @@ describe(`Spaces task tray in ${browserName}`, () => {
       );
       const box = page.getByRole("checkbox", { name: "Als erledigt markieren: Vertrag Stadtwerke gegenzeichnen" });
       await box.check();
-      const retry = page.locator("[data-k2-part=Toast]").getByRole("button", { name: "Erneut versuchen" });
-      await retry.waitFor();
+      const failure = page.locator('[data-k2-part="Toast"] [data-type="error"]');
+      await failure.waitFor();
       expect(await box.isChecked()).toBe(false);
       expect(completions).toEqual([]);
+      expect(await failure.getByRole("button").count()).toBe(0);
       await page.unroute(path);
-      await retry.click();
+      await box.check();
+      await page.locator('[data-spaces-tray-item="Late01"] [data-done]').waitFor();
+      // The old 503 toast cannot replay its click while the successful task leaves, or after it left.
+      expect(await failure.getByRole("button").count()).toBe(0);
       await page.locator('[data-spaces-tray-item="Late01"]').waitFor({ state: "detached" });
       expect(completions).toEqual([{ itemId: "Late01", completed: true }]);
     } finally {
@@ -769,8 +772,7 @@ describe(`Spaces task tray in ${browserName}`, () => {
         }),
       );
       expect(chips.length).toBeGreaterThan(0);
-      // Check owns an 8px gap before its visually hidden label; the chip adds 6px before the task link.
-      expect(chips).toEqual(chips.map((chip) => ({ ...chip, gap: 14, whole: true })));
+      expect(chips).toEqual(chips.map((chip) => ({ ...chip, gap: 6, whole: true })));
       await page.context().close();
     }
   }, 60_000);

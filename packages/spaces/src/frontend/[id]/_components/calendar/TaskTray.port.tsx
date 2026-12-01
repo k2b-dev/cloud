@@ -88,7 +88,8 @@ export default function TaskTray(props: Props) {
     } catch (error) {
       settle(item.id);
       leaving.release(item.id);
-      toast(error instanceof Error ? error.message : t.updateFailed, { status: "bad", retry: () => toggle(item, completed) });
+      // The box is the retry: an old toast must never replay a click after a later completion or claim change.
+      toast(error instanceof Error ? error.message : t.updateFailed, { status: "bad" });
       return;
     }
     // A completed task leaves the tray, so the toast confirms it and offers Undo, which puts the task back in its place,

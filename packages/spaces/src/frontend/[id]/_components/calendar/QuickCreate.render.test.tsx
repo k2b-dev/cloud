@@ -15,7 +15,7 @@ afterEach(() => setSystemTime());
 
 const { default: QuickCreate, quickCreateDefaults } = await import("./QuickCreate.port");
 
-test("QuickCreate uses v2 controls and reserves the template's line before selection", () => {
+test("QuickCreate with no templates but permission to create keeps its v2 menu, hint, and day context", () => {
   const html = renderToString(() =>
     createComponent(QuickCreate, {
       spaceId: "Space1",
@@ -34,6 +34,9 @@ test("QuickCreate uses v2 controls and reserves the template's line before selec
   expect(html).toContain('data-menu=""');
   expect(html).toContain("data-port");
   expect(html).toContain("Template");
+  // The empty template menu has no section: its selection hint stays in the reserved line.
+  expect(html).toContain("The chosen time stays; the template fills in the rest.");
+  expect(html).toContain("Event template for Wed, Oct 14");
   // The line that names what a template adds is there before any template is chosen, so choosing one moves nothing.
   expect(html).toMatch(/<p[^>]*class="sp-qc-from"[^>]*data-spaces-quick-create-from/);
 });

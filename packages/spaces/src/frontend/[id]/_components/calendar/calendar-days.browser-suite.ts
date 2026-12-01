@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { dates } from "@k2b/stdlib";
 import tailwind from "bun-plugin-tailwind";
@@ -279,7 +279,7 @@ let hold: (from: string | null) => Promise<void> = async () => {};
 let browser: Browser;
 
 beforeAll(async () => {
-  axeScript = await Bun.file(resolve(ui, "../node_modules/axe-core/axe.min.js")).text();
+  axeScript = await Bun.file(Bun.resolveSync("axe-core/axe.min.js", ui)).text();
   const built = await Promise.all(styleEntries.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   css = [
@@ -473,6 +473,23 @@ const eventually = async <T>(read: () => T | undefined | null): Promise<T> => {
 };
 
 describe(`Spaces day and week views in ${browserName}`, () => {
+  test("quick create with no templates offers creation without an empty heading", async () => {
+    for (const view of [desktop, phone]) {
+      const page = await open(view);
+      try {
+        await page.locator(".k2b-calendar-days__day[data-today] .k2b-calendar-gap__button").filter({ hasText: "1 Std. 15 frei" }).click();
+        const quick = page.locator(".k2b-calendar-popover:popover-open");
+        await quick.getByRole("button", { name: /^Vorlage · Terminvorlage für Fr 9\. Okt$/ }).click();
+        const menu = page.locator('[data-k2-part="Menu"]');
+        await menu.getByRole("menuitem", { name: /^Vorlage erstellen/ }).waitFor();
+        expect(await menu.getByText(/^Terminvorlagen/).count()).toBe(0);
+        expect(await menu.getByText("Der gewählte Zeitraum bleibt, die Vorlage füllt den Rest.", { exact: true }).count()).toBe(0);
+      } finally {
+        await page.context().close();
+      }
+    }
+  }, 60_000);
+
   test("quick create uses v2 controls, stays in the viewport, and returns focus on Escape", async () => {
     mkdirSync(shots, { recursive: true });
     for (const view of [desktop, phone]) {
@@ -488,7 +505,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
         await popover.getByRole("radio", { name: "Termin", exact: true }).click();
         expect(await popover.locator("[data-spaces-quick-create-when]").textContent()).toBe("Fr 9. Okt · 11:15–12:30");
         const footer = await popover.getByRole("button", { name: "Anlegen", exact: true }).boundingBox();
-        await popover.getByRole("button", { name: "Vorlage", exact: true }).click();
+        await popover.getByRole("button", { name: /^Vorlage · Terminvorlage für Fr 9\. Okt$/ }).click();
         await page
           .locator('[data-k2-part="Menu"]')
           .getByRole("menuitem", { name: /^Lieferantenbesuch/ })
@@ -516,7 +533,6 @@ describe(`Spaces day and week views in ${browserName}`, () => {
             "axe.run('.sp-qc').then(result => result.violations.map(({id, nodes}) => ({id, targets: nodes.map(node => node.target)})))",
           ),
         ).toEqual([]);
-        writeFileSync(join(shots, `quick-create-font-${view.width}.json`), JSON.stringify(font, null, 2));
         await page.screenshot({ path: join(shots, `quick-create-light-${view.width}.png`) });
         await page.keyboard.press("Escape");
         await popover.waitFor({ state: "hidden" });
@@ -603,12 +619,16 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       await popover.waitFor();
       const trigger = popover.getByRole("button", { name: "Vorlage" });
       await settled(page);
-      const before = await popover.locator(".sp-qc-template").boundingBox();
+      const details = await popover.getByRole("button", { name: "Mit Details" }).boundingBox();
       const footer = await popover.getByRole("button", { name: "Anlegen" }).boundingBox();
       await trigger.click();
       const templates = page.locator('[data-k2-part="Menu"]');
       await templates.waitFor();
-      await templates.getByText("Der gewählte Zeitraum bleibt, die Vorlage füllt den Rest.", { exact: true }).waitFor();
+      await popover
+        .locator("[data-spaces-quick-create-from]")
+        .getByText("Der gewählte Zeitraum bleibt, die Vorlage füllt den Rest.", { exact: true })
+        .waitFor();
+      await templates.getByText("Terminvorlagen · Fr 9. Okt", { exact: true }).waitFor();
       await page.screenshot({ path: join(shots, "plus-quick-create-templates-1440.png") });
       await templates.getByRole("menuitem", { name: /^Lieferantenbesuch/ }).click();
       await settled(page);
@@ -616,7 +636,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       expect(await popover.locator("[data-spaces-quick-create-from]").textContent()).toBe("Ort Halle 2 · Zeit aus dem Zeitraum");
       expect(await popover.locator("[data-spaces-quick-create-when]").textContent()).toBe("Fr 9. Okt · 11:15–12:30");
       // Choosing a template moves nothing in the quick create.
-      expect((await popover.locator(".sp-qc-template").boundingBox())?.width).toBe(before?.width);
+      expect(await popover.getByRole("button", { name: "Mit Details" }).boundingBox()).toEqual(details);
       expect(await popover.getByRole("button", { name: "Anlegen" }).boundingBox()).toEqual(footer);
       await page.screenshot({ path: join(shots, "plus-quick-create-chosen-1440.png") });
       writes.splice(0);

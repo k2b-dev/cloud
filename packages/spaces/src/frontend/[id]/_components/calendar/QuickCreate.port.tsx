@@ -102,7 +102,7 @@ export default function QuickCreate(props: {
   /** What the chosen template adds beyond its title, and that the selection decides when. */
   const fromTemplate = () => {
     const chosen = template();
-    if (!chosen) return "";
+    if (!chosen) return kindTemplates().length || props.onCreateTemplate ? t.quickCreateTemplateHint : "";
     const parts =
       chosen.kind === "task"
         ? [
@@ -115,15 +115,20 @@ export default function QuickCreate(props: {
     return parts.filter(Boolean).join(" · ");
   };
   const templateItems = (): MenuEntry[] => [
-    {
-      title: t.quickCreateTemplateHint,
-      items: kindTemplates().map((candidate) => ({
-        label: candidate.name,
-        icon: templateIcon(candidate).replace(/^ti\s+ti-/, ""),
-        description: templateHint(candidate, t, locale()) || undefined,
-        onClick: () => chooseTemplate(candidate),
-      })),
-    },
+    ...(kindTemplates().length
+      ? [
+          {
+            // A short category/date heading also gives the phone sheet the selected day's context.
+            title: `${kind() === "task" ? t.createMenuTaskTemplates : t.createMenuEventTemplates} · ${day(templateDay())}`,
+            items: kindTemplates().map((candidate) => ({
+              label: candidate.name,
+              icon: templateIcon(candidate).replace(/^ti\s+ti-/, ""),
+              meta: templateHint(candidate, t, locale()) || undefined,
+              onClick: () => chooseTemplate(candidate),
+            })),
+          },
+        ]
+      : []),
     ...(props.onCreateTemplate
       ? [
           {
@@ -288,17 +293,16 @@ export default function QuickCreate(props: {
       <div class="sp-qc-foot">
         <Show when={kindTemplates().length || props.onCreateTemplate} fallback={<span class="sp-qc-template" />}>
           <span class="sp-qc-template">
-            <Menu
-              items={templateItems()}
-              label={
-                kind() === "task"
-                  ? t.quickCreateTaskTemplateFor({ day: day(templateDay()) })
-                  : t.quickCreateEventTemplateFor({ day: day(templateDay()) })
-              }
-              icon={template() ? templateIcon(template()!).replace(/^ti\s+ti-/, "") : "template"}
-            >
+            <Menu items={templateItems()} icon={template() ? templateIcon(template()!).replace(/^ti\s+ti-/, "") : "template"}>
               <span class="sp-qc-template-name" title={template()?.name}>
                 {template()?.name ?? t.quickCreateTemplate}
+              </span>
+              {/* Menu's label only names icon triggers; keep the selected day in the text's accessible name. */}
+              <span class="sp-qc-context">
+                {" · "}
+                {kind() === "task"
+                  ? t.quickCreateTaskTemplateFor({ day: day(templateDay()) })
+                  : t.quickCreateEventTemplateFor({ day: day(templateDay()) })}
               </span>
             </Menu>
           </span>
