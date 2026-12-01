@@ -15,14 +15,14 @@ import { readMailWorkspacePreferences } from "./_components/mail-workspace-prefe
 import type { MailDraftReaderData } from "./_components/v2/MailDraftReaderV2";
 import MailSeedComposePageV2 from "./_components/v2/MailSeedComposePageV2.island";
 import MailLandingV2 from "./MailLandingV2.island";
-import MailWorkspacePilot from "./MailWorkspaceV2.island";
+import MailWorkspaceV2 from "./MailWorkspaceV2.island";
 import { type DraftFileShown, mailDraftView } from "./mail-draft-view";
 import { mailboxData, sidebar } from "./mail-shell.browser-fixture";
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
 import { mailPageMessages } from "./pages-messages";
 
 /*
- * Mail's mailbox on the v2 pilot with the invented conversations of the approved v2 mockup (mail.html): the real
+ * Mail's mailbox on the v2 with the invented conversations of the approved v2 mockup (mail.html): the real
  * island, controller and SSR, only the data is made up. The tests freeze the clock at `MAIL_V2_NOW`.
  */
 
@@ -936,7 +936,7 @@ export default function MailV2Fixture(props: {
   const data = mailV2Data(url, props.now);
   return (
     <LocaleProvider locale={locale}>
-      <MailWorkspacePilot
+      <MailWorkspaceV2
         now={new Date(props.now).toISOString()}
         data={data}
         requestPath={props.source}
