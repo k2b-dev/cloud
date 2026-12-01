@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
+import { settled } from "../../test/browser";
 import type { CalendarEvent } from "./Calendar";
 
 /** Controllable requests let both existing calendar fixtures exercise the same public loader lifecycle. */
@@ -218,6 +219,7 @@ export const testCalendarOverflow = (options: { browser: () => Browser; css: str
           expect(await events.nth(index).evaluate((event) => document.activeElement === event)).toBe(true);
         }
         expect(await events.last().getAttribute("data-overflow-id")).toBe("event-15");
+        await settled(page);
         expect(
           await events.last().evaluate((event) => {
             const box = event.getBoundingClientRect();
