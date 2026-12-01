@@ -475,6 +475,7 @@ quiet beside it, the clear line and 16 px of air above it, no line under it
   key says: `nowIndex(keys, now)` is the index of the first row after now
   (the list's length when all are earlier). Assistive technology hears it as
   an entry "Jetzt, 10:40".
+- `select: { selected, mode: "tint" }`: the row currently chosen for pairing, with the selection tint and `aria-current`, without a checkbox, selection keys or `onChange`.
 - `select: { selected, onChange(selected, { range }), active? }`: the row
   can be chosen (pair it with `StatusRow select` and `selection`). Give it
   to every row that can be chosen, always. A box named by the title stands
