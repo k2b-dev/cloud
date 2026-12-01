@@ -372,6 +372,15 @@
   .gp-pub-col {
     padding: 20px 16px 28px;
   }
+  /* The approved visitor form uses 44 px controls and 16 px input text on the phone. */
+  .gp-pub-fields {
+    --k2-h-control: 44px;
+    --k2-t-row: 400 16px/20px var(--k2-font);
+  }
+  .gp-pub-foot,
+  .gp-pub-thanks {
+    --k2-h-control: 44px;
+  }
   .gp-pub-head .gp-pub-mark {
     width: 36px;
     height: 36px;
