@@ -8697,6 +8697,11 @@
   min-width: 0;
   padding: 0 var(--k2-edge);
 }
+/* Reserve the labelled search (20 px label, two 4 px gaps, control) while its module loads. */
+.k2-ui .k2-emoji-search-space {
+  height: calc(28px + var(--k2-h-control));
+  flex-shrink: 0;
+}
 .k2-ui .k2-emoji-grid,
 .k2-ui .k2-emoji-state {
   height: 256px;

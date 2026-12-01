@@ -106,7 +106,7 @@ Supply `add={{ label, choices, onPick }}` for a short list instead, or `add={{ l
 
 ### EmojiPicker
 
-`EmojiPicker onPick` is the same labelled search and emoji grid for an application's own v2 `Popover` or `Dialog`. Mount it only while that surface is open; its emoji data loads when mounted. The containing surface owns dismissal and focus return. A pick calls `onPick(emoji)`; close the surface there if the pick completes the task.
+`EmojiPicker onPick` is the same labelled search and emoji grid for an application's own v2 `Popover` or `Dialog`. Mount it only while that surface is open; its emoji data loads when mounted. `Reactions` loads the picker module and its data only after the first open of “+”, with loading and retry states while they arrive. The containing surface owns dismissal and focus return. A pick calls `onPick(emoji)`; close the surface there if the pick completes the task.
 
 <Props of="EmojiPicker" />
 

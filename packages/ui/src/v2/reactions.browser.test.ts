@@ -331,3 +331,106 @@ for (const width of [390, 1440])
       { touch: true, fonts: true },
     );
   });
+
+for (const width of [1440, 390]) {
+  test(`${width} px: the picker module waits for first open, keeps its geometry while loading and is cached`, async () => {
+    let requests = 0;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    try {
+      await harness.withPage(
+        width,
+        async (page) => {
+          expect(harness.initialInputs.filter((input) => /\/(?:emoji-picker|emoji-index)\.tsx?$/.test(input))).toEqual([]);
+          expect(requests).toBe(0);
+          await add(page).click();
+          await page.getByRole("status").filter({ hasText: "Emoji werden geladen…" }).waitFor();
+          expect(await search(page).count()).toBe(0);
+          await settled(page);
+          const before = await page.locator(".k2-pop").boundingBox();
+          release();
+          await page.getByRole("gridcell").first().waitFor();
+          await settled(page);
+          expect(await page.locator(".k2-pop").boundingBox()).toEqual(before);
+          expect(await search(page).evaluate((element) => element === document.activeElement)).toBe(true);
+          await page.keyboard.press("Escape");
+          await search(page).waitFor({ state: "hidden" });
+          expect(await add(page).evaluate((element) => element === document.activeElement)).toBe(true);
+          await add(page).click();
+          await page.getByRole("gridcell").first().waitFor();
+          expect(requests).toBe(1);
+        },
+        {
+          pickerChunk: async (route) => {
+            requests += 1;
+            await held;
+            await route.continue();
+          },
+        },
+      );
+    } finally {
+      release();
+    }
+  }, 20_000);
+
+  test(`${width} px: a failed picker module offers retry and then focuses the search`, async () => {
+    let requests = 0;
+    await harness.withPage(
+      width,
+      async (page) => {
+        await add(page).click();
+        await page.getByRole("alert").filter({ hasText: "Emoji konnten nicht geladen werden." }).waitFor();
+        await page.getByRole("button", { name: "Erneut versuchen" }).focus();
+        await page.keyboard.press("Enter");
+        await page.getByRole("gridcell").first().waitFor();
+        expect(requests).toBe(2);
+        expect(await search(page).evaluate((element) => element === document.activeElement)).toBe(true);
+        await search(page).fill("tada");
+        await page.keyboard.press("Enter");
+        await search(page).waitFor({ state: "hidden" });
+        expect(await log(page)).toEqual(["pick:🎉", "toggle:🎉"]);
+      },
+      {
+        pickerChunk: async (route) => {
+          requests += 1;
+          if (requests === 1) await route.abort();
+          else await route.continue();
+        },
+      },
+    );
+  }, 20_000);
+}
+
+test("a picker module arriving after Escape stays closed and leaves focus on +", async () => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    await harness.withPage(
+      390,
+      async (page) => {
+        await add(page).click();
+        await page.getByRole("status").filter({ hasText: "Emoji werden geladen…" }).waitFor();
+        await page.keyboard.press("Escape");
+        await page.locator(".k2-pop").waitFor({ state: "hidden" });
+        const loaded = page.waitForResponse((response) => response.url().endsWith(harness.pickerChunk));
+        release();
+        await loaded;
+        await settled(page);
+        expect(await search(page).count()).toBe(0);
+        expect(await add(page).evaluate((element) => element === document.activeElement)).toBe(true);
+      },
+      {
+        pickerChunk: async (route) => {
+          await held;
+          await route.continue();
+        },
+      },
+    );
+  } finally {
+    release();
+  }
+});

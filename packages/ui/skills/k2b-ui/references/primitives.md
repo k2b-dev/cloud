@@ -756,6 +756,9 @@ coarse pointer, chips and the add button stay visibly 36 px high, with
 
 ### EmojiPicker
 
+`Reactions` loads the picker module and its data only after the first open of
+“+”. Loading and retry states keep the panel in place while they arrive.
+
 `EmojiPicker onPick` is a labelled search and an emoji grid for a v2
 `Popover` or `Dialog`. Mount it only while open: it loads the shared emoji
 data then, with visible loading, no matches, and failure with retry. Search
