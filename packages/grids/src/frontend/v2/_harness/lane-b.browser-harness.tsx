@@ -165,13 +165,33 @@ const keep = (settings: unknown) => {
   document.body.dataset.settings = JSON.stringify(settings);
 };
 
+// Worst-case values stay in the harness, through the same screen and controls as the plain fixture.
+const displayConfig = structuredClone(DISPLAY_CONFIGS.ersatzteile!);
+const displaySettings = structuredClone(DISPLAY_SETTINGS.ersatzteile!);
+const displayPreview = structuredClone(PREVIEW_RECORDS.ersatzteile!);
+if (variant === "worst") {
+  displayConfig.name = "ZweiradwerkstattBodenseeErsatzteilversorgung";
+  displayConfig.records = 9_999_999;
+  displayConfig.fields = displayConfig.fields.map((field) => ({ ...field, name: `${field.name} · 李明 🚲 ErsatzteilversorgungBodensee` }));
+  displaySettings.recordName = "Aleksandra Wiśniewska-Kowalczyk";
+  Object.assign(displayPreview.values, {
+    name: "ZweiradwerkstattBodenseeErsatzteilversorgung 李明 🚲",
+    artnr: "ERSATZTEILNUMMER00000000000000000001",
+    bestand: "999.999.999 Stück",
+    preis: "999.999.999,99 €",
+    lagerort: "J",
+    bestellstatus: "NachbestellungOhneLiefertermin",
+    lieferant: "",
+  });
+}
+
 const screens: Record<string, () => JSX.Element> = {
   darstellung: () => (
     <DisplayScreen
       base={WERKSTATT}
-      config={DISPLAY_CONFIGS.ersatzteile!}
-      settings={DISPLAY_SETTINGS.ersatzteile!}
-      preview={PREVIEW_RECORDS.ersatzteile!}
+      config={displayConfig}
+      settings={displaySettings}
+      preview={displayPreview}
       views={2}
       onChange={keep}
     />

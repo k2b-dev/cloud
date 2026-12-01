@@ -14,6 +14,21 @@ const display = "/app/grids/v2/werkstatt/ersatzteile/konfiguration/darstellung";
 const settings = async (tab: import("playwright").Page) => JSON.parse((await tab.evaluate(() => document.body.dataset.settings)) ?? "{}");
 
 describe("the tab Darstellung", () => {
+  for (const view of [wide, phone])
+    test(`keeps worst-case names, labels and values contained (${view.name})`, async () => {
+      const { context, tab, errors } = await open(view, `${display}?variant=worst`);
+      try {
+        await tab.locator(".gs-tset").waitFor();
+        await shoot(tab, `grids-v2-darstellung-worst-light-${view.name}`);
+        await expectClean(tab);
+        expect(await axeViolations(tab, "[data-k2-workspace]")).toEqual([]);
+        expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(view.width);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 90_000);
+
   for (const view of [xl, wide, phone])
     test(`shows record, tiles and calendar with a preview (${view.name})`, async () => {
       const { context, tab, errors } = await open(view, display);

@@ -100,6 +100,13 @@
   grid-template-columns: minmax(0, 1fr);
   padding: 0;
 }
+/* A preview is always one narrow tile; its metadata follows the settings screen's width. */
+.gs-tile .gk-pic {
+  height: 120px;
+}
+.gs-tile .gk-meta {
+  display: block;
+}
 .gs-ev {
   --c: var(--k2-app, var(--k2-blue));
   width: 210px;
