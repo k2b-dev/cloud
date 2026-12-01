@@ -921,7 +921,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     expect(await strip.count()).toBe(7);
     await small.locator(".k2b-calendar-week").waitFor({ state: "hidden" });
     await small.locator(".sp-cal-phone .xp-gh").first().waitFor();
-    // The hidden desktop grid must never replace the requested week with its first loaded week.
+    // The phone strip links Saturday to its calendar date. The shared UI test guards hidden-grid reports.
     expect(await strip.nth(5).getAttribute("href")).toContain("cd=2026-10-10");
     await strip.nth(5).click();
     await small.waitForURL(/cd=2026-10-10/);
