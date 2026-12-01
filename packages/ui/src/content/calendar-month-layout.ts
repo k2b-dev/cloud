@@ -126,6 +126,78 @@ export const fitMonthWeek = <T>(layout: MonthWeekLayout<T>, capacity: number): M
   return { bars, cells };
 };
 
-/** How many rows of `lane` height with `gap` between them fit into `height`. */
-export const monthLaneCapacity = (height: number, lane: number, gap: number): number =>
-  lane > 0 && height > 0 ? Math.max(0, Math.floor((height + gap) / (lane + gap))) : 0;
+/** Lane height and gap of the month entries, in rem; the stylesheet reads both from the grid's custom properties. */
+export const MONTH_LANE_REM = 1.25;
+export const MONTH_LANE_GAP_REM = 0.125;
+/**
+ * The most rows a cell is planned for. The stylesheet holds one container query per count up to this one, at the
+ * height `monthLanesHeight` gives; a taller cell draws as this many rows.
+ */
+export const MONTH_MAX_LANES = 16;
+
+/** The height, in rem, that `rows` lanes need with their gaps: the least room a cell has when it shows that many. */
+export const monthLanesHeight = (rows: number): number => rows * MONTH_LANE_REM + Math.max(0, rows - 1) * MONTH_LANE_GAP_REM;
+
+/** Custom properties of one drawn piece: per row count where it differs from all rows, hidden or on another row. */
+export type MonthStyle = Record<string, string>;
+
+export type MonthWeekPlan<T> = {
+  /** Every bar of the row in its lane (`--k2b-month-row`), hidden for the row counts where it does not fit. */
+  bars: (MonthBar<T> & { style: MonthStyle })[];
+  cells: {
+    singles: { item: T; style: MonthStyle }[];
+    /** "+N" for the row counts that need it: its row, and one count per group of row counts with the same N. */
+    more: { style: MonthStyle; counts: { count: number; style: MonthStyle }[] } | null;
+  }[];
+};
+
+/**
+ * Plans a week row for every row count a cell can have, so the server's picture is final: the stylesheet picks the
+ * row count from the cell's own height with container queries, and nothing is measured. Each piece is drawn once; for
+ * a row count with fewer rows than all entries need, `fitMonthWeek` decides, and the piece carries
+ * `--k2b-month-d{n}` (its display) and `--k2b-month-r{n}` (its row) where that differs from drawing every entry.
+ * "+N" is hidden unless such a count needs it, and its text for row count n carries `--k2b-month-n{n}`.
+ */
+export const planMonthWeek = <T>(layout: MonthWeekLayout<T>): MonthWeekPlan<T> => {
+  const top = layout.singles.map((_, day) =>
+    layout.bars.reduce((rows, bar) => (bar.startColumn <= day && day <= bar.endColumn ? Math.max(rows, bar.lane + 1) : rows), 0),
+  );
+  const needed = Math.max(0, ...layout.singles.map((singles, day) => top[day]! + singles.length));
+  // From `needed` rows on every entry fits in its place; the last query holds for every taller cell.
+  const fits = Array.from({ length: Math.min(needed, MONTH_MAX_LANES + 1) }, (_, rows) => fitMonthWeek(layout, rows));
+  const bars = layout.bars.map((bar) => {
+    const style: MonthStyle = { "--k2b-month-row": String(bar.lane) };
+    fits.forEach((fit, rows) => {
+      if (!fit.bars.includes(bar)) style[`--k2b-month-d${rows}`] = "none";
+    });
+    return { ...bar, style };
+  });
+  const cells = layout.singles.map((singles, day) => {
+    const planned = singles.map((item, index) => {
+      const row = top[day]! + index;
+      const style: MonthStyle = { "--k2b-month-row": String(row) };
+      fits.forEach((fit, rows) => {
+        const cell = fit.cells[day]!;
+        if (index >= cell.shown.length) style[`--k2b-month-d${rows}`] = "none";
+        else if (cell.top + index !== row) style[`--k2b-month-r${rows}`] = String(cell.top + index);
+      });
+      return { item, style };
+    });
+    const style: MonthStyle = {};
+    const counts = new Map<number, MonthStyle>();
+    fits.forEach((fit, rows) => {
+      const cell = fit.cells[day]!;
+      if (cell.hidden === 0 || rows === 0) return;
+      style[`--k2b-month-d${rows}`] = "flex";
+      style[`--k2b-month-r${rows}`] = String(cell.top + cell.shown.length);
+      const count = counts.get(cell.hidden) ?? {};
+      count[`--k2b-month-n${rows}`] = "contents";
+      counts.set(cell.hidden, count);
+    });
+    return {
+      singles: planned,
+      more: counts.size ? { style, counts: [...counts].map(([count, countStyle]) => ({ count, style: countStyle })) } : null,
+    };
+  });
+  return { bars, cells };
+};

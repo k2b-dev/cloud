@@ -8,7 +8,9 @@ import {
   CodeCheckResultSchema,
   type CodeTestExecution,
   type CodeTestLimits,
+  type CodeTestResult,
   CodeTestResultSchema,
+  checkCodePage,
 } from "@k2b/cloud/code";
 import { notifyChatRun } from "@k2b/cloud/code/chat-run-wake";
 import {
@@ -255,7 +257,32 @@ export async function createRunnerCodeTestingHost(context: CodeContext, version?
         version,
       );
       if (result.kind !== "test" && result.kind !== "simulate") throw new CodeJobError("code_job_failed");
-      return CodeTestResultSchema.parse(result.result);
+      return gateCodeTestPages(CodeTestResultSchema.parse(result.result), checkCodePage, signal);
     },
   };
+}
+
+/**
+ * Cloud's quality gate on every page a test run answered with, one page at a time: the author reads its findings
+ * beside the run before submitting the version.
+ */
+export async function gateCodeTestPages(
+  result: CodeTestResult,
+  check: typeof checkCodePage = checkCodePage,
+  signal?: AbortSignal,
+): Promise<CodeTestResult> {
+  const cases = [];
+  for (const item of result.cases) {
+    const runs = [];
+    for (const run of item.runs) {
+      const value = run.value;
+      const page =
+        value && typeof value === "object" && !Array.isArray(value) && value.kind === "html" && typeof value.body === "string"
+          ? { findings: await check(value.body, signal) }
+          : undefined;
+      runs.push(page ? { ...run, page } : run);
+    }
+    cases.push({ ...item, runs });
+  }
+  return { ...result, cases };
 }

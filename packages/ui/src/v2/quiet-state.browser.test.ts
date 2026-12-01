@@ -5,9 +5,11 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-quiet-state.client";
+import { measureV2Layout } from "./testing";
 
-// A quiet state (`Chip status quiet`, test/v2-quiet-state.client.tsx): the dot in the colour of its state and the word
-// in the ink of the text, without the tinted round of a chip, on the same height as a chip, named by its word.
+// A quiet state (`Chip status quiet`, test/v2-quiet-state.client.tsx): the dot in the colour of its state and the word,
+// without the tinted round of a chip, on the same height as a chip, named by its word. A good state's word is in the
+// ink of the text; a delay or a fault colours its word too, in 500 (the My work mockup's urgency, XP #4711).
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
@@ -40,20 +42,31 @@ const withPage = async (width: number, run: (page: Page) => Promise<void>) => {
   }
 };
 
-for (const width of [1440, 390])
-  test(`at ${width}: a quiet state is its coloured dot and its word in the ink of the text, as high as a chip`, async () => {
+for (const width of [1440, 1024, 390])
+  test(`at ${width}: a quiet state is its coloured dot and its word, in the state's ink when it needs a look, as high as a chip`, async () => {
     await withPage(width, async (page) => {
       const found = await page.evaluate(() => {
         const ink = getComputedStyle(document.querySelector(".k2-row-l1")!).color;
         const chips = [...document.querySelectorAll('[data-k2-part="Chip"]')];
+        const tone = (name: string) => {
+          const probe = document.createElement("span");
+          probe.style.color = `var(${name})`;
+          document.body.append(probe);
+          const colour = getComputedStyle(probe).color;
+          probe.remove();
+          return colour;
+        };
         return {
           ink,
+          warn: tone("--k2-warn-ink"),
+          bad: tone("--k2-bad"),
           states: chips.map((chip) => {
             const style = getComputedStyle(chip);
             return {
               word: chip.textContent,
               background: style.backgroundColor,
               color: style.color,
+              weight: style.fontWeight,
               dot: getComputedStyle(chip.querySelector(".k2-dot")!).backgroundColor,
               height: Math.round(chip.getBoundingClientRect().height),
             };
@@ -61,13 +74,18 @@ for (const width of [1440, 390])
         };
       });
       const [aktiv, verzug, gestoppt, loud] = found.states;
-      // the colour only on the dot, in the tone of the state
+      // the dot in the tone of the state
       expect([aktiv!.dot, verzug!.dot, gestoppt!.dot]).toEqual(["rgb(16, 185, 129)", "rgb(245, 158, 11)", "rgb(239, 68, 68)"]);
       for (const quiet of [aktiv!, verzug!, gestoppt!]) {
         expect(quiet.background).toBe("rgba(0, 0, 0, 0)");
-        expect(quiet.color).toBe(found.ink);
         expect(quiet.height).toBe(loud!.height);
       }
+      // a good state stays quiet: its word in the ink of the text; a state that needs a look (an urgency, a delay)
+      // says it in its word too, medium, as the approved lists draw "● Urgent"
+      expect([aktiv!.color, aktiv!.weight]).toEqual([found.ink, "400"]);
+      expect([verzug!.color, verzug!.weight]).toEqual([found.warn, "500"]);
+      expect([gestoppt!.color, gestoppt!.weight]).toEqual([found.bad, "500"]);
+      expect(found.warn).not.toBe(found.ink);
       // the full chip beside them keeps its tinted round
       expect(loud!.background).not.toBe("rgba(0, 0, 0, 0)");
       // the word carries the meaning: the dot says nothing of its own
@@ -77,5 +95,6 @@ for (const width of [1440, 390])
           .locator('[data-k2-part="Chip"][data-quiet] .k2-dot')
           .evaluateAll((dots) => dots.map((dot) => dot.getAttribute("aria-label"))),
       ).toEqual([null, null, null]);
+      expect((await measureV2Layout(page)).problems).toEqual([]);
     });
   });

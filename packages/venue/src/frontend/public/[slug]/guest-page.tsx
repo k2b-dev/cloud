@@ -1,17 +1,19 @@
-import { Bar, Button, Canvas, Cover, Empty, Pane, Prose, pageAccent, RecordHead, useLocale, Workspace } from "@k2b/ui/v2";
-import { type JSX, Show } from "solid-js";
+import type { MinimalLayoutProps } from "@k2b/cloud/ssr";
+import { Button, Prose, useLocale } from "@k2b/ui/v2";
+import type { JSX } from "solid-js";
 import type { PublicStatus, PublicWindow } from "../../../contracts";
 import { type VenueMessages, venueMessages } from "../../../messages";
 import { formatClockRange, formatVenueTime } from "../../../time-format";
-import { GuestBody, type Hero, type PhoneFormat } from "./guest-page.port";
+import { GuestBody, GuestGone, guestHasSide, type Hero, type PhoneFormat } from "./guest-page.port";
 
 /**
- * The venue's page for guests without an account, ported from the approved mockup (cloud-dev/w5-rest v1, MOCKUP-PORT
- * STANDARD): the venue's sign and name with "Rate" as the one task, the banner, the hero that says now in one statement
- * ("Open until 15:00") with what comes next, the venue's sections in the admin's order, and beside them the week's
- * hours on one scale and the changed hours of the next 30 days. @k2b/ui gives the frame (Workspace accent, head, Cover);
- * the content is the mockup's own markup in a Canvas (`guest-page.port.tsx`). It renders on the server only: reading
- * needs no script.
+ * The venue's page for guests without an account, ported from the approved mockup (cloud-dev/core-besucherseiten-v2
+ * v3, motif 26, MOCKUP-PORT STANDARD). It stands in the Empfang frame (`MinimalLayout reception`): the venue's plate on
+ * top (its sign in its colour, its name and "Rate" as the one task, see `guestReception`), the content in one wide
+ * column, the operator quiet in the footer. The content is the mockup's own markup (`guest-page.port.tsx`): the status
+ * that says now in one statement ("Open until 15:00") with what comes next, the description and the venue's sections in
+ * the admin's order, and beside them the week's hours on one scale, the changed hours of the next 30 days and the
+ * links. It renders on the server only: reading needs no script.
  */
 
 /** The end of a window as the venue's clock says it: the midnight that ends a day is `24:00`, as in the week's hours. */
@@ -115,88 +117,77 @@ export const heroOf = (status: PublicStatus, t: VenueMessages, locale: string): 
  */
 export const venueIconName = (icon: string) => icon.match(/(?:^|\s)ti-([a-z0-9-]+)(?:\s|$)/)?.[1] ?? "building-carousel";
 
-/** The venue's sign and name, and its one task. */
-export const Head = (props: { status: PublicStatus; feedbackUrl?: string; t: VenueMessages }) => (
-  <Bar
-    start={
-      // a place leads with its square mark: its logo, or its icon on its colour; a long name takes two lines on the phone
-      <RecordHead
-        name={props.status.venue.name}
-        wrap
-        mark={{
-          icon: venueIconName(props.status.venue.icon),
-          color: props.status.venue.accentColor,
-          image: props.status.venue.logoBase64 ?? undefined,
-        }}
-      />
-    }
-    end={
-      <Show when={props.feedbackUrl}>
-        {(href) => (
-          <Button variant="primary" href={href()} keep>
-            {props.t.guestRate}
-          </Button>
-        )}
-      </Show>
-    }
-  />
-);
+type Reception = NonNullable<MinimalLayoutProps["reception"]>;
+type Plate = NonNullable<Reception["plate"]>;
+
+/** The venue's own plate in the Empfang frame: its sign (its logo, or its icon on its colour) and its name. */
+const venuePlate = (status: PublicStatus): Plate => ({
+  name: status.venue.name,
+  mark: {
+    icon: venueIconName(status.venue.icon),
+    image: status.venue.logoBase64 ?? undefined,
+    color: status.venue.accentColor || undefined,
+  },
+});
+
+/**
+ * The frame of the guest page (`MinimalLayout reception`): the venue's plate with "Rate" as the page's one primary
+ * while the venue takes feedback, in the wide column while the side has the week, changed hours or links beside the
+ * content, else in the document column, so a wide column never stands with an empty half. An unknown venue gets the
+ * operator's plate and the narrow column of the page that reveals nothing.
+ */
+export const guestReception = (status: PublicStatus | null, feedbackUrl: string, t: VenueMessages): Reception =>
+  status
+    ? {
+        width: guestHasSide(status) ? "wide" : "document",
+        plate: {
+          ...venuePlate(status),
+          ...(status.venue.feedbackEnabled ? { action: { label: t.guestRate, href: feedbackUrl, icon: "star" } } : {}),
+        },
+      }
+    : { width: "form" };
+
+/**
+ * The frame of the feedback page: the venue's plate with the state of now as its quiet line ("Open until 15:00"), in
+ * the form's column; an unknown venue gets the operator's plate.
+ */
+export const feedbackReception = (status: PublicStatus | null, t: VenueMessages, locale: string): Reception => {
+  if (!status) return { width: "form" };
+  const hero = heroOf(status, t, locale);
+  return { width: "form", plate: { ...venuePlate(status), meta: [hero.figure, hero.beside].filter(Boolean).join(" ") } };
+};
 
 export type GuestPageProps = {
   status: PublicStatus;
-  /** Where "Rate" leads while the venue takes feedback. */
-  feedbackUrl: string;
-  /** Writes phone numbers for reading; without it they show as stored. */
+  /** Phone numbers for reading; without it they show as stored. */
   phone?: PhoneFormat;
 };
 
-/**
- * The measure the layout gives the guest page (`MinimalLayout measure`): the wide card of a page while the venue's
- * sections stand beside its hours, the narrow card of one column without them, and for the page that reveals nothing,
- * so a wide card never stands with an empty half.
- */
-export const guestMeasure = (status: PublicStatus | null): "page" | "task" => (status && status.sections.length > 0 ? "page" : "task");
-
-/**
- * The guest page of a venue: one `Workspace` in the venue's colour (`accent`; a stored value that is no hex colour
- * leaves the app's), the banner under the head, and the mockup's content in a Canvas.
- */
+/** The guest page's content in the Empfang frame's column; the venue's colour comes from the frame's plate. */
 export const GuestPage = (props: GuestPageProps): JSX.Element => {
   const locale = useLocale();
   const t = () => venueMessages.resolve([locale()]).t;
-  const status = () => props.status;
   return (
-    <Workspace
-      accent={pageAccent(status().venue.accentColor)}
-      head={<Head status={status()} feedbackUrl={status().venue.feedbackEnabled ? props.feedbackUrl : undefined} t={t()} />}
-    >
-      <Pane label={status().venue.name}>
-        {/* the venue's banner across both columns, under the head; without one nothing stands here */}
-        <Cover src={status().venue.bannerBase64 ?? undefined} alt="" />
-        <Canvas label={status().venue.name}>
-          <GuestBody
-            status={status()}
-            hero={heroOf(status(), t(), locale())}
-            t={t()}
-            locale={locale()}
-            phone={props.phone}
-            prose={(markdown) => <Prose markdown={markdown} />}
-          />
-        </Canvas>
-      </Pane>
-    </Workspace>
+    <GuestBody
+      status={props.status}
+      hero={heroOf(props.status, t(), locale())}
+      t={t()}
+      locale={locale()}
+      phone={props.phone}
+      prose={(markdown) => <Prose markdown={markdown} />}
+    />
   );
 };
 
-/** The same page for every unknown or switched-off venue, so it reveals nothing. */
+/** The same page for every unknown or switched-off venue, so it reveals nothing, with the way to Venues. */
 export const GuestUnavailable = (): JSX.Element => {
   const locale = useLocale();
   const t = () => venueMessages.resolve([locale()]).t;
   return (
-    <Workspace>
-      <Pane label={t().publicUnavailable} center>
-        <Empty icon="building-store" text={t().guestPageUnavailable} action={{ label: t().guestOpenVenues, href: "/app/venue" }} />
-      </Pane>
-    </Workspace>
+    <GuestGone
+      title={t().guestPageUnavailableTitle}
+      text={t().guestPageUnavailable}
+      action={<Button href="/app/venue">{t().guestOpenVenues}</Button>}
+    />
   );
 };

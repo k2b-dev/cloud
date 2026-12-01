@@ -33,9 +33,13 @@ The working surface of an app: one per screen.
   when a detail opens or closes; a line parts it from the columns. On the
   phone it scrolls away with the list and gives way while a detail is the
   page.
-- `primary`: the main `Action`. It floats bottom right on the phone only;
-  also put the same action as `Button variant="primary" floats` in the head
-  end, so the head lets it go on the phone (one primary per page).
+- `primary`: the `Action` that floats bottom right on the phone only (one
+  per page). Which action it is follows one rule: on a list, creating
+  something new, which also stands as `Nav primary` (an icon button beside
+  the app's name), never as a button in a head; while an object is open,
+  its main deed, which also stands as the one filled `Button
+  variant="primary" floats` in the object's head, so the head lets it go on
+  the phone.
 - children: a `Pane` or a `Pane.Split`, written as JSX inside the Workspace
   (a pane made before it, kept in a variable, is not counted).
 - `plain`: no card around the content (no surface, edge or corners, no line
@@ -119,6 +123,13 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   `back` it gives way on the phone, so the detail has one way back. A long name (a search) is cut with "…" on
   one line; the whole name stays its accessible name and its hint. A detail
   that closes in place returns the focus to the row that opened it.
+- `phone="sheet"` (with `detail` and `back`): on the phone the detail opens
+  as a sheet over what it belongs to (a note's details) instead of a page of
+  its own; that stays in sight, dimmed, with its head. The sheet starts 14 px
+  below the top with a grip and scrolls inside; a swipe down, a tap on the
+  dimmed content, Escape and the head's × (`closes`, which stays) take `back`,
+  and the focus stays inside while it is open. On a wide screen it is the
+  detail beside as before. Recipe: `detail-sheet.tsx`.
 - `ownHead`: the content brings the pane's identity head itself (a
   ported head with the item's name and facts), so the way back carries
   itself alone ("‹ Planning") and the name stands once, in that head.
@@ -235,9 +246,12 @@ The head of a page whose question is a number ("311 Serverfehler",
 "192 Konten"): `value`, `label` and `meta` (under it), `tone="app"`,
 `trend` (56 px bars beside it, `label` between `from` and `to` under
 them, `status`), `figures`
-(up to three `{ label, value, unit?, status?, link? }` at the end, a line
-between; three across on the phone without units). Only where the figure
-answers the page's question, once per screen, at the top; never decoration.
+(up to three `{ label, value, unit?, status?, link?, wide? }` at the end,
+24 px each side of a line; `wide` leaves in a pane under 1180 px; in a
+pane under 600 px the rest share equal columns under the main figure). Only where the figure answers
+the page's question, once per screen, at the top; never decoration.
+`Figures.List` (`figures`, `label`) is the figures alone, for a statement
+a ported screen draws in its `Canvas`: put it at the end of that row.
 
 ### Tiles
 
@@ -349,7 +363,10 @@ words on their text edge, never at the right: "All deliveries ›"; its
 `icon` replaces the chevron, `chevron-up` for "Show fewer"; its
 `meta` shows only in a
 `Pane side`, where the link becomes a row), `id` (an anchor for a link
-such as `/me#screen`), children. No line under
+such as `/me#screen`), `level` (its heading: `h2` on a page, under the
+page's one `h1`, and `h3` in a `Dialog`, whose title is the `h2`; pass `3`
+where a pane's own head names its thing with an `h2`, such as a details
+panel), children. No line under
 the head or between entries, one line at the end that separates it from
 what follows; the last section of a pane has nothing below it and draws
 none. The section owns that line, so a
@@ -629,8 +646,9 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
   `running` (a blue ring that turns, still for less motion: "Läuft").
   Colour stays for state only; "Pausiert" is `warn` or `open`.
   With `status`, `quiet` drops the tinted round: the dot in the colour of
-  the state and the word in the ink of the text ("● Aktiv"), on the chip's
-  height. Use it for a column of states in a dense table or list, where a
+  the state and its word, on the chip's height. A state that asks for
+  nothing keeps its word in the ink of the text ("● Aktiv"); `warn` and
+  `bad` colour their word too, in 500 ("● Dringend"). Use it for a column of states in a dense table or list, where a
   chip on every line is too loud.
 - `Progress`: `value`, `of`, `label` ("Arbeitstag 5 von 22"), `status`
   (`warn` almost full, `bad` full: the bar says it in colour too, beside the
@@ -728,7 +746,11 @@ height and line. Only the shown words are there for assistive technology.
   (13, 500) and its hint on the left, the control in a column of 300 px
   beside them, no line between settings; one column when its pane is
   narrower than 600 px (by the pane, not the window). Never stack `Field`s
-  as a settings page.
+  as a settings page. Every control of a group of settings starts on one
+  edge, and every word in it (a value, a placeholder, a chip of
+  `TagsInput`, a chosen entry, a date) stands in the row type, 13 px like
+  the name; a placeholder differs only by its quiet colour. Do not set type
+  on a control's parts: the rule `v2-field-type` reports it.
 - `Field`: `label`, `name`, `hint`, `error` (replaces the hint, marks the
   control), `optional` (one quiet word at the end of the label line: a unit
   such as "Sekunden", or "optional"), `action` (one quiet deed at the end
@@ -750,6 +772,9 @@ height and line. Only the shown words are there for assistive technology.
   scrolled or not, also over a form a `Canvas` draws; it moves nothing.
   `onSave(value)` stores and resolves with what is stored now, or nothing;
   a save that throws keeps the bar with the reason and "Erneut versuchen".
+  `saveLabel` names a save that takes a step first ("Vorschau" for a change
+  checked in a dialog); `onSave` resolves `false` when the person steps
+  back, and the draft stays as it is.
   Escape discards (it asks first when more than one change would go), and
   leaving the page with changes asks first. No footer save `Bar` beside it.
   Changes that are not fields of one form (a list of grants saved as a
@@ -821,6 +846,19 @@ height and line. Only the shown words are there for assistive technology.
   date key under `name`; text that is no date (also "2026-02-30") marks the
   field and makes the form invalid. `timeZone` says which day "heute" is
   ("UTC" by default); give the same zone on the server and in the island.
+- `TimeInput`: a time of day with the metrics of `Input`: `value` ("HH:MM"
+  on the 24-hour clock, "" for none), `onInput` ("HH:MM", "" when
+  emptied), `placeholder`, `name`, `label`, `disabled`. Typed as people
+  write it ("9", "930", "9:30", "14 Uhr", "2:30 pm"), it applies on Enter or
+  leaving the field and shows as the locale writes it; Up and Down move it
+  by `step` minutes (15) on their grid. `dayEnd` lets an end of a span take
+  "24" as the midnight that ends the day ("24:00"). Text that is no time
+  marks the field and makes the form invalid; the value stays as it was.
+- `DateTimeInput`: a moment as a day and a time side by side under one
+  label (`DateInput` and `TimeInput`, also on the phone): `value` and
+  `onInput` as "YYYY-MM-DDTHH:MM" ("" while a part is missing; the other
+  part stays), `timeZone` (which day is "heute"), `name`, `label`. The
+  field's label names the pair; "Tag" and "Uhrzeit" name its parts.
 - `DatePicker`: one month of days to pick from (a calendar grid: arrows,
   PageUp/PageDown, Home/End, Enter; the locale's month names and first day of
   the week; six weeks, so its height never changes). `value`, `onPick`,
@@ -841,7 +879,20 @@ height and line. Only the shown words are there for assistive technology.
 - `Choice`: a few visible options, one chosen: `name`, `options`, `value`,
   `label`, `onChange`, `disabled` (every option dimmed). With a `label` and no `Field` around it, it shows
   that label as a field of its own; inside a `Field` the field's label is
-  its question.
+  its question. `multiple` chooses several (boxes); `multiple inline` shows
+  a few short options as one row of 36 px chips to press, such as the days
+  of a week, a chosen one in the accent (tint and edge): each option can give a `short` form
+  ("Mo") while its `label` ("Montag") names it. The row wraps on a narrow
+  column; the chips stay checkboxes for keys, forms and assistive
+  technology.
+- `SegmentedControl`: two to five short values side by side in one frame,
+  one chosen (a format, a unit): `options: { value, label, icon? }[]`,
+  `value`, `onChange`, `name`, `label`, `disabled`. A value, never a way
+  between views (`Tabs`). One Tab stop, arrows move and choose; the chosen
+  one fills, nothing moves. As wide as its values; a `Field` names it.
+  With `href` on every option each value is a link to its own address,
+  the chosen one current (no script; reload keeps it); `wide` shares the
+  whole width in equal parts, such as the kind of account above a sign-in.
 - `Rating`: stars from 1 to 5 as one radio group: `value`, `onChange`,
   `name`, `label` (as for `Choice`), `disabled`. One Tab stop, arrows move
   and choose, Space and Enter choose; each star is named "3 von 5
@@ -1143,7 +1194,8 @@ status row above it never move.
 - `ErrorScreen`: `code`, `title`, `text`, `actions` (the primary `Button`, then
   one secondary), `foot` (a quiet invitation such as the waiting game). A page
   that could not open: the code large as an outline, alone, centred, no head;
-  stand it alone in a `Pane`.
+  stand it alone in a `Pane`. `compact` for a narrow column of words (the
+  Empfang frame): at its start, smaller, the ways out at full width.
 - `Empty`: `icon`, `text` (one sentence that says what is the matter: "Noch
   keine Einlieferung." is not "Keine Treffer mit diesem Filter."), `action`
   (the way out), `secondary` (a second, quieter way out after it, as a
@@ -1166,6 +1218,7 @@ status row above it never move.
 - `describeV2(element, { layout? })`: the text outline of a screen; see
   `seeing.md`.
 - `@k2b/ui/v2/testing`: `measureV2Layout(page)`, `describeV2Page(page)`,
-  `settled(page)` for Playwright tests; see `seeing.md`.
+  `settled(page)`, `visibleCount(locator)`, `visibleTexts(locator)` for
+  Playwright tests; see `seeing.md`.
 - Tokens for tests: `typeRoles`, `fontWeights`, `heights`, `textEdge`,
   `radii`, `hairline`, `gripTolerance`.

@@ -5,7 +5,7 @@ section: Platform services
 order: 537
 description: Use the installation's shared RSQL connection for app-owned SQLite databases.
 tags: [storage, sqlite, rsql, services]
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 # Application databases
@@ -17,7 +17,7 @@ ordinary durable domain state in Postgres; RSQL supplies object databases such
 as a Grids base or a Code database.
 
 ```ts
-import { connectRsql } from "@k2b/cloud/services/rsql";
+import { connectRsql, rsqlFailure } from "@k2b/cloud/services/rsql";
 
 // Create once after app.start(), with budgets from this application's public limits.
 const connection = connectRsql({
@@ -29,7 +29,9 @@ const connection = connectRsql({
 // In each authorized request, forward its cancellation or deadline.
 const database = await connection.database(base.id, { signal: request.signal });
 const created = await database.create(limits.databaseBytes, limits.statementMs);
-if (!created.ok && created.status !== 409) throw new Error("Database provisioning failed.");
+const failure = rsqlFailure(created);
+if (failure === "retryable") throw new Error("Database temporarily unavailable. Retry provisioning shortly.");
+if (!created.ok && failure !== "exists") throw new Error("Database provisioning failed.");
 const configured = await database.configure(limits.databaseBytes, limits.statementMs);
 if (!configured.ok) throw new Error("Database configuration failed.");
 const result = await database.query.run({ sql: "SELECT ? AS value", params: ["bound"] });
@@ -52,8 +54,19 @@ placement. Repeated access to a cached placement performs no Postgres statements
 
 `database()` resolves placement without creating a database. `create()` commits
 placement before contacting RSQL, so retry after a lost response addresses the
-same database. Creation can return 409 for an existing database; use
-`configure(bytes, timeoutMs)` to enforce the current quota before execution.
+same database. For namespace lifecycle operations (create, duplicate, import
+and delete), use `rsqlFailure(result)` to distinguish an existing database
+(`"exists"`) from temporary contention or timeouts (`"retryable"`); success and
+other failures return `null`. Only 409 with `error: "conflict"` and message
+`"namespace already exists"` means the database already exists. A 409 alone
+does not prove successful provisioning. For these lifecycle operations, retry
+namespace reservations, `database_busy` and `sql_timeout` failures shortly afterward. If an import's
+target was recreated during upload, retry the upload. A timeout can leave a
+write's outcome unknown; check that outcome before retrying the write.
+This classifier is not a query retry policy. A query that exceeds its deadline
+can need a cheaper query or a larger configured budget; repeating it unchanged
+does not resolve that limit.
+Use `configure(bytes, timeoutMs)` to enforce the current quota before execution.
 Quotas must be positive safe integers. Query timeouts must fit the connection's
 statement deadline. Namespaces use WAL, foreign keys and a busy timeout of at
 most five seconds. Removing an absent database returns RSQL's 404 result and

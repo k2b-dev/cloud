@@ -35,10 +35,12 @@ Eye path:    hero → <second> → <third>
 Identity:    owner colour <where>; data picture per row <which>
 ```
 
-### 2. Start from a recipe, not from parts
+### 2. Start from the mockup, else from a recipe, never from parts
 
-Open the recipe that is closest to your screen (see
-[recipes](recipes.md)), copy it, keep its composition and replace the data.
+A new or rebuilt screen starts from its approved mockup and is ported 1:1
+([mockups](mockups.md)). Without one, open the recipe that is closest to
+your screen (see [recipes](recipes.md)), copy it, keep its composition and
+replace the data.
 A screen assembled from single parts reads as a random first draft even
 when every part is right.
 
@@ -65,7 +67,8 @@ It is a wireframe, and not done, if any of these is true:
 - there is no hero, or there are two;
 - every row has the same weight, and no column shows data over time where
   the data exists;
-- a list row is two lines on the desktop or one line on the phone;
+- a table row is two lines on the desktop, or any row is one line on the
+  phone;
 - the open object has a plain white head without its sign and key facts;
 - half the screen is empty while there is content to show;
 - a count is the biggest text on the screen, or a heading;
@@ -142,10 +145,11 @@ figures.
 
 ### 4. Rows keep one height
 
-On the desktop a row is one line: a table row is 46 px, its name cell
-leads with the thing's 28 px mark and the name in weight 500. On the
-phone every row is two lines: the name, then its meta joined by "·", 60
-px high. Descriptions belong in the detail, not in the row.
+In a table a row is one line: 46 px, its name cell leads with the thing's
+28 px mark and the name in weight 500. A list beside its open detail (a
+queue, an inbox) shows two lines on the desktop: the name, then its meta
+joined by "·". On the phone every row is two lines, 60 px high.
+Descriptions belong in the detail, not in the row.
 
 ### 5. The open object has a tinted head
 
@@ -154,8 +158,9 @@ The object a person opened gets a head in the owner tint:
 - 14 px above, 16 px below, 20 px edge on the left, 12 px on the right;
 - its sign as a 40 px mark (radius 10 px), the name in 600 18px/24px and
   one meta line under it (12px/16px, muted);
-- three key facts as label over value: the label 12px/16px meta, the value
-  600 15px/20px, 28 px between the facts, 14 px under the name;
+- three key facts (four at most) as label over value: the label 12px/16px meta, the value
+  500 13px/20px (the row step), 28 px between the facts, 14 px under the
+  name;
 - a problem stands right there in red: its icon, one line in weight 500
   and a 12px/16px reason under it ("Liefert seit 10:40 keine Werte ·
   Zeitüberschreitung nach 15 s");
@@ -196,10 +201,10 @@ Numbers use tabular figures. A count is meta text, never a heading.
 
 ### 9. Dense, not busy
 
-- Head 56 px; a toolbar under it 44 px; a table's column head 34 px on
-  n50 with clear lines above and below.
+- Head 56 px; a toolbar under it 44 px; a table's column head 36 px
+  (`--k2-h-columns`) on n50 with clear lines above and below.
 - Detail sections: 4 px above, 14 px below, their head 40 px; facts as a
-  grid with a 116 px label column (100 px on the phone), 8 px between
+  grid with a 116 px label column (104 px on the phone), 8 px between
   rows, 16 px between label and value; feed entries 7 px above and below.
 - Text edge 20 px, 16 px on the phone.
 - More information per screen than a classic admin page, but each fact
@@ -224,8 +229,9 @@ stacked one under the other.
 
 ### 12. Large screens use the room
 
-From about 1680 px the list keeps its ideal width (about 640 px) and the
-open detail grows into two columns under its one head:
+From about 1680 px the list keeps its width (`--k2-w-list`, 432 px; up
+to about 640 px only where its rows need it) and the open detail grows into
+two columns under its one head:
 
 - left, what it is: its chart, access, technical facts;
 - right, who and what happened: people, alarms, history.
