@@ -622,7 +622,7 @@ describe("MinimalLayout reception", () => {
     }, 30_000);
 
   for (const dark of [false, true])
-    test(`${dark ? "dark" : "light"}: text contrast at the wash's strongest point`, async () => {
+    test(`${dark ? "dark" : "light"}: every text tone reads at least 4.5:1 at the wash's strongest point`, async () => {
       const tab = await browser.newPage();
       try {
         const controls = renderToString(() => [
@@ -656,10 +656,22 @@ describe("MinimalLayout reception", () => {
             return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
           };
           const wash = rgb("color-mix(in srgb, var(--k2-primary) 14%, var(--k2-surface))");
+          const footer = document.querySelector<HTMLElement>("footer[data-reception]");
+          // the quiet tone on the wash of any house colour, from black to white (a place brings its own)
+          const quiet = ["", "#000000", "#ffffff", "#facc15", "#ea580c"].map((primary) => {
+            if (primary) main.style.setProperty("--k2-primary", primary);
+            const ground = rgb("color-mix(in srgb, var(--k2-primary) 14%, var(--k2-surface))");
+            const ratio = contrast(rgb("var(--k2-subtle)"), ground);
+            main.style.removeProperty("--k2-primary");
+            return ratio;
+          });
           return {
             text: contrast(rgb("var(--k2-text)"), wash),
             text2: contrast(rgb("var(--k2-text-2)"), wash),
+            muted: contrast(rgb("var(--k2-muted)"), wash),
             subtle: contrast(rgb("var(--k2-subtle)"), wash),
+            subtleAnyHouse: Math.min(...quiet),
+            footer: footer ? contrast(rgb(getComputedStyle(footer).color), wash) : 0,
             link: contrast(rgb(getComputedStyle(main.querySelector(".k2-link")!).color), wash),
             primary: contrast(rgb("var(--k2-primary)"), wash),
             buttonInkOnWash: contrast(rgb(getComputedStyle(main.querySelector(".k2-btn")!).color), wash),
@@ -672,6 +684,10 @@ describe("MinimalLayout reception", () => {
         console.info(`RECEPTION_CONTRAST ${dark ? "dark" : "light"} ${JSON.stringify(ratios)}`);
         expect(ratios.text).toBeGreaterThanOrEqual(4.5);
         expect(ratios.text2).toBeGreaterThanOrEqual(4.5);
+        expect(ratios.muted).toBeGreaterThanOrEqual(4.5);
+        expect(ratios.subtle).toBeGreaterThanOrEqual(4.5);
+        expect(ratios.subtleAnyHouse).toBeGreaterThanOrEqual(4.5);
+        expect(ratios.footer).toBeGreaterThanOrEqual(4.5);
         expect(ratios.link).toBeGreaterThanOrEqual(4.5);
         expect(ratios.button).toBeGreaterThanOrEqual(4.5);
       } finally {
