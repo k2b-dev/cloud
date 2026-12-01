@@ -10,7 +10,7 @@ import type {} from "../../test/v2-field-type.demo";
 // finding of 30.11. on Mail's compose window: the recipients' field started further right than the subject's, and
 // label, chip, placeholder and value each had their own size. In one group of rows every control starts on one edge,
 // and every word in a control (value, placeholder, chip, chosen entry, date) stands in one type step; the names beside
-// them have that size too and one colour. Runs in Chromium and in WebKit (TEST_BROWSER=webkit).
+// them keep their label type and one colour. Runs in Chromium and in WebKit (TEST_BROWSER=webkit).
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss = "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }";
@@ -80,13 +80,14 @@ for (const width of [1440, 390]) {
       const seen = await read(page);
       // one edge: text, chips, selection and date start where the first control starts
       expect(new Set(seen.lefts).size).toBe(1);
-      // one size for every word in the controls and for the names beside them, one line for all but the placeholder
+      // Phone values use 16 px against focus zoom; labels keep 13 px. Each role keeps one type step.
+      const inside = [...Object.values(seen.values), ...Object.values(seen.placeholders)];
+      expect(new Set(inside.map((each) => each.size))).toEqual(new Set([width < 768 ? "16px" : "13px"]));
+      expect(new Set(seen.labels.map((each) => each.size))).toEqual(new Set(["13px"]));
+      // One line for all but the placeholder
       // (the browser gives a placeholder's own box the line `normal`; it stands on its input's line)
-      const all = [...seen.labels, ...Object.values(seen.values), ...Object.values(seen.placeholders)];
-      expect(new Set(all.map((each) => each.size))).toEqual(new Set([seen.values.text.size]));
       expect(new Set([...seen.labels, ...Object.values(seen.values)].map((each) => each.line))).toEqual(new Set([seen.values.text.line]));
       // values and placeholders: one weight; a chip and a chosen entry read as typed text, in its colour
-      const inside = [...Object.values(seen.values), ...Object.values(seen.placeholders)];
       expect(new Set(inside.map((each) => each.weight)).size).toBe(1);
       expect(new Set(Object.values(seen.values).map((each) => each.color)).size).toBe(1);
       // a placeholder differs only by its quiet colour, the same in every control
