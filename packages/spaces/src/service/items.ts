@@ -3457,7 +3457,11 @@ export const readCalendarSourcePage = async (params: {
       [],
       0,
     );
-  const singleRows = rows.filter((row) => row.part === "single");
+  // The outer join and UNION ALL keep no order, so the singles are put back in the statement's `(at, short ID)` order
+  // (code units, as `COLLATE "C"`) before the page drops its extra row: the cursor is the page's last position.
+  const singleRows = rows
+    .filter((row) => row.part === "single")
+    .sort((a, b) => (a.at?.getTime() ?? 0) - (b.at?.getTime() ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const seriesRows = rows.filter((row) => row.part === "series");
   if (seriesRows.length > MAX_OCCURRENCE_LOOKUP_STEPS) {
     throw new CalendarReadLimitError("Calendar source limit exceeded; narrow the date range or select one Space.");

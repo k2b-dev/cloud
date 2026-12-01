@@ -12,3 +12,9 @@
 - **Guard:** `calendar-source-week.integration.test.ts` reads a 100-Space week of 4,004 entries through Core's
   `readCalendarEvents` within the page's deadline and pins one statement per page. The page test's stand-in
   follows every page, and its pin counts one statement per source page.
+- **Second error class:** The new one-statement page sorted its single items in a CTE, then joined and appended
+  them in the outer `SELECT`, and cut the extra row and took the cursor from the rows as they came. Postgres keeps
+  no order through an outer join or `UNION ALL`, so on some plans a page cut the wrong row and its cursor skipped
+  meetings at the start of the period. It showed only as a props size that changed from one run to the next.
+- **Guard:** The page sorts the rows into the statement's `(at, short ID)` order before it cuts and takes the
+  cursor. The page test pins the worst calendar's props to the byte, so a lost entry turns it red.

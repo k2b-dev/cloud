@@ -288,7 +288,7 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     day: 674_539,
     "list with item": 137_265,
     settings: 31_571,
-    calendar: 835_238,
+    calendar: 840_552,
     admin: 73_787,
   },
 };
