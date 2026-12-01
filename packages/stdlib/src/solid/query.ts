@@ -1,4 +1,4 @@
-import { type Accessor, batch, createEffect, createSignal, getOwner, onCleanup, onMount } from "solid-js";
+import { type Accessor, batch, createEffect, createSignal, getOwner, onCleanup, onMount, untrack } from "solid-js";
 
 type QueryCauseType = "source" | "refresh" | "invalidate";
 
@@ -518,18 +518,20 @@ const createInfinite = <TSource, TPage, TCursor, TInvalidation = void>(
   let cancelLoadMore = () => {};
   let kernel!: QueryKernel<TSource, InfiniteSnapshot<TPage, TCursor>, TInvalidation>;
 
-  // Zero initial pages carry no first page, so the query loads it like without initial data.
-  const initialPages = options.initial?.pages ?? [];
-  const initial =
-    options.initial && initialPages.length > 0
-      ? {
-          source: options.initial.source,
-          data: (): InfiniteSnapshot<TPage, TCursor> => ({
-            pages: [...initialPages],
-            nextCursor: normalizedCursor(options.getNextCursor(initialPages.at(-1)!)),
-          }),
-        }
-      : undefined;
+  // Zero initial pages carry no first page, so the query loads it like without initial data. Read once, untracked:
+  // a getter on `initial` must not subscribe a surrounding computation.
+  const initial = untrack(() => {
+    const given = options.initial;
+    if (!given || given.pages.length === 0) return undefined;
+    const pages = [...given.pages];
+    return {
+      source: given.source,
+      data: (): InfiniteSnapshot<TPage, TCursor> => ({
+        pages,
+        nextCursor: normalizedCursor(options.getNextCursor(pages.at(-1)!)),
+      }),
+    };
+  });
 
   kernel = createKernel<TSource, InfiniteSnapshot<TPage, TCursor>, TInvalidation>({
     source: options.source,
