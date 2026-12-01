@@ -167,7 +167,7 @@ Authorization for a particular item belongs in the service. See
 Cloud app servers and the gateway close connections after 10 seconds without
 traffic. After reading and validating the body, a handler that needs more time
 can call `setRequestTimeout(c, seconds)` from `@k2b/cloud/server`. Each call
-restarts the idle timer. Only integer values from 1 to 240 are accepted; other
+restarts the idle timer. Only integer values from 0 to 240 are accepted; other
 values throw `RangeError`. The 240-second maximum matches how long the gateway
 waits for an app's response headers. It stays below Bun's limit of 255 seconds
 per connection, so the gateway can still answer a timed-out upstream with 502.
@@ -181,6 +181,13 @@ and `REQUEST_IDLE_TIMEOUT_MAX_SECONDS` (240), are public server exports.
 The helper does nothing outside Bun's HTTP server, such as in `app.request()`
 tests. Prefer streaming with regular traffic or a background job for longer
 work.
+
+For a response stream with its own abort deadline, `setRequestTimeout(c, 0)`
+disables the connection-idle timer. Restore `REQUEST_IDLE_TIMEOUT_SECONDS`
+when the stream ends, errors or is cancelled, so a keep-alive connection
+returns to the normal timeout. This changes the app-server connection; an
+external proxy can still apply its own idle timeout. Hosted Code downloads
+also suspend the gateway timer while their admitted run remains active.
 
 ## Export the final router type
 

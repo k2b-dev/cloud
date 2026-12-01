@@ -24,7 +24,7 @@ export const assistantMessages = i18n.define({
       authoringContinueFailed: "Could not continue. Try again.",
       skillCodeAuthoringTitle: "code-authoring",
       skillCodeAuthoringDescription:
-        "Build or change lasting Cloud Code. Use for automations that react to events at readable places across apps or incoming mail, run on a schedule or once, use AI, deliver results to a Gustav chat, or pass mail attachments and files to another app, and for Code pages with forms, key figures, tables and charts. Rebuild exported Mail rules or Assistant routines as reviewed candidates. Covers code.ts and code.tsx, app.on, app.schedule, app.get/post, c.page, checking, fictional tests, simulation and submitting a version with its required approval or switch-on step. One-off analysis or exports in this chat use assistant-code-mode and code_run.",
+        "Build or change lasting Cloud Code. Use for automations that react to events at readable places across apps or incoming mail, run on a schedule or once, use AI, deliver results to a Gustav chat, or pass mail attachments and files to another app, and for Code pages with forms, key figures, tables and charts. Rebuild exported Mail rules or Assistant routines as reviewed candidates. Covers code.ts, app.on, app.schedule, app.get/post, html pages with the kit and the cloud bridge, checking, fictional tests, simulation and submitting a version with its required approval or switch-on step. One-off analysis or exports in this chat use assistant-code-mode and code_run.",
       skillCodeModeTitle: "assistant-code-mode",
       skillCodeModeDescription:
         "Analyze files, transform data, create native chat views, generate documents and combine discovered Cloud capabilities with one-off runner scripts. For lasting Code and schedules use code-authoring. For plain arithmetic or date offsets, use calculate.",
@@ -214,7 +214,7 @@ export const assistantMessages = i18n.define({
       waitingForYou: "Waiting for you",
       waitingStatus: ({ count }: { count: number }) => (count === 0 ? "nothing waiting" : `${count.toLocaleString("en")} waiting`),
       runs: "Runs",
-      myCode: "My apps & automations",
+      myCode: "Code",
       codeNoRun: "No run yet",
       codeNextRun: ({ when }: { when: string }) => `next run ${when}`,
       codeAutomationCount: ({ count }: { count: number }) => (count === 1 ? "1 automation" : `${count} automations`),
@@ -522,7 +522,7 @@ export const assistantMessages = i18n.define({
       waitingForYou: "Wartet auf dich",
       waitingStatus: ({ count }) => (count === 0 ? "nichts offen" : `${count.toLocaleString("de")} offen`),
       runs: "Läufe",
-      myCode: "Meine Apps & Automationen",
+      myCode: "Code",
       codeNoRun: "Noch kein Lauf",
       codeNextRun: ({ when }) => `nächster Lauf ${when}`,
       codeAutomationCount: ({ count }) => (count === 1 ? "1 Automation" : `${count} Automationen`),

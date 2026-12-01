@@ -2,7 +2,7 @@
 // server), the filters stand as statements in a `FilterBar` above the `StatusRow`, the sort and the grouping in words in
 // its `filters`. The address holds the whole state: the server reads it with `parse`, filters its own data, and renders
 // this page; the bar writes the address and calls `onChange`, and the app loads its rows again.
-import { Bar, Button, Chip, FilterBar, Input, ListOrder, Pane, StatusRow, Table, Tabs, Workspace } from "@k2b/ui/v2";
+import { Bar, Chip, FilterBar, Input, ListOrder, Nav, Pane, StatusRow, Table, Tabs, Workspace } from "@k2b/ui/v2";
 import { defineListQuery, field, type ListQueryStateOf, type LookupItem } from "@k2b/ui/v2/list-query";
 import { createSignal } from "solid-js";
 
@@ -65,6 +65,21 @@ export default function FilteredOrders(props: Props) {
   );
   return (
     <Workspace
+      sidebar={
+        <Nav
+          title="Werkstatt"
+          icon="hammer"
+          primary={{ label: "Auftrag", icon: "plus" }}
+          groups={[
+            {
+              items: [
+                { label: "Aufträge", icon: "clipboard-list", current: true, count: 34 },
+                { label: "Kunden", icon: "users" },
+              ],
+            },
+          ]}
+        />
+      }
       head={
         <Bar
           start={
@@ -79,9 +94,6 @@ export default function FilteredOrders(props: Props) {
           end={
             <>
               <Input type="search" icon="search" label="Auftrag oder Kunde" placeholder="Auftrag oder Kunde" />
-              <Button variant="primary" floats icon="plus">
-                Auftrag
-              </Button>
             </>
           }
         />

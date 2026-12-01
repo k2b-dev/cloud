@@ -77,8 +77,10 @@ export const DatevHeaderSchema = z
       issue(["periodEnd"], "The posting period must lie within one fiscal year.");
   });
 
-export const DatevBatchSchema = DatevHeaderSchema.safeExtend({
+export const DatevCsvHeaderSchema = DatevHeaderSchema.safeExtend({
   createdAt: datevTimestamp,
+});
+export const DatevBatchSchema = DatevCsvHeaderSchema.safeExtend({
   rows: z.array(DatevPostingSchema).min(1),
 }).superRefine((input, ctx) => {
   const issue = (path: (string | number)[], message: string) => ctx.addIssue({ code: "custom", path, message });

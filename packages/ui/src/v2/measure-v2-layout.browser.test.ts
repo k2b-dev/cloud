@@ -277,6 +277,41 @@ describe("measureV2Layout", () => {
   );
 
   test(
+    "green: a head pulled one pixel up over the line of the row before it shows only its own line (ListGroup)",
+    async () => {
+      const page = await open(
+        columns(
+          '<div class="row">Row</div><div class="row" style="margin-top:-1px;border-top:var(--k2-hairline);border-bottom:0;background:var(--k2-surface)">Head</div><div class="row" style="border-bottom:0">Row</div>',
+        ),
+      );
+      try {
+        expect((await measureV2Layout(page)).double).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "red at DPR 2: two lines 0.2 px apart raster side by side into one 2 px stripe",
+    async () => {
+      const line = (top: string) => `<div style="position:absolute;top:${top};left:0;right:0;border-top:var(--k2-hairline)"></div>`;
+      const page = await open(columns(`<div style="position:relative;height:60px">${line("20.4px")}${line("20.6px")}</div>`), {
+        scale: 2,
+      });
+      try {
+        expect((await measureV2Layout(page)).double).toEqual([
+          expect.stringMatching(/^double line: div border-top and div border-top at /),
+        ]);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
     "red: a pseudo line whose stand-in would change a :last-child neighbour is reported, not measured as a false double line",
     async () => {
       const page = await open(
@@ -540,6 +575,27 @@ describe("measureV2Layout", () => {
       } finally {
         await green.close();
         await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "the outline looks through a wrapper without a box (an island) and passes over a form that draws nothing; a plain box stays a problem",
+    async () => {
+      const pane = (inner: string) =>
+        `<section class="k2-pane" data-k2-part="Pane" aria-label="Anmelden"><div class="k2-scroll">${inner}</div></section>`;
+      const band = '<section class="k2-band" data-k2-part="Band"><span class="k2-text" data-k2-part="Text">Mia</span></section>';
+      const island = await open(pane(`<solid-island style="display:contents"><form id="f" hidden></form>${band}</solid-island>`));
+      const plain = await open(pane(`<div>${band}</div>`));
+      try {
+        const clean = await describeV2Page(island);
+        expect(clean.includes("Problems (") ? clean : "").toBe("");
+        expect(clean).toContain("Band");
+        expect(await describeV2Page(plain)).toContain("plain <div> in Pane");
+      } finally {
+        await island.close();
+        await plain.close();
       }
     },
     TEST_TIMEOUT,
@@ -1058,6 +1114,41 @@ describe("measureV2Layout", () => {
         expect(runs).toEqual([
           expect.stringMatching(/^\[data-probe="shifted"\] "Protokoll\S*" runs \d+ px out of/),
           expect.stringMatching(/^\[data-probe="wide"\] "Alle · Fehler[^"]*" runs \d+ px out of/),
+        ]);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  // Rule 4f: two things in sight over each other. An empty spacer over a part of a filter bar's end hides nothing (W3
+  // #4671 on Spaces: `span.k2-fbar-gap ""` over the chip "Urgent"); a control over it does ("Ansicht" over the count).
+  test(
+    "red: a control over a part of the bar's end lies over it; green: an empty spacer over it does not",
+    async () => {
+      const tail = (over: string) =>
+        `<div style="padding:8px var(--k2-edge)"><div class="k2-fbar-tail" style="position:relative; display:flex; justify-content:flex-start; gap:4px; width:200px"><span class="k2-fbar-results k2-t-meta">41 offen</span>${over}</div></div>`;
+      const page = await open(
+        columns(
+          tail('<span class="k2-fbar-gap" style="display:block; position:absolute; left:0; top:0; width:80px; height:20px"></span>') +
+            tail('<button class="k2-btn" data-probe="over" style="position:absolute; left:0; top:0">Ansicht</button>') +
+            // a tab wrapped under its line, where the line's box cuts it away, over a button of the row below: nothing
+            // shows over the button (#4671 gate: Accounts at 390)
+            '<div style="position:relative; height:80px"><nav style="height:32px; overflow:hidden; display:flex; flex-wrap:wrap; width:120px"><a class="k2-tab" href="#a" style="width:110px; height:32px">Alle</a><a class="k2-tab" href="#b" style="width:110px; height:32px">Agenten</a></nav><button class="k2-btn" style="position:absolute; left:0; top:34px">Name</button></div>' +
+            // tools that stand over content that rests (`inert`, an arranged Board's tile): no one can press what lies
+            // under them (#4671 gate)
+            '<div style="position:relative; height:60px"><div inert><a class="k2-btn" href="#p">Prüfen</a></div><div style="position:absolute; inset:0 0 auto 0"><button class="k2-btn" aria-label="Entfernen">×</button></div></div>',
+        ),
+      );
+      try {
+        const over = (await measureV2Layout(page)).problems.filter((line) => line.includes("lie over each other"));
+        // the button only; the empty spacer over the first count, the tab cut away below its line and the tools over
+        // content that rests say nothing
+        expect(over).toEqual([
+          expect.stringMatching(
+            /^span\.k2-fbar-results\S* "41 offen" and \[data-probe="over"\] "Ansicht" lie over each other by [\d.]+ px$/,
+          ),
         ]);
       } finally {
         await page.close();

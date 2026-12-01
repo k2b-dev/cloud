@@ -209,7 +209,9 @@ export default function TaskTray(props: Props) {
                       <div class={`min-w-0 ${collapsing() ? "overflow-hidden" : ""}`}>
                         <div class="flex h-7 min-w-0 max-w-72 items-center gap-1.5 rounded-full bg-[var(--ui-surface-muted)] px-2.5 text-xs">
                           <Show when={props.canCheck && !blocked()}>
+                            {/* The field shrinks like any flex item; a long title would squeeze it under its box. */}
                             <Checkbox
+                              class="shrink-0"
                               aria-label={`${t.markComplete}: ${item.title}`}
                               value={shownDone(item)}
                               onValueChange={(completed) => void toggle(item, completed)}

@@ -217,6 +217,37 @@ Import the page from its own entry, `@k2b/cloud/ssr/code-page`, so other
 islands do not load its schemas. `loadCodePage` reads the tab and selection from the URL (`?tab=runs&run=<id>`,
 `?tab=secrets&secret=<name>`, `?tab=versions&version=<id>`), so reload, back and shared links keep the view.
 
+## Show Code as a project on UI v2
+
+A page on UI v2 renders the same data with `CodeProject` from
+`@k2b/cloud/ssr/code-project`. It shows the Code like a small repository: a
+tinted head with the name, four facts (automations, version, whose rights it
+runs with, last run) and the tabs **Overview**, **Runs** and **Files**. Files
+appear only for people who may change the Code. Put it in a `Canvas` that fills
+its pane; on **Runs** and **Files** the head stays and the list, the chosen
+run, the tree and the file scroll in themselves.
+
+```tsx
+import type { CodePageData } from "@k2b/cloud/ssr/code-page";
+import CodeProject from "@k2b/cloud/ssr/code-project";
+import { Canvas, Pane } from "@k2b/ui/v2";
+
+export default function StoreCodeV2(props: { code: CodePageData }) {
+  return (
+    <Pane label={props.code.owner.title}>
+      <Canvas label={props.code.owner.title} height="fill">
+        <CodeProject data={props.code} />
+      </Canvas>
+    </Pane>
+  );
+}
+```
+
+The view keeps the deeds of `CodePage`: switching on a waiting version,
+running an automation now, pausing and resuming, and the versions and secrets,
+which open from **…**. It uses the same addresses (`?tab=runs&run=<id>`,
+`?filter=failed`, `?tab=code&file=<path>&compare=<id>`).
+
 ## Say where the page lives
 
 Declare the mount so links to Code lead to it, for example from the history of

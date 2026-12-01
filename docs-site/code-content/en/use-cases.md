@@ -55,7 +55,7 @@ assignees are skipped. The chat key prevents duplicate notes for the same task
 and deadline. The executing account needs read and write access to the Space
 and membership in the team chat.
 
-Reference: [Complete Gustav template](https://github.com/k2b-dev/cloud/blob/feat/code/packages/assistant/src/skills/code-authoring/templates/task-due-tomorrow.md),
+Reference: [Complete Gustav template](https://github.com/k2b-dev/cloud/blob/main/packages/assistant/src/skills/code-authoring/templates/task-due-tomorrow.md),
 [React to resource events](/en/docs/platform/code-sdk#react-to-resource-events).
 
 ## Get a Monday report in your Gustav chat
@@ -97,14 +97,13 @@ Reference: [Schedules](/en/docs/platform/code-sdk#schedule-a-recurring-local-tim
 
 ## Give a team a form that files tasks
 
-Code pages are built from Cloud's own blocks: key figures, charts, tables,
-details and forms. Cloud draws them in light and dark, on phones, and without
-JavaScript. Every signed-in person can open a non-public route, so the Code
-decides who may use it. Here one middleware admits a workshop group for every
-route:
+Code pages are HTML with Cloud's kit: key figures, tables, forms and charts in
+Cloud's look, in light and dark and on phones. Cloud shows them in a sandboxed
+frame. Every signed-in person can open a non-public route, so the Code decides
+who may use it. Here one middleware admits a workshop group for every route:
 
-```tsx
-import { app, Field, Form, jsx, Notice, Page, spaces } from "@sdk";
+```ts
+import { app, html, spaces } from "@sdk";
 
 const space = spaces.space("Spc001"); // fictional
 const workshopGroupIds = ["grp_workshop"]; // fictional
@@ -115,26 +114,28 @@ app.use(async (c, next) => {
   return next();
 });
 
-const requestForm = (token: string, title = "", error?: string) => (
-  <Page title="Repair request" icon="ti ti-tool" color="blue">
-    <Form title="What needs fixing?" action={`/request/${token}`} submit="File request">
-      <Field.Text name="title" label="Item and problem" value={title} error={error} required />
-    </Form>
-  </Page>
-);
+const page = (body: ReturnType<typeof html>) => html`
+  <title>Repair request</title>
+  <main class="page narrow"><h1>Repair request</h1>${body}</main>
+`;
+const requestForm = (token: string, title = "", error?: string) => page(html`
+  <form method="post" action="/request/${token}" class="section">
+    <label class="field"><span>Item and problem</span>
+      <input name="title" value="${title}" required aria-invalid="${error ? "true" : "false"}">
+      ${error && html`<small class="error">${error}</small>`}
+    </label>
+    <button class="btn primary">File request</button>
+  </form>
+`);
 
-app.get("/", (c) => c.page(requestForm(crypto.randomUUID())));
+app.get("/", () => requestForm(crypto.randomUUID()));
 
 app.post("/request/:token", async (c) => {
   const token = c.req.param("token");
   const title = String((await c.req.formData()).get("title") ?? "").trim();
-  if (!title || title.length > 200) return c.page(requestForm(token, title, "Describe it in up to 200 characters."));
+  if (!title || title.length > 200) return requestForm(token, title, "Describe it in up to 200 characters.");
   await space.task.create({ title, idempotencyKey: `repair:${token}` });
-  return c.page(
-    <Page title="Repair request" icon="ti ti-tool" color="blue">
-      <Notice tone="success" title="Request filed" text="The workshop sees it in its Space." />
-    </Page>,
-  );
+  return page(html`<p class="notice" data-tone="ok">Request filed. The workshop sees it in its Space.</p>`);
 });
 
 export default app;
@@ -153,8 +154,8 @@ Reference: [Return a page](/en/docs/platform/code-sdk#return-a-page),
 A route with `{ public: true, layout: "plain" }` opens without sign-in and
 without the Cloud layout, like a form you hand out:
 
-```tsx
-app.get("/", (c) => c.page(survey()), { public: true, layout: "plain" });
+```ts
+app.get("/", () => survey(), { public: true, layout: "plain" });
 ```
 
 A public route has no visitor (`c.user` is always `null`), so it checks

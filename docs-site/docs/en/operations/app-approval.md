@@ -351,9 +351,10 @@ five seconds, pauses while it is in the background and checks again on return,
 backs off on connection errors, and stops at a terminal state. Requests have a
 30-second UI network timeout. The browser completes an approved login once,
 keeps showing that you are signed in, and visits `/auth/continue` with its
-validated local `redirectTo`. Core requests explicit first-use legal
-acceptance if needed, then follows the return URL. A newly issued session
-without acceptance cannot authorize application or API access. The PWA does
+validated local `redirectTo`. Core requests explicit legal acceptance if
+needed (first use, or a change of the documents since the last acceptance),
+then follows the return URL. A newly issued session without acceptance of the
+current documents cannot authorize application or API access. The PWA does
 not collect this acceptance. A lost completion response requires checking the session by reloading or
 starting a new request, never retrying the old completion.
 

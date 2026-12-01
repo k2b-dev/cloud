@@ -50,12 +50,22 @@ export const assistantV2Messages = i18n.define({
       waitsForYou: "waiting for you",
       runFailed: "failed",
       chatMenu: ({ title }: { title: string }) => `Actions for “${title}”`,
-      appsRunsTodayOf: ({ count }: { count: number }) =>
-        count === 1 ? "runs today, 1 app" : `runs today, ${count.toLocaleString("en")} apps`,
-      appsLastRuns: "Last runs",
-      appsRunsSummary: ({ ok, bad, total }: { ok: number; bad: number; total: number }) =>
-        total === 0 ? "No runs yet" : `Last ${total} runs: ${ok} succeeded, ${bad} failed`,
-      appsLoading: "Loading apps …",
+      codeProjects: ({ count, more }: { count: number; more: boolean }) =>
+        more
+          ? `${count.toLocaleString("en")}+ Code projects`
+          : count === 1
+            ? "1 Code project"
+            : `${count.toLocaleString("en")} Code projects`,
+      codeColumnProject: "Project",
+      codeColumnLast: "Last run",
+      codeColumnPages: "Pages",
+      codeGroupMine: "Your Code",
+      codeStateOn: "On",
+      codeEmptyTitle: "No Code yet.",
+      codeEmptyText: "Tell Gustav what should happen for you regularly or which page you need. Gustav writes the Code, you switch it on.",
+      codeExample1: "Summarise my open offers every Monday",
+      codeExample2: "File invoices from my mails in the folder Accounting",
+      appsLoading: "Loading Code …",
       settingsGeneral: "General",
       settingsGeneralHint: "Every member recognises the Project by its name in the sidebar.",
       settingsName: "Name",
@@ -104,6 +114,14 @@ export const assistantV2Messages = i18n.define({
       prefsUnpin: "Unpin",
       prefsDelete: "Delete …",
       prefsSaved: "Personalization settings saved",
+      aboutTitle: "About you",
+      aboutHint: "Gustav reads this in every chat, so you need not repeat yourself.",
+      aboutName: "What Gustav calls you",
+      aboutRole: "What you do",
+      aboutStyle: "How Gustav should answer",
+      aboutStyleNone: "No preference",
+      aboutStyleOf: ({ style }: { style: "short" | "balanced" | "detailed" }) =>
+        ({ short: "Short and direct", balanced: "Balanced", detailed: "In detail" })[style],
       prefsModel: "Model",
       prefsModelDefault: "Default",
       prefsModelOwn: "Own choice",
@@ -162,12 +180,23 @@ export const assistantV2Messages = i18n.define({
       waitsForYou: "wartet auf dich",
       runFailed: "fehlgeschlagen",
       chatMenu: ({ title }: { title: string }) => `Aktionen für „${title}“`,
-      appsRunsTodayOf: ({ count }: { count: number }) =>
-        count === 1 ? "Läufe heute, 1 App" : `Läufe heute, ${count.toLocaleString("de")} Apps`,
-      appsLastRuns: "Letzte Läufe",
-      appsRunsSummary: ({ ok, bad, total }: { ok: number; bad: number; total: number }) =>
-        total === 0 ? "Noch keine Läufe" : `Letzte ${total} Läufe: ${ok} erfolgreich, ${bad} fehlgeschlagen`,
-      appsLoading: "Apps werden geladen …",
+      codeProjects: ({ count, more }: { count: number; more: boolean }) =>
+        more
+          ? `${count.toLocaleString("de")}+ Code-Projekte`
+          : count === 1
+            ? "1 Code-Projekt"
+            : `${count.toLocaleString("de")} Code-Projekte`,
+      codeColumnProject: "Projekt",
+      codeColumnLast: "Letzter Lauf",
+      codeColumnPages: "Seiten",
+      codeGroupMine: "Dein Code",
+      codeStateOn: "An",
+      codeEmptyTitle: "Noch kein Code.",
+      codeEmptyText:
+        "Sag Gustav, was regelmäßig für dich passieren soll oder welche Seite du brauchst. Gustav schreibt den Code, du schaltest ihn ein.",
+      codeExample1: "Fasse mir jeden Montag meine offenen Angebote zusammen",
+      codeExample2: "Leg Rechnungen aus meinen Mails im Ordner Buchhaltung ab",
+      appsLoading: "Code wird geladen …",
       settingsGeneral: "Allgemein",
       settingsGeneralHint: "Am Namen erkennt jedes Mitglied das Projekt in der Seitenleiste wieder.",
       settingsName: "Name",
@@ -217,6 +246,14 @@ export const assistantV2Messages = i18n.define({
       prefsUnpin: "Lösen",
       prefsDelete: "Löschen …",
       prefsSaved: "Personalisierung gespeichert",
+      aboutTitle: "Über dich",
+      aboutHint: "Gustav liest das in jedem Chat, damit du dich nicht wiederholen musst.",
+      aboutName: "So nennt dich Gustav",
+      aboutRole: "Was du machst",
+      aboutStyle: "So soll Gustav antworten",
+      aboutStyleNone: "Keine Vorgabe",
+      aboutStyleOf: ({ style }: { style: "short" | "balanced" | "detailed" }) =>
+        ({ short: "Kurz und direkt", balanced: "Ausgewogen", detailed: "Ausführlich" })[style],
       prefsModel: "Modell",
       prefsModelDefault: "Standard",
       prefsModelOwn: "Eigene Wahl",

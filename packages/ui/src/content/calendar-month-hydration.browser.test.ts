@@ -25,13 +25,16 @@ const events = [
     id: "review" + index, title: "Review " + (index + 1), start: at("05", 8 + index), end: at("05", 9 + index), color: index % 2 ? "amber" : "blue",
   })),
   ...Array.from({ length: 3 }, (_, index) => ({ id: "call" + index, title: "Call " + (index + 1), start: at("10", 9 + index), end: at("10", 10 + index) })),
+  ...Array.from({ length: 4 }, (_, index) => ({ id: "sent" + index, title: "Sent " + (index + 1), start: at("12", 9 + index), end: at("12", 10 + index) })),
   { id: "fair", title: "Fair", start: "2026-11-03", end: "2026-11-06", allDay: true, color: "emerald" },
   { id: "launch", title: "Launch", start: "2026-11-11", end: "2026-11-11", allDay: true, color: "violet" },
 ];
-export function Fixture() {
+export function Fixture(props) {
   return <LocaleProvider locale="de">
     <div class="frame">
-      <Calendar view="month" date="2026-11-05" timeZone="Europe/Berlin" events={events} />
+      <Calendar view={props.view ?? "month"} date="2026-11-05" timeZone="Europe/Berlin" events={events}
+        omittedByDay={{ "2026-11-12": 16, "2026-11-13": 6, "2026-11-14": -1, "2026-11-15": 1.5, "2026-11-16": Infinity, "2026-11-17": NaN }}
+        getDateHref={(day, view) => "?view=" + view + "&date=" + day.toISOString().slice(0, 10)} />
     </div>
   </LocaleProvider>;
 }
@@ -53,7 +56,7 @@ const serverBuild = await Bun.build({
     [serverEntry]: `import { createComponent } from "solid-js";
 import { renderToString, generateHydrationScript } from "solid-js/web";
 import { Fixture } from "./calendar-month-hydration.fixture";
-export const render = () => renderToString(() => createComponent(Fixture, {}));
+export const render = (view) => renderToString(() => createComponent(Fixture, { view }));
 export const hydrationScript = generateHydrationScript();`,
   },
   target: "node",
@@ -79,7 +82,7 @@ export const hydrationScript = generateHydrationScript();`,
 if (!serverBuild.success) throw new AggregateError(serverBuild.logs, "Could not bundle the month SSR fixture");
 const modulePath = resolve(directory, "server.mjs");
 writeFileSync(modulePath, await serverBuild.outputs[0]!.text());
-const { render, hydrationScript }: { render: () => string; hydrationScript: string } = await import(modulePath);
+const { render, hydrationScript }: { render: (view: string) => string; hydrationScript: string } = await import(modulePath);
 const clientEntry = resolve(import.meta.dir, "calendar-month-hydration.client-fixture.ts");
 const clientBuild = await Bun.build({
   entrypoints: [clientEntry],
@@ -89,7 +92,7 @@ const clientBuild = await Bun.build({
     [clientEntry]: `import { createComponent } from "solid-js";
 import { hydrate } from "solid-js/web";
 import { Fixture } from "./calendar-month-hydration.fixture";
-hydrate(() => createComponent(Fixture, {}), document.getElementById("app"));
+hydrate(() => createComponent(Fixture, { view: new URLSearchParams(location.search).get("view") ?? "month" }), document.getElementById("app"));
 document.body.dataset.ready = "true";`,
   },
   plugins: [
@@ -123,7 +126,7 @@ beforeAll(async () => {
       }
       return new Response(
         `<!doctype html><html lang="de"><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><style>.frame{height:1000px;display:flex;flex-direction:column}.frame>*{flex:1;min-height:0}</style></head>
-<body class="k2b-ui" style="margin:0"><div id="app">${render()}</div>${hydrationScript}</body></html>`,
+<body class="k2b-ui" style="margin:0"><div id="app">${render(new URL(request.url).searchParams.get("view") ?? "month")}</div>${hydrationScript}</body></html>`,
         { headers: { "Content-Type": "text/html" } },
       );
     },
@@ -208,6 +211,52 @@ for (const viewport of [
         // the fair, three reviews, then "+4"
         expect(thursday.entries.map(([title]) => title)).toEqual(["Review 1", "Review 2", "Review 3"]);
       }
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+}
+
+for (const view of ["month", "mobile-month"]) {
+  test(`${view} includes host-omitted entries in visible overflow before and after hydration`, async () => {
+    const context = await browser!.newContext({
+      viewport: { width: 1440, height: 1000 },
+      reducedMotion: "reduce",
+      timezoneId: "Europe/Berlin",
+    });
+    await context.addInitScript((now: number) => {
+      const Real = Date;
+      window.Date = new Proxy(Real, {
+        construct: (target, args) => new target(...((args.length > 0 ? args : [now]) as [number])),
+        get: (target, key) => (key === "now" ? () => now : Reflect.get(target, key)),
+      });
+    }, Date.parse(NOW));
+    const page = await context.newPage();
+    const errors = pageErrors(page);
+    const overflow = async () => {
+      const day = page.locator('[data-calendar-day-key="2026-11-12"]');
+      const sent = await day.locator("[data-calendar-event]:visible").count();
+      const more = day.locator(".k2b-calendar-month__more:visible");
+      const text = (await more.innerText()).trim();
+      expect(text).toMatch(new RegExp(`^\\+${20 - sent}(?:\\s|$)`));
+      expect(sent).toBe(view === "month" ? 4 : 3);
+      const omittedOnly = page.locator('[data-calendar-day-key="2026-11-13"] .k2b-calendar-month__more:visible');
+      expect((await omittedOnly.innerText()).trim()).toMatch(/^\+6(?:\s|$)/);
+      for (const key of ["14", "15", "16", "17"]) {
+        expect(await page.locator(`[data-calendar-day-key="2026-11-${key}"] .k2b-calendar-month__more:visible`).count()).toBe(0);
+      }
+      if (view === "mobile-month") expect(await more.getAttribute("href")).toContain("view=day");
+      return { sent, text, omittedOnly: (await omittedOnly.innerText()).trim() };
+    };
+    try {
+      await page.goto(`${origin}/?view=${view}`);
+      await settled(page);
+      const server = await overflow();
+      await page.addScriptTag({ url: `${origin}/client.js` });
+      await page.waitForSelector('body[data-ready="true"]');
+      await settled(page);
+      expect(await overflow()).toEqual(server);
+      expect(errors).toEqual([]);
     } finally {
       await context.close();
     }
