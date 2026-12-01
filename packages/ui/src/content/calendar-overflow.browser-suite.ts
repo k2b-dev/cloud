@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
-import { settled } from "../../test/browser";
 import type { CalendarEvent } from "./Calendar";
 
 /** Controllable requests let both existing calendar fixtures exercise the same public loader lifecycle. */
@@ -219,14 +218,14 @@ export const testCalendarOverflow = (options: { browser: () => Browser; css: str
           expect(await events.nth(index).evaluate((event) => document.activeElement === event)).toBe(true);
         }
         expect(await events.last().getAttribute("data-overflow-id")).toBe("event-15");
-        await settled(page);
-        expect(
-          await events.last().evaluate((event) => {
-            const box = event.getBoundingClientRect();
-            const list = event.closest("ul")!.getBoundingClientRect();
-            return box.top >= list.top && box.bottom <= list.bottom + 1;
-          }),
-        ).toBe(true);
+        await page.waitForFunction(() => {
+          const event = document.querySelector(".k2b-calendar-popover:popover-open .k2b-calendar-day-list__events li:last-child [data-calendar-event]");
+          const list = event?.closest("ul");
+          if (!event || !list) return false;
+          const box = event.getBoundingClientRect();
+          const viewport = list.getBoundingClientRect();
+          return box.top >= viewport.top && box.bottom <= viewport.bottom + 1;
+        });
         await page.keyboard.press("Escape");
         await dialog(page).waitFor({ state: "hidden" });
         expect(await trigger(page).evaluate((button) => document.activeElement === button)).toBe(true);
