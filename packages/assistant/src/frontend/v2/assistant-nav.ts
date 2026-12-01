@@ -265,7 +265,7 @@ export function createAssistantNav(options: AssistantNavOptions) {
         ? [
             {
               label: t().myCode,
-              icon: "stack-2",
+              icon: "code",
               href: `${base}?code=1`,
               onNavigate: inPlace(options.openCode),
               current: view === "code",

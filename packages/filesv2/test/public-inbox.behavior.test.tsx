@@ -147,7 +147,7 @@ const settle = async (condition: () => boolean) => {
 test("public inbox terminal replay requests its Cloud receipt without a direct lease", async () => {
   const dom = createDomTestHarness();
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });
-  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.island");
+  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.port.island");
   const dispose = render(() => <PublicInbox token="public-secret" share={share} facts={[]} />, dom.root);
   cleanup = () => {
     dispose();
@@ -168,7 +168,7 @@ test("public inbox terminal replay requests its Cloud receipt without a direct l
 test("public inbox keeps its durable start key after an ambiguous commit and never aborts it", async () => {
   const dom = createDomTestHarness();
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });
-  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.island");
+  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.port.island");
   const dispose = render(() => <PublicInbox token="public-secret" share={share} facts={[]} />, dom.root);
   cleanup = () => {
     dispose();
@@ -194,7 +194,7 @@ test("public inbox keeps its durable start key after an ambiguous commit and nev
 test("a file over the inbox limit is named once and never becomes a row that could be retried", async () => {
   const dom = createDomTestHarness();
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });
-  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.island");
+  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.port.island");
   const dispose = render(() => <PublicInbox token="public-secret" share={share} facts={[]} />, dom.root);
   cleanup = () => {
     dispose();
@@ -222,7 +222,7 @@ test("public inbox keeps an open session after transient commit failure and drop
     async () => Response.json({ id: "s1", root: "cloud", size: 0, chunkSize: 8 * 1024 * 1024, state: "open", received: 0 }),
     { preconnect: nativeFetch.preconnect },
   );
-  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.island");
+  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.port.island");
   const dispose = render(() => <PublicInbox token="public-secret" share={share} facts={[]} />, dom.root);
   cleanup = () => {
     dispose();
@@ -257,7 +257,7 @@ test("an unknown inbox receipt retries its reservation without publishing a dupl
     async () => Response.json({ id: "s1", root: "cloud", size: 0, chunkSize: 8 * 1024 * 1024, state: "open", received: 0 }),
     { preconnect: nativeFetch.preconnect },
   );
-  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.island");
+  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.port.island");
   const dispose = render(() => <PublicInbox token="public-secret" share={share} facts={[]} />, dom.root);
   cleanup = () => {
     dispose();
@@ -295,7 +295,7 @@ test("an unknown inbox receipt retries its reservation without publishing a dupl
 test.each(["start", "commit"] as const)("public inbox waits for Retry-After midway through 15 files (%s)", async (phase) => {
   const dom = createDomTestHarness();
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });
-  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.island");
+  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.port.island");
   const dispose = render(() => <PublicInbox token="public-secret" share={share} facts={[]} />, dom.root);
   cleanup = () => {
     dispose();
@@ -329,7 +329,7 @@ test.each(["start", "commit"] as const)("public inbox waits for Retry-After midw
 test("public inbox shows its own rate-limit reason when Retry-After exceeds five minutes", async () => {
   const dom = createDomTestHarness();
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });
-  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.island");
+  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.port.island");
   const dispose = render(() => <PublicInbox token="public-secret" share={share} facts={[]} />, dom.root);
   cleanup = () => {
     dispose();
@@ -351,7 +351,7 @@ test("public inbox shows its own rate-limit reason when Retry-After exceeds five
 test("public inbox refreshes the received names once per batch instead of once per file", async () => {
   const dom = createDomTestHarness();
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });
-  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.island");
+  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.port.island");
   const dispose = render(() => <PublicInbox token="public-secret" share={{ ...share, showUploadNames: true }} facts={[]} />, dom.root);
   cleanup = () => {
     dispose();
@@ -375,7 +375,7 @@ test("public inbox refreshes the received names once per batch instead of once p
 test("public inbox refreshes the received names again when a batch settles during a refresh", async () => {
   const dom = createDomTestHarness();
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });
-  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.island");
+  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.port.island");
   const dispose = render(() => <PublicInbox token="public-secret" share={{ ...share, showUploadNames: true }} facts={[]} />, dom.root);
   cleanup = () => {
     dispose();

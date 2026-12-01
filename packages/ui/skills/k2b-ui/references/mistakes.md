@@ -22,6 +22,19 @@ v2 primitives own spacing and type; a class is a second way to lay out.
 Padding around a notice, a list or a toolbar is never needed: every band
 already carries the text edge and reaches both column edges.
 
+A screen ported from its mockup (MOCKUP-PORT) is the exception, by name:
+its own markup lives in a `Canvas`, and a component of it that draws the
+mockup's markup beside v2 controls is a file `*.port.tsx` (an island of one
+`*.port.island.tsx`), next to its `*.port.css`. There its own elements
+carry `class` and `classList`; it writes no `style` and puts no class on a
+v2 part, and the root of each component it exports carries `data-port`.
+Its screen places every use of it inside a `<Canvas>`; a port may place
+another port without one, as its child, in a slot or in its own file, so
+the chain starts at a Canvas (`<ItemRow> comes from the port
+ItemRow.port.tsx and stands outside a Canvas` names the break). A
+component that returns a port is placed where it is used, such as a
+visitor page in Cloud's reception frame.
+
 ### `innerHTML on <div> … use Prose`
 
 Markup brings its own classes. Reading text goes into

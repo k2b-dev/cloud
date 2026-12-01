@@ -7,7 +7,7 @@ and fix what the cheaper one finds before you pay for the next.
 | Step | Cost | Finds |
 | --- | --- | --- |
 | types | free with the build | wrong or missing props, an icon button without a name, two `Chip` kinds |
-| the layout rule (Cloud's repository checks it; elsewhere the diff) | ~1 s | `class`, `style`, spreads, `innerHTML`, stylesheets outside `Canvas`; a `Canvas` in the wrong place |
+| the layout rule (Cloud's repository checks it; elsewhere the diff) | ~1 s | `class`, `style`, spreads, `innerHTML`, stylesheets outside `Canvas`; a `Canvas` in the wrong place; a `*.port.tsx` component outside a `Canvas`, its root without `data-port`, `style` in it |
 | outline (`describeV2`) | ~30 lines of text | the structure, every text, counts, hidden parts, `Problems` |
 | layout (`measureV2Layout`) | a browser | lines short of the edge, double lines, a line inside one band or group, cut control labels, controls that stick out of their bar or pane, wrapped one-line texts, text off the four type roles, grips off their line |
 | screenshot | an image per width | everything else; only when in doubt |
@@ -60,6 +60,11 @@ for (const width of [1440, 390])
     expect((await measureV2Layout(page)).problems).toEqual([]);
   });
 ```
+
+Count and read what a person sees with `visibleCount(locator)` and
+`visibleTexts(locator)`: a Table keeps its phone rows beside its table and a
+month keeps rows for other heights, so a raw `count()` counts parts that are
+not drawn.
 
 Print the outline (`console.log(await describeV2Page(page))`) when you
 need to see the screen. With server markup and no browser (happy-dom,
