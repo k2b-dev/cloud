@@ -2397,7 +2397,27 @@ describePart("columns", "Spaces Kanban board in a browser", () => {
         });
 
         columnOrders.splice(0);
-        await page.locator('[data-spaces-kanban-column-menu="virtual:blocked"]').tap();
+        // The column stands off screen; the board snaps it in first. A v2 menu closes when its button moves, so the
+        // button is tapped once the board has come to rest, as a finger would.
+        const trigger = page.locator('[data-spaces-kanban-column-menu="virtual:blocked"] button');
+        await trigger.scrollIntoViewIfNeeded();
+        await page.evaluate(
+          () =>
+            new Promise<void>((resolve) => {
+              const board = document.querySelector('[role="region"]')!;
+              let last = board.scrollLeft;
+              let still = 0;
+              const tick = () => {
+                still = board.scrollLeft === last ? still + 1 : 0;
+                last = board.scrollLeft;
+                if (still >= 10) resolve();
+                else requestAnimationFrame(tick);
+              };
+              requestAnimationFrame(tick);
+            }),
+        );
+        await trigger.tap();
+        await page.getByRole("menuitem", { name: "Nach rechts verschieben" }).waitFor();
         await page.getByRole("menuitem", { name: "Nach rechts verschieben" }).tap();
         await page.waitForFunction(() => window.document.querySelector("[data-spaces-kanban-column-status]")?.textContent !== "");
         expect(columnOrders).toEqual([{ columnIds: ["Col001", "Col002", "blocked", "Col003", "overdue", "Col004"] }]);

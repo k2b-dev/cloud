@@ -104,11 +104,15 @@
   display: flex;
   align-items: center;
 }
-/* the places of the head's v2 buttons (fold, "+", "⋯"); the head keeps its 30 px around them */
+/* The places of the head's v2 buttons (fold, "+", "⋯"): a v2 button is 36 px, the mockup's symbols stand 24 px apart.
+   Each place takes 24 px of the row and lets its button reach 6 px past both sides, so the symbols keep the mockup's
+   rhythm and the name keeps its room. Between two buttons the later one takes the press, so each answers on its own
+   24 px as before; a hovered round never covers its neighbour's symbol (10 px inside its box). The head keeps 30 px. */
 .sp-colh .sp-ib {
   display: flex;
   align-items: center;
   height: 30px;
+  margin-inline: -6px;
 }
 /* a data colour (board-colour.port.tsx) takes no room */
 .sp-tint {
