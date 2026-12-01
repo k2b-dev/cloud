@@ -31,6 +31,8 @@ export const metaTables: string[] = [
   SEQUENCES_KEEP,
   `CREATE TRIGGER grids_audit_no_update BEFORE UPDATE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
   `CREATE TRIGGER grids_audit_no_delete BEFORE DELETE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
+  // A write names the schema version it was computed against (`expect`); after a schema change it no longer fits.
+  `CREATE TRIGGER grids_context_schema BEFORE UPDATE ON grids_context WHEN NEW.actor IS NOT NULL AND EXISTS (SELECT 1 FROM grids_meta WHERE key = 'expect') AND (SELECT value FROM grids_meta WHERE key = 'expect') IS NOT CAST(json_extract((SELECT value FROM grids_meta WHERE key = 'schema'), '$.version') AS TEXT) BEGIN SELECT RAISE(ABORT, 'grids:schema_changed'); END`,
 ];
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
@@ -99,7 +101,9 @@ export function rowRules(t: Table, row: string): { code: string; bad: string }[]
       case "date":
         out.push({
           code: "check",
-          bad: f.time ? `${c} IS NOT NULL AND ${c} IS NOT strftime('%Y-%m-%dT%H:%M:%SZ', ${c})` : `${c} IS NOT NULL AND ${c} IS NOT date(${c})`,
+          bad: f.time
+            ? `${c} IS NOT NULL AND ${c} IS NOT strftime('%Y-%m-%dT%H:%M:%SZ', ${c})`
+            : `${c} IS NOT NULL AND ${c} IS NOT date(${c})`,
         });
         break;
       case "boolean":

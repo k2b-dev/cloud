@@ -264,6 +264,19 @@ export function schemaChangeSuite(host: Host) {
       expect(await base.store.query("SELECT count(*) AS n FROM sqlite_master WHERE name = 'grids_sequences_keep'")).toEqual([{ n: 1 }]);
     });
 
+    test("a write built from an older schema is refused by the base, also from another process", async () => {
+      const { base } = await seeded();
+      const stale = await GridsBase.open(base.store, frozenClock());
+      await apply(
+        base,
+        withTables(base.schema.version, withFields(customers, [...customers.fields, { name: "phone", type: "text" }]), orders),
+      );
+      expect(await code(stale.insert(anna, "customer", { name: "Ida" }))).toBe("schema_changed");
+      expect(await code(base.insert(anna, "customer", { name: "Ida", phone: "0711" }))).toBe("ok");
+      // The marker a write leaves is gone afterwards: a schema change and the next write run as before.
+      expect(await base.store.query("SELECT count(*) AS n FROM grids_meta WHERE key = 'expect'")).toEqual([{ n: 0 }]);
+    });
+
     test("a change based on an older schema is refused", async () => {
       const { base } = await seeded();
       const stale = base.schema.version;

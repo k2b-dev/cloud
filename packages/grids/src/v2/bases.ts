@@ -317,9 +317,9 @@ export const deleteBase = async (id: string, caller: BaseCaller): Promise<Result
  */
 export const openBase = async (id: string, caller: BaseCaller, need: PermissionLevel): Promise<Result<GridsBase>> => {
   if (!UUID.test(id)) return fail(err.notFound("Base"));
-  const [row] = await sql`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid`;
-  const permission = row ? await basePermission(id, caller) : "none";
-  if (!row || permission === "none") return fail(err.notFound("Base"));
+  // One statement: a base that does not exist has no grants, so it reads as not found like one the caller may not see.
+  const permission = await basePermission(id, caller);
+  if (permission === "none") return fail(err.notFound("Base"));
   if (!hasPermission(permission, need)) return fail(err.forbidden(need === "admin" ? "This needs Manage." : "This needs Write."));
   return openEngine(id);
 };

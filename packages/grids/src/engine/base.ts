@@ -75,18 +75,27 @@ export class GridsBase {
     return this.write(GRIDS, actor, statements);
   }
 
-  /** Every write runs in one transaction that opens and closes the actor context. Grids' own statements only. */
+  /**
+   * Every write runs in one transaction that opens and closes the actor context. Grids' own statements only. It
+   * names the schema version its statements were built from: after a schema change in between, the base refuses it
+   * ("schema_changed") instead of running it against other columns.
+   */
   async write(token: typeof GRIDS, actor: Actor, statements: Statement[]) {
     if (token !== GRIDS) throw new GridsDbError("statement not allowed", "statement");
     const results = await this.store.transaction([
+      {
+        sql: "INSERT INTO grids_meta (key, value) VALUES ('expect', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        params: [String(this.schema.version)],
+      },
       {
         sql: "UPDATE grids_context SET actor = ?, now = ? WHERE id = 1",
         params: [actor.id, this.clock()],
       },
       ...statements,
       { sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" },
+      { sql: "DELETE FROM grids_meta WHERE key = 'expect'" },
     ]);
-    return results.slice(1, -1);
+    return results.slice(2, -2);
   }
 
   /** Formula fields, list sub-formulas and Summe fields, in field order. */
