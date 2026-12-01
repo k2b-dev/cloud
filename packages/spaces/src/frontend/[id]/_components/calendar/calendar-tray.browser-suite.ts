@@ -382,7 +382,7 @@ describe(`Spaces task tray in ${browserName}`, () => {
       expect(font.plexLoaded).toBe(true);
       await full.addScriptTag({ content: axeScript });
       expect(
-        await full.evaluate(
+        await full.evaluate<unknown[]>(
           "axe.run('.sp-tray').then(result => result.violations.map(({id, nodes}) => ({id, targets: nodes.map(node => node.target)})))",
         ),
       ).toEqual([]);
