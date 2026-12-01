@@ -18,7 +18,7 @@
   min-height: 34px;
   padding: 0 12px;
   border-radius: 12px;
-  color: var(--k2-n700);
+  color: var(--k2-n600);
   font-size: 12.5px;
 }
 .k2b-ui .assistant-chat-composer__column[data-v2] .k2b-chat-tasks__header:hover {
@@ -42,7 +42,7 @@
 .k2b-ui .assistant-chat-composer__column[data-v2] .k2b-chat-tasks__count {
   order: 2;
   min-width: 0;
-  color: var(--k2-n700);
+  color: var(--k2-n600);
   font-size: 12.5px;
   text-align: start;
 }
@@ -191,7 +191,7 @@
 .gq-item__text > span {
   display: block;
   overflow: hidden;
-  color: var(--k2-n900);
+  color: var(--k2-n950);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
