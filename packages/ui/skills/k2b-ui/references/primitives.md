@@ -1048,11 +1048,12 @@ screens. Compact buttons keep 28 px.
   75 %, red from 90 %); a part of its own, so a sidebar without one loads
   none of it. An item with `items` instead of `icon` and a link folds
   them away ("Mehr" with archive, bin and spam): a chevron in the symbol's
-  place, its entries one level further in. It starts open for a direct
-  current child and reopens when that child becomes current, but still
-  permits closing and does not check deeper descendants. Keep the active
-  child visible in the mockup and report this gap (look "Long navigation").
-  It remembers nothing; keep what is folded the same on each page.
+  place, its entries one level further in. It starts open for a current
+  descendant at any depth, in server markup too. A manual close lasts
+  through model refreshes until navigation makes another descendant
+  current; unrelated folds keep their visit state, with no persisted state
+  between visits. Show the active descendant in the mockup (look "Long
+  navigation"); keep what is folded the same on each page.
   A group with `tree` in place of `items` holds places in levels (the
   folders of Files, the pages of a notebook): `tree: navTree({ label, items,
   current?, expanded?, onExpandedChange?, load?, more?, loadMore? })`
