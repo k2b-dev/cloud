@@ -29,11 +29,10 @@ export const forgetRsqlNamespace = (appId: string, objectId: string) => placemen
  */
 export async function withinSignal<T>(query: PromiseLike<T> & { cancel(): unknown }, signal?: AbortSignal): Promise<T> {
   if (!signal) return await query;
-  if (signal.aborted) {
-    query.cancel();
-    throw signal.reason;
-  }
-  const cancel = () => query.cancel();
+  // A query runs once awaited: one that never starts needs no cancel.
+  signal.throwIfAborted();
+  // Bun's cancel() answers with the cancelled query, which rejects; the await below reports that rejection.
+  const cancel = () => void Promise.resolve(query.cancel()).catch(() => {});
   signal.addEventListener("abort", cancel, { once: true });
   try {
     return await query;
