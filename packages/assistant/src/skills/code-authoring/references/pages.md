@@ -85,19 +85,20 @@ Each route decides; there is no setting for the whole Code.
   names it in the header and the browser tab.
 - **Public route** (`{ public: true }`): in the frame of the Cloud's visitor
   pages, for everyone, signed-in members included: the Cloud's logo and name
-  on top, the page as one card in a column up to 640 px wide, the label under
-  it, the footer with legal links, language and theme. `c.user` is `null`
+  on top, the page as one card in a column up to 640 px wide with the label as
+  its top row, the footer with legal links, language and theme. `c.user` is `null`
   there, so a member sees exactly what visitors see. Use it for forms and
   pages people open from a link, such as a survey
   ([survey template](template-survey.md)).
 - **`{ layout: "plain" }`**: the page alone, filling the window, with only the
-  label at the bottom edge, for a screen you hang up, such as an information
-  board.
+  label floating above its bottom edge, for a screen you hang up, such as an
+  information board.
 
 Cloud draws the frame and the label outside the page: in a footer at the
-bottom edge, or under the card in the visitor frame. It says whose page it is: members see the owner (a person's name, an
-app's name, or only the type of a mailbox or place), visitors without an
-account see that someone built it. Every page also shows "no passwords"
+bottom edge, or as the card's top row in the visitor frame. It says whose page
+it is: everyone sees an app's name or only the type of a mailbox or place; a
+person's name only members see, visitors without an account see that someone
+built it. Every page also shows "no passwords"
 there without a press. A press opens a card with what Cloud
 checks, which version runs (only for people who may see the Code), what Cloud
 passes to the page about the visitor's account, and, for members,

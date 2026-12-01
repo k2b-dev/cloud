@@ -500,22 +500,23 @@ Code.
   visitor pages, the same one sign-in and shared files use, for everyone who
   opens it, signed-in members included: the Cloud's logo and name on top, the
   page as one card in a column up to 640 px wide (the full width less 16 px
-  edges on a phone), the label under the card, and the footer with the legal
-  links, language and theme. The page knows no viewer there (`c.user` is
-  `null`), so a member sees exactly what visitors see. The column starts at a
-  fixed height, so an answer shorter or longer than its form moves nothing
-  above it.
+  edges on a phone) with the label as its top row, and the footer with the
+  legal links, language and theme. The page knows no viewer there (`c.user` is
+  `null`), so a member sees exactly what visitors see. The column starts right
+  under the frame's top edge, so an answer shorter or longer than its form
+  moves nothing above it.
 - **`{ layout: "plain" }`** draws the route's pages alone, filling the window,
-  with only the label at the bottom edge: for a screen you hand out or hang up,
-  such as an information board, public or not.
+  with only the label floating over the page above its bottom edge: for a
+  screen you hand out or hang up, such as an information board, public or not.
 
 Every Code page, wherever it stands, carries a label: in a footer at the
-bottom edge of the workspace or the window, and under the card in the visitor
-frame. Cloud draws it outside the page, so a page cannot hide, move,
+bottom edge of the workspace, floating at the bottom of a plain page, and as
+the card's top row in the visitor frame, so visitors read it before the page.
+Cloud draws it outside the page, so a page cannot hide, move,
 restyle or word it. It says whose page it is, decided per viewer on the server:
-members of the Cloud see the owner, a person by name, an app by its name, and a
-mailbox or place only by its type; visitors without an account and guests see
-that someone built the page. On every Code page the same label says not to
+everyone sees an app by its name and a mailbox or place only by its type; a
+person's name only members of the Cloud see, while visitors without an account
+and guests see that someone built the page. On every Code page the same label says not to
 enter passwords there, without a press: any page can draw a field at any time. A press opens a card: what Cloud
 checks, the automation and its running version for people who may see the
 Code, what Cloud passes to the page about the account (nothing on a public

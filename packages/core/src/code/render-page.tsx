@@ -42,10 +42,10 @@ export const codePageHandlers = ssr<CodePageHostingContext>((context) => {
         <main>{view()}</main>
       </MinimalLayout>
     ) : frame === "reception" ? (
-      // The operator's plate, the page in the document column, the label under it. The column starts at one fixed
-      // height: the frame learns its height only once it has loaded, and a form's answer is shorter or longer than the
-      // form, so a centred column would jump. The label and the frame's notices are v1 islands (`v1Islands`).
-      <MinimalLayout c={context} ui="v2" v1Islands reception={{ width: "document", align: "top" }}>
+      // The operator's plate, the page in the document column, the label under it. The column starts right under the
+      // frame's top edge: the frame learns its height only once it has loaded, and a form's answer is shorter or longer
+      // than the form, so a centred column would jump. The label and the frame's notices are v1 islands (`v1Islands`).
+      <MinimalLayout c={context} ui="v2" v1Islands reception={{ width: "document", align: "start" }}>
         {view()}
       </MinimalLayout>
     ) : (

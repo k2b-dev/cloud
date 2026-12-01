@@ -11,6 +11,7 @@ import { renderToString } from "solid-js/web";
 import { stubConnections } from "../../../../scripts/fixtures/platform";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import type { CodePageLabel } from "./page-provenance-contracts";
+import type { CodeRequestOwner } from "./requests";
 
 const root = mkdtempSync(join(tmpdir(), "core-code-page-host-render-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
@@ -223,7 +224,12 @@ describe("Code pages in the Cloud layout", () => {
   const host = (
     signedIn: boolean,
     layout?: "plain",
-    options: { viewer?: typeof person; isPublic?: boolean; fails?: { code: string; status: 404 | 503 } } = {},
+    options: {
+      viewer?: typeof person;
+      isPublic?: boolean;
+      fails?: { code: string; status: 404 | 503 };
+      owner?: CodeRequestOwner;
+    } = {},
   ) => {
     const viewer = options.viewer ?? person;
     const manifest: CodeCheckedVersionManifest = {
@@ -261,7 +267,7 @@ describe("Code pages in the Cloud layout", () => {
             return {
               versionId: "v_hidden",
               manifest,
-              owner: { kind: "person" as const, userId: "22222222-2222-4222-8222-222222222222", name: "owner-hidden" },
+              owner: options.owner ?? { kind: "person" as const, userId: "22222222-2222-4222-8222-222222222222", name: "owner-hidden" },
             };
           },
           request: async () => ({ kind: "html", status: 200, body, reads: [] }),
@@ -297,8 +303,9 @@ describe("Code pages in the Cloud layout", () => {
 
   /** The feat/code label: the footer right after the frame, never inside it, with the pill in the first HTML. */
   const expectLabelOutsideFrame = (html: string, pill = "Self-built page", madeWith = "Made with") => {
+    // After the frame and its bridge; in the visitor frame, the card's head row before the frame.
     expect(html).toMatch(
-      /<\/iframe><solid-island[^>]*data-file="PageFrame\.island\.tsx"[^>]*>[\s\S]*?<\/solid-island><div class="code-page-provenance" data-code-provenance><solid-island/,
+      /<\/iframe><solid-island[^>]*data-file="PageFrame\.island\.tsx"[^>]*>[\s\S]*?<\/solid-island><div class="code-page-provenance" data-code-provenance><solid-island|data-frame="reception"[^>]*><div class="code-page-provenance" data-code-provenance><solid-island[^>]*data-file="PageProvenance\.island\.tsx"[\s\S]*?<\/solid-island><\/div><iframe/,
     );
     expect(srcdoc(html)).not.toContain("code-page-provenance");
     expect(html.match(/data-code-provenance(?![-\w])/g)).toHaveLength(1);
@@ -362,9 +369,11 @@ describe("Code pages in the Cloud layout", () => {
 
   /** The Empfang frame of the visitor pages: the operator's plate, the page as a card in the document column. */
   const expectReception = (html: string) => {
-    expect(html).toMatch(/<main class="minimal-layout-main ?" data-reception="document" data-align="top"/);
+    expect(html).toMatch(/<main class="minimal-layout-main ?" data-reception="document" data-align="start"/);
     expect(html).toContain('<p class="minimal-reception-house">Probe Cloud</p>');
     expect(html).toMatch(/<div class="minimal-reception-task"><div class="code-page-host" data-code-page-host[^>]*data-frame="reception"/);
+    // The label is the card's head row: in the markup before the frame, so it is read and reached first.
+    expect(html.indexOf("data-code-provenance")).toBeLessThan(html.indexOf("data-code-page-frame"));
     // No Cloud chrome: no header, rail, navigation or shell data; one main landmark, the frame's.
     for (const chrome of ["data-layout-header", "data-layout-authenticated", "layout-rail", "cloud-shell-data"])
       expect(html).not.toContain(chrome);
@@ -390,7 +399,9 @@ describe("Code pages in the Cloud layout", () => {
       }
       // The pages differ only in the label: a member reads whose page it is (F26), a visitor that someone built it.
       const withoutLabel = (html: string) =>
-        html.replace(/<div class="code-page-provenance"[\s\S]*$/, "").replace(/<!--ssr-props:[^>]*-->/g, "");
+        html
+          .replace(/<solid-island[^>]*data-file="PageProvenance\.island\.tsx"[\s\S]*?<\/solid-island>/, "")
+          .replace(/<!--ssr-props:[^>]*-->/g, "");
       expect(withoutLabel(member)).toBe(withoutLabel(visitor));
     }));
 
@@ -428,6 +439,29 @@ describe("Code pages in the Cloud layout", () => {
       expect(html).toContain("Self-built page");
       expect(html).toContain("Someone built this page themselves");
       expect(html).not.toContain("This page belongs to");
+    }));
+
+  test("visitors read an app's or a resource's page by its owner, a person's page only as self-built", () =>
+    withRateLimit(async () => {
+      const kindTitle = spyOn(server, "codeOwnerKindTitle").mockImplementation(async (owner) =>
+        owner.kind === "app" ? "Kulturhaus Orga" : "Mailbox",
+      );
+      try {
+        const page = async (owner: CodeRequestOwner) =>
+          (await host(false, undefined, { owner }).request("https://cloud.test/code/c_page/")).text();
+        const resource = await page({ kind: "resource", ref: { type: "mail.mailbox", id: "Mb4g00" } });
+        expect(resource).toContain("Page · Mailbox");
+        expect(resource).not.toContain("Self-built page");
+        expect(resource).not.toContain("Mb4g00");
+        const app = await page({ kind: "app", appId: "kulturhaus" });
+        expect(app).toContain("Page of Kulturhaus Orga");
+        const own = await page({ kind: "person", userId: "22222222-2222-4222-8222-222222222222", name: "owner-hidden" });
+        expect(own).toContain("Self-built page");
+        expect(own).not.toContain("owner-hidden");
+        for (const html of [resource, app, own]) expectReception(html);
+      } finally {
+        kindTitle.mockRestore();
+      }
     }));
 
   test("a person who opens a missing, paused or closed page reads one Cloud page; scripts and the frame's host keep the code", () =>

@@ -636,6 +636,10 @@ color, and the quiet footer with the legal links, the language and the theme.
 - `align: "top"` starts the column at one fixed height instead of centering
   it. Use it where a visitor moves between pages whose task grows or shrinks,
   such as the account types of the sign-in, so the plate never moves.
+- `align: "start"` starts the column right under the frame's top edge (48 px,
+  40 px on the phone). Use it for a tall task whose height only the browser
+  learns, such as a public Code page: the plate never moves, and the task and
+  the footer stay in the first window where they fit.
 
 The column comes with the server's markup and keeps its place in every state
 and in both themes, so nothing moves while the page loads. The content inside

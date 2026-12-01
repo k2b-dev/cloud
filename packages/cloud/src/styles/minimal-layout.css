@@ -124,6 +124,11 @@
   padding-top: clamp(48px, 21vh, 220px);
 }
 
+/* `align: "start"`: right under the frame's own top edge, for a tall task whose height only the browser learns */
+.minimal-layout-main[data-reception][data-align="start"] {
+  place-items: start center;
+}
+
 .minimal-reception-col {
   width: 100%;
   max-width: 360px;

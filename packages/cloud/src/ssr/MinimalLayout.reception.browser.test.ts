@@ -237,6 +237,34 @@ describe("MinimalLayout reception", () => {
       }
     }, 30_000);
 
+  for (const view of [390, 1440])
+    test(`align start at ${view}: the plate stands right under the frame's top edge whatever the task holds`, async () => {
+      const tab = await browser.newPage({ viewport: { width: view, height: 900 } });
+      try {
+        const plateTop = async (task: string) => {
+          const page = render({ width: "document", align: "start" }).replace(/&lt;h1(?:&gt;|>)Anmelden&lt;\/h1(?:&gt;|>)/, task);
+          await tab.setContent(
+            `<!doctype html><html lang="de"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head>` +
+              `<body class="k2b-ui k2-ui">${page}</body></html>`,
+          );
+          await settled(tab);
+          return tab.evaluate(() => ({
+            plate: document.querySelector(".minimal-reception-plate")!.getBoundingClientRect().top,
+            footer: document.querySelector("footer")!.getBoundingClientRect().bottom,
+          }));
+        };
+        const short = await plateTop('<div style="height:120px"></div>');
+        const long = await plateTop('<div style="height:560px"></div>');
+        expect(long.plate).toBe(short.plate);
+        // the frame's own top edge: 48 px, 40 px on the phone
+        expect(Math.round(short.plate)).toBe(view < 768 ? 40 : 48);
+        // a tall task still ends in the first window, its footer too
+        if (view >= 768) expect(long.footer).toBeLessThanOrEqual(900);
+      } finally {
+        await tab.close();
+      }
+    }, 30_000);
+
   test("the dark theme keeps the column in its place and washes the top more strongly", async () => {
     const tab = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     try {

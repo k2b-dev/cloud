@@ -111,7 +111,16 @@ const pages: Record<string, string> = { "GET /": survey, "POST /": thanks, "GET 
 
 const runtime = {
   apps: [
-    { id: "core", name: "Core", routes: ["/code", "/impressum"], legalLinks: [{ label: "Impressum", href: "/impressum" }] },
+    {
+      id: "core",
+      name: "Core",
+      routes: ["/code", "/impressum"],
+      legalLinks: [
+        { label: "Impressum", href: "/impressum" },
+        { label: "Datenschutz", href: "/datenschutz" },
+        { label: "Nutzungsbedingungen", href: "/nutzungsbedingungen" },
+      ],
+    },
     { id: "lager-probe", name: "Lager probe", icon: "ti ti-box", routes: ["/app/lager"], nav: { href: "/app/lager", section: "primary" } },
   ],
 };
@@ -141,7 +150,8 @@ const hosting = () =>
         version: async () => ({
           versionId: "v_fixture",
           manifest,
-          owner: { kind: "person" as const, userId: "55555555-5555-4555-8555-555555555555", name: "Kulturhaus Orga" },
+          // An invented organisation's app owns the page: visitors and members read its name.
+          owner: { kind: "app" as const, appId: "kulturhaus-orga" },
         }),
         request: async ({ request }) => ({
           kind: "html",
@@ -169,6 +179,7 @@ beforeAll(async () => {
       checkOrThrow: async () => ({ limited: false, remaining: 1, resetIn: 1 }),
     })),
     spyOn(server, "getEffectiveGroups").mockResolvedValue([]),
+    spyOn(server, "codeOwnerKindTitle").mockResolvedValue("Kulturhaus Orga"),
     spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
     spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
     spyOn(layoutHelp, "preloadLayoutHelp").mockResolvedValue(null),
@@ -337,30 +348,53 @@ describe("where a Code page stands", () => {
             expect(await tab.locator("[data-layout-header], [data-layout-authenticated], .layout-rail").count()).toBe(0);
             expect(await tab.textContent(".minimal-reception-house")).toBe("Kulturhaus Cloud");
             const col = (await box(tab, ".minimal-reception-col"))!;
-            const card = (await box(tab, "iframe[data-code-page-frame]"))!;
-            const label = (await box(tab, "[data-code-provenance] .code-page-provenance__pill"))!;
+            const card = (await box(tab, ".code-page-host"))!;
+            const page = (await box(tab, "iframe[data-code-page-frame]"))!;
+            const row = (await box(tab, "[data-code-provenance] .code-page-provenance__pill"))!;
+            const owner = (await box(tab, "[data-code-provenance] .code-page-provenance__owner"))!;
+            const warning = (await box(tab, "[data-code-provenance] [data-code-provenance-warning]"))!;
             const plate = (await box(tab, ".minimal-reception-plate"))!;
             expect(col.width).toBe(column);
             expect(card.left).toBe(col.left);
             expect(card.right).toBe(col.right);
             // The card took its page's height, not its waiting height, and draws its edge on the frame's surface.
             const frameHeight = await frame().evaluate(() => document.documentElement.scrollHeight);
-            expect(Math.abs(card.bottom - card.top - frameHeight)).toBeLessThanOrEqual(1);
-            expect(card.bottom - card.top).toBeGreaterThan(384);
+            expect(Math.abs(page.bottom - page.top - frameHeight)).toBeLessThanOrEqual(1);
+            expect(page.bottom - page.top).toBeGreaterThan(384);
             const edge = await tab.evaluate(() => {
-              const style = getComputedStyle(document.querySelector("iframe[data-code-page-frame]")!);
+              const style = getComputedStyle(document.querySelector(".code-page-host")!);
               return { radius: style.borderTopLeftRadius, shadow: style.boxShadow };
             });
             expect(edge.radius).not.toBe("0px");
             expect(edge.shadow).not.toBe("none");
-            // The label under the card, centred in the column; the plate above it.
+            // The label is the card's head row, the page right under it, and nothing of the label under the page: a
+            // visitor reads the warning before the first field. Whose page it is on the left, the warning on the right
+            // (on the phone under it). Visitors read an app's name, as members do.
             expect(plate.bottom).toBeLessThan(card.top);
-            expect(label.top).toBeGreaterThanOrEqual(card.bottom - 1);
-            expect(Math.abs((label.left + label.right) / 2 - (col.left + col.right) / 2)).toBeLessThanOrEqual(1);
+            expect(Math.abs(row.top - card.top)).toBeLessThanOrEqual(1);
+            expect(row.left).toBe(card.left);
+            expect(row.right).toBe(card.right);
+            expect(page.top).toBeGreaterThanOrEqual(row.bottom - 1);
+            expect(Math.abs(page.bottom - card.bottom)).toBeLessThanOrEqual(1);
+            expect(await tab.textContent("[data-code-provenance-warning]")).toContain("Hier keine Passwörter eingeben");
+            expect(await tab.textContent("[data-code-provenance] .code-page-provenance__owner")).toContain("Seite von Kulturhaus Orga");
+            expect(owner.left).toBeLessThan(warning.left + 1);
+            if (width >= 768) expect(Math.round(warning.right)).toBeGreaterThanOrEqual(Math.round(card.right - 13));
+            else expect(warning.top).toBeGreaterThanOrEqual(owner.bottom - 1);
             expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-            // The footer with the legal link follows the page.
+            // The plate right under the frame's top edge, as on the frame's other tall pages (40 px on the phone).
+            expect(Math.round(plate.top)).toBe(width < 768 ? 40 : 48);
+            // The frame's footer with the legal links, the language and the theme follows the page; at 1440 the
+            // survey and the footer fit the first window, as in the mockup.
             const footer = (await box(tab, "footer.minimal-layout-footer"))!;
-            expect(footer.top).toBeGreaterThanOrEqual(label.bottom);
+            expect(footer.top).toBeGreaterThanOrEqual(card.bottom);
+            expect(await tab.locator("footer.minimal-layout-footer nav a").allTextContents()).toEqual([
+              "Impressum",
+              "Datenschutz",
+              "Nutzungsbedingungen",
+            ]);
+            expect(await tab.locator("footer.minimal-layout-footer [data-footer-preferences]").count()).toBe(1);
+            if (width >= 768) expect(footer.bottom).toBeLessThanOrEqual(height);
             // Sending the form shows the answer in the same frame; the plate keeps its place, the address its page.
             await frame().click("button[type=submit]");
             for (const started = performance.now(); performance.now() - started < 5000; await Bun.sleep(100))
@@ -401,7 +435,7 @@ describe("where a Code page stands", () => {
           expect(await memberView.tab.content()).not.toContain("Eva Kern");
           for (const selector of [".minimal-reception-plate", ".minimal-reception-col", "iframe[data-code-page-frame]", "footer"])
             expect(await box(memberView.tab, selector)).toEqual(await box(visitor.tab, selector));
-          // Only the label tells them apart: the member reads whose page it is.
+          // An app's page: the member, like the visitor, reads whose page it is.
           expect(await memberView.tab.textContent("[data-code-provenance]")).toContain("Kulturhaus Orga");
         } finally {
           await visitor.tab.close();
@@ -418,7 +452,7 @@ describe("where a Code page stands", () => {
         const { tab } = await open("/", 1440, 900, "visitor", "dark");
         try {
           const colours = await tab.evaluate(() => ({
-            card: getComputedStyle(document.querySelector("iframe[data-code-page-frame]")!).backgroundColor,
+            card: getComputedStyle(document.querySelector(".code-page-host")!).backgroundColor,
             main: getComputedStyle(document.querySelector("main[data-reception]")!).backgroundColor,
           }));
           expect(colours.card).toBe(colours.main);
@@ -435,7 +469,7 @@ describe("where a Code page stands", () => {
     [390, 844],
   ] as const)
     test(
-      `a plain public route at ${width}: the page alone in the window, only the label under it`,
+      `a plain public route at ${width}: the page fills the window, only the label's pill floats over it`,
       () =>
         withCoreStylesheet(async () => {
           const { tab } = await open("/tafel", width, height, "visitor");
@@ -443,13 +477,32 @@ describe("where a Code page stands", () => {
             await shoot(tab, `33-code-plain-light-${width}`);
             expect(await tab.locator(".minimal-reception-plate, [data-reception], [data-layout-header], footer").count()).toBe(0);
             const card = (await box(tab, "iframe[data-code-page-frame]"))!;
-            const label = (await box(tab, "[data-code-provenance]"))!;
             expect(card.left).toBe(0);
             expect(card.width).toBe(width);
-            expect(label.top).toBeGreaterThanOrEqual(card.bottom - 1);
-            expect(label.bottom).toBeLessThanOrEqual(height + 1);
+            // the page runs to the window's bottom edge: no strip under it
+            expect(card.top).toBe(0);
+            expect(card.bottom).toBeGreaterThanOrEqual(height);
             const pill = (await box(tab, "[data-code-provenance] .code-page-provenance__pill"))!;
             expect(Math.abs((pill.left + pill.right) / 2 - width / 2)).toBeLessThanOrEqual(1);
+            expect(pill.bottom).toBeLessThanOrEqual(height - 12);
+            // Only the pill covers the page: the label paints no strip or fade, the pill its own surface and edge.
+            const paint = await tab.evaluate(() => {
+              const label = document.querySelector("[data-code-provenance]")!;
+              const pillStyle = getComputedStyle(label.querySelector(".code-page-provenance__pill")!);
+              return {
+                strip: getComputedStyle(label).backgroundColor,
+                fade: getComputedStyle(label, "::before").display,
+                pill: pillStyle.backgroundColor,
+                edge: pillStyle.boxShadow,
+                hit: document.elementFromPoint(8, innerHeight - 20)?.tagName,
+              };
+            });
+            expect(paint.strip).toBe("rgba(0, 0, 0, 0)");
+            expect(paint.fade).toBe("none");
+            expect(paint.pill).toBe("rgb(255, 255, 255)");
+            expect(paint.edge).not.toBe("none");
+            // beside the pill, the page itself takes the pointer
+            expect(paint.hit).toBe("IFRAME");
           } finally {
             await tab.close();
           }
