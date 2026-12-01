@@ -108,7 +108,9 @@ describe("Konfiguration › Felder", () => {
       const text = await words(dialog);
       for (const part of ["Kunden · 342 Datensätze", "Umwandelbar", "338", "Keine Zahl", "2,50 %", "10,00 %", "Korrigieren"])
         expect(text).toContain(part);
-      expect(text).toContain("Vorher legt Grids die Sicherung „Werkstatt, vor Version 5“ an. Sie bleibt 30 Tage.");
+      expect(text).toContain(
+        "Vorher legt Grids die Sicherung „Werkstatt, vor Version 5“ an. Sie bleibt bis zur nächsten Änderung, die Daten entfernt.",
+      );
       const change = dialog.getByRole("button", { name: "Ändern" });
       expect(await change.isDisabled()).toBe(true);
       expect(await axeViolations(tab, "[role=dialog]")).toEqual([]);
