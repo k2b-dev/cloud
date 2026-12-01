@@ -170,8 +170,23 @@ describe("Grids v2 base directory", () => {
     expect(await notes(first.backup!)).toEqual(["weg"]);
     await expect((await host.open(`${id}:backup:v${removeNote.version + 1}`)).query("SELECT 1")).rejects.toThrow();
 
-    // The change that goes through replaces the backup: the new one holds "neu", the one before is gone.
-    const second = await apply(base, removeNote);
+    // A change whose reply gets lost after the commit is done: it keeps its new backup, the one before goes.
+    const lostReply = await GridsBase.open(
+      {
+        name: real.name,
+        query: (sql, params) => real.query(sql, params),
+        exportFile: () => real.exportFile(),
+        duplicate: (target) => real.duplicate(target),
+        removeCopy: (name) => real.removeCopy!(name),
+        transaction: async (statements) => {
+          const results = await real.transaction(statements);
+          if (statements.some((s) => s.sql.includes("INSERT INTO grids_migrations"))) throw new GridsDbError("reply lost", "unavailable");
+          return results;
+        },
+      },
+      frozenClock(),
+    );
+    const second = await apply(lostReply, removeNote);
     expect(await notes(second.backup!)).toEqual(["neu"]);
     await expect((await host.open(first.backup!)).query("SELECT 1")).rejects.toThrow();
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);

@@ -1,5 +1,6 @@
 import { connectRsql, RsqlTransportError } from "@k2b/cloud/services/rsql";
 import { unwrap } from "../engine/rsql-store";
+import { staleBackups } from "../engine/schema-change";
 import { type BaseStore, GridsDbError, type Host, type Result, type Statement } from "../engine/store";
 
 /**
@@ -80,14 +81,15 @@ export class PlatformHost implements Host {
   }
   /** Removes the namespace and the base's backup; a namespace that is already gone counts as removed. */
   async remove(id: string, opts = { backup: true }): Promise<void> {
-    // The base's backup goes with it; the base names it in its newest change that made one.
+    // Every copy the base ever named goes with it, and the one an interrupted next change may have left.
     if (opts.backup) {
-      const [newest] = await (await this.open(id))
-        .query(
-          "SELECT json_extract(report, '$.backup') AS name FROM grids_migrations WHERE json_extract(report, '$.backup') IS NOT NULL ORDER BY version DESC LIMIT 1",
-        )
+      const base = await this.open(id);
+      const named = await staleBackups(base, null, 200).catch(() => []);
+      const [version] = await base
+        .query("SELECT json_extract(value, '$.version') AS v FROM grids_meta WHERE key = 'schema'")
         .catch(() => []);
-      if (typeof newest?.name === "string") await this.remove(newest.name, { backup: false });
+      const next = typeof version?.v === "number" ? [backupOf(id, `v${version.v + 1}`)] : [];
+      for (const copy of [...named, ...next]) await this.remove(copy, { backup: false });
     }
     const db = await this.database(id);
     const result = await transport(() => db.remove());

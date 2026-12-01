@@ -3,7 +3,7 @@ import { columnDef, rowRules, SEQUENCES_KEEP, searchDdl, searchExpr, tableDdl, t
 import { formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, scaleOf, stored, type Table } from "./model";
 import { parseSchema } from "./schema";
-import { GridsDbError, type Statement } from "./store";
+import { type BaseStore, GridsDbError, type Statement } from "./store";
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 const NOW = "(SELECT now FROM grids_context WHERE id = 1)";
@@ -55,20 +55,25 @@ type Plan = {
 const fieldsOf = (t: Table | undefined) => new Map((t?.fields ?? []).map((f) => [f.name, f]));
 
 /**
- * Numbers are stored as integers scaled to their places: a field or list column that keeps its type but changes its
- * places (or a money currency with other digits) would read every stored value wrongly. Such a change waits for a
- * conversion of its own; this names what it touches ("" for the field, ".column" for a list column), or null.
+ * Numbers are stored as integers scaled to their places, money in its currency: a field or list column that keeps its
+ * type but changes its places or its currency would give every stored value another meaning. Such a change waits for
+ * a conversion of its own; this names what it touches ("" for the field, ".column" for a list column), or null.
  */
-function placesChanged(prev: Field, next: Field): string | null {
+function placesChanged(prev: Field | ListField, next: Field | ListField): string | null {
   if (prev.type !== next.type) return null;
   if ((prev.type === "decimal" || prev.type === "money") && scaleOf(prev) !== scaleOf(next)) return "";
+  if (prev.type === "money" && next.type === "money" && prev.currency !== next.currency) return "";
   if (prev.type === "list" && next.type === "list")
     for (const column of next.fields) {
       const before = prev.fields.find((x) => x.name === column.name);
-      if (before && (before.type !== column.type || scaleOf(before) !== scaleOf(column))) return `.${column.name}`;
+      if (before && (before.type !== column.type || placesChanged(before, column) !== null)) return `.${column.name}`;
     }
   return null;
 }
+
+/** List columns a change takes away: their values in every stored list go with them. */
+const removedColumns = (prev: Field, next: Field) =>
+  prev.type === "list" && next.type === "list" ? prev.fields.filter((x) => !next.fields.some((y) => y.name === x.name)) : [];
 const computed = (t: Table, f: Field) => f.type === "sum" || f.type === "refsum" || ("formula" in f && !!f.formula && stored(t, f));
 const sameShape = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -192,6 +197,11 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
         if (places !== null) throw new GridsDbError(`changing the places of ${fname}${places} is not available yet`, "schema");
         if (computed(t, f) && !sameShape({ ...prev, label: undefined }, { ...f, label: undefined }))
           throw new GridsDbError(`changing how ${fname} is computed is not available yet`, "schema");
+        // A removed list column loses data like a removed field: a backup first, and finalised lists block it.
+        if (removedColumns(prev, f).length) {
+          destructive = true;
+          touches.push({ table: name, field: fname });
+        }
         steps.push({ kind: "edit_field", table: name, field: fname });
       }
     }
@@ -412,7 +422,6 @@ export async function applySchema(
     }
   // The new backup is a copy of its own; the one before it stays until this change has committed, so a change that
   // fails never leaves the base without its last backup.
-  const previous = plan.destructive ? ((await schemaVersions(base, 200)).find((v) => v.backup)?.backup ?? null) : null;
   const backup = plan.destructive ? (await base.store.duplicate(opts.backupName)).name : null;
   const finalised = finalisedTouches(base.schema, plan)
     .map((x) => x.sql)
@@ -436,12 +445,29 @@ export async function applySchema(
       { sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" },
     ]);
   } catch (error) {
-    if (backup) await base.store.removeCopy?.(backup).catch(() => undefined);
-    throw error;
+    // A reply can get lost after the commit. Only a change that certainly did not commit gives up its copy; one that
+    // did is done, and one whose outcome cannot be read keeps the copy, which a later change or deleting the base
+    // cleans up.
+    const committed = await base.store.query("SELECT count(*) AS n FROM grids_migrations WHERE version = ?", [plan.next.version]).then(
+      ([row]) => Number(row?.n ?? 0) > 0,
+      () => undefined,
+    );
+    if (committed === false && backup) await base.store.removeCopy?.(backup).catch(() => undefined);
+    if (committed !== true) throw error;
   }
-  if (previous && previous !== backup) await base.store.removeCopy?.(previous).catch(() => undefined);
+  // The base keeps one backup: every older one its changes name goes now, also those an earlier cleanup missed.
+  if (backup) for (const stale of await staleBackups(base.store, backup)) await base.store.removeCopy?.(stale).catch(() => undefined);
   base.schema = plan.next;
   return { version: plan.next.version, preview, backup };
+}
+
+/** Backups older changes named, except `keep`; a bounded number, so each change cleans up a little of what is left. */
+export async function staleBackups(store: BaseStore, keep: string | null, limit = 20): Promise<string[]> {
+  const rows = await store.query(
+    "SELECT DISTINCT json_extract(report, '$.backup') AS name FROM grids_migrations WHERE json_extract(report, '$.backup') IS NOT NULL ORDER BY version DESC LIMIT ?",
+    [limit + 1],
+  );
+  return rows.map((row) => String(row.name)).filter((name) => name !== keep);
 }
 
 /** The versions of the schema, newest first. */
