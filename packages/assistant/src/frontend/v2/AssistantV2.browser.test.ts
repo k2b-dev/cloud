@@ -977,6 +977,16 @@ describe("Assistant on v2", () => {
           expect(await sheet.locator(".k2-tab").allTextContents()).toEqual(["Aktuell", "Dateien2", "Wecker1", "Quellen3"]);
           expect(await sheet.locator(".k2-tab[data-overflow], .k2-tab[data-k2-more]").count()).toBe(0);
           await shoot(page, `${view.name}-chat-panel-sheet`);
+          // In the sheet a result unfolds as in the column.
+          const draft = sheet.locator(".gv-r__main", { hasText: "Rückfrage an Berger Küchen" });
+          await draft.click();
+          await sheet
+            .getByRole("listitem", { name: "Vorschau von Rückfrage an Berger Küchen" })
+            .getByText("Montage ist mit 6 Stunden")
+            .waitFor();
+          await shoot(page, `${view.name}-chat-panel-sheet-unfold`);
+          await draft.click();
+          expect(await draft.getAttribute("aria-expanded")).toBe("false");
           await sheet.getByRole("button", { name: "Schließen" }).click();
           await sheet.waitFor({ state: "detached" });
         }
