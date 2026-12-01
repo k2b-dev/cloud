@@ -2,11 +2,15 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { type ServiceAccount, ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
 import type { LiveViewer } from "@k2b/cloud/events";
+import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
+import { Hono } from "hono";
+import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { gridsLiveChannels } from "../api/live-channels";
+import v2BasesApi from "../api/v2-bases";
 import { GridsBase } from "../engine/base";
 import { anna as engineAnna, frozenClock } from "../engine/engine.test-fixture";
 import type { BaseSchema, Field } from "../engine/model";
@@ -26,6 +30,7 @@ import { addTable, changeFields, previewFields, removeTable, renameTable, setGro
 
 const baseTest = testFor("database", "valkey", "rsql");
 const liveTest = testFor("database", "valkey", "rsql", "nats");
+const v2Router = new Hono().route("/api/grids/v2/bases", v2BasesApi);
 
 const person = (id: string, name: string): { user: User; caller: BaseCaller } => {
   const user: User = {
@@ -179,10 +184,10 @@ describe("Grids v2 base directory", () => {
     expect(await notes(first.backup!)).toEqual(["weg"]);
     expect((await host.copies(id)).length).toBe(3);
     // A cleanup that may remove one copy at a time still ends with exactly the current backup.
-    await host.cleanBackups(id, 1);
+    await host.cleanBackups(id, { limit: 1 });
     expect((await host.copies(id)).length).toBe(2);
-    await host.cleanBackups(id, 1);
-    await host.cleanBackups(id, 1);
+    await host.cleanBackups(id, { limit: 1 });
+    await host.cleanBackups(id, { limit: 1 });
     expect(await host.copies(id)).toHaveLength(1);
     await apply(base, items({ name: "title", type: "text" }, note));
 
@@ -295,6 +300,13 @@ describe("Grids v2 base directory", () => {
     const writing = await createBase({ name: "Schreiben" }, key(["read", "write"]));
     if (!writing.ok) throw new Error(writing.error.message);
     created.push(writing.data.id);
+    // Keys name their scopes for the app too, as Grids does everywhere else.
+    const appRead = await createBase({ name: "Nur lesen" }, key(["grids:read"]));
+    expect(appRead.ok ? 200 : appRead.error.status).toBe(403);
+    expect((await getBase(writing.data.id, key(["grids:read"]))).ok).toBe(true);
+    const appWrite = await createBase({ name: "Schreiben" }, key(["grids:write"]));
+    if (!appWrite.ok) throw new Error(appWrite.error.message);
+    created.push(appWrite.data.id);
 
     // Ben manages a base; once his account has expired, the grant he tries is refused.
     const base = await createBase({ name: "Ablauf" }, anna.caller);
@@ -603,6 +615,59 @@ describe("Grids v2 base directory", () => {
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
   });
 
+  baseTest("records over the API: a read-only key queries, an empty record is made, a value of the wrong kind is a 400", async () => {
+    const created = await createBase({ name: "Über die API" }, anna.caller);
+    if (!created.ok) throw new Error(created.error.message);
+    const id = created.data.id;
+    const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
+      if (!result.ok) throw new Error(result.error.message);
+      return result.data;
+    };
+    const version = must(await addTable(id, { version: created.data.schemaVersion, name: "Notizen" }, anna.caller)).schemaVersion;
+    must(await changeFields(id, "notizen", { version, fields: [{ id: "text", name: "Text", type: "text" }] }, anna.caller));
+    const accountId = crypto.randomUUID();
+    await sql`INSERT INTO auth.service_accounts (id, name, kind) VALUES (${accountId}::uuid, 'Grids v2 Leser', 'standalone')`;
+    must(
+      await grantBaseAccess({
+        baseId: id,
+        principal: { type: "service_account", serviceAccountId: accountId },
+        permission: "write",
+        caller: anna.caller,
+      }),
+    );
+    const call = async (scopes: string[], path: string, body: unknown) => {
+      const token = await serviceAccountCredentials.createApiToken({ serviceAccountId: accountId, name: `Grids v2 ${scopes}`, scopes });
+      if (!token.ok) throw new Error(token.error.message);
+      return v2Router.request(`/api/grids/v2/bases/${id}/tables/notizen/records${path}`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token.data.token}`,
+          "content-type": "application/json",
+          "x-forwarded-for": uniqueCallerAddress(),
+        },
+        body: JSON.stringify(body),
+      });
+    };
+    await writeKey("grids.v2_preview", true);
+    await invalidateSettingsCache(["grids.v2_preview"]);
+    try {
+      // A query only reads: a key that may only read sends it; creating stays a write.
+      expect((await call(["grids:read"], "/query", {})).status).toBe(200);
+      expect((await call(["grids:read"], "", { values: {} })).status).toBe(403);
+      // A record that names no field is a record; an object for a text field is refused with a code, not a crash.
+      const empty = await call(["grids:write"], "", { values: {} });
+      expect(empty.status).toBe(200);
+      expect(((await empty.json()) as { record: { text: unknown } }).record.text).toBeNull();
+      const wrong = await call(["grids:write"], "", { values: { text: { a: 1 } } });
+      expect([wrong.status, ((await wrong.json()) as { code: string }).code]).toEqual([400, "VALUE"]);
+    } finally {
+      await writeKey("grids.v2_preview", false);
+      await invalidateSettingsCache(["grids.v2_preview"]);
+    }
+    expect((await deleteBase(id, anna.caller)).ok).toBe(true);
+    await sql`DELETE FROM auth.service_accounts WHERE id = ${accountId}::uuid`;
+  });
+
   baseTest("every change cleans copies best effort; a copy that cannot go keeps the base until it can", async () => {
     const created = await createBase({ name: "Aufräumen" }, anna.caller);
     if (!created.ok) throw new Error(created.error.message);
@@ -769,6 +834,30 @@ describe("Grids v2 base directory", () => {
     must(await changing);
     const newer = await currentBackup(await host.open(id));
     expect(newer).not.toBe(older);
+    expect(await host.copies(id)).toEqual([newer!]);
+
+    // A cleanup never waits for a base someone else holds: it leaves its copies for the next one.
+    await sql`INSERT INTO rsql.namespaces(app_id, object_id, namespace, server_url)
+      SELECT 'grids', ${`${id}:backup:left`}, ${`left_${id.slice(0, 8)}`}, server_url
+      FROM rsql.namespaces WHERE app_id = 'grids' AND object_id = ${id}`;
+    let free!: () => void;
+    let holding!: () => void;
+    const held = new Promise<void>((resolve) => {
+      holding = resolve;
+    });
+    const holder = sql.begin(async (tx) => {
+      await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE`;
+      holding();
+      await new Promise<void>((resolve) => {
+        free = resolve;
+      });
+    });
+    await held;
+    await cleanBaseBackups(id);
+    expect((await host.copies(id)).sort()).toEqual([`${id}:backup:left`, newer!].sort());
+    free();
+    await holder;
+    await cleanBaseBackups(id);
     expect(await host.copies(id)).toEqual([newer!]);
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
   });

@@ -135,6 +135,18 @@ export function writePathsSuite(host: Host) {
       expect(await code(base.update(anna, "invoice", invoice, { assignees: ["account:anna", "group:buero-1"] }))).toBe("ok");
     });
 
+    test("a record may name no field, and a value of the wrong kind is refused before the base sees it", async () => {
+      const plain = await GridsBase.create(host, `wp${n++}`, numbers, frozenClock());
+      const id = await plain.insert(anna, "portion", {});
+      expect(await plain.get("portion", id)).toMatchObject({ share: null });
+      expect(await code(plain.insert(anna, "measure", { a: "1" }))).toBe("value");
+      expect(await code(plain.insert(anna, "measure", { a: 1.5 }))).toBe("range");
+      const { base, invoice } = await fresh();
+      for (const name of [{ first: "Mia" }, ["Mia"], 7, true]) expect(await code(base.insert(anna, "customer", { name }))).toBe("value");
+      expect(await code(base.update(anna, "invoice", invoice, { assignees: "account:anna" }))).toBe("value");
+      expect(await code(base.update(anna, "invoice", invoice, { assignees: [7] }))).toBe("value");
+    });
+
     test("a list number that is no number is a list error, not a crash", async () => {
       const { base, customer } = await fresh();
       const lines = [{ ...sampleLines[0]!, qty: "viel" }];

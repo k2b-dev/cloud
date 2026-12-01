@@ -1,5 +1,16 @@
 import { Database } from "bun:sqlite";
-import { bootstrap, importChecks, metaTables, scaled, searchDdl, storedColumns, tableDdl, tableSupport, tableTriggers } from "./ddl";
+import {
+  bootstrap,
+  importChecks,
+  metaTables,
+  scaled,
+  schemaGuard,
+  searchDdl,
+  storedColumns,
+  tableDdl,
+  tableSupport,
+  tableTriggers,
+} from "./ddl";
 import { compute, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, readTime, stored, type Table } from "./model";
 import { parseSchema } from "./schema";
@@ -55,8 +66,12 @@ export class GridsBase {
 
   /** Open an existing base: its schema is read from the file and checked like any schema from outside. */
   static async open(store: BaseStore, clock: () => string) {
-    const [row] = await store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
+    const [row] = await store.query(
+      "SELECT value, EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'grids_context_schema') AS guarded FROM grids_meta WHERE key = 'schema'",
+    );
     if (!row) throw new GridsDbError("not a Grids base", "not_found");
+    // A base made before the schema guard existed gets it before its first write.
+    if (!row.guarded) await store.transaction([{ sql: schemaGuard("IF NOT EXISTS ") }]);
     return new GridsBase(store, parseSchema(JSON.parse(String(row.value))), clock);
   }
 
@@ -108,6 +123,7 @@ export class GridsBase {
     for (const [k, v] of Object.entries(row)) {
       const f = t.fields.find((x) => x.name === k);
       if (!f || !stored(t, f)) continue;
+      if (v !== null && v !== undefined && !fitsShape(f, v)) throw new GridsDbError(`${k} does not take a value of this kind`, "value");
       // Numbers are scaled integers; anything a JavaScript number cannot hold exactly is refused.
       if (["integer", "decimal", "money", "reference"].includes(f.type) && v !== null && v !== undefined && !Number.isSafeInteger(v))
         throw new GridsDbError(`${k} is not a whole number in range`, "range");
@@ -123,7 +139,8 @@ export class GridsBase {
     const cols = Object.keys(row);
     const [r] = await this.write(GRIDS, actor, [
       {
-        sql: `INSERT INTO ${q(table)} (${cols.map(q).join(", ")}, created_at, created_by, updated_at, updated_by) VALUES (${cols.map(() => "?").join(", ")}, ${NOW}, ${ACTOR}, ${NOW}, ${ACTOR}) RETURNING id`,
+        // A record may name no field at all: the system columns alone make the row.
+        sql: `INSERT INTO ${q(table)} (${[...cols.map(q), "created_at", "created_by", "updated_at", "updated_by"].join(", ")}) VALUES (${[...cols.map(() => "?"), NOW, ACTOR, NOW, ACTOR].join(", ")}) RETURNING id`,
         params: cols.map((c) => row[c] as string | number | null),
         mode: "query",
       },
@@ -322,6 +339,26 @@ function checkFields(t: Table, row: Row) {
 }
 
 const jsonField = (f: Field | undefined) => !!f && (f.type === "list" || (f.type === "person" && !!f.multiple));
+
+/** The kind of value a stored field takes from outside; numbers are checked for range on their own. */
+function fitsShape(f: Field, v: unknown): boolean {
+  switch (f.type) {
+    case "integer":
+    case "decimal":
+    case "money":
+    case "reference":
+    case "sum":
+      return typeof v === "number";
+    case "boolean":
+      return typeof v === "boolean";
+    case "list":
+      return Array.isArray(v);
+    case "person":
+      return f.multiple ? Array.isArray(v) && v.every((id) => typeof id === "string") : typeof v === "string";
+    default:
+      return typeof v === "string";
+  }
+}
 
 /** Display name for a stored person id. Deleted people and groups stay as ids and read as deleted. */
 export function personLabel(id: string, directory: Map<string, string>): string {

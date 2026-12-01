@@ -329,17 +329,21 @@ export const openBase = async (id: string, caller: BaseCaller, need: PermissionL
   return openEngine(id);
 };
 
+/** How long a cleanup may hold its base: it runs at the end of a change's request, which waits for it. */
+const CLEANUP_MS = 5_000;
+
 /**
  * After a change of a base, the copies it no longer needs go, best effort: a cleanup that fails never turns a
  * committed change into an error, and what it leaves the next change takes. It holds the base's lock, as a change
  * does, from reading which backup to keep until the last removal: a change that commits a newer backup in between
- * would otherwise lose it. `paused` lets a test hold a cleanup at that point.
+ * would otherwise lose it. A base someone else holds is left alone, and a cleanup ends after `CLEANUP_MS`, so it never
+ * keeps a change, grant or rename waiting for long. `paused` lets a test hold a cleanup after it read what to keep.
  */
 export const cleanBaseBackups = (id: string, paused?: () => Promise<void>) =>
   sql
     .begin(async (tx) => {
-      const [row] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE`;
-      if (row) await host.cleanBackups(id, 20, paused);
+      const [row] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE SKIP LOCKED`;
+      if (row) await host.cleanBackups(id, { signal: AbortSignal.timeout(CLEANUP_MS), paused });
     })
     .catch(() => undefined);
 

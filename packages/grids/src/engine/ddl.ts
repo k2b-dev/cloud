@@ -10,6 +10,14 @@ export const SEQUENCES_KEEP =
  * Everything Grids needs lives in the base file. rsql reserves "_" names, so
  * Grids reserves "grids_" and never lets a table or field start with it.
  */
+/**
+ * A write names the schema version it was computed against (`expect`); after a schema change it no longer fits. Bases
+ * made before the guard existed get it when they are opened (`IF NOT EXISTS `).
+ */
+export function schemaGuard(ifNotExists = "") {
+  return `CREATE TRIGGER ${ifNotExists}grids_context_schema BEFORE UPDATE ON grids_context WHEN NEW.actor IS NOT NULL AND EXISTS (SELECT 1 FROM grids_meta WHERE key = 'expect') AND (SELECT value FROM grids_meta WHERE key = 'expect') IS NOT CAST(json_extract((SELECT value FROM grids_meta WHERE key = 'schema'), '$.version') AS TEXT) BEGIN SELECT RAISE(ABORT, 'grids:schema_changed'); END`;
+}
+
 export const metaTables: string[] = [
   `CREATE TABLE grids_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT`,
   // One row. Each Grids transaction sets the actor first and clears it last, so
@@ -31,8 +39,7 @@ export const metaTables: string[] = [
   SEQUENCES_KEEP,
   `CREATE TRIGGER grids_audit_no_update BEFORE UPDATE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
   `CREATE TRIGGER grids_audit_no_delete BEFORE DELETE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
-  // A write names the schema version it was computed against (`expect`); after a schema change it no longer fits.
-  `CREATE TRIGGER grids_context_schema BEFORE UPDATE ON grids_context WHEN NEW.actor IS NOT NULL AND EXISTS (SELECT 1 FROM grids_meta WHERE key = 'expect') AND (SELECT value FROM grids_meta WHERE key = 'expect') IS NOT CAST(json_extract((SELECT value FROM grids_meta WHERE key = 'schema'), '$.version') AS TEXT) BEGIN SELECT RAISE(ABORT, 'grids:schema_changed'); END`,
+  schemaGuard(),
 ];
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
