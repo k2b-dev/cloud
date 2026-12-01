@@ -11,10 +11,9 @@ import MailWorkspaceV2, { createMailV2Dom } from "./_components/v2/MailWorkspace
 import { createMailboxSessions, MailboxComposeWindows, type MailWorkspaceProps, useMailboxController } from "./mail-workspace";
 
 /**
- * Mail's mailbox page on the @k2b/ui v2 pilot (provisional, `mail.ui_v2_pilot`): the same sessions, controller, live
- * updates and actions as v1, drawn with v2. Its own island, so the v1 page loads none of it.
+ * Mail's mailbox page on @k2b/ui v2, using the shared sessions, controller, live updates and actions.
  */
-export default function MailWorkspacePilot(props: MailWorkspaceProps) {
+export default function MailWorkspacePageV2(props: MailWorkspaceProps) {
   const { mailboxPreferences, session, setControls, switching, cancelSwitch, switchMailbox } = createMailboxSessions(props);
   const v2 = createMailV2Dom();
   const workspace = {

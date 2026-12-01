@@ -3,7 +3,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors } from "../../../ui/test/browser";
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
 
-// Drafts and the Outbox of Mail's v2 pilot: their own entries in rows, with v1's deeds from each row's menu. A draft
+// Drafts and the Outbox of Mail's v2: their own entries in rows, with v1's deeds from each row's menu. A draft
 // is deleted after the question, with the revision its row showed; a send is cancelled after the person chose what
 // becomes of it. The fixture's drafts and sends are in mail-v2.browser-fixture.tsx (`v2Drafts`, `v2Scheduled`).
 setSystemTime(new Date(MAIL_V2_NOW));

@@ -104,22 +104,14 @@ const arrange = (input: { mailboxes?: string[]; denied?: string[]; pinned?: stri
   return list;
 };
 
-const request = (
-  query = "",
-  lastMailboxId: string | null = null,
-  locale = "en",
-  cookieLists: { pinnedMailboxIds?: string[] } = {},
-  pilot: string[] = [],
-) => {
-  const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime; settings: unknown } }>();
+const request = (query = "", lastMailboxId: string | null = null, locale = "en", cookieLists: { pinnedMailboxIds?: string[] } = {}) => {
+  const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user });
     c.set("user", user);
     c.set("accessSubject", { type: "user", userId: user.id });
     c.set("credentialKind", "session");
     c.set("credentialScopes", []);
-    // the administrator's list of people who see Mail on UI v2 (`mail.ui_v2_pilot`)
-    c.set("settings", { mail: { ui_v2_pilot: pilot } });
     c.set("runtime", {
       apps: [{ id: "mail", name: "Mail", icon: "ti ti-mail", description: "Fixture", routes: ["/app/mail"] }],
     });
@@ -200,17 +192,6 @@ test("an old Focus view opens the same view in the mailbox Mail opens", async ()
   expect(location(await request("?view=nonsense&recent=true", "Box002"))).toBe("/app/mail/Box002");
 });
 
-test("without a mailbox, the page offers to create one", async () => {
-  arrange({ denied: ["Box001"] });
-  const response = await request();
-  expect(response.status).toBe(200);
-  const html = await response.text();
-  expect(html).toContain("No mailbox yet");
-  expect(await selectHtml(html, ".mail-landing-workspace .mail-sidebar")).toHaveLength(1);
-  expect(html).not.toContain("Mail could not open your mailboxes");
-  expect(html).not.toContain("Focus");
-});
-
 test("a failed read shows the error with a way to retry, never the empty state", async () => {
   for (const failure of [
     () => spyOn(mailboxes, "listMailboxes").mockResolvedValue(fail(err.internal("Database unavailable"))),
@@ -248,9 +229,9 @@ test("the German page names the error and the retry in German", async () => {
   expect(html).toContain("Erneut versuchen");
 });
 
-test("on UI v2 the page without a mailbox says so in one sentence and offers to create one, without the v1 sidebar", async () => {
+test("the page without a mailbox offers to create one on UI v2", async () => {
   arrange({ mailboxes: [] });
-  const response = await request("", null, "en", {}, ["*"]);
+  const response = await request();
   expect(response.status).toBe(200);
   const html = await response.text();
   expect(await selectHtml(html, '[data-k2-part="Empty"]')).toHaveLength(1);
@@ -262,7 +243,7 @@ test("on UI v2 the page without a mailbox says so in one sentence and offers to 
 
 test("on UI v2 a failed read shows the error with a way to retry, never the empty state", async () => {
   spies.push(spyOn(mailboxes, "listMailboxes").mockResolvedValue(fail(err.internal("Database unavailable"))));
-  const response = await request("", null, "en", {}, ["*"]);
+  const response = await request();
   expect(response.status).toBe(200);
   const html = await response.text();
   expect(await selectHtml(html, '[data-k2-part="Failed"]')).toHaveLength(1);
