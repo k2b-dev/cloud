@@ -2647,7 +2647,7 @@ describePart("cards", "Spaces Kanban cards", () => {
           });
           expect(people).toEqual({ opacity: "1", visible: true });
           const action = card.locator("[data-spaces-claim-action] button");
-          expect(await action.isVisible()).toBe(false);
+          await action.waitFor({ state: "hidden" });
           await action.focus();
           expect(await action.evaluate((button) => button === document.activeElement)).toBe(false);
         }
