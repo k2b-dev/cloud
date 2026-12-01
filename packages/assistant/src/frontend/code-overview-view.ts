@@ -166,7 +166,8 @@ export type CodeOverviewProps = {
   userId: string;
   timeZone: string;
   initial?: CodeOverviewPage | null;
-  onCreateInChat: () => void;
+  /** Starts a chat with Gustav; an example sentence lands in its field, unsent. */
+  onCreateInChat: (prompt?: string) => void;
 };
 
 /**
