@@ -2,21 +2,21 @@ import { sql } from "@k2b/cloud";
 import { appEvents } from "@k2b/cloud/events";
 import { backgroundWork, logger, stopRuntimeJobs } from "@k2b/cloud/services";
 import type { gridsCapabilities } from "../capabilities";
-import type { GridsV2LiveEvent } from "../live-events";
 import { gridsLive, gridsLiveKey } from "../service/live";
 import { baseStore } from "./bases";
 
 /**
  * What a committed change of a Grids v2 base tells others. A record write commits in the base (rsql), not in
- * Postgres, so nothing here can join its transaction:
+ * Postgres, so nothing can join its transaction there. The base's own audit log, which the write's triggers fill in
+ * its transaction, is the outbox: a delivery reads the changes after the base's cursor and publishes, in ONE Postgres
+ * transaction, the live update of open screens and the app event of each change; then it moves the cursor.
  *
- * - Open screens get a live update right after the commit, straight to NATS: no SQL per update, and a lost one is
- *   made good by the snapshot a reconnect reads (`publishTransient`).
- * - App events come from the base's own audit log, which the write's triggers fill in its transaction: the log is
- *   the outbox. A delivery reads the changes after the base's cursor, publishes them in one Postgres transaction and
- *   then moves the cursor. It runs after every write, again for a base whose delivery failed, and for every base
- *   when the process starts; a write also delivers what earlier writes left. A delivery cut off between publishing
- *   and moving the cursor publishes the same changes again: `change` (the audit id) tells a repeat apart.
+ * - Live updates go through the platform's live outbox in commit order, so a grant taken back before them (an access
+ *   event in its own transaction) reaches open screens first. Delivering them to sockets costs no SQL.
+ * - Each change has an event ID derived from the base, its audit id and time: a delivery cut off between publishing
+ *   and moving the cursor publishes the same events again, and the platform keeps only the first.
+ * - It runs after every write, again for a base whose delivery failed, and over every base in bounded pages: a
+ *   process that stopped, or a sweep that failed, is caught up by the next pages.
  */
 
 const log = logger("grids:v2-changes");
@@ -28,44 +28,60 @@ export const CHANGE_BATCH = 100;
 const ROUNDS = 10;
 /** Bases delivered at the same time. */
 const CONCURRENCY = 4;
-/** A failed delivery is tried again after this long, as long as the process runs. */
-const RETRY_MS = 30_000;
+/** How often failed bases are tried again and the next page of the sweep is read. */
+const TICK_MS = 30_000;
 const SWEEP_PAGE = 500;
 
-/**
- * Live update of open screens of a base, after its commit; never fails the change it reports. A failed update is
- * dropped without a log line per write: NATS being away also drops the screens' connections, and their reconnect
- * reads a snapshot that covers it.
- */
-export const announce = (baseId: string, event: GridsV2LiveEvent) => {
-  gridsLive.publishTransient({ key: gridsLiveKey.v2Base(baseId), data: event }).catch(() => undefined);
-  notifyChanges(baseId);
-};
+type Change = { id: number; at: string; table_name: string; row_id: number; op: "insert" | "update" | "delete"; revision: number | null };
 
-type Change = { id: number; table_name: string; row_id: number; op: "insert" | "update" | "delete"; revision: number | null };
+/** The event ID of one change: the same change always gets the same ID (a UUID with version 8, derived by SHA-256). */
+export const changeEventId = (baseId: string, change: { id: number; at: string }) => {
+  const bytes = new Bun.CryptoHasher("sha256").update(`grids.v2:${baseId}:${change.id}:${change.at}`).digest();
+  bytes[6] = (bytes[6]! & 0x0f) | 0x80;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Buffer.from(bytes.subarray(0, 16)).toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+};
 
 /** Publishes the next batch of a base's changes and moves its cursor; answers how many it published. */
 export async function deliverChanges(baseId: string): Promise<number> {
   const store = await baseStore(baseId);
   const rows = (await store.query(
-    `SELECT id, table_name, row_id, op, json_extract(after, '$.revision') AS revision FROM grids_audit
+    `SELECT id, at, table_name, row_id, op, json_extract(after, '$.revision') AS revision FROM grids_audit
      WHERE id > coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'events_sent'), 0)
      ORDER BY id LIMIT ?`,
     [CHANGE_BATCH],
   )) as Change[];
   if (rows.length === 0) return 0;
+  const key = gridsLiveKey.v2Base(baseId);
   await sql.begin(async (tx) => {
     for (const row of rows) {
       const at = { subject: baseId, place: baseId };
-      if (row.op === "delete")
-        await publisher.publish(tx, "v2_record.deleted", { ...at, data: { table: row.table_name, record: row.row_id, change: row.id } });
-      else
-        await publisher.publish(tx, "v2_record.saved", {
-          ...at,
-          data: { table: row.table_name, record: row.row_id, revision: row.revision ?? 0, created: row.op === "insert", change: row.id },
+      const id = { id: changeEventId(baseId, row) };
+      if (row.op === "delete") {
+        await gridsLive.publish(tx, {
+          key,
+          data: { type: "v2.record.deleted", table: row.table_name, record: row.row_id, revision: null },
         });
+        await publisher.publish(
+          tx,
+          "v2_record.deleted",
+          { ...at, data: { table: row.table_name, record: row.row_id, change: row.id } },
+          id,
+        );
+      } else {
+        const revision = row.revision ?? 0;
+        await gridsLive.publish(tx, { key, data: { type: "v2.record.saved", table: row.table_name, record: row.row_id, revision } });
+        await publisher.publish(
+          tx,
+          "v2_record.saved",
+          { ...at, data: { table: row.table_name, record: row.row_id, revision, created: row.op === "insert", change: row.id } },
+          id,
+        );
+      }
     }
   });
+  gridsLive.wake();
   publisher.wake();
   await store.transaction([
     {
@@ -118,31 +134,35 @@ function pump() {
   }
 }
 
-/** Every base, a page at a time: what a stopped process left undelivered goes out now. */
-async function sweep() {
-  let after = "00000000-0000-0000-0000-000000000000";
-  for (;;) {
-    const page = await sql<{ id: string }[]>`
-      SELECT id::text AS id FROM grids.v2_bases WHERE id > ${after}::uuid ORDER BY id LIMIT ${SWEEP_PAGE}`;
-    for (const row of page) pending.add(row.id);
-    pump();
-    if (page.length < SWEEP_PAGE || !started) return;
-    after = page.at(-1)!.id;
-  }
+/** Where the sweep goes on: the last base of its previous page, or the start. */
+let sweptAfter = "00000000-0000-0000-0000-000000000000";
+
+/** The next page of every base, from where the sweep stopped; at the end it begins again. A failed page is read again. */
+async function sweepPage() {
+  const page = await sql<{ id: string }[]>`
+    SELECT id::text AS id FROM grids.v2_bases WHERE id > ${sweptAfter}::uuid ORDER BY id LIMIT ${SWEEP_PAGE}`;
+  for (const row of page) pending.add(row.id);
+  sweptAfter = page.length < SWEEP_PAGE ? "00000000-0000-0000-0000-000000000000" : page.at(-1)!.id;
+  pump();
 }
+
+const tick = () => {
+  for (const baseId of failed) pending.add(baseId);
+  failed.clear();
+  if (backgroundWork.paused()) return;
+  void sweepPage().catch((error) => {
+    log.warn("Grids v2 change sweep failed; the next tick reads the page again", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  });
+};
 
 export const startV2Changes = async (): Promise<void> => {
   if (started) return;
   started = true;
-  void sweep().catch((error) => {
-    log.warn("Grids v2 change sweep failed", { error: error instanceof Error ? error.message : String(error) });
-  });
-  // runtime-timer: pump() starts nothing while backgroundWork.paused(); failed bases wait in `failed` meanwhile.
-  timer = setInterval(() => {
-    for (const baseId of failed) pending.add(baseId);
-    failed.clear();
-    pump();
-  }, RETRY_MS);
+  tick();
+  // runtime-timer: tick() reads nothing and pump() starts nothing while backgroundWork.paused().
+  timer = setInterval(tick, TICK_MS);
 };
 
 export const stopV2Changes = async (): Promise<void> => {

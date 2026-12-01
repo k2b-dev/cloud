@@ -76,15 +76,19 @@ export const buildAppEventEnvelope = <const T extends CapabilityDefinitions, Key
   return envelope;
 };
 
-/** Writes in the domain transaction; wake only after commit. Delivery is at least once. */
+/**
+ * Writes in the domain transaction; wake only after commit. Delivery is at least once. `options.id` names the event:
+ * publishing the same fact again with the same UUID (a retry after a crash) adds no second event.
+ */
 export const appEvents = <const T extends CapabilityDefinitions>(definitions: T | string) => ({
   publish: async <Key extends Extract<keyof EventDeclarations<T>, string>>(
     tx: SQL,
     localId: Key,
     input: AppEventPublishInput<T, Key>,
+    options: { id?: string } = {},
   ): Promise<AppEventEnvelope> => {
     const original = buildAppEventEnvelope<T, Key>(definitions, localId, input, {
-      id: crypto.randomUUID(),
+      id: options.id ?? crypto.randomUUID(),
       time: new Date().toISOString(),
     });
     // Registration cutoffs use the same PostgreSQL clock. Process clock skew must not drop fresh resource events.
@@ -95,7 +99,13 @@ export const appEvents = <const T extends CapabilityDefinitions>(definitions: T 
     assertAppEventSize(envelope);
     // A full valid resource ref can exceed the existing outbox's 600-character key bound.
     const orderingKey = capabilityHash(envelope.subject);
-    await tx`SELECT events.enqueue(${envelope.id}::uuid, ${envelope.source}, 'event', ${orderingKey}, ${JSON.stringify(envelope)}::text::jsonb)`;
+    if (options.id === undefined)
+      await tx`SELECT events.enqueue(${envelope.id}::uuid, ${envelope.source}, 'event', ${orderingKey}, ${JSON.stringify(envelope)}::text::jsonb)`;
+    // A named event still waiting in the outbox stays as it is; one already sent is dropped again at acceptance.
+    else
+      await tx`INSERT INTO events.outbox (id, app_id, kind, ordering_key, payload)
+        VALUES (${envelope.id}::uuid, ${envelope.source}, 'event', ${orderingKey}, ${JSON.stringify(envelope)}::text::jsonb)
+        ON CONFLICT (id) DO NOTHING`;
     return envelope;
   },
   wake: (): void => {

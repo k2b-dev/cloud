@@ -5,7 +5,7 @@ import { type Page, type PageQuery, tablePage } from "../engine/page";
 import { GridsDbError } from "../engine/store";
 import type { BaseCaller } from "./access";
 import { openBase } from "./bases";
-import { announce } from "./changes";
+import { notifyChanges } from "./changes";
 import { actorIdOf, people, type V2Person } from "./people";
 
 /**
@@ -119,7 +119,7 @@ export const createRecord = async (
   try {
     const id = await opened.data.base.insert({ id: actorIdOf(caller.accessSubject) }, table, values);
     const record = (await opened.data.base.get(table, id))!;
-    announce(baseId, { type: "v2.record.saved", table, record: id, revision: Number(record.revision) });
+    notifyChanges(baseId);
     return ok({ record });
   } catch (error) {
     return refused(error);
@@ -141,7 +141,7 @@ export const updateRecord = async (
   try {
     await base.update({ id: actorIdOf(caller.accessSubject) }, table, Number(record), input.values, { expectRevision: input.revision });
     const row = (await base.get(table, Number(record)))!;
-    announce(baseId, { type: "v2.record.saved", table, record: Number(record), revision: Number(row.revision) });
+    notifyChanges(baseId);
     return ok({ record: row });
   } catch (error) {
     const answer = refused(error);
@@ -166,7 +166,7 @@ export const deleteRecord = async (
   const { base } = opened.data;
   try {
     await base.delete({ id: actorIdOf(caller.accessSubject) }, table, Number(record), { expectRevision: input.revision });
-    announce(baseId, { type: "v2.record.deleted", table, record: Number(record), revision: null });
+    notifyChanges(baseId);
     return ok();
   } catch (error) {
     const answer = refused(error);

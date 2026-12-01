@@ -6,9 +6,10 @@ import type { BaseSchema, Table } from "../engine/model";
 import { applySchema, previewSchema, type SchemaPreview, type SchemaStep, schemaVersions } from "../engine/schema-change";
 import { GridsDbError } from "../engine/store";
 import type { Field as UiField } from "../frontend/v2/model";
+import { gridsLive, gridsLiveKey } from "../service/live";
 import { type BaseCaller, basePermission } from "./access";
 import { cleanBaseBackups, openBase, openEngine } from "./bases";
-import { announce } from "./changes";
+import { notifyChanges } from "./changes";
 import { actorIdOf, people, type V2Person } from "./people";
 import { baseBytes } from "./platform-store";
 import { fieldsOfTable, identifierOf, type MapIssue, withTableFields } from "./schema-map";
@@ -173,10 +174,15 @@ async function change(
         backupName: `v${version + 1}`,
         clearFailing: opts.clearFailing,
       });
+      // In the change's transaction, behind any access event before it: open screens read the new fields.
+      await gridsLive.publish(tx, { key: gridsLiveKey.v2Base(baseId), data: { type: "v2.schema.changed", version: base.schema.version } });
       return ok(base);
     });
     // Committed: open screens read the new fields; values a change cleared are changes of their records too.
-    if (changed.ok) announce(baseId, { type: "v2.schema.changed", version: changed.data.schema.version });
+    if (changed.ok) {
+      gridsLive.wake();
+      notifyChanges(baseId);
+    }
     return changed;
   } catch (error) {
     return refused(error);
