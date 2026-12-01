@@ -19,9 +19,6 @@ const structured: Readonly<Record<string, { file: string; command: string }>> = 
     "core.code.database_bytes",
     "core.code.database_owner_bytes",
     "core.code.database_unused_days",
-    "core.code.rsql_url",
-    "core.code.rsql_api_token",
-    "core.code.rsql_allowed_targets",
     "core.code.ai_budget_usd",
     "core.code.ai_daily_budget_usd",
     "core.code.ai_owner_daily_budget_usd",
@@ -80,6 +77,10 @@ const structured: Readonly<Record<string, { file: string; command: string }>> = 
     "user.category.freeipa.enabled",
     "user.category.freeipa.visible",
   ].map((key) => [key, { file: "packages/cloud/src/cli/admin/settings.ts", command: "settings set" }]),
+  ...["rsql.url", "rsql.api_token", "rsql.allowed_targets"].map((key) => [
+    key,
+    { file: "packages/cloud/src/cli/admin/settings.ts", command: "settings set" },
+  ]),
   ["geo.api_key", { file: "packages/cloud/src/cli/admin/administration.ts", command: "geo key set" }],
 ]);
 

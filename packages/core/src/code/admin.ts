@@ -159,6 +159,7 @@ export type CodeAdminCode = {
   state: Code["state"];
   status: CodeAdminCodeStatus;
   pauseReason: string | null;
+  pausedByName: string | null;
   lastRun: { at: string; state: CodeRun["state"] } | null;
 };
 export type CodeAdminCodeFilter = { status?: CodeAdminCodeStatus; app?: string; q?: string };
@@ -692,6 +693,7 @@ type CodeListRow = OwnerRow & {
   title: string;
   state: Code["state"];
   pause_reason: string | null;
+  paused_by_name: string | null;
   owner_name: string | null;
   waiting: boolean;
   last_run_at: Date | null;
@@ -705,8 +707,9 @@ const mapListRow = (row: CodeListRow): CodeAdminCode => ({
   owner: ownerOf(row),
   ownerName: row.owner_name,
   state: row.state,
-  status: row.state === "deleting" ? "deleting" : row.waiting ? "waiting" : row.state,
+  status: row.state === "deleting" || row.state === "paused" ? row.state : row.waiting ? "waiting" : row.state,
   pauseReason: row.pause_reason,
+  pausedByName: row.paused_by_name,
   lastRun: row.last_run_at && row.last_run_state ? { at: iso(row.last_run_at), state: row.last_run_state } : null,
 });
 /** A Cloud-admin role grants no target context for a resource owner's title. */
@@ -716,6 +719,12 @@ const withPlaceNames = async (items: CodeAdminCode[], _context: CodeContext): Pr
 const codeListBase =
   () => sql`SELECT c.id,c.title,c.state,c.pause_reason,c.created_at,c.service_account_id,c.owner_kind,c.owner_user_id,c.owner_type,c.owner_id,c.owner_app_id,
     COALESCE(NULLIF(u.display_name,''),u.uid) AS owner_name,
+    CASE WHEN c.state='paused' AND c.pause_reason='manual' THEN (
+      SELECT COALESCE(NULLIF(trim(p.display_name),''),NULLIF(trim(concat_ws(' ',p.given_name,p.sn)),''))
+      FROM audit.events e JOIN auth.users p ON p.id=e.actor_user_id
+      WHERE e.target_type='code' AND e.target_id=c.id AND e.created_at=c.paused_at
+        AND e.action='core.code.paused' AND e.outcome='allowed' ORDER BY e.id DESC LIMIT 1
+    ) END AS paused_by_name,
     EXISTS(SELECT 1 FROM code.version_submissions s JOIN approvals.requests r ON r.id=s.approval_id
       WHERE s.code_id=c.id AND r.status='pending' AND r.expires_at>now()) AS waiting,
     last.created_at AS last_run_at,last.state AS last_run_state,active.number AS active_number
@@ -723,7 +732,7 @@ const codeListBase =
     LEFT JOIN LATERAL (SELECT created_at,state FROM code.runs r WHERE r.code_id=c.id ORDER BY created_at DESC,id DESC LIMIT 1) last ON true
     LEFT JOIN code.versions active ON active.id=c.active_version_id`;
 const codeListSelect =
-  () => sql`SELECT b.*,CASE WHEN b.state='deleting' THEN 'deleting' WHEN b.waiting THEN 'waiting' ELSE b.state END AS status
+  () => sql`SELECT b.*,CASE WHEN b.state IN ('deleting','paused') THEN b.state WHEN b.waiting THEN 'waiting' ELSE b.state END AS status
   FROM (${codeListBase()}) b`;
 
 /** All Code of this installation, title-ordered with an opaque cursor. Cloud admins see every Code (modell 7). */

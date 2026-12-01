@@ -198,8 +198,14 @@ most 50 membership snapshots.
 
 ## Recognize a policy pause
 
+A policy pause stops all execution, including pages and routes. It differs
+from a manual automation pause, which keeps pages reachable under the same
+approval and access checks. See [pause and resume](/en/docs/platform/code-versions#list-pause-and-resume).
+
 Saving atomically commits the new table, its revision and a durable pause
-job. Core scans at most 50 active versions per transaction. It records
+job. Core scans at most 50 active versions per transaction, including versions
+whose automations were manually paused. A policy pause replaces a manual pause
+and closes the pages as well. It records
 `state: "paused"`, `pauseReason: "policy_changed"`, `pauseRows` and
 `pausePolicyRevision` on affected Code. The existing Code read and list Queries
 include those fields. A used row of `never` pauses even an approved version;

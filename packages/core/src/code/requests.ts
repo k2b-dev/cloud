@@ -14,7 +14,7 @@ import {
 } from "@k2b/cloud/contracts";
 import { z } from "zod";
 import { CodeDataError } from "./access";
-import { codeAdmissionLock } from "./admission";
+import { codeAdmissionLock, codeAllowsTrigger } from "./admission";
 import type { CodeOwner } from "./contracts";
 import { type CodeFileTransfer, CodeFileTransferSchema, closeCodeFile } from "./file-channel";
 import { settleCodeRequestRun } from "./request-settlement";
@@ -49,7 +49,8 @@ export async function codeRequestVersion(
     COALESCE(NULLIF(u.display_name,''),u.uid) AS owner_name FROM code.codes c
     JOIN code.versions v ON v.id=c.active_version_id
     LEFT JOIN auth.users u ON u.id=c.owner_user_id
-    WHERE c.id=${codeId} AND (c.service_account_id IS NOT NULL OR c.owner_kind='person') AND c.state='active'
+    WHERE c.id=${codeId} AND (c.service_account_id IS NOT NULL OR c.owner_kind='person')
+      AND (c.state='active' OR (c.state='paused' AND c.pause_reason='manual'))
       AND NOT EXISTS(SELECT 1 FROM code.version_revocations r WHERE r.version_id=v.id)`;
   const parsed = CodeCheckedVersionManifestSchema.safeParse(row?.manifest);
   const owner = row && codeRowOwner(row);
@@ -134,7 +135,8 @@ export async function requestCodeRoute(input: {
     await db`SELECT singleton FROM code.policy WHERE singleton FOR SHARE`;
     await db`SELECT id FROM code.codes WHERE id=${input.codeId} FOR UPDATE`;
     const code = await findCode(input.codeId, db);
-    if (!code || code.state !== "active" || code.activeVersionId !== input.versionId) throw new CodeRequestError("code_route_changed", 409);
+    if (!code || !codeAllowsTrigger(code, "path") || code.activeVersionId !== input.versionId)
+      throw new CodeRequestError("code_route_changed", 409);
     if (code.owner.kind !== "person" && !code.serviceAccountId) throw new CodeRequestError("code_route_account_required", 409);
     await requireCodeVersionApproval(code, input.versionId, db);
     const [counts] = await db<{ own: number; owner: number; requests: number }[]>`SELECT
