@@ -1291,7 +1291,7 @@ const titlePalette = [
 ];
 for (const view of ["month", "week", "day"] as const)
   for (const theme of ["light", "dark"] as const)
-    test(`[${calendarDaysGroups.titleColors}] ${view} (${theme}): titles keep their colour and 4.5:1 on their tint`, async () => {
+    test(`[${calendarDaysGroups.titleColors}] ${view} (${theme}): titles keep their colour and 4.7:1 on their tint`, async () => {
       const page = await open(desktop, {
         href: hrefOf(TODAY, view),
         theme,
@@ -1365,11 +1365,12 @@ for (const view of ["month", "week", "day"] as const)
             }
           }
           // Deliberately neutral choices keep their semantics; every chromatic choice must remain chromatic.
-          const chromatic = !["#6b7280", "#a1a1aa", "#000000", "#ffffff"].includes(color);
-          return { color, ratio, chroma: minimumChroma, pass: ratio >= 4.5 && (!chromatic || minimumChroma > 0.01) };
+          const chromatic = !["#6b7280", "#475569", "#a1a1aa", "#000000", "#ffffff"].includes(color);
+          return { color, ratio, chroma: minimumChroma, pass: ratio >= 4.7 && (!chromatic || minimumChroma >= 0.04) };
         });
-        return { kinds, rows };
+        return { kinds, rows, relativeColor: CSS.supports("color", "oklch(from red calc(min(l, 0.465)) c h)") };
       }, titlePalette);
+      expect(measured.relativeColor).toBe(true);
       expect(measured.kinds).toEqual(
         expect.arrayContaining(view === "month" ? ["month-event", "month-bar", "overflow"] : ["band-past", "band-future"]),
       );

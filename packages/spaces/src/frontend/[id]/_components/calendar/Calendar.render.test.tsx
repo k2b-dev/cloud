@@ -292,7 +292,7 @@ describe("Spaces calendar colors", () => {
     setSystemTime(new Date("2026-10-24T12:00:00Z"));
     const urgent = chip(renderView("month", "en"), "Send the press kit");
     expect(urgent).toContain('data-overdue="true"');
-    expect(urgent).toContain('aria-label="Send the press kit, 16:00, overdue, Deadline, Priority: Urgent"');
+    expect(urgent).toContain('aria-description="Send the press kit, 16:00, overdue, Deadline, Priority: Urgent"');
   });
 
   for (const locale of ["en", "de"] as const) {
@@ -317,18 +317,18 @@ describe("Spaces calendar colors", () => {
         if (view === "month") expect(urgent).toContain('class="sp-cal-rg"');
         else expect(html).toContain(`aria-label="${locale === "de" ? "Erledigt" : "Done"}: Send the press kit"`);
         expect(urgent).toContain(`title="${locale === "de" ? "Dringend" : "Urgent"}"`);
-        // Marker and flag are visual only; the accessible name says what they show.
+        // The visible content names the entry; its description also says what the marker and flag show.
         // A deadline is a moment and names its one time in every view; the month shows it before the title (mockup v7).
         const at = (time: string) => `, ${time}`;
         if (view === "month") expect(urgent).toContain('<span class="sp-cal-tm">16:00</span>');
         expect(urgent).toContain(
           locale === "de"
-            ? `aria-label="Send the press kit${at("16:00")}, Fälligkeitsdatum, Priorität: Dringend"`
-            : `aria-label="Send the press kit${at("16:00")}, Deadline, Priority: Urgent"`,
+            ? `aria-description="Send the press kit${at("16:00")}, Fälligkeitsdatum, Priorität: Dringend"`
+            : `aria-description="Send the press kit${at("16:00")}, Deadline, Priority: Urgent"`,
         );
-        expect(calm).toContain(`aria-label="Count the chairs${at("17:00")}, ${locale === "de" ? "Fälligkeitsdatum" : "Deadline"}"`);
+        expect(calm).toContain(`aria-description="Count the chairs${at("17:00")}, ${locale === "de" ? "Fälligkeitsdatum" : "Deadline"}"`);
         expect(event).toContain(
-          locale === "de" ? 'aria-label="Stand meeting, 09:00 bis 10:00"' : 'aria-label="Stand meeting, 09:00 to 10:00"',
+          locale === "de" ? 'aria-description="Stand meeting, 09:00 bis 10:00"' : 'aria-description="Stand meeting, 09:00 to 10:00"',
         );
         // Without a tag, the status color; without one either, the calm neutral. Low priority shows no flag.
         expect(calm).toContain(`--k2b-calendar-accent:${CALENDAR_NEUTRAL_COLOR}`);

@@ -365,7 +365,7 @@ const dragDays = async (page: Page, from: string, to: string) => {
 };
 const openPopover = ".k2b-calendar-popover:popover-open";
 const isOpen = (page: Page, selector: string) => page.evaluate((query) => Boolean(document.querySelector(query)), selector);
-/** Every bar of an item: its accessible name, box, and torn ends. */
+/** Every bar of an item: its accessible description, box, and torn ends. */
 const bars = (page: Page, itemId: string) =>
   page.locator(`[data-space-item-id="${itemId}"]`).evaluateAll((elements) =>
     elements
@@ -373,7 +373,7 @@ const bars = (page: Page, itemId: string) =>
       .map((element) => {
         const rect = element.getBoundingClientRect();
         return {
-          label: element.getAttribute("aria-label"),
+          label: element.getAttribute("aria-description"),
           left: Math.round(rect.left),
           right: Math.round(rect.right),
           top: Math.round(rect.top),

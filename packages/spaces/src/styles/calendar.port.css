@@ -302,9 +302,18 @@
 /* Keep the event hue as text on every tint (up to 22%), including past bands and the open day list. */
 .sp-cal[data-view] :is(.k2b-calendar-band, .k2b-calendar-month__segment > .k2b-calendar-event, .k2b-calendar-day-list__events li > .k2b-calendar-event) {
   color: light-dark(
-    color-mix(in oklab, var(--k2b-calendar-accent, var(--k2-n500)) 45%, var(--k2-text)),
-    color-mix(in oklab, var(--k2b-calendar-accent, var(--k2-n500)) 35%, var(--k2-text))
+    color-mix(in oklab, var(--k2b-calendar-accent, var(--k2-n500)) 48%, var(--k2-text)),
+    color-mix(in oklab, var(--k2b-calendar-accent, var(--k2-n500)) 39%, var(--k2-text))
   );
+}
+/* Move only lightness so the title keeps the event's chroma and hue; the engine clamps it to its display gamut. */
+@supports (color: oklch(from red l c h)) {
+  .sp-cal[data-view] :is(.k2b-calendar-band, .k2b-calendar-month__segment > .k2b-calendar-event, .k2b-calendar-day-list__events li > .k2b-calendar-event) {
+    color: light-dark(
+      oklch(from var(--k2b-calendar-accent, var(--k2-n500)) calc(min(l, 0.465)) c h),
+      oklch(from var(--k2b-calendar-accent, var(--k2-n500)) calc(max(l, 0.705)) c h)
+    );
+  }
 }
 .sp-cal[data-view] .k2b-calendar-event__hint {
   opacity: 1;
