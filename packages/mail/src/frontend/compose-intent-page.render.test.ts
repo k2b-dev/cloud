@@ -171,6 +171,7 @@ test("one sending mailbox with one verified sender opens the composer directly, 
   const html = await render(`?mailto=${encodeURIComponent("mailto:ada@example.test?subject=Hello")}&return=%2Fapp%2Fcontacts`);
 
   expect(directIdentity(html)).toBe("Snd001");
+  expect(listMailboxes).toHaveBeenCalledWith(expect.anything(), 200, undefined, undefined, "write", undefined, "mailbox");
   expect(listIdentities).toHaveBeenCalledWith(
     expect.objectContaining({ accessSubject: { type: "user", userId: user.id } }),
     mailboxUuid(1),
@@ -195,13 +196,13 @@ test("the choosers stay when the sender or the mailbox is not the only option", 
 });
 
 test("a full mailbox page keeps the choosers, because further writable mailboxes may follow it", async () => {
-  listMailboxes.mockResolvedValue(ok([mailbox(1), ...Array.from({ length: 199 }, () => mailbox(2, "read"))]));
+  listMailboxes.mockResolvedValue(ok(Array.from({ length: 200 }, () => mailbox(1))));
   expect(directIdentity(await render())).toBeNull();
   expect(listIdentities).not.toHaveBeenCalled();
 });
 
-test("a read-only mailbox counts as no sending mailbox", async () => {
-  listMailboxes.mockResolvedValue(ok([mailbox(1, "read")]));
+test("no mailbox with mailbox-wide write keeps the no-writable-mailbox explanation", async () => {
+  listMailboxes.mockResolvedValue(ok([]));
   const html = await render();
   expect(directIdentity(html)).toBeNull();
   expect(listIdentities).not.toHaveBeenCalled();
@@ -237,7 +238,7 @@ test("on UI v2 an asked mailbox takes the dialog, and without any mailbox Mail's
 });
 
 test("over a mailbox New message starts there when it can send from it, an asked mailbox first, else the first it can write in", async () => {
-  listMailboxes.mockResolvedValue(ok([mailbox(1), mailbox(2), mailbox(3, "read")]));
+  listMailboxes.mockResolvedValue(ok([mailbox(1), mailbox(2)]));
   const start = async (query: string, current: string) => {
     const app = composeApp();
     app.get("/", async (c) =>
