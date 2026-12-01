@@ -13,6 +13,11 @@ export type NormalizedEvent = CalendarEvent & {
   dayKey: string;
   sourceStartDate: Date;
   sourceEndDate: Date;
+  /**
+   * A moment, such as a deadline: its end is no later than its start. It still takes an hour's room on a day, but
+   * its label names one time.
+   */
+  moment?: true;
 };
 
 /** A keyboard stop of the week grid. */

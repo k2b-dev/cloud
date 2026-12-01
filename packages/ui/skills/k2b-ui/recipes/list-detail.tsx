@@ -116,7 +116,15 @@ function SourceDetail(props: { source: Source }) {
         <Facts
           items={[
             { label: "Art", value: open.kind },
-            { label: "Zustand", value: <Chip status={open.state}>{stateLabel[open.state]}</Chip> },
+            {
+              label: "Zustand",
+              // a state is a dot and its word; OK asks for nothing and stays grey
+              value: (
+                <Chip status={open.state === "ok" ? "neutral" : open.state} quiet>
+                  {stateLabel[open.state]}
+                </Chip>
+              ),
+            },
             { label: "Schlüssel", value: "pk_7f3a…c21", copy: "pk_7f3a9be0c21" },
           ]}
         />

@@ -178,6 +178,28 @@ Rule 9. You drew it with your own element or a `Bar` between entries.
   carries the word.
 - `marks` on a two-line `Row`: they add a third line. Use `end` or three
   lines.
+- A segmented control (or a row of pressed buttons or chips) that switches
+  views or panels: that is `Tabs`. A segmented control only chooses a
+  value, such as a state or a width.
+- Own `URLSearchParams`, filter state beside the address, a row of filter
+  `Chip`s or a filter `Popover`: declare the list with `defineListQuery`
+  and show it with `FilterBar` and `ListOrder` (`filtered-table.tsx`).
 - `side` on an outer `Pane detail` (a list beside an open record): the
   detail becomes the list's context column and moves under the list. Put
   `side` on the inner column only, the info column inside the detail.
+
+## Ports that drift from their mockup
+
+- A port "tidied up" on the way (another gap, a quieter colour, a line
+  left out, a part swapped for a primitive with other numbers): the
+  approved mockup is the specification. Put the mockup's value back, or
+  change the mockup first and get it approved.
+- Behaviour drawn by hand inside the `Canvas` (a menu of `<div>`s, own
+  focus handling, a hand-made dialog): use the primitive in that place;
+  only its look comes from the mockup.
+- A port's CSS that names a `k2-` class or sets a `--k2-` token: it
+  restyles the library for every screen. Read the tokens; for a part that
+  looks wrong, name the gap.
+- A side-by-side at one width only, or a fixture with less than the
+  mockup shows (a list where it has a table, four rows where it has
+  twelve): the comparison proves nothing. Every width, the mockup's data.

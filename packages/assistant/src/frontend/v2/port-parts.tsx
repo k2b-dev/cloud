@@ -33,7 +33,7 @@ export function ProjectChatState(props: { chat: AiConversation }) {
 }
 
 /** An app's state: a badge in its colour where it needs the person, the ring while it runs, else a dot and its word. */
-export function AppState(props: { status: CodeCardStatus }) {
+export function AppState(props: { status: CodeCardStatus; pauseReason?: string | null }) {
   const locale = useLocale();
   const t = () => viewText(locale());
   const shown = () => STATE[props.status];
@@ -45,13 +45,13 @@ export function AppState(props: { status: CodeCardStatus }) {
           <Show when={props.status === "running"} fallback={<span class="ga-dot" data-tone={shown().tone} aria-hidden="true" />}>
             <span class="ga-spin" aria-hidden="true" />
           </Show>
-          {shown().word(t())}
+          {shown().word(t(), locale(), props.pauseReason)}
         </span>
       }
     >
       <span class="ga-badge" data-tone={shown().tone === "danger" ? "bad" : "warn"}>
         <i class={`ti ti-${shown().tone === "danger" ? "alert-circle" : "player-pause"}`} aria-hidden="true" />
-        {shown().word(t())}
+        {shown().word(t(), locale(), props.pauseReason)}
       </span>
     </Show>
   );

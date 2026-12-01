@@ -6,7 +6,7 @@ import type { ConfigTab } from "../paths";
 import ConfigHead from "./ConfigHead";
 
 /**
- * A tab of the configuration whose screen has not landed yet (Regeln in slice 7, Darstellung and Formular in slice
+ * A tab of the configuration whose screen has not landed yet (Regeln in slice 7, Darstellung in slice
  * 8): the same head and tabs, and in place of the body one sentence. Only behind the `grids.v2_preview` switch.
  */
 export default function ConfigPending(props: { base: Base; config: TableConfig; tab: ConfigTab }) {

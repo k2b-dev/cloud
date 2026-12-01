@@ -23,16 +23,16 @@ Die Exporteinstellungen öffnen sich automatisch, sobald du eine Datei hinzufüg
 - **JPEG:** Ein breit kompatibles Fotoformat. Wähle die Qualität und die Hintergrundfarbe für transparente Pixel.
 - **PNG:** Ein verlustfreies Format, das Transparenz erhält. Es hat keine Qualitätseinstellung.
 - **WebP:** Ein kompaktes Webformat mit einstellbarer Qualität, das Transparenz unterstützt.
-- **Base64-HTML:** Das Menü neben jeder Exportaktion kopiert vollständige `<img>`-Tags. Jedes Tag enthält seine Bilddaten direkt im `src`-Attribut.
+- **Base64-HTML:** **Als Base64-HTML kopieren** unter den Einstellungen kopiert vollständige `<img>`-Tags. Jedes Tag enthält seine Bilddaten direkt im `src`-Attribut.
 :::
 
-**Maximale Breite** und **Maximale Höhe** erhalten das Seitenverhältnis und vergrößern kleinere Bilder nie. Lass ein Feld leer, wenn Breite oder Höhe keine Grenze braucht. Die Grenzen gelten nach der Drehung. Die exportierten Maße bleiben also innerhalb der gewünschten Grenzen.
+**Breite höchstens** und **Höhe höchstens** erhalten das Seitenverhältnis und vergrößern kleinere Bilder nie. Lass ein Feld leer, wenn Breite oder Höhe keine Grenze braucht. Die Grenzen gelten nach der Drehung. Die exportierten Maße bleiben also innerhalb der gewünschten Grenzen.
 
 ## Stapel exportieren {icon="package-export"}
 
-Um nur einen Teil des Stapels zu exportieren, wähle zuerst einzelne Vorschauen aus. Ohne Auswahl exportiert die Hauptaktion jedes Bild. Mit aktiver Auswahl bleiben die getrennten Aktionen **Alle exportieren** und **Auswahl exportieren** verfügbar. Jede Aktion zeigt ihre Anzahl an Bildern.
+Um nur einen Teil des Stapels zu exportieren, wähle zuerst einzelne Bilder aus. Ohne Auswahl exportiert die Hauptaktion jedes Bild, zum Beispiel **5 Bilder exportieren**. Mit Auswahl exportiert sie nur die ausgewählten Bilder. Jede Aktion zeigt ihre Anzahl an Bildern. Jede Zeile zeigt, was aus dem Bild wird, zum Beispiel **→ WebP · 1920 × 1440**.
 
-Eine einzelne konvertierte Datei wird direkt heruntergeladen. Mehrere Dateien werden gemeinsam als `converted-images.zip` heruntergeladen. Um stattdessen ein Base64-HTML-Tag pro Bild zu kopieren, nutze das Menü neben einer der Exportaktionen. Doppelte Dateinamen erhalten eine fortlaufende Nummer, damit kein Ergebnis ein anderes überschreibt.
+Eine einzelne konvertierte Datei wird direkt heruntergeladen. Mehrere Dateien werden gemeinsam als `converted-images.zip` heruntergeladen. Um stattdessen ein Base64-HTML-Tag pro Bild zu kopieren, nutze **Als Base64-HTML kopieren**. Doppelte Dateinamen erhalten eine fortlaufende Nummer, damit kein Ergebnis ein anderes überschreibt.
 
 :::info E-Mail-Signaturen
 Base64-Bild-Tags sind in kontrolliertem HTML nützlich. E-Mail-Programme und empfangende Systeme unterstützen sie aber nicht einheitlich. Hochgeladene oder gehostete Signaturbilder sind meist zuverlässiger.

@@ -2,8 +2,11 @@
 
 A recipe is a whole screen in one file under `recipes/`, with sample data at
 the top and one default export. Copy the file, keep its structure, replace
-the data. The pictures in `images/` are drawn from these files by
-`packages/ui/scripts/v2-preview.ts` (light, 1440 and 390 px), and a browser
+the data. Recipes are the way without a mockup: a small change, a
+draft, and a good base for a mockup. A screen that
+has an approved mockup is ported from it instead ([mockups](mockups.md)). Recipes are port-phase code: they compile with the first `@k2b/ui`
+release after 0.66.0 (`port/check.mjs` says whether yours has it). The
+pictures in `images/` are drawn from these files (light, 1440 and 390 px), and a browser
 test keeps every recipe free of findings, so code and picture always match.
 
 Read the recipe file next to its picture: each part in the code is one
@@ -107,6 +110,21 @@ one `current`) and a `Pane detail` (head `Bar` with the name and actions,
 - An error of the open entry is a `Notice` at the top of the detail, not a
   red text somewhere.
 
+## detail-sheet.tsx: details beside, a sheet on the phone
+
+![details beside a note at 1440 px](../images/detail-sheet-1440.png)
+![details as a sheet at 390 px](../images/detail-sheet-390.png)
+
+`Workspace` with `Nav` and a head `Bar`; `Pane.Split` with the note and a
+`Pane detail phone="sheet"` (head `Bar` with the name and a × `closes`,
+`Section`s with `Row`s).
+
+- On the phone the details are a sheet over the note, which stays in sight;
+  every way to close it takes the pane's `back`, the note's address without
+  the details.
+- Use it for details that belong to what stays beside them. A list's open
+  entry stays a page of its own on the phone (`list-detail.tsx`).
+
 ## form.tsx: a form with server errors and a conflict
 
 ![form at 1440 px](../images/form-1440.png)
@@ -187,6 +205,8 @@ with a print button. A finished group is `folded`.
 
 - Never a `Group` inside a `Group`, never a line inside one.
 - "You are next" is `Chip yours`, not a red badge.
+- A group's state is a quiet dot and its word (`Chip status quiet`): amber
+  for what waits, grey for what is done ("Ausgezahlt"), never a green pill.
 - States: `empty`, `loading`, `failed`, in the place of the groups.
 
 ## mail.tsx: a list with a reader
@@ -280,9 +300,11 @@ The head says "1 Änderung" and saves the page as a whole.
 ![table at 1440 px](../images/table-1440.png)
 ![table at 390 px](../images/table-390.png)
 
-`StatusRow` with the lead ("3 offen"), facts (sum, overdue) and a filter
-button at the end; `Table` with widths, a status `Chip`, an amount column
-`align: "end"`, one text button per row, `drop` on the columns that matter
+`StatusRow` with the lead ("14 offen"), facts computed from the rows (sum,
+overdue) and a filter button at the end; `Table` with widths, a state column
+as a quiet dot and its word (`Chip status quiet`: grey for open, red only for
+overdue), an amount column `align: "end"`, the reminder only on the rows it
+applies to, `drop` on the columns that matter
 least, and `phone(row)` so the phone shows two-line rows instead of a cut
 table. `open(row)` gives each row the address of its invoice (on the phone
 too); `empty` says "Keine offenen Rechnungen." in place of the table, and
@@ -360,7 +382,13 @@ there is nothing to show), its `Mark` in the app's colour, its name and
   the dialog's choice, which a quiet line under the cards says.
 - Four in one row on a wide screen, 2 × 2 where four do not fit and on
   the phone; the line stands centred, on the phone at the start.
-- States: `grids` (the first base: tables and a sign for the blank base).
+- An app with one way to start puts its primary `Button` in an `Inline`
+  under the line instead of cards; it stands centred like the line. A
+  `Section` under it (what a person still follows, such as bases being
+  deleted) keeps the start block's 920 px, centred, and draws no line
+  under it as the pane's last section.
+- States: `grids` (the first base: tables and a sign for the blank base),
+  `single` (one way to start, with a section under it).
 
 ## states.tsx: the states of a list
 
