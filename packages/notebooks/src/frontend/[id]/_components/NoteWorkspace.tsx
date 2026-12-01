@@ -4,11 +4,14 @@ import { Canvas, Empty, Pane, Workspace } from "@k2b/ui/v2";
 import { type Component, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import type { AnnotationProjection } from "../../../lib/annotation-contracts";
+import type { NoteLook } from "../../../lib/note-appearance";
 import { notebookWorkspaceMessages } from "../messages";
 import { DETAIL_PANEL_STATE_EVENT } from "./detail/events";
 import NoteDetails, { type NoteDetailsProps } from "./detail/NoteDetails";
 import type { NoteEditorProps } from "./editor/NoteEditor";
 import NotePreview from "./editor/NotePreview";
+import NoteLookHead from "./look/NoteLook";
+import { createNoteLook, type LookImage } from "./look/note-look";
 import NotePillRow, { NotePagePill, type NotePageProps, NotePageSheet } from "./NotePageControls";
 import NotebookSidebarBody from "./sidebar/NotebookSidebarBody";
 import { useNotebookSidebar } from "./sidebar/notebook-sidebar-state";
@@ -30,6 +33,9 @@ export type NoteView = {
   /** What the editor opens with; the server shows `preview` until the editor has loaded in the browser. */
   editor: NoteEditorProps;
   preview: { text: string; mode: "rich" | "source"; historyIncomplete: boolean; annotations: AnnotationProjection | null; me: string };
+  /** The note's symbol and cover, and the images of the note a cover can be chosen from. */
+  look: NoteLook;
+  images: LookImage[];
   /** The note's details; absent where the page shows none. */
   details: NoteDetailsProps | null;
 };
@@ -90,47 +96,62 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
             </Pane>
           }
         >
-          {(view) => (
-            <Pane.Split>
-              <Pane label={view().editor.noteTitle || t().untitled}>
-                {/* The note takes the whole height of its pane; the editor keeps its own scroller. */}
-                <Canvas label={t().editorSurface} height="fill">
-                  <div
-                    class="notebook-document-surface nb-note flex flex-1 min-w-0 min-h-0 flex-col"
-                    data-full-width={props.ctx.fullWidth ? "" : undefined}
-                    data-comments=""
-                    data-detail-open={detailsOpen() ? "" : undefined}
-                  >
-                    {/* The editor removes the server's preview when it mounts, keeping the reader's scroll position. In
+          {(view) => {
+            // one look for the note's preview and its editor, so the swap between them changes nothing above the title
+            const look = createNoteLook({
+              notebookId: props.ctx.notebook.id,
+              noteId: view().editor.noteId,
+              look: view().look,
+              images: view().images,
+              locale,
+            });
+            const lookHead = () => <NoteLookHead store={look} canEdit={props.mode === "edit" && props.canEdit} me={view().preview.me} />;
+            return (
+              <Pane.Split>
+                <Pane label={view().editor.noteTitle || t().untitled}>
+                  {/* The note takes the whole height of its pane; the editor keeps its own scroller. */}
+                  <Canvas label={t().editorSurface} height="fill">
+                    <div
+                      class="notebook-document-surface nb-note flex flex-1 min-w-0 min-h-0 flex-col"
+                      data-full-width={props.ctx.fullWidth ? "" : undefined}
+                      data-comments=""
+                      data-detail-open={detailsOpen() ? "" : undefined}
+                    >
+                      {/* The editor removes the server's preview when it mounts, keeping the reader's scroll position. In
                         Write it draws the whole pill; until then, and in Read, the workspace draws it. */}
-                    <Show when={!isServer && Editor()}>
-                      {(Loaded) => {
-                        const Loaded_ = Loaded();
-                        return (
-                          <Loaded_
-                            {...view().editor}
-                            pagePill={() => <NotePagePill {...page(view())} />}
-                            pageSheet={(comments, writing) => <NotePageSheet {...page(view())} comments={comments} writing={writing} />}
-                          />
-                        );
-                      }}
-                    </Show>
-                    <NotePreview
-                      text={view().preview.text}
-                      annotations={view().preview.annotations}
-                      me={view().preview.me}
-                      mode={view().preview.mode}
-                      historyIncomplete={view().preview.historyIncomplete}
-                    />
-                    <Show when={props.mode === "read" || !Editor()}>
-                      <NotePillRow {...page(view())} />
-                    </Show>
-                  </div>
-                </Canvas>
-              </Pane>
-              <Show when={view().details}>{(details) => <NoteDetails {...details()} />}</Show>
-            </Pane.Split>
-          )}
+                      <Show when={!isServer && Editor()}>
+                        {(Loaded) => {
+                          const Loaded_ = Loaded();
+                          return (
+                            <Loaded_
+                              {...view().editor}
+                              lookHead={lookHead}
+                              pagePill={() => <NotePagePill {...page(view())} look={look.look} />}
+                              pageSheet={(comments, writing) => (
+                                <NotePageSheet {...page(view())} look={look.look} comments={comments} writing={writing} />
+                              )}
+                            />
+                          );
+                        }}
+                      </Show>
+                      <NotePreview
+                        text={view().preview.text}
+                        annotations={view().preview.annotations}
+                        me={view().preview.me}
+                        mode={view().preview.mode}
+                        historyIncomplete={view().preview.historyIncomplete}
+                        head={lookHead()}
+                      />
+                      <Show when={props.mode === "read" || !Editor()}>
+                        <NotePillRow {...page(view())} look={look.look} />
+                      </Show>
+                    </div>
+                  </Canvas>
+                </Pane>
+                <Show when={view().details}>{(details) => <NoteDetails {...details()} />}</Show>
+              </Pane.Split>
+            );
+          }}
         </Show>
       </Workspace>
     </>

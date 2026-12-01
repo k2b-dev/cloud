@@ -84,6 +84,15 @@ const open = async (state: string) => {
 };
 const posted = (path: string) => sent.filter((request) => request.method !== "GET" && request.path === path);
 
+/** Saving reloads this document. The old bar can detach before that reload commits. */
+const saveSettings = async (page: Page) => {
+  // Subscribe before clicking: the URL stays the same, so a URL check cannot prove the new document loaded.
+  await Promise.all([page.waitForEvent("domcontentloaded"), page.getByRole("button", { name: "Speichern" }).click()]);
+  await page.getByLabel("Token").waitFor({ state: "visible" });
+  expect(await page.getByLabel("Token").inputValue()).toBe("");
+  expect(await page.getByRole("button", { name: "Speichern" }).count()).toBe(0);
+};
+
 test("deleting a directory for good asks for its full path and keeps the button off until it matches", async () => {
   const page: Page = await open("ablagen-detail");
   try {
@@ -147,15 +156,13 @@ test("settings save the changed values with the floating bar; the token only whe
   try {
     expect(await page.getByRole("button", { name: "Speichern" }).count()).toBe(0);
     await page.getByRole("textbox", { name: "Adresse" }).last().fill("https://office.example.org/");
-    await page.getByRole("button", { name: "Speichern" }).click();
-    await page.getByRole("button", { name: "Speichern" }).waitFor({ state: "detached" });
+    await saveSettings(page);
     const saved = posted("/api/filesv2/admin/configuration");
     expect(saved).toHaveLength(1);
     expect(saved[0]!.body).toMatchObject({ collabora: { url: "https://office.example.org/" }, activityRetentionDays: 365 });
     expect(saved[0]!.body).not.toHaveProperty("token");
     await page.getByLabel("Token").fill("secret-token");
-    await page.getByRole("button", { name: "Speichern" }).click();
-    await page.getByRole("button", { name: "Speichern" }).waitFor({ state: "detached" });
+    await saveSettings(page);
     expect(posted("/api/filesv2/admin/configuration")[1]!.body).toMatchObject({ token: "secret-token" });
   } finally {
     await page.close();
