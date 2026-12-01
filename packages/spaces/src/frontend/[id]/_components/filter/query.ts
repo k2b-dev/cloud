@@ -14,6 +14,8 @@ import { defaultFilter, type FilterState, QueryParams } from "./types";
 type QuerySpace = { columns: readonly Pick<SpaceColumn, "id" | "name">[]; tags: readonly Pick<SpaceTag, "id" | "name">[] };
 
 const SORTS = ["deadline", "column", "priority", "created", "updated", "title"] as const satisfies readonly ItemSort[];
+/** The sorts a list offers; `urgency` orders only the board's Overdue column, so a list address that names it shows the default. */
+const isListSort = (sort: ItemSort): sort is (typeof SORTS)[number] => sort !== "urgency";
 
 /**
  * The other parameters of a Space page beside the filters: the open item, paging and grouping. A chosen view (`view=table`)
@@ -192,7 +194,9 @@ export const tableStateOf = (filter: FilterState, space: QuerySpace, view?: stri
       ...(filter.activity !== "all" ? { activity: filter.activity } : {}),
     },
     ...(filter.search ? { search: filter.search } : {}),
-    sort: { field: filter.sort, direction: filter.sortDesc ? "desc" : "asc" },
+    sort: isListSort(filter.sort)
+      ? { field: filter.sort, direction: filter.sortDesc ? "desc" : "asc" }
+      : { field: "deadline", direction: "asc" },
   };
 };
 

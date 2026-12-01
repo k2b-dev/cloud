@@ -36,7 +36,7 @@ test("an address from before v2 names the same list in the v2 address and keeps 
 
 // Design QA (W3, 01.12.): the list's order by due date says so, as the board's mockup does ("Due ↑").
 test("the list's sort by due date is named Due (Fällig), its grouping by day stays Schedule", () => {
-  expect(spaceListQuery("en", space).sort.options.deadline?.label).toBe("Due");
-  expect(spaceListQuery("de", space).sort.options.deadline?.label).toBe("Fällig");
+  expect(spaceListQuery("en", space).sort?.options?.deadline?.label).toBe("Due");
+  expect(spaceListQuery("de", space).sort?.options?.deadline?.label).toBe("Fällig");
   expect(spaceListQuery("en", space).group?.deadline?.label).toBe("Schedule");
 });
