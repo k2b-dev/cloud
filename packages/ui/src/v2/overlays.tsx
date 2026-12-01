@@ -242,21 +242,28 @@ export type ConfirmOptions = {
 };
 
 /**
- * Where a v2 overlay that brings its own host mounts (a dialog opened from code, `confirm`): inside the topmost open
- * modal `<dialog>` when there is one, else at the end of the page. A modal dialog makes everything outside it inert, so
- * a dialog opened from one, such as from an app's v1 settings dialog, would take no input and no clicks; inside it, it
- * stands over the modal's content and keeps its focus. The overlays render in place, so the host decides.
+ * Where an overlay with its own host mounts: inside the focused element's nearest open auto or hint popover, within
+ * the current native modal when there is one; otherwise inside that modal, or at the end of the page. DOM nesting keeps a native
+ * auto popover's draft open when the person presses the new overlay's buttons; the modal boundary keeps it interactive.
+ * Temporary manual popovers (menus) are not parents: the menu closes as its action starts. Overlays render in place
+ * and enter the top layer above their parent.
  */
 export const overlayParent = (): Element => {
-  const modal = [...document.querySelectorAll("dialog[open]")].filter((dialog) => {
-    try {
-      return dialog.matches(":modal");
-    } catch {
-      // an engine without `:modal` has no inert outside either
-      return false;
-    }
-  });
-  return modal.at(-1) ?? document.body;
+  const modal = [...document.querySelectorAll("dialog[open]")]
+    .filter((dialog) => {
+      try {
+        return dialog.matches(":modal");
+      } catch {
+        // an engine without `:modal` has no inert outside either
+        return false;
+      }
+    })
+    .at(-1);
+  const popover =
+    typeof HTMLElement.prototype.showPopover === "function"
+      ? document.activeElement?.closest('[popover]:popover-open:not([popover="manual" i])')
+      : undefined;
+  return popover && (!modal || modal.contains(popover)) ? popover : (modal ?? document.body);
 };
 
 /**
@@ -269,7 +276,7 @@ export const overlayParent = (): Element => {
  */
 export const confirm = (options: ConfirmOptions): Promise<boolean> => {
   const parent = overlayParent();
-  // a page's Workspace lies outside an open modal dialog, where it takes no input; the question then comes inside it
+  // A Workspace outside the invoking popover or native modal cannot preserve its nesting; ask inside that parent.
   const page = parent === document.body ? pageAnswer() : undefined;
   if (page) return page(options);
   // no Workspace answers: a dialog of its own, in a v2 scope of its own, for as long as the question is open
