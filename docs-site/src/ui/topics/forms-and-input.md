@@ -127,6 +127,12 @@ A time of day, in the size of an `Input`. People type it as they write it: "9", 
 
 <Props of="TimeInput" />
 
+### DateTimeInput
+
+A moment, such as the start of a span: a `DateInput` and a `TimeInput` side by side under one label, also on the phone. The field's label names the pair, and "Tag" and "Uhrzeit" name each part. The form gets "YYYY-MM-DDTHH:MM" once both parts are there; while one is missing it gets nothing, and the other part stays as typed.
+
+<Props of="DateTimeInput" />
+
 ### DatePicker
 
 One month of days to pick from, inside a popover or a sheet: the arrows by day and week, PageUp and PageDown by month, Home and End to the week's ends, the locale's names and first weekday, and always six weeks. With `time` it adds hour and minute.

@@ -832,6 +832,11 @@ height and line. Only the shown words are there for assistive technology.
   by `step` minutes (15) on their grid. `dayEnd` lets an end of a span take
   "24" as the midnight that ends the day ("24:00"). Text that is no time
   marks the field and makes the form invalid; the value stays as it was.
+- `DateTimeInput`: a moment as a day and a time side by side under one
+  label (`DateInput` and `TimeInput`, also on the phone): `value` and
+  `onInput` as "YYYY-MM-DDTHH:MM" ("" while a part is missing; the other
+  part stays), `timeZone` (which day is "heute"), `name`, `label`. The
+  field's label names the pair; "Tag" and "Uhrzeit" name its parts.
 - `DatePicker`: one month of days to pick from (a calendar grid: arrows,
   PageUp/PageDown, Home/End, Enter; the locale's month names and first day of
   the week; six weeks, so its height never changes). `value`, `onPick`,

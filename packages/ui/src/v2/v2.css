@@ -4859,6 +4859,13 @@
 .k2-ui .k2-choice-chip[data-disabled] {
   opacity: 0.5;
 }
+/* A moment: its day and its time side by side under one label, also on the phone; the time takes what "23:45" needs */
+.k2-ui .k2-dtinput {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(96px, 120px);
+  gap: 8px;
+  min-width: 0;
+}
 .k2-ui .k2-choice-chip[data-disabled] > .k2-mark-input {
   cursor: default;
 }
