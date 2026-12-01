@@ -31,6 +31,9 @@ test("Start SSR reserves the same summary line as the first browser render", () 
     }),
   );
   expect(html).not.toContain("Count the shelves");
-  expect(html).toContain("<small>\u00a0</small>");
-  expect(html).toContain("<small>Your notes</small>");
+  const descriptions = [...html.matchAll(/aria-describedby="([^"]+)"/g)].map((match) => match[1]);
+  expect(descriptions).toHaveLength(2);
+  expect(new Set(descriptions).size).toBe(2);
+  expect(html).toContain(`<small id="${descriptions[0]}" aria-hidden="true">\u00a0</small>`);
+  expect(html).toContain(`<small id="${descriptions[1]}" aria-hidden="true">Your notes</small>`);
 });

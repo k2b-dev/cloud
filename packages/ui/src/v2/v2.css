@@ -6317,6 +6317,39 @@
   color: var(--k2-subtle);
   font-variant-numeric: tabular-nums;
 }
+.k2-ui .k2-ni[data-hint] {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto auto;
+  gap: 0;
+  height: auto;
+  min-height: var(--k2-h-dense);
+  padding-block: 6px;
+}
+/* Only the label shares its line with accessories; the hint spans beneath all of them. */
+.k2-ui .k2-ni[data-hint] > :first-child {
+  grid-area: 1 / 1;
+}
+.k2-ui .k2-ni[data-hint] > .k2-ni-name {
+  grid-area: 1 / 2;
+  margin-left: 8px;
+}
+.k2-ui .k2-ni[data-hint] > :is(.k2-dot, .k2-ni-running) {
+  grid-area: 1 / 3;
+  margin-left: 8px;
+}
+.k2-ui .k2-ni[data-hint] > .k2-ni-count {
+  grid-area: 1 / 4;
+  margin-left: 8px;
+}
+.k2-ui .k2-ni-hint {
+  grid-area: 2 / 2 / auto / -1;
+  margin-left: 8px;
+  display: block;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 /* a closed fold that holds the open entry carries its tint, so the open place never hides */
 .k2-ui .k2-ni[aria-current],
 .k2-ui .k2-ni[data-holds-current][aria-expanded="false"] {
