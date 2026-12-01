@@ -1749,7 +1749,8 @@ export const previewDraftIntent = async (params: {
   sql.begin(async (tx) => {
     const allowed = await requireDraftAccess(params.context, params.mailboxId, params.draftId, "write", tx);
     if (!allowed.ok) return allowed;
-    const [row] = await tx<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d WHERE d.id = ${params.draftId}::uuid`;
+    const [row] = await tx<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d
+      WHERE d.id = ${params.draftId}::uuid AND d.mailbox_id = ${params.mailboxId}::uuid`;
     if (!row) return fail(err.notFound("Draft"));
     if (row.intent === "new" || row.state !== "draft" || Number(row.revision) !== params.expectedRevision)
       return conflict("Draft changed or cannot switch reply mode");
@@ -1795,7 +1796,7 @@ export const switchDraftIntent = async (params: {
       const allowed = await requireDraftAccess(params.context, params.mailboxId, params.draftId, "write", tx);
       if (!allowed.ok) return allowed;
       let [row] = await tx<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d
-        WHERE d.id = ${params.draftId}::uuid AND d.origin = 'user' FOR UPDATE OF d`;
+        WHERE d.id = ${params.draftId}::uuid AND d.mailbox_id = ${params.mailboxId}::uuid AND d.origin = 'user' FOR UPDATE OF d`;
       if (!row) return fail(err.notFound("Draft"));
       if (row.state !== "draft" || row.intent === "new") return conflict("Only an editable reply draft can change mode");
       if (Number(row.revision) !== params.expectedRevision) return conflict("Draft changed before its mode could be switched");
@@ -2081,7 +2082,8 @@ export const acknowledgeDraftConsolidation = async (params: {
     const allowed = await requireDraftAccess(params.context, params.mailboxId, params.draftId, "write", tx);
     if (!allowed.ok) return allowed;
     const [row] = await tx<DbDraft[]>`UPDATE mail.drafts d SET consolidated_count = 0
-      WHERE d.id = ${params.draftId}::uuid AND d.state IN ('draft', 'scheduled', 'sending') RETURNING ${draftColumns()}`;
+      WHERE d.id = ${params.draftId}::uuid AND d.mailbox_id = ${params.mailboxId}::uuid AND d.state IN ('draft', 'scheduled', 'sending')
+      RETURNING ${draftColumns()}`;
     if (!row) return conflict("Only an open draft can acknowledge consolidation");
     await enqueueMailInvalidation(tx, { mailboxId: params.mailboxId, conversationId: row.conversation_id });
     return ok(mapDraft(row));
@@ -3355,7 +3357,10 @@ export const recoverDraftDocumentRest = async (params: {
         if (!target) return ok({ status: "unchanged" as const, durableSourceState: existing.source_state });
         const access = await requireDraftAccess(params.context, params.mailboxId, target, "read", db);
         if (!access.ok) return access;
-        const [draft] = await db<DbDraft[]>`SELECT ${draftColumns()} FROM mail.drafts d WHERE d.id = ${target}::uuid`;
+        // only a draft that is still in this mailbox answers the retry; one moved elsewhere since is not shown here
+        const [draft] = await db<DbDraft[]>`
+          SELECT ${draftColumns()} FROM mail.drafts d WHERE d.id = ${target}::uuid AND d.mailbox_id = ${params.mailboxId}::uuid
+        `;
         return draft
           ? ok({
               status: existing.rest_draft_id ? ("recovered" as const) : ("kept" as const),
