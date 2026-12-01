@@ -396,7 +396,9 @@ also count as task activity.
 
 A Kanban card shows its title, urgency, the day a task is due (without its time;
 an event keeps its time), and a tag. Long labels wrap so you can read them in full.
-The people have their own row, each in their full colour. The grip that drags a
+The people stay at the right end of the first facts line, each in their full colour.
+Long labels wrap below the date; an unassigned card shows an empty circle in place
+of its people. The grip that drags a
 card shows under the pointer or while the card has the focus; on a touch screen,
 hold the card itself to drag it. The
 automatic **Overdue** column lists the most urgent tasks first, then the earliest

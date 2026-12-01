@@ -1821,100 +1821,102 @@ export default function KanbanBoard(props: Props) {
                                     {/* A sibling of the link: the line of facts describes it, and the claim beside it is a button. */}
                                     <div data-spaces-kanban-card-footer class="sp-km">
                                       {/* The metadata lies outside the link, so it describes the link: a focused card still says its status,
-                                          deadline, and people. Labels wrap whole, with people on their own row so neither they
-                                          nor the overlay claim button take width from a label. */}
+                                          deadline, and people. Facts wrap beside the first-line faces; the overlay claim
+                                          button reserves no space. */}
                                       <span id={cardMetaId(id)} class="spaces-kanban-card-facts">
-                                        <Show when={urgency()}>
-                                          {(word) => (
-                                            // the mockup's "● Urgent": v2's quiet state chip, its dot and its word in red or amber
-                                            <span data-spaces-kanban-card-urgency={item().priority!} class="spaces-kanban-card-fact">
-                                              <Chip status={item().priority === "urgent" ? "bad" : "warn"} quiet>
-                                                {word()}
-                                              </Chip>
-                                            </span>
-                                          )}
-                                        </Show>
-                                        {/* In an automatic column the status is no longer the column, so the card names it. */}
-                                        <Show when={virtual && columnOf(item().columnId)}>
-                                          {(column) => (
-                                            <span
-                                              data-spaces-kanban-card-status
-                                              class="spaces-kanban-card-status inline-flex max-w-full items-center gap-1 rounded-full px-1.5 text-xs leading-5 text-dimmed"
-                                              title={t.cardStatus({ status: column().name })}
-                                            >
-                                              <span class="sr-only">{t.cardStatus({ status: column().name })}</span>
-                                              <span class="truncate" aria-hidden="true">
-                                                {column().name}
+                                        <span class="spaces-kanban-card-text">
+                                          <Show when={urgency()}>
+                                            {(word) => (
+                                              // the mockup's "● Urgent": v2's quiet state chip, its dot and its word in red or amber
+                                              <span data-spaces-kanban-card-urgency={item().priority!} class="spaces-kanban-card-fact">
+                                                <Chip status={item().priority === "urgent" ? "bad" : "warn"} quiet>
+                                                  {word()}
+                                                </Chip>
                                               </span>
+                                            )}
+                                          </Show>
+                                          {/* In an automatic column the status is no longer the column, so the card names it. */}
+                                          <Show when={virtual && columnOf(item().columnId)}>
+                                            {(column) => (
+                                              <span
+                                                data-spaces-kanban-card-status
+                                                class="spaces-kanban-card-status inline-flex max-w-full items-center gap-1 rounded-full px-1.5 text-xs leading-5 text-dimmed"
+                                                title={t.cardStatus({ status: column().name })}
+                                              >
+                                                <span class="sr-only">{t.cardStatus({ status: column().name })}</span>
+                                                <span class="truncate" aria-hidden="true">
+                                                  {column().name}
+                                                </span>
+                                              </span>
+                                            )}
+                                          </Show>
+                                          <Show when={virtual === "blocked" && isTaskOverdue(item(), props.dateConfig)}>
+                                            <span
+                                              data-spaces-kanban-card-overdue
+                                              class="spaces-kanban-card-fact inline-flex shrink-0 items-center gap-1 text-xs text-red-700 dark:text-red-300"
+                                            >
+                                              <i class="ti ti-alert-triangle text-xs" aria-hidden="true" />
+                                              {t.overdue}
                                             </span>
-                                          )}
-                                        </Show>
-                                        <Show when={virtual === "blocked" && isTaskOverdue(item(), props.dateConfig)}>
-                                          <span
-                                            data-spaces-kanban-card-overdue
-                                            class="spaces-kanban-card-fact inline-flex shrink-0 items-center gap-1 text-xs text-red-700 dark:text-red-300"
-                                          >
-                                            <i class="ti ti-alert-triangle text-xs" aria-hidden="true" />
-                                            {t.overdue}
-                                          </span>
-                                        </Show>
-                                        <Show when={item().createdByWorkload}>
-                                          <span
-                                            class="spaces-kanban-card-fact spaces-kanban-card-meta inline-flex shrink-0"
-                                            title={t.createdByWorkload}
-                                          >
-                                            <i class="ti ti-code text-xs" role="img" aria-label={t.createdByWorkload} />
-                                          </span>
-                                        </Show>
-                                        <Show when={isInactiveTask(item())}>
-                                          <span
-                                            class="spaces-kanban-card-fact inline-flex shrink-0 items-center gap-1 text-xs text-amber-800 dark:text-amber-300"
-                                            title={t.inactiveFor({ days: INACTIVE_ITEM_DAYS })}
-                                          >
-                                            <i class="ti ti-clock-pause text-xs" aria-hidden="true" />
-                                            {t.inactive}
-                                          </span>
-                                        </Show>
-                                        {/* Date and label wrap as needed; the entire label stays readable. */}
-                                        <Show when={when() || firstTag()}>
-                                          <span class="spaces-kanban-card-fit">
-                                            <Show when={when()}>
-                                              {(label) => (
-                                                // Red only when the deadline has passed; a date to come stays in the meta tone.
-                                                <span
-                                                  data-spaces-kanban-card-when
-                                                  data-overdue={overdue() ? "" : undefined}
-                                                  class="spaces-kanban-card-fact spaces-kanban-card-meta inline-flex shrink-0 items-center gap-1 tabular-nums"
-                                                >
-                                                  {/* An event says so by its calendar glyph; a task's date stands bare (mockup v6). */}
-                                                  <Show when={item().startsAt && item().endsAt}>
-                                                    <i class="ti ti-calendar-event shrink-0 text-xs" aria-hidden="true" />
-                                                  </Show>
-                                                  <span>{label()}</span>
-                                                </span>
-                                              )}
-                                            </Show>
-                                            <Show when={firstTag()}>
-                                              {(tag) => (
-                                                // The dot carries the colour; the name stays in neutral text, so it reads at AA contrast for
-                                                // every tag colour in both themes. A long name wraps above the people.
-                                                <span
-                                                  data-spaces-kanban-card-tag
-                                                  class="spaces-kanban-card-fact inline-flex min-w-0 items-center gap-1.5"
-                                                >
-                                                  <Tinted color={hexColor(tag().color)}>
-                                                    <span class="sp-tagdot" aria-hidden="true" />
-                                                  </Tinted>
-                                                  <span class="spaces-kanban-card-meta min-w-0">{tag().name}</span>
-                                                  <Show when={(item().tags?.length ?? 0) > 1}>
-                                                    <span class="spaces-kanban-card-meta shrink-0">+{item().tags!.length - 1}</span>
-                                                  </Show>
-                                                </span>
-                                              )}
-                                            </Show>
-                                          </span>
-                                        </Show>
-                                        {/* The people stand in their own row in full colour, whoever works on it first (mockup v7,
+                                          </Show>
+                                          <Show when={item().createdByWorkload}>
+                                            <span
+                                              class="spaces-kanban-card-fact spaces-kanban-card-meta inline-flex shrink-0"
+                                              title={t.createdByWorkload}
+                                            >
+                                              <i class="ti ti-code text-xs" role="img" aria-label={t.createdByWorkload} />
+                                            </span>
+                                          </Show>
+                                          <Show when={isInactiveTask(item())}>
+                                            <span
+                                              class="spaces-kanban-card-fact inline-flex shrink-0 items-center gap-1 text-xs text-amber-800 dark:text-amber-300"
+                                              title={t.inactiveFor({ days: INACTIVE_ITEM_DAYS })}
+                                            >
+                                              <i class="ti ti-clock-pause text-xs" aria-hidden="true" />
+                                              {t.inactive}
+                                            </span>
+                                          </Show>
+                                          {/* Date and label wrap as needed; the entire label stays readable. */}
+                                          <Show when={when() || firstTag()}>
+                                            <span class="spaces-kanban-card-fit">
+                                              <Show when={when()}>
+                                                {(label) => (
+                                                  // Red only when the deadline has passed; a date to come stays in the meta tone.
+                                                  <span
+                                                    data-spaces-kanban-card-when
+                                                    data-overdue={overdue() ? "" : undefined}
+                                                    class="spaces-kanban-card-fact spaces-kanban-card-meta inline-flex shrink-0 items-center gap-1 tabular-nums"
+                                                  >
+                                                    {/* An event says so by its calendar glyph; a task's date stands bare (mockup v6). */}
+                                                    <Show when={item().startsAt && item().endsAt}>
+                                                      <i class="ti ti-calendar-event shrink-0 text-xs" aria-hidden="true" />
+                                                    </Show>
+                                                    <span>{label()}</span>
+                                                  </span>
+                                                )}
+                                              </Show>
+                                              <Show when={firstTag()}>
+                                                {(tag) => (
+                                                  // The dot carries the colour; the name stays in neutral text, so it reads at AA contrast for
+                                                  // every tag colour in both themes. A long name wraps at whole words.
+                                                  <span
+                                                    data-spaces-kanban-card-tag
+                                                    class="spaces-kanban-card-fact inline-flex min-w-0 items-center gap-1.5"
+                                                  >
+                                                    <Tinted color={hexColor(tag().color)}>
+                                                      <span class="sp-tagdot" aria-hidden="true" />
+                                                    </Tinted>
+                                                    <span class="spaces-kanban-card-meta min-w-0">{tag().name}</span>
+                                                    <Show when={(item().tags?.length ?? 0) > 1}>
+                                                      <span class="spaces-kanban-card-meta shrink-0">+{item().tags!.length - 1}</span>
+                                                    </Show>
+                                                  </span>
+                                                )}
+                                              </Show>
+                                            </span>
+                                          </Show>
+                                        </span>
+                                        {/* The people end the first meta line in full colour, whoever works on it first (mockup v7,
                                             design QA 01.12.); nobody assigned shows as an empty dashed face. The stack's name says who is
                                             on it (k2b-ui gap: a v2 avatar has no ring for the worker). */}
                                         <span class="spaces-kanban-card-people" data-spaces-kanban-card-people>

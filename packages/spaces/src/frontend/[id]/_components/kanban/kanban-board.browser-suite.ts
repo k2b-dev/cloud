@@ -2626,6 +2626,87 @@ const cardBoxes = (page: Page) =>
 
 // Two title lines, readable facts that may wrap, and people clear of the overlay claim. Reactions stay in the detail.
 describePart("cards", "Spaces Kanban cards", () => {
+  // Measured in the approved mockup's live frame, ?only=kanban, at 1440: 87 px card,
+  // 36 px title, 8 px gap, 22 px meta line; faces start at y=56 and end 13 px from the edge.
+  for (const width of [1440, 390]) {
+    test(`${width}: short metadata and faces share the mockup's third row`, async () => {
+      const scenario = reactionScenario();
+      scenario.buckets![0]!.items[1]!.tags = [{ id: "Tag020", spaceId: "Space1", name: "Hall", color: "#f59e0b" }];
+      const page = await open({ width, height: 900, touch: width === 390 }, scenario);
+      try {
+        const card = reactionCard(page, "React02");
+        const geometry = await card.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          const meta = element.querySelector("[data-spaces-kanban-card-footer]")!.getBoundingClientRect();
+          const face = element.querySelector("[data-k2-part='Avatar']")!.getBoundingClientRect();
+          return { height: box.height, metaHeight: meta.height, faceTop: face.top - box.top, faceRight: box.right - face.right };
+        });
+        expect(Math.abs(geometry.height - 87)).toBeLessThanOrEqual(2);
+        expect(geometry.metaHeight).toBe(22);
+        expect(Math.abs(geometry.faceTop - 56)).toBeLessThanOrEqual(2);
+        expect(Math.abs(geometry.faceRight - 13)).toBeLessThanOrEqual(2);
+        const before = await cardBoxes(page);
+        await card.locator("a[data-spaces-kanban-card]").focus();
+        await settled(page);
+        expect(await cardBoxes(page)).toEqual(before);
+      } finally {
+        await page.context().close();
+      }
+    }, 30_000);
+
+    test(`${width}: a long label wraps whole words below the first-line faces`, async () => {
+      const scenario = reactionScenario();
+      scenario.buckets![1]!.items[0]!.tags![0]!.name = "Warehouse purchasing and northern region logistics";
+      const page = await open({ width, height: 900, touch: width === 390 }, scenario);
+      try {
+        const geometry = await reactionCard(page, "ReactFull").evaluate((element) => {
+          const meta = element.querySelector("[data-spaces-kanban-card-footer]")!.getBoundingClientRect();
+          const faces = element.querySelector("[data-spaces-kanban-card-people]")!.getBoundingClientRect();
+          const date = element.querySelector("[data-spaces-kanban-card-when]")!.getBoundingClientRect();
+          const label = element.querySelector("[data-spaces-kanban-card-tag] .spaces-kanban-card-meta")!;
+          const words = [...label.textContent!.matchAll(/\S+/g)];
+          const splitWords = words.filter((word) => {
+            const range = document.createRange();
+            range.setStart(label.firstChild!, word.index);
+            range.setEnd(label.firstChild!, word.index + word[0].length);
+            return range.getClientRects().length !== 1;
+          });
+          return {
+            facesOnFirstLine: faces.top === meta.top,
+            labelBelowDate: label.getBoundingClientRect().top >= date.bottom,
+            clipped: label.scrollWidth > label.clientWidth,
+            splitWords: splitWords.map((word) => word[0]),
+          };
+        });
+        expect(geometry).toEqual({ facesOnFirstLine: true, labelBelowDate: true, clipped: false, splitWords: [] });
+      } finally {
+        await page.context().close();
+      }
+    }, 30_000);
+
+    test(`${width}: nobody stays at the right end of the first meta line`, async () => {
+      const scenario = reactionScenario();
+      Object.assign(scenario.buckets![0]!.items[0]!, {
+        deadline: "2026-10-18T12:00:00.000Z",
+        tags: [{ id: "Tag020", spaceId: "Space1", name: "Hall", color: "#f59e0b" }],
+      });
+      const page = await open({ width, height: 900, touch: width === 390 }, scenario);
+      try {
+        const geometry = await reactionCard(page).evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          const meta = element.querySelector("[data-spaces-kanban-card-footer]")!.getBoundingClientRect();
+          const nobody = element.querySelector(".spaces-kanban-card-nobody")!.getBoundingClientRect();
+          return { metaHeight: meta.height, top: nobody.top - meta.top, right: box.right - nobody.right };
+        });
+        expect(geometry.metaHeight).toBe(22);
+        expect(geometry.top).toBe(1);
+        expect(Math.abs(geometry.right - 13)).toBeLessThanOrEqual(2);
+      } finally {
+        await page.context().close();
+      }
+    }, 30_000);
+  }
+
   test("single-line and wrapped titles reserve two title lines without moving on focus", async () => {
     for (const width of [1440, 390]) {
       const scenario = reactionScenario();
@@ -2733,7 +2814,7 @@ describePart("cards", "Spaces Kanban cards", () => {
       }
     }, 30_000);
 
-  test("a date and long label may grow the card while the people stay in their own row", async () => {
+  test("a date and long label may grow the card while the people stay in its first meta line", async () => {
     const page = await open(desktop, reactionScenario());
     try {
       await settled(page);
