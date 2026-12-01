@@ -210,8 +210,9 @@ test("a failed read shows the error with a way to retry, never the empty state",
       expect(html).not.toContain("No mailbox yet");
       expect(html).not.toContain("connection reset");
       expect(await selectHtml(html, ".mail-landing-workspace .mail-sidebar")).toHaveLength(0);
-      // Retry asks for the same view again.
-      expect((await selectHtml(html, 'a[href="/app/mail?view=waiting"]')).some((link) => link.text.includes("Retry"))).toBe(true);
+      // Retry asks for the same view again: the server already shows Retry, and the page hands it that same address.
+      expect((await selectHtml(html, "button")).some((button) => button.text.includes("Retry"))).toBe(true);
+      expect(html).toMatch(/retryHref[^/]*\/app\/mail\?view=waiting/);
     } finally {
       list.mockRestore();
       preferences.mockRestore();
