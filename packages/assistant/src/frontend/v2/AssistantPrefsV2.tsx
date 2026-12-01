@@ -67,19 +67,21 @@ export default function AssistantPrefsV2(props: {
   const [dirty, setDirty] = createSignal(false);
   // Personalization: the list and its deeds (shared with v1's dialog), and the two switches as the page's draft.
   const memory = createPersonalization();
-  const [draft, setDraft] = createSignal<ReturnType<typeof createDraft<PersonalizationForm>>>();
+  const formOf = (prefs: AssistantPrefsSeed["prefs"]) =>
+    createDraft<PersonalizationForm>({
+      memoryEnabled: prefs.memoryEnabled,
+      memoryLearningEnabled: prefs.memoryLearningEnabled,
+      name: prefs.about.name,
+      role: prefs.about.role,
+      answerStyle: prefs.about.answerStyle,
+    });
+  // The server's settings make the draft at once, so the server's page and the first render in the browser both show
+  // "Über dich" and the switches filled (an effect does not run on the server). Settings the browser reads later (no
+  // seed) make it when they come.
+  const [draft, setDraft] = createSignal(props.initial ? formOf(props.initial.prefs) : undefined);
   createEffect(() => {
     const prefs = data()?.prefs;
-    if (prefs && !draft())
-      setDraft(
-        createDraft<PersonalizationForm>({
-          memoryEnabled: prefs.memoryEnabled,
-          memoryLearningEnabled: prefs.memoryLearningEnabled,
-          name: prefs.about.name,
-          role: prefs.about.role,
-          answerStyle: prefs.about.answerStyle,
-        }),
-      );
+    if (prefs && !draft()) setDraft(formOf(prefs));
   });
   createEffect(() => setDirty(draft()?.dirty() ?? false));
   const dateOf = (iso: string) => new Intl.DateTimeFormat(locale(), { day: "2-digit", month: "2-digit" }).format(new Date(iso));
@@ -196,19 +198,33 @@ export default function AssistantPrefsV2(props: {
                                   value={form().value().role}
                                   maxLength={ABOUT_LIMITS.role}
                                   onInput={(event) => form().set("role", event.currentTarget.value)}
-                                />
+                                >
+                                  {/* the saved text as content too: the server writes a textarea's `value` as an attribute,
+                                      which browsers ignore, so without it the field stood empty until the page came alive */}
+                                  {form().stored().role}
+                                </textarea>
                               </label>
                               <label class="gs-label">
                                 <span>{v2().aboutStyle}</span>
                                 <select
                                   class="gs-field gs-select"
                                   value={form().value().answerStyle ?? ""}
-                                  onChange={(event) =>
-                                    form().set("answerStyle", (event.currentTarget.value || null) as AiAnswerStyle | null)
-                                  }
+                                  onChange={(event) => {
+                                    const picked = event.currentTarget.value;
+                                    form().set("answerStyle", ANSWER_STYLES.find((style) => style === picked) ?? null);
+                                  }}
                                 >
-                                  <option value="">{v2().aboutStyleNone}</option>
-                                  <For each={ANSWER_STYLES}>{(style) => <option value={style}>{v2().aboutStyleOf({ style })}</option>}</For>
+                                  {/* `selected` too, so the server's page shows the saved style before the browser sets the value */}
+                                  <option value="" selected={!form().value().answerStyle}>
+                                    {v2().aboutStyleNone}
+                                  </option>
+                                  <For each={ANSWER_STYLES}>
+                                    {(style) => (
+                                      <option value={style} selected={form().value().answerStyle === style}>
+                                        {v2().aboutStyleOf({ style })}
+                                      </option>
+                                    )}
+                                  </For>
                                 </select>
                               </label>
                             </div>
