@@ -14,6 +14,7 @@ const query = defineListQuery({
 const App = () => {
   const [state, setState] = createSignal(query.parse(location.search).state);
   const [count, setCount] = createSignal("14 entries");
+  const [date, setDate] = createSignal("2026-12-28");
   let open: (() => Promise<void>) | undefined;
   const help = () =>
     queueMicrotask(() => {
@@ -28,7 +29,7 @@ const App = () => {
           <Menu label="Page menu" items={[{ label: "Keyboard shortcuts", onClick: help }]} />
         </div>
         <Calendar
-          date="2026-12-28"
+          date={date()}
           view="week"
           timeZone="UTC"
           dayHours={[7, 21]}
@@ -39,7 +40,7 @@ const App = () => {
             open = ready;
           }}
           onCommandsChange={() => {}}
-          onDateChange={() => {}}
+          onDateChange={(day) => setDate(day.toISOString().slice(0, 10))}
           toolbarContent={(calendar) => (
             <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1">
               <span data-week style="white-space:nowrap;min-width:6ch;flex:none">

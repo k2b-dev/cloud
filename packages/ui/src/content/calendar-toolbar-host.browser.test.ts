@@ -16,16 +16,32 @@ afterAll(async () => {
   await browser?.close();
 });
 
+// Freeze Date alone: the calendar's scroll animations and frame clock must keep running.
+const pinPageClock = (at: number) => {
+  const RealDate = Date;
+  const offset = at - RealDate.now();
+  class PinnedDate extends RealDate {
+    constructor(...args: ConstructorParameters<DateConstructor> | []) {
+      if (args.length === 0) super(RealDate.now() + offset);
+      else super(...(args as ConstructorParameters<DateConstructor>));
+    }
+    static override now() {
+      return RealDate.now() + offset;
+    }
+  }
+  globalThis.Date = PinnedDate as DateConstructor;
+};
+
 for (const width of [390, 1024, 1440])
   test(`${width}: a host keeps the live week label, compact filters and shortcuts without shifting`, async () => {
     const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
     const errors = pageErrors(page);
     try {
-      await page.clock.setFixedTime(new Date("2026-12-01T10:00:00Z"));
       await page.goto("about:blank");
       await page.setContent(
         `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body class="k2b-ui" style="margin:0"><div id="root"></div></body></html>`,
       );
+      await page.evaluate(pinPageClock, Date.parse("2026-12-01T10:00:00Z"));
       await page.addScriptTag({ content: script });
       const week = page.locator("[data-week]");
       await week.waitFor();
