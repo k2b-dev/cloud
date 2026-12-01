@@ -756,10 +756,12 @@ const app = new Hono<AuthContext>()
       "query",
       z.object({
         view: OverviewViewSchema,
-        day: z
-          .enum(["true", "false"])
-          .default("false")
-          .describe("`true` also returns what counts today: the agenda, the next entry and the overdue count"),
+        day: z.enum(["true", "false"]).default("false").describe("`true` also returns the day: its moment and the reader's overdue count"),
+        kinds: z
+          .enum(["tasks", "work"])
+          .default("tasks")
+          .describe("For me lists `tasks` (open tasks assigned to you) or your `work` (also your events that have not ended)"),
+        offset: z.coerce.number().int().min(0).optional().describe("The `nextOffset` of the previous page; a later page carries no day"),
       }),
     ),
     async (c) => {
@@ -775,7 +777,9 @@ const app = new Hono<AuthContext>()
           await loadOverviewWork({
             userId: user.data.id,
             view: query.view,
+            kinds: query.kinds,
             dateConfig: getDateConfig(c),
+            offset: query.offset,
             ...(query.day === "true" ? { day: { now: new Date() } } : {}),
           }),
         ),
@@ -3378,7 +3382,11 @@ const adminApp = new Hono<AuthContext>()
       ]);
       return respond(
         c,
-        ok({ ...spaces, items: await projectSpaces(spaces.items.map(({ icalToken: _icalToken, ...item }) => item)), summary }),
+        ok({
+          ...spaces,
+          items: await projectSpaces(spaces.items.map(({ icalToken: _icalToken, ...item }) => item)),
+          summary: { total: summary.total, orphaned: summary.orphaned, totalPermissions: summary.totalPermissions },
+        }),
       );
     },
   )

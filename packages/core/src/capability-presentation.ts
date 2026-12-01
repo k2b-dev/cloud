@@ -60,6 +60,7 @@ const codeVersionSubmissionInput = {
   "manifest.entrypoints[].route.public": "Ob die Route anonyme Besucher ohne Benutzer annimmt.",
   "manifest.entrypoints[].route.page":
     "Ob der Checker einen erreichbaren ctx.page-Aufruf für diese Route gefunden hat; bei älteren Versionen fehlt die Angabe.",
+  "manifest.entrypoints[].route.scripts": "Ob diese Route JavaScript in ihrer isolierten HTML-Seite ausführen darf.",
   "manifest.entrypoints[].route.layout": "Seiten dieser Route erscheinen ohne das Cloud-Layout; ohne Angabe erscheinen sie darin.",
   "manifest.entrypoints[].route.audience": "Überspringt die Leseprüfung für Besucher.",
   "manifest.entrypoints[].event": "Geprüfte Ereignisregistrierung für den Ort, dem dieser Code gehört.",
@@ -618,6 +619,12 @@ export const coreCapabilityPresentation: CapabilityPresentationCatalog = {
           title: "Code-Version ablehnen",
           description: "Lehnt die genaue Version und ihren Vergleich über dieselbe Plattform-Anfrage ab.",
           input: codeVersionDecisionInput,
+        },
+        "code.version.revoke": {
+          title: "Freigabe einer Code-Version widerrufen",
+          description:
+            "Widerruft die Admin-Freigabe endgültig und bricht die Arbeit dieser Version ab. Ist sie aktiv, wird Code pausiert und ihre Seiten sind nicht mehr erreichbar.",
+          input: { versionId: "UUID der von einem Admin freigegebenen Version." },
         },
         "code.version.request_changes": {
           title: "Änderungen an Code-Version anfordern",

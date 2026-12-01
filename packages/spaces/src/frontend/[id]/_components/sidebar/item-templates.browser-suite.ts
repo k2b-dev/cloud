@@ -216,13 +216,16 @@ const openPage = async (view: View, locale: "en" | "de", query = "") => {
   );
   return page;
 };
-/** The head's "New task" menu; on the phone the main action stands at the bottom instead. */
+/**
+ * The Space's menu in its head, which holds the ways to create (blank, from a template, a new template) since the head
+ * rule (29.11.) moved New task to the top of the sidebar; on the phone the main action stands at the bottom instead.
+ */
 const plus = (page: Page, locale: "en" | "de" = "en") =>
-  page.locator('[data-slot="head"]').getByRole("button", { name: locale === "de" ? "Neue Aufgabe" : "New task" });
+  page.locator('[data-slot="head"]').getByRole("button", { name: locale === "de" ? "Space-Menü" : "Space menu" });
 const mainAction = (page: Page, locale: "en" | "de" = "en") =>
-  page.locator(".k2-fab", { hasText: locale === "de" ? "Neue Aufgabe" : "New task" });
+  page.locator('[data-k2-workspace] > .k2-btn[data-variant="primary"]', { hasText: locale === "de" ? "Neue Aufgabe" : "New task" });
 const form = (page: Page) => page.getByRole("dialog");
-/** A blank task: from the head's menu on a wide screen, from the main action on the phone (it starts one at once). */
+/** A blank task: from the Space's menu on a wide screen, from the main action on the phone (it starts one at once). */
 const openDialog = async (view: View, locale: "en" | "de") => {
   const page = await openPage(view, locale);
   if (view.touch) await mainAction(page, locale).tap();
@@ -339,7 +342,7 @@ describe(`Spaces templates in the new item dialog in ${browserName}`, () => {
     }
   }, 60_000);
 
-  test("the head's New task: Enter opens its menu with the blank task first, Enter again opens the blank dialog", async () => {
+  test("the Space's menu: Enter opens it with the blank task before the templates, and Create template after them", async () => {
     const page = await openPage(desktop, "en");
     try {
       const button = plus(page);
@@ -350,11 +353,16 @@ describe(`Spaces templates in the new item dialog in ${browserName}`, () => {
       await menu.waitFor();
       await settle(page);
       const entries = await menu.getByRole("menuitem").allTextContents();
-      expect(entries[0]).toStartWith("Blank task");
-      for (const template of templates) expect(entries.some((entry) => entry.startsWith(template.name))).toBe(true);
-      expect(entries.at(-1)).toStartWith("Create template…");
+      // the ways to create stand together, in the order the create menu had: blank, the templates, a new template
+      const blank = entries.findIndex((entry) => entry.startsWith("Blank task"));
+      const create = entries.findIndex((entry) => entry.startsWith("Create template…"));
+      expect(blank).toBeGreaterThanOrEqual(0);
+      for (const template of templates) {
+        const at = entries.findIndex((entry) => entry.startsWith(template.name));
+        expect(at > blank && at < create).toBe(true);
+      }
       await shoot(page, "desktop-03-menu");
-      await page.keyboard.press("Enter");
+      await menu.getByRole("menuitem", { name: /^Blank task/ }).click();
       await form(page).waitFor();
       await settle(page);
       expect(await page.getByRole("radiogroup", { name: "Template" }).getByRole("radio", { name: "Blank" }).isChecked()).toBe(true);

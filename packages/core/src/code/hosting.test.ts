@@ -8,6 +8,7 @@ import type { AuthContext, RequestActor } from "@k2b/cloud/server";
 import * as server from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import * as downloads from "./file-download";
 import { CodeRouteReadsUnavailable, type checkCodeRouteReads } from "./page-reads";
 import type { CodeRouteAnswer, requestCodeRoute } from "./requests";
 import { checkCodeCsrf, codeCsrf } from "./route-security";
@@ -92,6 +93,8 @@ function hosting(
   router.route(
     "/",
     createCodeHostingRoutes({
+      kit: async () => null,
+      origin: async () => "https://cloud.test",
       version: async () => ({
         versionId: "version",
         manifest,
@@ -108,6 +111,19 @@ function hosting(
   );
   return { router, calls, rate, groups, manifest };
 }
+test("author routes cannot shadow the reserved native download path", async () => {
+  const signed = hosting(false, true);
+  signed.manifest.entrypoints[0]!.route!.path = "/:segment/:token";
+  const ticket = spyOn(downloads, "takeCodeDownload").mockResolvedValue(null);
+  restores.push(() => ticket.mockRestore());
+  const response = await signed.router.request(`/code/${codeId}/~download/missing`);
+  expect(response.status).toBe(404);
+  expect(ticket).toHaveBeenCalledTimes(1);
+  expect(signed.calls).toHaveLength(0);
+  // The formerly colliding author segment remains an ordinary author route.
+  expect((await signed.router.request(`/code/${codeId}/_download/own`)).status).toBe(200);
+  expect(signed.calls).toHaveLength(1);
+});
 test("signed-in pages receive only the visitor projection; unsigned requests never reach the runner", async () => {
   const privatePage = hosting();
   expect((await privatePage.router.request(`/code/${codeId}/`)).status).toBe(401);
@@ -127,14 +143,24 @@ test("signed-in pages receive only the visitor projection; unsigned requests nev
   expect(JSON.stringify(signed.calls)).not.toContain("fixture-session");
   expect(response.headers.get("cache-control")).toContain("no-store");
 });
+test("a Code's root without its slash moves to the slash, so the page's relative addresses stay below the Code", async () => {
+  const signed = hosting(false, true);
+  for (const method of ["GET", "HEAD"]) {
+    const response = await signed.router.request(`/code/${codeId}?week=45`, { method });
+    expect(response.status).toBe(308);
+    expect(response.headers.get("location")).toBe(`/code/${codeId}/?week=45`);
+  }
+  expect(signed.calls).toHaveLength(0);
+  expect((await signed.router.request(`/code/${codeId}/`)).status).toBe(200);
+});
 test("a browser visitor without a session goes to sign-in and comes back to the page; requests keep the stable code", async () => {
   const privatePage = hosting();
   const opened = await privatePage.router.request(`/code/${codeId}/?week=45`, { headers: { Accept: "text/html" } });
   expect(opened.status).toBe(302);
   expect(opened.headers.get("location")).toBe(`/auth/login?redirectTo=${encodeURIComponent(`/code/${codeId}/?week=45`)}`);
-  const island = await privatePage.router.request(`/code/${codeId}/`, { headers: { Accept: "text/html", "X-Code-Page": "tree" } });
-  expect(island.status).toBe(401);
-  expect(await island.json()).toEqual({ code: "code_sign_in_required" });
+  const frame = await privatePage.router.request(`/code/${codeId}/`, { headers: { Accept: "text/html", "X-Code-Page": "frame" } });
+  expect(frame.status).toBe(401);
+  expect(await frame.json()).toEqual({ code: "code_sign_in_required" });
   expect((await privatePage.router.request(`/code/${codeId}/`, { method: "POST", headers: { Accept: "text/html" } })).status).toBe(401);
   expect(privatePage.calls).toHaveLength(0);
 });
@@ -184,12 +210,12 @@ test("each member provider reaches the handler as a stable, minimal visitor iden
 test("guests are refused on every page that is not public, for every method, before the Code is asked", async () => {
   // The rule reads only the visitor's profile: owner kind and owner never enter it.
   const guest = UserSchema.parse({ ...person, profile: "guest", roles: ["guest"] });
-  const variants: Record<string, string>[] = [{}, { Accept: "text/html" }, { Accept: "text/html", "X-Code-Page": "tree" }];
+  const variants: Record<string, string>[] = [{}, { Accept: "text/html" }, { Accept: "text/html", "X-Code-Page": "frame" }];
   const page = hosting(false, true, undefined, null, guest);
   const groupLookups = page.groups.mock.calls.length;
   for (const method of ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
     for (const headers of variants) {
-      // A guest who opens the page reads the Cloud's "not available" page instead (`page.render.test.ts`).
+      // A guest who opens the page reads the Cloud's "not available" page instead (`page-host.render.test.ts`).
       if (method === "GET" && headers.Accept === "text/html" && !headers["X-Code-Page"]) continue;
       const response = await page.router.request(`/code/${codeId}/`, {
         method,
@@ -274,20 +300,27 @@ test("POST, PUT, PATCH and DELETE require a CSRF token bound to this session and
   }
   expect(page.calls).toHaveLength(4);
 });
+/** What hosting answers the frame's host for a page with this HTML: Cloud's document, the title and the CSRF token. */
+const frameAnswer = (body: string, csrf: string | null) => ({
+  document: expect.stringContaining(body),
+  scripts: false,
+  title: expect.any(String),
+  csrf,
+});
 test("public forms need no CSRF token or binding cookie, even with a browser session", async () => {
-  const tree = { version: 1, kind: "Page", title: "Saved", children: [] };
+  const body = "<title>Saved</title><p>Saved</p>";
   for (const signed of [false, true]) {
-    const page = hosting(true, signed, { kind: "page", status: 200, tree });
+    const page = hosting(true, signed, { kind: "html", status: 200, body });
     for (const method of ["GET", "POST"]) {
       const response = await page.router.request(`/code/${codeId}/`, {
         method,
-        headers: { "X-Code-Page": "tree", "Content-Type": "application/x-www-form-urlencoded", cookie: "__Host-code-page-csrf=stale" },
+        headers: { "X-Code-Page": "frame", "Content-Type": "application/x-www-form-urlencoded", cookie: "__Host-code-page-csrf=stale" },
         ...(method === "POST" ? { body: new URLSearchParams({ value: "one" }) } : {}),
       });
       expect(response.status).toBe(200);
       expect(response.headers.get("set-cookie")).toBeNull();
       expect(response.headers.get("X-Code-CSRF")).toBeNull();
-      expect(await response.json()).toEqual({ tree, csrf: null });
+      expect(await response.json()).toEqual(frameAnswer(body, null));
     }
     expect(page.calls[1]?.request.body).toBe("value=one");
     expect(page.calls.every((call) => call.request.user === null)).toBe(true);
@@ -358,8 +391,8 @@ test("external public webhook POSTs cross hosting and SDK middleware without bro
   expect(await refused.json()).toEqual({ error: "forbidden" });
 });
 test("public page responses cannot authorize private form actions; opening a private page supplies its session token", async () => {
-  const tree = { version: 1, kind: "Page", title: "Mixed routes", children: [] };
-  const page = hosting(true, true, { kind: "page", status: 200, tree });
+  const body = "<title>Mixed routes</title>";
+  const page = hosting(true, true, { kind: "html", status: 200, body });
   page.manifest.entrypoints = [true, false].map((isPublic) => ({
     kind: "route",
     entrypoint: `route:ALL:/${isPublic ? "public" : "private"}`,
@@ -368,21 +401,21 @@ test("public page responses cannot authorize private form actions; opening a pri
     line: 1,
     cron: null,
   }));
-  const open = (path: string) => page.router.request(`/code/${codeId}/${path}`, { headers: { "X-Code-Page": "tree" } });
+  const open = (path: string) => page.router.request(`/code/${codeId}/${path}`, { headers: { "X-Code-Page": "frame" } });
   const submit = (path: string, token?: string) =>
     page.router.request(`/code/${codeId}/${path}`, {
       method: "POST",
-      headers: { "X-Code-Page": "tree", "Content-Type": "application/x-www-form-urlencoded" },
+      headers: { "X-Code-Page": "frame", "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams(token ? { _csrf: token } : {}),
     });
-  expect(await (await open("public")).json()).toEqual({ tree, csrf: null });
+  expect(await (await open("public")).json()).toEqual(frameAnswer(body, null));
   expect((await submit("private")).status).toBe(403);
   expect(page.calls).toHaveLength(1);
   const privatePage = await open("private");
   const token = privatePage.headers.get("X-Code-CSRF")!;
   expect(token).toBe(codeCsrf("fixture-session", codeId));
   expect((await submit("private", token)).status).toBe(200);
-  expect(await (await submit("public", token)).json()).toEqual({ tree, csrf: null });
+  expect(await (await submit("public", token)).json()).toEqual(frameAnswer(body, null));
   expect((await submit("private")).status).toBe(403);
   expect(page.calls).toHaveLength(4);
 });
@@ -455,6 +488,8 @@ test("a cancelled request stops waiting on a dependency before dispatch", async 
   router.route(
     "/",
     createCodeHostingRoutes({
+      kit: async () => null,
+      origin: async () => "https://cloud.test",
       version: () => {
         entered();
         return new Promise(() => {});
@@ -495,27 +530,58 @@ test("personal Code pages open for every signed-in person; public pages have no 
   expect(open.calls[0]?.request.user).toBeNull();
 });
 
-test("the island receives a checked tree only from hosting, never Code JSON shaped like one", async () => {
-  const tree = { version: 1, kind: "Page", title: "Workshop", children: [{ kind: "Text", text: "Ready" }] };
-  const page = hosting(false, true, { kind: "page", status: 200, tree });
-  const answer = await page.router.request(`/code/${codeId}/`, { headers: { "X-Code-Page": "tree" } });
-  expect(answer.headers.get("X-Code-Page")).toBe("tree");
+test("the frame's host receives Cloud's document only from hosting, never Code JSON shaped like one", async () => {
+  const body = "<title>Workshop &amp; Co</title><p>Ready</p><form><input name=q></form>";
+  const page = hosting(false, true, { kind: "html", status: 200, body });
+  const answer = await page.router.request(`/code/${codeId}/`, { headers: { "X-Code-Page": "frame" } });
+  expect(answer.headers.get("X-Code-Page")).toBe("frame");
   expect(answer.headers.get("Vary")).toContain("X-Code-Page");
-  expect(await answer.json()).toEqual({ tree, csrf: codeCsrf("fixture-session", codeId) });
-  const spoof = hosting(false, true, { kind: "json", status: 200, body: JSON.stringify({ tree, csrf: "x" }) });
-  const data = await spoof.router.request(`/code/${codeId}/`, { headers: { "X-Code-Page": "tree" } });
-  expect(data.headers.get("X-Code-Page")).toBeNull();
-  const invalid = hosting(false, true, { kind: "page", status: 200, tree: { ...tree, children: [{ kind: "HTML" }] } });
-  expect((await invalid.router.request(`/code/${codeId}/`, { headers: { "X-Code-Page": "tree" } })).status).toBe(503);
+  const frame: { document: string; title: string; csrf: string | null } = await answer.json();
+  expect(frame).toEqual({ ...frameAnswer(body, codeCsrf("fixture-session", codeId)), title: "Workshop & Co" });
+  // Cloud's policy stands in front of the page's first byte.
+  expect(frame.document.indexOf("Content-Security-Policy")).toBeLessThan(frame.document.indexOf("<body>"));
+  expect(frame.document).toContain("connect-src 'none'");
+  // Code JSON shaped like an answer is data: a link or form that gets it shows it as text in Cloud's own document.
+  const spoof = hosting(false, true, {
+    kind: "json",
+    status: 200,
+    body: JSON.stringify({ document: "<script>alert(1)</script>", csrf: "x" }),
+  });
+  const data = await spoof.router.request(`/code/${codeId}/`, { headers: { "X-Code-Page": "frame" } });
+  const shown: { document: string } = await data.json();
+  expect(shown.document).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+  expect(shown.document).not.toContain("<script>alert(1)");
+  // A page's own fetch reads its HTML as text, never as a document of the Cloud origin.
+  const raw = await page.router.request(`/code/${codeId}/`, { headers: { "X-Code-Page": "raw" } });
+  expect(raw.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+  expect(raw.headers.get("X-Code-Answer")).toBe("html");
+  expect(await raw.text()).toBe(body);
 });
 
-test("a submit from the island still needs the CSRF field of this session and Code", async () => {
-  const tree = { version: 1, kind: "Page", title: "Saved", children: [] };
-  const page = hosting(false, true, { kind: "page", status: 200, tree });
+test("a file a route answers with is always a sandboxed download, whoever asks for it", async () => {
+  const file = hosting(false, true, {
+    kind: "file",
+    status: 200,
+    name: "Bestellungen März.csv",
+    type: "text/html",
+    body: Buffer.from("<script>alert(1)</script>").toString("base64"),
+  });
+  for (const headers of [{}, { Accept: "text/html" }, { "X-Code-Page": "raw" }] as Record<string, string>[]) {
+    const response = await file.router.request(`/code/${codeId}/`, { headers });
+    expect(response.headers.get("Content-Disposition")).toBe(`attachment; filename*=UTF-8''${encodeURIComponent("Bestellungen März.csv")}`);
+    expect(response.headers.get("Content-Security-Policy")).toBe("sandbox; default-src 'none'");
+    expect(await response.text()).toBe("<script>alert(1)</script>");
+  }
+  const odd = hosting(false, true, { kind: "file", status: 200, name: "x", type: "not a type", body: "" });
+  expect((await odd.router.request(`/code/${codeId}/`)).headers.get("Content-Type")).toBe("application/octet-stream");
+});
+
+test("a submit through the frame's host still needs the CSRF field of this session and Code", async () => {
+  const page = hosting(false, true, { kind: "html", status: 200, body: "<title>Saved</title>" });
   const post = (fields: Record<string, string>) =>
     page.router.request(`/code/${codeId}/`, {
       method: "POST",
-      headers: { "X-Code-Page": "tree", "Content-Type": "application/x-www-form-urlencoded" },
+      headers: { "X-Code-Page": "frame", "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams(fields),
     });
   expect((await post({ value: "one" })).status).toBe(403);
@@ -523,11 +589,11 @@ test("a submit from the island still needs the CSRF field of this session and Co
   expect(page.calls).toHaveLength(0);
   const accepted = await post({ _csrf: codeCsrf("fixture-session", codeId), value: "one" });
   expect(accepted.status).toBe(200);
-  expect(accepted.headers.get("X-Code-Page")).toBe("tree");
+  expect(accepted.headers.get("X-Code-Page")).toBe("frame");
   expect(page.calls[0]?.request.body).toBe("value=one");
 });
 
-// The no-access page itself is rendered in page.render.test.ts, which supplies the SSR runtime.
+// The no-access page itself is rendered in page-host.render.test.ts, which supplies the SSR runtime.
 test("G1: hosting asks the read check with the visitor and route before anything leaves", async () => {
   const reads: CodeRouteAnswer["reads"] = [{ kind: "target", ref: { type: "pulse.base", id: "Base01" } }];
   const asked: Parameters<typeof checkCodeRouteReads>[0][] = [];

@@ -150,8 +150,14 @@ export const layoutProblems = async (tab: Page): Promise<string[]> => {
   // A row's title may wrap, but never into a narrow tower: a wide end (words where a symbol belongs) squeezes it to a
   // few letters a line, which the shared rules do not see in rows of one or two lines.
   const squeezed = await tab.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>('[data-k2-part="Row"] .k2-row-title')]
-      .filter((title) => title.getClientRects().length > 0)
+    // A row's title is what names it: the element its open link or its box points at, else its first named span.
+    // (a Space's list rows are ported from the mockup: `.sl-it` with its title link)
+    [...document.querySelectorAll<HTMLElement>('[data-k2-part="Row"], .sl-it')]
+      .map((row) => {
+        const named = row.querySelector("[aria-labelledby]")?.getAttribute("aria-labelledby");
+        return (named ? document.getElementById(named) : null) ?? row.querySelector<HTMLElement>("span[id], a.sl-t");
+      })
+      .filter((title): title is HTMLElement => title !== null && title.getClientRects().length > 0)
       .filter((title) => {
         const box = title.getBoundingClientRect();
         const style = getComputedStyle(title);

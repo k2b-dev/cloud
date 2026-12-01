@@ -23,11 +23,12 @@ export function DetailPaneFixture(props: {
   const route: ReturnType<typeof useItemDetailRoute> = {
     detail: () => props.detail(),
     open: () => true,
-    error: () => undefined,
+    error: () => null,
     retry: () => undefined,
     baseHref: () => base,
     close: () => undefined,
     step: () => undefined,
+    position: () => null,
     wormholes: () => [],
     access: () => props.access ?? null,
     scrollKey: () => "test-detail",

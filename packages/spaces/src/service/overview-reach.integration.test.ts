@@ -92,8 +92,9 @@ suite("overview reads across the reachable Spaces", () => {
           activity.list({ subject, limit: 30, spaceIds }),
         ]);
       };
-      // The resolution 1, the work 5 (counts, agenda, next entry, my tasks, writable Spaces), the sidebar 1, the activity 1.
-      expect(await count(page)).toBe(8);
+      // The resolution 1, the work 3 (counts with the day, my work, writable Spaces: a row's status, people, claim, place
+      // and tags ride its own statement; no agenda or next entry since #4636), the sidebar 1, the activity 1.
+      expect(await count(page)).toBe(6);
     } finally {
       await meter.close();
     }

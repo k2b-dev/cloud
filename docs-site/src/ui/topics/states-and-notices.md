@@ -36,6 +36,7 @@ Every state keeps these rules:
 
 - Something a person must know or do while the page works on: a device that does not answer, a conflict, a waiting approval.
 - It names the deed ("Schlüssel prüfen"); `tone` says what it is: `bad`, `warn`, `note` or `ai`.
+- In a reading column, such as the summary by AI or an internal note above a conversation, it stands as a card with `inset`: on the text edges, framed all round in its tone over its tint, rounded like a control. A card whose title says what it is, such as an internal note, takes `icon={false}`: its words start at its inner edge. Elsewhere it is a band from edge to edge with a line under it.
 
 ## Parts
 
@@ -64,6 +65,12 @@ Data that failed to load once, with "Erneut versuchen" in the language of the pa
 A band with a sign, a sentence and its consequence, and at most two deeds; a deed that cannot be taken now is `disabled`, and the sentence says why.
 
 <Props of="Notice" />
+
+### ErrorScreen
+
+A whole page that could not open (403, 404, 5xx), alone in its pane and without a head: the code large as an outline, alone, then the title, one sentence and two ways out in the middle of the page, and a quiet foot such as the waiting game. With `compact` it stands in a narrow column of words, such as the Empfang frame of a page outside the shell: at the column's start, the code smaller, the title in the lead size and the ways out over the column's whole width. `ErrorScreen.Invite` draws the key its words name as a key cap when given `keyCap`, such as "Leertaste".
+
+<Props of="ErrorScreen" />
 
 ## Not in v2 yet
 

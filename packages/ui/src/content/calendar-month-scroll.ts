@@ -7,7 +7,8 @@
 import { addDayKeys, dayKeyNumber } from "./calendar-days";
 import type { TodayDirection } from "./calendar-time-view";
 
-export const MONTH_ROWS_IN_VIEW = 5;
+/** Rows from the top of the loaded weeks, and twice as many from their end, at which the month asks the host for more weeks. */
+export const MONTH_LOAD_AHEAD_ROWS = 5;
 export const MONTH_ROW_BLOCK = 8;
 
 /** Whole weeks covering the loaded days, with an exclusive end and the date context's first weekday. */

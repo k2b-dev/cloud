@@ -74,6 +74,7 @@ test("sources that cannot be read are named as signals and their figures say so,
     spyOn(telemetry, "getTelemetryOverview").mockRejectedValue(unavailable),
     spyOn(telemetry, "getTelemetryTimeseries").mockResolvedValue([]),
     spyOn(telemetry, "listTelemetryRoutes").mockResolvedValue([]),
+    spyOn(telemetry, "getTelemetryAppTotals").mockRejectedValue(unavailable),
     spyOn(logging, "summary").mockRejectedValue(unavailable),
     spyOn(logging, "timeseries").mockResolvedValue([]),
     spyOn(trace, "stats").mockRejectedValue(unavailable),
@@ -86,8 +87,9 @@ test("sources that cannot be read are named as signals and their figures say so,
     const html = await response.text();
     expect(response.status, html).toBe(200);
     const text = read(html);
-    expect(text).toContain("Eingeschränkte Sichtbarkeit");
-    expect(text).toContain("Zeitraum Letzte 7 Tage");
+    // the sources that did not answer stand in the exceptions line, each as a signal of its own
+    expect(text).toContain("App-Zustand nicht verfügbar");
+    expect(text).toContain("Zeitraum 7 Tage");
     expect(text).toContain("Apps online — nicht verfügbar");
     expect(text).not.toContain("Apps online 0/0");
     // every signal leads to the v2 page that looks at it, in the same window
@@ -113,6 +115,9 @@ test("a quiet window says so; failing routes stand with their app and lead to th
     spyOn(telemetry, "listTelemetryRoutes").mockResolvedValue([
       { appId: "mail", route: "/api/mail/send", requests: 40, errors: 2, slowRequests: 0, avgDurationMs: 80, maxDurationMs: 900 },
     ]),
+    spyOn(telemetry, "getTelemetryAppTotals").mockResolvedValue(
+      new Map([["mail", { requests: 1_200, errors: 2, slowRequests: 4, avgDurationMs: 80 }]]),
+    ),
     spyOn(logging, "summary").mockResolvedValue({ errors24h: 0, warnings24h: 0, total24h: 1_204 } as never),
     spyOn(logging, "timeseries").mockResolvedValue([]),
     spyOn(trace, "stats").mockResolvedValue({ runs: 3_482, failed: 0, stuck: 0 } as never),
@@ -122,15 +127,16 @@ test("a quiet window says so; failing routes stand with their app and lead to th
     const html = await (await server().request("/admin/observability", { headers: { "Accept-Language": "de" } })).text();
     const text = read(html);
     expect(text).toContain("Keine aktiven Störungen");
-    expect(text).toContain("keine aktiven Signale");
-    expect(text).toContain("Apps online 1/1");
+    expect(text).toContain("Apps online 1 von 1");
+    // a working app keeps its requests in the window beside its state
+    expect(text).toContain("Mail 1.200 Online");
     // the volumes of the window beside the hero, and every app with its state beside the page
     expect(text).toContain("Läufe 3.482");
     expect(text).toContain("1 von 1 online");
     expect(text).toContain("/api/mail/send");
     expect(text).toContain("5 %");
     // a share from BAD_ROUTE_SHARE on stands in the colour of a problem
-    expect(html).toMatch(/data-tone="bad"[^>]*>5\s%/);
+    expect(html).toMatch(/data-bad=""[^>]*>5\s%/);
     expect(html).toContain('href="/admin/observability/telemetry?range=24h&amp;app=mail&amp;route=%2Fapi%2Fmail%2Fsend"');
   } finally {
     for (const spy of spies) spy.mockRestore();
@@ -144,6 +150,7 @@ test("a service that did not answer and failing routes that could not be read sa
     spyOn(telemetry, "getTelemetryOverview").mockResolvedValue({ requests: 10, slowRequests: 0, serverErrors: 0, rateLimited: 0 } as never),
     spyOn(telemetry, "getTelemetryTimeseries").mockResolvedValue([]),
     spyOn(telemetry, "listTelemetryRoutes").mockRejectedValue(new Error("Telemetry rollups unreadable")),
+    spyOn(telemetry, "getTelemetryAppTotals").mockResolvedValue(new Map()),
     spyOn(logging, "summary").mockResolvedValue({ errors24h: 0, warnings24h: 0, total24h: 0 } as never),
     spyOn(logging, "timeseries").mockResolvedValue([]),
     spyOn(trace, "stats").mockResolvedValue({ runs: 0, failed: 0, stuck: 0 } as never),
@@ -153,7 +160,7 @@ test("a service that did not answer and failing routes that could not be read sa
     const html = await (await server().request("/admin/observability", { headers: { "Accept-Language": "de" } })).text();
     const text = read(html);
     // the side column: each service with its state in a word, one that did not answer as unavailable
-    expect(text).toMatch(/Postgres Fehlerfrei[\s\S]*Valkey Eingriff erforderlich[\s\S]*NATS nicht verfügbar/);
+    expect(text).toMatch(/Postgres Fehlerfrei[\s\S]*Valkey Gestört[\s\S]*NATS nicht verfügbar/);
     // the failing routes say why they are missing and offer a retry in their place
     expect(text).toContain("Telemetry rollups unreadable");
     expect(text).toContain("Erneut versuchen");

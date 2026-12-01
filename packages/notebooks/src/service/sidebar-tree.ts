@@ -30,6 +30,7 @@ const toPublic = (entry: TreeEntry, shortIds: Map<string, string>): SidebarNote 
   createdAt: entry.createdAt,
   updatedAt: entry.updatedAt,
   lockedAt: entry.lockedAt,
+  icon: entry.icon ?? null,
 });
 
 const projectLevels = async (windows: TreeLevelWindow[]): Promise<{ levels: SidebarLevel[]; shortIds: Map<string, string> }> => {

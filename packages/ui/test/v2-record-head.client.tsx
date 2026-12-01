@@ -5,12 +5,14 @@ import { Bar, Button, Menu, Pane, RecordHead, Text, Workspace } from "../src/v2"
 // actions (three kept symbols and "…", as a record head with #4373's kept actions shows them on the phone).
 // `window.__k2Kinds = false` leaves the kinds out, `window.__k2Name` gives another name, and `window.__k2Mark = true`
 // leads with a place's square mark (its symbol on its colour) instead of the round avatar; `window.__k2Wrap = true`
-// lets a long name take a second line on the phone (`RecordHead wrap`).
+// lets a long name take a second line on the phone (`RecordHead wrap`); `window.__k2Meta` sets a quiet line under the
+// name (`RecordHead meta`), as a run in gateway-ops shows its kind, app and source.
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
     __k2Kinds?: boolean;
+    __k2Meta?: string;
     __k2Name?: string;
     __k2Mark?: boolean;
     __k2Wrap?: boolean;
@@ -28,7 +30,13 @@ render(
         <Bar
           start={
             window.__k2Mark ? (
-              <RecordHead mark={{ icon: "building-carousel", color: "#ca8a04" }} name={name} kinds={kinds} wrap={window.__k2Wrap} />
+              <RecordHead
+                mark={{ icon: "building-carousel", color: "#ca8a04" }}
+                name={name}
+                meta={window.__k2Meta}
+                kinds={kinds}
+                wrap={window.__k2Wrap}
+              />
             ) : (
               <RecordHead avatar={{ name: "Sankt Johann im Pongau", color: "#0284c7" }} name={name} kinds={kinds} wrap={window.__k2Wrap} />
             )

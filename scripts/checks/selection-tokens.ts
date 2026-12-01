@@ -27,12 +27,6 @@ export const SELECTION_ALLOWLIST: readonly SelectionAllowance[] = [
     reason: "Action: opening Gustav becomes the main recovery action when the Code needs attention or has no launch action.",
   },
   {
-    file: "packages/pulse/src/frontend/workspace/base-settings-dialog.tsx",
-    subject: 'background: "var(--k2b-selected)",',
-    reason:
-      "Control: the three retention preset groups select scalar form values, not navigation or objects; each button exposes aria-pressed.",
-  },
-  {
     file: "packages/grids/src/frontend/_components/custom-apps/CustomAppBlockPreview.tsx",
     subject: 'variant={action.kind === "workflow" ? "primary" : "secondary"}',
     reason: "Action preview: the disabled configured workflow action retains its primary emphasis.",
@@ -184,21 +178,6 @@ export const SELECTION_ALLOWLIST: readonly SelectionAllowance[] = [
     file: "packages/tools/src/frontend/tools/WebhookTester.island.tsx",
     subject: 'if (method === "GET") return "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300";',
     reason: "Data: HTTP method color; the chip names the method.",
-  },
-  {
-    file: "packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.tsx",
-    subject: 'isColumnTargetActive(key) ? "bg-[var(--ui-selected)]" : "hover:bg-[var(--ui-hover)]"',
-    reason: "Control: drop target under a dragged card.",
-  },
-  {
-    file: "packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.tsx",
-    subject: 'isColumnTargetActive(key) ? "bg-[var(--ui-selected)]" : "bg-transparent"',
-    reason: "Control: drop target under a dragged card.",
-  },
-  {
-    file: "packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.tsx",
-    subject: 'active() ? "bg-[var(--ui-selected)]" : ""',
-    reason: "Control: drop target under a dragged card.",
   },
 ];
 

@@ -158,11 +158,11 @@ export const local = i18n.define({ baseLocale: "en", messages: { en: { a: "A" },
           .map((file) => readFileSync(join(directory(variant), file), "utf8"))
           .join("\n");
       // Each build ships its own language and no other one.
-      expect(bundle("en")).toContain("Page not found");
-      expect(bundle("en")).not.toContain("Seite nicht gefunden");
+      expect(bundle("en")).toContain("This page does not exist");
+      expect(bundle("en")).not.toContain("Diese Seite gibt es nicht");
       expect(bundle("en")).not.toContain("Hallo");
-      expect(bundle("de")).toContain("Seite nicht gefunden");
-      expect(bundle("de")).not.toContain("Page not found");
+      expect(bundle("de")).toContain("Diese Seite gibt es nicht");
+      expect(bundle("de")).not.toContain("This page does not exist");
       expect(bundle("de")).toContain("Only English");
 
       const client = join(root, "client.ts");
@@ -191,8 +191,8 @@ export const local = i18n.define({ baseLocale: "en", messages: { en: { a: "A" },
         expect({ lang, status, stderr }).toEqual({ lang, status: 0, stderr: "" });
         expect([lang, JSON.parse(stdout)]).toEqual([lang, probeText(lang)]);
       }
-      expect(probeText("de")).toStartWith("Seite nicht gefunden | Hallo | 2 Einträge | Only English | ");
-      expect(probeText("fr")).toStartWith("Page not found | Hello | 2 items | Only English | ");
+      expect(probeText("de")).toStartWith("Diese Seite gibt es nicht | Hallo | 2 Einträge | Only English | ");
+      expect(probeText("fr")).toStartWith("This page does not exist | Hello | 2 items | Only English | ");
       expect(probeText("en")).toContain("Nachricht senden");
       expect(probeText("en")).toContain(" / I'm asking because this leaves Cloud. / Body text");
       expect(probeText("de")).toContain(" / Ich frage, weil das Cloud verlässt. / Body text");

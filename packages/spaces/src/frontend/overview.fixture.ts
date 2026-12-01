@@ -30,6 +30,7 @@ export const overviewSpaces: SidebarSpace[] = [
 
 export const overviewWork: OverviewWork = {
   view: "mine",
+  nextOffset: null,
   counts: { mine: 3, today: 4, upcoming: 4 },
   items: [
     task({ shortId: "Item01", title: "Clear out shelf B", deadline: "2026-10-16", deadlineAllDay: true }),
@@ -50,38 +51,29 @@ export const overviewWork: OverviewWork = {
       endsAt: "2026-10-15T15:00:00+02:00",
     }),
   ],
-  day: {
-    at: "2026-10-15T07:00:00.000Z",
-    agenda: [
-      task({ shortId: "Cal001", title: "Stand-up at ramp 1", startsAt: "2026-10-15T09:15:00+02:00", endsAt: "2026-10-15T09:30:00+02:00" }),
-      task({
-        shortId: "Cal003",
-        title: "Quarterly review with purchasing",
-        startsAt: "2026-10-15T11:00:00+02:00",
-        endsAt: "2026-10-15T12:00:00+02:00",
-      }),
-      task({
-        shortId: "Item21",
-        spaceShortId: "Space2",
-        spaceName: "Ideas",
-        spaceColor: "#2563eb",
-        title: "Collect ideas for the winter catalogue",
-        startsAt: "2026-10-15T14:00:00+02:00",
-        endsAt: "2026-10-15T15:00:00+02:00",
-      }),
-      task({ shortId: "Item07", title: "Count stock on shelf B", deadline: "2026-10-15T16:00:00+02:00" }),
-    ],
-    next: task({
-      shortId: "Cal001",
-      title: "Stand-up at ramp 1",
-      startsAt: "2026-10-15T09:15:00+02:00",
-      endsAt: "2026-10-15T09:30:00+02:00",
-    }),
-    overdue: 1,
-    // Tasks the reader finished per day over 14 days, today last (invented).
-    done: [2, 0, 3, 1, 4, 0, 0, 2, 5, 3, 1, 0, 0, 2],
-  },
+  day: { at: "2026-10-15T07:00:00.000Z", overdue: 1 },
 };
+
+/** The entries of today in the reader's Spaces: the Today view of the same morning. */
+const todayItems: WorkItem[] = [
+  task({ shortId: "Cal001", title: "Stand-up at ramp 1", startsAt: "2026-10-15T09:15:00+02:00", endsAt: "2026-10-15T09:30:00+02:00" }),
+  task({
+    shortId: "Cal003",
+    title: "Quarterly review with purchasing",
+    startsAt: "2026-10-15T11:00:00+02:00",
+    endsAt: "2026-10-15T12:00:00+02:00",
+  }),
+  task({
+    shortId: "Item21",
+    spaceShortId: "Space2",
+    spaceName: "Ideas",
+    spaceColor: "#2563eb",
+    title: "Collect ideas for the winter catalogue",
+    startsAt: "2026-10-15T14:00:00+02:00",
+    endsAt: "2026-10-15T15:00:00+02:00",
+  }),
+  task({ shortId: "Item07", title: "Count stock on shelf B", deadline: "2026-10-15T16:00:00+02:00" }),
+];
 
 /** Open tasks that do not start today, by due day: the Upcoming view of the same morning. */
 const upcomingItems: WorkItem[] = [
@@ -141,44 +133,9 @@ export const overviewWorstSpaces: SidebarSpace[] = [
 
 export const overviewWorstWork: OverviewWork = {
   view: "mine",
-  counts: { mine: 98_765, today: 5, upcoming: 1_234_567 },
-  day: {
-    at: "2026-10-15T07:00:00.000Z",
-    agenda: [
-      task({
-        shortId: "Cal101",
-        title: longName,
-        spaceName: longName,
-        startsAt: "2026-10-15T09:05:00+02:00",
-        endsAt: "2026-10-15T17:45:00+02:00",
-      }),
-      task({ shortId: "Cal102", title: "Ü", startsAt: "2026-10-15T09:05:00+02:00", endsAt: "2026-10-15T09:10:00+02:00" }),
-      task({
-        shortId: "Cal103",
-        title: "会议准备：年度预算审查和团队规划",
-        spaceColor: null,
-        startsAt: "2026-10-15T10:00:00+02:00",
-        endsAt: null,
-      }),
-      task({
-        shortId: "Cal104",
-        title: "https://example.com/a/very/long/unbreakable/path/without/any/spaces",
-        deadline: "2026-10-15",
-        deadlineAllDay: true,
-      }),
-      task({ shortId: "Cal105", title: "Inventur Kühlhaus", startsAt: "2026-10-15T23:30:00+02:00", endsAt: "2026-10-16T01:00:00+02:00" }),
-    ],
-    next: task({
-      shortId: "Cal101",
-      title: longName,
-      spaceName: longName,
-      startsAt: "2026-10-15T09:05:00+02:00",
-      endsAt: "2026-10-15T17:45:00+02:00",
-    }),
-    overdue: 4_321,
-    // A huge, uneven history: 14 days with one burst of a bulk close.
-    done: [0, 0, 12_345, 1, 0, 0, 0, 98_765, 0, 0, 3, 0, 0, 1_234_567],
-  },
+  nextOffset: null,
+  counts: { mine: 98_765, today: 2_468, upcoming: 1_234_567 },
+  day: { at: "2026-10-15T07:00:00.000Z", overdue: 4_321 },
   items: [
     task({ shortId: "Item01", title: longName, spaceName: longName, priority: "urgent", deadline: "2026-10-01", deadlineAllDay: true }),
     task({ shortId: "Item02", title: "Ü", priority: "low" }),
@@ -196,6 +153,31 @@ export const overviewWorstWork: OverviewWork = {
     }),
   ],
 };
+
+const todayWorstItems: WorkItem[] = [
+  task({
+    shortId: "Cal101",
+    title: longName,
+    spaceName: longName,
+    startsAt: "2026-10-15T09:05:00+02:00",
+    endsAt: "2026-10-15T17:45:00+02:00",
+  }),
+  task({ shortId: "Cal102", title: "Ü", startsAt: "2026-10-15T09:05:00+02:00", endsAt: "2026-10-15T09:10:00+02:00" }),
+  task({
+    shortId: "Cal103",
+    title: "会议准备：年度预算审查和团队规划",
+    spaceColor: null,
+    startsAt: "2026-10-15T10:00:00+02:00",
+    endsAt: null,
+  }),
+  task({
+    shortId: "Cal104",
+    title: "https://example.com/a/very/long/unbreakable/path/without/any/spaces",
+    deadline: "2026-10-15",
+    deadlineAllDay: true,
+  }),
+  task({ shortId: "Cal105", title: "Inventur Kühlhaus", startsAt: "2026-10-15T23:30:00+02:00", endsAt: "2026-10-16T01:00:00+02:00" }),
+];
 
 export const overviewWorstActivity = [
   entry(
@@ -223,13 +205,13 @@ export const overviewWorstActivity = [
 ];
 
 /**
- * The work the server answers for one view, as `loadOverviewWork` builds it: For me lists the assigned tasks, Today
- * the entries of today (the agenda), Upcoming the open tasks that do not start today. The usual counts match the rows;
- * the worst case keeps counts far above one page.
+ * The first page the server answers for one view, as `loadOverviewWork` builds it: For me lists the assigned tasks,
+ * Today the entries of today, Upcoming the open tasks that neither start today nor are past. The
+ * usual counts match the rows; the worst case keeps counts far above one page, so another page follows.
  */
 export const overviewWorkFor = (view: OverviewWork["view"], worst = false): OverviewWork => {
   const work = worst ? overviewWorstWork : overviewWork;
   // None of the worst-case tasks starts today, so all of them are upcoming as well.
-  const items = view === "today" ? (work.day?.agenda ?? []) : view === "upcoming" && !worst ? upcomingItems : work.items;
-  return { ...work, view, items };
+  const items = view === "today" ? (worst ? todayWorstItems : todayItems) : view === "upcoming" && !worst ? upcomingItems : work.items;
+  return { ...work, view, items, nextOffset: work.counts[view] > items.length ? items.length : null };
 };

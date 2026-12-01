@@ -62,10 +62,13 @@ const normalizeFoldedColumns = (value: unknown): string[] =>
       )
     : [];
 
+/**
+ * A folded list, even an empty one, is the person's choice; without one the board folds its done columns by default
+ * (spaces-v2-mockup v6), so an empty list stays.
+ */
 const withDefaults = (stored: Partial<SpaceUserSettings> | undefined): SpaceUserSettings => {
   const { foldedColumns, ...settings } = { ...DEFAULT_SPACE_SETTINGS, ...(stored ?? {}) };
-  const folded = normalizeFoldedColumns(foldedColumns);
-  return folded.length > 0 ? { ...settings, foldedColumns: folded } : settings;
+  return Array.isArray(foldedColumns) ? { ...settings, foldedColumns: normalizeFoldedColumns(foldedColumns) } : settings;
 };
 
 /** Migrate old flat Record format to new wrapper format */
@@ -98,7 +101,9 @@ const migrateSettings = (raw: unknown): AllSpacesSettings => {
 const SETTINGS_COOKIE_VALUE_BUDGET = 4000;
 
 const isDefaultSpaceSettings = (settings: SpaceUserSettings) =>
-  settings.view === DEFAULT_SPACE_SETTINGS.view && settings.hideSettings === DEFAULT_SPACE_SETTINGS.hideSettings && !settings.foldedColumns;
+  settings.view === DEFAULT_SPACE_SETTINGS.view &&
+  settings.hideSettings === DEFAULT_SPACE_SETTINGS.hideSettings &&
+  settings.foldedColumns === undefined;
 
 /**
  * Keeps the cookie within its budget: Spaces at their defaults carry no entry, and when it is still

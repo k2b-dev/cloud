@@ -58,7 +58,8 @@ const render = async <E extends AuthContext>(c: Context<E>, options: { task?: Pw
       <SpacesPwa
         userId={user.id}
         initialList={list}
-        initialWork={work}
+        // The app's My tasks shows no status and no faces: its rows leave the web's additive fields out of the props.
+        initialWork={{ ...work, items: work.items.map(({ status: _status, assigned: _assigned, assignedCount: _count, ...row }) => row) }}
         spaces={entries}
         initialSpace={list.kind === "space" ? (space ?? null) : undefined}
         dateConfig={dateConfig}

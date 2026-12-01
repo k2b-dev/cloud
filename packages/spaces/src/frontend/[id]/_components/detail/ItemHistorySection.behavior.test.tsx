@@ -6,7 +6,7 @@ import { createDomTestHarness } from "../../../../../../ui/test/dom";
 const load = async () => {
   const dom = createDomTestHarness();
   try {
-    const { default: ItemHistorySection } = await import("./ItemHistorySection");
+    const { default: ItemHistorySection } = await import("./ItemHistorySection.port");
     const { LocaleProvider } = await import("@k2b/ui");
     return { ItemHistorySection, LocaleProvider };
   } finally {

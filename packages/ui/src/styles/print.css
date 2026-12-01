@@ -116,9 +116,10 @@
     font-weight: 600;
   }
 
-  /* Until dark is a screen-only theme (#1274), a dark page prints as ink on white paper. */
+  /* Until dark is a screen-only theme (#1274), a dark page prints as ink on white paper. A v2 scope inside it is left
+     alone: its dark theme is for the screen only, so it prints with its own light colours (v2.css). */
   :is(.k2b-ui.k2b-dark, .k2b-ui[data-theme="dark"], .dark .k2b-ui, .k2b-ui.dark)
-    :is([data-print-region], [data-print-region] *, [data-print-fallback], [data-print-fallback] *) {
+    :is([data-print-region], [data-print-region] *, [data-print-fallback], [data-print-fallback] *):not(.k2-ui, .k2-ui *) {
     color: #09090b !important;
     background-color: transparent !important;
     border-color: #d4d4d8 !important;

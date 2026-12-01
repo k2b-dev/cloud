@@ -150,6 +150,8 @@ The toasts lie on top of each other at the rail's edge, newest in front. Folded,
 
 At most three toasts are in the stack at every width. When another arrives, older timed success, info, and warning toasts leave first, then older errors and toasts that stay until closed (`duration: 0`, or a long error). Running progress, the newest toast, and a toast under the pointer or with keyboard focus stay; while only such toasts remain, the stack holds more than the limit until the pointer or focus leaves. The limit applies again when an update ends a toast's progress or changes its duration.
 
+The same toast again does not stack a twin. A plain toast in front, without an action, link, or progress, is renewed when one arrives with the same message, title, variant, and close label, such as a second "Link copied". It stays as it is, without moving or fading. Its timer starts again with the new toast's duration, and the live region announces it once more, so a screen reader hears that the second attempt worked too. `toast()` returns the front toast's handle. Toasts with another text, with an action, or behind a newer toast still stack.
+
 A swipe towards the nearest screen edge dismisses a toast: right or down at the bottom edge, up or sideways at the top edge. It dismisses past 45 px or above 0.11 px/ms; a swipe the other way resists and springs back. With a mouse, a swipe starts on the icon tile or the card's padding, so the text stays selectable. Swiping is a shortcut; the close button stays.
 
 ## Update or dismiss

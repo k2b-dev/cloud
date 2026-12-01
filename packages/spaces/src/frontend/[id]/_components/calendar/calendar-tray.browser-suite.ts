@@ -143,6 +143,7 @@ const serverBody = (options: { canWrite: boolean; items: CalendarItem[]; tray: C
       createComponent(CalendarFixture, {
         locale: "de",
         spaceId: "Space1",
+        spaceColor: "#15803d",
         baseUrl: options.href,
         columns,
         tags,
@@ -150,7 +151,6 @@ const serverBody = (options: { canWrite: boolean; items: CalendarItem[]; tray: C
           ...route,
           range: calendarWindow(route.view === "year" ? "month" : route.view, new Date(route.date), dateConfig),
           items: route.view === "day" ? itemsOn(options.items, route.date) : options.items,
-          weather: {},
           tray: trayFor(options.tray, route.view, route.filter),
         },
         selectedItemId: "",
@@ -202,7 +202,6 @@ beforeAll(async () => {
           ...route,
           range: calendarWindow(route.view === "year" ? "month" : route.view, new Date(route.date), dateConfig),
           items: route.view === "day" ? itemsOn(data?.items ?? [], route.date) : (data?.items ?? []),
-          weather: {},
           tray: trayFor(data?.tray ?? emptyTray(), route.view, route.filter),
         };
         await hold(href);
@@ -387,7 +386,9 @@ describe(`Spaces task tray in ${browserName}`, () => {
     hold = () => loading.wait;
     try {
       expect(await page.locator(TRAY).count()).toBe(0);
-      await page.getByRole("radio", { name: "Tag" }).click();
+      // the page's view menu ("Monat ▾", mockup v7) opens the day
+      await page.locator(".k2b-calendar-header").getByRole("button", { name: "Monat", exact: true }).click();
+      await page.locator('[data-k2-part="Menu"]').getByText("Tag", { exact: true }).click();
       await page.locator(`${TRAY}[aria-busy="true"]`).waitFor();
       const before = await rounded(page, DAY);
       expect(await page.locator(TRAY).getByText("Nichts überfällig").count()).toBe(0);
@@ -412,7 +413,7 @@ describe(`Spaces task tray in ${browserName}`, () => {
       viewRequests.splice(0);
       // Only urgent tasks: the row's tasks no longer answer the filter, so it waits for the ones that do.
       // The filter bar under the head: "+ Filter", the field, then its value.
-      await page.locator('[data-k2-part="FilterBar"] .k2-fbar-add button').click();
+      await page.locator('[data-k2-part="FilterBar"]').getByRole("button", { name: "Filter", exact: true }).click();
       await page.getByRole("menuitem", { name: "Priorität" }).click();
       await page.getByRole("option", { name: "Dringend", exact: true }).click();
       await page.keyboard.press("Escape");
@@ -673,28 +674,62 @@ describe(`Spaces task tray in ${browserName}`, () => {
     await page.context().close();
   }, 60_000);
 
-  test("fits Today and the views in one header row on tablets and on a phone, where the views are a menu, with New event in the page head", async () => {
+  test("fits Today, the arrows, the period and the page's menus in one header row at every width, Today first, with New event at the top of the sidebar", async () => {
     for (const view of [phone, tablet, { width: 1366, height: 1024, touch: true }, desktop]) {
       const page = await open(view);
-      const rows = await page.locator(".k2b-calendar-header__actions a, .k2b-calendar-header__actions button").evaluateAll((elements) => {
-        // The shortcuts button only shows where a keyboard is likely.
-        const boxes = (list: Element[]) => list.map((element) => element.getBoundingClientRect()).filter((rect) => rect.width > 0);
-        const oneRow = (rects: DOMRect[]) => Math.max(...rects.map((rect) => rect.top)) < Math.min(...rects.map((rect) => rect.bottom));
-        const views = boxes(elements.filter((element) => element.getAttribute("role") === "radio"));
-        const others = boxes(elements.filter((element) => element.getAttribute("role") !== "radio"));
-        return { count: views.length + others.length, all: oneRow([...views, ...others]), views: oneRow(views), others: oneRow(others) };
+      // The approved mockup v7: "Heute ‹ › Zeitraum … Filter · Monat ▾ · Tags ▾" in one row; the title gives way first.
+      const row = await page.locator(".k2b-calendar-header").evaluate((header) => {
+        const boxes = [
+          ...header.querySelectorAll(
+            ".k2b-calendar-header__today, .k2b-calendar-header__nav-button, .k2b-calendar-header__title, [data-k2-part='FilterBar'] button",
+          ),
+        ]
+          .map((element) => element.getBoundingClientRect())
+          .filter((rect) => rect.width > 0);
+        const today = header.querySelector(".k2b-calendar-header__today")!.getBoundingClientRect();
+        const first = header.querySelector(".k2b-calendar-header__nav-button")!.getBoundingClientRect();
+        return {
+          parts: boxes.length >= 5,
+          oneRow: Math.max(...boxes.map((rect) => rect.top)) < Math.min(...boxes.map((rect) => rect.bottom)),
+          todayFirst: today.right <= first.left,
+        };
       });
-      // A phone keeps Today and the views as one menu ("Woche ▾", no segmented control) in the title's row;
-      // wider screens show the four views as a segmented control in the same row.
-      expect(rows).toEqual({ count: view === desktop ? 6 : view === phone ? 2 : 5, all: true, views: true, others: true });
-      expect(await page.locator(".k2b-calendar-view-menu__trigger").isVisible()).toBe(view === phone);
-      // New event left the calendar's header: it is the head's main menu, on a phone the page's main button.
+      expect({ width: view.width, ...row }).toEqual({ width: view.width, parts: true, oneRow: true, todayFirst: true });
+      // New event left the calendar's header: it stands at the top of the sidebar (head rule, #4636), on a phone it is the
+      // page's main button.
       const create =
         view === phone
-          ? page.locator(".k2-fab").getByText("Neuer Termin")
-          : page.locator('[data-k2-workspace] > .k2-ws-main > [data-slot="head"]').getByRole("button", { name: "Neuer Termin" });
-      expect(await create.isVisible()).toBe(true);
+          ? page.locator('[data-k2-workspace] > .k2-btn[data-variant="primary"]').getByText("Neuer Termin")
+          : page.locator('[data-k2-part="Nav"] [aria-label="Neuer Termin"]');
+      await create.waitFor({ state: view === phone ? "visible" : "attached" });
       await page.context().close();
     }
   }, 90_000);
+
+  // A long title gives way in its own words: the checkbox keeps its whole box and the gap of the chip's other parts,
+  // so it never touches the title's first letter.
+  test("keeps the checkbox of a task whole and a gap away from its title", async () => {
+    for (const view of [desktop, phone]) {
+      const page = await open(view);
+      await page.getByText("Vertrag Stadtwerke gegenzeichnen").waitFor();
+      const chips = await page.locator(`${TRAY} [data-spaces-tray-item]`).evaluateAll((items) =>
+        items.flatMap((item) => {
+          const box = item.querySelector(".k2b-check__control")?.getBoundingClientRect();
+          const link = item.querySelector("a")?.getBoundingClientRect();
+          if (!box || !link) return [];
+          const field = item.querySelector(".k2b-check-field")!.getBoundingClientRect();
+          return [
+            {
+              id: item.getAttribute("data-spaces-tray-item"),
+              gap: Math.round(link.left - box.right),
+              whole: field.width >= box.width - 0.5,
+            },
+          ];
+        }),
+      );
+      expect(chips.length).toBeGreaterThan(0);
+      expect(chips).toEqual(chips.map((chip) => ({ ...chip, gap: 6, whole: true })));
+      await page.context().close();
+    }
+  }, 60_000);
 });

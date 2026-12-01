@@ -113,7 +113,7 @@ test("a row leads with the thing's mark; a person or a box in a selection takes 
   expect(person).not.toContain("data-mark");
 });
 
-test("an activity sends the person, the sentence as the link of the thing, and where and when", () => {
+test("an activity sends the person, the sentence as the link of the thing, and when and where", () => {
   const activity = html(Digest, {
     label: "Aktivität",
     activity: [
@@ -123,7 +123,7 @@ test("an activity sends the person, the sentence as the link of the thing, and w
   });
   expect(activity).toContain('aria-label="Felix Thal"');
   expect(activity).toContain('href="/t/auftraege"');
-  expect(activity).toContain("Werkstatt · 09:42");
+  expect(activity).toContain("09:42 · Werkstatt");
   expect(activity.match(/data-activity/g)?.length).toBe(2);
 });
 

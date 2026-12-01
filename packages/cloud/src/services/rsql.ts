@@ -1,0 +1,194 @@
+import { createRsqlClient, type RsqlResult } from "@k2b/rsql";
+import { z } from "zod";
+import { sql } from "../runtime/clients";
+import { parseNetworkAllowlistEnv } from "../shared/network-address";
+import { createAllowedNetworkFetch } from "./allowed-network-fetch";
+import { forgetRsqlNamespace, resolveRsqlNamespace, rsqlApplicationId } from "./rsql-namespace";
+import { bulkRead } from "./settings/store";
+
+type ConnectionConfig = { url: string; token: string; allowedTargets: string[] };
+export type RsqlBudgets = { statementMs: number; resultBytes: number; exportMs: number };
+export type RsqlRequestOptions = { signal?: AbortSignal };
+
+/**
+ * Classify namespace lifecycle results (create, duplicate, import, delete).
+ * This is not a query retry policy: a query timeout can need a cheaper query or a larger budget.
+ */
+export function rsqlFailure(result: RsqlResult<unknown>): "exists" | "retryable" | null {
+  if (result.ok) return null;
+  const { error, message } = result.error;
+  if (error === "database_busy" || error === "sql_timeout") return "retryable";
+  // RSQL 1.2.1 shares the conflict code between reservations and existing names.
+  if (result.status !== 409 || error !== "conflict") return null;
+  if (message === "namespace already exists") return "exists";
+  if (message === "namespace name is busy; retry shortly" || message === "namespace was recreated during import; retry the upload")
+    return "retryable";
+  return null;
+}
+
+export class RsqlTransportError extends Error {
+  constructor(readonly code: "rsql_unavailable" | "rsql_timeout" | "rsql_limit") {
+    super(code);
+  }
+}
+async function readConfig(): Promise<ConnectionConfig> {
+  try {
+    const values = await bulkRead(["rsql.url", "rsql.api_token", "rsql.allowed_targets"], { strict: true });
+    const parsed = z.object({ url: z.string().url(), token: z.string().min(1), allowedTargets: z.array(z.string()) }).parse({
+      url: values.get("rsql.url"),
+      token: values.get("rsql.api_token"),
+      allowedTargets: values.get("rsql.allowed_targets"),
+    });
+    return { ...parsed, url: new URL(parsed.url).toString().replace(/\/+$/, "") };
+  } catch {
+    throw new RsqlTransportError("rsql_unavailable");
+  }
+}
+
+function createConnection(config: ConnectionConfig, budgets: RsqlBudgets, appId: string) {
+  const request = createAllowedNetworkFetch(parseNetworkAllowlistEnv("rsql.allowed_targets", config.allowedTargets));
+  const basePath = new URL(config.url).pathname.replace(/\/+$/, "");
+  const clientFor = (signal?: AbortSignal) =>
+    createRsqlClient({
+      url: config.url,
+      token: config.token,
+      fetch: Object.assign(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const path = new URL(String(input)).pathname.slice(basePath.length);
+          const exporting = /^\/v1\/namespaces\/[^/]+\/export$/.test(path) || /^\/v1\/[^/]+\/tables\/[^/]+\/export$/.test(path);
+          const timeout = AbortSignal.timeout(exporting ? budgets.exportMs : budgets.statementMs);
+          try {
+            const response = await request(input, {
+              ...init,
+              redirect: "error",
+              signal: AbortSignal.any([timeout, ...[signal, init?.signal].filter((signal): signal is AbortSignal => !!signal)]),
+            });
+            if (!response.body || (response.ok && exporting)) return response;
+            const reader = response.body.getReader();
+            const chunks: Uint8Array[] = [];
+            let bytes = 0;
+            try {
+              while (true) {
+                const chunk = await reader.read();
+                if (chunk.done) break;
+                bytes += chunk.value.byteLength;
+                if (bytes > budgets.resultBytes) throw new RsqlTransportError("rsql_limit");
+                chunks.push(chunk.value);
+              }
+            } finally {
+              await reader.cancel().catch(() => {});
+              reader.releaseLock();
+            }
+            return new Response(Buffer.concat(chunks), { status: response.status, headers: response.headers });
+          } catch (error) {
+            if (error instanceof RsqlTransportError) throw error;
+            const expired =
+              timeout.aborted || (signal?.aborted && signal.reason instanceof DOMException && signal.reason.name === "TimeoutError");
+            throw new RsqlTransportError(expired ? "rsql_timeout" : "rsql_unavailable");
+          }
+        },
+        { preconnect: () => {} },
+      ),
+    });
+  const sharedClient = clientFor();
+  return {
+    serverUrl: config.url,
+    async database(objectId: string, options: RsqlRequestOptions = {}) {
+      const client = options.signal ? clientFor(options.signal) : sharedClient;
+      let namespace: string;
+      try {
+        namespace = await resolveRsqlNamespace(appId, objectId, config.url);
+      } catch {
+        throw new RsqlTransportError("rsql_unavailable");
+      }
+      const configuration = (bytes: number, timeoutMs: number) => {
+        if (
+          !Number.isSafeInteger(bytes) ||
+          bytes <= 0 ||
+          !Number.isSafeInteger(timeoutMs) ||
+          timeoutMs <= 0 ||
+          timeoutMs > budgets.statementMs
+        )
+          throw new TypeError("RSQL storage and query budgets must be positive and fit the connection deadline.");
+        return {
+          journal_mode: "wal",
+          busy_timeout: Math.min(timeoutMs, 5000),
+          query_timeout: timeoutMs,
+          max_db_size: bytes,
+          foreign_keys: true,
+        };
+      };
+      const { name, query, tables, table, changelog, overview } = client.ns(namespace);
+      return {
+        name,
+        query,
+        tables,
+        table,
+        changelog,
+        overview,
+        async create(bytes: number, timeoutMs: number) {
+          const settings = configuration(bytes, timeoutMs);
+          try {
+            await sql`INSERT INTO rsql.namespaces(app_id,object_id,namespace,server_url) VALUES(${appId},${objectId},${namespace},${config.url})
+            ON CONFLICT(app_id,object_id) DO NOTHING`;
+            // Recheck placement after a concurrent provisioning intent.
+            forgetRsqlNamespace(appId, objectId);
+            if ((await resolveRsqlNamespace(appId, objectId, config.url)) !== namespace) throw new RsqlTransportError("rsql_unavailable");
+          } catch {
+            throw new RsqlTransportError("rsql_unavailable");
+          }
+          return client.namespaces.create({ name: namespace, config: settings });
+        },
+        configure: (bytes: number, timeoutMs: number) => client.namespaces.update(namespace, configuration(bytes, timeoutMs)),
+        export: () => client.namespaces.exportDb(namespace),
+        async remove() {
+          const result = await client.namespaces.delete(namespace);
+          if (result.ok || result.status === 404) {
+            try {
+              await sql`DELETE FROM rsql.namespaces WHERE app_id=${appId} AND object_id=${objectId} AND namespace=${namespace}`;
+              forgetRsqlNamespace(appId, objectId);
+            } catch {
+              throw new RsqlTransportError("rsql_unavailable");
+            }
+          }
+          return result;
+        },
+      };
+    },
+  };
+}
+
+export type RsqlConnection = ReturnType<typeof createConnection>;
+
+function createHandle(appId: string, budgets: RsqlBudgets) {
+  let current: { fingerprint: string; connection: RsqlConnection } | undefined;
+  const snapshot = async (): Promise<RsqlConnection> => {
+    const config = await readConfig();
+    const fingerprint = JSON.stringify(config);
+    if (current?.fingerprint !== fingerprint) current = { fingerprint, connection: createConnection(config, budgets, appId) };
+    return current.connection;
+  };
+  return {
+    snapshot,
+    async database(objectId: string, options?: RsqlRequestOptions) {
+      return (await snapshot()).database(objectId, options);
+    },
+  };
+}
+
+const connections = new Map<string, ReturnType<typeof createHandle>>();
+
+/** Reuse an app-scoped handle; settings follow the shared cache and request signals belong to database(). */
+export function connectRsql(budgets: RsqlBudgets) {
+  for (const value of [budgets.statementMs, budgets.resultBytes, budgets.exportMs])
+    if (!Number.isSafeInteger(value) || value <= 0) throw new TypeError("RSQL budgets must be positive safe integers.");
+  const appId = rsqlApplicationId();
+  const key = JSON.stringify([appId, budgets.statementMs, budgets.resultBytes, budgets.exportMs]);
+  let handle = connections.get(key);
+  if (!handle) {
+    handle = createHandle(appId, { ...budgets });
+    connections.set(key, handle);
+  }
+  return handle;
+}
+export type { RsqlResult } from "@k2b/rsql";

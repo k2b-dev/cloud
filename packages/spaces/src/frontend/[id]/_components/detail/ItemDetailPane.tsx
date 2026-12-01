@@ -2,11 +2,10 @@ import { accessMemberEntries } from "@k2b/cloud/access/ui";
 import { cloudIdMessages, useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import { type DateContext, dates } from "@k2b/stdlib";
-import { mutation as mutations } from "@k2b/stdlib/solid";
+import { mutation as mutations, optimistic } from "@k2b/stdlib/solid";
 import { announce, useLocale } from "@k2b/ui";
 import {
   Avatar,
-  Band,
   Bar,
   Button,
   Canvas,
@@ -29,7 +28,6 @@ import {
   Popover,
   Prose,
   Row,
-  Section,
   Text,
   useToast,
 } from "@k2b/ui/v2";
@@ -58,16 +56,22 @@ import {
 import { setItemCompleted } from "../shared/completion";
 import { openEditItemDialog } from "../shared/editItem";
 import ItemReactions, { createReactionPicker } from "../shared/reactions/ItemReactions";
-import { invalidateSpacesData, requestSpacesRouteNavigation } from "../workspace/workspace-events";
+import {
+  invalidateSpacesData,
+  requestSpacesRouteNavigation,
+  SPACES_DETAIL_POSITIONS_EVENT,
+  type SpacesDetailPosition,
+} from "../workspace/workspace-events";
 import type { SpaceItemDetail } from "../workspace/workspace-types";
 import { canTransferThroughWormhole, showWormholeTransferToast, transferThroughWormhole } from "../wormhole-transfer";
-import CommentsSection from "./CommentsSection";
-import EventInvitations from "./EventInvitations";
-import ItemHistorySection from "./ItemHistorySection";
-import ItemLinksSection from "./ItemLinksSection";
+import CommentsSection from "./CommentsSection.port";
+import EventInvitations from "./EventInvitations.port";
+import ItemHead from "./ItemHead.port";
+import ItemHistorySection from "./ItemHistorySection.port";
+import ItemLinksSection from "./ItemLinksSection.port";
 import type { useItemDetailRoute } from "./item-detail-route";
-import TaskAttachmentsSection from "./TaskAttachmentsSection";
-import TaskChecklistSection from "./TaskChecklistSection";
+import TaskAttachmentsSection from "./TaskAttachmentsSection.port";
+import TaskChecklistSection from "./TaskChecklistSection.port";
 import { useItemComments } from "./use-item-comments";
 
 type Shared = {
@@ -90,6 +94,8 @@ type Props = Shared & {
   spaceName: string;
   /** List, Table and Kanban step with J and K; the Calendar does not. */
   steppable: boolean;
+  /** Where the item open on the server stands among the view's rows, for the head's first picture; none if unknown. */
+  initialPosition?: { itemId: string; position: number; count: number } | null;
 };
 
 /** "today", "tomorrow", "in 3 days" for a date-only deadline, counted in whole days from today in the app timezone. */
@@ -101,14 +107,10 @@ const daysAway = (deadline: string, now: number, dateConfig: DateContext | undef
   return Math.abs(days) < 7 ? format.format(days, "day") : format.format(Math.round(days / 7), "week");
 };
 
-/**
- * Hands the focus to the title in the head of the open detail; false while there is none.
- * k2b-ui gap (#4547): the title of a detail Pane's head is no focus target, so the app makes it one (tabindex -1) by its part.
- */
+/** Hands the focus to the name in the open item's identity head (a focus target of its own); false while there is none. */
 const focusDetailTitle = () => {
-  const title = document.querySelector<HTMLElement>('[data-k2-part="Pane"][data-detail] > [data-slot="head"] [data-k2-part="Text"]');
+  const title = document.querySelector<HTMLElement>('[data-k2-part="Pane"][data-detail] .it-dhead .it-h1');
   if (!title) return false;
-  title.tabIndex = -1;
   title.focus({ preventScroll: true });
   return true;
 };
@@ -192,12 +194,22 @@ export default function ItemDetailPane(props: Props) {
       }
     >
       {/* Not keyed: a refreshed snapshot of the same item keeps its editors, focus and drafts. */}
-      {(detail) => <ItemDetail {...props} detail={detail()} close={closeButton} />}
+      {(detail) => (
+        <ItemDetail
+          {...props}
+          detail={detail()}
+          close={closeButton}
+          // the head's arrows step as J and K do from inside the detail: the next item's name takes the focus
+          stepTo={(direction) => {
+            if (props.route.step(direction)) setTitleWanted(true);
+          }}
+        />
+      )}
     </Show>
   );
 }
 
-function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXElement }) {
+function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXElement; stepTo: (direction: 1 | -1) => void }) {
   const locale = useLocale();
   const t = useSpaceMessages();
   const toast = useToast();
@@ -211,8 +223,16 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     void invalidateSpacesData().catch(() => retryToast(t.itemRefreshFailed, t.retry, reconcileAfterWrite));
   const failed = (error: Error) => toast(error.message, { status: "bad" });
 
+  /**
+   * Done and reopen show at once; the server's answer replaces the shown time, and a refusal puts the state back
+   * with its reason and a retry (#4817).
+   */
+  const completion = optimistic.create<SpaceItem>({
+    key: (shown) => shown.id,
+    onError: (error, failure) => retryToast(error.message, t.retry, () => void failure.retry()),
+  });
   const isEvent = () => Boolean(item().startsAt && item().endsAt);
-  const isCompleted = () => !!item().completedAt;
+  const isCompleted = () => !!completion.item(item()).completedAt;
   const isGeneratedOccurrence = () => Boolean(recurring() && !recurring()!.isOverride);
   const canEditItem = createMemo(() => props.canWrite && !isGeneratedOccurrence());
   // One count everywhere: the server's, as the list row reads it; it also counts blockers this reader cannot open.
@@ -365,26 +385,20 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     return { items: (await response.json()).slice(0, context.limit).map((user) => ({ value: user.id, label: user.displayName })) };
   };
 
-  type CompleteIntent = { itemId: string; completed: boolean } & ClaimFields;
-  const completeMutation = mutations.create<boolean, CompleteIntent, { intent: CompleteIntent }>({
-    onBefore: (intent) => ({ intent }),
-    mutation: async (intent) => {
-      await setItemCompleted({ spaceId, ...intent }, t.updateItemFailed);
-      return intent.completed;
-    },
-    // A shortcut never focused the button, so a screen reader is told.
-    onSuccess: (completed) => {
-      announce(completed ? t.itemCompleted : t.itemReopened);
-      reconcileAfterWrite();
-    },
-    onError: (err, context) => retryToast(err.message, t.retry, () => context && completeMutation.mutate(context.intent)),
-  });
   /** Someone else's claim is taken over after one question; the answer belongs to the item it named. */
   const toggleCompleted = async () => {
     const itemId = item().id;
     const completed = !isCompleted();
     const claim = await resolveCompletionClaim(item().claim, props.currentUserId, completed, t);
-    if (claim && item().id === itemId) await completeMutation.mutate({ itemId, completed, ...claim });
+    if (!claim || item().id !== itemId) return;
+    // A shortcut never focuses the button, so a screen reader is told what changed.
+    announce(completed ? t.itemCompleted : t.itemReopened);
+    // The success path lives in the action, so a retry from the error toast reconciles like the first try.
+    completion.change(itemId, { completedAt: completed ? new Date().toISOString() : null }, async () => {
+      const saved = await setItemCompleted({ spaceId, itemId, completed, ...claim }, t.updateItemFailed);
+      reconcileAfterWrite();
+      return { completedAt: saved.completedAt };
+    });
   };
 
   const claimMutation = mutations.create<string | null, "claim" | "release" | "take-over">({
@@ -510,6 +524,49 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     }
   };
 
+  /** One generated event of the series, changed on its own: the dialog stores it as an override of this event. */
+  const editOccurrence = async () => {
+    const occurrence = recurring();
+    if (editing || !occurrence) return;
+    editing = true;
+    try {
+      const saved = await openEditItemDialog({
+        spaceId,
+        item: { ...item(), startsAt: occurrence.startsAt, endsAt: occurrence.endsAt, allDay: occurrence.allDay, recurrence: null },
+        columns: props.space.columns,
+        tags: props.space.tags,
+        dateConfig: props.dateConfig,
+        currentUserId: props.currentUserId,
+        occurrence: { seriesItemId: occurrence.seriesItemId, recurrenceId: occurrence.recurrenceId },
+      });
+      if (saved) reconcileAfterWrite();
+    } finally {
+      editing = false;
+    }
+  };
+  /** Whether a writer may change what is shown: the item, or for a generated event this one or its whole series. */
+  const canEditShown = () => canEditItem() || (props.canWrite && isGeneratedOccurrence());
+  /**
+   * The section's edit deed ("Edit item", "Edit"): for a generated event of a series it asks once whether only this
+   * event changes or every event of the series (the calendar's choice; the series' own items stay as they are).
+   */
+  const editTrigger = (label: string) =>
+    isGeneratedOccurrence() ? (
+      <Menu
+        icon="pencil"
+        items={[
+          { label: t.onlyThisEvent, icon: "calendar-event", onClick: () => void editOccurrence() },
+          { label: t.allEventsInSeries, icon: "repeat", onClick: () => void handleEdit() },
+        ]}
+      >
+        {label}
+      </Menu>
+    ) : (
+      <Button icon="pencil" onClick={() => void handleEdit()}>
+        {label}
+      </Button>
+    );
+
   /** Which assignees can still reach the Space; a template keeps only those. Unknown when the check fails. */
   const assigneesWithAccess = async (): Promise<Set<string> | undefined> => {
     try {
@@ -549,7 +606,6 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
 
   const busy = () =>
     updateMutation.loading() ||
-    completeMutation.loading() ||
     duplicateMutation.loading() ||
     deleteMutation.loading() ||
     transferMutation.loading() ||
@@ -618,6 +674,9 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   });
 
   const cloudId = useCloudIdCopy();
+  /** An event shows its record (created, updated, ID), who has access and its history once asked for in "…" (the frame
+   * shows none of them); a task shows them always. */
+  const [eventRecord, setEventRecord] = createSignal(false);
   const itemMenu = (): MenuEntry[] => [
     ...(canEditItem()
       ? [
@@ -648,6 +707,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           },
         ]
       : []),
+    ...(isEvent() && !eventRecord() ? [{ label: t.showDetailsAccessHistory, icon: "history", onClick: () => setEventRecord(true) }] : []),
     ...(canEditItem() ? [{ label: t.deleteItem, icon: "trash", danger: true, onClick: () => void handleDelete() }] : []),
   ];
 
@@ -657,12 +717,50 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   // The snapshot's time on the server and in the first browser picture, then the browser's clock.
   const [now, setNow] = createSignal(props.now ? Date.parse(props.now) : Date.now());
   onMount(() => setNow(Date.now()));
-  const due = (deadline: string) =>
-    `${isDateOnlyDeadline(deadline) ? formatDeadline(deadline, props.dateConfig) : dates.formatDateTime(deadline, props.dateConfig)} · ${
-      isDateOnlyDeadline(deadline)
-        ? daysAway(deadline, now(), props.dateConfig, locale())
-        : dates.formatTimeSpan(deadline, { ...props.dateConfig, base: new Date(now()) })
-    }`;
+  /**
+   * When a task is due, short as the frame writes it: "Today, 12:00 · in 1 h 20 min", "Tomorrow · …", else its day
+   * ("Tue, Dec 1"); a due time within a day says how far in hours and minutes, a farther one in days or weeks.
+   */
+  const dueParts = (deadline: string) => {
+    const dateOnly = isDateOnlyDeadline(deadline);
+    const dayNumber = (key: string) =>
+      Date.UTC(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, Number(key.slice(8, 10))) / 86_400_000;
+    const key = deadlineDayKey(deadline, props.dateConfig);
+    const days = dayNumber(key) - dayNumber(deadlineDayKey(new Date(now()).toISOString(), props.dateConfig));
+    const day = days === 0 ? t.today : days === 1 ? t.tomorrow : formatDeadline(key, props.dateConfig);
+    const when = dateOnly ? day : `${day}, ${dates.formatTime(deadline, props.dateConfig)}`;
+    const minutes = Math.round((Date.parse(deadline) - now()) / 60_000);
+    const relative = dateOnly
+      ? days === 0 || days === 1
+        ? undefined
+        : daysAway(deadline, now(), props.dateConfig, locale())
+      : Math.abs(minutes) < 24 * 60
+        ? (minutes >= 0 ? t.inDuration : t.agoDuration)({ duration: formatEstimate(Math.max(1, Math.abs(minutes))) })
+        : dates.formatTimeSpan(deadline, { ...props.dateConfig, base: new Date(now()) });
+    return { when, relative };
+  };
+  /** The due date as words in a sentence ("Overdue since …"): the day and how far, apart by a dot. */
+  const due = (deadline: string) => {
+    const { when, relative } = dueParts(deadline);
+    return relative ? `${when} · ${relative}` : when;
+  };
+  /** The due date as the frame's fact shows it: the day and time, then how far in a quiet voice ("Today, 12:00 in 1 h"). */
+  const dueFace = (deadline: string) => {
+    const { when, relative } = dueParts(deadline);
+    return (
+      <>
+        {when}
+        <Show when={relative}>
+          {(far) => (
+            <>
+              {" "}
+              <Text muted>{far()}</Text>
+            </>
+          )}
+        </Show>
+      </>
+    );
+  };
   /** An open task whose day (or time) has passed: its due date reads in the danger tone, with the word. */
   const overdue = (deadline: string) =>
     !isCompleted() &&
@@ -677,19 +775,10 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
         {t.overdueSince({ when: due(deadline) })}
       </Text>
     ) : (
-      due(deadline)
+      dueFace(deadline)
     );
-  /** A status in colour, symbol and word: done is a check, the first column not started, the others under way. */
-  const statusChip = () => {
-    const current = column();
-    if (!current) return "—";
-    const first = props.space.columns[0]?.id === current.id;
-    return (
-      <Chip tag color={current.color ?? undefined} icon={current.isDone ? "circle-check" : first ? "circle-dashed" : "progress"}>
-        {current.name}
-      </Chip>
-    );
-  };
+  /** A stored colour goes into a style only as a hex colour (#4367). */
+  const hex = (value: string | null | undefined) => (value && /^#[0-9a-f]{3,8}$/i.test(value) ? value : undefined);
   /** Urgent and high stand out in their tone; medium and low are quiet words with the flag. */
   const priorityChip = (priority: string | null) => {
     const label = priorityLabel(priority);
@@ -706,18 +795,22 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       <Chip icon="flag">{label}</Chip>
     );
   };
-  const tagChips = () => (
+  const itemTags = () =>
+    tagsEdit
+      .value()
+      .map((id) => props.space.tags.find((entry) => entry.id === id))
+      .filter((tag) => tag !== undefined);
+  /** The item's tags as chips; `first` keeps a button's label on one line: its first tags and "+n" for the rest. */
+  const tagChips = (first?: number) => (
     <Inline>
-      <For each={tagsEdit.value()}>
-        {(id) => {
-          const tag = props.space.tags.find((entry) => entry.id === id);
-          return tag ? (
-            <Chip tag color={tag.color ?? undefined}>
-              {tag.name}
-            </Chip>
-          ) : null;
-        }}
+      <For each={first === undefined ? itemTags() : itemTags().slice(0, first)}>
+        {(tag) => (
+          <Chip tag color={tag.color ?? undefined}>
+            {tag.name}
+          </Chip>
+        )}
       </For>
+      <Show when={first !== undefined && itemTags().length > first}>{`+${itemTags().length - first!}`}</Show>
     </Inline>
   );
   const recurrenceSummary = () =>
@@ -777,120 +870,49 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   const names = () => itemPeople(item());
   const people = () => names().join(", ");
   // A button keeps its whole label on one line: the first person and "+n" for the rest, all of them in the picker.
-  const peopleLabel = () => (names().length > 1 ? `${names()[0]} +${names().length - 1}` : people());
+  // The frame names them by their first names ("Robin, Sam"); from three on the first and "+n" (all of them in the picker).
+  const firstName = (name: string) => name.split(/\s+/)[0] ?? name;
+  const peopleLabel = () => (names().length > 2 ? `${firstName(names()[0]!)} +${names().length - 1}` : names().map(firstName).join(", "));
   // k2b-ui gap: no answer (RSVP) on an avatar; Spaces keeps no answers of participants yet either.
   const stack = () =>
     names().length > 0 ? <Avatar.Stack people={names().map((name): Person => ({ name }))} max={4} label={people()} /> : undefined;
-  /** When an event takes place: its day and hours on one line, how long beside it. */
+  /** When an event takes place, as the frame writes it ("Tue 1 Dec, 13:00–14:00"): its day by the weekday, the year only
+   * where it is another one, and its hours; a whole day stands without them. */
   const eventWhen = () => {
     const start = scheduleStart()!;
     const end = scheduleEnd()!;
-    return `${dates.formatDateTime(start, props.dateConfig)}–${
-      dates.formatDateKey(new Date(start), props.dateConfig) === dates.formatDateKey(new Date(end), props.dateConfig)
-        ? dates.formatTime(end, props.dateConfig)
-        : dates.formatDateTime(end, props.dateConfig)
-    }`;
+    const year = (iso: string) => new Date(iso).getUTCFullYear();
+    const day = (iso: string) =>
+      new Intl.DateTimeFormat(props.dateConfig?.locale ?? locale(), {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+        ...(year(iso) === year(props.now ?? new Date().toISOString()) ? {} : { year: "numeric" }),
+        timeZone: props.dateConfig?.timeZone,
+      }).format(new Date(iso));
+    const sameDay = dates.formatDateKey(new Date(start), props.dateConfig) === dates.formatDateKey(new Date(end), props.dateConfig);
+    if (item().allDay) return sameDay ? day(start) : `${day(start)} – ${day(end)}`;
+    return sameDay
+      ? `${day(start)}, ${dates.formatTime(start, props.dateConfig)}–${dates.formatTime(end, props.dateConfig)}`
+      : `${day(start)}, ${dates.formatTime(start, props.dateConfig)} – ${day(end)}, ${dates.formatTime(end, props.dateConfig)}`;
   };
-  /**
-   * The three key facts of the open item (identity B), said once: when, who, and its state; an overdue task stands red
-   * right there. Editors change each in place.
-   * k2b-ui gap (DP, tinted head): the study's open object (oauth-b) has a head on the owner's tint (7 % into white,
-   * padding 14 12 16 20) with a 40 px sign, the name in 600 18/24, one meta line 12/16, and these three facts as
-   * label 12/16 over value 600 15/20, 28 px apart; v2 has no tinted object head, so the facts stand as a Facts list
-   * (label 12 left, value 13) in a Band under the head. An inline Facts row would come closer, but on the phone it
-   * breaks a label away from its value (k2b-ui gap, owner DP: inline facts wrap pair by pair).
-   */
-  const keyFacts = () => (
-    <Band label={t.keyFacts}>
-      <Facts
-        items={[
-          isEvent()
-            ? {
-                label: t.when,
-                value: `${eventWhen()} · ${dates.formatDuration(scheduleStart()!, scheduleEnd()!, props.dateConfig)}`,
-              }
-            : {
-                label: t.due,
-                value: editable(dueText(deadlineEdit.value()), () => (
-                  // k2b-ui gap: no date-time picker in a fact; the day and an optional time are edited in a panel.
-                  <Popover
-                    variant="text"
-                    title={t.due}
-                    content={
-                      <>
-                        {dueFields()}
-                        <Bar
-                          end={
-                            <>
-                              <Button onClick={() => void deadlineEdit.update(null)}>{t.clear}</Button>
-                              <Button onClick={() => void saveDue()}>{t.save}</Button>
-                            </>
-                          }
-                        />
-                      </>
-                    }
-                  >
-                    {dueText(deadlineEdit.value())}
-                  </Popover>
-                )),
-              },
-          {
-            label: isEvent() ? t.participants : t.assignedPeople,
-            value: editable(
-              <>
-                {stack()}
-                {people() || "—"}
-              </>,
-              () => (
-                <>
-                  {stack()}
-                  <Popover
-                    variant="text"
-                    title={isEvent() ? t.participants : t.assignedPeople}
-                    content={
-                      <Lookup
-                        label={t.searchPeople}
-                        value={(item().assignees ?? []).map((assignee) => assignee.id)}
-                        known={(item().assignees ?? []).map((assignee) => ({ value: assignee.id, label: assignee.displayName }))}
-                        load={loadPeople}
-                        onChange={(ids) => void updateAssignees(ids)}
-                      />
-                    }
-                  >
-                    {peopleLabel() || t.nobodyAssigned}
-                  </Popover>
-                </>
-              ),
-            ),
-          },
-          {
-            label: t.status,
-            value: editable(statusChip(), () => (
-              <Menu
-                variant="text"
-                items={[
-                  {
-                    title: t.status,
-                    choice: columnEdit.value(),
-                    onChoose: (value) => void columnEdit.update(value),
-                    items: props.space.columns.map((entry) => ({ label: entry.name, value: entry.id })),
-                  },
-                ]}
-              >
-                {statusChip()}
-              </Menu>
-            )),
-          },
-        ]}
-      />
-    </Band>
-  );
+  /** The quiet line under the name: its kind, its Space, and its state where it is not simply open. */
+  const quietLine = () =>
+    [
+      isEvent() ? t.event : t.task,
+      props.spaceName,
+      isCompleted() ? t.completed : completionBlocked() ? t.blockedByCount({ count: activeBlockerCount() }) : undefined,
+      recurring() ? t.thisOccurrence : undefined,
+      props.canWrite ? undefined : t.readOnly,
+    ]
+      .filter(Boolean)
+      .join(" · ");
   const facts = (): Fact[] => {
     const schedule: Fact[] = isEvent()
       ? [
-          ...(recurrenceSummary() ? [{ label: t.repeatTerm, value: recurrenceSummary()! }] : []),
           ...(item().location ? [{ label: t.location, value: item().location! }] : []),
           ...(item().url ? [{ label: t.url, value: <Text href={item().url!}>{item().url}</Text> }] : []),
+          ...(recurrenceSummary() ? [{ label: t.repeatTerm, value: recurrenceSummary()! }] : []),
         ]
       : [];
     return [
@@ -915,7 +937,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                       ),
                   }))}
                 >
-                  {tagNames() ? tagChips() : t.addValue}
+                  {tagNames() ? tagChips(1) : t.addValue}
                 </Menu>
               )),
             },
@@ -1014,16 +1036,35 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     initialPage: props.detail.comments,
     retryToast,
   });
-  const stateChip = () =>
-    isCompleted() ? (
-      <Chip status="ok">{t.completed}</Chip>
-    ) : completionBlocked() ? (
-      <Chip status="warn" icon="lock">
-        {t.blockedByCount({ count: activeBlockerCount() })}
-      </Chip>
-    ) : (
-      <Chip>{t.active}</Chip>
-    );
+  /** The phone foot's Comment: the comment field of the open item, in view and focused. */
+  const focusComment = () => {
+    const field = document.querySelector<HTMLElement>(`[data-k2-part="Pane"][data-detail] [aria-label="${t.addComment}"]`);
+    field?.scrollIntoView({ block: "center" });
+    const editable = field?.matches('[contenteditable="true"], textarea')
+      ? field
+      : field?.querySelector<HTMLElement>('[contenteditable="true"], textarea');
+    editable?.focus();
+  };
+  // The server's answer for the item it opened, so its picture and the browser's first one agree; the drawn rows answer
+  // from the next frame on.
+  const [position, setPosition] = createSignal<SpacesDetailPosition | null>(
+    props.initialPosition && props.initialPosition.itemId === props.detail.item.id
+      ? { position: props.initialPosition.position, count: props.initialPosition.count }
+      : null,
+  );
+  createEffect(() => {
+    if (!props.steppable) return;
+    // the item shown and its refreshed snapshot: the view marks the new row in the same turn, so ask after it drew
+    props.detail;
+    const frame = requestAnimationFrame(() => setPosition(props.route.position() ?? position()));
+    onCleanup(() => cancelAnimationFrame(frame));
+  });
+  onMount(() => {
+    if (!props.steppable) return;
+    const again = () => setPosition(props.route.position());
+    window.addEventListener(SPACES_DETAIL_POSITIONS_EVENT, again);
+    onCleanup(() => window.removeEventListener(SPACES_DETAIL_POSITIONS_EVENT, again));
+  });
   const claimAction = () => {
     const claim = item().claim;
     if (isEvent() || isCompleted() || !canEditItem()) return undefined;
@@ -1051,286 +1092,437 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       label={item().title}
       scrollKey={props.route.scrollKey()}
       back={{ label: props.spaceName, href: baseHref(), onNavigate: () => props.route.close() }}
-      head={
-        <Bar
-          start={
-            <Text type="lead" title={item().title}>
-              {item().title}
-            </Text>
-          }
-          end={
-            <>
-              {/* Tasks and events alike are marked done, as on main; the D key does the same. */}
-              <Show when={canEditItem()}>
-                <Button
-                  icon={isCompleted() ? "arrow-back-up" : completionBlocked() ? "lock" : "circle-check"}
-                  busy={completeMutation.loading()}
-                  disabled={busy() || completionBlocked()}
-                  keep
-                  onClick={() => void toggleCompleted()}
-                >
-                  {isCompleted() ? t.reopen : t.markComplete}
-                </Button>
-              </Show>
-              <Menu label={t.moreItemActions} items={itemMenu()} />
-              {props.close()}
-            </>
-          }
-        />
-      }
-      status={
-        <Bar
-          start={
-            <Inline>
-              <Text type="meta">{isEvent() ? t.event : t.task}</Text>
-              {stateChip()}
-              <Show when={recurring()}>
-                <Chip icon="repeat">{t.thisOccurrence}</Chip>
-              </Show>
-              <Show when={!props.canWrite}>
-                <Chip icon="lock">{t.readOnly}</Chip>
-              </Show>
-            </Inline>
-          }
-          end={
-            <>
-              {claimAction()}
-              <Show when={recurring()}>
-                <Button variant="text" icon="repeat" href={seriesHref()} onNavigate={() => open(seriesHref())}>
-                  {t.viewSeries}
-                </Button>
-              </Show>
-            </>
-          }
-        />
-      }
+      // No head of the pane: the item's own head (ItemHead.port.tsx) carries the mockup's bar on the Space's tint.
     >
-      {keyFacts()}
-      <Section
-        title={t.properties}
-        actions={canEditItem() ? [{ label: t.editItem, icon: "pencil", onClick: () => void handleEdit() }] : undefined}
-      >
-        <Facts items={facts()} />
-        {/* The discussion starts with the reactions; a generated occurrence of a series has none of its own. */}
-        <Show when={!isGeneratedOccurrence() && (canEditItem() || (item().reactions?.length ?? 0) > 0)}>
-          {/* The reaction chips and their emoji picker draw themselves, as on the cards of the board. */}
-          <Canvas label={t.reactions}>
-            <ItemReactions
+      {/* The open item's head, ported from the approved mockup v6 (frame "task", ItemHead.port.tsx, item.port.css): on
+          the Space's tint its bar – the step through the view, where it stands, its deeds – then its kind's mark, its
+          name, one quiet line, and the three key facts side by side: when, who and its status, each changed in place by
+          an editor. */}
+      <Canvas label={t.keyFacts}>
+        {/* the Space's colour for the head's tint and its mark; a port writes no style, so its Canvas hands it down */}
+        <div class="it-scope" style={{ "--it-c": hex(props.space.color) }}>
+          <ItemHead
+            icon={isEvent() ? "calendar-event" : "circle-check"}
+            title={item().title}
+            step={props.steppable ? { position: position(), go: props.stepTo } : undefined}
+            meta={
+              <>
+                {quietLine()}
+                <Show when={recurring()}>
+                  {" · "}
+                  <a
+                    class="it-series"
+                    href={seriesHref()}
+                    onClick={(event) => {
+                      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                      event.preventDefault();
+                      open(seriesHref());
+                    }}
+                  >
+                    {t.viewSeries}
+                  </a>
+                </Show>
+              </>
+            }
+            actions={
+              <>
+                {/* on the phone the claim stands in the foot (item.port.css), beside Comment and Mark complete */}
+                <span class="it-claim">{claimAction()}</span>
+                {/* Tasks and events alike are marked done, as on main; the D key does the same. On the phone the foot's
+                  Mark complete stands for it (`floats`). */}
+                <Show when={canEditItem()}>
+                  <Button
+                    icon={isCompleted() ? "arrow-back-up" : completionBlocked() ? "lock" : "circle-check"}
+                    disabled={busy() || completionBlocked()}
+                    floats
+                    onClick={() => void toggleCompleted()}
+                  >
+                    {isCompleted() ? t.reopen : t.markComplete}
+                  </Button>
+                </Show>
+                <Menu label={t.moreItemActions} items={itemMenu()} />
+                {props.close()}
+              </>
+            }
+          >
+            <dl class="it-dfacts">
+              <div>
+                <dt>{isEvent() ? t.when : t.due}</dt>
+                <dd>
+                  {isEvent()
+                    ? eventWhen()
+                    : editable(dueText(deadlineEdit.value()), () => (
+                        // k2b-ui gap: no date-time picker in a fact; the day and an optional time are edited in a panel.
+                        <Popover
+                          variant="text"
+                          title={t.due}
+                          content={
+                            <>
+                              {dueFields()}
+                              <Bar
+                                end={
+                                  <>
+                                    <Button onClick={() => void deadlineEdit.update(null)}>{t.clear}</Button>
+                                    <Button onClick={() => void saveDue()}>{t.save}</Button>
+                                  </>
+                                }
+                              />
+                            </>
+                          }
+                        >
+                          {dueText(deadlineEdit.value())}
+                        </Popover>
+                      ))}
+                </dd>
+              </div>
+              <div>
+                <dt>{isEvent() ? t.participants : t.assignedPeople}</dt>
+                <dd>
+                  {stack()}
+                  {editable((isEvent() ? names().length || undefined : people()) || "—", () => (
+                    <Popover
+                      variant="text"
+                      title={isEvent() ? t.participants : t.assignedPeople}
+                      content={
+                        <Lookup
+                          label={t.searchPeople}
+                          value={(item().assignees ?? []).map((assignee) => assignee.id)}
+                          known={(item().assignees ?? []).map((assignee) => ({ value: assignee.id, label: assignee.displayName }))}
+                          load={loadPeople}
+                          onChange={(ids) => void updateAssignees(ids)}
+                        />
+                      }
+                    >
+                      {(isEvent() ? names().length || undefined : peopleLabel()) || t.nobodyAssigned}
+                    </Popover>
+                  ))}
+                </dd>
+              </div>
+              <div>
+                <dt>{t.status}</dt>
+                <dd>
+                  {editable(
+                    <span class="it-state">
+                      <span class="it-sdot" style={{ "--it-s": hex(column()?.color) }} />
+                      {column()?.name ?? "—"}
+                    </span>,
+                    () => (
+                      <Menu
+                        variant="text"
+                        items={[
+                          {
+                            title: t.status,
+                            choice: columnEdit.value(),
+                            onChoose: (value) => void columnEdit.update(value),
+                            items: props.space.columns.map((entry) => ({ label: entry.name, value: entry.id })),
+                          },
+                        ]}
+                      >
+                        <span class="it-state">
+                          <span class="it-sdot" style={{ "--it-s": hex(column()?.color) }} />
+                          {column()?.name ?? "—"}
+                        </span>
+                      </Menu>
+                    ),
+                  )}
+                </dd>
+              </div>
+            </dl>
+          </ItemHead>
+          {/* The frame's sections under the head (item.port.css): a head with the title, a quiet count and the section's
+            deed at its end; then the section's own form. */}
+          <section class="it-sec" aria-label={t.properties}>
+            <h3 class="it-sh">
+              {t.properties}
+              <Show when={canEditShown()}>
+                <span class="it-sh-act">{editTrigger(t.editItem)}</span>
+              </Show>
+            </h3>
+            <dl class="it-fl">
+              <For each={facts()}>
+                {(fact) => (
+                  <>
+                    <dt>{fact.label}</dt>
+                    <dd>{fact.value}</dd>
+                  </>
+                )}
+              </For>
+            </dl>
+            {/* The discussion starts with the reactions; a generated occurrence of a series has none of its own. The chips
+              and their emoji picker draw themselves, as on the cards of the board. */}
+            <Show when={!isGeneratedOccurrence() && (canEditItem() || (item().reactions?.length ?? 0) > 0)}>
+              <div class="it-reacts">
+                <ItemReactions
+                  spaceId={spaceId}
+                  itemId={item().id}
+                  reactions={item().reactions}
+                  canReact={canEditItem()}
+                  picker={reactionPicker}
+                  retryToast={retryToast}
+                  density="default"
+                  add="always"
+                />
+                {reactionPicker.popover()}
+              </div>
+            </Show>
+          </section>
+
+          <Show
+            when={
+              !isEvent() && (canEditItem() || props.detail.blockedBy.length > 0 || props.detail.blocks.length > 0 || hiddenBlockers() > 0)
+            }
+          >
+            <section class="it-sec" aria-label={t.blockedBy}>
+              <h3 class="it-sh">
+                {t.blockedBy}
+                <em>{props.detail.blockedBy.length + hiddenBlockers()}</em>
+                {/* the way to add a blocker is the section's deed, in its head as the frame's "Link task" */}
+                <Show when={canEditItem()}>
+                  <span class="it-sh-act">
+                    <Popover
+                      icon="plus"
+                      title={t.addTaskBlocker}
+                      content={
+                        <Lookup
+                          label={t.blockerSearchPlaceholder}
+                          value={props.detail.blockedBy.map((dependency) => dependency.blocker.id)}
+                          known={props.detail.blockedBy.map((dependency) => ({
+                            value: dependency.blocker.id,
+                            label: dependency.blocker.title,
+                          }))}
+                          load={loadBlockers}
+                          onChange={(ids) => {
+                            const before = props.detail.blockedBy.map((dependency) => dependency.blocker.id);
+                            const added = ids.find((id) => !before.includes(id));
+                            const removed = before.find((id) => !ids.includes(id));
+                            if (added) void blockerMutation.mutate({ add: true, id: added });
+                            else if (removed) void blockerMutation.mutate({ add: false, id: removed });
+                          }}
+                        />
+                      }
+                    >
+                      {t.addBlockerShort}
+                    </Popover>
+                  </span>
+                </Show>
+              </h3>
+              <Show when={hiddenBlockers() > 0}>
+                <p class="it-quiet">{t.hiddenBlockers({ count: hiddenBlockers() })}</p>
+              </Show>
+              <For each={visibleBlockers()}>
+                {(dependency) => (
+                  <div class="it-drow">
+                    <i class={`ti ti-${dependency.blocker.completedAt ? "circle-check" : "lock"} it-lead`} aria-hidden="true" />
+                    <a
+                      class="it-nm"
+                      href={itemHref(dependency.blocker.id)}
+                      onClick={(event) => {
+                        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                        event.preventDefault();
+                        open(itemHref(dependency.blocker.id));
+                      }}
+                    >
+                      {dependency.blocker.title}
+                    </a>
+                    <span class="it-meta">{dependency.blocker.completedAt ? t.completed : t.active}</span>
+                    <Show when={canEditItem()}>
+                      <span class="it-end">
+                        <Button
+                          variant="ghost"
+                          icon="x"
+                          label={t.removeBlockerNamed({ title: dependency.blocker.title })}
+                          disabled={blockerMutation.loading()}
+                          onClick={() => void blockerMutation.mutate({ add: false, id: dependency.blocker.id })}
+                        />
+                      </span>
+                    </Show>
+                  </div>
+                )}
+              </For>
+              <For each={props.detail.blocks}>
+                {(dependency) => (
+                  <div class="it-drow">
+                    <span class="it-meta">{t.blocks}</span>
+                    <a
+                      class="it-nm"
+                      href={itemHref(dependency.dependent.id)}
+                      onClick={(event) => {
+                        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                        event.preventDefault();
+                        open(itemHref(dependency.dependent.id));
+                      }}
+                    >
+                      {dependency.dependent.title}
+                    </a>
+                  </div>
+                )}
+              </For>
+              <Show when={orderedBlockers().length > 3}>
+                <button type="button" class="it-more" onClick={() => setBlockersOpen(!blockersOpen())}>
+                  {blockersOpen() ? t.fewerDependencies : t.moreDependencies({ count: orderedBlockers().length - 3 })}
+                </button>
+              </Show>
+            </section>
+          </Show>
+
+          <Show when={item().description}>
+            {(description) => (
+              <section class="it-sec" aria-label={t.description}>
+                <h3 class="it-sh">
+                  {t.description}
+                  <Show when={canEditShown()}>
+                    <span class="it-sh-act">{editTrigger(t.editDescription)}</span>
+                  </Show>
+                </h3>
+                <Prose markdown={description()} />
+              </section>
+            )}
+          </Show>
+
+          <Show when={!isEvent() && (canEditItem() || props.detail.checklist.length > 0)}>
+            <TaskChecklistSection
               spaceId={spaceId}
               itemId={item().id}
-              reactions={item().reactions}
-              canReact={canEditItem()}
-              picker={reactionPicker}
-              retryToast={retryToast}
-              density="default"
-              add="always"
+              entries={props.detail.checklist}
+              canWrite={canEditItem()}
+              onChanged={reconcileAfterWrite}
             />
-            {reactionPicker.popover()}
-          </Canvas>
-        </Show>
-      </Section>
-
-      <Show
-        when={!isEvent() && (canEditItem() || props.detail.blockedBy.length > 0 || props.detail.blocks.length > 0 || hiddenBlockers() > 0)}
-      >
-        <Section title={t.blockedBy} count={props.detail.blockedBy.length + hiddenBlockers()}>
-          <Show when={hiddenBlockers() > 0}>
-            <Text type="meta">{t.hiddenBlockers({ count: hiddenBlockers() })}</Text>
           </Show>
-          <For each={visibleBlockers()}>
-            {(dependency) => (
-              <Row
-                icon={dependency.blocker.completedAt ? "circle-check" : "lock"}
-                lines={[dependency.blocker.title, dependency.blocker.completedAt ? t.completed : t.active]}
-                href={itemHref(dependency.blocker.id)}
-                onNavigate={() => open(itemHref(dependency.blocker.id))}
-                end={
-                  canEditItem() ? (
-                    <Button
-                      variant="ghost"
-                      icon="x"
-                      label={t.removeBlockerNamed({ title: dependency.blocker.title })}
-                      disabled={blockerMutation.loading()}
-                      onClick={() => void blockerMutation.mutate({ add: false, id: dependency.blocker.id })}
-                    />
-                  ) : undefined
-                }
-              />
+
+          <Show when={isEvent() && canEditItem() && props.mailIntegrationAvailable}>
+            <EventInvitations spaceId={spaceId} itemId={item().id} title={item().title} />
+          </Show>
+
+          <Show when={!isEvent() && props.detail.work?.progress}>
+            {(note) => (
+              <section class="it-sec" aria-label={t.workProgress}>
+                <h3 class="it-sh">{t.workProgress}</h3>
+                <Prose markdown={note().content} />
+              </section>
             )}
-          </For>
-          <Show when={orderedBlockers().length > 3}>
-            <Bar
-              end={
-                <Button variant="text" onClick={() => setBlockersOpen(!blockersOpen())}>
-                  {blockersOpen() ? t.fewerDependencies : t.moreDependencies({ count: orderedBlockers().length - 3 })}
-                </Button>
-              }
-            />
           </Show>
-          <Show when={canEditItem()}>
-            {/* k2b-ui gap: a Bar that ends a Section draws its line on the Section's end line (two lines at one edge), and
-                Section actions take no Popover; the add stays a Bar until Section has a foot place. */}
-            <Bar
-              end={
-                <Popover
-                  icon="plus"
-                  title={t.addTaskBlocker}
-                  content={
-                    <Lookup
-                      label={t.blockerSearchPlaceholder}
-                      value={props.detail.blockedBy.map((dependency) => dependency.blocker.id)}
-                      known={props.detail.blockedBy.map((dependency) => ({
-                        value: dependency.blocker.id,
-                        label: dependency.blocker.title,
-                      }))}
-                      load={loadBlockers}
-                      onChange={(ids) => {
-                        const before = props.detail.blockedBy.map((dependency) => dependency.blocker.id);
-                        const added = ids.find((id) => !before.includes(id));
-                        const removed = before.find((id) => !ids.includes(id));
-                        if (added) void blockerMutation.mutate({ add: true, id: added });
-                        else if (removed) void blockerMutation.mutate({ add: false, id: removed });
-                      }}
-                    />
-                  }
-                >
-                  {t.addBlockerShort}
-                </Popover>
-              }
-            />
-          </Show>
-          <For each={props.detail.blocks}>
-            {(dependency) => (
-              <Row
-                icon="arrow-right"
-                lines={[dependency.dependent.title, t.blocks]}
-                href={itemHref(dependency.dependent.id)}
-                onNavigate={() => open(itemHref(dependency.dependent.id))}
-              />
+          <Show when={!isEvent() && props.detail.work?.result}>
+            {(result) => (
+              <section class="it-sec" aria-label={t.workResult}>
+                <h3 class="it-sh">{t.workResult}</h3>
+                <Prose markdown={result().content} />
+                <Show when={result().commit}>
+                  {(commit) => <Facts items={[{ label: t.commit, value: commit(), mono: true, copy: commit() }]} />}
+                </Show>
+              </section>
             )}
-          </For>
-        </Section>
-      </Show>
+          </Show>
 
-      <Show when={item().description}>
-        {(description) => (
-          <Section
-            title={t.description}
-            actions={canEditItem() ? [{ label: t.editDescription, icon: "pencil", onClick: () => void handleEdit() }] : undefined}
-          >
-            <Prose markdown={description()} />
-          </Section>
-        )}
-      </Show>
+          <Show when={canEditItem() || references().length > 0 || props.detail.links.length > 0}>
+            <ItemLinksSection
+              spaceId={spaceId}
+              itemId={item().id}
+              references={references()}
+              links={props.detail.links}
+              canEdit={canEditItem()}
+              onChanged={reconcileAfterWrite}
+            />
+          </Show>
 
-      <Show when={!isEvent() && (canEditItem() || props.detail.checklist.length > 0)}>
-        <TaskChecklistSection
-          spaceId={spaceId}
-          itemId={item().id}
-          entries={props.detail.checklist}
-          canWrite={canEditItem()}
-          onChanged={reconcileAfterWrite}
-        />
-      </Show>
+          <Show when={!isEvent() && (canEditItem() || hasMedia())}>
+            <TaskAttachmentsSection
+              spaceId={spaceId}
+              itemId={item().id}
+              attachments={props.detail.attachments}
+              canWrite={canEditItem()}
+              onChanged={reconcileAfterWrite}
+            />
+          </Show>
 
-      <Show when={isEvent() && canEditItem() && props.mailIntegrationAvailable}>
-        <EventInvitations spaceId={spaceId} itemId={item().id} title={item().title} />
-      </Show>
+          {/* What it is comes first, then who said and did what: comments, then the history. */}
+          <Show when={props.canWrite || comments.page().total > 0}>
+            <CommentsSection
+              spaceId={spaceId}
+              itemId={props.detail.commentTarget.itemId}
+              recurrenceId={props.detail.commentTarget.recurrenceId}
+              comments={comments.page().items}
+              total={comments.page().total}
+              loading={comments.query.loading()}
+              hasMore={comments.page().hasNext}
+              loadingMore={comments.query.loadingMore()}
+              loadError={comments.query.error()?.message}
+              onLoadMore={() => comments.query.loadMore()}
+              onRetry={() => comments.query.refresh()}
+              currentUserId={props.currentUserId}
+              onUpdate={comments.refresh}
+              dateConfig={props.dateConfig}
+              canWrite={props.canWrite}
+            />
+          </Show>
 
-      <Show when={!isEvent() && props.detail.work?.progress}>
-        {(note) => (
-          <Section title={t.workProgress}>
-            <Prose markdown={note().content} />
-          </Section>
-        )}
-      </Show>
-      <Show when={!isEvent() && props.detail.work?.result}>
-        {(result) => (
-          <Section title={t.workResult}>
-            <Prose markdown={result().content} />
-            <Show when={result().commit}>
-              {(commit) => <Facts items={[{ label: t.commit, value: commit(), mono: true, copy: commit() }]} />}
+          <Show when={props.route.detail()?.item.id === item().id && (!isEvent() || eventRecord())}>
+            <ItemHistorySection spaceId={spaceId} itemId={props.detail.commentTarget.itemId} dateConfig={props.dateConfig} />
+          </Show>
+
+          <Show when={!isEvent() || eventRecord()}>
+            <section class="it-sec" aria-label={isEvent() ? t.moreAboutEvent : t.moreAboutTask}>
+              <h3 class="it-sh">{isEvent() ? t.moreAboutEvent : t.moreAboutTask}</h3>
+              <Facts
+                items={[
+                  { label: t.created, value: dates.formatDateTime(item().createdAt, props.dateConfig) },
+                  { label: t.updated, value: dates.formatDateTime(item().updatedAt, props.dateConfig) },
+                  { label: "ID", value: item().id, mono: true, copy: item().id },
+                ]}
+              />
+            </section>
+          </Show>
+          <Show when={(!isEvent() || eventRecord()) && props.route.access()}>
+            {(access) => (
+              <section class="it-sec" aria-label={t.accessTitle}>
+                <h3 class="it-sh">{t.accessTitle}</h3>
+                <p class="it-quiet">{t.accessWholeSpace}</p>
+                <Show when={access().state !== "error"} fallback={<Failed text={t.loadAccessFailed} onRetry={access().retry} />}>
+                  <Show when={access().state === "ready"} fallback={<Loading rows={3} lines={1} />}>
+                    <For each={accessMemberEntries(access().members, { currentUserId: props.currentUserId, locale: locale() })}>
+                      {(entry) =>
+                        entry.kind === "person" ? (
+                          <Row avatar={{ name: entry.name, image: entry.src ?? undefined }} lines={[entry.name, entry.role]} />
+                        ) : (
+                          <Row
+                            icon={entry.kind === "group" ? "users" : entry.kind === "service" ? "robot" : "world"}
+                            lines={[entry.name, entry.role]}
+                          />
+                        )
+                      }
+                    </For>
+                  </Show>
+                </Show>
+              </section>
+            )}
+          </Show>
+        </div>
+      </Canvas>
+      {/* The frame's phone foot: Comment and Mark complete at the bottom, in reach of the thumb, from the first picture on
+          (item.port.css shows it only on the phone, where the pane's head keeps only its way back and its menu). An open
+          item has no floating main action (#4373), so nothing covers it. */}
+      <Show when={props.canWrite || canEditItem()}>
+        <Canvas label={t.moreItemActions}>
+          <div class="it-foot-reserve" />
+          <div class="it-foot">
+            <Show when={props.canWrite}>
+              <Button icon="message" onClick={focusComment}>
+                {t.comment}
+              </Button>
             </Show>
-          </Section>
-        )}
-      </Show>
-
-      <Show when={canEditItem() || references().length > 0 || props.detail.links.length > 0}>
-        <ItemLinksSection
-          spaceId={spaceId}
-          itemId={item().id}
-          references={references()}
-          links={props.detail.links}
-          canEdit={canEditItem()}
-          onChanged={reconcileAfterWrite}
-        />
-      </Show>
-
-      <Show when={!isEvent() && (canEditItem() || hasMedia())}>
-        <TaskAttachmentsSection
-          spaceId={spaceId}
-          itemId={item().id}
-          attachments={props.detail.attachments}
-          canWrite={canEditItem()}
-          onChanged={reconcileAfterWrite}
-        />
-      </Show>
-
-      {/* What it is comes first, then who said and did what: comments, then the history. */}
-      <Show when={props.canWrite || comments.page().total > 0}>
-        <CommentsSection
-          spaceId={spaceId}
-          itemId={props.detail.commentTarget.itemId}
-          recurrenceId={props.detail.commentTarget.recurrenceId}
-          comments={comments.page().items}
-          total={comments.page().total}
-          loading={comments.query.loading()}
-          hasMore={comments.page().hasNext}
-          loadingMore={comments.query.loadingMore()}
-          loadError={comments.query.error()?.message}
-          onLoadMore={() => comments.query.loadMore()}
-          onRetry={() => comments.query.refresh()}
-          currentUserId={props.currentUserId}
-          onUpdate={comments.refresh}
-          dateConfig={props.dateConfig}
-          canWrite={props.canWrite}
-        />
-      </Show>
-
-      <Show when={props.route.detail()?.item.id === item().id}>
-        <ItemHistorySection spaceId={spaceId} itemId={props.detail.commentTarget.itemId} dateConfig={props.dateConfig} />
-      </Show>
-
-      <Section title={isEvent() ? t.moreAboutEvent : t.moreAboutTask}>
-        <Facts
-          items={[
-            { label: t.created, value: dates.formatDateTime(item().createdAt, props.dateConfig) },
-            { label: t.updated, value: dates.formatDateTime(item().updatedAt, props.dateConfig) },
-            { label: "ID", value: item().id, mono: true, copy: item().id },
-          ]}
-        />
-      </Section>
-      <Show when={props.route.access()}>
-        {(access) => (
-          <Section title={t.accessTitle} summary={t.accessWholeSpace}>
-            <Show when={access().state !== "error"} fallback={<Failed text={t.loadAccessFailed} onRetry={access().retry} />}>
-              <Show when={access().state === "ready"} fallback={<Loading rows={3} lines={1} />}>
-                <For each={accessMemberEntries(access().members, { currentUserId: props.currentUserId, locale: locale() })}>
-                  {(entry) =>
-                    entry.kind === "person" ? (
-                      <Row avatar={{ name: entry.name, image: entry.src ?? undefined }} lines={[entry.name, entry.role]} />
-                    ) : (
-                      <Row
-                        icon={entry.kind === "group" ? "users" : entry.kind === "service" ? "robot" : "world"}
-                        lines={[entry.name, entry.role]}
-                      />
-                    )
-                  }
-                </For>
-              </Show>
+            {/* the claim of the head's bar, which the phone's head leaves out (mockup v6, frame "task" at 390) */}
+            {claimAction()}
+            <Show when={canEditItem()}>
+              {/* not the primary variant: the foot is hidden on wide screens, and a hidden primary reads as a lost main action */}
+              <Button
+                icon={isCompleted() ? "arrow-back-up" : completionBlocked() ? "lock" : "check"}
+                disabled={busy() || completionBlocked()}
+                onClick={() => void toggleCompleted()}
+              >
+                {isCompleted() ? t.reopen : t.markComplete}
+              </Button>
             </Show>
-          </Section>
-        )}
+          </div>
+        </Canvas>
       </Show>
       <Show when={dueDialog()}>
         <Dialog

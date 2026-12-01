@@ -16,7 +16,6 @@ import {
   Menu,
   Notice,
   Row,
-  Section,
   Select,
   Text,
   useToast,
@@ -40,6 +39,7 @@ import { useSpaceMessages } from "../../messages";
 import { templateIcon } from "../shared/create-menu";
 import { priorityOptions } from "../shared/item-form/options";
 import { browserTimeZone } from "../shared/item-form/templates";
+import { PortSection } from "./settings-port";
 import { readErrorMessage } from "./utils";
 
 export type TemplateValue = Omit<CreateItemTemplate, "kind"> & { kind: ItemTemplateKind };
@@ -566,18 +566,16 @@ export function TemplatesSection(props: {
   const collection = (kind: ItemTemplateKind) => {
     const list = () => props.templates.filter((template) => template.kind === kind);
     return (
-      <Section
+      <PortSection
+        id={kind === "task" ? "templates" : undefined}
         title={kind === "task" ? t.taskTemplates : t.eventTemplates}
-        summary={kind === "task" ? t.taskTemplatesDescription : t.eventTemplatesDescription}
+        description={kind === "task" ? t.taskTemplatesDescription : t.eventTemplatesDescription}
         count={list().length}
-        actions={[
-          {
-            label: kind === "task" ? t.newTaskTemplate : t.newEventTemplate,
-            icon: "plus",
-            disabled: editing() !== null,
-            onClick: () => setEditing({ kind }),
-          },
-        ]}
+        action={
+          <Button icon="plus" disabled={editing() !== null} onClick={() => setEditing({ kind })}>
+            {kind === "task" ? t.newTaskTemplate : t.newEventTemplate}
+          </Button>
+        }
       >
         <Show when={list().length > 0} fallback={<Empty icon="template" text={kind === "task" ? t.noTaskTemplates : t.noEventTemplates} />}>
           <For each={list()}>
@@ -610,7 +608,7 @@ export function TemplatesSection(props: {
             )}
           </For>
         </Show>
-      </Section>
+      </PortSection>
     );
   };
 

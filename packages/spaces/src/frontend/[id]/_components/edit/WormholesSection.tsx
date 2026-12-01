@@ -1,11 +1,12 @@
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
-import { Button, ColorInput, confirm, Dialog, Empty, Failed, Field, Menu, Notice, Row, Section, Select, useToast } from "@k2b/ui/v2";
+import { Button, ColorInput, confirm, Dialog, Empty, Failed, Field, Menu, Notice, Row, Select, useToast } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SpaceWormhole, SpaceWormholeDestination } from "@/contracts";
 import { SPACE_SWATCHES } from "../../../_components/space-colors";
 import { useSpaceMessages } from "../../messages";
 import { subscribeToSpacesDataInvalidation } from "../workspace/workspace-events";
+import { PortSection } from "./settings-port";
 import { readErrorMessage } from "./utils";
 
 type FormValue = { targetColumnId: string; color: string };
@@ -219,11 +220,16 @@ export function WormholesSection(props: { spaceId: string; initialWormholes: Spa
     wormhole.target ? `${wormhole.target.spaceName} / ${wormhole.target.columnName}` : m.unavailableDestination;
   const editable = () => editingId() === null && !destinationsQuery.loading() && destinations().length > 0;
   return (
-    <Section
+    <PortSection
+      id="wormholes"
       title={m.destinations}
-      summary={m.destinationsDescription}
+      description={m.destinationsDescription}
       count={wormholes().length}
-      actions={[{ label: m.newWormholeAction, icon: "plus", disabled: !editable(), onClick: () => setEditingId("new") }]}
+      action={
+        <Button icon="plus" disabled={!editable()} onClick={() => setEditingId("new")}>
+          {m.newWormholeAction}
+        </Button>
+      }
     >
       <Show when={wormholesQuery.error()}>
         {(error) => <Failed text={`${m.wormholesUnavailable}: ${error().message}`} onRetry={() => void wormholesQuery.refresh()} />}
@@ -296,6 +302,6 @@ export function WormholesSection(props: { spaceId: string; initialWormholes: Spa
           />
         )}
       </Show>
-    </Section>
+    </PortSection>
   );
 }

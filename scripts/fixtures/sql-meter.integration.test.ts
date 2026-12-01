@@ -2,8 +2,8 @@ import { expect } from "bun:test";
 import type { SQL } from "bun";
 // A live binding: the meter rebinds this handle through itself and back.
 import { createSql, sql } from "../../packages/cloud/src/runtime/clients";
+import { testFor } from "../../scripts/fixtures/test-infra";
 import { meterSql } from "./sql-meter";
-import { testFor } from "./test-infra";
 
 testFor("database")("records each statement of the platform handle, transactions included, and nothing outside the window", async () => {
   const meter = await meterSql();

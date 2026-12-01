@@ -1,21 +1,21 @@
 import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Empty, FilterBar, ListOrder, Menu, Notice, Pane, Text } from "@k2b/ui/v2";
-import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
-import type { ItemGroupBy, ItemListResult, SpaceDetail, SpaceItem } from "@/contracts";
-import type { SpacePulse as SpacePulseData } from "@/overview-contracts";
+import { Bar, Button, Canvas, Empty, FilterBar, ListOrder, Notice, Pane, Text } from "@k2b/ui/v2";
+import { createEffect, createMemo, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
+import type { ItemListResult, SpaceDetail, SpaceItem } from "@/contracts";
 import { subscribeToDetailSelection } from "../../../lib/detail";
 import { useSpaceMessages } from "../../messages";
-import { listStateOf, type SpaceListState, spaceListQuery } from "../filter/query";
+import { listStateOf, type SpaceListState, type SpaceTableState, spaceListQuery, spaceTableQuery, tableStateOf } from "../filter/query";
 import { type FilterState, hasActiveFilters, QueryParams } from "../filter/types";
-import ItemList from "../list/ItemList";
+import ItemList from "../list/ItemList.port";
 import { createLeavingItems } from "../shared/leaving";
 import ItemsTable from "../table/ItemsTable";
 import { useSpacesRouteQuery } from "./route-query";
-import SpacePulse from "./SpacePulse";
-import { subscribeToSpacesDetailStep } from "./workspace-events";
+import { announceSpacesDetailPositions, subscribeToSpacesDetailStep } from "./workspace-events";
 
 type Props = {
+  /** The Space's head: the pane's toolbar joins it as one block. */
+  head: JSX.Element;
   /** Hands the head its search: it writes `q` into the address of this view and loads it. */
   onSearchReady?: (run: (text: string) => void) => void;
   space: SpaceDetail;
@@ -27,11 +27,7 @@ type Props = {
   dateConfig?: DateContext;
   canWrite: boolean;
   currentUserId: string;
-  /** The Space's first band above the rows. */
-  pulse: SpacePulseData;
 };
-
-const GROUPS = ["deadline", "column", "priority", "tag", "none"] as const satisfies readonly ItemGroupBy[];
 
 /**
  * The list or table of a Space: the filters as statements, the count with the sort and grouping, the rows, and the
@@ -40,7 +36,10 @@ const GROUPS = ["deadline", "column", "priority", "tag", "none"] as const satisf
 export default function ItemsPane(props: Props) {
   const t = useSpaceMessages();
   const locale = useLocale();
-  const query = createMemo(() => spaceListQuery(locale(), props.space));
+  // The list groups (by day unless the address says otherwise); the table has no groups, so its order stands alone.
+  const listQuery = createMemo(() => spaceListQuery(locale(), props.space));
+  const tableQuery = createMemo(() => spaceTableQuery(locale(), props.space));
+  const isTable = () => props.currentView === "table";
   const view = useSpacesRouteQuery({
     initialSource: props.itemLinkBaseUrl,
     initialData: { itemsResult: props.initialItemsResult },
@@ -52,8 +51,11 @@ export default function ItemsPane(props: Props) {
   const filter = () => view.filter();
   /** A view chosen in the address (`view=table`) stays the view of every change. */
   const chosenView = () => new URL(view.current().source, "http://spaces.local").searchParams.get("view") ?? undefined;
-  const state = () => listStateOf(filter(), props.space, chosenView());
-  const base = (): SpaceListState => ({ ...query().reset(), ...(chosenView() ? { view: chosenView() } : {}) });
+  const listState = () => listStateOf(filter(), props.space, chosenView());
+  const tableState = () => tableStateOf(filter(), props.space, chosenView());
+  const viewOf = () => (chosenView() ? { view: chosenView() } : {});
+  const listBase = (): SpaceListState => ({ ...listQuery().reset(), ...viewOf() });
+  const tableBase = (): SpaceTableState => ({ ...tableQuery().reset(), ...viewOf() });
   const result = () => view.current().itemsResult;
   const [selectedItemId, setSelectedItemId] = createSignal(props.selectedItemId);
   /** Rows a tick just took out of the list stay a moment, so the list does not empty under the pointer. */
@@ -61,21 +63,30 @@ export default function ItemsPane(props: Props) {
   const pane = () => document.querySelector<HTMLElement>(`[data-k2-workspace] [data-k2-part="Pane"]:not([data-detail])`) ?? undefined;
 
   /** The address of the shown view with other parameters, always on page 1 unless a page is named. */
-  const hrefWith = (next: { state?: SpaceListState; page?: number; group?: ItemGroupBy }) => {
-    const current = new URL(window.location.href);
-    const params = query().serialize(next.state ?? state(), current.search);
+  const hrefOf = (params: URLSearchParams, page?: number) => {
     params.delete(QueryParams.PAGE);
-    if (next.page && next.page > 1) params.set(QueryParams.PAGE, String(next.page));
-    if (next.group !== undefined) {
-      if (next.group === "deadline") params.delete(QueryParams.GROUP_BY);
-      else params.set(QueryParams.GROUP_BY, next.group);
-    }
-    return `${current.pathname}${params.size ? `?${params}` : ""}`;
+    if (page && page > 1) params.set(QueryParams.PAGE, String(page));
+    return `${window.location.pathname}${params.size ? `?${params}` : ""}`;
   };
-  const change = (next: SpaceListState) => view.open(hrefWith({ state: next }));
-  props.onSearchReady?.((text) => change({ ...state(), search: text || undefined }));
-  const groupLabel = (group: ItemGroupBy) =>
-    ({ deadline: t.schedule, column: t.status, priority: t.priority, tag: t.tag, none: t.none })[group];
+  /** The shown state's address, as the list or the table writes it. */
+  const params = () =>
+    isTable() ? tableQuery().serialize(tableState(), window.location.search) : listQuery().serialize(listState(), window.location.search);
+  const changeList = (next: SpaceListState) => view.open(hrefOf(listQuery().serialize(next, window.location.search)));
+  const changeTable = (next: SpaceTableState) => view.open(hrefOf(tableQuery().serialize(next, window.location.search)));
+  props.onSearchReady?.((text) =>
+    isTable() ? changeTable({ ...tableState(), search: text || undefined }) : changeList({ ...listState(), search: text || undefined }),
+  );
+  const clearFilters = () => (isTable() ? changeTable(tableBase()) : changeList(listBase()));
+  const icons = {
+    type: "category",
+    status: "circle-check",
+    columns: "layout-kanban",
+    assignedTo: "user",
+    priority: "flag",
+    deadline: "calendar-due",
+    tags: "tag",
+    activity: "activity",
+  } as const;
 
   onMount(() => {
     onCleanup(subscribeToDetailSelection(({ itemId }) => setSelectedItemId(itemId ?? "")));
@@ -83,7 +94,7 @@ export default function ItemsPane(props: Props) {
     onCleanup(
       subscribeToSpacesDetailStep(() =>
         [...(pane()?.querySelectorAll<HTMLAnchorElement>('a[href*="item="]') ?? [])].filter((link) =>
-          link.closest('[data-k2-part="Row"], tr'),
+          link.closest('[data-k2-part="Row"], tr, .sl-it'),
         ),
       ),
     );
@@ -95,60 +106,61 @@ export default function ItemsPane(props: Props) {
     onCleanup(() => document.removeEventListener("pointermove", postpone));
   });
 
+  // An open item's head says where it stands among the rows ("4 of 12"): once changed rows are drawn, it asks again.
+  createEffect(() => {
+    result();
+    leaving.held();
+    const frame = requestAnimationFrame(announceSpacesDetailPositions);
+    onCleanup(() => cancelAnimationFrame(frame));
+  });
+
   const empty = () => result().items.length === 0 && leaving.held().size === 0;
   const total = () => result().total;
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const page = () => result().page;
+  // In the default scope the count says what it counts: the open items ("41 open"); another status counts items.
+  const results = () =>
+    view.failedElsewhere()
+      ? undefined
+      : listState().filters.status === "active"
+        ? t.openCount({ count: number(total()) })
+        : t.itemCount({ count: total() });
   const pages = () => result().totalPages;
 
   return (
     <Pane
+      head={props.head}
       label={props.currentView === "table" ? t.table : t.list}
       scrollKey={`spaces-${props.currentView}-${props.space.id}`}
       // The one row under the head (rule 9): the filters, then the count, the order and the grouping at its end.
       // k2b-ui gap: the bar has no loading mark yet; while a change loads, the rows stay until the new ones arrive.
       status={
-        <FilterBar
-          query={query()}
-          state={state()}
-          onChange={change}
-          base={base()}
-          icons={{
-            type: "category",
-            status: "circle-check",
-            columns: "layout-kanban",
-            assignedTo: "user",
-            priority: "flag",
-            deadline: "calendar-due",
-            tags: "tag",
-            activity: "activity",
-          }}
-          results={view.failedElsewhere() ? undefined : t.itemCount({ count: total() })}
-          end={
-            <>
-              <ListOrder query={query()} state={state()} onChange={change} />
-              <Show when={props.currentView === "list"}>
-                {/* k2b-ui gap: a list query has no default grouping; the Space groups by day unless the address says
-                    otherwise, so its own menu stands here (and, with the bar's end, leaves on the phone). */}
-                <Menu
-                  icon="stack-2"
-                  label={`${t.groupBy}: ${groupLabel(filter().groupBy)}`}
-                  items={[
-                    {
-                      title: t.groupBy,
-                      choice: filter().groupBy,
-                      onChoose: (value) => {
-                        const group = GROUPS.find((entry) => entry === value);
-                        if (group) view.open(hrefWith({ group }));
-                      },
-                      items: GROUPS.map((group) => ({ label: groupLabel(group), value: group })),
-                    },
-                  ]}
-                />
-              </Show>
-            </>
+        // The list's order and grouping are its ListOrder (#4671): "Schedule ↑" and "By day" in words, as quiet as the
+        // count; the table's order stands alone.
+        <Show
+          when={isTable()}
+          fallback={
+            <FilterBar
+              query={listQuery()}
+              state={listState()}
+              onChange={changeList}
+              base={listBase()}
+              icons={icons}
+              results={results()}
+              end={<ListOrder query={listQuery()} state={listState()} onChange={changeList} />}
+            />
           }
-        />
+        >
+          <FilterBar
+            query={tableQuery()}
+            state={tableState()}
+            onChange={changeTable}
+            base={tableBase()}
+            icons={icons}
+            results={results()}
+            end={<ListOrder query={tableQuery()} state={tableState()} onChange={changeTable} />}
+          />
+        </Show>
       }
     >
       {/* A failed load stands once, red, at the head of the rows; rows of another address leave instead of passing for its result. */}
@@ -159,8 +171,6 @@ export default function ItemsPane(props: Props) {
           </Notice>
         )}
       </Show>
-      {/* The Space's pulse follows the problem: a failure is the first thing to read under the filter row. */}
-      <SpacePulse pulse={props.pulse} color={props.space.color} description={props.space.description} />
       <Show when={!view.failedElsewhere()}>
         <Show
           when={!empty()}
@@ -169,7 +179,7 @@ export default function ItemsPane(props: Props) {
               <Empty
                 icon="filter-off"
                 text={t.noMatchingItemsDescription}
-                action={{ label: t.clearFiltersButton, icon: "filter-off", onClick: () => change(base()) }}
+                action={{ label: t.clearFiltersButton, icon: "filter-off", onClick: clearFilters }}
               />
             ) : (
               // The page's one "New task" (head, and the floating button on the phone) creates the first task; a second one
@@ -179,9 +189,9 @@ export default function ItemsPane(props: Props) {
             )
           }
         >
-          <Show
-            when={props.currentView === "table"}
-            fallback={
+          {/* The list is ported from the approved mockup (space-list.port.css): its drawing stands in the pane's Canvas. */}
+          <Show when={props.currentView !== "table"}>
+            <Canvas label={t.list}>
               <ItemList
                 items={result().items}
                 groupCounts={result().groupCounts}
@@ -196,9 +206,11 @@ export default function ItemsPane(props: Props) {
                 currentUserId={props.currentUserId}
                 leaving={leaving}
                 host={pane}
+                color={props.space.color}
               />
-            }
-          >
+            </Canvas>
+          </Show>
+          <Show when={props.currentView === "table"}>
             <ItemsTable
               items={result().items}
               columns={props.space.columns}
@@ -213,10 +225,10 @@ export default function ItemsPane(props: Props) {
               start={<Text type="meta">{t.pageOf({ page: number(page()), pages: number(pages()) })}</Text>}
               end={
                 <>
-                  <Button icon="chevron-left" disabled={page() <= 1} onClick={() => view.open(hrefWith({ page: page() - 1 }))}>
+                  <Button icon="chevron-left" disabled={page() <= 1} onClick={() => view.open(hrefOf(params(), page() - 1))}>
                     {t.previousPage}
                   </Button>
-                  <Button forward disabled={page() >= pages()} onClick={() => view.open(hrefWith({ page: page() + 1 }))}>
+                  <Button forward disabled={page() >= pages()} onClick={() => view.open(hrefOf(params(), page() + 1))}>
                     {t.nextPage}
                   </Button>
                 </>

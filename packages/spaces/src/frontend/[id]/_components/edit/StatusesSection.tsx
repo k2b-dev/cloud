@@ -1,5 +1,5 @@
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Check, confirm, Empty, Menu, type MenuEntry, Row, Section, useToast } from "@k2b/ui/v2";
+import { Button, Check, confirm, Empty, Menu, type MenuEntry, Row, useToast } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { type BoardColumn, boardColumnOrderId, orderBoardColumns } from "@/board-columns";
@@ -7,6 +7,7 @@ import type { SpaceColumn, SpaceVirtualColumn, SpaceVirtualColumnKind } from "@/
 import { useSpaceMessages } from "../../messages";
 import { statusColor } from "../list/ItemRow";
 import { NameColorDialog } from "./NameColorForm";
+import { PortSection } from "./settings-port";
 import { readErrorMessage } from "./utils";
 
 export function StatusesSection(props: {
@@ -184,7 +185,7 @@ export function StatusesSection(props: {
   return (
     <>
       {/* Above the list: the rows a switch adds or removes never move the switch itself. */}
-      <Section title={m.automaticColumns} summary={m.automaticColumnsDescription}>
+      <PortSection id="statuses" title={m.automaticColumns} description={m.automaticColumnsDescription}>
         <For each={["blocked", "overdue"] as const}>
           {(kind) => (
             <Row
@@ -202,12 +203,16 @@ export function StatusesSection(props: {
             />
           )}
         </For>
-      </Section>
-      <Section
+      </PortSection>
+      <PortSection
         title={m.workflowStatuses}
-        summary={m.workflowStatusesDescription}
+        description={m.workflowStatusesDescription}
         count={columns().length}
-        actions={[{ label: m.newStatus, icon: "plus", disabled: editingId() !== null, onClick: () => setEditingId("new") }]}
+        action={
+          <Button icon="plus" disabled={editingId() !== null} onClick={() => setEditingId("new")}>
+            {m.newStatus}
+          </Button>
+        }
       >
         <Show when={board().length > 0} fallback={<Empty icon="columns-3" text={m.noStatuses} />}>
           <For each={board()}>
@@ -249,7 +254,7 @@ export function StatusesSection(props: {
             }}
           </For>
         </Show>
-      </Section>
+      </PortSection>
       <Show when={editingId()}>
         {(id) => (
           <NameColorDialog

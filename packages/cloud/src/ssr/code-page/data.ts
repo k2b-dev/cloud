@@ -38,7 +38,7 @@ const CodeSchema = z.object({
   activeVersionId: z.string().nullable(),
   activatedAt: z.string().nullable().optional(),
   activatedBy: z.object({ name: z.string() }).nullable().optional(),
-  pausedBy: z.object({ name: z.string() }).nullable().optional(),
+  pausedBy: z.object({ name: z.string(), isYou: z.boolean().optional() }).nullable().optional(),
   pausedAt: z.string().nullable().optional(),
   needsReconfirmation: z.boolean().optional(),
   pauseReason: z.string().nullable(),
@@ -61,7 +61,18 @@ const VersionSchema = z.object({
 });
 const VersionReceiptSchema = z.object({
   version: VersionSchema,
-  status: z.enum(["submitted", "pending", "approved", "changes_requested", "rejected", "withdrawn", "superseded", "expired", "cancelled"]),
+  status: z.enum([
+    "submitted",
+    "pending",
+    "approved",
+    "changes_requested",
+    "rejected",
+    "revoked",
+    "withdrawn",
+    "superseded",
+    "expired",
+    "cancelled",
+  ]),
   decision: z
     .object({
       approved: z.boolean(),

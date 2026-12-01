@@ -14,6 +14,7 @@ import {
   untrack,
   useContext,
 } from "solid-js";
+import { submenus } from "./bar-fold";
 import { type MenuLevelParts, useMenuLevels } from "./behavior/menu";
 import { safeColor } from "./colors";
 import { custom, Icon } from "./marks";
@@ -51,6 +52,11 @@ export type MenuItem = {
   disabled?: boolean;
   /** A quiet hint at the end, such as the key that does the same ("⌘ D"). */
   meta?: string;
+  /**
+   * One quiet sentence under the words that says what the entry means, such as what a level of access allows
+   * ("Sieht den Inhalt."), or why a disabled entry cannot be chosen now. The entry grows to two lines.
+   */
+  description?: string;
   /**
    * The value set now through this entry's submenu or panel, such as the time a reminder is due: it stands at the end
    * in the app's colour, as a filter shows a bound that is set, and is part of the entry's name. It takes the place
@@ -129,6 +135,12 @@ export type TriggerProps = {
 export type MenuProps = TriggerProps & {
   /** The entries: items, sections under a heading, and `"separator"` between groups. */
   items: readonly MenuEntry[];
+  /**
+   * The page's own menu "…" in its head, which a host repeats in a bar of its own on the phone (Cloud's phone bar, as
+   * `V2WorkspaceNavigation` `menu`): where the host says so (`data-k2-host-menu` on the v2 scope), the
+   * head lets it go there, so the head's start keeps the room. Elsewhere it stays.
+   */
+  hosted?: boolean;
 };
 
 /**
@@ -138,7 +150,11 @@ export type MenuProps = TriggerProps & {
  * Shift+F10 binding named in the thing's `aria-keyshortcuts`, and the hint of the thing (`aria-description`). That is
  * why no app gets it: `PointerMenu` is used where those three stand.
  */
-type MenuRootProps = MenuProps & { pointerOnly?: boolean };
+type MenuRootProps = MenuProps & {
+  pointerOnly?: boolean;
+  /** Made from an `Action` with `items`: it folds into a bar's "…" as a submenu with these entries (see `ActionMenu`). */
+  folds?: boolean;
+};
 
 /**
  * Lines between groups: before the first dangerous entry after others, and around a section; no line at the start,
@@ -332,7 +348,14 @@ export const EntryFace = (props: { item: MenuItem; lead: boolean; end?: JSX.Elem
           </Show>
         </span>
       </Show>
-      <span class="k2-mi-label">{props.item.label}</span>
+      <Show when={props.item.description} fallback={<span class="k2-mi-label">{props.item.label}</span>}>
+        {(description) => (
+          <span class="k2-mi-text">
+            <span class="k2-mi-label">{props.item.label}</span>
+            <span class="k2-mi-desc">{description()}</span>
+          </span>
+        )}
+      </Show>
       <Show when={props.item.current ?? props.item.meta}>
         {(meta) => (
           <span class="k2-mi-meta" data-set={props.item.current ? "" : undefined}>
@@ -451,8 +474,9 @@ const MenuRoot = (props: MenuRootProps) => {
   // second "…" stands beside it. Every "…" offers itself: no words and no symbol of its own, whatever its name says
   // ("Weitere Aktionen", "Mehr zum Angebot"). A `Menu icon="filter" label="Filter"` is another thing and takes none.
   const fold = useContext(BarFold);
+  // a hosted "…" leaves the head on the phone, so it holds none of the bar's buttons: they would leave with it
   onMount(() => {
-    if (fold && trigger && iconOnly() && props.icon === undefined) onCleanup(fold.offer(trigger));
+    if (fold && trigger && iconOnly() && props.icon === undefined && !props.hosted) onCleanup(fold.offer(trigger));
   });
   const items = (): readonly MenuEntry[] => {
     const folded = fold && trigger && fold.host() === trigger ? fold.entries() : [];
@@ -471,6 +495,10 @@ const MenuRoot = (props: MenuRootProps) => {
       <level.Trigger
         ref={(element: HTMLElement) => {
           trigger = element;
+          // An action's entries are registered here, as the button is made, not in `onMount`: a bar around it (a
+          // `StatusRow`) starts its fold in its own `onMount`, which Solid runs before its children's, so its first
+          // measure would find no entries and fold this menu as a plain deed. The map lets go of them with the button.
+          if (props.folds) submenus.set(element, () => props.items);
         }}
         disabled={props.disabled}
         class="k2-btn"
@@ -479,6 +507,7 @@ const MenuRoot = (props: MenuRootProps) => {
         data-icon-only={iconOnly() ? "" : undefined}
         data-menu={iconOnly() ? undefined : ""}
         data-floats={props.floats ? "" : undefined}
+        data-hosted={props.hosted ? "" : undefined}
         aria-label={iconOnly() ? name() : undefined}
         title={iconOnly() ? name() : undefined}
         tabindex={props.pointerOnly ? -1 : undefined}
@@ -584,6 +613,9 @@ const MenuContext = (props: MenuContextProps) => {
 /** A menu behind a button, or with `Menu.Context` on a thing itself. */
 const PublicMenu: (props: MenuProps) => JSX.Element = (props) => <MenuRoot {...props} />;
 export const Menu = Object.assign(PublicMenu, { Context: MenuContext });
+
+/** The menu of an `Action` with `items` (internal to `ActionButton`): a bar's "…" takes it in as a submenu. */
+export const ActionMenu = (props: MenuProps) => <MenuRoot {...props} folds />;
 
 /** The "…" of a tree place or a media tile (internal, see `MenuRootProps`). */
 export const PointerMenu = (props: MenuProps) => <MenuRoot {...props} pointerOnly />;

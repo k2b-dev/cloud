@@ -16,7 +16,7 @@ const userId = "33333333-3333-4333-8333-333333333333";
 const task: SpaceItem = {
   id: "Item01",
   spaceId: "Space1",
-  columnId: null,
+  columnId: "Col001",
   title: "Planning review",
   description: ":::warning Before the release\nCheck the **migration**.\n:::",
   location: null,
@@ -117,8 +117,9 @@ const writes = [
   "I'm on it",
   "Edit item",
   // The facts a writer changes in place: the due day, the people, the tags, the priority and the estimate.
-  "Wed, Aug 12 · in 3 days",
-  "Robin Example",
+  "Wed, Aug 12 in 3 days",
+  // the people by their first names, as the frame writes them
+  "Robin",
   "Release",
   "High",
   "1 h 30 min",
@@ -164,13 +165,22 @@ describe("Spaces detail for readers and occurrences", () => {
     const text = reader.root.textContent ?? "";
     for (const value of ["Planning review", "Read only", "Release", "High", "Write the notes", "Freeze the branch", "Release notes"])
       expect(text).toContain(value);
+    // the checklist's head says done of all, with a bar of its progress (the frame's "Checklist 2/4")
+    const checklist = reader.root.querySelector('.it-sec[aria-label="Checklist"]');
+    expect(checklist?.querySelector("h3 em")?.textContent).toBe("0/1");
+    expect(checklist?.querySelector(".it-kmeter")?.getAttribute("aria-hidden")).toBe("true");
     disposeReader();
     reader.cleanup();
   });
 
   test("an occurrence the series generated has no item-level controls even for a writer, only its own comments", async () => {
     setSystemTime(new Date(now));
-    const event = { startsAt: "2026-08-10T10:00:00.000Z", endsAt: "2026-08-10T11:00:00.000Z", deadline: null, recurrence: "FREQ=WEEKLY" };
+    const event = {
+      startsAt: "2026-08-10T10:00:00.000Z",
+      endsAt: "2026-08-10T11:00:00.000Z",
+      deadline: null,
+      recurrence: { rrule: "FREQ=WEEKLY", exdate: [] },
+    };
     const occurrence = {
       seriesItemId: task.id,
       recurrenceId: "2026-08-10T10:00:00.000Z",
@@ -203,8 +213,24 @@ describe("Spaces detail for readers and occurrences", () => {
       canWrite: true,
       detail: detailOf(event, { recurringContext: occurrence, commentTarget: { itemId: task.id, recurrenceId: occurrence.recurrenceId } }),
     });
-    for (const control of [...itemControls, "Mark complete"])
+    // A writer edits it as the frame shows ("Edit item", "Edit"): each asks once whether only this event changes (a stored
+    // override, as the calendar does) or every event of the series (coordinator, port-gate v4). It is no item of its own,
+    // so it has no Mark complete: completing it would complete the series.
+    for (const control of [...itemControls.filter((control) => !control.startsWith("Edit ")), "Mark complete"])
       expect({ control, shown: controls(generated).includes(control) }).toEqual({ control, shown: false });
+    for (const label of ["Edit item", "Edit description"]) {
+      const trigger = [...generated.root.querySelectorAll<HTMLButtonElement>("button")].find(
+        (button) => button.textContent?.trim() === label,
+      );
+      expect({ label, shown: trigger !== undefined }).toEqual({ label, shown: true });
+      trigger!.click();
+      await Bun.sleep(10);
+      const menu = [...generated.document.querySelectorAll('[role="menu"][data-open]')].at(-1);
+      const entries = [...(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])].map((entry) => entry.textContent?.trim());
+      expect({ label, entries }).toEqual({ label, entries: ["Only this event", "All events in the series"] });
+      generated.document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await Bun.sleep(10);
+    }
     expect(await itemMenu(generated)).toEqual([]);
     // No reactions of its own: not even the ones of the series show.
     expect(generated.root.querySelector('[aria-label^="👍"]')).toBeNull();
@@ -230,9 +256,7 @@ describe("Spaces detail for readers and occurrences", () => {
 
   test("who has access shows only to people with access of their own; while it loads or fails it keeps its place", async () => {
     const section = (dom: DomTestHarness) =>
-      [...dom.root.querySelectorAll<HTMLElement>('[data-k2-part="Section"]')].find((entry) =>
-        entry.textContent?.includes("Who has access"),
-      );
+      [...dom.root.querySelectorAll<HTMLElement>("section.it-sec")].find((entry) => entry.textContent?.includes("Who has access"));
     // A public link or public access alone reads the item, never who else may.
     const publicReader = fresh();
     const disposePublic = await mount(publicReader, { canWrite: false, access: null });
@@ -264,7 +288,7 @@ describe("Spaces detail for readers and occurrences", () => {
 
     let retried = 0;
     const failed = fresh();
-    const disposeFailed = await mount(failed, { canWrite: false, access: { members: [], state: "error", retry: () => retried++ } });
+    const disposeFailed = await mount(failed, { canWrite: false, access: { members: [], state: "error", retry: () => void retried++ } });
     expect(section(failed)?.textContent).toContain("Could not load who has access");
     [...(section(failed)?.querySelectorAll<HTMLButtonElement>("button") ?? [])]
       .find((button) => button.textContent?.trim() === "Retry")
@@ -272,6 +296,35 @@ describe("Spaces detail for readers and occurrences", () => {
     expect(retried).toBe(1);
     disposeFailed();
     failed.cleanup();
+  });
+
+  // The frame "event" (coordinator, port-gate v2): who has access is the whole Space's, not the event's own; the event's
+  // default view leaves it out, and "…" shows it with the record and the history. A task keeps it in place (above).
+  test("an open event shows who has access only once asked for in its menu", async () => {
+    setSystemTime(new Date(now));
+    const section = (dom: DomTestHarness) =>
+      [...dom.root.querySelectorAll<HTMLElement>("section.it-sec")].find((entry) => entry.textContent?.includes("Who has access"));
+    const members = [{ principal: { type: "user" as const, userId }, permission: "admin" as const, displayName: "Robin Example" }];
+    const dom = fresh();
+    const dispose = await mount(dom, {
+      canWrite: true,
+      access: { members, state: "ready", retry: () => undefined },
+      detail: detailOf({ startsAt: "2026-08-10T10:00:00.000Z", endsAt: "2026-08-10T11:00:00.000Z", deadline: null }),
+    });
+    try {
+      expect(section(dom)).toBeUndefined();
+      dom.root.querySelector<HTMLButtonElement>('button[aria-label="More item actions"]')?.click();
+      await Bun.sleep(10);
+      const menu = [...dom.document.querySelectorAll('[role="menu"][data-open]')].at(-1);
+      [...(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]
+        .find((entry) => entry.textContent?.trim() === "Show details, access and history")
+        ?.click();
+      await Bun.sleep(10);
+      expect(section(dom)?.textContent).toContain("Robin Example");
+    } finally {
+      dispose();
+      dom.cleanup();
+    }
   });
 
   test("info blocks render in the description, the comments and the work progress like every Markdown view", async () => {
@@ -298,7 +351,7 @@ describe("Spaces detail for readers and occurrences", () => {
     const { dates } = await import("@k2b/stdlib");
     const dom = fresh();
     const dispose = await mount(dom, { canWrite: false });
-    const more = [...dom.root.querySelectorAll<HTMLElement>('[data-k2-part="Section"]')].find((entry) =>
+    const more = [...dom.root.querySelectorAll<HTMLElement>("section.it-sec")].find((entry) =>
       entry.textContent?.startsWith("More about this task"),
     );
     const facts = [...(more?.querySelectorAll(".k2-fact-pair") ?? [])].map((pair) => [

@@ -5,7 +5,7 @@ import { testFor } from "../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import { OverviewWorkSchema } from "../overview-contracts";
 import { dashboardSnapshot } from "./items";
-import { loadOverviewCounts, loadOverviewWork, loadSpaceOverviewStats, loadSpacePulse, loadSpacesSidebar } from "./overview";
+import { loadOverviewCounts, loadOverviewWork, loadSpaceOverviewStats, loadSpacesSidebar } from "./overview";
 import { listReachableSpaceIds } from "./reach";
 
 testFor("database")("selected overview views preserve counts, filters and access revocation", async () => {
@@ -41,6 +41,13 @@ testFor("database")("selected overview views preserve counts, filters and access
     for (const view of ["mine", "today", "upcoming"] as const) {
       const selected = await loadOverviewWork({ ...params, view });
       expect(OverviewWorkSchema.safeParse(selected).success).toBe(true);
+      // Each row says its status and who has it, read in the row's own statement (the meter below pins the count).
+      for (const row of selected.items) {
+        expect(row.status).toBe("Open");
+        expect(row.assignedCount).toBe(row.assigned?.length);
+      }
+      if (view === "mine")
+        expect(selected.items.every((row) => row.assigned?.some((person) => person.name === "Overview test fixture"))).toBe(true);
       expect(selected.items.filter((item) => item.spaceName === "Private overview fixture")).toEqual([]);
       expect(selected.counts).toEqual({ mine: full.assignedToMeCount, today: full.todayCount, upcoming: full.upcomingCount });
       if (view !== "mine")
@@ -48,28 +55,14 @@ testFor("database")("selected overview views preserve counts, filters and access
           (view === "today" ? full.events : full.todos).map((item) => item.shortId),
         );
       // Only a caller that asks for the day gets it (the PWA's "My work" does not); then every view carries the same day:
-      // today's agenda as the Today view reads it, and the overdue tasks of the reader, both without the private Space.
+      // its moment and the overdue tasks of the reader, without the private Space.
       expect(selected.day).toBeUndefined();
       const withDay = await loadOverviewWork({ ...params, view, day: { now: new Date() } });
       expect(withDay.items).toEqual(selected.items);
-      expect(withDay.day?.agenda.map((item) => item.shortId)).toEqual(full.events.map((item) => item.shortId));
-      expect(withDay.day?.agenda.some((item) => item.spaceName === "Accessible overview fixture")).toBe(true);
-      expect(withDay.day?.agenda.some((item) => item.spaceName === "Private overview fixture")).toBe(false);
       expect(withDay.day?.overdue).toBe(1);
-      // Done per day: 14 days, today last, plain numbers as the contract says (a typed array would reach JSON as an
-      // object); the private Space's finished task never counts.
       expect(OverviewWorkSchema.safeParse(JSON.parse(JSON.stringify(withDay))).success).toBe(true);
-      expect(withDay.day?.done).toEqual([...Array(13).fill(0), 1]);
       expect(selected.items.some((item) => item.spaceName === "Accessible overview fixture")).toBe(true);
     }
-    // A Space's pulse keeps the overview's access condition: its own work for the reachable Space, nothing for the
-    // private one, however much is done or open there.
-    expect(await loadSpacePulse({ ...params, spaceId: spaceIds[0]! })).toEqual({
-      done: [...Array(13).fill(0), 2],
-      overdue: 1,
-      unassigned: 1,
-    });
-    expect(await loadSpacePulse({ ...params, spaceId: spaceIds[1]! })).toEqual({ done: Array(14).fill(0), overdue: 0, unassigned: 0 });
     // The Cloud app's summary counts the same work without loading any list.
     expect(await loadOverviewCounts(params)).toEqual({
       mine: full.assignedToMeCount,
@@ -94,8 +87,8 @@ testFor("database")("selected overview views preserve counts, filters and access
     for (const view of ["mine", "today", "upcoming"] as const) {
       const selected = await loadOverviewWork({ ...params, view, day: { now: new Date() } });
       expect(selected.items.some((item) => item.spaceName.endsWith("overview fixture"))).toBe(false);
-      // A revoked grant takes the day with it: no agenda, nothing next, nothing overdue.
-      expect(selected.day).toEqual({ at: expect.any(String), agenda: [], next: null, overdue: 0, done: Array(14).fill(0) });
+      // A revoked grant takes the day with it: nothing overdue.
+      expect(selected.day).toEqual({ at: expect.any(String), overdue: 0 });
     }
   } finally {
     for (const id of spaceIds) await sql`DELETE FROM spaces.spaces WHERE id = ${id}::uuid`;
@@ -104,51 +97,72 @@ testFor("database")("selected overview views preserve counts, filters and access
   }
 });
 
-// The agenda holds today's first five entries; the next entry is read on its own, so five earlier ones never hide it.
-testFor("database")("the day finds the next entry behind five earlier ones, only in the reader's Spaces", async () => {
+// A tab's count is the number of rows its list holds once every page is loaded: For me counts the open tasks it lists
+// (no events, nothing in a done column), Upcoming holds nothing that is past, and Today pages through all of the day.
+testFor("database")("every view counts exactly the rows it pages through", async () => {
   const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
-    VALUES (${crypto.randomUUID()}, 'local', 'user', 'Overview next fixture') RETURNING id`;
-  const spaceIds: string[] = [];
+    VALUES (${crypto.randomUUID()}, 'local', 'user', 'Overview pages fixture') RETURNING id`;
+  const [space] = await sql<{ id: string }[]>`INSERT INTO spaces.spaces (short_id, name)
+    VALUES (${newShortId()}, 'Paged overview fixture') RETURNING id`;
   const [access] = await sql<{ id: string }[]>`INSERT INTO auth.access (user_id, permission)
     VALUES (${user!.id}::uuid, 'read') RETURNING id`;
   try {
-    // Hours of today in UTC, the reader's zone here; the day's moment is noon, so every entry stays inside today.
+    const [open, done] = await sql<{ id: string }[]>`INSERT INTO spaces.columns (short_id, space_id, name, is_done)
+      VALUES (${newShortId()}, ${space!.id}::uuid, 'Open', false), (${newShortId()}, ${space!.id}::uuid, 'Done', true) RETURNING id`;
     const today = new Date();
     today.setUTCHours(0, 0, 0, 0);
     const at = (hours: number) => new Date(today.getTime() + hours * 3_600_000).toISOString();
-    for (const name of ["Next fixture", "Private next fixture"]) {
-      const [space] = await sql<{ id: string }[]>`INSERT INTO spaces.spaces (short_id, name)
-        VALUES (${newShortId()}, ${name}) RETURNING id`;
-      spaceIds.push(space!.id);
-      const [column] = await sql<{ id: string }[]>`INSERT INTO spaces.columns (short_id, space_id, name)
-        VALUES (${newShortId()}, ${space!.id}::uuid, 'Open') RETURNING id`;
-      const entries = name === "Next fixture" ? [1, 2, 3, 4, 5, 15] : [13];
-      for (const hour of entries)
-        await sql`INSERT INTO spaces.items (short_id, space_id, column_id, title, starts_at, ends_at)
-          VALUES (${newShortId()}, ${space!.id}::uuid, ${column!.id}::uuid, ${`${name} ${hour}h`}, ${at(hour)}::timestamptz,
-            ${at(hour + 0.5)}::timestamptz)`;
-    }
-    await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${spaceIds[0]!}::uuid, ${access!.id}::uuid)`;
-    const work = await loadOverviewWork({
-      userId: user!.id,
-      view: "mine",
-      dateConfig: { locale: "en", timeZone: "UTC" },
-      day: { now: new Date(at(12)) },
-    });
-    expect(work.day?.agenda.map((item) => item.title)).toEqual([1, 2, 3, 4, 5].map((hour) => `Next fixture ${hour}h`));
-    // The private Space's 13:00 comes earlier, but the reader may not see it.
-    expect(work.day?.next?.title).toBe("Next fixture 15h");
-    expect(work.day?.at).toBe(at(12));
-    expect(work.day?.next?.startsAt && Date.parse(work.day.next.startsAt)).toBe(Date.parse(at(15)));
+    const assigned = await sql<{ id: string }[]>`INSERT INTO spaces.items (short_id, space_id, column_id, title, starts_at, ends_at)
+      VALUES
+        (${newShortId()}, ${space!.id}::uuid, ${open!.id}::uuid, 'Mine fixture', NULL, NULL),
+        (${newShortId()}, ${space!.id}::uuid, ${done!.id}::uuid, 'Mine in done column fixture', NULL, NULL),
+        (${newShortId()}, ${space!.id}::uuid, ${open!.id}::uuid, 'Assigned event fixture', ${at(20)}::timestamptz, ${at(21)}::timestamptz)
+      RETURNING id`;
+    for (const row of assigned) await sql`INSERT INTO spaces.item_assignees (item_id, user_id) VALUES (${row.id}::uuid, ${user!.id}::uuid)`;
+    await sql`INSERT INTO spaces.items (short_id, space_id, column_id, title, deadline, starts_at, ends_at)
+      VALUES
+        (${newShortId()}, ${space!.id}::uuid, ${open!.id}::uuid, 'Overdue fixture', ${at(-60)}::timestamptz, NULL, NULL),
+        (${newShortId()}, ${space!.id}::uuid, ${open!.id}::uuid, 'Ended event fixture', NULL, ${at(-70)}::timestamptz, ${at(-69)}::timestamptz),
+        (${newShortId()}, ${space!.id}::uuid, ${open!.id}::uuid, 'Future task fixture', ${at(72)}::timestamptz, NULL, NULL),
+        (${newShortId()}, ${space!.id}::uuid, ${open!.id}::uuid, 'Future event fixture', NULL, ${at(50)}::timestamptz, ${at(51)}::timestamptz)`;
+    // More entries today than one page holds, all at the same minute: the order still pages without gaps or repeats.
+    for (let index = 0; index < 34; index++)
+      await sql`INSERT INTO spaces.items (short_id, space_id, column_id, title, starts_at, ends_at)
+        VALUES (${newShortId()}, ${space!.id}::uuid, ${open!.id}::uuid, ${`Today fixture ${index}`}, ${at(9)}::timestamptz, ${at(10)}::timestamptz)`;
+    await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${space!.id}::uuid, ${access!.id}::uuid)`;
+    const params = { userId: user!.id, dateConfig: { locale: "en", timeZone: "UTC" } };
+    const paged = async (view: "mine" | "today" | "upcoming") => {
+      const first = await loadOverviewWork({ ...params, view, day: { now: new Date(at(12)) } });
+      const rows = [...first.items];
+      let offset = first.nextOffset;
+      for (let guard = 0; typeof offset === "number" && guard < 10; guard++) {
+        const page = await loadOverviewWork({ ...params, view, offset });
+        expect(page.day).toBeUndefined();
+        rows.push(...page.items);
+        offset = page.nextOffset;
+      }
+      expect(offset).toBeNull();
+      expect(new Set(rows.map((row) => row.shortId)).size).toBe(rows.length);
+      return { count: first.counts[view], titles: rows.map((row) => row.title), firstPage: first.items.length };
+    };
+    const mine = await paged("mine");
+    expect(mine).toEqual({ count: 1, titles: ["Mine fixture"], firstPage: 1 });
+    const day = await paged("today");
+    expect(day.count).toBe(35);
+    expect(day.titles).toHaveLength(35);
+    expect(day.firstPage).toBeLessThan(35);
+    const upcoming = await paged("upcoming");
+    expect(upcoming.count).toBe(upcoming.titles.length);
+    expect(upcoming.titles.sort()).toEqual(["Future event fixture", "Future task fixture", "Mine fixture"]);
   } finally {
-    for (const id of spaceIds) await sql`DELETE FROM spaces.spaces WHERE id = ${id}::uuid`;
+    await sql`DELETE FROM spaces.spaces WHERE id = ${space!.id}::uuid`;
     await sql`DELETE FROM auth.access WHERE id = ${access!.id}::uuid`;
     await sql`DELETE FROM auth.users WHERE id = ${user!.id}::uuid`;
   }
 });
 
-// Each overview view costs a known number of statements: the PWA loads "My work" on every page and never shows the
-// day's agenda, so only a caller that asks for the day pays for its reads.
+// Each overview view costs a known number of statements: the PWA loads "My work" on every page and never asks for the
+// day; the web overview's day rides the counts statement, so it costs nothing more.
 testFor("database")("each overview view reads a pinned number of statements", async () => {
   const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
     VALUES (${crypto.randomUUID()}, 'local', 'user', 'Overview meter fixture') RETURNING id`;
@@ -171,13 +185,23 @@ testFor("database")("each overview view reads a pinned number of statements", as
       const day = { now: new Date() };
       cost[`${view} with day`] = (await meter.during(() => loadOverviewWork({ ...params, view, day }))).length;
     }
-    // Without the day: the reachable Spaces' ids, the counts, the view's list and the writable Spaces. The day adds
-    // the next entry, and today's agenda where the view does not read it already. A page that resolved the ids
-    // already passes them and saves the first statement.
-    // The trend of done tasks rides the counts statement, so the day costs what it did before it carried a trend.
-    expect(cost).toEqual({ mine: 4, "mine with day": 6, today: 4, "today with day": 5, upcoming: 4, "upcoming with day": 6 });
-    // A Space's pulse is that one aggregate statement, limited to the Space and checking its grants itself.
-    expect((await meter.during(() => loadSpacePulse({ ...params, spaceId: space!.id }))).length).toBe(1);
+    // The reachable Spaces' ids, the counts, the view's list and the writable Spaces. The day (its moment and the
+    // overdue count) rides the counts statement (before 28.11. it read the next entry and today's agenda: 6, 5, 6).
+    // A page that resolved the ids already passes them and saves the first statement. A later page of a view
+    // reads what its first page reads without the day: its counts say whether another page follows.
+    for (const view of ["mine", "today", "upcoming"] as const)
+      cost[`${view} later page`] = (await meter.during(() => loadOverviewWork({ ...params, view, offset: 1 }))).length;
+    expect(cost).toEqual({
+      mine: 4,
+      "mine with day": 4,
+      "mine later page": 4,
+      today: 4,
+      "today with day": 4,
+      "today later page": 4,
+      upcoming: 4,
+      "upcoming with day": 4,
+      "upcoming later page": 4,
+    });
     // The sidebar is one statement over the reachable ids: the shown Spaces with their open tasks and the count for
     // "+n more". Alone it resolves the ids first; "My work" adds its count unless the page read it already.
     const spaceIds = await listReachableSpaceIds({ type: "user", userId: user!.id });
@@ -193,6 +217,84 @@ testFor("database")("each overview view reads a pinned number of statements", as
     await sql`DELETE FROM spaces.spaces WHERE id = ${space!.id}::uuid`;
     await sql`DELETE FROM auth.access WHERE id = ${access!.id}::uuid`;
     await sql`DELETE FROM auth.users WHERE id = ${user!.id}::uuid`;
+  }
+});
+
+// For me on the web is the reader's work: open tasks and the events assigned to them that have not ended before today.
+// The PWA's "My tasks" stays tasks only. Each surface counts exactly what it lists, and the web's sidebar says the same.
+testFor("database")("For me on the web lists and counts assigned events; the PWA's My tasks does not", async () => {
+  const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
+    VALUES (${crypto.randomUUID()}, 'local', 'user', 'Overview work fixture') RETURNING id`;
+  const [space] = await sql<{ id: string }[]>`INSERT INTO spaces.spaces (short_id, name)
+    VALUES (${newShortId()}, 'Work kinds fixture') RETURNING id`;
+  const [access] = await sql<{ id: string }[]>`INSERT INTO auth.access (user_id, permission)
+    VALUES (${user!.id}::uuid, 'write') RETURNING id`;
+  try {
+    await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${space!.id}::uuid, ${access!.id}::uuid)`;
+    const [column] = await sql<{ id: string }[]>`INSERT INTO spaces.columns (short_id, space_id, name)
+      VALUES (${newShortId()}, ${space!.id}::uuid, 'Planned') RETURNING id`;
+    const items = await sql<{ id: string }[]>`INSERT INTO spaces.items (short_id, space_id, column_id, title, deadline, starts_at, ends_at)
+      VALUES (${newShortId()}, ${space!.id}::uuid, ${column!.id}::uuid, 'Kinds task', CURRENT_TIMESTAMP + INTERVAL '1 day', NULL, NULL),
+        (${newShortId()}, ${space!.id}::uuid, ${column!.id}::uuid, 'Kinds event', NULL,
+          CURRENT_TIMESTAMP + INTERVAL '1 day', CURRENT_TIMESTAMP + INTERVAL '1 day 1 hour'),
+        (${newShortId()}, ${space!.id}::uuid, ${column!.id}::uuid, 'Kinds past event', NULL,
+          CURRENT_TIMESTAMP - INTERVAL '3 days', CURRENT_TIMESTAMP - INTERVAL '3 days' + INTERVAL '1 hour')
+      RETURNING id`;
+    for (const item of items) await sql`INSERT INTO spaces.item_assignees (item_id, user_id) VALUES (${item.id}::uuid, ${user!.id}::uuid)`;
+    const params = { userId: user!.id, dateConfig: { locale: "en", timeZone: "UTC" } };
+    const web = await loadOverviewWork({ ...params, view: "mine", kinds: "work" });
+    expect(web.items.map((item) => item.title).sort()).toEqual(["Kinds event", "Kinds task"]);
+    expect(web.counts.mine).toBe(2);
+    expect(web.items.find((item) => item.title === "Kinds event")?.startsAt).not.toBeNull();
+    const pwa = await loadOverviewWork({ ...params, view: "mine" });
+    expect(pwa.items.map((item) => item.title)).toEqual(["Kinds task"]);
+    expect(pwa.counts.mine).toBe(1);
+    // The web's sidebar counts what For me lists; the Cloud app's Start still counts tasks.
+    expect((await loadSpacesSidebar(params)).myWorkCount).toBe(2);
+    expect((await loadOverviewCounts(params)).mine).toBe(1);
+  } finally {
+    await sql`DELETE FROM spaces.spaces WHERE id = ${space!.id}::uuid`;
+    await sql`DELETE FROM auth.access WHERE id = ${access!.id}::uuid`;
+    await sql`DELETE FROM auth.users WHERE id = ${user!.id}::uuid`;
+  }
+});
+
+// My work ticks a task off in its Space, which a claim guards: the row says which claim it saw, and whose when it is
+// someone else's, so My work sends the reader's own claim or asks before taking another one over, as the list does.
+testFor("database")("a work row names the claim it saw: the reader's own by its id, someone else's with their name", async () => {
+  const users = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
+    VALUES (${crypto.randomUUID()}, 'local', 'user', 'Claim reader'), (${crypto.randomUUID()}, 'local', 'user', 'Claim holder')
+    RETURNING id`;
+  const reader = users[0]!;
+  const holder = users[1]!;
+  const [space] = await sql<{ id: string }[]>`INSERT INTO spaces.spaces (short_id, name)
+    VALUES (${newShortId()}, 'Claim fixture') RETURNING id`;
+  const [access] = await sql<{ id: string }[]>`INSERT INTO auth.access (user_id, permission)
+    VALUES (${reader.id}::uuid, 'write') RETURNING id`;
+  try {
+    await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${space!.id}::uuid, ${access!.id}::uuid)`;
+    const [column] = await sql<{ id: string }[]>`INSERT INTO spaces.columns (short_id, space_id, name)
+      VALUES (${newShortId()}, ${space!.id}::uuid, 'Doing') RETURNING id`;
+    const items = await sql<{ id: string; title: string }[]>`INSERT INTO spaces.items (short_id, space_id, column_id, title, deadline)
+      VALUES (${newShortId()}, ${space!.id}::uuid, ${column!.id}::uuid, 'Mine', CURRENT_TIMESTAMP + INTERVAL '1 day'),
+        (${newShortId()}, ${space!.id}::uuid, ${column!.id}::uuid, 'Theirs', CURRENT_TIMESTAMP + INTERVAL '1 day'),
+        (${newShortId()}, ${space!.id}::uuid, ${column!.id}::uuid, 'Nobody on it', CURRENT_TIMESTAMP + INTERVAL '1 day')
+      RETURNING id, title`;
+    for (const item of items) await sql`INSERT INTO spaces.item_assignees (item_id, user_id) VALUES (${item.id}::uuid, ${reader.id}::uuid)`;
+    const own = crypto.randomUUID();
+    const other = crypto.randomUUID();
+    const claim = (id: string, actor: string) => ({ id, actor: { kind: "user", id: actor }, claimedAt: "2026-11-30T09:00:00.000Z" });
+    const mine = items[0]!;
+    const theirs = items[1]!;
+    await sql`INSERT INTO spaces.task_work (item_id, claim) VALUES (${mine.id}::uuid, ${claim(own, reader.id)}::jsonb),
+      (${theirs.id}::uuid, ${claim(other, holder.id)}::jsonb)`;
+    const work = await loadOverviewWork({ userId: reader.id, view: "mine", kinds: "work", dateConfig: { locale: "en", timeZone: "UTC" } });
+    const byTitle = Object.fromEntries(work.items.map((item) => [item.title, item.claimed]));
+    expect(byTitle).toEqual({ Mine: { id: own }, Theirs: { id: other, by: "Claim holder" }, "Nobody on it": undefined });
+  } finally {
+    await sql`DELETE FROM spaces.spaces WHERE id = ${space!.id}::uuid`;
+    await sql`DELETE FROM auth.access WHERE id = ${access!.id}::uuid`;
+    for (const user of [reader, holder]) await sql`DELETE FROM auth.users WHERE id = ${user.id}::uuid`;
   }
 });
 

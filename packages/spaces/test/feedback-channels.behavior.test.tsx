@@ -10,7 +10,7 @@ const now = "2026-10-03T10:00:00.000Z";
 const item: SpaceItem = {
   id: "Item01",
   spaceId: "Space1",
-  columnId: null,
+  columnId: "Col001",
   title: "Book the venue",
   description: null,
   location: null,
@@ -19,6 +19,7 @@ const item: SpaceItem = {
   endsAt: null,
   allDay: false,
   deadline: null,
+  deadlineAllDay: false,
   estimatedDurationMinutes: null,
   activeBlockerCount: 0,
   priority: null,
@@ -34,8 +35,11 @@ const item: SpaceItem = {
   tags: [],
 };
 /** A row's done toggle, found by its name. */
-const checkInput = (root: ParentNode, label: string) =>
-  Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.getAttribute("aria-label") === label) ?? null;
+/** A task's tick at the start of its row (#4656), named by the task's title. */
+const checkInput = (root: ParentNode, title: string) =>
+  Array.from(root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')).find(
+    (input) => document.getElementById(input.getAttribute("aria-labelledby") ?? "")?.textContent === title,
+  ) ?? null;
 const flush = async () => {
   await Promise.resolve();
   await new Promise((resolve) => setTimeout(resolve, 10));
@@ -51,6 +55,8 @@ const completions: unknown[] = [];
 const moves: unknown[] = [];
 let createAnswers: Response[] = [];
 const creations: Array<{ spaceId: string; title: unknown }> = [];
+/** Every created item as the API received it. */
+const created: unknown[] = [];
 const commentAnswer = () => Response.json({ message: "Comments are closed for this item" }, { status: 409 });
 
 describe("Spaces feedback channels", () => {
@@ -67,6 +73,7 @@ describe("Spaces feedback channels", () => {
         items: {
           $post: async ({ param, json }: { param: { id: string }; json: { title?: unknown } }) => {
             creations.push({ spaceId: param.id, title: json.title });
+            created.push(json);
             return createAnswers.shift() ?? Response.json({ ...item, spaceId: param.id, title: json.title });
           },
           [":itemId"]: {
@@ -103,7 +110,7 @@ describe("Spaces feedback channels", () => {
       };
       return { dismiss, update: () => {} };
     });
-    const { default: ItemRow } = await import("../src/frontend/[id]/_components/list/ItemRow");
+    const { default: ItemRow } = await import("../src/frontend/[id]/_components/list/ItemRow.port");
     const { createRetryToasts } = await import("../src/frontend/lib/feedback");
     const { createLeavingItems } = await import("../src/frontend/[id]/_components/shared/leaving");
     const dispose = render(
@@ -124,7 +131,7 @@ describe("Spaces feedback channels", () => {
         }),
       dom.root,
     );
-    const tick = () => checkInput(dom.root, "Mark complete: Book the venue")!;
+    const tick = () => checkInput(dom.root, "Book the venue")!;
 
     completions.length = 0;
     completionAnswers = [Response.json({ message: "Spaces is unavailable" }, { status: 503 })];
@@ -158,7 +165,7 @@ describe("Spaces feedback channels", () => {
       successes.push({ message, options });
       return { dismiss: () => {}, update: () => {} };
     });
-    const { default: ItemRow } = await import("../src/frontend/[id]/_components/list/ItemRow");
+    const { default: ItemRow } = await import("../src/frontend/[id]/_components/list/ItemRow.port");
     const { createRetryToasts } = await import("../src/frontend/lib/feedback");
     const { createLeavingItems } = await import("../src/frontend/[id]/_components/shared/leaving");
     const dispose = render(
@@ -182,7 +189,7 @@ describe("Spaces feedback channels", () => {
     );
 
     completions.length = 0;
-    checkInput(dom.root, "Mark complete: Book the venue")!.click();
+    checkInput(dom.root, "Book the venue")!.click();
     await flush();
     expect(successes.map((notice) => notice.message)).toEqual(["Item completed"]);
     const undo = successes[0]!.options?.action;
@@ -223,7 +230,7 @@ describe("Spaces feedback channels", () => {
     await flush();
     const title = dom.document.querySelector<HTMLInputElement>('input[placeholder="What needs to be done?"]')!;
     title.value = "Order name labels";
-    title.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    title.dispatchEvent(new Event("input", { bubbles: true }));
     sendDialog(dom);
     await flush();
 
@@ -259,7 +266,13 @@ describe("Spaces feedback channels", () => {
     installV2Globals(dom);
     const columns = [{ id: "Col001", spaceId: item.spaceId, name: "Open", color: null, rank: "1024", isDone: false }];
 
-    const saved = openEditItemDialog({ spaceId: item.spaceId, item: { ...item, columnId: "Col001" }, columns, tags: [] });
+    const saved = openEditItemDialog({
+      spaceId: item.spaceId,
+      item: { ...item, columnId: "Col001" },
+      columns,
+      tags: [],
+      currentUserId: "33333333-3333-4333-8333-333333333333",
+    });
     await flush();
     sendDialog(dom);
     await flush();
@@ -274,6 +287,45 @@ describe("Spaces feedback channels", () => {
 
     buttonNamed(dom, "Cancel")!.click();
     expect(await saved).toBeNull();
+    await Bun.sleep(20);
+  });
+
+  // One generated event of a series, edited on its own ("Only this event"): the dialog stores it as an override of that
+  // event, as the calendar does, with the series' people unless the form changed them; the series is not touched.
+  test("an occurrence edited on its own is stored as an override of its event", async () => {
+    const { openEditItemDialog } = await import("../src/frontend/[id]/_components/shared/editItem");
+    installV2Globals(dom);
+    const columns = [{ id: "Col001", spaceId: item.spaceId, name: "Open", color: null, rank: "1024", isDone: false }];
+    const person = { id: "44444444-4444-4444-8444-444444444444", kind: "user" as const, displayName: "Kim Example", avatarHash: null };
+    created.length = 0;
+    const saved = openEditItemDialog({
+      spaceId: item.spaceId,
+      item: {
+        ...item,
+        columnId: "Col001",
+        startsAt: "2026-12-01T13:00:00.000Z",
+        endsAt: "2026-12-01T14:00:00.000Z",
+        assignees: [person],
+        recurrence: null,
+      },
+      columns,
+      tags: [],
+      currentUserId: "33333333-3333-4333-8333-333333333333",
+      occurrence: { seriesItemId: "Item99", recurrenceId: "2026-12-01T13:00:00.000Z" },
+    });
+    await flush();
+    sendDialog(dom);
+    await flush();
+    expect(await saved).not.toBeNull();
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({
+      recurringEventId: "Item99",
+      recurrenceId: "2026-12-01T13:00:00.000Z",
+      startsAt: "2026-12-01T13:00:00.000Z",
+      endsAt: "2026-12-01T14:00:00.000Z",
+      assigneeIds: [person.id],
+    });
+    expect((created[0] as { recurrence?: unknown }).recurrence).toBeUndefined();
     await Bun.sleep(20);
   });
 
@@ -309,7 +361,7 @@ describe("Spaces feedback channels", () => {
     const { prompts, toast } = await import("@k2b/ui");
     const dialogs = spyOn(prompts, "error").mockResolvedValue(undefined);
     const errors = spyOn(toast, "error").mockImplementation(() => ({ dismiss: () => {}, update: () => {} }));
-    const { default: CommentsSection } = await import("../src/frontend/[id]/_components/detail/CommentsSection");
+    const { default: CommentsSection } = await import("../src/frontend/[id]/_components/detail/CommentsSection.port");
     const dispose = render(
       () =>
         createComponent(CommentsSection, {
@@ -331,7 +383,7 @@ describe("Spaces feedback channels", () => {
     );
     const composer = dom.root.querySelector<HTMLTextAreaElement>("textarea")!;
     composer.value = "Can we move this to Friday?";
-    composer.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    composer.dispatchEvent(new Event("input", { bubbles: true }));
     Array.from(dom.root.querySelectorAll("button"))
       .find((button) => button.textContent?.trim() === "Post comment")!
       .click();

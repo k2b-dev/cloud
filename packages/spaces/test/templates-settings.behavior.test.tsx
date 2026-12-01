@@ -12,6 +12,7 @@ const today: SpaceItemTemplate = {
   spaceId: "Space1",
   kind: "task",
   name: "Daily log",
+  icon: null,
   title: "Log {{date}}",
   description: null,
   priority: null,

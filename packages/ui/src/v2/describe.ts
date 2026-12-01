@@ -30,6 +30,8 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     "Band",
     "Cells",
     "Tiles",
+    "Board",
+    "Board.Tile",
     "Section",
     "Group",
     "List",
@@ -65,6 +67,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     "k2-disc-body": "Disclosure",
     "k2-sec": "Section",
     "k2-band": "Band",
+    "k2-board-body": "Board.Tile",
   };
   // An island of @k2b/ssr (`<solid-island>`, `<solid-client>`) is a wrapper of `display: contents` with no meaning of
   // its own, and v2.css looks through it: so does the outline. Parents, children and siblings skip it.
@@ -115,7 +118,9 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
   const inFlow = (element: Element) => {
     const parent = parentOf(element);
     if (!parent) return false;
-    if (parent.classList.contains("k2-scroll") || parent.classList.contains("k2-ws-main") || parent.hasAttribute("data-slot")) return true;
+    // the places of a column; the FilterBar's statements and end are named for tests, inside the bar
+    const place = parent.hasAttribute("data-slot") && !parent.matches(".k2-fbar > [data-slot]");
+    if (parent.classList.contains("k2-scroll") || parent.classList.contains("k2-ws-main") || place) return true;
     // the content of an open folded group, and of an open disclosure, stands in their flow
     if (parent.classList.contains("k2-group-body") || parent.classList.contains("k2-disc-body")) return true;
     return flow.has(part(parent));
@@ -188,7 +193,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
         .map((step) => `${clip(step.querySelector(".k2-step-label")?.textContent ?? "", 20)} ${step.getAttribute("data-state")}`)
         .join(" → ")}`;
     if (name === "Toast") return `Toast ${quote(element.textContent)}`;
-    if (name === "Input" || name === "Select" || name === "DateInput") {
+    if (name === "Input" || name === "Select" || name === "DateInput" || name === "TimeInput") {
       const control = element.querySelector("input, textarea, select");
       // A select without a choice shows its placeholder in the value's place, marked `data-placeholder`.
       const shownValue = element.querySelector(".k2-input-value");
@@ -241,12 +246,15 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     if (name === "Choice") {
       const options = [...element.querySelectorAll("label")].map((label) => {
         const input = label.querySelector("input") as HTMLInputElement | null;
-        return `${clip(label.textContent ?? "", 20)}${input?.checked || input?.hasAttribute("checked") ? " ✓" : ""}`;
+        // a chip of an inline choice shows its short form and names the option in hidden text
+        const words = label.querySelector(".k2-hidden-text")?.textContent ?? label.textContent ?? "";
+        return `${clip(words, 20)}${input?.checked || input?.hasAttribute("checked") ? " ✓" : ""}`;
       });
+      const inline = element.hasAttribute("data-inline") ? " inline" : "";
       // A choice in a field is named by the field's label; alone it names itself.
       const label = element.getAttribute("aria-label");
       const disabled = element.getAttribute("aria-disabled") === "true" ? " disabled" : "";
-      return `Choice${label ? ` ${quote(label)}` : ""}${disabled}: ${options.join(", ")}`;
+      return `Choice${inline}${label ? ` ${quote(label)}` : ""}${disabled}: ${options.join(", ")}`;
     }
     if (name === "Inline") return words(element).join(" ");
     if (name === "Nav.Item" || name === "Digest.Entry" || name === "Cells.Cell") return quote(element.textContent);
@@ -336,7 +344,9 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
             .map((chip) => `[${chip.getAttribute("data-status") ? `${chip.getAttribute("data-status")} ` : ""}${quote(chip.textContent)}]`);
           const select = element.querySelector(".k2-mark, [data-k2-mark]") ? " select-all" : "";
           if (element.hasAttribute("data-selecting")) return `StatusRow selecting ${quote(lead)}: ${end ? words(end).join(" ") : ""}`;
-          return `StatusRow ${quote(lead)}${marks.length ? ` ${marks.join(" ")}` : ""}${facts.length ? ` · ${facts.join(" · ")}` : ""}${select}${end ? ` | ${words(end).join(" ")}` : ""}`;
+          // the state the statement's sign shows: StatusRow warn "2 Quellen brauchen dich"
+          const sign = element.querySelector(".k2-status-sign")?.getAttribute("data-status");
+          return `StatusRow ${sign ? `${sign} ` : ""}${quote(lead)}${marks.length ? ` ${marks.join(" ")}` : ""}${facts.length ? ` · ${facts.join(" · ")}` : ""}${select}${end ? ` | ${words(end).join(" ")}` : ""}`;
         }
         const startWords = start ? words(start) : [];
         const endWords = end ? words(end) : [];
@@ -370,12 +380,23 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
         const variant = element.getAttribute("data-variant");
         return `Tiles${variant ? ` ${variant}` : ""} ${tiles.length}: ${tiles.join(", ")}${rest().length ? ` ${rest().join(" ")}` : ""}`;
       }
+      case "Board": {
+        const tiles = element.querySelectorAll("[data-k2-part='Board.Tile']").length;
+        const empty = element.querySelector(".k2-board-empty-title")?.textContent;
+        return `Board ${quote(label)}${element.hasAttribute("data-arranged") ? " arranged" : ""}: ${tiles ? `${tiles} tiles` : `empty ${quote(empty)}`}`;
+      }
+      case "Board.Tile": {
+        const title = element.querySelector(".k2-board-title")?.textContent;
+        const source = element.querySelector(".k2-board-source")?.textContent;
+        const link = element.querySelector(".k2-board-go")?.getAttribute("href");
+        return `Board.Tile ${quote(title)} ${element.getAttribute("data-size")}${source ? ` · ${clip(source, 30)}` : ""}${link ? ` → ${link}` : ""}`;
+      }
       case "Section":
       case "Group": {
         const head = kid(element, name === "Section" ? ".k2-sh" : ".k2-gh");
-        const title = head?.querySelector(name === "Section" ? "h3" : ".k2-gh-title")?.childNodes[0]?.textContent;
+        const title = head?.querySelector(name === "Section" ? ":scope > :is(h2, h3)" : ".k2-gh-title")?.childNodes[0]?.textContent;
         const count = head?.querySelector(".k2-sh-count, .k2-gh-count")?.textContent;
-        const meta = head?.querySelector(".k2-gh-meta")?.textContent;
+        const meta = head?.querySelector(".k2-sh-meta, .k2-gh-meta")?.textContent;
         const summary = kid(element, ".k2-sec-summary")?.textContent;
         const more = mainText(kid(element, ".k2-sec-link"));
         const headWords = head ? words(head) : [];
@@ -650,7 +671,24 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
         labelStyle.position === "absolute" &&
         (labelStyle.clipPath !== "none" || labelStyle.clip !== "auto");
       if (visuallyHidden) continue;
-      if (label.scrollWidth > label.clientWidth + 1 || shown.right > box.right + 0.5)
+      // A label is cut where it clips its words (its scroll width only counts then: an empty hit area around a small
+      // button on a touch screen widens it without cutting anything) or where its words run past the control's edge.
+      // Words a part inside shortens on purpose (its own clip, such as a name that ends in "…") are that part's.
+      const clips = labelStyle.overflowX !== "visible" && label.scrollWidth > label.clientWidth + 1;
+      const clippedInside = (node: Node) => {
+        for (let up = node.parentElement; up && up !== label; up = up.parentElement)
+          if (getComputedStyle(up).overflowX !== "visible") return true;
+        return false;
+      };
+      const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+      let spills = false;
+      for (let text = walker.nextNode(); text && !spills; text = walker.nextNode()) {
+        if (!text.textContent?.trim() || clippedInside(text)) continue;
+        const words = document.createRange();
+        words.selectNodeContents(text);
+        spills = Array.from(words.getClientRects()).some((r) => r.width > 0 && (r.left < box.left - 0.5 || r.right > box.right + 0.5));
+      }
+      if (clips || spills || shown.right > box.right + 0.5)
         problems.push(
           `${part(control) || "control"} ${quote(control.getAttribute("aria-label") ?? control.textContent, 30)} cuts its label: give it the room of its whole label`,
         );

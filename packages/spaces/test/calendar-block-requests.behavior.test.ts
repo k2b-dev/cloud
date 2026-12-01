@@ -24,10 +24,9 @@ describe("Spaces calendar block requests", () => {
       const initialState = {
         view: "month" as const,
         date: "2026-08-01T00:00:00.000Z",
-        filter: { type: "all" as const, assignedTo: "all", priorities: [], columnIds: [], tagIds: [], colorBy: "tag" as const },
+        filter: { type: "all" as const, assignedTo: "all" as const, priorities: [], columnIds: [], tagIds: [], colorBy: "tag" as const },
         range: { from: "2026-06-22T00:00:00.000Z", to: "2026-10-12T00:00:00.000Z" },
         items: [],
-        weather: {},
         tray: null,
       };
       const requests: Array<{ href: string; range: CalendarRange & { includeTray?: "false" } }> = [];
@@ -58,6 +57,7 @@ describe("Spaces calendar block requests", () => {
         () =>
           createComponent(SpacesCalendarRoute, {
             spaceId: SPACE_ID,
+            spaceColor: "#3b82f6",
             baseUrl: base,
             columns: [],
             tags: [],

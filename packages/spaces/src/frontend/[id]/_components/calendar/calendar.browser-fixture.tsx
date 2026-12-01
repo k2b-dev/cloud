@@ -73,7 +73,6 @@ export default function CalendarFixture(props: Props) {
         }}
         people={[]}
         mailIntegrationAvailable={false}
-        pulse={{ done: Array(14).fill(0), overdue: 0, unassigned: 0 }}
         dateConfig={props.dateConfig}
         state={{
           kind: "ok",
@@ -97,7 +96,6 @@ export default function CalendarFixture(props: Props) {
           calendarFilter: props.initialState.filter,
           calendarRange: props.initialState.range,
           calendarItems: props.initialState.items,
-          calendarWeather: props.initialState.weather,
           calendarTray: props.initialState.tray,
           selectedItemDetail: selected ? calendarItemDetail(selected) : null,
           wormholes: [],

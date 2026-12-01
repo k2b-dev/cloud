@@ -28,7 +28,7 @@ const row = (tab: Page, id: string) =>
 /** The item the address names once its detail shows its title. */
 const selected = async (tab: Page, id: string, title: string) => {
   await tab.waitForFunction((item) => new URL(location.href).searchParams.get("item") === item, id);
-  await detail(tab).locator('[data-slot="head"]').getByText(title, { exact: true }).waitFor();
+  await detail(tab).locator(".it-dhead .it-h1").getByText(title, { exact: true }).waitFor();
 };
 /** The title of an item of the usual Space, as its detail names it. */
 const titleOf = (id: string) => spaceScreenProps("/app/spaces/Space1").state.itemsResult.items.find((item) => item.id === id)?.title ?? "";
@@ -54,8 +54,7 @@ const focused = (tab: Page) =>
   tab.evaluate(() => {
     const active = document.activeElement;
     if (!active || active === document.body) return "nothing";
-    if (active.matches('[data-k2-part="Pane"][data-detail] > [data-slot="head"] [data-k2-part="Text"]'))
-      return `title: ${active.textContent}`;
+    if (active.matches('[data-k2-part="Pane"][data-detail] .it-dhead .it-h1')) return `title: ${active.textContent}`;
     const link = active.closest("a");
     return link ? `row: ${new URL(link.href).searchParams.get("item")}` : `${active.tagName}`;
   });
@@ -135,7 +134,7 @@ describe("J and K in a Space on v2", () => {
       await row(tab, "Item01").click();
       await selected(tab, "Item01", "Clear out shelf B");
       await detail(tab)
-        .locator('[data-slot="head"] [data-k2-part="Text"]')
+        .locator(".it-dhead .it-h1")
         .evaluate((title: HTMLElement) => {
           title.tabIndex = -1;
           title.focus();
@@ -175,7 +174,7 @@ describe("J and K in a Space on v2", () => {
   test("the calendar leaves J and K to itself while an item is open", async () => {
     const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=calendar&cv=week&cd=2026-10-15&item=Item06");
     try {
-      await detail(tab).locator('[data-slot="head"]').getByText("Team meeting", { exact: true }).waitFor();
+      await detail(tab).locator(".it-dhead .it-h1").getByText("Team meeting", { exact: true }).waitFor();
       const commands = await tab.evaluate(() => {
         const found = { commands: [] as { id: string; shortcut?: string }[] };
         window.dispatchEvent(new CustomEvent("cloud.command.collect", { detail: found }));
@@ -221,14 +220,14 @@ describe("J and K in a Space on v2", () => {
       await tab.waitForURL(new RegExp(`item=${ids[2]}`));
       await settled(tab);
       // The row gives way to the open item, so the focus does not stay with it.
-      expect(await focused(tab)).toBe(`title: ${await detail(tab).locator('[data-slot="head"] [data-k2-part="Text"]').textContent()}`);
+      expect(await focused(tab)).toBe(`title: ${await detail(tab).locator(".it-dhead .it-h1").textContent()}`);
       for (let step = 0; step < 20; step++) {
         await tab.keyboard.press("j");
         await tab.waitForURL(new RegExp(`item=${ids[3 + step]}`));
       }
       await settled(tab);
       const shown = ids[22]!;
-      expect(await focused(tab)).toBe(`title: ${await detail(tab).locator('[data-slot="head"] [data-k2-part="Text"]').textContent()}`);
+      expect(await focused(tab)).toBe(`title: ${await detail(tab).locator(".it-dhead .it-h1").textContent()}`);
       await tab.locator('[data-k2-part="Back"] a').click();
       await tab.waitForFunction(() => !location.search.includes("item="));
       await settled(tab);
@@ -245,9 +244,12 @@ describe("J and K in a Space on v2", () => {
 const inView = (tab: Page, id: string) =>
   row(tab, id).evaluate((link) => {
     const pane = link.closest('[data-k2-part="Pane"]')!;
-    const scroller = [pane, ...pane.querySelectorAll("*")].find(
-      (element) => element.scrollHeight > element.clientHeight + 1 && getComputedStyle(element).overflowY !== "visible",
-    );
+    // The pane's own scroll body (it keeps its place by the pane's scroll key); its head (views, toolbar) stands above it.
+    const scroller =
+      pane.querySelector(":scope > [data-scroll-preserve]") ??
+      [pane, ...pane.querySelectorAll("*")].find(
+        (element) => element.scrollHeight > element.clientHeight + 1 && getComputedStyle(element).overflowY !== "visible",
+      );
     const box = link.getBoundingClientRect();
     const bounds = (scroller ?? pane).getBoundingClientRect();
     return box.top >= bounds.top - 1 && box.bottom <= Math.min(bounds.bottom, innerHeight) + 1;

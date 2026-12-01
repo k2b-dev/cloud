@@ -1,17 +1,19 @@
-import { afterAll, beforeAll, expect, setDefaultTimeout, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, setDefaultTimeout, setSystemTime, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sql } from "@k2b/cloud";
 import { CalendarEventsDataSchema, CalendarListDataSchema, type CloudRuntime } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
-import { toPgTextArray, toPgUuidArray, weatherService } from "@k2b/cloud/services";
+import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import * as layoutHelp from "@k2b/cloud/ssr/help";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
+import { islandProps } from "../../../../scripts/fixtures/island-props";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { MY_WORK_ACTIVITY_PAGE } from "../overview-contracts";
 import "../../../../scripts/fixtures/authorization-preload";
 import { stubRailSnapshot } from "../../../../tests/fixtures/rail-snapshot";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
@@ -23,7 +25,7 @@ import * as calendarView from "../service/calendar-view";
 import * as estimate from "../service/estimate-suggestion";
 import * as mailIntegration from "../service/mail-integration";
 import { defaultFilter } from "./[id]/_components/filter/types";
-import { kanbanBucketFilter } from "./[id]/_components/kanban/bucket-filter";
+import { KANBAN_PAGE_SIZE, kanbanBucketFilter } from "./[id]/_components/kanban/bucket-filter";
 
 // Every Spaces page on its real path: the route, the page loader, the Cloud layout and the islands' props in the HTML.
 // Each first view costs a pinned number of statements, the same for a small and a large fixture (no read per row,
@@ -36,9 +38,12 @@ const { default: pages, adminPages } = await import("./index");
 const suite = suiteFor("database", "nats", "valkey");
 setDefaultTimeout(240_000);
 
-/** The fixture's moment: every date below is relative to it, so each day the pages show the same picture. */
-// real clock: sessions and their cache expire on the server's clock, so the pages run at the real time.
-const NOW = new Date().toISOString();
+/**
+ * The fixture's moment, a Wednesday in the middle of a month: every date below is relative to it, and the suite freezes
+ * the clock of this process at it, so the pages' "today", their week and month, and their sessions read the same moment
+ * on every day the test runs. The database keeps its own clock; no page path reads it for a date.
+ */
+const NOW = "2026-10-14T09:30:00.000Z";
 const DATE_CONTEXT = { locale: "en", timeZone: "UTC" };
 const origin = "https://cloud.example.test";
 /** A fresh short ID per row; built on use, because `sql` exists only once the suite started the platform. */
@@ -58,6 +63,16 @@ let reader = "";
 const sourceContext = () => ({ subject: { type: "user" as const, userId: reader }, dateConfig: DATE_CONTEXT });
 /** The source pages the calendar's stand-in read for the page being measured; each one costs one statement. */
 let sourcePages = 0;
+
+/** A session on the real clock: the database checks its expiry against its own clock, which no test can freeze. */
+const sessionCookie = async (userId: string) => {
+  setSystemTime();
+  try {
+    return `session_token=${await createTestSession(userId)}`;
+  } finally {
+    setSystemTime(new Date(NOW));
+  }
+};
 
 const person = async (name: string, admin = false) => {
   const [row] = await sql<{ id: string }[]>`
@@ -114,14 +129,15 @@ const seed = async (scale: Scale) => {
   // Both automatic board columns, so the board reads eight lists: overdue and blocked tasks gather there.
   await sql`INSERT INTO spaces.virtual_columns (space_id, kind, rank) VALUES (${main.id}::uuid, 'overdue', 512), (${main.id}::uuid, 'blocked', 768)`;
   // Tasks across the six columns: some overdue, some due today, some later, some without a date; the done column's
-  // tasks were finished over the last two weeks.
+  // tasks were finished over the last two weeks. Each date is a second apart from every other, so no two tasks tie
+  // in a sort and a capped list shows the same tasks on every run.
   await sql`
     INSERT INTO spaces.items (short_id, space_id, column_id, title, priority, deadline, rank, completed_at, created_at, updated_at)
     SELECT ${shortId()}, ${main.id}::uuid, (${toPgUuidArray(columnIds)}::uuid[])[1 + (n - 1) % 6], ${title} || ' ' || n,
       (ARRAY['low', 'medium', 'high', 'urgent', NULL])[1 + n % 5],
-      CASE WHEN n % 4 <> 0 THEN ${NOW}::timestamptz + ((n % 21) - 7) * interval '1 day' END,
+      CASE WHEN n % 4 <> 0 THEN ${NOW}::timestamptz + ((n % 21) - 7) * interval '1 day' + n * interval '1 second' END,
       n * 1024,
-      CASE WHEN (n - 1) % 6 = 5 THEN ${NOW}::timestamptz - (n % 14) * interval '1 day' END,
+      CASE WHEN (n - 1) % 6 = 5 THEN ${NOW}::timestamptz - (n % 14) * interval '1 day' - n * interval '1 second' END,
       ${NOW}::timestamptz - n * interval '1 hour', ${NOW}::timestamptz - n * interval '1 hour'
     FROM generate_series(1, ${COLUMNS.length * scale.perColumn}) AS n`;
   // Events this month in the main Space, three tasks in every other Space.
@@ -134,7 +150,7 @@ const seed = async (scale: Scale) => {
     FROM generate_series(1, ${scale.events}) AS n`;
   await sql`
     INSERT INTO spaces.items (short_id, space_id, column_id, title, deadline, rank)
-    SELECT ${shortId()}, c.space_id, c.id, ${title} || ' ' || n, ${NOW}::timestamptz + (n - 2) * interval '1 day', n * 1024
+    SELECT ${shortId()}, c.space_id, c.id, ${title} || ' ' || n, ${NOW}::timestamptz + (n - 2) * interval '1 day' + array_position(${toPgUuidArray(ids)}::uuid[], c.space_id) * interval '1 second', n * 1024
     FROM spaces.columns c CROSS JOIN generate_series(1, 3) AS n
     WHERE c.space_id = ANY(${toPgUuidArray(ids.slice(1))}::uuid[])`;
   // The reader holds every third task of the main Space, tasks carry tags, and every tenth waits on another.
@@ -158,17 +174,19 @@ const seed = async (scale: Scale) => {
     SELECT ${shortId()}, ${item!.id}::uuid, 'Step ' || n, n * 1024 FROM generate_series(1, ${long ? 30 : 4}) AS n`;
   await sql`INSERT INTO spaces.item_links (item_id, url, label)
     SELECT ${item!.id}::uuid, 'https://docs.example.test/handbook/' || n, 'Handbook ' || n FROM generate_series(1, 3) AS n`;
-  const cookie = `session_token=${await createTestSession(id)}`;
+  // What happened lately, more than My work's Activity shows at first, so its first page and "Show more" are measured.
+  // The entries carry their IDs (and the next page's cursor) into the props, so they take fixed IDs of their own range:
+  // the sequence stands wherever the suites before left it, and the pinned bytes must not depend on the run order.
+  const firstActivityId = scale === USUAL ? 8_000_000_000 : 8_000_010_000;
+  await sql`DELETE FROM spaces.activity_events WHERE id BETWEEN ${firstActivityId} AND ${firstActivityId + 9_999}`;
+  await sql`INSERT INTO spaces.activity_events (id, space_id, item_id, actor_kind, actor_id, action, metadata, created_at, last_occurred_at)
+    OVERRIDING SYSTEM VALUE
+    SELECT ${firstActivityId} + n, ${main.id}::uuid, ${item!.id}::uuid, 'user', ${id}::uuid, 'comment.created',
+      jsonb_build_object('itemTitle', 'Item 1'), ${NOW}::timestamptz - n * interval '1 hour', ${NOW}::timestamptz - n * interval '1 hour'
+    FROM generate_series(1, ${scale.events}) AS n`;
+  const cookie = await sessionCookie(id);
   return { id, cookie, main: main.short_id, mainId: main.id, single: single.short_id, item: item!.short_id };
 };
-
-/** Each island's props as the HTML carries them; their sum is what the browser parses before it hydrates. */
-const islandBytes = (html: string) =>
-  [...html.matchAll(/<solid-island\b[^>]*?\bdata-props="([^"]*)"/g)]
-    .map((match) =>
-      match[1]!.replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&"),
-    )
-    .reduce((sum, props) => sum + Buffer.byteLength(props), 0);
 
 type Fixture = Awaited<ReturnType<typeof seed>>;
 const paths = (fixture: Fixture) => ({
@@ -193,30 +211,85 @@ const paths = (fixture: Fixture) => ({
  * The pinned first-view cost of every page, the same for the usual and the worst fixture: no read per row, Space,
  * member or column. Every page pays the signed-in person and the shell's screen preferences, and once the ids of the
  * Spaces the person reaches (1), which the overview's work, activity and sidebar filter by; a Space page also its
- * sidebar (2: the shown Spaces with the count for "+n more", and "My work"; before 4, with every Space), its pulse
- * (1, checking the Space's grants itself), its permission, detail, projections and the people it can assign. The
- * board reads all its columns in one batch: one count, one windowed page read and one hydration of 6, so 8 lists
- * cost what 1 does (before: 8 per column, up to twice that filtered). A filter that leaves a list empty skips its
- * hydration. The Cloud calendar's pin leaves out its source pages, one statement each on top of it (#4637; before,
- * the stand-in read only the first 100 entries, and each page cost 10 statements and re-read the whole period).
+ * sidebar (2: the shown Spaces with the count for "+n more", and "My work"; before 4, with every Space), its
+ * permission, detail, projections and the people it can assign. The board reads all its columns in one batch: one
+ * count, one windowed page read and one hydration of 6, so 8 lists cost what 1 does (before: 8 per column, up to twice
+ * that filtered). A filter that leaves a list empty skips its hydration. A Space page no longer reads a pulse (1 less
+ * on every Space view, 28.11.): the views dropped the stat strip and the description above them, so nothing shows it.
+ * The home reads no next entry, agenda or done trend any more (the mockup v6 has no figure; 10, 9, 10 before): its day
+ * rides the counts statement. The month and the week read their overdue line in one statement (35 each before, port of
+ * the calendar mockup v7). The Cloud calendar's pin leaves out its source pages, one statement each on top of it
+ * (#4637; before, the stand-in read only the first 100 entries, and each page cost 10 statements and re-read the
+ * whole period).
  */
 const STATEMENTS = {
-  home: 10,
-  "home today": 9,
-  "home upcoming": 10,
-  list: 41,
-  table: 40,
-  kanban: 40,
-  "kanban filtered": 40,
-  "kanban one column": 37,
-  "kanban one column filtered": 28,
+  home: 8,
+  "home today": 8,
+  "home upcoming": 8,
+  list: 40,
+  table: 39,
+  kanban: 39,
+  "kanban filtered": 39,
+  "kanban one column": 36,
+  "kanban one column filtered": 27,
   month: 36,
   week: 36,
-  day: 48,
-  "list with item": 57,
-  settings: 27,
+  day: 47,
+  "list with item": 56,
+  // +1 for the reader who may delete the Space: one statement counts what deleting takes away (open, done, tags, templates)
+  settings: 28,
   calendar: 9,
-  admin: 16,
+  // main's v2 administration (#4839): the page, its summary and its Spaces' activity, also at the worst scale
+  admin: 17,
+};
+
+/**
+ * The props of every page's islands in UTF-8 bytes, what the browser parses before it hydrates, as islandProps() reads
+ * them: exact, because the clock is frozen at NOW and every seeded date is unique, so a change of the payload shows
+ * here. The worst month carries 680 entries of one Space (#4487). My work's rows carry only what they render
+ * (`toWorkPage`, #4636; Today's first page holds 30 rows since it pages with Load more; a row's place and first two tags
+ * and each Space's colour once, for the port of the mockup, #4711), a Space's settings what deleting it takes away, and
+ * the board each column's first page of KANBAN_PAGE_SIZE cards (the approved frame, part of #4690's cut). My work
+ * carries its Activity's first page of MY_WORK_ACTIVITY_PAGE entries (the frame's seven); the seed has more of them. A Space view
+ * carries no weather any more (the calendar shows none): 60 to 62 B less on each.
+ */
+const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
+  usual: {
+    home: 11_423,
+    "home today": 10_573,
+    "home upcoming": 16_291,
+    list: 67_135,
+    table: 66_560,
+    kanban: 55_067,
+    "kanban filtered": 34_208,
+    "kanban one column": 8_810,
+    "kanban one column filtered": 5_925,
+    month: 51_036,
+    week: 46_975,
+    day: 47_363,
+    "list with item": 73_275,
+    settings: 7_413,
+    calendar: 46_148,
+    admin: 6_681,
+  },
+  worst: {
+    home: 60_779,
+    "home today": 26_691,
+    "home upcoming": 27_008,
+    list: 86_078,
+    table: 89_489,
+    kanban: 77_996,
+    "kanban filtered": 63_532,
+    "kanban one column": 12_609,
+    "kanban one column filtered": 9_421,
+    month: 808_119,
+    week: 705_486,
+    day: 674_539,
+    "list with item": 137_265,
+    settings: 31_571,
+    calendar: 143_769,
+    admin: 73_787,
+  },
 };
 
 const measure = async (fixture: Fixture, admin: string) => {
@@ -237,6 +310,12 @@ const measure = async (fixture: Fixture, admin: string) => {
   const bytes: Record<string, number> = {};
   const loading: Record<string, number> = {};
   const pages: Record<string, number> = {};
+  /** Each board column's first page as the island carries it: [cards loaded, cards in the column]. */
+  const firstPages: Record<string, [number, number][]> = {};
+  /** My work's Activity as the page carries it: how many entries, and whether "Show more" has a next page. */
+  let activity: [number, boolean] = [-1, false];
+  /** The unfiltered board's "N open" and the sidebar's open count of the same Space, as the page shows them. */
+  let boardOpen: [number, number] = [-1, -1];
   const meter = await meterSql();
   try {
     for (const target of targets) {
@@ -247,13 +326,50 @@ const measure = async (fixture: Fixture, admin: string) => {
       });
       statements[target.name] = read.length;
       pages[target.name] = sourcePages;
-      bytes[target.name] = islandBytes(html);
+      // every island's props as the HTML carries them: what the browser parses before it hydrates
+      bytes[target.name] = islandProps(html).total;
       loading[target.name] = html.split('data-k2-part="Loading"').length - 1;
+      if (target.name.startsWith("kanban")) {
+        type Board = { state?: { kanbanBuckets?: { items: unknown[]; total: number }[] } };
+        const board = islandProps(html)
+          .islands.map((island) => island.props as Board)
+          .find((props) => props?.state?.kanbanBuckets);
+        firstPages[target.name] = (board?.state?.kanbanBuckets ?? []).map((bucket) => [bucket.items.length, bucket.total]);
+      }
+      if (target.name === "kanban") {
+        const shown = /class="k2-fbar-results"[^>]*>([\d,]+) open</.exec(html)?.[1];
+        type Sidebar = { id: string; openItemCount: number };
+        const find = (value: unknown): number | undefined => {
+          if (Array.isArray(value)) {
+            for (const entry of value) {
+              const found = find(entry);
+              if (found !== undefined) return found;
+            }
+            return undefined;
+          }
+          if (!value || typeof value !== "object") return undefined;
+          const space = value as Partial<Sidebar>;
+          if (space.id === fixture.main && typeof space.openItemCount === "number") return space.openItemCount;
+          for (const entry of Object.values(value)) {
+            const found = find(entry);
+            if (found !== undefined) return found;
+          }
+          return undefined;
+        };
+        boardOpen = [Number((shown ?? "-1").replace(/,/g, "")), find(islandProps(html).islands.map((island) => island.props)) ?? -1];
+      }
+      if (target.name === "home") {
+        type Home = { initialActivity?: { items: unknown[]; nextCursor: string | null } };
+        const home = islandProps(html)
+          .islands.map((island) => island.props as Home)
+          .find((props) => props?.initialActivity);
+        activity = [home?.initialActivity?.items.length ?? -1, (home?.initialActivity?.nextCursor ?? null) !== null];
+      }
     }
   } finally {
     await meter.close();
   }
-  return { statements, bytes, loading, pages };
+  return { statements, bytes, loading, pages, firstPages, activity, boardOpen };
 };
 
 suite("every Spaces page's first view (integration)", () => {
@@ -263,13 +379,13 @@ suite("every Spaces page's first view (integration)", () => {
   const results: Record<string, Awaited<ReturnType<typeof measure>>> = {};
 
   beforeAll(async () => {
+    setSystemTime(new Date(NOW));
     stubs.push(
       stubRailSnapshot(),
       spyOn(layoutHelp, "preloadLayoutHelp").mockResolvedValue(null),
       // Other apps answer these over HTTP; they read nothing of Spaces.
       spyOn(mailIntegration, "isMailInvitationIntegrationAvailable").mockResolvedValue(false),
       spyOn(estimate, "isEstimateSuggestionAvailable").mockResolvedValue(false),
-      spyOn(weatherService.forecast, "get").mockResolvedValue(null),
       // Core forwards the calendar's reads to each app; Spaces answers them with its own source, as here.
       spyOn(calendarView, "loadCalendarSources").mockImplementation(async () => [
         {
@@ -305,10 +421,11 @@ suite("every Spaces page's first view (integration)", () => {
       }),
     );
     admin = await person("Cloud Admin", true);
-    adminCookie = `session_token=${await createTestSession(admin)}`;
+    adminCookie = await sessionCookie(admin);
   });
 
   afterAll(async () => {
+    setSystemTime();
     for (const stub of stubs) stub.mockRestore();
     for (const id of spaces) await sql`DELETE FROM spaces.spaces WHERE id = ${id}::uuid`;
     for (const id of users) await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
@@ -325,10 +442,21 @@ suite("every Spaces page's first view (integration)", () => {
       if (scale === USUAL) expect(calendarPages).toBe(1);
       else expect(calendarPages).toBeGreaterThan(1);
       // A projection skips a lookup it has no IDs for: no task in the worst day's tray carries a tag.
-      expect(result.statements).toEqual({ ...STATEMENTS, day: scale === USUAL ? 48 : 47, calendar: STATEMENTS.calendar + calendarPages });
-      // The props the browser parses before it hydrates; the worst month carries 680 entries of one Space.
-      expect(Math.max(...Object.values(result.bytes))).toBeLessThan(scale === USUAL ? 100_000 : 800_000);
+      expect(result.statements).toEqual({ ...STATEMENTS, day: scale === USUAL ? 47 : 46, calendar: STATEMENTS.calendar + calendarPages });
+      // Every page's islands carry exactly their pinned props.
+      expect(result.bytes).toEqual(PROPS_BYTES[scale === USUAL ? "usual" : "worst"]);
       expect(Object.values(result.loading).every((count) => count === 0)).toBe(true);
+      // Each board column's first page is what the approved frame shows (Backlog 8: five cards and "Show 3 more").
+      expect(Object.keys(result.firstPages).length).toBeGreaterThan(0);
+      for (const [name, columns] of Object.entries(result.firstPages)) {
+        expect({ name, columns }).toEqual({ name, columns: columns.map(([, total]) => [Math.min(total, KANBAN_PAGE_SIZE), total]) });
+        if (name === "kanban") expect(columns.some(([, total]) => total > KANBAN_PAGE_SIZE)).toBe(true);
+      }
+      // My work's Activity carries the frame's first page (seven) and "Show more" for the rest (#4636).
+      expect(result.activity).toEqual([MY_WORK_ACTIVITY_PAGE, true]);
+      // The board counts the Space's open items as its sidebar does: each once, the ones its automatic columns gather too.
+      expect(result.boardOpen[1]).toBeGreaterThan(0);
+      expect(result.boardOpen[0]).toBe(result.boardOpen[1]);
 
       // The board reads all its columns in one batch; each column gets what its own read returns, on every page,
       // filtered or not, automatic columns included.
@@ -349,7 +477,7 @@ suite("every Spaces page's first view (integration)", () => {
       };
       for (const filter of [defaultFilter, { ...defaultFilter, assignedTo: "me" as const }])
         for (const page of [1, 2]) {
-          const lists = buckets.map((bucket) => kanbanBucketFilter({ bucket, virtualKinds, filter, page, pageSize: 30 }));
+          const lists = buckets.map((bucket) => kanbanBucketFilter({ bucket, virtualKinds, filter, page, pageSize: KANBAN_PAGE_SIZE }));
           const batch = await spacesService.item.listFilteredBatch({ ...context, lists: lists.map((list) => ({ filter: list })) });
           const single = await Promise.all(lists.map((list) => spacesService.item.listFiltered({ ...context, filter: list })));
           expect(batch.map((entry) => entry.result)).toEqual(single);
@@ -366,6 +494,64 @@ suite("every Spaces page's first view (integration)", () => {
     expect({ status: old.status, location: old.headers.get("location") }).toEqual({ status: 302, location: next });
     const opened = await request(next);
     expect({ status: opened.status, location: opened.headers.get("location") }).toEqual({ status: 200, location: null });
+  });
+
+  // The settings had a tab per area before the four tabs; a bookmark of one opens its tab at that area.
+  test("an old settings address leads to the tab that holds its area, at the area, which opens", async () => {
+    const fixture = await seed(USUAL);
+    const request = (path: string) =>
+      server.request(`${origin}${path}`, { headers: { cookie: fixture.cookie, "x-forwarded-for": uniqueCallerAddress() } });
+    const settings = `/app/spaces/${fixture.main}/settings`;
+    for (const [old, tab] of [
+      ["statuses", "workflow"],
+      ["tags", "workflow"],
+      ["templates", "workflow"],
+      ["defaults", "workflow"],
+      ["calendar", "integrations"],
+      ["wormholes", "integrations"],
+      ["github", "integrations"],
+      ["api-keys", "integrations"],
+      ["danger", "general"],
+    ] as const) {
+      const response = await request(`${settings}?tab=${old}`);
+      expect({ status: response.status, location: response.headers.get("location") }).toEqual({
+        status: 302,
+        location: `${settings}?tab=${tab}#${old}`,
+      });
+      const opened = await request(`${settings}?tab=${tab}`);
+      expect(opened.status).toBe(200);
+      // The section the old address names stands in the tab; the API keys, the platform's own section, by their name.
+      expect(await opened.text()).toContain(old === "api-keys" ? 'aria-label="API keys"' : `id="${old}"`);
+    }
+  });
+
+  // The danger zone names what deleting the Space takes away (mockup v6): its open and done items, tags and templates,
+  // counted on the server, kinds without any left out, joined as the locale lists them. The one-column Space holds three
+  // open tasks; the test adds one done task, a tag and two templates, then takes everything away again.
+  test("the danger zone names what deleting the Space takes away, counted on the server", async () => {
+    const fixture = await seed(USUAL);
+    const [space] = await sql<{ id: string; column_id: string }[]>`
+      SELECT s.id, c.id AS column_id FROM spaces.spaces s JOIN spaces.columns c ON c.space_id = s.id WHERE s.short_id = ${fixture.single}`;
+    const line = async () => {
+      const response = await server.request(`${origin}/app/spaces/${fixture.single}/settings?tab=general`, {
+        headers: { cookie: fixture.cookie, "x-forwarded-for": uniqueCallerAddress() },
+      });
+      expect(response.status).toBe(200);
+      return /Deletes [^<]*undone\./.exec(await response.text())?.[0];
+    };
+    // only open tasks: no done items, tags or templates named
+    expect(await line()).toBe("Deletes 3 open items and every comment. This cannot be undone.");
+    await sql`INSERT INTO spaces.items (short_id, space_id, column_id, title, rank, completed_at)
+      VALUES (${shortId()}, ${space!.id}::uuid, ${space!.column_id}::uuid, 'Finished', 9 * 1024, ${NOW}::timestamptz)`;
+    await sql`INSERT INTO spaces.tags (short_id, space_id, name, color) VALUES (${shortId()}, ${space!.id}::uuid, 'Only tag', '#6366f1')`;
+    await sql`INSERT INTO spaces.item_templates (short_id, space_id, kind, name)
+      VALUES (${shortId()}, ${space!.id}::uuid, 'task', 'Weekly'), (${shortId()}, ${space!.id}::uuid, 'event', 'Review')`;
+    expect(await line()).toBe("Deletes 3 open and 1 done item, 1 tag, 2 templates, and every comment. This cannot be undone.");
+    // nothing left but the Space itself
+    await sql`DELETE FROM spaces.items WHERE space_id = ${space!.id}::uuid`;
+    await sql`DELETE FROM spaces.tags WHERE space_id = ${space!.id}::uuid`;
+    await sql`DELETE FROM spaces.item_templates WHERE space_id = ${space!.id}::uuid`;
+    expect(await line()).toBe("Deletes this Space and every comment. This cannot be undone.");
   });
 
   // The test database ran every migration once already; a second run adds nothing and keeps the admin's name index.

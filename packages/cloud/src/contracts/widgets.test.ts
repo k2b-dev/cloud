@@ -64,6 +64,59 @@ describe("WidgetResponseSchema", () => {
   });
 });
 
+describe("the block kinds of a start page that shows what matters today", () => {
+  const parse = (blocks: unknown[], extra: Record<string, unknown> = {}) =>
+    WidgetResponseSchema.safeParse({ title: "Heute", blocks, ...extra });
+
+  test("a day, a figure, slots, and rows with a time, a colour, people, units and a deed parse with a headline", () => {
+    const result = parse(
+      [
+        {
+          kind: "timeline",
+          label: "Heute",
+          from: 7,
+          to: 20,
+          now: 10.5,
+          spans: [{ start: 8.5, end: 9.5, label: "Teamrunde", color: "#2563eb" }],
+        },
+        {
+          kind: "list",
+          items: [
+            { label: "Teamrunde", time: "08:30", color: "#2563eb", state: "past", people: [{ name: "Ada Lenz" }] },
+            { label: "Spätdienst", units: { filled: 3, total: 4 } },
+            { label: "Lena Brandt", person: { name: "Lena Brandt" }, action: { label: "Prüfen", href: "/app/accounts/requests/1" } },
+          ],
+        },
+        {
+          kind: "figure",
+          value: "8,4°",
+          range: { min: -5, max: 25, low: 2.9, high: 9.1, label: "2,9° bis 9,1°", stops: [{ at: 0, color: "#0369a1" }] },
+        },
+        { kind: "slots", label: "letzte 24 Stunden", slots: ["ok", "warn", "bad", "none"] },
+      ],
+      { headline: "4 Termine heute" },
+    );
+    expect(result.success).toBeTrue();
+  });
+
+  test("each stays bounded: no colour but #rrggbb, no more units filled than there are, no empty or reversed scale", () => {
+    expect(parse([{ kind: "list", items: [{ label: "x", color: "red" }] }]).success).toBeFalse();
+    expect(parse([{ kind: "list", items: [{ label: "x", color: "#123456;background:url(x)" }] }]).success).toBeFalse();
+    expect(parse([{ kind: "list", items: [{ label: "x", units: { filled: 5, total: 4 } }] }]).success).toBeFalse();
+    expect(
+      parse([{ kind: "list", items: [{ label: "x", people: Array.from({ length: 9 }, () => ({ name: "A" })) }] }]).success,
+    ).toBeFalse();
+    expect(
+      parse([{ kind: "list", items: [{ label: "x", action: { label: "Prüfen", href: "javascript:alert(1)" } }] }]).success,
+    ).toBeFalse();
+    expect(parse([{ kind: "timeline", label: "x", from: 20, to: 7, spans: [] }]).success).toBeFalse();
+    expect(parse([{ kind: "figure", value: "1", range: { min: 5, max: 5, low: 5, high: 5, label: "x" } }]).success).toBeFalse();
+    expect(parse([{ kind: "slots", label: "x", slots: [] }]).success).toBeFalse();
+    expect(parse([{ kind: "slots", label: "x", slots: Array.from({ length: 97 }, () => "ok") }]).success).toBeFalse();
+    expect(parse([], { headline: "x".repeat(81) }).success).toBeFalse();
+  });
+});
+
 describe("widget sizes", () => {
   test("a widget without sizes offers only large, and starts at its largest offered size", () => {
     expect(resolveWidgetSizes({})).toEqual({ sizes: ["large"], defaultSize: "large" });

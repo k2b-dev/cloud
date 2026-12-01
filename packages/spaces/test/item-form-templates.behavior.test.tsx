@@ -19,6 +19,7 @@ const weekly: SpaceItemTemplate = {
   id: "Tpl001",
   kind: "task",
   name: "Weekly report",
+  icon: null,
   title: "Weekly report {{weekday}}",
   description: "What happened before {{date}}?",
   priority: "medium",
@@ -133,7 +134,7 @@ describe("Spaces templates in the new item dialog", () => {
     const input = (selector: string) => dom.document.querySelector<HTMLInputElement & HTMLTextAreaElement>(selector)!;
     const type = (selector: string, value: string) => {
       input(selector).value = value;
-      input(selector).dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+      input(selector).dispatchEvent(new Event("input", { bubbles: true }));
     };
     const submit = () => sendDialog(dom);
     const close = async () => {
@@ -150,8 +151,8 @@ describe("Spaces templates in the new item dialog", () => {
     const day = (label: string, value: string) => {
       const control = fieldControl(dom, label)!;
       control.value = value;
-      control.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
-      control.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+      control.dispatchEvent(new Event("input", { bubbles: true }));
+      control.dispatchEvent(new Event("change", { bubbles: true }));
     };
     /** Answers the open question with the button of these words, once its dialog is there. */
     const answer = async (label: string) => {

@@ -1,4 +1,5 @@
 import type { LinkNavigateEvent } from "@k2b/ssr/nav";
+import type { MenuEntry } from "./menu";
 
 /**
  * Opens a link's page in place, beside the real link (`href`): the contract of `@k2b/ssr/nav`'s `Link`, which the
@@ -42,6 +43,12 @@ export type Action = {
   forward?: boolean;
   /** The action cannot be taken now, such as while something it needs is missing: dimmed, not pressable. */
   disabled?: boolean;
+  /**
+   * Further choices behind the action, such as "Später" with its times: as a button it opens them as a menu, and in
+   * the "…" of a bar that folded it, it is a submenu entry, also in the phone's sheet. In place of `onClick` and
+   * `href`.
+   */
+  items?: readonly MenuEntry[];
 };
 
 /** At most two actions, such as the text buttons in the head of a section; a third does not fit by type. */
@@ -49,6 +56,13 @@ export type TwoActions = readonly [Action] | readonly [Action, Action];
 
 /** The colours of meaning. A tone is never decoration: it says ok, wait, wrong, AI or "yours". */
 export type Status = "ok" | "warn" | "bad";
+
+/**
+ * The state a chip or a dot shows: one of the colours of meaning, or one of three that ask for nothing: `neutral` (it
+ * is so, such as "Online" or "Entwurf"), `open` (not yet, or closed now: "Öffnet Sa. um 10:00"), `running`
+ * (under way: "Läuft"). Each carries its word; the colour or the ring never stands alone.
+ */
+export type State = Status | "neutral" | "open" | "running";
 
 /** A person or an organisation shown as a picture, or as initials on a colour. */
 export type Person = {

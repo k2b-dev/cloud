@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, jest, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, setSystemTime, spyOn, test } from "bun:test";
 import { createSignal } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness, type DomTestHarness } from "../../../../../../ui/test/dom";
@@ -124,7 +124,7 @@ const mount = async (
       }),
     );
   window.addEventListener(SPACES_DATA_INVALIDATED_EVENT, refresh);
-  const { default: ItemList } = await import("./ItemList");
+  const { default: ItemList } = await import("./ItemList.port");
   const disposeRender = render(() => {
     leaving = createLeavingItems<SpaceItem>();
     return (
@@ -153,18 +153,39 @@ const mount = async (
 const settle = async () => {
   for (let step = 0; step < 50; step += 1) await Promise.resolve();
 };
-/** A task's done toggle at the end of its row, by the task's title. */
+/** A task's tick at the start of its row (#4656), by the task's title, which names it. */
 const box = (title: string) =>
-  [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find(
-    (button) => button.getAttribute("aria-label") === `Mark complete: ${title}`,
+  [...dom.root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find(
+    (input) => document.getElementById(input.getAttribute("aria-labelledby") ?? "")?.textContent === title,
   ) ?? null;
-const done = (toggle: HTMLButtonElement) => toggle.getAttribute("aria-pressed") === "true";
-const titles = () => [...dom.root.querySelectorAll('[data-k2-part="Row"] .k2-row-title')].map((element) => element.textContent);
+const done = (toggle: HTMLInputElement) => toggle.checked;
+const titles = () => [...dom.root.querySelectorAll(".sl-it .sl-t")].map((element) => element.textContent);
+/** The groups of the ported list (space-list.port.css): a section with its head; the head's first words name it. */
+const sectionsNow = () => [...dom.root.querySelectorAll<HTMLElement>("section.sl-grp")];
+const nameOf = (section: Element) => section.querySelector("h3")?.firstChild?.textContent ?? null;
 /** The Undo of the open toast; a closing toast stays in the document for its animation. */
 const undoButton = () =>
   [...document.querySelectorAll<HTMLButtonElement>(".k2b-toast__action")].find(
     (button) => button.textContent === "Undo" && !button.closest("[data-closing]"),
   ) ?? null;
+
+// Mockup v6: a task's round tick leads its row (#4656) and is the only tick; an event leads with its mark and has none.
+domTest("a task's tick leads its row, named by its title, and there is no tick at the row's end", async () => {
+  await mount("active");
+  for (const title of ["Draft agenda", "Book room", "Send invites"]) {
+    const tick = box(title);
+    expect(tick).not.toBeNull();
+    const row = tick!.closest(".sl-it")!;
+    // the port's root says it is port markup (data-port, #4731/#4721)
+    expect(row.closest(".sl-port")?.hasAttribute("data-port")).toBe(true);
+    // and the row, a port component of its own (ItemRow.port.tsx), says so at its root
+    expect(row.getAttribute("data-port")).toBe("");
+    // before the title in the row
+    const name = document.getElementById(tick!.getAttribute("aria-labelledby") ?? "")!;
+    expect(tick!.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(row.querySelector("button[aria-pressed]")).toBeNull();
+  }
+});
 
 // Solid listens for delegated clicks on the document of the first test, so the test that needs them comes first.
 domTest("hands keyboard focus to the next task's box when a ticked task leaves, and ignores the box while its change runs", async () => {
@@ -176,6 +197,8 @@ domTest("hands keyboard focus to the next task's box when a ticked task leaves, 
   // cancelled; happy-dom's `click()` cannot, so the test sends one that can.
   box("Book room")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
   expect(done(box("Book room")!)).toBe(true);
+  // while the change is on its way the tick says so (#4656 `saving`)
+  expect(box("Book room")!.getAttribute("aria-busy")).toBe("true");
   await settle();
   expect(requests).toHaveLength(1);
   expect(document.activeElement).toBe(box("Book room"));
@@ -310,9 +333,9 @@ domTest("keeps a ticked task in its group while it leaves, also among the overdu
   await mount("active", { groupBy: "deadline" });
   jest.useFakeTimers();
   const groups = () =>
-    [...dom.root.querySelectorAll('section[data-k2-part="Section"]')].map((section) => ({
-      group: section.querySelector("h3")?.textContent,
-      titles: [...section.querySelectorAll('[data-k2-part="Row"] .k2-row-title')].map((element) => element.textContent),
+    sectionsNow().map((section) => ({
+      group: nameOf(section),
+      titles: [...section.querySelectorAll(".sl-it .sl-t")].map((element) => element.textContent),
     }));
   expect(groups()).toEqual([{ group: "Overdue", titles: ["Draft agenda", "Book room", "Send invites"] }]);
   const ticked = box("Book room")!;
@@ -336,13 +359,61 @@ domTest("keeps a ticked task in its group while it leaves, also among the overdu
   expect(groups()).toEqual([{ group: "Overdue", titles: ["Draft agenda", "Book room", "Send invites"] }]);
 });
 
+// Mockup v6 (frame "list"): a day of its own for each of the next seven days, then one "Later" whose rows say their date
+// and whose count adds up the server's counts of those days; nobody on a task reads "Nobody" where the people stand.
+domTest(
+  "the days after the next seven stand in Later with their dates and its count adds up theirs; nobody assigned reads Nobody",
+  async () => {
+    setSystemTime(new Date("2026-11-30T09:40:00.000Z"));
+    try {
+      const days = { TaskA: "2026-12-02T11:00:00.000Z", TaskB: "2026-12-07T11:00:00.000Z", TaskC: "2026-12-10T11:00:00.000Z" };
+      for (const item of server.values()) server.set(item.id, { ...item, deadline: days[item.id as keyof typeof days] });
+      await mount("active", {
+        groupBy: "deadline",
+        groupCounts: { "date:2026-12-02": 1, "date:2026-12-07": 1, "date:2026-12-10": 4 },
+      });
+      const sections = sectionsNow();
+      expect(sections.map(nameOf)).toEqual(["Wednesday", "Later"]);
+      // a day's head says its date after the count, quietly (mockup "Wednesday 2 2 Dec"); Later spans many days and says none
+      expect(sections.map((section) => section.querySelector("h3 .sl-d")?.textContent ?? null)).toEqual(["Dec 2", null]);
+      const later = sections[1]!;
+      expect(later.querySelector("h3 em")?.textContent).toBe("5");
+      const rows = [...later.querySelectorAll(".sl-it")].map((row) => row.textContent ?? "");
+      expect(rows.length).toBe(2);
+      // a later row says its day in the row's column, as the mockup's Later ("Mon 7", "Thu 10")
+      expect(rows[0]).toContain("Mon 7");
+      expect(rows[1]).toContain("Thu 10");
+      expect(rows.every((row) => row.includes("Nobody"))).toBe(true);
+    } finally {
+      setSystemTime();
+    }
+  },
+);
+
+// Mockup v6 (frame "list"): "now" stands between today's rows by their time, only in Today.
+domTest("the now line stands in Today between the rows before and after now, and nowhere else", async () => {
+  setSystemTime(new Date("2026-11-30T10:40:00.000Z"));
+  try {
+    const times = { TaskA: "2026-11-30T07:00:00.000Z", TaskB: "2026-11-30T11:30:00.000Z", TaskC: "2026-12-01T09:00:00.000Z" };
+    for (const item of server.values()) server.set(item.id, { ...item, deadline: times[item.id as keyof typeof times] });
+    await mount("active", { groupBy: "deadline" });
+    const lines = [...dom.root.querySelectorAll(".sl-now")];
+    expect(lines).toHaveLength(1);
+    const line = lines[0]!;
+    expect(line.getAttribute("aria-label")).toMatch(/^Now \d{2}:\d{2}$/);
+    expect(nameOf(line.closest("section.sl-grp")!)).toBe("Today");
+    // after the row of 07:00, before the row of 11:30
+    expect(line.previousElementSibling?.textContent).toContain("Draft agenda");
+    expect(line.nextElementSibling?.textContent).toContain("Book room");
+  } finally {
+    setSystemTime();
+  }
+});
+
 domTest("collapses a group with its last task, header and gap included, then lets it go", async () => {
   await mount("active", { groupBy: "column" });
   jest.useFakeTimers();
-  const section = (name: string) =>
-    [...dom.root.querySelectorAll('section[data-k2-part="Section"]')].find(
-      (candidate) => candidate.querySelector("h3")?.textContent === name,
-    ) ?? null;
+  const section = (name: string) => sectionsNow().find((candidate) => nameOf(candidate) === name) ?? null;
   box("Draft agenda")!.click();
   await settle();
   expect(section("To Do")).not.toBeNull();
@@ -362,8 +433,8 @@ domTest("shares the Undo between the rows of a task listed under several tags", 
   await mount("active", { groupBy: "tag", tags });
   jest.useFakeTimers();
   const boxes = () =>
-    [...dom.root.querySelectorAll<HTMLButtonElement>("button")].filter(
-      (button) => button.getAttribute("aria-label") === "Mark complete: Book room",
+    [...dom.root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].filter(
+      (input) => document.getElementById(input.getAttribute("aria-labelledby") ?? "")?.textContent === "Book room",
     );
   expect(boxes()).toHaveLength(2);
   boxes()[0]!.click();
@@ -397,8 +468,7 @@ domTest("still confirms a completion with Undo when the list cannot be read agai
 
 domTest("headers use full filtered counts, including zero, and fall back to visible rows when absent", async () => {
   await mount("active", { groupBy: "column", groupCounts: { Col001: 57, Col002: 0 } });
-  const counts = () =>
-    [...dom.root.querySelectorAll('section[data-k2-part="Section"]')].map((section) => section.querySelector(".k2-sh-count")?.textContent);
+  const counts = () => sectionsNow().map((section) => section.querySelector("h3 em")?.textContent);
   expect(counts()).toEqual(["57", "0"]);
   dispose!();
   dispose = undefined;

@@ -3,30 +3,49 @@ import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import type { DateContext } from "@k2b/stdlib";
 import { parsePinnedSpaceIds, parseRecentSpaceIds } from "../frontend/[id]/_components/settings/SpaceSettingsStore";
 import { SIDEBAR_SPACES, type SpacesSidebarData } from "../frontend/[id]/_components/sidebar/spaces-navigation";
-import type { OverviewView, OverviewWork, SpacePulse } from "../overview-contracts";
+import type { OverviewView, OverviewWork } from "../overview-contracts";
 import { spacesService } from "./index";
-import { dashboardSnapshot, listMyTasks } from "./items";
+import { dashboardSnapshot, listMyTasks, type WorkKinds } from "./items";
 import { listReachableSpaceIds, type ReachableSpaceIds, reachableIdsForSql } from "./reach";
 
+/** Rows per page of each view's list; For me keeps the PWA's whole first page. */
+const OVERVIEW_PAGE: Record<OverviewView, number> = { mine: 100, today: 30, upcoming: 30 };
 /**
- * Both SSR and view navigation use the same permission-filtered reads and limits. `day` also reads what counts today
- * (the agenda, the next entry, the overdue count) for the web overview's first row; the PWA does not ask for it.
+ * Both SSR and view navigation use the same permission-filtered reads and limits. `day` also says when the day was read and
+ * how many assigned tasks are overdue, for the web overview's groups; the PWA does not ask for it.
+ * A view lists one bounded page; `nextOffset` names the next one while the view's count holds more rows, so a tab
+ * lists exactly what it counts once every page is loaded.
  */
 export async function loadOverviewWork(params: {
   userId: string;
   view: OverviewView;
+  /** Tasks only (the PWA's My tasks, the default), or the reader's work with their events (For me on the web). */
+  kinds?: WorkKinds;
   dateConfig: DateContext;
+  /** Only with the first page: a later page carries the rows alone. */
   day?: { now: Date };
+  /** Skip this many rows of the view's list. */
+  offset?: number;
   /** The ids of the Spaces the person reaches, when the request resolved them already. */
   spaceIds?: ReachableSpaceIds;
 }): Promise<OverviewWork> {
   const spaceIds = params.spaceIds ?? (await listReachableSpaceIds({ type: "user", userId: params.userId }));
-  // The agenda is the Today view's statement; the day adds it to the other views and asks for the next entry.
-  const dashboardView = params.day ? (params.view === "upcoming" ? undefined : "today") : params.view === "mine" ? "counts" : params.view;
+  const day = params.offset ? undefined : params.day;
+  const offset = params.offset ?? 0;
+  const limit = OVERVIEW_PAGE[params.view];
+  // The overdue count of the day comes with the counts, so the day adds no read.
+  const dashboardView = params.view === "mine" ? "counts" : params.view;
   const [dashboard, mine, writable] = await Promise.all([
-    dashboardSnapshot({ ...params, spaceIds, view: dashboardView, todoLimit: 30, nextAfter: params.day?.now }),
+    dashboardSnapshot({
+      ...params,
+      spaceIds,
+      view: dashboardView,
+      todoLimit: OVERVIEW_PAGE.upcoming,
+      eventLimit: limit,
+      offset,
+    }),
     params.view === "mine"
-      ? listMyTasks({ userId: params.userId, limit: 100, dateConfig: params.dateConfig, spaceIds })
+      ? listMyTasks({ userId: params.userId, kinds: params.kinds, limit, offset, dateConfig: params.dateConfig, spaceIds })
       : Promise.resolve([]),
     // The same permission check as a change through the API, read once for every row.
     spacesService.space
@@ -34,44 +53,41 @@ export async function loadOverviewWork(params: {
       .then((page) => new Set(page.items.map((space) => space.id))),
   ]);
   const items = params.view === "mine" ? mine : params.view === "today" ? dashboard.events : dashboard.todos;
-  const row = (item: (typeof items)[number] | (typeof dashboard.events)[number]) => ({
+  const row = (item: (typeof items)[number]) => ({
     shortId: item.shortId,
     spaceShortId: item.spaceShortId,
     spaceName: item.spaceName,
     spaceColor: item.spaceColor,
     title: item.title,
     priority: item.priority,
-    startsAt: "startsAt" in item ? item.startsAt : null,
-    endsAt: "endsAt" in item ? item.endsAt : null,
+    startsAt: item.startsAt,
+    endsAt: item.endsAt,
     deadline: item.deadline,
     deadlineAllDay: item.deadlineAllDay,
     canWrite: writable.has(item.spaceId),
+    status: item.status,
+    assigned: item.people,
+    assignedCount: item.peopleCount,
+    ...(item.location ? { place: item.location } : {}),
+    ...(item.tags.length ? { tagNames: item.tags } : {}),
+    ...(item.claim ? { claimed: item.claim.by ? { id: item.claim.id, by: item.claim.by } : { id: item.claim.id } } : {}),
   });
+  const counts = { mine: dashboard.assignedToMeCount, today: dashboard.todayCount, upcoming: dashboard.upcomingCount };
+  const end = offset + items.length;
   return {
     view: params.view,
-    counts: { mine: dashboard.assignedToMeCount, today: dashboard.todayCount, upcoming: dashboard.upcomingCount },
+    counts,
     items: items.map(row),
-    ...(params.day
+    nextOffset: items.length === limit && end < counts[params.view] ? end : null,
+    ...(day
       ? {
           day: {
-            at: params.day.now.toISOString(),
-            agenda: dashboard.events.map(row),
-            next: dashboard.next ? row(dashboard.next) : null,
+            at: day.now.toISOString(),
             overdue: dashboard.assignedOverdueCount,
-            done: dashboard.myDoneByDay,
           },
         }
       : {}),
   };
-}
-
-/**
- * The pulse of one Space for its reader: the overview's aggregate statement limited to the Space, so it keeps the
- * grants of that Space in the same statement (a Space the reader cannot reach counts nothing) and costs one bounded read.
- */
-export async function loadSpacePulse(params: { userId: string; spaceId: string; dateConfig?: DateContext }): Promise<SpacePulse> {
-  const snapshot = await dashboardSnapshot({ ...params, view: "counts", todoLimit: 0 });
-  return { done: snapshot.doneByDay, overdue: snapshot.overdueCount, unassigned: snapshot.unassignedCount };
 }
 
 /** The counts of the overview's views alone, for a line about the reader's work, such as the Cloud app's Start. */
@@ -161,9 +177,15 @@ export async function loadSpacesSidebar(params: {
   const [listed, myWorkCount] = await Promise.all([
     readSidebarSpaces({ spaceIds, named, limit: params.complete ? null : SIDEBAR_SPACES }),
     params.myWorkCount ??
-      dashboardSnapshot({ userId: params.userId, dateConfig: params.dateConfig, view: "counts", todoLimit: 0, spaceIds }).then(
-        (snapshot) => snapshot.assignedToMeCount,
-      ),
+      // The sidebar is the web's: its "My work" counts what For me lists there, events included.
+      dashboardSnapshot({
+        userId: params.userId,
+        dateConfig: params.dateConfig,
+        view: "counts",
+        todoLimit: 0,
+        spaceIds,
+        kinds: "work",
+      }).then((snapshot) => snapshot.assignedToMeCount),
   ]);
   return { spaces: listed.spaces, unlistedSpaceCount: listed.unlisted, pinnedSpaceIds, recentSpaceIds, myWorkCount };
 }

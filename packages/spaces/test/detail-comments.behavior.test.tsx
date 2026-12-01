@@ -8,7 +8,7 @@ const now = "2026-09-07T10:00:00.000Z";
 const item: SpaceItem = {
   id: "Item01",
   spaceId: "Space1",
-  columnId: null,
+  columnId: "Col001",
   title: "Planning",
   description: null,
   location: null,
@@ -17,6 +17,7 @@ const item: SpaceItem = {
   endsAt: null,
   allDay: false,
   deadline: null,
+  deadlineAllDay: false,
   estimatedDurationMinutes: null,
   activeBlockerCount: 0,
   priority: null,
@@ -109,7 +110,7 @@ describe("Spaces live detail comments", () => {
     const composer = dom.root.querySelector<HTMLTextAreaElement>("textarea")!;
     expect(composer).not.toBeNull();
     composer.value = "Unsent draft";
-    composer.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    composer.dispatchEvent(new Event("input", { bubbles: true }));
     composer.focus();
     const earlier = [...dom.root.querySelectorAll("button")].find((button) => button.textContent?.includes("Load earlier comments"))!;
     earlier.click();

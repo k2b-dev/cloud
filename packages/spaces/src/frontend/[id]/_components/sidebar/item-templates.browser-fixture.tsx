@@ -42,7 +42,6 @@ export default function ItemTemplatesFixture(props: Props) {
         }}
         people={[]}
         mailIntegrationAvailable={false}
-        pulse={{ done: Array(14).fill(0), overdue: 0, unassigned: 0 }}
         dateConfig={props.dateConfig}
         state={{
           kind: "ok",
@@ -66,7 +65,6 @@ export default function ItemTemplatesFixture(props: Props) {
           calendarFilter: { type: "all", assignedTo: "all", priorities: [], columnIds: [], tagIds: [], colorBy: "tag" },
           calendarRange: { from: "2026-09-28T00:00:00.000Z", to: "2026-11-02T00:00:00.000Z" },
           calendarItems: [],
-          calendarWeather: {},
           calendarTray: null,
           selectedItemDetail: null,
           wormholes: [],

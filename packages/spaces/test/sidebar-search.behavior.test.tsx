@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
+import { toWorkPage } from "../src/frontend/overview-rows";
 
 // Thirty invented Spaces as the server lists them, by name: "Space 01" … "Space 30".
 const spaces = Array.from({ length: 30 }, (_, index) => {
@@ -29,7 +30,7 @@ describe("Spaces sidebar", () => {
           initialPinnedSpaceIds: ["Spc029"],
           recentSpaceIds: ["Spc030"],
           unlistedSpaceCount: 0,
-          initialWork: { view: "mine", items: [], counts: { mine: 0, today: 0, upcoming: 0 } },
+          initialWork: toWorkPage({ view: "mine", items: [], counts: { mine: 0, today: 0, upcoming: 0 }, nextOffset: null }),
           initialActivity: { items: [], nextCursor: null },
           initialActivityError: null,
           dateConfig: { locale: "en", timeZone: "Europe/Berlin", firstDayOfWeek: 1 },
@@ -48,16 +49,10 @@ describe("Spaces sidebar", () => {
       // The open counts stay beside each Space.
       expect(nav.querySelector('a[href="/app/spaces/Spc029"]')?.textContent).toContain("28");
 
-      const search = nav.querySelector<HTMLInputElement>('input[type="search"]')!;
-      expect(search.getAttribute("aria-label") ?? search.labels?.[0]?.textContent).toContain("Find a Space");
-      search.value = "space 25";
-      search.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
-      expect(spaceLinks()).toEqual(["/app/spaces/Spc025"]);
-      expect(nav.textContent).not.toContain("more");
-
-      search.value = "";
-      search.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
-      expect(spaceLinks()).toHaveLength(20);
+      // A Space beyond them is one search away (the sidebar's "Search Spaces" and "+10 more"; the search lists a Space
+      // whose name is the words first): the sidebar holds no filter field of its own since the head rule (29.11.).
+      expect(nav.querySelector('input[type="search"]')).toBeNull();
+      expect([...nav.querySelectorAll(".k2-ni")].some((entry) => entry.textContent?.trim() === "Search Spaces")).toBe(true);
     } finally {
       dispose();
       dom.cleanup();
@@ -66,7 +61,7 @@ describe("Spaces sidebar", () => {
     }
   });
 
-  test("holds no search with fewer than eight Spaces", async () => {
+  test('seven Spaces show whole, with no filter field and no "+n more"', async () => {
     const dom = createDomTestHarness();
     const previousCss = Object.getOwnPropertyDescriptor(globalThis, "CSS");
     Object.defineProperty(globalThis, "CSS", { configurable: true, value: dom.window.CSS });
@@ -80,7 +75,7 @@ describe("Spaces sidebar", () => {
           initialPinnedSpaceIds: [],
           recentSpaceIds: [],
           unlistedSpaceCount: 0,
-          initialWork: { view: "mine", items: [], counts: { mine: 0, today: 0, upcoming: 0 } },
+          initialWork: toWorkPage({ view: "mine", items: [], counts: { mine: 0, today: 0, upcoming: 0 }, nextOffset: null }),
           initialActivity: { items: [], nextCursor: null },
           initialActivityError: null,
           dateConfig: { locale: "en", timeZone: "Europe/Berlin", firstDayOfWeek: 1 },

@@ -10,7 +10,7 @@ const userId = "33333333-3333-4333-8333-333333333333";
 const item: SpaceItem = {
   id: "Item01",
   spaceId: "Space1",
-  columnId: null,
+  columnId: "Col001",
   title: "Publish release",
   description: null,
   location: null,
@@ -19,6 +19,7 @@ const item: SpaceItem = {
   endsAt: null,
   allDay: false,
   deadline: null,
+  deadlineAllDay: false,
   estimatedDurationMinutes: null,
   activeBlockerCount: 4,
   priority: "medium",
@@ -84,8 +85,7 @@ describe("Spaces detail planning rows", () => {
     const dom = createDomTestHarness();
     dom.root.className = "k2b-ui";
     const dispose = await mount(dom, { canWrite: false });
-    const titles = () =>
-      Array.from(dom.root.querySelectorAll('section[aria-label="Blocked by"] .k2-row-title'), (title) => title.textContent);
+    const titles = () => Array.from(dom.root.querySelectorAll('section[aria-label="Blocked by"] .it-nm'), (title) => title.textContent);
 
     expect(titles()).toEqual(["Step 1", "Step 2", "Step 3"]);
     const toggle = Array.from(dom.root.querySelectorAll<HTMLButtonElement>('section[aria-label="Blocked by"] button')).find(
@@ -119,7 +119,8 @@ describe("Spaces detail planning rows", () => {
   });
 
   test("an editor sees empty tags, priority and estimate as places to set them; a reader sees no empty rows", async () => {
-    const labels = (dom: DomTestHarness) => Array.from(dom.root.querySelectorAll(".k2-fact-pair > dt"), (label) => label.textContent);
+    // the properties as the frame's label column (item.port.css)
+    const labels = (dom: DomTestHarness) => Array.from(dom.root.querySelectorAll(".it-fl > dt"), (label) => label.textContent);
     const empty = { priority: null, tags: [], estimatedDurationMinutes: null };
     const editor = createDomTestHarness();
     editor.root.className = "k2b-ui";
@@ -158,8 +159,9 @@ describe("Spaces detail planning rows", () => {
     const dispose = await mount(dom, {
       item: { startsAt: "2026-09-28T09:00:00.000Z", endsAt: "2026-09-28T10:00:00.000Z", priority: null },
     });
-    expect(Array.from(dom.root.querySelectorAll(".k2-fact-pair > dt"), (label) => label.textContent)).toContain("Participants");
-    const picker = Array.from(dom.root.querySelectorAll<HTMLButtonElement>(".k2-fact-pair button")).find(
+    // the key facts stand in the open item's identity head (item.port.css)
+    expect(Array.from(dom.root.querySelectorAll(".it-dfacts dt"), (label) => label.textContent)).toContain("Participants");
+    const picker = Array.from(dom.root.querySelectorAll<HTMLButtonElement>(".it-dfacts button")).find(
       (button) => button.textContent?.trim() === "Nobody",
     )!;
     picker.click();

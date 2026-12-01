@@ -150,6 +150,7 @@ const serverBody = (locale: "en" | "de", href: string, items: CalendarItem[]) =>
       createComponent(CalendarFixture, {
         locale,
         spaceId: "Space1",
+        spaceColor: "#15803d",
         baseUrl: href,
         columns,
         tags,
@@ -157,7 +158,6 @@ const serverBody = (locale: "en" | "de", href: string, items: CalendarItem[]) =>
           ...route,
           range: calendarWindow(route.view === "year" ? "month" : route.view, new Date(route.date), dateConfig),
           items,
-          weather: {},
           tray: null,
         },
         selectedItemId: "",
@@ -212,7 +212,7 @@ beforeAll(async () => {
           url.searchParams.get("from") && url.searchParams.get("to")
             ? { from: url.searchParams.get("from")!, to: url.searchParams.get("to")! }
             : range;
-        return Response.json({ kind: "calendar", ...route, range: requested, items: data.items, weather: {}, tray: null });
+        return Response.json({ kind: "calendar", ...route, range: requested, items: data.items, tray: null });
       }
       if (url.pathname === "/api/spaces/Space1/items" && request.method === "POST") {
         const body = (await request.json()) as Record<string, unknown>;
@@ -276,13 +276,15 @@ const open = async (
   await page.goto(`${server.url}${(options.href ?? monthHref()).slice(1)}`);
   await page.evaluate(() => window.document.fonts.ready);
   await page.waitForFunction(
-    () => Boolean((document.querySelector("[data-calendar-event]") as { $$click?: unknown } | null)?.$$click),
+    // on a phone the compact month and its agenda stand in for the grid, and carry no event element of their own
+    () => Boolean((document.querySelector("[data-calendar-event], .sp-cal-phone") as { $$click?: unknown } | null)?.$$click),
     undefined,
     { timeout: 15_000 },
   );
   await page.waitForFunction(() => {
     const grid = document.querySelector(".k2b-calendar-month[data-continuous]");
-    return !grid || grid.scrollTop > 0;
+    // on a phone the compact month and the agenda stand in for the grid, which is hidden (mockup v7)
+    return !grid || grid.getClientRects().length === 0 || grid.scrollTop > 0;
   });
   return page;
 };
@@ -307,9 +309,11 @@ const box = async (page: Page, selector: string): Promise<Box> => {
  */
 const filterBarLines = (page: Page) =>
   page.evaluate(() => {
-    const bar = document.querySelector('[data-k2-part="FilterBar"]')!.getBoundingClientRect();
-    const flow = document.querySelector('[data-k2-part="FilterBar"] .k2-fbar-flow')!.getBoundingClientRect();
-    const tail = document.querySelector('[data-k2-part="FilterBar"] .k2-fbar-tail')?.getBoundingClientRect();
+    const element = document.querySelector('[data-k2-part="FilterBar"]')!;
+    const bar = element.getBoundingClientRect();
+    // The bar's two blocks: the statements with "+ Filter", then (with `data-tail`) its end; its buttons stand apart.
+    const flow = element.querySelector('[data-slot="statements"]')!.getBoundingClientRect();
+    const tail = element.hasAttribute("data-tail") ? element.querySelector('[data-slot="end"]')?.getBoundingClientRect() : undefined;
     const endBelow = tail !== undefined && tail.height > 0 && tail.top >= flow.bottom;
     return {
       oneRowOrEndBelow: bar.height <= 56 || (endBelow && flow.height <= 36),
@@ -317,6 +321,24 @@ const filterBarLines = (page: Page) =>
     };
   });
 const day = (key: string) => `[data-calendar-day-key="${key}"]`;
+/** The period title of the calendar's toolbar as it shows: its words and whether all of them fit. */
+const periodTitle = (page: Page) =>
+  page.evaluate(() => {
+    // the phone's own title for the month and the week, else the calendar's
+    const title = [...document.querySelectorAll<HTMLElement>(".sp-cal-ptitle, .k2b-calendar-header__title > span")].find(
+      (element) => element.clientWidth > 0,
+    );
+    return { text: title?.textContent ?? null, whole: Boolean(title && title.scrollWidth <= title.clientWidth + 0.5) };
+  });
+/** The page's view menu ("Month ▾", mockup v7) in the calendar's toolbar row: chooses a view. */
+const chooseView = async (page: Page, name: string) => {
+  // English only: the colour choice beside it is named "Tag (color by)"; "Tag" is also German for Day
+  await page
+    .locator(".k2b-calendar-header")
+    .getByRole("button", { name: /^(Day|Week|Month|Year)$/ })
+    .click();
+  await page.locator('[data-k2-part="Menu"]').getByText(name, { exact: true }).click();
+};
 /** A point in the empty lower part of a day cell, below its bars. */
 const emptyPoint = async (page: Page, key: string) => {
   const cell = await box(page, day(key));
@@ -366,16 +388,27 @@ const cellBox = async (page: Page, key: string) => {
   return { left: cell.x, right: cell.x + cell.width, top: cell.y, bottom: cell.y + cell.height };
 };
 /** How many entries of a day the grid draws, and the count its "+N" shows. */
-const dayOverflow = (page: Page, key: string) =>
-  page.evaluate((dayKey) => {
-    const cell = document.querySelector<HTMLElement>(`[data-calendar-day-key="${dayKey}"]`)!;
-    const more = cell.querySelector<HTMLElement>(".k2b-calendar-month__more");
-    return {
-      drawn: cell.querySelectorAll(".k2b-calendar-month__segment").length,
-      more: more ? Number(/\d+/.exec(more.getAttribute("aria-label") ?? "")?.[0]) : 0,
-      label: more?.getAttribute("aria-label") ?? null,
-    };
-  }, key);
+/**
+ * What a day shows: the entries drawn, and "+N" with the name a screen reader hears. The month plans every row count
+ * on the server and the cell's height picks one, so a day holds pieces for other row counts that are not drawn.
+ */
+const dayOverflow = async (page: Page, key: string) => {
+  const cell = page.locator(`[data-calendar-day-key="${key}"]`);
+  const drawn = await cell.locator(".k2b-calendar-month__segment:visible").count();
+  const more = cell.locator(".k2b-calendar-month__more:visible");
+  if ((await more.count()) === 0) return { drawn, more: 0, label: null };
+  const label = /button "([^"]*)"/.exec(await more.ariaSnapshot())?.[1] ?? null;
+  return { drawn, more: label ? Number(/\d+/.exec(label)?.[0]) : 0, label };
+};
+/** Whether a day draws "+N" at its row count, and whether it draws none. */
+const drawsMore = (dayKey: string) =>
+  Array.from(document.querySelectorAll(`[data-calendar-day-key="${dayKey}"] .k2b-calendar-month__more`)).some(
+    (more) => more.getClientRects().length > 0,
+  );
+const drawsNoMore = (dayKey: string) =>
+  Array.from(document.querySelectorAll(`[data-calendar-day-key="${dayKey}"] .k2b-calendar-month__more`)).every(
+    (more) => more.getClientRects().length === 0,
+  );
 /** The week heights, day widths, misplaced week keys, and the continuous track's height against its declared weeks. */
 const gridShape = (page: Page) =>
   page.evaluate(() => {
@@ -448,11 +481,9 @@ const quickCreateWhen = (page: Page) =>
 const menuEntries = (page: Page) => page.locator(".k2b-context-menu[role='menu']").getByRole("menuitem").allTextContents();
 /** The page's one row under the head: the filters, then the count and the colour choice at its end. */
 const filterBar = (page: Page) => page.locator('[data-k2-part="FilterBar"]');
-const pageHead = (page: Page) => page.locator('[data-k2-workspace] > .k2-ws-main > [data-slot="head"]');
-/** New event in the page head opens its menu; Blank event opens the full dialog. */
+/** New event at the top of the sidebar (head rule, #4636) opens the full dialog for a blank event. */
 const newBlankEvent = async (page: Page) => {
-  await pageHead(page).getByRole("button", { name: "New event" }).click();
-  await page.getByRole("menuitem", { name: /^Blank event/ }).click();
+  await page.locator('[data-k2-part="Nav"] [aria-label="New event"]').click();
 };
 /** What the dialog says and holds: its text and the values of its fields, where the v2 form keeps its dates. */
 const dialogWhen = (dialog: ReturnType<Page["getByRole"]>) =>
@@ -460,17 +491,28 @@ const dialogWhen = (dialog: ReturnType<Page["getByRole"]>) =>
     (element) =>
       `${element.textContent ?? ""} ${Array.from(element.querySelectorAll<HTMLInputElement>("input"), (input) => input.value).join(" ")}`,
   );
+/** The bar's "+ Filter", which adds a filter. */
+const addFilter = (page: Page) => filterBar(page).getByRole("button", { name: "Filter", exact: true });
+/** The bar's count of what the calendar shows, as the page says it in English. */
+const COUNT = /^\d+ entr(y|ies)$|^Nothing planned$/;
 /** The boxes of the bar's visible controls and its count, rounded, to show that nothing in it moved. */
 const barControls = (page: Page) =>
-  filterBar(page).evaluate((bar) =>
-    Array.from(bar.querySelectorAll<HTMLElement>("button, .k2-fbar-results"))
-      .filter((element) => element.getClientRects().length > 0)
-      .map((element) => {
-        const rect = element.getBoundingClientRect();
-        // A symbol button, such as the colour choice, is named by its label.
-        const name = element.textContent?.trim() || element.getAttribute("aria-label") || "";
-        return { name, x: Math.round(rect.left), y: Math.round(rect.top), width: Math.round(rect.width) };
-      }),
+  filterBar(page).evaluate(
+    (bar, count) =>
+      Array.from(bar.querySelectorAll<HTMLElement>("button, span"))
+        .filter(
+          (element) =>
+            element.getClientRects().length > 0 &&
+            (element.localName === "button" ||
+              (element.children.length === 0 && new RegExp(count).test(element.textContent?.trim() ?? ""))),
+        )
+        .map((element) => {
+          const rect = element.getBoundingClientRect();
+          // A symbol button, such as the colour choice, is named by its label.
+          const name = element.textContent?.trim() || element.getAttribute("aria-label") || "";
+          return { name, x: Math.round(rect.left), y: Math.round(rect.top), width: Math.round(rect.width) };
+        }),
+    COUNT.source,
   );
 /** Controls of the bar and of the calendar's own header that reach past either one's edges. */
 const overflowing = (page: Page) =>
@@ -550,14 +592,14 @@ describe(`Spaces month view in ${browserName}`, () => {
       await page.keyboard.press("Escape");
       await scrollWeek(page, "2026-10-19");
       // Oct 19 through Nov 22 paint the trip, recap, and autumn break from the fixture.
-      await filterBar(page).getByText("3 shown", { exact: true }).waitFor();
+      await page.waitForFunction((text) => document.querySelector('[data-k2-part="FilterBar"]')?.textContent?.includes(text), "3 entries");
       await page.waitForURL(/cd=2026-11-01/);
       await shoot(page, "month-midscroll-en");
       await settled(page);
       expect(await page.locator(day("2026-10-16")).getAttribute("aria-selected")).toBe("true");
       await scrollWeek(page, "2026-11-02");
       // Nov 2 through Dec 6 contain only the last two days of the autumn break.
-      await filterBar(page).getByText("1 shown", { exact: true }).waitFor();
+      await page.waitForFunction((text) => document.querySelector('[data-k2-part="FilterBar"]')?.textContent?.includes(text), "1 entry");
       await clickDay(page, "2026-11-03");
       await page.waitForURL(/cd=2026-11-03/);
       await page.keyboard.press("Escape");
@@ -571,21 +613,23 @@ describe(`Spaces month view in ${browserName}`, () => {
     }
   }, 60_000);
 
-  test("phone at 390px scrolls uniform weeks, follows the title, and selects by tapping", async () => {
+  test("phone at 390px shows the compact month with dots and the chosen day's agenda; a day opens by a tap", async () => {
     const page = await open(phone);
     try {
-      await scrollWeek(page, "2026-11-02");
-      await page.waitForURL(/cd=2026-11-01/);
-      expect(await page.locator(".k2b-calendar-header__title > span").first().textContent()).toBe("November 2026");
-      await shoot(page, "phone-390-en-november");
-      const point = await emptyPoint(page, "2026-11-09");
-      await page.touchscreen.tap(point.x, point.y);
-      await page.waitForURL(/cd=2026-11-09/);
-      expect(await page.locator(day("2026-11-09")).getAttribute("aria-selected")).toBe("true");
-      await settled(page);
-      const row = await box(page, '[data-week-key="2026-11-09"]');
-      const viewport = await box(page, ".k2b-calendar-month");
-      expect(Math.abs(row.height * 5 + 32 - viewport.height)).toBeLessThanOrEqual(5);
+      // The approved mockup v7 ("Phone"): the toolbar reads "Today ‹ › October 2026" whole, with the view and the filter
+      // as named symbols beside it; then six weeks of day links with dots, then the agenda in My work's rows.
+      expect(await periodTitle(page)).toEqual({ text: "October 2026", whole: true });
+      await page.locator(".k2b-calendar-header").getByRole("button", { name: "Calendar view: Month" }).waitFor();
+      await page.locator(".k2b-calendar-month").waitFor({ state: "hidden" });
+      const days = page.locator(".sp-cal-phone .sp-cal-pd");
+      expect(await days.count()).toBe(42);
+      expect(await page.locator('.sp-cal-phone .sp-cal-pd[aria-current="date"]').count()).toBe(1);
+      await shoot(page, "phone-390-en-compact-month");
+      await page.locator('.sp-cal-phone .sp-cal-pd[href*="cd=2026-10-16"]').tap();
+      await page.waitForURL(/cd=2026-10-16/);
+      expect(await page.locator('.sp-cal-phone .sp-cal-pd[aria-current="date"]').getAttribute("href")).toContain("cd=2026-10-16");
+      await page.locator(".sp-cal-phone .xp-gh").first().waitFor();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
     } finally {
       await page.context().close();
     }
@@ -606,9 +650,9 @@ describe(`Spaces month view in ${browserName}`, () => {
       expect(bar.y).toBeGreaterThanOrEqual(header.y);
       expect(bar.y + bar.height).toBeLessThanOrEqual(header.y + header.height);
       expect(bar.height).toBeLessThanOrEqual(56);
-      expect(await filterBar(page).locator(".k2-fbar-results").textContent()).toBe("13 shown");
+      expect(await filterBar(page).getByText(COUNT).textContent()).toBe("13 entries");
       // A filter stands in the bar as a statement; the bar keeps its one row.
-      await page.locator('[data-k2-part="FilterBar"] .k2-fbar-add button').click();
+      await addFilter(page).click();
       await page.getByRole("menuitem", { name: "Priority" }).click();
       await page.getByRole("option", { name: "High", exact: true }).click();
       await page.waitForURL(/cpriority=high/);
@@ -617,15 +661,23 @@ describe(`Spaces month view in ${browserName}`, () => {
       await settle(page);
       // One row: the statement, "+ Filter", the count and the colour choice share their vertical middle.
       const before = await barControls(page);
-      expect(before.map((control) => control.name)).toEqual(expect.arrayContaining(["Filter", "Color by: Tag"]));
-      const middles = await filterBar(page).evaluate((element) =>
-        Array.from(
-          element.querySelectorAll<HTMLElement>(".k2-stmt, .k2-fbar-add button, .k2-fbar-results, .k2-fbar-tail button"),
-          (part) => {
-            const rect = part.getBoundingClientRect();
-            return Math.round(rect.top + rect.height / 2);
-          },
-        ),
+      expect(before.map((control) => control.name)).toEqual(expect.arrayContaining(["Filter", "Tag (color by)"]));
+      // The statements, the visible buttons beside them and the count.
+      const middles = await filterBar(page).evaluate(
+        (element, count) =>
+          Array.from(element.querySelectorAll<HTMLElement>(".k2-stmt, button, span"))
+            .filter((part) =>
+              part.matches(".k2-stmt")
+                ? true
+                : part.getClientRects().length > 0 &&
+                  part.closest(".k2-stmt") === null &&
+                  (part.localName === "button" || (part.children.length === 0 && new RegExp(count).test(part.textContent?.trim() ?? ""))),
+            )
+            .map((part) => {
+              const rect = part.getBoundingClientRect();
+              return Math.round(rect.top + rect.height / 2);
+            }),
+        COUNT.source,
       );
       expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(2);
       expect((await box(page, '[data-k2-part="FilterBar"]')).height).toBe(bar.height);
@@ -636,7 +688,8 @@ describe(`Spaces month view in ${browserName}`, () => {
       };
       const title = await middle(".k2b-calendar-header__title");
       expect(Math.abs((await middle(".k2b-calendar-header__today")) - title)).toBeLessThanOrEqual(2);
-      expect(Math.abs((await middle('[data-k2-part="FilterBar"] .k2-fbar-add button')) - title)).toBeLessThanOrEqual(2);
+      const add = (await addFilter(page).boundingBox())!;
+      expect(Math.abs(Math.round(add.y + add.height / 2) - title)).toBeLessThanOrEqual(2);
       expect(header.height).toBeLessThanOrEqual(72);
 
       // Months with titles of other widths move nothing in the bar; only its count follows the shown days.
@@ -652,8 +705,8 @@ describe(`Spaces month view in ${browserName}`, () => {
         await settle(page);
         const after = await barControls(page);
         // The count, or "Nothing planned" for a month without entries, is the one part that follows the shown days.
-        expect(after.filter((control) => !/shown$|^Nothing planned$/.test(control.name ?? ""))).toEqual(
-          before.filter((control) => !/shown$|^Nothing planned$/.test(control.name ?? "")),
+        expect(after.filter((control) => !/entr(y|ies)$|^Nothing planned$/.test(control.name ?? ""))).toEqual(
+          before.filter((control) => !/entr(y|ies)$|^Nothing planned$/.test(control.name ?? "")),
         );
       }
     } finally {
@@ -785,7 +838,7 @@ describe(`Spaces month view in ${browserName}`, () => {
 
       // The selection stays with the month: after the week view and back, New event creates on the shown date.
       expect(await selectedDays(page)).toEqual(["2026-10-21"]);
-      await page.locator(".k2b-calendar-view-switcher").getByRole("radio", { name: "Week" }).click();
+      await chooseView(page, "Week");
       // The week opens at the week of the selected day, and the URL follows the first day it shows a moment later,
       // so the switch's own cd=2026-10-21 lasts only until then and is no state to wait for.
       await page.waitForURL(/cv=week&cd=2026-10-19/);
@@ -794,7 +847,7 @@ describe(`Spaces month view in ${browserName}`, () => {
         await page.locator('.k2b-calendar-header__nav-button[aria-label="Next"]').click();
         await page.waitForURL(new RegExp(`cd=${date}`));
       }
-      await page.locator(".k2b-calendar-view-switcher").getByRole("radio", { name: "Month" }).click();
+      await chooseView(page, "Month");
       // The month keeps the day the week showed first, so New event creates there instead of on the 1st.
       await page.waitForURL(/cv=month&cd=2026-11-02/);
       await page.locator(day("2026-11-02")).waitFor();
@@ -1043,13 +1096,25 @@ describe(`Spaces month view in ${browserName}`, () => {
     }
   }, 60_000);
 
+  test("desktop: the view is a quiet value menu that keeps the width of its longest view", async () => {
+    const page = await open(desktop);
+    try {
+      const width = async () => (await page.locator(".sp-cal-view.sp-cal-wide").boundingBox())!.width;
+      const month = await width();
+      expect(await page.locator(".k2b-calendar-header").getByRole("button", { name: "Month", exact: true }).count()).toBe(1);
+      await chooseView(page, "Day");
+      await page.waitForURL(/cv=day/);
+      await page.locator(".k2b-calendar-header").getByRole("button", { name: "Day", exact: true }).waitFor();
+      expect(await width()).toBe(month);
+    } finally {
+      await page.context().close();
+    }
+  }, 60_000);
+
   test("desktop: the views open at the selected day, the week number opens its week, and Page Down aligns the next month with the keys", async () => {
     const page = await open(desktop);
     try {
       await clickDay(page, "2026-10-16");
-      const viewHref = (name: string) => page.locator(".k2b-calendar-view-switcher").getByRole("radio", { name }).getAttribute("href");
-      expect(await viewHref("Day")).toContain("cv=day&cd=2026-10-16");
-      expect(await viewHref("Week")).toContain("cv=week&cd=2026-10-16");
       expect(await page.locator('[data-week-key="2026-09-28"] .k2b-calendar-month__week-link').getAttribute("aria-label")).toBe(
         "Week 40, open week",
       );
@@ -1079,6 +1144,11 @@ describe(`Spaces month view in ${browserName}`, () => {
       await page.waitForFunction(
         () => document.querySelector("[aria-selected='true']")?.getAttribute("data-calendar-day-key") === "2026-09-30",
       );
+      // The page's view menu opens another view at the selected day.
+      await clickDay(page, "2026-09-16");
+      await page.keyboard.press("Escape");
+      await chooseView(page, "Day");
+      await page.waitForURL(/cv=day&cd=2026-09-16/);
     } finally {
       await page.context().close();
     }
@@ -1117,11 +1187,7 @@ describe(`Spaces month view in ${browserName}`, () => {
       expect(autumn[0]!.label).toBe("Autumn break, October 29 to November 3");
       expect(await hints(page, "Break1")).toEqual([["end:until Nov 3"], ["start:from 29"]]);
 
-      // Narrow days drop a hint that leaves the title no room; the accessible name keeps the range.
-      await page.setViewportSize({ width: 400, height: 900 });
-      await page.waitForFunction(() => document.querySelectorAll('[data-space-item-id="Setup1"] .k2b-calendar-event__hint').length < 2);
-      expect(await hints(page, "Setup1")).toEqual([["end:until 13"], []]);
-
+      // (Narrow days that drop a hint are a phone's; there the compact month stands in for the grid, mockup v7.)
       await page.setViewportSize({ width: 1440, height: 900 });
       viewRequests.length = 0;
       await page.locator('.k2b-calendar-header__nav-button[aria-label="Next"]').click();
@@ -1156,11 +1222,15 @@ describe(`Spaces month view in ${browserName}`, () => {
       expect(shape.trackHeight).toBe(shape.weeksHeight);
       expect(shape.columns).toHaveLength(7);
 
-      await page.setViewportSize({ width: 1440, height: 640 });
-      await page.waitForFunction(() => {
+      // Six rows at their least height of 5rem.
+      await page.setViewportSize({ width: 1440, height: 560 });
+      await page.waitForFunction((drawn) => {
         const cell = document.querySelector('[data-calendar-day-key="2026-10-15"]')!;
-        return cell.querySelectorAll(".k2b-calendar-month__segment").length < 4;
-      });
+        return (
+          Array.from(cell.querySelectorAll(".k2b-calendar-month__segment")).filter((segment) => segment.getClientRects().length > 0)
+            .length < drawn
+        );
+      }, counts.drawn);
       const small = await dayOverflow(page, "2026-10-15");
       expect(small.drawn).toBeLessThan(counts.drawn);
       expect(small.drawn + small.more).toBe(6);
@@ -1171,12 +1241,14 @@ describe(`Spaces month view in ${browserName}`, () => {
       expect(smallShape.columns).toEqual(shape.columns);
 
       await page.setViewportSize({ width: 1440, height: 1300 });
-      await page.waitForFunction(() => !document.querySelector('[data-calendar-day-key="2026-10-15"] .k2b-calendar-month__more'));
+      await page.waitForFunction(drawsNoMore, "2026-10-15");
       expect(await dayOverflow(page, "2026-10-15")).toEqual({ drawn: 6, more: 0, label: null });
 
       await page.setViewportSize({ width: 1440, height: 900 });
-      await page.waitForFunction(() => Boolean(document.querySelector('[data-calendar-day-key="2026-10-15"] .k2b-calendar-month__more')));
-      await page.locator(`${day("2026-10-15")} .k2b-calendar-month__more`).click();
+      await page.waitForFunction(drawsMore, "2026-10-15");
+      // the stylesheet shows "+N" at once; the month finishes its own work after the resize before a click opens the list
+      await settled(page);
+      await page.locator(`${day("2026-10-15")} .k2b-calendar-month__more:visible`).click();
       await page.locator(openPopover).waitFor();
       expect(await popoverState(page)).toEqual({ kind: "day", quiet: false });
       const listed = await page
@@ -1205,9 +1277,11 @@ describe(`Spaces month view in ${browserName}`, () => {
     }
   }, 60_000);
 
-  test("phone in German: the filter bar is one line with its sheet, a tap selects, a second tap creates, and bars keep their titles", async () => {
+  test("phone in German: the filter bar is one line with its sheet, and the compact month stands below it", async () => {
     const page = await open(phone, { locale: "de" });
     try {
+      // The whole period title fits beside Today, the arrows and the symbols (mockup v7, "Phone").
+      expect(await periodTitle(page)).toEqual({ text: "Oktober 2026", whole: true });
       const parts = await page.evaluate(() =>
         Array.from(document.querySelector(".k2b-content-calendar")!.children, (child) => child.className.split(" ")[0]),
       );
@@ -1233,9 +1307,10 @@ describe(`Spaces month view in ${browserName}`, () => {
         const found = await box(page, selector);
         return Math.round(found.y + found.height / 2);
       };
-      const title = await middle(".k2b-calendar-header__title");
-      expect(Math.abs((await middle(".k2b-calendar-header__today")) - title)).toBeLessThanOrEqual(2);
-      expect(await page.locator(".k2-fab").getByText("Neuer Termin").isVisible()).toBe(true);
+      // The phone's own Today and title (the month's grid is not shown there) share the row.
+      const title = await middle(".sp-cal-ptitle");
+      expect(Math.abs((await middle(".sp-cal-ptoday")) - title)).toBeLessThanOrEqual(2);
+      expect(await page.locator('[data-k2-workspace] > .k2-btn[data-variant="primary"]').getByText("Neuer Termin").isVisible()).toBe(true);
       // Nothing in the calendar's header leaves it, and the page never scrolls sideways.
       const overflow = await page.evaluate(() => {
         const header = document.querySelector(".k2b-calendar-header")!.getBoundingClientRect();
@@ -1248,74 +1323,12 @@ describe(`Spaces month view in ${browserName}`, () => {
       expect(overflow).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
 
-      const url = page.url();
-      const point = await emptyPoint(page, "2026-10-16");
-      await page.touchscreen.tap(point.x, point.y);
-      await page.waitForFunction(
-        () => document.querySelector('[data-calendar-day-key="2026-10-16"]')?.getAttribute("aria-selected") === "true",
-      );
-      expect(page.url()).toBe(url);
-      // A tap only selects; the second tap on the selected day opens the quick create.
-      await settle(page);
-      expect(await popoverState(page)).toBeNull();
-      await page.waitForTimeout(400);
-      await page.touchscreen.tap(point.x, point.y);
-      await page.locator(openPopover).waitFor();
-      expect(await popoverState(page)).toEqual({ kind: "create", quiet: false });
-      expect(await quickCreateWhen(page)).toBe("Fr 16. Okt · 09:00–10:00");
-      const sheet = await box(page, openPopover);
-      expect(sheet.x).toBeGreaterThanOrEqual(8);
-      expect(sheet.x + sheet.width).toBeLessThanOrEqual(phone.width - 8);
-      await shoot(page, "phone-quick-create-de");
-      await page.keyboard.press("Escape");
-
-      const setup = await bars(page, "Setup1");
-      expect(setup.map(({ label, before, after }) => ({ label, before, after }))).toEqual([
-        { label: "Fair setup, 7. Oktober bis 13. Oktober", before: false, after: true },
-        { label: "Fair setup, 7. Oktober bis 13. Oktober", before: true, after: false },
-      ]);
-      expect((await hints(page, "Setup1"))[0]).toEqual(["end:bis 13."]);
-      const crowded = await dayOverflow(page, "2026-10-15");
-      expect(crowded.drawn + crowded.more).toBe(6);
-      expect(crowded.more).toBeGreaterThan(0);
-      expect(await page.locator(`${day("2026-10-15")} .k2b-calendar-month__more`).innerText()).toBe(`+${crowded.more}`);
+      // The grid's taps, quick create and bars stay with wider screens; the phone shows the compact month (mockup v7).
+      expect(await page.locator(".sp-cal-phone .sp-cal-pd").count()).toBe(42);
     } finally {
       await page.context().close();
     }
   }, 60_000);
-
-  // A finger that stays down needs Chromium's input protocol: Playwright drives WebKit's touch input only as a whole tap.
-  test.skipIf(browserName === "webkit")(
-    "phone in German: a long press on a day opens its menu as a sheet, and its entries create through the quick create",
-    async () => {
-      const page = await open(phone, { locale: "de" });
-      try {
-        const cdp = await page.context().newCDPSession(page);
-        const point = await emptyPoint(page, "2026-10-14");
-        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
-        const sheet = page.locator("dialog[open] .k2b-gesture-menu__sheet-menu");
-        await sheet.waitFor();
-        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-        await page.waitForTimeout(300);
-        expect(await sheet.isVisible()).toBe(true);
-        expect(await sheet.getByRole("menuitem").allTextContents()).toEqual([
-          "Neuer Termin",
-          "Neuer ganztägiger Termin",
-          "Neue Aufgabe mit Fälligkeit",
-          "Tag öffnen",
-          "Woche öffnen",
-        ]);
-        expect(await selectedDays(page)).toEqual(["2026-10-14"]);
-        await shoot(page, "phone-long-press-de");
-        await sheet.getByRole("menuitem", { name: "Neuer ganztägiger Termin" }).click();
-        await page.locator(openPopover).waitFor();
-        expect(await quickCreateWhen(page)).toBe("Mi 14. Okt · ganztägig");
-      } finally {
-        await page.context().close();
-      }
-    },
-    60_000,
-  );
 
   test("every view keeps the filter bar inside its own header; light screenshots of each on a desktop and a phone", async () => {
     for (const [name, view, locale, href] of [
@@ -1339,7 +1352,7 @@ describe(`Spaces month view in ${browserName}`, () => {
           sideways: await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
         }).toEqual({ name, oneRowOrEndBelow: true, endBesideWhenRoom: true, inside: true, sideways: 0 });
         await shoot(page, name);
-        if (!href.includes("cv=month")) continue;
+        if (!href.includes("cv=month") || view === phone) continue;
         // The torn end of the setup bar, where it leaves its first week row.
         const first = (await bars(page, "Setup1"))[0]!;
         await page.screenshot({

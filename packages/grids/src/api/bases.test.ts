@@ -205,6 +205,9 @@ describe("Grids bases API", () => {
       expect(createInput).toEqual({
         name: "Invoices",
         description: null,
+        // no sign given: the base shows the Grids sign in the app's colour
+        icon: null,
+        color: null,
         documentDefaults,
       });
       expect(await response.json()).toMatchObject({ documentDefaults });

@@ -16,6 +16,8 @@ const { Input } = await import("./controls");
 const { List, Row, Text } = await import("./content");
 const { Empty } = await import("./states");
 const { Heat } = await import("./heat");
+const { Section } = await import("./structure");
+const { SectionLevel } = await import("./section-level");
 
 const split = (more: JSX.Element) =>
   renderToString(() =>
@@ -224,6 +226,48 @@ test("a Workspace brings the page's live region in its server markup: a status a
   expect(markup).toMatch(/role="alert"[^>]*aria-live="assertive"/);
 });
 
+// What spans every column comes with the first markup, between the head and the columns, so nothing moves later.
+test("a Workspace sends its top across the columns in the server's markup, between its head and its panes", () => {
+  const markup = renderToString(() =>
+    createComponent(Workspace, {
+      get top() {
+        return createComponent(Text, { children: "41 Hosts aus FreeIPA" });
+      },
+      get children() {
+        return createComponent(Pane, { label: "Liste", children: "" });
+      },
+    }),
+  );
+  expect(markup).toMatch(/<div class="k2-slot" data-slot="top">.*41 Hosts aus FreeIPA.*<\/div>.*data-k2-part="Pane"/s);
+  const without = renderToString(() => createComponent(Workspace, { children: createComponent(Pane, { label: "Liste", children: "" }) }));
+  expect(without).not.toContain('data-slot="top"');
+});
+
+// The button that puts the sidebar away ends the first Nav's title row, from the server on; a second Nav and a sidebar
+// that cannot go away have none, and the head then keeps its own button for while the sidebar stands.
+test("a collapsible Workspace's first Nav sends the button that puts the sidebar away; nothing else does", async () => {
+  const { Nav } = await import("./components");
+  const nav = (title: string) => createComponent(Nav, { title, icon: "message", groups: [] });
+  const page = (collapsible: boolean) =>
+    renderToString(() =>
+      createComponent(Workspace, {
+        collapsible,
+        get sidebar() {
+          return [nav("Chat"), nav("Mehr")];
+        },
+        children: createComponent(Pane, { label: "Liste", children: "" }),
+      }),
+    );
+  const away = page(true);
+  expect(away.match(/k2-nav-away/g)?.length).toBe(1);
+  expect(away.indexOf("k2-nav-away")).toBeLessThan(away.indexOf("Mehr"));
+  expect(away).toMatch(/data-collapse-in-nav/);
+  expect(away).toMatch(/class="k2-btn k2-nav-away"[^>]*aria-controls="[^"]+-side"/);
+  const stays = page(false);
+  expect(stays).not.toContain("k2-nav-away");
+  expect(stays).not.toContain("data-collapse-in-nav");
+});
+
 test("Failed writes out the button a `Button` with its icon and words draws, so a change to Button reaches it", async () => {
   const { Failed } = await import("./failed");
   const { Button } = await import("./button");
@@ -314,6 +358,28 @@ test("a RangeBar's colours are colours: stops sorted, held to the visible part, 
   expect(markup).toContain(
     "--k2-range-fill:linear-gradient(var(--k2-range-way, to right), light-dark(#1d4ed8, #93c5fd) 0%, #15803d 133.3%)",
   );
+});
+
+test("a Cover is sent by the server with its picture and its words, and without a picture it is not there", async () => {
+  const { Cover } = await import("./marks");
+  const named = renderToString(() => createComponent(Cover, { src: "https://cover.example/hof.jpg", alt: "Der Innenhof im Sommer" }));
+  expect(named).toContain('data-k2-part="Cover"');
+  expect(named).toContain('src="https://cover.example/hof.jpg"');
+  // the cover is the picture and carries its words; the picture inside says nothing a second time
+  expect(named).toContain('role="img"');
+  expect(named).toContain('aria-label="Der Innenhof im Sommer"');
+  // (an empty attribute: `alt` alone, as the server writes it)
+  expect(named).toMatch(/<img [^>]*\balt(?:="")?[ >]/);
+  expect(named).not.toContain("data-slim");
+  // decoration says nothing to assistive technology
+  const decoration = renderToString(() => createComponent(Cover, { src: "https://cover.example/hof.jpg", alt: "", slim: true }));
+  expect(decoration).toContain('aria-hidden="true"');
+  expect(decoration).not.toContain("aria-label");
+  expect(decoration).not.toContain("role=");
+  expect(decoration).toContain("data-slim");
+  // no picture, no band: nothing stands in its place
+  expect(renderToString(() => createComponent(Cover, { alt: "" }))).not.toContain("<");
+  expect(renderToString(() => createComponent(Cover, { src: "", alt: "Hof" }))).not.toContain("<");
 });
 
 test("a RangeBar with several ranges draws each on the one track, in its own colours, under one label", async () => {
@@ -412,7 +478,18 @@ test("a heat sends every day of its 53 weeks, today marked, in the server's mark
 // symbol on its colour, its picture over it, and no name of its own beside the heading that names it.
 test("a record head sends a place's mark or a person's avatar before its heading in the server's markup", async () => {
   const { RecordHead } = await import("./components");
-  const place = renderToString(() =>
+  const { InBarStart } = await import("./bar-fold");
+  // the identity in the start of a head Bar (as a pane's own head a RecordHead is the tinted block, object-head tests)
+  const inBar = (render: () => JSX.Element) =>
+    renderToString(() =>
+      createComponent(InBarStart.Provider, {
+        value: true,
+        get children() {
+          return render();
+        },
+      }),
+    );
+  const place = inBar(() =>
     createComponent(RecordHead, {
       name: "Stadtteilcafé Lindenhof",
       mark: { icon: "coffee", color: "#9a3412", image: "https://example.org/lindenhof.png" },
@@ -426,16 +503,83 @@ test("a record head sends a place's mark or a person's avatar before its heading
   expect(place.indexOf('class="k2-mk"')).toBeLessThan(place.indexOf('class="k2-record-name"'));
   expect(place).toMatch(/<h1 class="k2-record-name"[^>]*>Stadtteilcafé Lindenhof<\/h1>/);
   expect(place).not.toContain("k2-av");
-  const person = renderToString(() => createComponent(RecordHead, { name: "Ada Renz", avatar: { name: "Ada Renz" } }));
+  const person = inBar(() => createComponent(RecordHead, { name: "Ada Renz", avatar: { name: "Ada Renz" } }));
   expect(person.match(/<span class="k2-av"[^>]*>/)?.[0]).toContain('aria-hidden="true"');
   expect(person.indexOf('class="k2-av"')).toBeLessThan(person.indexOf('class="k2-record-name"'));
   expect(person).not.toContain("k2-mk");
   // a name that may take a second line on the phone says so in the server's markup; one line is the default
   expect(person).not.toContain("data-wrap");
-  const wrapped = renderToString(() => createComponent(RecordHead, { name: "Stadtteilcafé Lindenhof", wrap: true }));
+  const wrapped = inBar(() => createComponent(RecordHead, { name: "Stadtteilcafé Lindenhof", wrap: true }));
   expect(wrapped.match(/<h1 class="k2-record-name"[^>]*>/)?.[0]).toContain('data-wrap=""');
   // the head writes the places its stylesheet needs itself (no `:has()`): the strut of a two-line name, the mark's place
   expect(wrapped).toContain('<span class="k2-record-strut" aria-hidden="true"');
   expect(person).not.toContain("k2-record-strut");
   expect(mark).toContain('data-record=""');
+});
+
+// A person on a button is the `Avatar` the page passes in, in the symbol's place; the button's label names it.
+test("a button with a person draws the avatar it was given in place of its symbol, as decoration", async () => {
+  const { Button } = await import("./button");
+  const { Avatar } = await import("./marks");
+  const markup = renderToString(() =>
+    createComponent(Button, {
+      variant: "ghost",
+      icon: "user",
+      label: "Zugewiesen an Mira Solberg",
+      get avatar() {
+        return createComponent(Avatar, { name: "Mira Solberg", decorative: true });
+      },
+    }),
+  );
+  expect(markup).toContain('aria-label="Zugewiesen an Mira Solberg"');
+  expect(markup).toMatch(/class="k2-av"[^>]*aria-hidden="true"/);
+  expect(markup).toContain(">MS<");
+  // the person takes the symbol's place
+  expect(markup).not.toContain("ti-user");
+});
+
+test("a section heads itself one level below the page's h1, one below a dialog's title, or at the level it is given", () => {
+  const heading = (markup: string) => /<(h[23])\b[^>]*>Termine</.exec(markup)?.[1];
+  expect(heading(renderToString(() => createComponent(Section, { title: "Termine" })))).toBe("h2");
+  expect(heading(renderToString(() => createComponent(Section, { title: "Termine", level: 3 })))).toBe("h3");
+  // a Dialog provides level 3 for what it holds, as its title is the h2
+  const inDialog = renderToString(() =>
+    createComponent(SectionLevel.Provider, {
+      value: 3,
+      get children() {
+        return createComponent(Section, { title: "Termine" });
+      },
+    }),
+  );
+  expect(heading(inDialog)).toBe("h3");
+});
+
+// A detail that opens as a sheet on the phone is one on the server's page already (v2.css draws it from these marks),
+// so nothing moves when the page wakes; its way back is no part `Back` a shell would take into its bar.
+test("a detail with phone sheet sends its marks on the server, and its way back is no part Back", () => {
+  const sheet = renderToString(() =>
+    createComponent(Pane, {
+      detail: true,
+      phone: "sheet",
+      label: "Details",
+      back: { label: "Notiz", href: "/note" },
+      get head() {
+        return createComponent(Text, { children: "Wareneingang" });
+      },
+      children: createComponent(Text, { children: "Inhalt" }),
+    }),
+  );
+  expect(sheet).toMatch(/data-phone="sheet"/);
+  expect(sheet).toMatch(/data-sheet-head/);
+  expect(sheet).not.toContain('data-k2-part="Back"');
+  const page = renderToString(() =>
+    createComponent(Pane, {
+      detail: true,
+      label: "Details",
+      back: { label: "Notiz", href: "/note" },
+      children: createComponent(Text, { children: "Inhalt" }),
+    }),
+  );
+  expect(page).not.toContain("data-phone");
+  expect(page).toContain('data-k2-part="Back"');
 });

@@ -66,27 +66,19 @@ export const orderSidebarSpaces = (spaces: SidebarSpace[], pinnedSpaceIds: strin
   });
 };
 
-/** The sidebar lists at most this many Spaces before a search (as Grids and Pulse do), and this many matches. */
+/** The sidebar lists at most this many Spaces (as Grids and Pulse do); the search of Spaces finds the others. */
 export const SIDEBAR_SPACES = 20;
-export const SIDEBAR_MATCHES = 50;
-/** From this many Spaces the sidebar holds a search. */
-export const SIDEBAR_SEARCH_FROM = 8;
 
 /**
- * The Spaces the sidebar shows, in `orderSidebarSpaces` order: before a search the first 20, the open Space always
- * among them; a search finds by name among the listed ones, at most 50. `hidden` counts the ones left out, with the
- * `unlisted` ones the server did not send; "+n more" opens the search of all Spaces for them.
+ * The Spaces the sidebar shows, in `orderSidebarSpaces` order: the first 20, the open Space always among them.
+ * `hidden` counts the ones left out, with the `unlisted` ones the server did not send; "+n more" opens the search of all
+ * Spaces for them.
  */
 export const sidebarSpaceList = (
   spaces: SidebarSpace[],
-  options: { pinned: string[]; recent: string[]; currentId?: string; query: string; locale: string; unlisted: number },
+  options: { pinned: string[]; recent: string[]; currentId?: string; unlisted: number },
 ): { shown: SidebarSpace[]; hidden: number } => {
   const ordered = orderSidebarSpaces(spaces, options.pinned, options.recent);
-  const needle = options.query.trim().toLocaleLowerCase(options.locale);
-  if (needle) {
-    const matches = ordered.filter((space) => space.name.toLocaleLowerCase(options.locale).includes(needle));
-    return { shown: matches.slice(0, SIDEBAR_MATCHES), hidden: Math.max(0, matches.length - SIDEBAR_MATCHES) + options.unlisted };
-  }
   let shown = ordered.slice(0, SIDEBAR_SPACES);
   const current = ordered.find((space) => space.id === options.currentId);
   if (current && !shown.includes(current)) shown = [...shown.slice(0, SIDEBAR_SPACES - 1), current];

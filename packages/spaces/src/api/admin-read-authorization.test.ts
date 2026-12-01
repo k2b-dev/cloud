@@ -31,7 +31,7 @@ test("the global Spaces summary is readable only with a live admin person and re
     hasNext: false,
   });
   spyOn(publicResources, "projectSpaces").mockImplementation(async (items) => items);
-  spyOn(spacesService.space.admin, "summary").mockResolvedValue({ total: 0, orphaned: 0, totalPermissions: 0 });
+  spyOn(spacesService.space.admin, "summary").mockResolvedValue({ total: 0, orphaned: 0, totalPermissions: 0, active: 0 });
   await assertAdminReadAuthorization(
     async (headers) => {
       const response = await routes.request("/admin", { headers });

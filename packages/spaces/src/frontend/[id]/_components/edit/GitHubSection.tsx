@@ -1,8 +1,9 @@
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Bar, Button, Chip, confirm, Facts, Field, Input, Section, useToast } from "@k2b/ui/v2";
+import { Bar, Button, Chip, confirm, Input, useToast } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { useSpaceMessages } from "../../messages";
+import { PortRow, PortSection } from "./settings-port";
 import { readErrorMessage } from "./utils";
 
 /** Admin-only: the Space's GitHub token for link previews. The token is write-only; only its presence is shown. */
@@ -62,36 +63,33 @@ export function GitHubSection(props: { spaceId: string; configured: boolean; onS
   };
 
   return (
-    <Section title={m.githubPreviews} summary={m.githubPreviewsDescription}>
-      <Facts
-        items={[
-          {
-            label: m.githubToken,
-            value: configured() ? <Chip status="ok">{m.githubTokenConfigured}</Chip> : <Chip>{m.githubTokenNotConfigured}</Chip>,
-          },
-        ]}
-      />
-      <Field label={m.githubToken} name="github-token" hint={m.githubTokenDescription}>
-        <Input type="password" value={token()} disabled={busy()} onInput={setToken} />
-      </Field>
-      <Bar
-        end={
-          <>
-            <Show when={configured()}>
-              <Button icon="trash" busy={removeMut.loading()} disabled={busy()} onClick={() => void confirmRemove()}>
-                {m.removeGithubToken}
+    <PortSection id="github" title={m.githubPreviews} description={m.githubPreviewsDescription}>
+      <PortRow
+        label={m.githubToken}
+        hint={m.githubTokenDescription}
+        note={configured() ? <Chip status="ok">{m.githubTokenConfigured}</Chip> : <Chip>{m.githubTokenNotConfigured}</Chip>}
+      >
+        <Input name="github-token" label={m.githubToken} type="password" value={token()} disabled={busy()} onInput={setToken} />
+        {/* the form's deeds under its value, at the value column's start */}
+        <Bar
+          start={
+            <>
+              <Button
+                busy={saveMut.loading()}
+                disabled={busy() || token().trim().length === 0}
+                onClick={() => void saveMut.mutate(token().trim())}
+              >
+                {m.saveGithubToken}
               </Button>
-            </Show>
-            <Button
-              busy={saveMut.loading()}
-              disabled={busy() || token().trim().length === 0}
-              onClick={() => void saveMut.mutate(token().trim())}
-            >
-              {m.saveGithubToken}
-            </Button>
-          </>
-        }
-      />
-    </Section>
+              <Show when={configured()}>
+                <Button icon="trash" busy={removeMut.loading()} disabled={busy()} onClick={() => void confirmRemove()}>
+                  {m.removeGithubToken}
+                </Button>
+              </Show>
+            </>
+          }
+        />
+      </PortRow>
+    </PortSection>
   );
 }

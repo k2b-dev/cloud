@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { type AccessSubject, hasPermission, type PermissionLevel } from "@k2b/cloud/server";
-import { audit, decryptSecret, encryptSecret, logger, serviceAccounts } from "@k2b/cloud/services";
+import { audit, decryptSecret, encryptSecret, logger, serviceAccounts, toPgUuidArray } from "@k2b/cloud/services";
 import { type PageParams, type Paginated, paginate } from "@k2b/stdlib";
 import type { CreateSpace, MutationResult, Space, SpaceDetail, UpdateSpace } from "@/contracts";
 import { newShortId, withShortIdRetry } from "../lib/short-id";
@@ -248,15 +248,40 @@ export const listPage = async (params: {
   };
 };
 
+/** The days the administration looks back on a Space's activity. */
+export const ADMIN_ACTIVITY_DAYS = 30;
+
+/** The start of the administration's window: `ADMIN_ACTIVITY_DAYS` before `now`. */
+const windowStart = (now: Date) => new Date(now.getTime() - ADMIN_ACTIVITY_DAYS * 86_400_000);
+
 /**
- * List all spaces for admin pages with a permission-entry count.
+ * The administration's views beside all Spaces: those nobody can reach (`noaccess`: no access entry) and those without
+ * a change in the window (`quiet`: no activity since its start, as `adminSummary` counts `active`).
+ */
+export type SpaceAdminView = "noaccess" | "quiet";
+
+/**
+ * List all spaces for admin pages with a permission-entry count, all of them or one view (see `SpaceAdminView`). Two
+ * statements: the page and its count, both filtered alike.
  */
 export const listAdmin = async (params: {
   search?: string;
+  view?: SpaceAdminView;
+  /** The moment the window ends; now by default. */
+  now?: Date;
   pagination: { limit: number; offset: number };
 }): Promise<{ items: SpaceAdminListItem[]; total: number }> => {
   const query = params.search?.trim().toLowerCase();
   const pattern = query && query.length > 0 ? `%${query}%` : null;
+  const view = params.view ?? null;
+  const since = windowStart(params.now ?? new Date());
+  const inView = sql`(
+    ${view}::text IS NULL
+    OR (${view}::text = 'noaccess' AND NOT EXISTS (SELECT 1 FROM spaces.space_access va WHERE va.space_id = s.id))
+    OR (${view}::text = 'quiet' AND NOT EXISTS (
+      SELECT 1 FROM spaces.activity_events ve WHERE ve.space_id = s.id AND ve.last_occurred_at >= ${since}
+    ))
+  )`;
 
   const rows = await sql<DbSpaceAdmin[]>`
     SELECT
@@ -274,6 +299,7 @@ export const listAdmin = async (params: {
       ${pattern}::text IS NULL
       OR LOWER(s.name) LIKE ${pattern}
     )
+    AND ${inView}
     ORDER BY LOWER(s.name) ASC, s.created_at ASC
     LIMIT ${params.pagination.limit}
     OFFSET ${params.pagination.offset}
@@ -286,6 +312,7 @@ export const listAdmin = async (params: {
       ${pattern}::text IS NULL
       OR LOWER(s.name) LIKE ${pattern}
     )
+    AND ${inView}
   `;
 
   return {
@@ -297,19 +324,24 @@ export const listAdmin = async (params: {
 /**
  * Aggregated admin stats — single SQL roundtrip. Filtered by `search` so the
  * numbers match what the admin sees in the table. Counted in the DB, NOT in
- * the page-bound items array (which only sees the visible page).
+ * the page-bound items array (which only sees the visible page). `active`
+ * counts the Spaces with any activity in the window; the rest are the quiet view.
  */
 export const adminSummary = async (params: {
   search?: string;
+  /** The moment the window ends; now by default. */
+  now?: Date;
 }): Promise<{
   total: number;
   orphaned: number;
   totalPermissions: number;
+  active: number;
 }> => {
   const query = params.search?.trim().toLowerCase();
   const pattern = query && query.length > 0 ? `%${query}%` : null;
+  const since = windowStart(params.now ?? new Date());
 
-  const [row] = await sql<{ total: number; orphaned: number; total_permissions: number }[]>`
+  const [row] = await sql<{ total: number; orphaned: number; total_permissions: number; active: number }[]>`
     WITH filtered AS (
       SELECT s.id, COUNT(sa.access_id)::int AS permission_count
       FROM spaces.spaces s
@@ -320,14 +352,148 @@ export const adminSummary = async (params: {
     SELECT
       COUNT(*)::int                                             AS total,
       COUNT(*) FILTER (WHERE permission_count = 0)::int         AS orphaned,
-      COALESCE(SUM(permission_count), 0)::int                   AS total_permissions
+      COALESCE(SUM(permission_count), 0)::int                   AS total_permissions,
+      COUNT(*) FILTER (WHERE EXISTS (
+        SELECT 1 FROM spaces.activity_events e WHERE e.space_id = filtered.id AND e.last_occurred_at >= ${since}
+      ))::int                                                   AS active
     FROM filtered
   `;
   return {
     total: row?.total ?? 0,
     orphaned: row?.orphaned ?? 0,
     totalPermissions: row?.total_permissions ?? 0,
+    active: row?.active ?? 0,
   };
+};
+
+/** Who an access entry names, as the administration shows it in a stack: a person, a group, an account, everyone. */
+export type SpaceAdminPrincipal = {
+  kind: "user" | "group" | "service_account" | "authenticated";
+  id: string | null;
+  name: string;
+  avatarHash: string | null;
+};
+
+/** How many of a Space's access entries a row shows; its count says how many there are in all. */
+const ADMIN_STACK = 3;
+
+export type SpaceAdminActivity = {
+  spaceId: string;
+  /** Items not done yet, without the occurrences of a series. */
+  openItems: number;
+  /** The changes in the window, from the activity log. */
+  changes: number;
+  /** When anything last happened in the Space; unknown before the activity log reaches back. */
+  lastChangeAt: string | null;
+  /** The first who have access: people first, then groups and accounts, each by name. */
+  access: SpaceAdminPrincipal[];
+};
+
+type DbAdminPrincipal = { kind: SpaceAdminPrincipal["kind"]; id: string | null; name: string; avatar_hash: string | null };
+
+/**
+ * The open items, the changes of the window, the last change and the first who have access of the Spaces on one page
+ * of the administration: one statement for the page (items through `idx_items_space`, activity through
+ * `idx_spaces_activity_space`, access through the primary key of `space_access`).
+ */
+export const adminActivity = async (params: { spaceIds: string[]; now?: Date }): Promise<SpaceAdminActivity[]> => {
+  if (params.spaceIds.length === 0) return [];
+  const since = windowStart(params.now ?? new Date());
+  const rows = await sql<
+    { id: string; open_items: number; changes: number; last_change_at: Date | null; access: DbAdminPrincipal[] | string }[]
+  >`
+    SELECT
+      s.id,
+      (SELECT COUNT(*)::int FROM spaces.items i WHERE i.space_id = s.id AND i.completed_at IS NULL AND i.recurring_event_id IS NULL) AS open_items,
+      (SELECT COALESCE(SUM(e.occurrence_count), 0)::int FROM spaces.activity_events e WHERE e.space_id = s.id AND e.last_occurred_at >= ${since}) AS changes,
+      (
+        SELECT e.last_occurred_at FROM spaces.activity_events e
+        WHERE e.space_id = s.id
+        ORDER BY e.last_occurred_at DESC, e.id DESC
+        LIMIT 1
+      ) AS last_change_at,
+      COALESCE((
+        SELECT json_agg(json_build_object('kind', p.kind, 'id', p.id, 'name', p.name, 'avatar_hash', p.avatar_hash) ORDER BY p.rank, LOWER(p.name))
+        FROM (
+          SELECT
+            CASE WHEN a.user_id IS NOT NULL THEN 'user' WHEN a.group_id IS NOT NULL THEN 'group'
+              WHEN a.service_account_id IS NOT NULL THEN 'service_account' ELSE 'authenticated' END AS kind,
+            COALESCE(a.user_id, a.group_id, a.service_account_id) AS id,
+            COALESCE(NULLIF(u.display_name, ''), u.uid, g.name, sa.name, '') AS name,
+            u.avatar_hash,
+            CASE WHEN a.user_id IS NOT NULL THEN 0 WHEN a.group_id IS NOT NULL THEN 1 ELSE 2 END AS rank
+          FROM spaces.space_access spa
+          JOIN auth.access a ON a.id = spa.access_id
+          LEFT JOIN auth.users u ON u.id = a.user_id
+          LEFT JOIN auth.groups g ON g.id = a.group_id
+          LEFT JOIN auth.service_accounts sa ON sa.id = a.service_account_id
+          WHERE spa.space_id = s.id AND (a.user_id IS NOT NULL OR a.group_id IS NOT NULL OR a.service_account_id IS NOT NULL OR a.authenticated_only)
+          ORDER BY rank, LOWER(COALESCE(NULLIF(u.display_name, ''), u.uid, g.name, sa.name, ''))
+          LIMIT ${ADMIN_STACK}
+        ) p
+      ), '[]'::json) AS access
+    FROM spaces.spaces s
+    WHERE s.id = ANY(${toPgUuidArray(params.spaceIds)}::uuid[])
+  `;
+  return rows.map((row) => ({
+    spaceId: row.id,
+    openItems: row.open_items,
+    changes: row.changes,
+    lastChangeAt: row.last_change_at ? new Date(row.last_change_at).toISOString() : null,
+    access: (typeof row.access === "string" ? (JSON.parse(row.access) as DbAdminPrincipal[]) : row.access).map((principal) => ({
+      kind: principal.kind,
+      id: principal.id,
+      name: principal.name,
+      avatarHash: principal.avatar_hash,
+    })),
+  }));
+};
+
+export type SpaceAdminWriter = {
+  kind: "user" | "service_account";
+  id: string;
+  name: string;
+  avatarHash: string | null;
+  /** Their changes in the administration's window. */
+  changes: number;
+  lastAt: string;
+};
+
+/** How many people the open Space names as the ones who write in it. */
+const ADMIN_WRITERS = 6;
+
+/** Who changed a Space in the administration's window, most changes first: one statement, at most six. */
+export const adminWriters = async (params: { spaceId: string; now?: Date }): Promise<SpaceAdminWriter[]> => {
+  const now = params.now ?? new Date();
+  const rows = await sql<
+    { kind: SpaceAdminWriter["kind"]; id: string; name: string; avatar_hash: string | null; changes: number; last_at: Date }[]
+  >`
+    SELECT
+      e.actor_kind AS kind,
+      e.actor_id AS id,
+      COALESCE(NULLIF(u.display_name, ''), u.uid, sa.name, '') AS name,
+      u.avatar_hash,
+      SUM(e.occurrence_count)::int AS changes,
+      MAX(e.last_occurred_at) AS last_at
+    FROM spaces.activity_events e
+    LEFT JOIN auth.users u ON e.actor_kind = 'user' AND u.id = e.actor_id
+    LEFT JOIN auth.service_accounts sa ON e.actor_kind = 'service_account' AND sa.id = e.actor_id
+    WHERE e.space_id = ${params.spaceId}::uuid
+      AND e.actor_kind <> 'system'
+      AND e.last_occurred_at >= ${windowStart(now)}
+      AND e.last_occurred_at <= ${now}
+    GROUP BY e.actor_kind, e.actor_id, u.display_name, u.uid, u.avatar_hash, sa.name
+    ORDER BY changes DESC, last_at DESC
+    LIMIT ${ADMIN_WRITERS}
+  `;
+  return rows.map((row) => ({
+    kind: row.kind,
+    id: row.id,
+    name: row.name,
+    avatarHash: row.avatar_hash,
+    changes: row.changes,
+    lastAt: new Date(row.last_at).toISOString(),
+  }));
 };
 
 /**
@@ -340,6 +506,26 @@ export const get = async (params: { id: string }): Promise<Space | null> => {
     WHERE id = ${params.id}
   `;
   return row ? mapToSpace(row) : null;
+};
+
+/** What deleting a Space takes away, counted per kind; open as in the sidebar (not finished, not in a done column). */
+export type SpaceDeletionScope = { open: number; done: number; tags: number; templates: number };
+
+/** Counts what deleting the Space takes away, in one statement: a count per kind, each on the Space's own rows. */
+export const getDeletionScope = async (params: { id: string }): Promise<SpaceDeletionScope> => {
+  const [row] = await sql<{ open: number; total: number; tags: number; templates: number }[]>`
+    SELECT
+      (
+        SELECT COUNT(*)::int FROM spaces.items i
+        JOIN spaces.columns c ON c.id = i.column_id
+        WHERE i.space_id = ${params.id} AND i.completed_at IS NULL AND c.is_done = false
+      ) AS open,
+      (SELECT COUNT(*)::int FROM spaces.items WHERE space_id = ${params.id}) AS total,
+      (SELECT COUNT(*)::int FROM spaces.tags WHERE space_id = ${params.id}) AS tags,
+      (SELECT COUNT(*)::int FROM spaces.item_templates WHERE space_id = ${params.id}) AS templates
+  `;
+  const counts = row ?? { open: 0, total: 0, tags: 0, templates: 0 };
+  return { open: counts.open, done: counts.total - counts.open, tags: counts.tags, templates: counts.templates };
 };
 
 /**

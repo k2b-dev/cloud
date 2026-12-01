@@ -77,7 +77,6 @@ const state: Extract<SpacesWorkspaceState, { kind: "ok" }> = {
   calendarFilter: defaultCalendarFilter,
   calendarRange: { from: now, to: "2026-11-18T08:00:00.000Z" },
   calendarItems: [],
-  calendarWeather: {},
   calendarTray: null,
   selectedItemDetail: null,
   wormholes: [],
@@ -92,7 +91,6 @@ beforeEach(() => {
       unlistedSpaceCount: 0,
       myWorkCount: 0,
     }),
-    spyOn(overview, "loadSpacePulse").mockResolvedValue({ done: Array(14).fill(0), overdue: 0, unassigned: 0 }),
     stubRailSnapshot(),
     spyOn(layoutHelp, "preloadLayoutHelp").mockResolvedValue(null),
     spyOn(cloudServices, "get").mockResolvedValue("https://cloud.test"),
@@ -195,12 +193,100 @@ test("an open task reads its due time against the snapshot's time, so the server
   expect(html).not.toContain("Overdue");
 });
 
+// The open item's head says where it stands among the list's rows ("2 of 3") already in the server's picture, with the
+// arrows that lead nowhere off, so the browser's first picture is the same and nothing appears later (SSR = first render).
+// The board's order is not known on the server: its slot is there, empty, and keeps its width.
+const task = (id: string, title: string, deadline: string) => ({
+  id,
+  spaceId: "Space1",
+  columnId: "Col001",
+  title,
+  description: null,
+  location: null,
+  url: null,
+  startsAt: null,
+  endsAt: null,
+  allDay: false,
+  deadline,
+  deadlineAllDay: false,
+  estimatedDurationMinutes: null,
+  activeBlockerCount: 0,
+  priority: null,
+  recurrence: null,
+  recurringEventId: null,
+  recurrenceId: null,
+  rank: "1024",
+  completedAt: null,
+  createdBy: user.id,
+  createdAt: now,
+  updatedAt: now,
+  assignees: [],
+  tags: [],
+  claim: null,
+});
+const three = [
+  task("Item01", "Publish release", "2026-10-20T10:00:00.000Z"),
+  task("Item02", "Write the notes", "2026-10-21T10:00:00.000Z"),
+  task("Item03", "Tell the team", "2026-10-22T10:00:00.000Z"),
+];
+const openOver = (view: "list" | "kanban", open: (typeof three)[number]) =>
+  spyOn(workspaceState, "loadSpacesWorkspaceState").mockResolvedValue({
+    ...state,
+    currentView: view,
+    settings: { ...state.settings, view },
+    query: `view=${view}&item=${open.id}`,
+    snapshotAt: now,
+    itemsResult: { items: three, total: 3, page: 1, pageSize: 50, totalPages: 1 },
+    selectedItemDetail: {
+      item: open,
+      comments: { items: [], page: 1, perPage: 50, total: 0, hasNext: false },
+      commentTarget: { itemId: open.id, recurrenceId: null },
+      recurringContext: null,
+      references: [],
+      links: [],
+      attachments: [],
+      checklist: [],
+      blockedBy: [],
+      blocks: [],
+    },
+  });
+const head = (html: string) => {
+  const start = html.indexOf('class="it-dhead"');
+  return html.slice(start, html.indexOf('class="it-top"', start));
+};
+const arrow = (html: string, name: string) => new RegExp(`<[^>]*aria-label="${name}"[^>]*>`).exec(head(html))?.[0] ?? "";
+
+test("over the list, the open item's head says where it stands and which arrow leads nowhere, from the server's picture on", async () => {
+  spies.push(openOver("list", three[1]!));
+  let html = await (await request("/app/spaces/Space1?view=list&item=Item02")).text();
+  expect(head(html)).toMatch(/<span class="it-pos"[^>]*>2 of 3<\/span>/);
+  expect(arrow(html, "Previous task")).not.toContain("disabled");
+  expect(arrow(html, "Next task")).not.toContain("disabled");
+  for (const spy of spies.splice(-1)) spy.mockRestore();
+  spies.push(openOver("list", three[0]!));
+  html = await (await request("/app/spaces/Space1?view=list&item=Item01")).text();
+  expect(head(html)).toMatch(/<span class="it-pos"[^>]*>1 of 3<\/span>/);
+  expect(arrow(html, "Previous task")).toContain("disabled");
+  expect(arrow(html, "Next task")).not.toContain("disabled");
+});
+
+test("over the board, whose order the server does not know, the head keeps the place of the position, empty", async () => {
+  spies.push(openOver("kanban", three[1]!));
+  const html = await (await request("/app/spaces/Space1?view=kanban&item=Item02")).text();
+  expect(head(html)).toMatch(/<span class="it-pos"[^>]*><\/span>/);
+});
+
 test("the Space is named once: by its entry in the sidebar and the phone bar, not again in the head", async () => {
   spies.push(spyOn(workspaceState, "loadSpacesWorkspaceState").mockResolvedValue(state));
   const html = await (await request()).text();
-  const head = html.slice(html.indexOf('data-slot="head"'), html.indexOf('data-k2-part="Pane.Split"'));
+  // The head that holds the views: the work pane's, with the list's toolbar as one block.
+  // (it ends where the pane's scrolling body begins, which keeps its place by the pane's scroll key)
+  const head = html.slice(html.indexOf('data-slot="head" data-block'), html.indexOf("data-scroll-preserve="));
   expect(head).toContain('data-k2-part="Tabs"');
-  expect(head).not.toContain(">Launch<");
+  // Seen, the head never names it again; for assistive technology the page's one h1 says it, visually hidden (axe
+  // page-has-heading-one), and that h1 is the only place in the head with its name.
+  expect(head.match(/>Launch</g)).toHaveLength(1);
+  expect(head).toMatch(/<h1 class="sr-only sp-h1"[^>]*>Launch<\/h1>/);
   // The phone bar names it: its menu carries the Space's name.
   expect(html).toContain('data-cloud-workspace-navigation>{"label":"Launch"');
 });

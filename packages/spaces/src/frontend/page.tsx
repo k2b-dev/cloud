@@ -2,6 +2,7 @@ import type { AuthContext } from "@k2b/cloud/server";
 import { expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { logger } from "@k2b/cloud/services";
 import { Layout } from "@k2b/cloud/ssr";
+import { MY_WORK_ACTIVITY_PAGE } from "@/overview-contracts";
 import { spacesService } from "@/service";
 import { loadOverviewWork, loadSpacesSidebar } from "@/service/overview";
 import { listReachableSpaceIds } from "@/service/reach";
@@ -10,6 +11,7 @@ import { spacesPageHelp } from "../help";
 import { parseLastSpaceId } from "./[id]/_components/settings/SpaceSettingsStore";
 import { spaceMessages } from "./[id]/messages";
 import { overviewMessages } from "./overview-messages";
+import { toWorkPage } from "./overview-rows";
 import SpacesOverview from "./SpacesOverview.island";
 
 const log = logger("spaces:overview");
@@ -31,7 +33,7 @@ export default ssr<AuthContext>(async (c) => {
   // The reachable Spaces' ids are read once: work, activity and the sidebar's Spaces all filter by them.
   const spaceIds = listReachableSpaceIds(subject);
   const work = spaceIds.then((ids) =>
-    loadOverviewWork({ userId: user.id, view, dateConfig: getDateConfig(c), day: { now }, spaceIds: ids }),
+    loadOverviewWork({ userId: user.id, view, kinds: "work", dateConfig: getDateConfig(c), day: { now }, spaceIds: ids }),
   );
   const [sidebar, initialWork, activityResult] = await Promise.all([
     loadSpacesSidebar({
@@ -43,7 +45,7 @@ export default ssr<AuthContext>(async (c) => {
     }),
     work,
     spaceIds
-      .then((ids) => spacesService.activity.list({ subject, limit: 30, spaceIds: ids }))
+      .then((ids) => spacesService.activity.list({ subject, limit: MY_WORK_ACTIVITY_PAGE, spaceIds: ids }))
       .then((page) => ({ page, error: null }))
       .catch((error: unknown) => {
         log.warn("Failed to load Spaces activity", { error: error instanceof Error ? error.message : "Unknown error" });
@@ -72,7 +74,7 @@ export default ssr<AuthContext>(async (c) => {
         initialPinnedSpaceIds={sidebar.pinnedSpaceIds}
         recentSpaceIds={sidebar.recentSpaceIds}
         unlistedSpaceCount={sidebar.unlistedSpaceCount}
-        initialWork={initialWork}
+        initialWork={toWorkPage(initialWork)}
         initialActivity={{
           items: activityResult.page.items.map((item) => ({
             ...item,

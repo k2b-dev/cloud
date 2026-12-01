@@ -60,7 +60,7 @@ const loadRoute = async () => {
       <Show when={route.open()}>
         <section id="detail-pane">
           <Show when={route.detail()} fallback="Loading item details">
-            {() => <Panel />}
+            {(_detail) => <Panel />}
           </Show>
         </section>
       </Show>

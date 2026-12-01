@@ -14,20 +14,33 @@ const OverviewWorkItemSchema = z.object({
   deadline: DeadlineInputSchema.nullable(),
   deadlineAllDay: DeadlineAllDaySchema,
   canWrite: z.boolean().describe("The reader may change the item, such as check it off"),
+  status: z.string().optional().describe("The name of the item's status (its column)"),
+  assigned: z
+    .array(z.object({ id: z.string(), name: z.string(), avatarHash: z.string().nullable() }))
+    .optional()
+    .describe("The first three people assigned, by name"),
+  assignedCount: z.number().int().min(0).optional().describe("How many people are assigned; the stack shows +n for the rest"),
+  claimed: z
+    .object({ id: z.string(), by: z.string().optional() })
+    .optional()
+    .describe("The claim the row saw: its id to send with a completion, and the holder's name when it is someone else"),
+  place: z.string().optional().describe("Where an event takes place"),
+  tagNames: z.array(z.string()).optional().describe("The item's first two tags, by name"),
 });
 export const OverviewWorkSchema = z.object({
   view: OverviewViewSchema,
   items: z.array(OverviewWorkItemSchema),
-  /** What counts today, for the first row and the agenda of the web overview; only when the caller asks for the day. */
+  nextOffset: z
+    .number()
+    .int()
+    .min(0)
+    .nullable()
+    .describe("Pass it as `offset` for the view's next page; null when the items hold every row the view's count counts"),
+  /** What the web overview groups by; only when the caller asks for the day. */
   day: z
     .object({
-      at: z.string().describe("The moment the day was read (ISO); how long until the next entry counts from it"),
-      agenda: z.array(OverviewWorkItemSchema).describe("Today's first events and due items across the reader's Spaces"),
-      next: OverviewWorkItemSchema.nullable().describe("The first entry of today that starts after now"),
+      at: z.string().describe("The moment the day was read (ISO): its groups (overdue, today, this week) count from it"),
       overdue: z.number().describe("Open tasks assigned to the reader whose due day has passed"),
-      done: z
-        .array(z.number())
-        .describe("Tasks assigned to the reader that were completed on each of the last 14 days, oldest first, today last"),
     })
     .optional(),
   counts: z.object({ mine: z.number(), today: z.number(), upcoming: z.number() }),
@@ -35,5 +48,8 @@ export const OverviewWorkSchema = z.object({
 export type OverviewView = z.infer<typeof OverviewViewSchema>;
 export type OverviewWork = z.infer<typeof OverviewWorkSchema>;
 
-/** What the first band of a Space says: tasks done per day of the last 14 days (today last), and the open tasks that need someone. */
-export type SpacePulse = { done: number[]; overdue: number; unassigned: number };
+/**
+ * How many entries My work's Activity shows at first and loads with each "Show more": what the approved frame shows
+ * (mockup v6, frame "home": seven, then "Show more"). The server's first picture and the browser's next pages use it.
+ */
+export const MY_WORK_ACTIVITY_PAGE = 7;

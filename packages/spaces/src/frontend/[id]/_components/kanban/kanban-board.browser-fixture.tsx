@@ -10,7 +10,8 @@ type Props = {
   tags: SpaceTag[];
   wormholes: SpaceWormhole[];
   initialBuckets: KanbanBucketInitial[];
-  foldedColumns: string[];
+  /** The person's folded columns; none given means no choice yet, and the board folds its done columns. */
+  foldedColumns?: string[];
   selectedItemId: string;
   canWrite: boolean;
   currentUserId: string;
@@ -49,13 +50,12 @@ export default function KanbanFixture(props: Props) {
         }}
         people={[]}
         mailIntegrationAvailable={false}
-        pulse={{ done: Array(14).fill(0), overdue: 0, unassigned: 0 }}
         state={{
           kind: "ok",
           title: [{ title: "Spaces", href: "/app/spaces" }, { title: space.name }],
           currentUserId: props.currentUserId,
           space,
-          settings: { view, hideSettings: false, ...(props.foldedColumns.length ? { foldedColumns: props.foldedColumns } : {}) },
+          settings: { view, hideSettings: false, ...(props.foldedColumns ? { foldedColumns: props.foldedColumns } : {}) },
           currentView: view,
           hasOverride: false,
           isAdmin: false,
@@ -72,7 +72,6 @@ export default function KanbanFixture(props: Props) {
           calendarFilter: { type: "all", assignedTo: "all", priorities: [], columnIds: [], tagIds: [], colorBy: "tag" },
           calendarRange: { from: "2026-09-28T00:00:00.000Z", to: "2026-11-02T00:00:00.000Z" },
           calendarItems: [],
-          calendarWeather: {},
           calendarTray: null,
           selectedItemDetail: null,
           wormholes: props.wormholes,

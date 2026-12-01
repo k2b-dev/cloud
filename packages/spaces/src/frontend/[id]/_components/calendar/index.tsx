@@ -38,8 +38,9 @@ import { allDayEnd, allDayStart, instantFromLocalDateTime } from "../shared/item
 import { invalidateSpacesData, requestSpacesDetailNavigation, requestSpacesRouteNavigation } from "../workspace/workspace-events";
 import { calendarItemColors, isCalendarFlagged, isCalendarTask } from "./colors";
 import { countCalendarEvents } from "./count";
-import { type CalendarColorBy, type CalendarFilter, writeCalendarFilter } from "./filter";
+import type { CalendarColorBy, CalendarFilter } from "./filter";
 import { CalendarItemContent } from "./ItemContent";
+import { buildCalendarHref, calendarCheckable } from "./links";
 import QuickCreate, {
   type CalendarDays,
   type CalendarSlot,
@@ -62,38 +63,12 @@ const eventEnd = (item: CalendarItem, dateConfig?: DateContext) =>
   (item.deadline && isDateOnlyDeadline(item.deadline) ? allDayEnd(item.deadline, dateConfig) : item.deadline) ??
   eventStart(item, dateConfig);
 
-const buildCalendarHref = (
-  baseUrl: string,
-  view: CalendarView,
-  date: Date,
-  filter: CalendarFilter,
-  item?: string,
-  occurrence?: string,
-  dateConfig?: DateContext,
-) => {
-  const url = new URL(baseUrl, "http://spaces.local");
-  url.searchParams.set("view", "calendar");
-  url.searchParams.set("cv", view);
-  url.searchParams.set("cd", calendar.formatDateKey(date, dateConfig));
-  writeCalendarFilter(url, filter);
-  if (item) {
-    url.searchParams.set("item", item);
-    if (occurrence) url.searchParams.set("occurrence", occurrence);
-    else url.searchParams.delete("occurrence");
-  } else {
-    url.searchParams.delete("item");
-    url.searchParams.delete("occurrence");
-  }
-  return `${url.pathname}?${url.searchParams.toString()}`;
-};
-
 /** Spaces never shows the compact mobile month, so its links name the month view. */
 const asView = (view: CoreCalendarView): CalendarView => (view === "mobile-month" ? "month" : view);
 
-const isAllDayCalendarItem = (item: CalendarItem, view: CalendarView) =>
-  item.allDay ||
-  (!item.startsAt &&
-    (item.deadlineAllDay || (item.deadline !== null && isDateOnlyDeadline(item.deadline)) || !isScrollingCalendarView(view)));
+/** A deadline with a time of day is a moment in every view, so the month names its time before the title (mockup v7). */
+const isAllDayCalendarItem = (item: CalendarItem) =>
+  item.allDay || (!item.startsAt && (item.deadlineAllDay || (item.deadline !== null && isDateOnlyDeadline(item.deadline))));
 
 const toCalendarEvent = (
   item: CalendarItem,
@@ -106,7 +81,7 @@ const toCalendarEvent = (
 ): CalendarEvent => {
   const { t } = spaceMessages.resolve(dateConfig?.locale ? [dateConfig.locale] : []);
   const isDeadline = isCalendarTask(item);
-  // A deadline is a point in time where the day and week views have hours; the month and year list it on its day.
+  // A deadline is a point in time: the day and week views place it at its hour, the month names that hour on its day.
   const detailItemId = item.isRecurringInstance ? (item.recurringEventId ?? item.id) : item.id;
   const occurrenceId = item.recurrenceId ?? undefined;
   return {
@@ -115,10 +90,11 @@ const toCalendarEvent = (
     description: item.descriptionPreview ?? undefined,
     start: eventStart(item, dateConfig),
     end: eventEnd(item, dateConfig),
-    allDay: isAllDayCalendarItem(item, view),
+    allDay: isAllDayCalendarItem(item),
     colorHex: calendarItemColors(item, filter.colorBy, columns).color,
     display: isDeadline ? "marker" : undefined,
-    checked: calendarCheckable(item) ? false : undefined,
+    // a task done in the range stays on its day, struck through (the month and the week load them, mockup v7)
+    checked: isDeadline && item.completedAt ? true : calendarCheckable(item) ? false : undefined,
     // The checkbox marker and the flag are visual only, so the accessible name says what they show.
     accessibleDetail:
       [isDeadline ? t.deadline : null, isCalendarFlagged(item) ? `${t.priority}: ${item.priority === "urgent" ? t.urgent : t.high}` : null]
@@ -140,13 +116,6 @@ const toCalendarEvent = (
         : undefined,
   };
 };
-
-/**
- * The calendar lists open items only, so a box is always unchecked: a task with a deadline, or one planned into a time
- * slot that keeps its deadline. A recurring or blocked task has none; it completes in its detail.
- */
-const calendarCheckable = (item: CalendarItem) =>
-  Boolean(item.deadline) && !item.recurrence && !item.recurringEventId && !item.isRecurringInstance && item.activeBlockerCount === 0;
 
 type RecurringEditScope = "occurrence" | "future" | "series";
 
@@ -332,8 +301,9 @@ export default function Calendar(props: CalendarProps) {
         event={event}
         context={context}
         task={isCalendarTask(item)}
-        flag={isCalendarFlagged(item) ? { label: item.priority === "urgent" ? t.urgent : t.high } : null}
+        flag={isCalendarFlagged(item) ? { label: item.priority === "urgent" ? t.urgent : t.high, high: item.priority === "high" } : null}
         extra={calendarItemColors(item, props.filter.colorBy, props.columns).extra}
+        month={props.view === "month" && !context.timeline}
       />
     );
   };
@@ -357,7 +327,7 @@ export default function Calendar(props: CalendarProps) {
         !item ||
         (new Date(eventStart(item, props.dateConfig)).getTime() === optimistic.start.getTime() &&
           new Date(eventEnd(item, props.dateConfig)).getTime() === optimistic.end.getTime() &&
-          Boolean(isAllDayCalendarItem(item, props.view)) === Boolean(optimistic.allDay))
+          Boolean(isAllDayCalendarItem(item)) === Boolean(optimistic.allDay))
       );
     });
     if (settled.length === 0) return;
@@ -365,16 +335,6 @@ export default function Calendar(props: CalendarProps) {
     for (const [eventId] of settled) delete next[eventId];
     setOptimisticTimes(next);
   });
-  const dayBadges = () =>
-    Object.fromEntries(
-      Object.entries(props.weather ?? {}).map(([date, weather]) => [
-        date,
-        {
-          icon: weather.icon,
-          label: `${Math.round(weather.tempMax)}°`,
-        },
-      ]),
-    );
   const navigateRoute = (href: string, options: { replace?: boolean } = {}) => {
     if (props.onRouteChange) return props.onRouteChange(href, options);
     requestSpacesRouteNavigation(href, { ...options, scroll: "preserve" });
@@ -397,7 +357,19 @@ export default function Calendar(props: CalendarProps) {
   };
   // The page's filter bar and colour menu change the calendar through its own route, which keeps the scrolled day;
   // the head's create menu creates on the selected days, or on the day the calendar shows, as its toolbar did.
-  props.onControls?.({ setFilter, setColorBy, choose: (choice) => chooseFromToolbar(choice) });
+  /** The month's selected days: another view opens at the first of them, as the calendar's own view links did. */
+  const [selectedStart, setSelectedStart] = createSignal<Date | null>(null);
+  const setView = (view: CalendarView) =>
+    void navigateRoute(
+      buildCalendarHref(props.baseUrl, view, selectedStart() ?? shownDate(), props.filter, undefined, undefined, props.dateConfig),
+    );
+  props.onControls?.({
+    setFilter,
+    setColorBy,
+    setView,
+    choose: (choice) => chooseFromToolbar(choice),
+    complete: (itemId, completed) => completeItem(itemId, completed),
+  });
   createEffect(() => props.onShownCount?.(shownCount()));
   // The day and week views keep the URL on the day the reader scrolled to, so an item opens on the URL as it stands.
   const selectEvent = (event: CalendarEvent) => {
@@ -715,8 +687,9 @@ export default function Calendar(props: CalendarProps) {
    * Checks off a task from the calendar; the reader's own claim goes with it, and someone else's is taken over only
    * after a confirmation, as in the task row. A refused or declined change rejects, so the calendar puts the box back.
    */
-  const checkItem = async (event: CalendarEvent, completed: boolean) => {
-    const itemId = event.data?.spaceItemId ?? event.id;
+  const checkItem = (event: CalendarEvent, completed: boolean) => completeItem(event.data?.spaceItemId ?? event.id, completed);
+  /** The grid's box and the phone agenda's tick complete and reopen through this one path. */
+  const completeItem = async (itemId: string, completed: boolean) => {
     const failed = (error: unknown) => {
       toast.error(error instanceof Error ? error.message : t.updateFailed);
       reconcileAfterWrite();
@@ -738,7 +711,7 @@ export default function Calendar(props: CalendarProps) {
     } catch (error) {
       throw failed(error);
     }
-    // A completed task leaves the calendar with the refresh, so the toast confirms it and offers Undo.
+    // The toast confirms it and offers Undo; the month and the week keep the task struck through, the day lets it go.
     confirmCompletion({ spaceId: props.spaceId, previous, changed, currentUserId: props.currentUserId }, t);
     reconcileAfterWrite();
   };
@@ -807,7 +780,7 @@ export default function Calendar(props: CalendarProps) {
   });
 
   return (
-    <div class="flex min-h-0 flex-1 flex-col">
+    <div class="sp-cal-main flex min-h-0 flex-1 flex-col">
       <CoreCalendar
         class="flex-1"
         view={props.view}
@@ -836,7 +809,8 @@ export default function Calendar(props: CalendarProps) {
         onCommandsChange={setCommands}
         controller={setController}
         withWeekNumbers
-        dayBadges={dayBadges()}
+        // The page names the view in its own menu ("Month ▾") beside the filters, as the approved mockup v7 draws it.
+        viewSwitcher={false}
         dateConfig={props.dateConfig}
         getViewHref={(view) =>
           buildCalendarHref(props.baseUrl, asView(view), shownDate(), props.filter, undefined, undefined, props.dateConfig)
@@ -859,6 +833,7 @@ export default function Calendar(props: CalendarProps) {
             : undefined
         }
         selectionMenu={selectionMenu}
+        onSelectionChange={(range) => setSelectedStart(range?.start ?? null)}
         toolbarContent={props.toolbarContent}
         renderQuickCreate={
           props.canWrite

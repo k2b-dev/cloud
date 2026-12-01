@@ -26,7 +26,7 @@ Sign-in of an administration: the state first as key numbers with colour, symbol
 
 ## Settings with more than text
 
-The sign-in settings of an app: a field that goes back to its default through the deed at the end of its label line, a choice the operator fixed (a dimmed `Select`), allowed domains as tags, a logo, an accent colour, how dark the background is, a code from another device, and questions that open in place. Switch the state: nothing set yet, and every control locked while a save runs or for a person who may only read.
+The sign-in settings of an app: a field that goes back to its default through the deed at the end of its label line, a choice the operator fixed (a dimmed `Select`), allowed domains as tags, a logo, an accent colour, how dark the background is, a code from another device, and questions that open in place. The values live in a `createDraft`; a change brings the `UnsavedBar`. Switch the state: nothing set yet, every control locked while a save runs or for a person who may only read, and one change not saved yet.
 
 <Example recipe="settings" height="760" />
 
@@ -36,7 +36,8 @@ The sign-in settings of an app: a field that goes back to its default through th
 - **Required and optional:** `required` keeps the form from being sent empty, and the label shows nothing for it. A field that may stay empty says "optional", or its unit, in `optional`.
 - **Conflict:** what blocks the whole form, such as a change by someone else, is a `Notice tone="warn"` above the fields with the deed that solves it. The save button is `disabled` while it lasts.
 - **Saving:** `Button busy` while the save runs. The button keeps its width and focus, and a second press does nothing.
-- **One primary:** a form page without a head action has "Speichern" as its one primary in the footer `Bar`. A form beside a page with a head primary saves with a default button.
+- **Unsaved changes:** settings that change stored values keep them in a `createDraft` and save with the `UnsavedBar`, last in the form's `Pane`. It floats at the bottom of the pane, in the middle (across the pane on the phone, above the safe area), and shows only while something changed: a light card with a warning dot, "**1 Änderung** nicht gespeichert", a quiet "Verwerfen" and "Speichern". While it shows, the pane keeps a room of its own at its bottom and the column ends above that room, so it covers no field, scrolled or not, also where a `Canvas` draws the form; nothing moves when it comes. A save that throws keeps it with the reason and "Erneut versuchen". A save that takes a step first names it with `saveLabel` ("Vorschau" for a schema change checked in a dialog); its `onSave` resolves `false` when the person steps back, and the bar and the changes stay. Escape discards and asks first when more than one change would go. Leaving the page with changes asks first: a page swap with `Dialog.confirm`, a reload or a closed tab with the browser's own question.
+- **One primary:** a form that makes something new has "Speichern" as its one primary in the footer `Bar`. A form beside a page with a head primary saves with a default button. Settings with the `UnsavedBar` have no footer save.
 
 ## Choice or select?
 
@@ -47,6 +48,14 @@ The sign-in settings of an app: a field that goes back to its default through th
 - Inside a `Field` the field's label is its question.
 - People to choose show their face: give an option a `person`; the option is still named by its words.
 - With `multiple` several options can be chosen, as boxes; the form sends one entry for each.
+- With `multiple inline` a few short options stand as one row of chips to press, such as the days of a week. A chosen chip stands in the accent, with its tint and its edge. Give each option a `short` form ("Mo"), and its `label` ("Montag") still names it. The row wraps on a narrow column.
+
+### SegmentedControl
+
+- Two to five short values side by side, such as the format of an image ("JPEG", "PNG", "WebP") or a unit.
+- A choice of a value, never a way between views: views are `Tabs`.
+- Takes one line; the values are words, not sentences.
+- A value the page is about, such as the kind of account above a sign-in form, is an address of its own: give every option an `href`, and each value is a link, the chosen one current, so reload and back keep it. `wide` lets the values share the whole width.
 
 ### Select
 
@@ -103,7 +112,7 @@ A number on a range, such as an opacity or a zoom, with the number as it reads a
 
 ### ColorInput
 
-A colour: its swatch and code in one line, and the given swatches. The swatch opens a panel with a surface of saturation and brightness and a hue slider.
+A colour: its swatch and code in one line, and the given swatches. The swatch opens a panel with a surface of saturation and brightness and a hue slider. A colour that is one of a few, such as a space's, takes `custom={false}`: only the row of square swatches, one Tab stop, the arrows move and Enter picks. `preview` stands before them: what the colour marks, such as the space's `Mark` with `color` set to the chosen value, so it follows each pick.
 
 <Props of="ColorInput" />
 
@@ -118,6 +127,18 @@ A one-time or pairing code, one box per character; a phone offers a code from a 
 A day, typed as the person reads it ("24.11.2026", also "heute" or "+3"), or picked from the calendar its symbol opens. The form gets the date key; text that is no date marks the field and keeps the form from sending.
 
 <Props of="DateInput" />
+
+### TimeInput
+
+A time of day, in the size of an `Input`. People type it as they write it: "9", "930", "9:30", "14 Uhr" or "2:30 pm". It applies on Enter or when the field is left, and shows as the locale writes it. Up and Down move it by `step` minutes, a quarter by default. With `dayEnd`, the end of a span such as opening hours may be "24", the midnight that ends the day. The form gets "HH:MM". Text that is no time marks the field and keeps the form from sending.
+
+<Props of="TimeInput" />
+
+### DateTimeInput
+
+A moment, such as the start of a span: a `DateInput` and a `TimeInput` side by side under one label, also on the phone. The field's label names the pair, and "Tag" and "Uhrzeit" name each part. The form gets "YYYY-MM-DDTHH:MM" once both parts are there; while one is missing it gets nothing, and the other part stays as typed.
+
+<Props of="DateTimeInput" />
 
 ### DatePicker
 
@@ -137,15 +158,26 @@ One choice from a few options, all visible.
 
 <Props of="Choice" />
 
+### SegmentedControl
+
+A few short values side by side on one grey track, as tall as a field, one of which is chosen: the format of an image, a unit, a size. It chooses a value and never switches between views, which is `Tabs`. It is one radio group with one Tab stop on the chosen value; the arrows move and choose. The chosen value is lifted on the surface with a control's edge, and every value keeps its weight and width, so choosing moves nothing. It is as wide as its values. Directly in a column it stands on the text edge; in a `Field` the field's label names it and its `name` is sent with the form.
+
+<Props of="SegmentedControl" />
+
 ### Rating
 
 Stars from 1 to 5 to rate something, such as a visit: five large stars as one radio group. It is one Tab stop; the arrows move and choose, Space and Enter choose the star in focus, and Enter on the chosen star sends the form, as on any radio. Each star is named by its value ("3 von 5 Sternen"). A star is 56 px high and 44 to 96 px wide, so a thumb meets it on the phone, where the row still fits. A chosen star fills in the amber of a toggle that is on; amber is for the choice alone, so the stars under a pointer preview in neutral ink and the choice stays amber beneath them. A given rating in `readOnly` stays on the scale from 0 to 5. The `Field` around it gives the question, `required` (the form is not sent without stars), the hint (such as the reading "4 von 5 · Gut") and the error. With `readOnly` it shows a given rating as small stars in a line, one picture with its words; an average such as 4.2 fills part of a star.
 
 <Props of="Rating" />
 
+### DangerZone
+
+The deeds of a settings page that cannot be taken back, at its end: deleting, handing over, archiving for good. A frame with a thin edge in the colour of wrong, a row per deed with its title, a sentence of what it removes and that it cannot be undone, and its button at the end in the colour of wrong. Its frame ends the section it closes, so that section draws no line under it. Ask with `Dialog.confirm` before the deed acts.
+
+<Props of="DangerZone DangerItem" />
+
 ## Not in v2 yet
 
-- A time field: a time is an `Input` with a placeholder such as "09:00".
 - `DateInput` takes no `disabled`.
 - An image cropper: `ImageInput` makes a square picture of the chosen file, or what its `transform` returns.
 - A template editor with a preview: until it ships, a field shows the v1 `TemplateEditor` in a `Dialog`.

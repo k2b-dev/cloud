@@ -195,6 +195,10 @@ export async function codeAreaBrowserFixture(options: { port?: number } = {}) {
       if (state === "lost") return Response.json({ message: "Gateway timeout" }, { status: 504 });
       return Response.json({ data: { deleted: true } });
     }
+    if (path === "revoke") {
+      if (state === "savefail") return Response.json({ code: "NOT_FOUND", message: "Not approved" }, { status: 404 });
+      return Response.json({ data: { state: "paused", versionId: (body as { versionId: string }).versionId } });
+    }
     if (path === "pause") {
       const paused = body && typeof body === "object" && "paused" in body ? body.paused === true : false;
       if (state === "savefail" && !paused)

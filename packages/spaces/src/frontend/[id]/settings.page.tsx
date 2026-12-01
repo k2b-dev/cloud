@@ -5,9 +5,9 @@ import { ResourceShortIdSchema } from "../../contracts";
 import { spacesPageHelp } from "../../help";
 import { loadSpacesSidebar } from "../../service/overview";
 import { spacesPublicResources } from "../../service/public-resources";
-import { SETTINGS_TABS, visibleTabs } from "./_components/edit/SettingsScreen";
 import SettingsScreen from "./_components/edit/SettingsScreen.island";
 import { loadSpaceSettingsContext } from "./_components/edit/settings-state";
+import { movedSettingsHref, settingsTabOf, visibleTabs } from "./_components/edit/settings-tabs";
 import { parseSpaceSettings } from "./_components/settings/SpaceSettingsStore";
 import { spaceMessages } from "./messages";
 
@@ -21,6 +21,9 @@ export default ssr<AuthContext>(async (c) => {
     : null;
   const back = { action: { label: t.allSpaces, href: "/app/spaces" } };
   if (!spaceId) return ssr.error(c, 404, back);
+  // An address from before the four tabs (`?tab=tags`) opens its tab at the section (`?tab=workflow#tags`).
+  const moved = movedSettingsHref(new URL(c.req.url));
+  if (moved) return c.redirect(moved, 302);
   const user = expectUserBackedActor(c);
   const cookie = c.req.header("Cookie");
   const dateConfig = getDateConfig(c);
@@ -30,9 +33,9 @@ export default ssr<AuthContext>(async (c) => {
   ]);
   if (!context.ok) return ssr.error(c, context.error.status === 403 ? 403 : 404, back);
   const tabs = visibleTabs(context.data.permission);
-  const asked = SETTINGS_TABS.find((tab) => tab === c.req.query("tab"));
+  const asked = settingsTabOf(c.req.query("tab"));
   // A tab the person may not open (or none) opens the first one they may.
-  const tab = asked && tabs.includes(asked) ? asked : (tabs[0] ?? "defaults");
+  const tab = asked && tabs.includes(asked) ? asked : (tabs[0] ?? "workflow");
   const url = new URL(c.req.url);
 
   return () => (

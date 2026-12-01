@@ -28,5 +28,7 @@ export const SpaceSettingsContextSchema = z.object({
   wormholes: z.array(SpaceWormholeSchema),
   /** Admin-only: whether a GitHub token for link previews is stored; the token itself is never returned. */
   githubTokenConfigured: z.boolean(),
+  /** Admin-only (those who may delete the Space): what deleting it takes away; `null` for everyone else. */
+  deletion: z.object({ open: z.number().int(), done: z.number().int(), tags: z.number().int(), templates: z.number().int() }).nullable(),
 });
 export type SpaceSettingsContext = z.infer<typeof SpaceSettingsContextSchema>;

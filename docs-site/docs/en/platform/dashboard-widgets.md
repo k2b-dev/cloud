@@ -237,7 +237,10 @@ return c.json(body);
 ```
 
 The top-level response requires `title` and `blocks`. It also accepts `icon`,
-`href`, and `meta`. The complete serialized response is limited to 128 KiB.
+`href`, `meta`, and `headline`: what matters today in a few words, at most 80
+characters, such as "4 appointments today". The start page joins the headlines
+of its widgets into the line under its greeting, so write a phrase that reads
+well after a comma and leave it out when nothing needs attention. The complete serialized response is limited to 128 KiB.
 Cloud validates and reserializes it before the dashboard sees it. Unknown
 fields are stripped for compatibility; oversized strings or collections,
 malformed JSON, and non-finite numbers are rejected.
@@ -255,11 +258,45 @@ contract.
 | `pills` | `pills` | `grow` |
 | `placeholder` | `title` | `description`, `icon` |
 | `hero` | `title` | `subtitle`, `icon`, `tone` |
+| `timeline` | `label`, `from`, `to`, `spans` | `now` |
+| `figure` | `value` | `icon`, `text`, `range`, `foot` |
+| `slots` | `label`, `slots` | `foot` |
 
 A stat `accent` requires `tone` and `icon`; it can also contain `text`.
 
 Each list item requires `label`. It can contain `icon`, `iconTone`, `sub`,
-`meta`, and `href`.
+`meta`, and `href`, and these fields that show the shape of the entry:
+
+- `time`: when it starts, such as `"08:30"`. The row shows it with the entry.
+- `color`: the entry's own data colour as `#rrggbb`, such as its calendar's.
+- `state`: `past` makes the row quieter, `current` (running now) tints it.
+- `person`: `{ name }` of the person the entry is about; the row leads with
+  their face, such as who asks for an account.
+- `people`: up to 8 `{ name }` as a stack of faces, such as who takes part.
+- `units`: `{ filled, total }` whole places, up to 24, such as the staff of a
+  shift; the row shows a tick per place, the open ones outlined, and
+  `filled/total`.
+- `action`: `{ label, href }`, the one deed of the entry, such as "Review".
+
+A `timeline` draws a day as a bar over the whole hours `from` to `to`. Each
+span has `start`, `end` (hours with a fraction, 9.5 is 09:30), `label`, and an
+optional `color`; up to 48. `now` places a line; compute it on the server in the
+person's time zone, so the first picture and the browser agree. `label` says
+the whole picture in one sentence for assistive technology. Put the list of the
+same entries after it.
+
+A `figure` is the one value that answers the widget's question, such as the
+temperature now, in large type with an optional `icon`, a line of `text`, and a
+quiet `foot`. Its `range` places `low` to `high` on the scale `min` to `max`,
+such as today's low and high temperature, with a `label` and optional colour
+`stops` (`{ at, color }`, up to 8) along the scale.
+
+`slots` show a history in equal parts, such as the last 24 hours of a service:
+one tick per slot, 1 to 96, each `ok`, `warn` (slow or waiting), `bad`
+(failing), or `none` (no data). `label` says what the ticks show in words.
+
+Every colour is `#rrggbb`; other forms are rejected. Use these kinds only with
+data the application has; never invent a series to fill one.
 
 Each pill requires `label` and `value`. It can contain `tone` and `href`.
 
@@ -441,6 +478,37 @@ lines without `id` and names keys in `start.widgets`.
 Pass `requests: [{ id, key, size?, settings? }]` to `streamWidgets()` to use
 POST. This ignores `keys` and `sizes`. Both transports forward the locale and
 share the concurrency, cancellation, and timeout rules above.
+
+### Read widgets during a server render
+
+A page that renders widgets on the server, such as a dashboard, calls
+`loadWidgetsWithin()` from `@k2b/cloud/server/widgets-within`; its request and answer types (`WidgetLoadRequest`, `WidgetAnswer`) come from `@k2b/cloud/browser/widgets`, so an island needs no server path. It sends the
+same `POST /api/widgets/v1` request with the person's own credentials (the
+caller you pass: `cookie`, `authorization`, `locale`, `requestId`, `signal`)
+and keeps what answers within `budgetMs`:
+
+```ts
+const { answered, pending } = await loadWidgetsWithin(
+  { cookie: c.req.header("cookie"), authorization: c.req.header("authorization"), locale, signal: c.req.raw.signal },
+  board.map((entry) => ({ id: entry.id, key: entry.key, size: entry.size })),
+  { budgetMs },
+);
+```
+
+- `answered` holds, by entry id, exactly the line the stream sends for that
+  entry, including `empty` and `forbidden`.
+- `pending` lists the entries that did not answer in time, with their size and
+  settings. Render them in their final shape as loading and ask for them in the
+  browser with `streamWidgets({ requests: pending })`.
+- When the budget ends, the call stops reading, and Core stops every widget it
+  still waits for. A request Core refuses or a broken stream leaves every entry
+  pending; the call never throws.
+- The caller is the person: their `cookie` or `authorization`. An app, a
+  mandate, a workload or an in-process authority is refused with an error.
+- `budgetMs` has no default and must be a positive number. Derive it from
+  measured widget times: the `widget-timing` integration tests print each
+  built-in widget's p50 and p95, measured in the app's process (without Core's
+  signing, fan-out and network), so add a margin for that part.
 
 `GET /api/widgets/v1/<appId>/<widgetId>` returns one widget as JSON with the
 same per-widget budget; append `?size=small` to ask for a size. It answers

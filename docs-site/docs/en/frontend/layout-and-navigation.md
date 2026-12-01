@@ -292,6 +292,12 @@ the app's accent, and `--k2-app-ink` is its nearest tone that keeps 4.5:1 on
 the v2 surface and tint in each theme. The shell around it stays v1. Use it only on
 a page whose content is built with `@k2b/ui/v2`.
 
+`surface={false}` leaves out the content card: the page's content stands on the
+page background itself, on a signed-in phone too, where the card under the
+title row goes. Use it for a page of tiles that are cards of their own, such as
+the start page, together with `Workspace plain`; a page with lists, tables or a
+reader keeps its card.
+
 On a signed-in phone, an open v2 detail's way back (`Pane back`, the part
 `Back`) takes the title's place in the phone bar, such as “‹ Posteingang”, with
 search, help and the app menu beside it. The content starts at the top, and the
@@ -338,7 +344,14 @@ weights 400, 500, and 600 next to its stylesheets, and Core serves every face
 with `font-display: optional`. A face that is ready for the first frame is the
 one the page shows. A face that arrives later never replaces the fallback on a
 page already shown, so text does not re-wrap and no button changes its width.
-The next full page load finds the face in the browser cache. A page that swaps
+WebKit can set text it lays out later in such a face, such as an island's
+first render, so the page head checks the first frame before it is painted,
+in Chromium and WebKit: if one of the three preloaded faces (Latin IBM Plex
+Sans at 400, 500 and 600, normal) is missing, the page takes the IBM Plex Sans
+faces out of its stylesheets and stays in the fallback, the faces that made
+the frame included. Every font stack then goes on to what follows Plex in it,
+so an app's own font stays as it is. Other faces are not checked. The next
+full page load finds the faces in the browser cache. A page that swaps
 its content in place, such as with `@k2b/ssr/nav` or the accounts page swap,
 keeps the document, so a face that missed the first frame stays in the fallback
 there until the next full load. Other faces load when a page first uses them:
@@ -591,6 +604,60 @@ markup, so nothing moves while the page loads. Beside a Core from before
 ```tsx
 <MinimalLayout c={c} ui="v2" measure="task">
   <FeedbackForm />
+</MinimalLayout>
+```
+
+### Receive visitors in the Empfang frame
+
+Every page a visitor sees before or outside the Cloud, such as the sign-in, a
+consent, a shared file, a place's guest page or a public Code page, stands in
+one frame: set `reception`. On top stands the plate of who runs this door,
+then one calm column, centered in the window under a faint wash of the house
+color, and the quiet footer with the legal links, the language and the theme.
+`reception` takes the place of `measure`.
+
+- `width` sets the column: `form` (360 px, the default) for a sign-in or a
+  password, `share` (480 px) for a consent or a share, `document` (640 px)
+  for a file, a document or a Code page, `wide` (960 px) for a place's guest
+  page. On the phone the column keeps 16 px on each side.
+- Without `plate`, the plate is the operator's: the installation's logo and
+  its name from the `app.name` setting, which every application's settings
+  snapshot holds. The application reads nothing for it.
+- A place gives its own `plate`: its `mark` (a Tabler icon or a picture,
+  shown as a strong 44 px tile in its color, `#rrggbb` or `#rgb`), its
+  `name`, one quiet `meta` line, and at most one `action`, the page's one
+  primary. The color washes the top and paints the tile and the primary,
+  worked out on the server. The operator then stands quietly in the footer.
+- On the phone the column starts at the top, the name is a size smaller, and
+  the plate's `action` takes the full width under the name.
+- `align: "top"` starts the column at one fixed height instead of centering
+  it. Use it where a visitor moves between pages whose task grows or shrinks,
+  such as the account types of the sign-in, so the plate never moves.
+
+The column comes with the server's markup and keeps its place in every state
+and in both themes, so nothing moves while the page loads. The content inside
+the column is the application's: a page title (`h1`), its fields and its
+actions, without a frame or a footer of its own.
+
+```tsx
+<MinimalLayout c={c} ui="v2" reception={{ width: "form" }}>
+  <SignInForm />
+</MinimalLayout>
+
+<MinimalLayout
+  c={c}
+  ui="v2"
+  reception={{
+    width: "wide",
+    plate: {
+      name: venue.name,
+      meta: venue.town,
+      mark: { icon: "masks-theater", color: venue.color },
+      action: { label: t.rate, href: `/v/${venue.slug}/feedback`, icon: "star" },
+    },
+  }}
+>
+  <GuestPage venue={venue} />
 </MinimalLayout>
 ```
 

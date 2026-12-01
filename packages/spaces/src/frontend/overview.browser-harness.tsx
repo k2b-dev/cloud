@@ -9,12 +9,18 @@ import {
   overviewWorstActivity,
   overviewWorstSpaces,
 } from "./overview.fixture";
+import { MOCKUP_NOW, mockupActivity, mockupSpaces, mockupWork } from "./overview.mockup-fixture";
+import { toWorkPage } from "./overview-rows";
 import SpacesOverview from "./SpacesOverview.island";
 
-/** The Spaces home for a browser test, as the page renders it for the address; `data-state="worst"` takes the worst case. */
+/**
+ * The Spaces home for a browser test, as the page renders it for the address; `data-state="worst"` takes the worst case,
+ * `data-state="mockup"` the approved mockup's world (experiment XP's side-by-side).
+ */
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 const worst = document.documentElement.dataset.state === "worst";
+const mockup = document.documentElement.dataset.state === "mockup";
 const view = new URL(location.href).searchParams.get("view");
 const initialView = view === "today" || view === "upcoming" ? view : "mine";
 const locale = document.documentElement.lang;
@@ -22,16 +28,16 @@ render(
   () => (
     <LocaleProvider locale={locale}>
       <SpacesOverview
-        spaces={worst ? overviewWorstSpaces : overviewSpaces}
+        spaces={mockup ? mockupSpaces : worst ? overviewWorstSpaces : overviewSpaces}
         initialView={initialView}
-        initialPinnedSpaceIds={["Space1"]}
+        initialPinnedSpaceIds={mockup ? [] : ["Space1"]}
         recentSpaceIds={[]}
         unlistedSpaceCount={0}
-        initialWork={overviewWorkFor(initialView, worst)}
-        initialActivity={{ items: worst ? overviewWorstActivity : overviewActivity, nextCursor: "next" }}
+        initialWork={toWorkPage(mockup ? mockupWork : overviewWorkFor(initialView, worst))}
+        initialActivity={{ items: mockup ? mockupActivity : worst ? overviewWorstActivity : overviewActivity, nextCursor: "next" }}
         initialActivityError={null}
         dateConfig={{ ...OVERVIEW_DATES, locale }}
-        now={OVERVIEW_NOW}
+        now={mockup ? MOCKUP_NOW : OVERVIEW_NOW}
       />
     </LocaleProvider>
   ),

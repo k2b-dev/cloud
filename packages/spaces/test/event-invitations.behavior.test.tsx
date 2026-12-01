@@ -32,7 +32,7 @@ describe("Spaces event invitations", () => {
     const dom = createDomTestHarness();
     installV2Globals(dom);
     const { createSpaceCommands } = await import("../src/frontend/space-commands");
-    const { default: EventInvitations } = await import("../src/frontend/[id]/_components/detail/EventInvitations");
+    const { default: EventInvitations } = await import("../src/frontend/[id]/_components/detail/EventInvitations.port");
     const originalFetch = globalThis.fetch;
     globalThis.fetch = Object.assign(
       async (url: RequestInfo | URL) => {
@@ -87,7 +87,7 @@ describe("Spaces event invitations", () => {
     const dom = createDomTestHarness();
     installV2Globals(dom);
     const { createSpaceCommands } = await import("../src/frontend/space-commands");
-    const { default: EventInvitations } = await import("../src/frontend/[id]/_components/detail/EventInvitations");
+    const { default: EventInvitations } = await import("../src/frontend/[id]/_components/detail/EventInvitations.port");
     const attendees = Array.from({ length: 7 }, (_, index) => ({ name: null, address: `person${index}@example.org` }));
     const originalFetch = globalThis.fetch;
     globalThis.fetch = Object.assign(

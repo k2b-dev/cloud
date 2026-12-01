@@ -91,8 +91,9 @@ describe("Spaces unavailable-view reloads", () => {
               view: "month",
               date: "2026-08-01T00:00:00.000Z",
               filter: { type: "all", assignedTo: "all", priorities: [], columnIds: [], tagIds: [], colorBy: "tag" },
+              range: { from: "2026-07-27T00:00:00.000Z", to: "2026-09-07T00:00:00.000Z" },
               items: [],
-              weather: {},
+              tray: null,
             },
           });
           return dom.document.createTextNode("");
@@ -115,6 +116,7 @@ describe("Spaces unavailable-view reloads", () => {
         render(
           () =>
             createComponent(BoardPane, {
+              head: null,
               space: {
                 id: SPACE_ID,
                 name: "Space",
@@ -132,7 +134,6 @@ describe("Spaces unavailable-view reloads", () => {
               baseUrl: path,
               wormholes: [],
               initialBuckets: [],
-              pulse: { done: Array(14).fill(0), overdue: 0, unassigned: 0 },
               foldedColumns: [],
               selectedItemId: "",
               canWrite: false,

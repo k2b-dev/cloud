@@ -42,7 +42,9 @@ const fields = (t: ReturnType<typeof spaceMessages.resolve>["t"], space: QuerySp
     label: t.status,
     common: true,
     multiple: false,
+    // Open items are the Space's default scope, not a filter of the person: no chip until the status changes (#4671).
     required: "active",
+    quiet: true,
     options: [
       { value: "active", label: t.active },
       { value: "completed", label: t.done },
@@ -95,24 +97,51 @@ const fields = (t: ReturnType<typeof spaceMessages.resolve>["t"], space: QuerySp
   }),
 });
 
-/** The list and table of a Space: every filter, the search, and the sorts in words. */
+/** The sorts of a Space's list and table, in words. */
+const listSort = (t: ReturnType<typeof spaceMessages.resolve>["t"]) =>
+  ({
+    options: {
+      deadline: { label: t.schedule },
+      column: { label: t.status },
+      priority: { label: t.priority, directions: ["desc", "asc"] },
+      created: { label: t.created, directions: ["desc", "asc"] },
+      updated: { label: t.updated, directions: ["desc", "asc"] },
+      title: { label: t.title },
+    },
+    default: { field: "deadline", direction: "asc" },
+  }) as const;
+
+/**
+ * The list of a Space: every filter, the search, the sorts and the groupings in words. It groups by day without a
+ * parameter, as it always did; `groupBy=column` (status), `priority`, `tag` or `none` choose another (#4671).
+ */
 export const spaceListQuery = (locale: string, space: QuerySpace) => {
   const { t } = spaceMessages.resolve([locale]);
   return defineListQuery({
     key: "spaces.items",
     fields: fields(t, space),
     search: { label: t.searchItems },
-    sort: {
-      options: {
-        deadline: { label: t.schedule },
-        column: { label: t.status },
-        priority: { label: t.priority, directions: ["desc", "asc"] },
-        created: { label: t.created, directions: ["desc", "asc"] },
-        updated: { label: t.updated, directions: ["desc", "asc"] },
-        title: { label: t.title },
-      },
-      default: { field: "deadline", direction: "asc" },
+    sort: listSort(t),
+    group: {
+      deadline: { label: t.schedule, head: t.groupedByDay },
+      column: { label: t.status, head: t.groupedByStatus },
+      priority: { label: t.priority, head: t.groupedByPriority },
+      tag: { label: t.tag, head: t.groupedByTag },
     },
+    groupParam: QueryParams.GROUP_BY,
+    groupDefault: "deadline",
+    pageParams: SPACE_PAGE_PARAMS.filter((param) => param !== QueryParams.GROUP_BY),
+  });
+};
+
+/** The table of a Space: the list's filters, search and sorts; a table has no groups. */
+export const spaceTableQuery = (locale: string, space: QuerySpace) => {
+  const { t } = spaceMessages.resolve([locale]);
+  return defineListQuery({
+    key: "spaces.items",
+    fields: fields(t, space),
+    search: { label: t.searchItems },
+    sort: listSort(t),
     pageParams: SPACE_PAGE_PARAMS,
   });
 };
@@ -138,14 +167,16 @@ export const spaceBoardQuery = (locale: string, space: QuerySpace) => {
 
 export type SpaceListQuery = ReturnType<typeof spaceListQuery>;
 export type SpaceListState = ListQueryStateOf<SpaceListQuery>;
+export type SpaceTableQuery = ReturnType<typeof spaceTableQuery>;
+export type SpaceTableState = ListQueryStateOf<SpaceTableQuery>;
 export type SpaceBoardQuery = ReturnType<typeof spaceBoardQuery>;
 export type SpaceBoardState = ListQueryStateOf<SpaceBoardQuery>;
 
 /**
- * The list state of a filter, as the bar shows it. Tags and statuses the Space no longer has (an old link, a deleted
+ * The table state of a filter, as the bar shows it. Tags and statuses the Space no longer has (an old link, a deleted
  * tag) are left out: the address cannot hold them, and the list does not filter by them.
  */
-export const listStateOf = (filter: FilterState, space: QuerySpace, view?: string): SpaceListState => {
+export const tableStateOf = (filter: FilterState, space: QuerySpace, view?: string): SpaceTableState => {
   const tagIds = filter.tagIds.filter((id) => space.tags.some((tag) => tag.id === id));
   const columnIds = filter.columnIds.filter((id) => space.columns.some((column) => column.id === id));
   return {
@@ -165,9 +196,15 @@ export const listStateOf = (filter: FilterState, space: QuerySpace, view?: strin
   };
 };
 
+/** The list state of a filter: the table's, with its grouping (none where `groupBy=none`). */
+export const listStateOf = (filter: FilterState, space: QuerySpace, view?: string): SpaceListState => {
+  const { groupBy } = filter;
+  return { ...tableStateOf(filter, space, view), ...(groupBy !== "none" ? { group: groupBy } : {}) };
+};
+
 /** The board state of a filter. */
 export const boardStateOf = (filter: FilterState, space: QuerySpace, view?: string): SpaceBoardState => {
-  const list = listStateOf(filter, space);
+  const list = tableStateOf(filter, space);
   const { assignedTo, priority, deadline, tags, activity } = list.filters;
   return {
     filters: {
@@ -184,7 +221,10 @@ export const boardStateOf = (filter: FilterState, space: QuerySpace, view?: stri
 };
 
 /** The filter of a list or board state, with the page parameters the address holds beside it. */
-export const filterOf = (state: SpaceListState | SpaceBoardState, page: Pick<FilterState, "groupBy" | "page">): FilterState => {
+export const filterOf = (
+  state: SpaceListState | SpaceTableState | SpaceBoardState,
+  page: Pick<FilterState, "groupBy" | "page">,
+): FilterState => {
   const filters: Partial<SpaceListState["filters"]> = state.filters;
   const sort = SORTS.find((value) => value === state.sort.field) ?? defaultFilter.sort;
   return {

@@ -18,6 +18,7 @@ const item = (id: string, columnId: string, rank: string): SpaceItem => ({
   endsAt: null,
   allDay: false,
   deadline: null,
+  deadlineAllDay: false,
   estimatedDurationMinutes: null,
   activeBlockerCount: 0,
   priority: null,
@@ -142,11 +143,26 @@ const archiveWormhole: SpaceWormhole = {
   updatedAt: NOW,
 };
 
+// The first import of the board runs the Solid DOM transform over its whole source graph, 5–7 s, longer than a test's
+// 5 s timeout. Load it once, after the module mocks and outside any test, so the timeout measures behavior; the @k2b/ui
+// browser build needs a document while its modules evaluate.
+const load = async () => {
+  const dom = createDomTestHarness();
+  try {
+    return {
+      KanbanBoard: (await import("../src/frontend/[id]/_components/kanban/KanbanBoard")).default,
+      defaultFilter: (await import("../src/frontend/[id]/_components/filter/types")).defaultFilter,
+    };
+  } finally {
+    dom.cleanup();
+  }
+};
+const modules = isServer ? undefined : await load();
+
 /** Renders the board over the three columns Open, Review, and Later with a fixed layout and pointer helpers. */
 const renderBoard = async (initialBuckets: ReturnType<typeof bucket>[], wormholes: SpaceWormhole[] = []) => {
   const dom = createDomTestHarness();
-  const { default: KanbanBoard } = await import("../src/frontend/[id]/_components/kanban/KanbanBoard");
-  const { defaultFilter } = await import("../src/frontend/[id]/_components/filter/types");
+  const { KanbanBoard, defaultFilter } = modules!;
   const dispose = render(
     () =>
       createComponent(KanbanBoard, {
@@ -289,6 +305,9 @@ describe("Spaces Kanban drop indicator", () => {
     expect(slots()).toEqual(["Open: B C A D", "Review: X Y", "Later: empty"]);
 
     dispose();
+    // A popup that held the focus checks it again one task after it closes, also one of an earlier test of this file; the
+    // check needs the DOM still standing, so the test lets that task run before the cleanup removes it.
+    await Bun.sleep(0);
     dom.cleanup();
   });
 
@@ -368,6 +387,9 @@ describe("Spaces Kanban drop indicator", () => {
     await flush();
     errors.mockRestore();
     successes.mockRestore();
+    // A popup that held the focus checks it again one task after it closes, also one of an earlier test of this file; the
+    // check needs the DOM still standing, so the test lets that task run before the cleanup removes it.
+    await Bun.sleep(0);
     dom.cleanup();
   });
 
@@ -412,6 +434,9 @@ describe("Spaces Kanban drop indicator", () => {
     dispose();
     await flush();
     errors.mockRestore();
+    // A popup that held the focus checks it again one task after it closes, also one of an earlier test of this file; the
+    // check needs the DOM still standing, so the test lets that task run before the cleanup removes it.
+    await Bun.sleep(0);
     dom.cleanup();
   });
 
@@ -461,6 +486,9 @@ describe("Spaces Kanban drop indicator", () => {
     dispose();
     await flush();
     errors.mockRestore();
+    // A popup that held the focus checks it again one task after it closes, also one of an earlier test of this file; the
+    // check needs the DOM still standing, so the test lets that task run before the cleanup removes it.
+    await Bun.sleep(0);
     dom.cleanup();
   });
 });

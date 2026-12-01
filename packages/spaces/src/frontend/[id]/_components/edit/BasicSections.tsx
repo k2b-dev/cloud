@@ -1,26 +1,14 @@
 import { navigateTo } from "@k2b/ssr/nav";
+import { i18n } from "@k2b/stdlib";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import {
-  Bar,
-  Button,
-  Choice,
-  ColorInput,
-  confirm,
-  Facts,
-  Field,
-  Input,
-  Notice,
-  Section,
-  Select,
-  Setting,
-  Text,
-  useToast,
-} from "@k2b/ui/v2";
-import { createEffect, createSignal, on, onCleanup, Show, untrack } from "solid-js";
+import { Button, Chip, Choice, ColorInput, confirm, createDraft, DangerZone, Facts, Input, Mark, Select, Text, useToast } from "@k2b/ui/v2";
+import { createEffect, createSignal, on, Show, untrack } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SpaceDetail } from "@/contracts";
+import type { SpaceSettingsContext } from "@/settings-context";
 import { SPACE_SWATCHES, spaceColorOptions } from "../../../_components/space-colors";
+import { SPACE_MARK_ICON } from "../../../_components/space-mark";
 import { useSpaceMessages } from "../../messages";
 import {
   type EventsDaysAhead,
@@ -31,111 +19,123 @@ import {
   writeSpaceSettings,
   writeWidgetSettings,
 } from "../settings/SpaceSettingsStore";
+import { PortNote, PortRow, PortSection } from "./settings-port";
 import { readErrorMessage } from "./utils";
 
-/** Name, description and colour of the Space; nothing applies before "Save", and the bar says how much changed. */
-export function GeneralSection(props: { space: SpaceDetail; onDirtyChange: (dirty: boolean) => void }) {
+/** The Space's name, description and colour as the form shows and stores them. */
+export type IdentityValues = { name: string; description: string; color: string };
+const identityOf = (space: SpaceDetail): IdentityValues => ({ name: space.name, description: space.description ?? "", color: space.color });
+
+/**
+ * Name, description and colour of the Space as one draft against what is stored (`createDraft`): nothing applies
+ * before Save in the settings' UnsavedBar, which counts the changes. A form without changes follows the Space as it is
+ * now, also after a change elsewhere.
+ */
+export function createIdentityForm(space: () => SpaceDetail) {
   const m = useSpaceMessages();
-  const locale = useLocale();
   const toast = useToast();
-  const [base, setBase] = createSignal({ name: props.space.name, description: props.space.description ?? "", color: props.space.color });
-  const [name, setName] = createSignal(base().name);
-  const [description, setDescription] = createSignal(base().description);
-  const [color, setColor] = createSignal(base().color);
-  const changes = () => Number(name() !== base().name) + Number(description() !== base().description) + Number(color() !== base().color);
-  createEffect(() => props.onDirtyChange(changes() > 0));
-  onCleanup(() => props.onDirtyChange(false));
-  // A form without unsaved changes shows the Space as it is now, also after a change elsewhere.
+  const draft = createDraft(identityOf(space()));
   createEffect(
     on(
-      () => ({ name: props.space.name, description: props.space.description ?? "", color: props.space.color }),
+      () => identityOf(space()),
       (current) => {
-        if (untrack(changes) > 0) return;
-        setBase(current);
-        setName(current.name);
-        setDescription(current.description);
-        setColor(current.color);
+        if (!untrack(draft.dirty)) draft.saved(current);
       },
       { defer: true },
     ),
   );
-  type Intent = { name: string; description: string; color: string };
-  const save = mutations.create<void, Intent, Intent>({
-    onBefore: (intent) => intent,
-    mutation: async (intent) => {
-      const res = await apiClient[":id"].$patch({
-        param: { id: props.space.id },
-        json: { name: intent.name, description: intent.description || null, color: intent.color },
-      });
-      if (!res.ok) throw new Error(await readErrorMessage(res, m.saveSpaceSettingsFailed));
-    },
-    onSuccess: (_result, intent) => {
-      if (intent) setBase(intent);
-      toast(m.spaceSettingsSaved, { status: "ok" });
-    },
-  });
-  const submit = () => {
-    if (save.loading() || !name().trim()) return;
-    void save.mutate({ name: name().trim(), description: description(), color: color() });
+  /** Stores the values; a reason it cannot stays in the bar, with its retry. */
+  const save = async (value: IdentityValues): Promise<IdentityValues> => {
+    const name = value.name.trim();
+    if (!name) throw new Error(m.nameRequired);
+    const res = await apiClient[":id"].$patch({
+      param: { id: space().id },
+      json: { name, description: value.description || null, color: value.color },
+    });
+    if (!res.ok) throw new Error(await readErrorMessage(res, m.saveSpaceSettingsFailed));
+    toast(m.spaceSettingsSaved, { status: "ok" });
+    return { ...value, name };
   };
+  /** Enter in the name saves as the bar's Save does; a reason it cannot says itself as a toast. */
+  let sending = false;
+  const saveNow = async () => {
+    if (sending || !draft.dirty()) return;
+    sending = true;
+    const sent = draft.value();
+    try {
+      draft.saved(await save(sent), sent);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : String(error), { status: "bad" });
+    } finally {
+      sending = false;
+    }
+  };
+  return { draft, save, saveNow };
+}
+export type IdentityForm = ReturnType<typeof createIdentityForm>;
+
+/** Name, description and colour of the Space; a change says what it was until it is saved. */
+export function GeneralSection(props: { form: IdentityForm }) {
+  const m = useSpaceMessages();
+  const locale = useLocale();
+  const draft = props.form.draft;
+  const value = () => draft.value();
+  const was = (before: string | undefined) => (before === undefined ? undefined : <Chip yours>{m.changedFrom({ value: before })}</Chip>);
   return (
-    <Section title={m.identity} summary={m.identityDescription}>
+    <PortSection id="identity" title={m.identity} description={m.identityDescription}>
       {/* Settings, not a form letter (rule 10): name and hint on the left, the value in its column beside them, and a
           change says what it was until it is saved. */}
-      <Setting
+      <PortRow
         label={m.name}
-        name="space-name"
         hint={m.spaceNameDescription}
-        error={!name().trim() ? m.nameRequired : undefined}
-        was={name() !== base().name ? base().name : undefined}
-      >
-        <Input
-          value={name()}
-          placeholder={m.spaceNamePlaceholder}
-          onInput={setName}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.isComposing) submit();
-          }}
-        />
-      </Setting>
-      <Setting label={m.description} name="space-description" hint={m.optional}>
-        <Input multiline value={description()} onInput={setDescription} />
-      </Setting>
-      <Setting
-        label={m.color}
-        name="space-color"
-        was={
-          color() !== base().color
-            ? spaceColorOptions(locale(), base().color).find((option) => option.value === base().color)?.label
-            : undefined
-        }
-      >
-        <ColorInput value={color()} onChange={setColor} swatches={SPACE_SWATCHES} />
-      </Setting>
-      <Show when={save.error()}>{(error) => <Notice tone="bad">{error().message}</Notice>}</Show>
-      {/* k2b-ui gap: a Bar that ends a Section draws its line on the Section's end line (two lines at one edge); Section
-          has no foot place for the buttons of its form. */}
-      <Bar
-        start={<Text type="meta">{changes() > 0 ? m.changesPending({ count: changes() }) : ""}</Text>}
-        end={
+        note={
           <>
-            <Button
-              disabled={changes() === 0 || save.loading()}
-              onClick={() => {
-                setName(base().name);
-                setDescription(base().description);
-                setColor(base().color);
-              }}
-            >
-              {m.discard}
-            </Button>
-            <Button variant="primary" busy={save.loading()} disabled={changes() === 0 || !name().trim()} onClick={submit}>
-              {m.save}
-            </Button>
+            <Show when={!value().name.trim()}>
+              <PortNote error>{m.nameRequired}</PortNote>
+            </Show>
+            {was(draft.changed("name") ? draft.stored().name : undefined)}
           </>
         }
-      />
-    </Section>
+      >
+        <Input
+          name="space-name"
+          label={m.name}
+          value={value().name}
+          placeholder={m.spaceNamePlaceholder}
+          onInput={(next) => draft.set("name", next)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.isComposing) void props.form.saveNow();
+          }}
+        />
+      </PortRow>
+      <PortRow label={m.description} hint={m.optional}>
+        <Input
+          name="space-description"
+          label={m.description}
+          multiline
+          value={value().description}
+          onInput={(next) => draft.set("description", next)}
+        />
+      </PortRow>
+      <PortRow
+        label={m.color}
+        hint={m.colorHint}
+        note={was(
+          draft.changed("color")
+            ? spaceColorOptions(locale(), draft.stored().color).find((option) => option.value === draft.stored().color)?.label
+            : undefined,
+        )}
+      >
+        <ColorInput
+          label={m.color}
+          value={value().color}
+          onChange={(next) => draft.set("color", next)}
+          swatches={SPACE_SWATCHES}
+          custom={false}
+          preview={<Mark icon={SPACE_MARK_ICON} color={value().color} />}
+        />
+      </PortRow>
+    </PortSection>
   );
 }
 
@@ -165,9 +165,11 @@ export function DefaultsSection(props: { spaceId: string; initialSettings: Space
   };
   return (
     <>
-      <Section title={m.thisSpace} summary={m.localSettingsDescription}>
-        <Field label={m.defaultView} name="default-view" hint={m.defaultViewDescription}>
+      <PortSection id="defaults" title={m.thisSpace} description={m.localSettingsDescription}>
+        <PortRow label={m.defaultView} hint={m.defaultViewDescription}>
           <Select
+            name="default-view"
+            label={m.defaultView}
             value={view()}
             options={views}
             onChange={(value) => {
@@ -178,12 +180,13 @@ export function DefaultsSection(props: { spaceId: string; initialSettings: Space
               writeSpaceSettings(props.spaceId, { view: next });
             }}
           />
-        </Field>
-      </Section>
-      <Section title={m.homeWidgets} summary={m.homeWidgetsDescription}>
-        <Field label={m.eventRange} name="event-range" hint={m.eventRangeDescription}>
+        </PortRow>
+      </PortSection>
+      <PortSection title={m.homeWidgets} description={m.homeWidgetsDescription}>
+        <PortRow label={m.eventRange} hint={m.eventRangeDescription}>
           <Choice
             name="event-range"
+            label={m.eventRange}
             value={String(widgets().eventsDaysAhead)}
             options={[
               { value: "1", label: m.today },
@@ -196,9 +199,11 @@ export function DefaultsSection(props: { spaceId: string; initialSettings: Space
               if (days) updateWidgets("eventsDaysAhead", days satisfies EventsDaysAhead);
             }}
           />
-        </Field>
-        <Field label={m.taskPriority} name="task-priority" hint={m.taskPriorityDescription}>
+        </PortRow>
+        <PortRow label={m.taskPriority} hint={m.taskPriorityDescription}>
           <Select
+            name="task-priority"
+            label={m.taskPriority}
             value={widgets().tasksMinPriority ?? ""}
             options={[
               { value: "", label: m.all },
@@ -212,8 +217,8 @@ export function DefaultsSection(props: { spaceId: string; initialSettings: Space
               updateWidgets("tasksMinPriority", priority ?? null);
             }}
           />
-        </Field>
-      </Section>
+        </PortRow>
+      </PortSection>
     </>
   );
 }
@@ -251,20 +256,23 @@ export function CalendarSection(props: { spaceId: string; icalToken: string | nu
   const icalUrl = () => (token() ? `${props.baseUrl}/api/spaces/calendar/ical/${token()}.ics` : null);
   return (
     <>
-      <Section
+      <PortSection
+        id="calendar"
         title={m.calendarFeed}
-        summary={m.calendarFeedDescription}
-        actions={
-          props.isAdmin && icalUrl()
-            ? [{ label: m.regenerateUrl, icon: "refresh", disabled: regenerate.loading(), onClick: () => void ask() }]
-            : undefined
+        description={m.calendarFeedDescription}
+        action={
+          props.isAdmin && icalUrl() ? (
+            <Button icon="refresh" disabled={regenerate.loading()} onClick={() => void ask()}>
+              {m.regenerateUrl}
+            </Button>
+          ) : undefined
         }
       >
         <Show when={icalUrl()} fallback={<Text>{m.noCalendarUrl}</Text>}>
           {(url) => <Facts items={[{ label: m.icalAddress, value: url(), mono: true, copy: url() }]} />}
         </Show>
-      </Section>
-      <Section title={m.calendarApps} summary={m.calendarAppsDescription}>
+      </PortSection>
+      <PortSection title={m.calendarApps} description={m.calendarAppsDescription}>
         <Facts
           items={[
             { label: "Thunderbird", value: m.thunderbirdInstructions },
@@ -273,14 +281,28 @@ export function CalendarSection(props: { spaceId: string; icalToken: string | nu
             { label: "Outlook", value: m.outlookInstructions },
           ]}
         />
-      </Section>
+      </PortSection>
     </>
   );
 }
 
+/**
+ * What deleting the Space takes away, as the server counted it: the kinds it holds (none left out as "0 tags"), listed
+ * as the locale lists them, and every comment last.
+ */
+const deletionLine = (m: ReturnType<typeof useSpaceMessages>, locale: string, scope: NonNullable<SpaceSettingsContext["deletion"]>) => {
+  const kinds = [
+    scope.open + scope.done > 0 ? m.deleteItems(scope) : undefined,
+    scope.tags > 0 ? m.deleteTags({ count: scope.tags }) : undefined,
+    scope.templates > 0 ? m.deleteTemplates({ count: scope.templates }) : undefined,
+  ].filter((kind) => kind !== undefined);
+  return kinds.length === 0 ? m.deleteSpaceOnly : m.deleteSpaceScope({ list: i18n.formatList([...kinds, m.deleteEveryComment], locale) });
+};
+
 /** Deleting the Space with everything in it, after one question. */
-export function DangerZone(props: { spaceId: string; spaceName: string }) {
+export function DangerSection(props: { spaceId: string; spaceName: string; deletion: SpaceSettingsContext["deletion"] }) {
   const m = useSpaceMessages();
+  const locale = useLocale();
   const toast = useToast();
   const remove = mutations.create<void, void>({
     mutation: async () => {
@@ -298,14 +320,21 @@ export function DangerZone(props: { spaceId: string; spaceName: string }) {
     if (await confirm({ title: m.deleteSpace, description: m.deleteSpaceConfirm({ name: props.spaceName }), confirm: m.deleteSpace }))
       void remove.mutate();
   };
+  // The end of the General tab, a section of its own, so an address can lead to it (`#danger`); its deeds stand in the
+  // one danger zone, a row each with its sentence and its button (#4679).
   return (
-    <Notice
-      tone="bad"
-      icon="alert-triangle"
-      title={m.deleteSpace}
-      actions={[{ label: m.deleteSpace, icon: "trash", disabled: remove.loading(), onClick: () => void ask() }]}
-    >
-      {m.deleteSpaceDescription}
-    </Notice>
+    <PortSection id="danger" danger title={m.dangerZone} description={m.dangerZoneDescription}>
+      <DangerZone
+        label={m.dangerZone}
+        items={[
+          {
+            title: m.deleteSpace,
+            // what deleting takes away, counted by the server; the general sentence where no count came
+            text: props.deletion ? deletionLine(m, locale(), props.deletion) : m.deleteSpaceDescription,
+            action: { label: m.deleteSpace, icon: "trash", disabled: remove.loading(), onClick: () => void ask() },
+          },
+        ]}
+      />
+    </PortSection>
   );
 }

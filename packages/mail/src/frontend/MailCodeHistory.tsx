@@ -3,11 +3,19 @@ import { ButtonLink, DatePicker, Format, Placeholder, Section, StatusBadge, type
 import { createSignal, For, type JSX, Show } from "solid-js";
 import type { AutomationLogItem } from "../contracts";
 import { mailCodeHistoryMessages } from "./mail-code-history-messages";
+import { historyEffects, historyOutcome, historyReason, historyStateLabel } from "./mail-code-history-words";
 
 /** A run of a retired rule in the runs list. */
-export type MailRetiredRun = { id: string; createdAt: string; name: string; state: string };
+export type MailRetiredRun = {
+  id: string;
+  createdAt: string;
+  name: string;
+  state: string;
+  /** The run's first failed step: its key and error text, shown under the run; null when no step failed. */
+  failure: { key: string; error: string | null } | null;
+};
 /** The run the address opens: its steps in words (key, state, error text), never its source or payloads. */
-export type MailRetiredRunOpen = MailRetiredRun & {
+export type MailRetiredRunOpen = Omit<MailRetiredRun, "failure"> & {
   steps: { key: string; state: string; error: string | null }[];
   /** All steps of the run; past the shown ones the rest is named as a count. */
   stepCount: number;
@@ -31,7 +39,7 @@ export type MailCodeHistoryData = {
   runAfter: string | null;
   /** Null when the runs could not be read. */
   runs: { items: MailRetiredRun[]; nextCursor: string | null } | null;
-  /** The reader may not read the runs at all (they span the whole mailbox): no retry can help. */
+  /** The reader lacks the export permission the runs require: the step shows no runs section at all. */
   runsForbidden: boolean;
   /** The run the address names with its steps, or the run that could not be read. */
   run: MailRetiredRunOpen | { id: string; failed: true } | null;
@@ -90,98 +98,14 @@ export default function MailCodeHistory(props: { data: MailCodeHistoryData }): J
   });
   const [day, setDay] = createSignal<string | null>(props.data.dayInvalid ? null : props.data.day);
   const heading = () => dates.formatDate(new Date(`${props.data.day}T00:00:00Z`), { locale: locale(), timeZone: "UTC" });
-  const stateLabel = (state: string) => {
-    const words = t();
-    const labels: Record<string, string> = {
-      queued: words.stateQueued,
-      running: words.stateRunning,
-      waiting: words.stateWaiting,
-      planned: words.statePlanned,
-      succeeded: words.stateSucceeded,
-      completed: words.stateCompleted,
-      terminal: words.stateTerminal,
-      canceled: words.stateCanceled,
-      unsupported: words.stateUnsupported,
-      indeterminate: words.stateIndeterminate,
-      needs_attention: words.stateNeedsAttention,
-      failed: words.stateFailed,
-    };
-    return labels[state] ?? state;
-  };
+  const stateLabel = (state: string) => historyStateLabel(t(), state);
   const openRun = () => {
     const run = props.data.run;
     return run && !("failed" in run) ? run : null;
   };
-  const effects = (item: AutomationLogItem) =>
-    item.effects
-      .map((effect) => {
-        const words = t();
-        switch (effect.kind) {
-          case "assign":
-            return words.effectAssign({ name: effect.target.name });
-          case "unassign":
-            return words.effectUnassign;
-          case "tag":
-            return words.effectTag({ name: effect.name });
-          case "untag":
-            return words.effectUntag({ name: effect.name });
-          case "move":
-            return words.effectMove({ folder: effect.folder });
-          case "archive":
-            return words.effectArchive;
-          case "status":
-            return words.effectStatus({ status: effect.status });
-          case "read":
-            return words.effectRead;
-          case "unread":
-            return words.effectUnread;
-          case "flag":
-            return words.effectMark({ name: effect.flag, present: effect.present });
-          case "keyword":
-            return words.effectMark({ name: effect.name, present: effect.present });
-          case "comment":
-            return words.effectComment;
-          case "summary":
-            return words.effectSummary;
-        }
-      })
-      .join(" · ");
-  const reason = (entry: AutomationLogItem["reasons"][number]) => {
-    const words = t();
-    switch (entry.kind) {
-      case "comparison":
-      case "condition":
-        return entry.text;
-      case "no_target":
-        return words.reasonNoTarget({ choice: entry.choice });
-      case "skipped_upper_rule":
-        return words.reasonSkippedUpper({ name: entry.name });
-      case "already_assigned":
-        return words.reasonAlreadyAssigned;
-      case "undone_before":
-        return words.reasonUndoneBefore;
-      case "reply_draft_occupied":
-        return words.reasonReplyDraftOccupied;
-      case "manual":
-        return words.reasonManual;
-      case "ai_choice":
-        return words.reasonAiChoice({ value: entry.value });
-      case "ai_value":
-        return words.reasonAiValue({ field: entry.field, value: String(entry.value) });
-    }
-  };
-  const outcome = (value: AutomationLogItem["outcome"]) => {
-    const words = t();
-    return {
-      assigned: words.outcomeAssigned,
-      uncertain: words.outcomeUncertain,
-      nobody: words.outcomeNobody,
-      skipped: words.outcomeSkipped,
-      effects: words.outcomeEffects,
-      manual_change: words.outcomeManualChange,
-      failed: words.outcomeFailed,
-    }[value];
-  };
+  const effects = (item: AutomationLogItem) => historyEffects(t(), item);
+  const reason = (entry: AutomationLogItem["reasons"][number]) => historyReason(t(), entry);
+  const outcome = (value: AutomationLogItem["outcome"]) => historyOutcome(t(), value);
   return (
     <div class="mail-code-catchup mail-code-history">
       <header class="mail-code-catchup__head">
@@ -264,26 +188,24 @@ export default function MailCodeHistory(props: { data: MailCodeHistoryData }): J
             )}
           </Show>
         </Section>
-        <Section title={t().runs} size="md">
-          <Show when={!props.data.runsForbidden && props.data.run && "failed" in props.data.run}>
-            <Placeholder
-              variant="compact"
-              state="error"
-              icon="ti ti-alert-triangle"
-              title={t().runFailed}
-              action={
-                <ButtonLink href={href(current())} variant="secondary" size="sm">
-                  {t().tryAgain}
-                </ButtonLink>
-              }
-            />
-          </Show>
-          <Show
-            when={props.data.runs}
-            fallback={
-              props.data.runsForbidden ? (
-                <Placeholder variant="compact" state="no-access" icon="ti ti-lock" title={t().runsForbidden} />
-              ) : (
+        <Show when={!props.data.runsForbidden}>
+          <Section title={t().runs} size="md">
+            <Show when={props.data.run && "failed" in props.data.run}>
+              <Placeholder
+                variant="compact"
+                state="error"
+                icon="ti ti-alert-triangle"
+                title={t().runFailed}
+                action={
+                  <ButtonLink href={href(current())} variant="secondary" size="sm">
+                    {t().tryAgain}
+                  </ButtonLink>
+                }
+              />
+            </Show>
+            <Show
+              when={props.data.runs}
+              fallback={
                 <Placeholder
                   variant="compact"
                   state="error"
@@ -295,71 +217,73 @@ export default function MailCodeHistory(props: { data: MailCodeHistoryData }): J
                     </ButtonLink>
                   }
                 />
-              )
-            }
-          >
-            {(runs) => (
-              <>
-                <Show when={runs().items.length} fallback={<p class="mail-code-catchup__quiet">{t().noRuns}</p>}>
-                  <ul class="mail-code-history__rows">
-                    <For each={runs().items}>
-                      {(run) => (
-                        <li class="mail-code-history__row" data-open={openRun()?.id === run.id ? "" : undefined}>
-                          <a
-                            class="mail-code-history__line"
-                            data-kind="run"
-                            href={href({ ...current(), run: openRun()?.id === run.id ? null : run.id })}
-                            aria-expanded={openRun()?.id === run.id}
-                          >
-                            <span class="mail-code-history__time">
-                              <Format.DateTime value={run.createdAt} />
-                            </span>
-                            <span class="mail-code-history__subject">{run.name}</span>
-                            <StatusBadge tone={stateTones[run.state] ?? "neutral"} label={stateLabel(run.state)} />
-                          </a>
-                          <Show when={openRun()?.id === run.id && openRun()}>
-                            {(open) => (
-                              <div class="mail-code-history__detail">
-                                <p class="mail-code-history__label">{t().steps({ count: open().stepCount })}</p>
-                                <ul class="mail-code-history__steps">
-                                  <For each={open().steps}>
-                                    {(step) => (
-                                      <li class="mail-code-history__step">
-                                        <span class="mail-code-history__step-key">{step.key}</span>
-                                        <StatusBadge
-                                          tone={stateTones[step.state] ?? "neutral"}
-                                          label={stateLabel(step.state)}
-                                          variant="text"
-                                        />
-                                        <Show when={step.error}>
-                                          {(error) => <span class="mail-code-history__step-error">{error()}</span>}
-                                        </Show>
-                                      </li>
-                                    )}
-                                  </For>
-                                </ul>
-                                <Show when={open().stepCount > open().steps.length}>
-                                  <p class="mail-code-catchup__quiet">{t().moreSteps({ count: open().stepCount - open().steps.length })}</p>
-                                </Show>
-                              </div>
-                            )}
-                          </Show>
-                        </li>
-                      )}
-                    </For>
-                  </ul>
-                </Show>
-                <Show when={runs().nextCursor}>
-                  {(cursor) => (
-                    <a class="k2b-text-link" href={href({ ...current(), entry: null, runAfter: cursor(), run: null })}>
-                      {t().moreRuns}
-                    </a>
-                  )}
-                </Show>
-              </>
-            )}
-          </Show>
-        </Section>
+              }
+            >
+              {(runs) => (
+                <>
+                  <Show when={runs().items.length} fallback={<p class="mail-code-catchup__quiet">{t().noRuns}</p>}>
+                    <ul class="mail-code-history__rows">
+                      <For each={runs().items}>
+                        {(run) => (
+                          <li class="mail-code-history__row" data-open={openRun()?.id === run.id ? "" : undefined}>
+                            <a
+                              class="mail-code-history__line"
+                              data-kind="run"
+                              href={href({ ...current(), run: openRun()?.id === run.id ? null : run.id })}
+                              aria-expanded={openRun()?.id === run.id}
+                            >
+                              <span class="mail-code-history__time">
+                                <Format.DateTime value={run.createdAt} />
+                              </span>
+                              <span class="mail-code-history__subject">{run.name}</span>
+                              <StatusBadge tone={stateTones[run.state] ?? "neutral"} label={stateLabel(run.state)} />
+                            </a>
+                            <Show when={openRun()?.id === run.id && openRun()}>
+                              {(open) => (
+                                <div class="mail-code-history__detail">
+                                  <p class="mail-code-history__label">{t().steps({ count: open().stepCount })}</p>
+                                  <ul class="mail-code-history__steps">
+                                    <For each={open().steps}>
+                                      {(step) => (
+                                        <li class="mail-code-history__step">
+                                          <span class="mail-code-history__step-key">{step.key}</span>
+                                          <StatusBadge
+                                            tone={stateTones[step.state] ?? "neutral"}
+                                            label={stateLabel(step.state)}
+                                            variant="text"
+                                          />
+                                          <Show when={step.error}>
+                                            {(error) => <span class="mail-code-history__step-error">{error()}</span>}
+                                          </Show>
+                                        </li>
+                                      )}
+                                    </For>
+                                  </ul>
+                                  <Show when={open().stepCount > open().steps.length}>
+                                    <p class="mail-code-catchup__quiet">
+                                      {t().moreSteps({ count: open().stepCount - open().steps.length })}
+                                    </p>
+                                  </Show>
+                                </div>
+                              )}
+                            </Show>
+                          </li>
+                        )}
+                      </For>
+                    </ul>
+                  </Show>
+                  <Show when={runs().nextCursor}>
+                    {(cursor) => (
+                      <a class="k2b-text-link" href={href({ ...current(), entry: null, runAfter: cursor(), run: null })}>
+                        {t().moreRuns}
+                      </a>
+                    )}
+                  </Show>
+                </>
+              )}
+            </Show>
+          </Section>
+        </Show>
       </div>
     </div>
   );

@@ -102,9 +102,10 @@ test("a day that is not a date asks for a day in its field; runs that cannot be 
   expect(text(missing)).toContain("Dieser Lauf konnte nicht gelesen werden.");
 });
 
-test("a reader who may not read the runs is told so, with no retry that cannot succeed", () => {
-  const html = renderData({ ...mailCodeHistoryFixture("tag"), runs: null, runsForbidden: true, run: { id: "other", failed: true } });
-  expect(text(html)).toContain("Frühere Läufe sieht nur, wer das ganze Postfach lesen darf.");
+test("a reader without the export permission sees the day but no runs section, no empty or failing step", () => {
+  const html = renderData({ ...mailCodeHistoryFixture("tag"), runs: null, runsForbidden: true, run: null });
+  expect(text(html)).toContain(mailCodeHistoryFixture("tag").items[0]!.by.name);
+  expect(text(html)).not.toContain("Frühere Läufe");
   expect(text(html)).not.toContain("Erneut versuchen");
   expect(text(html)).not.toContain("konnte nicht gelesen werden");
 });

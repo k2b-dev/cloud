@@ -1,0 +1,612 @@
+import { Database } from "bun:sqlite";
+import { bootstrap, importChecks, metaTables, scaled, searchDdl, storedColumns, tableDdl, tableSupport, tableTriggers } from "./ddl";
+import { compute, formulaSql } from "./formula";
+import { type BaseSchema, type Field, type ListField, readTime, stored, type Table } from "./model";
+import { parseSchema } from "./schema";
+import { type BaseStore, GridsDbError, type Host, type Statement } from "./store";
+
+export type Actor = { id: string };
+/** Held only by this module: statements Grids writes itself (schema changes, generated DML). */
+const GRIDS: unique symbol = Symbol("grids");
+
+const FORBIDDEN = /\b(PRAGMA|ATTACH|DETACH|VACUUM|CREATE|DROP|ALTER|REINDEX|ANALYZE|WITH)\b|grids_|pragma_|sqlite_/i;
+// The target is one plain name: no quotes (refused below) and no schema qualifier after it.
+const TARGET =
+  /^\s*(?:INSERT\s+(?:OR\s+[A-Z]+\s+)?INTO|REPLACE\s+INTO|UPDATE(?:\s+OR\s+[A-Z]+)?|DELETE\s+FROM)\s+([A-Za-z_]\w*)\b(?!\s*\.)/i;
+// The only Grids values a caller may read: the stamps of the running transaction.
+const STAMPS = /\(\s*SELECT\s+(?:now|actor)\s+FROM\s+grids_context(?:\s+WHERE\s+id\s*=\s*1)?\s*\)/gi;
+
+/**
+ * A caller's statement: one INSERT, UPDATE or DELETE on one of the base's own tables, or a SELECT
+ * of them. String literals are blanked first; then quoted identifiers, comments and statement
+ * separators are refused outright (Grids builds its own statements and needs none of them), so
+ * nothing can hide a second statement, a CTE, a qualified name, a Grids table or a pragma.
+ */
+function callerStatement(schema: BaseSchema, st: Statement) {
+  const sql = st.sql.replace(/'(?:[^']|'')*'/g, "''").replace(STAMPS, "(?)");
+  const target = TARGET.exec(sql)?.[1];
+  const select = /^\s*SELECT\b/i.test(sql);
+  if (/["`\[;]|--|\/\*/.test(sql) || FORBIDDEN.test(sql) || (!select && !schema.tables.some((t) => t.name === target)))
+    throw new GridsDbError("statement not allowed", "statement");
+}
+export type Row = Record<string, unknown>;
+const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
+// Stamps come from the transaction context, never from parameters.
+const NOW = "(SELECT now FROM grids_context WHERE id = 1)";
+// Default page size and the platform's pagination cap (paginate()).
+const PAGE = 100;
+const PAGE_MAX = 1000;
+const ACTOR = "(SELECT actor FROM grids_context WHERE id = 1)";
+
+/** Grids-side write path: compute formulas exactly, then let the base enforce every rule. */
+export class GridsBase {
+  constructor(
+    readonly store: BaseStore,
+    public schema: BaseSchema,
+    private readonly clock: () => string,
+  ) {}
+
+  static async create(host: Host, name: string, schema: BaseSchema, clock: () => string) {
+    const checked = parseSchema(schema);
+    const store = await host.create(name);
+    await store.transaction(bootstrap(checked));
+    return new GridsBase(store, checked, clock);
+  }
+
+  table(name: string): Table {
+    const t = this.schema.tables.find((x) => x.name === name);
+    if (!t) throw new Error(`unknown table ${name}`);
+    return t;
+  }
+
+  /**
+   * SQL from a caller (a Code page, a test, a later API). Only INSERT, UPDATE and DELETE on the
+   * base's own tables and plain SELECTs pass; no PRAGMA, no DDL, no statement on grids_ tables.
+   */
+  async tx(actor: Actor, statements: Statement[]) {
+    for (const st of statements) callerStatement(this.schema, st);
+    return this.write(GRIDS, actor, statements);
+  }
+
+  /** Every write runs in one transaction that opens and closes the actor context. Grids' own statements only. */
+  async write(token: typeof GRIDS, actor: Actor, statements: Statement[]) {
+    if (token !== GRIDS) throw new GridsDbError("statement not allowed", "statement");
+    const results = await this.store.transaction([
+      {
+        sql: "UPDATE grids_context SET actor = ?, now = ? WHERE id = 1",
+        params: [actor.id, this.clock()],
+      },
+      ...statements,
+      { sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" },
+    ]);
+    return results.slice(1, -1);
+  }
+
+  /** Formula fields, list sub-formulas and Summe fields, in field order. */
+  computeRow(t: Table, input: Row): Row {
+    return computeRow(t, input);
+  }
+
+  private encode(t: Table, row: Row): Row {
+    const out: Row = {};
+    for (const [k, v] of Object.entries(row)) {
+      const f = t.fields.find((x) => x.name === k);
+      if (!f || !stored(t, f)) continue;
+      // Numbers are scaled integers; anything a JavaScript number cannot hold exactly is refused.
+      if (["integer", "decimal", "money", "reference"].includes(f.type) && v !== null && v !== undefined && !Number.isSafeInteger(v))
+        throw new GridsDbError(`${k} is not a whole number in range`, "range");
+      out[k] = jsonField(f) ? JSON.stringify(v) : v;
+    }
+    return out;
+  }
+
+  async insert(actor: Actor, table: string, input: Row): Promise<number> {
+    const t = this.table(table);
+    checkFields(t, input);
+    const row = this.encode(t, this.computeRow(t, input));
+    const cols = Object.keys(row);
+    const [r] = await this.write(GRIDS, actor, [
+      {
+        sql: `INSERT INTO ${q(table)} (${cols.map(q).join(", ")}, created_at, created_by, updated_at, updated_by) VALUES (${cols.map(() => "?").join(", ")}, ${NOW}, ${ACTOR}, ${NOW}, ${ACTOR}) RETURNING id`,
+        params: cols.map((c) => row[c] as string | number | null),
+        mode: "query",
+      },
+    ]);
+    return r!.data![0]!.id as number;
+  }
+
+  /** SELECT with Summe über Verweis from the side table and read-time formulas as integer SQL. */
+  selectSql(table: string): string {
+    const t = this.table(table);
+    const refsums = t.fields.filter((f) => f.type === "refsum");
+    const col = (name: string) => (refsums.some((f) => f.name === name) ? `s.${q(name)}` : `r.${q(name)}`);
+    const extra = [
+      ...refsums.map((f) => `s.${q(f.name)} AS ${q(f.name)}`),
+      ...t.fields.filter((f) => readTime(t, f)).map((f) => `${formulaSql(f, t.fields as (Field | ListField)[], col)} AS ${q(f.name)}`),
+    ];
+    const join = refsums.length ? ` LEFT JOIN ${q(`grids_sums_${table}`)} s ON s.id = r.id` : "";
+    return `SELECT r.*${extra.map((e) => `, ${e}`).join("")} FROM ${q(table)} r${join}`;
+  }
+
+  async get(table: string, id: number): Promise<Row | null> {
+    const [row] = await this.store.query(`${this.selectSql(table)} WHERE r.id = ?`, [id]);
+    if (!row) return null;
+    const t = this.table(table);
+    for (const f of t.fields) if (jsonField(f)) row[f.name] = JSON.parse(row[f.name] as string);
+    return row;
+  }
+
+  /**
+   * Change fields; with { finalize: true } the same statement also finalises.
+   * Options are a separate argument, so no field name is reserved. expectNumber
+   * lets a Code page render a document with the number it will get: if another
+   * record took that number first, nothing changes and the call fails with
+   * "number_changed".
+   */
+  async update(actor: Actor, table: string, id: number, patch: Row, opts: { finalize?: boolean; expectNumber?: string } = {}) {
+    const t = this.table(table);
+    checkFields(t, patch);
+    const current = await this.get(table, id);
+    if (!current) throw new GridsDbError("not found", "not_found");
+    const userFields = Object.fromEntries(t.fields.filter((f) => stored(t, f)).map((f) => [f.name, current[f.name]]));
+    const before = this.encode(t, this.computeRow(t, userFields));
+    const row = this.encode(t, this.computeRow(t, { ...userFields, ...patch }));
+    const seq = t.rules.finalise?.sequenceField;
+    // Write only the patched fields and what they compute, so a concurrent writer's other fields survive.
+    const cols = Object.keys(row).filter((c) => c !== seq && (c in patch || row[c] !== before[c]));
+    const set = cols.map((c) => `${q(c)} = ?`);
+    const params: (string | number | null)[] = cols.map((c) => row[c] as string | number | null);
+    // The row must still be the one this write was computed from (values only Grids computes depend on it).
+    let where = "id = ? AND revision = ?";
+    const whereParams: (string | number)[] = [id, current.revision as number];
+    const next = "(SELECT prefix || printf('%0' || width || 'd', next) FROM grids_sequences WHERE name = ?)";
+    const sequence = `${table}.${seq}`;
+    if (opts.finalize) {
+      if (!seq) throw new GridsDbError("table cannot be finalised", "finalise");
+      set.push("state = 'final'", `${q(seq)} = ${next}`, `finalised_by = ${ACTOR}`, `finalised_at = ${NOW}`);
+      params.push(sequence);
+      if (opts.expectNumber !== undefined) {
+        where += ` AND ${next} = ?`;
+        whereParams.push(sequence, opts.expectNumber);
+      }
+    }
+    const [r] = await this.write(GRIDS, actor, [
+      {
+        sql: `UPDATE ${q(table)} SET ${[...set, "revision = revision + 1", `updated_at = ${NOW}`, `updated_by = ${ACTOR}`].join(", ")} WHERE ${where} RETURNING id`,
+        params: [...params, ...whereParams],
+        mode: "query",
+      },
+    ]);
+    if (r!.data!.length) return;
+    const [now] = await this.store.query(`SELECT revision FROM ${q(table)} WHERE id = ?`, [id]);
+    if (!now) throw new GridsDbError("not found", "not_found");
+    if (now.revision !== current.revision) throw new GridsDbError("the record changed since it was read", "changed");
+    throw new GridsDbError("the next number changed", "number_changed");
+  }
+
+  /** The number a finalise would take now. */
+  async nextNumber(table: string): Promise<string> {
+    const seq = this.table(table).rules.finalise!.sequenceField;
+    const [r] = await this.store.query("SELECT prefix || printf('%0' || width || 'd', next) AS n FROM grids_sequences WHERE name = ?", [
+      `${table}.${seq}`,
+    ]);
+    return r!.n as string;
+  }
+
+  async delete(actor: Actor, table: string, id: number) {
+    await this.write(GRIDS, actor, [{ sql: `DELETE FROM ${q(table)} WHERE id = ?`, params: [id] }]);
+  }
+
+  /** Shorthand for update(…, { finalize: true }). */
+  finalise(actor: Actor, table: string, id: number, patch: Row = {}, opts: { expectNumber?: string } = {}) {
+    return this.update(actor, table, id, patch, { ...opts, finalize: true });
+  }
+
+  /** Correction of a finalised record: a new record that copies the inputs, flips the declared input and points back. */
+  async reverse(actor: Actor, table: string, id: number, patch: Row = {}): Promise<number> {
+    const t = this.table(table);
+    const rule = t.rules.reversal!;
+    const original = await this.get(table, id);
+    if (!original) throw new GridsDbError("not found", "not_found");
+    const inputs: Row = {};
+    for (const f of t.fields)
+      if (stored(t, f) && f.type !== "sequence" && f.type !== "sum" && !("formula" in f && f.formula)) inputs[f.name] = original[f.name];
+    // Declared plain number fields (e.g. USt, Brutto) are negated; computed ones follow the inverted list.
+    for (const n of rule.negate) if (typeof inputs[n] === "number") inputs[n] = -(inputs[n] as number);
+    const { list, column } = rule.invert;
+    inputs[list] = (original[list] as Row[]).map((l) => ({ ...l, [column]: -(l[column] as number) }));
+    return this.insert(actor, table, { ...inputs, reverses_id: id, ...patch });
+  }
+
+  /** One page in id order. The page size follows the platform's pagination cap. */
+  async list(_actor: Actor, table: string, opts: { search?: string; limit?: number; after?: number } = {}) {
+    const asked = opts.limit !== undefined && Number.isFinite(opts.limit) ? Math.trunc(opts.limit) : PAGE;
+    const limit = Math.min(Math.max(1, asked), PAGE_MAX);
+    const where: string[] = [];
+    const params: (string | number)[] = [];
+    // Keyset cursor: the next page starts after the last id of the previous one.
+    if (opts.after !== undefined) {
+      if (!Number.isSafeInteger(opts.after) || opts.after < 0) throw new GridsDbError("after is not a record id", "range");
+      where.push("r.id > ?");
+      params.push(opts.after);
+    }
+    if (opts.search) {
+      where.push(`r.id IN (SELECT rowid FROM ${q(`${table}_search`)} WHERE ${q(`${table}_search`)} MATCH ?)`);
+      params.push(opts.search);
+    }
+    const sql = `${this.selectSql(table)}${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY r.id LIMIT ?`;
+    try {
+      return await this.store.query(sql, [...params, limit]);
+    } catch (e) {
+      if (opts.search && e instanceof GridsDbError && e.code === "sql") throw new GridsDbError(e.message, "search");
+      throw e;
+    }
+  }
+
+  async audit(table: string, id: number) {
+    return this.store.query(`SELECT * FROM grids_audit WHERE table_name = ? AND row_id = ? ORDER BY id`, [table, id]);
+  }
+}
+
+/** Formula fields, list sub-formulas and Summe fields, in field order. */
+export function computeRow(t: Table, input: Row): Row {
+  const row: Row = { ...input };
+  for (const f of t.fields) {
+    if (f.type === "list") {
+      const items = row[f.name] ?? [];
+      if (!Array.isArray(items)) throw new GridsDbError(`${f.name} is not a list`, `list_${f.name}`);
+      row[f.name] = items.map((item: Row) => {
+        try {
+          return computeItem(f.fields, item);
+        } catch (e) {
+          throw new GridsDbError(`${f.name}: ${(e as Error).message}`, `list_${f.name}`);
+        }
+      });
+    } else if (f.type === "sum") {
+      const items = row[f.list];
+      const values = (Array.isArray(items) ? items : []).map((item: Row) => item[f.of]);
+      if (values.some((v) => typeof v !== "number" || !Number.isSafeInteger(v)))
+        throw new GridsDbError(`${f.list}.${f.of} is not a number`, `list_${f.list}`);
+      row[f.name] = safe(values.reduce((sum: bigint, v) => sum + BigInt(v as number), 0n));
+    } else if ("formula" in f && f.formula && !readTime(t, f)) {
+      row[f.name] = compute(f, row, t.fields as (Field | ListField)[]);
+    }
+  }
+  return row;
+}
+
+/** Only declared fields may be written; names starting with grids_ or _ are never fields. */
+function checkFields(t: Table, row: Row) {
+  for (const k of Object.keys(row))
+    if (k.startsWith("_") || k.startsWith("grids_") || !t.fields.some((f) => f.name === k))
+      throw new GridsDbError(`unknown field ${k}`, "field");
+}
+
+const jsonField = (f: Field | undefined) => !!f && (f.type === "list" || (f.type === "person" && !!f.multiple));
+
+/** Display name for a stored person id. Deleted people and groups stay as ids and read as deleted. */
+export function personLabel(id: string, directory: Map<string, string>): string {
+  return directory.get(id) ?? (id.startsWith("group:") ? "Gelöschte Gruppe" : "Gelöschte Person");
+}
+
+function computeItem(fields: ListField[], input: Row): Row {
+  const item: Row = { ...input };
+  for (const f of fields) if ("formula" in f && f.formula) item[f.name] = compute(f, item, fields);
+  return item;
+}
+
+function safe(v: bigint): number {
+  if (v > BigInt(Number.MAX_SAFE_INTEGER) || v < -BigInt(Number.MAX_SAFE_INTEGER))
+    throw new GridsDbError("sum exceeds safe integer range", "range");
+  return Number(v);
+}
+
+// ---------- Versioned schema change with dry run and backup ----------
+
+export type ChangeType = { op: "change_type"; table: string; field: string; to: Extract<Field, { type: "decimal" | "integer" }> };
+export type DryRun = {
+  step: ChangeType;
+  rows: number;
+  converted: number;
+  empty: number;
+  failed: { id: number; value: unknown }[];
+  blocked: string | null;
+  destructive: boolean;
+  sql: string[];
+};
+
+/**
+ * text -> scaled integer as one SQL expression, so dry run and apply cannot disagree.
+ * A value whose digits do not fit 15 places after scaling is invalid, never clamped.
+ */
+function textToScaled(col: string, scale: number): { valid: string; value: string } {
+  const n = `replace(trim(${col}), ',', '.')`;
+  const m = `ltrim(${n}, '-')`;
+  const dot = `instr(${m}, '.')`;
+  const zeros = "0".repeat(scale);
+  const valid = `(${col} IS NULL OR trim(${col}) = '' OR (${m} GLOB '[0-9]*' AND ${m} NOT GLOB '*[^0-9.]*' AND (CASE WHEN ${dot} = 0 THEN length(${m}) ELSE ${dot} - 1 END) + ${scale} <= 15 AND length(${n}) - length(${m}) <= 1 AND (${dot} = 0 OR (length(${m}) - ${dot} BETWEEN 1 AND ${scale} AND instr(substr(${m}, ${dot} + 1), '.') = 0))))`;
+  const digits = `CASE WHEN ${dot} = 0 THEN ${m} || '${zeros}' ELSE substr(${m}, 1, ${dot} - 1) || substr(substr(${m}, ${dot} + 1) || '${zeros}', 1, ${scale}) END`;
+  const value = `CASE WHEN ${col} IS NULL OR trim(${col}) = '' THEN NULL ELSE (CASE WHEN substr(${n}, 1, 1) = '-' THEN -1 ELSE 1 END) * CAST(${digits} AS INTEGER) END`;
+  return { valid, value };
+}
+
+/** Dry-run reads use a query-mode transaction: rsql's read route rejects SELECTs that call replace() (keyword filter). */
+const read = async (base: GridsBase, sql: string) => (await base.store.transaction([{ sql, mode: "query" }]))[0]!.data ?? [];
+
+/** The schema after a change, checked like any schema from outside. */
+function nextSchemaFor(base: GridsBase, step: ChangeType): BaseSchema {
+  const t = base.table(step.table);
+  const from = t.fields.find((f) => f.name === step.field);
+  if (!from || from.type !== "text") throw new GridsDbError("only a text field changes to a number", "schema");
+  if ("formula" in step.to && step.to.formula) throw new GridsDbError("a changed field cannot become a formula", "schema");
+  // SQLite cannot drop a UNIQUE column, and finalising requires the field as it is: refuse before any backup.
+  if (from.unique) throw new GridsDbError(`${step.field} is unique; it cannot change its type`, "schema");
+  if (t.rules.finalise?.requires?.includes(step.field))
+    throw new GridsDbError(`finalising requires ${step.field}; change that rule first`, "schema");
+  // Table rules are CHECKs on the table itself; one that reads this field must change first.
+  if (JSON.stringify(t.rules).includes(`"ref":${JSON.stringify(step.field)}`))
+    throw new GridsDbError(`a rule of ${t.name} uses ${step.field}; change the rule first`, "schema");
+  return parseSchema({
+    version: base.schema.version + 1,
+    tables: base.schema.tables.map((x) =>
+      x.name === t.name
+        ? { ...x, fields: x.fields.map((f) => (f.name === step.field ? { ...step.to, name: f.name, label: f.label } : f)) }
+        : x,
+    ),
+  });
+}
+
+/** Which old values convert: valid number text that also meets the new field's own rules (required, minimum). */
+function conversion(step: ChangeType): { ok: string; value: string } {
+  const to = step.to;
+  const { valid, value } = textToScaled(q(step.field), to.type === "decimal" ? to.scale : 0);
+  const rules = [valid];
+  if (to.required) rules.push(`(${value}) IS NOT NULL`);
+  if (to.min !== undefined)
+    rules.push(`((${value}) IS NULL OR (${value}) >= ${to.type === "decimal" ? scaled(to.min, to.scale) : to.min})`);
+  return { ok: `(${rules.join(" AND ")})`, value };
+}
+
+export async function dryRun(base: GridsBase, step: ChangeType): Promise<DryRun> {
+  const nextSchema = nextSchemaFor(base, step);
+  const t = base.table(step.table);
+  const col = q(step.field);
+  const conv = conversion(step);
+  const [stats] = await read(
+    base,
+    `SELECT count(*) AS rows, sum(${col} IS NULL OR trim(${col}) = '') AS empty, sum(NOT ${conv.ok}) AS failed FROM ${q(step.table)}`,
+  );
+  const failed = (await read(base, `SELECT id, ${col} AS value FROM ${q(step.table)} WHERE NOT ${conv.ok} ORDER BY id LIMIT 20`)) as {
+    id: number;
+    value: unknown;
+  }[];
+  // A change never touches finalised data: any finalised row with a value blocks the step.
+  let blocked: string | null = null;
+  if (t.rules.finalise) {
+    const [f] = await read(base, `SELECT count(*) AS n FROM ${q(step.table)} WHERE state = 'final' AND ${col} IS NOT NULL`);
+    if ((f!.n as number) > 0) blocked = `${f!.n} finalisierte Datensätze enthalten Werte in ${step.field}`;
+  }
+  const rows = stats!.rows as number;
+  const empty = (stats!.empty as number) ?? 0;
+  const failedCount = (stats!.failed as number) ?? 0;
+  return {
+    step,
+    rows,
+    empty,
+    failed,
+    converted: Math.max(0, rows - empty - failedCount),
+    blocked,
+    destructive: true,
+    sql: changeStatements(base, step, nextSchema, conv).map((s) => s.sql),
+  };
+}
+
+/**
+ * The column is replaced in place (rsql refuses to drop a table other tables point to). The new
+ * column carries the field's minimum as its own CHECK; "required" holds through the generated
+ * required triggers on every write path. The table's triggers are down meanwhile, so the audit
+ * rows are written here.
+ */
+function changeStatements(base: GridsBase, step: ChangeType, nextSchema: BaseSchema, conv: { ok: string; value: string }): Statement[] {
+  const t = base.table(step.table);
+  const next = nextSchema.tables.find((x) => x.name === t.name)!;
+  const T = q(t.name);
+  const field = q(step.field);
+  const tmp = q(`${step.field}__v${nextSchema.version}`);
+  const to = step.to;
+  const min = to.min === undefined ? "" : ` CHECK (${tmp} >= ${to.type === "decimal" ? scaled(to.min, to.scale) : to.min})`;
+  return [
+    ...tableTriggers(t, base.schema).map((tr) => ({ sql: `DROP TRIGGER ${q(tr.name)}` })),
+    { sql: `ALTER TABLE ${T} ADD COLUMN ${tmp} INTEGER${min}` },
+    { sql: `UPDATE ${T} SET ${tmp} = CASE WHEN ${conv.ok} THEN ${conv.value} END, revision = revision + 1 WHERE ${field} IS NOT NULL` },
+    {
+      sql: `INSERT INTO grids_audit (at, actor, table_name, row_id, op, before, after) SELECT ${NOW}, ${ACTOR}, ?, id, 'update', json_object(?, ${field}), json_object(?, ${tmp}) FROM ${T} WHERE ${field} IS NOT NULL`,
+      params: [step.table, step.field, step.field],
+    },
+    { sql: `ALTER TABLE ${T} DROP COLUMN ${field}` },
+    { sql: `ALTER TABLE ${T} RENAME COLUMN ${tmp} TO ${field}` },
+    ...tableTriggers(next, nextSchema).map((tr) => ({ sql: tr.sql })),
+  ];
+}
+
+export async function applyChange(base: GridsBase, actor: Actor, step: ChangeType, opts: { backupName: string }) {
+  // The preview checks the new schema first, before any backup is taken.
+  const report = await dryRun(base, step);
+  if (report.blocked) throw new GridsDbError(report.blocked, "blocked");
+  if (report.failed.length) throw new GridsDbError(`${report.failed.length} Werte lassen sich nicht umwandeln`, "conversion");
+  const nextSchema = nextSchemaFor(base, step);
+  // Destructive step: consistent copy first. Restore = swap the copy back in.
+  const backup = await base.store.duplicate(opts.backupName);
+  const t = base.table(step.table);
+  const col = q(step.field);
+  const conv = conversion(step);
+  // The preview ran outside this transaction. Recount under the writer lock: a record finalised
+  // or a value changed since then aborts the change (trigger grids_migrations_recheck) before any row moves.
+  const finalised = t.rules.finalise ? `(SELECT count(*) FROM ${q(step.table)} WHERE state = 'final' AND ${col} IS NOT NULL)` : "0";
+  await base.write(GRIDS, actor, [
+    {
+      sql: `INSERT INTO grids_migrations (version, at, actor, steps, report) VALUES (?, (SELECT now FROM grids_context), ?, ?, json_set(?, '$.recheck', json_object('blocked', ${finalised}, 'failed', (SELECT count(*) FROM ${q(step.table)} WHERE NOT ${conv.ok}))))`,
+      params: [nextSchema.version, actor.id, JSON.stringify([step]), JSON.stringify({ ...report, sql: undefined, backup: backup.name })],
+    },
+    ...changeStatements(base, step, nextSchema, conv),
+    { sql: `UPDATE grids_meta SET value = ? WHERE key = 'schema'`, params: [JSON.stringify(nextSchema)] },
+  ]);
+  base.schema = nextSchema;
+  return { report, backup };
+}
+
+// ---------- Export and import ----------
+
+/** Import never trusts executable schema from a file: Grids rebuilds DDL and triggers from metadata. */
+export async function importBase(
+  host: Host,
+  name: string,
+  file: Uint8Array,
+  clock: () => string,
+  /** The base's storage budget (its rsql quota); a larger file is refused before it is opened. */
+  limits: { bytes: number },
+): Promise<GridsBase> {
+  if (file.byteLength > limits.bytes) throw new GridsDbError("file exceeds the base's storage budget", "import");
+  let src: Database;
+  try {
+    src = Database.deserialize(file, { readonly: true, safeIntegers: true });
+    src.run("PRAGMA trusted_schema = OFF");
+    src.run("PRAGMA cell_size_check = ON");
+    const [check] = src.query("PRAGMA quick_check").values();
+    if (check?.[0] !== "ok") throw new Error(String(check?.[0]));
+  } catch (e) {
+    throw new GridsDbError(`not a sound SQLite file: ${(e as Error).message}`, "import");
+  }
+  // Read rows only from ordinary tables without hidden or generated columns: a view, a virtual
+  // table or a generated column of the same name could run the file's own SQL.
+  const isTable = (name: string) =>
+    (src.query("SELECT type FROM pragma_table_list WHERE schema = 'main' AND name = ?").get(name) as { type: string } | null)?.type ===
+      "table" && !(src.query("SELECT count(*) AS n FROM pragma_table_xinfo(?) WHERE hidden <> 0").get(name) as { n: bigint }).n;
+  if (!isTable("grids_meta")) throw new GridsDbError("grids_meta is not a table", "import");
+  const meta = Object.fromEntries(
+    (src.query("SELECT key, value FROM grids_meta").all() as { key: string; value: string }[]).map((r) => [r.key, r.value]),
+  );
+  if (meta.format !== "1") throw new GridsDbError("unknown base format", "import");
+  const schema = parseSchema(JSON.parse(meta.schema ?? "null"));
+  const out = new Database(":memory:");
+  out.run("PRAGMA foreign_keys = OFF");
+  const tx = out.transaction(() => {
+    // Plain tables first, data second, triggers last: copied rows keep ids, stamps and final state.
+    for (const sql of metaTables.filter((s) => !s.startsWith("CREATE TRIGGER") && !s.startsWith("INSERT"))) out.run(sql);
+    for (const t of schema.tables) {
+      out.run(tableDdl(t));
+      for (const sql of tableSupport(t)) out.run(sql);
+    }
+    const copy = (table: string, cols: string[]) => {
+      if (!isTable(table)) throw new GridsDbError(`${table} is not a table`, "import");
+      const sel = src.query(`SELECT ${cols.map(q).join(", ")} FROM ${q(table)}`);
+      const ins = out.query(`INSERT INTO ${q(table)} (${cols.map(q).join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`);
+      for (const r of sel.values()) ins.run(...r.map(plainValue));
+    };
+    copy("grids_meta", ["key", "value"]);
+    copy("grids_context", ["id"]);
+    copy("grids_sequences", ["name", "prefix", "width", "next"]);
+    copy("grids_migrations", ["version", "at", "actor", "steps", "report"]);
+    copy("grids_views", ["id", "table_name", "name", "kind", "config"]);
+    copy("grids_audit", ["id", "at", "actor", "table_name", "row_id", "op", "before", "after"]);
+    for (const t of schema.tables) copy(t.name, storedColumns(t));
+    // Values only Grids computes (no exact SQL check) are recomputed and must match.
+    for (const t of schema.tables) {
+      const own = t.fields.filter((f) => gridsOnly(t, f));
+      if (!own.length) continue;
+      for (const stored of out.query(`SELECT * FROM ${q(t.name)}`).all() as Row[]) {
+        const input: Row = { ...stored };
+        for (const f of t.fields) if (jsonField(f)) input[f.name] = JSON.parse(stored[f.name] as string);
+        let again: Row;
+        try {
+          again = computeRow(t, input);
+        } catch {
+          throw new GridsDbError(`imported row ${t.name} ${stored.id} cannot be computed`, "import");
+        }
+        for (const f of own) {
+          const want = jsonField(f) ? JSON.stringify(again[f.name]) : again[f.name];
+          const have = jsonField(f) ? JSON.stringify(input[f.name]) : stored[f.name];
+          if (want !== have) throw new GridsDbError(`imported ${t.name}.${f.name} does not match its formula`, "import");
+        }
+      }
+    }
+    // The copied rows bypassed the insert and finalise triggers: check what those triggers enforce.
+    for (const t of schema.tables)
+      for (const c of importChecks(t))
+        if ((out.query(c.sql).get() as { n: number }).n) throw new GridsDbError(`imported rows break ${c.name}`, "import");
+    // Derived data is rebuilt, never copied: Summe über Verweis from the child rows.
+    for (const t of schema.tables) {
+      const refsums = t.fields.filter((f): f is Extract<Field, { type: "refsum" }> => f.type === "refsum");
+      if (!refsums.length) continue;
+      out.run(
+        `INSERT INTO ${q(`grids_sums_${t.name}`)} (id, ${refsums.map((f) => q(f.name)).join(", ")}) SELECT p.id, ${refsums.map((f) => `coalesce((SELECT sum(c.${q(f.of)}) FROM ${q(f.table)} c WHERE c.${q(f.ref)} = p.id), 0)`).join(", ")} FROM ${q(t.name)} p`,
+      );
+    }
+    for (const sql of metaTables.filter((s) => s.startsWith("CREATE TRIGGER"))) out.run(sql);
+    for (const t of schema.tables) {
+      const fts = searchDdl(t);
+      if (fts) out.run(fts);
+      for (const tr of tableTriggers(t, schema)) out.run(tr.sql);
+    }
+  });
+  try {
+    tx();
+  } catch (e) {
+    if (e instanceof GridsDbError) throw e;
+    // A copied row that breaks a column rule (CHECK, NOT NULL, UNIQUE, type) refuses the whole file.
+    throw new GridsDbError(`imported rows break a rule: ${(e as Error).message}`, "import");
+  }
+  out.run("PRAGMA foreign_keys = ON");
+  const fk = out.query("PRAGMA foreign_key_check").all();
+  if (fk.length) throw new GridsDbError("broken references in import", "import");
+  const imported = new GridsBase(await host.importFile(name, new Uint8Array(out.serialize())), schema, clock);
+  await reindexSearch(imported);
+  await verify(imported);
+  return imported;
+}
+
+/** A value read with safe integers: out-of-range integers are refused, never rounded. */
+function plainValue(v: unknown): string | number | null {
+  if (typeof v === "bigint") {
+    if (v > BigInt(Number.MAX_SAFE_INTEGER) || v < -BigInt(Number.MAX_SAFE_INTEGER))
+      throw new GridsDbError("imported number out of range", "import");
+    return Number(v);
+  }
+  if (v === null || typeof v === "string" || typeof v === "number") return v;
+  throw new GridsDbError("imported value of an unknown kind", "import");
+}
+
+/** Fields whose stored value only Grids checks: formulas without an exact SQL check, and lists with such sub-formulas. */
+function gridsOnly(t: Table, f: Field): boolean {
+  if (!stored(t, f)) return false;
+  if (f.type === "list") return f.fields.some((x) => "formula" in x && !!x.formula && !formulaSql(x, f.fields, (n) => n));
+  return "formula" in f && !!f.formula && !formulaSql(f, t.fields as (Field | ListField)[], (n) => n);
+}
+
+/** Rebuild FTS rows for imported data (no triggers fired during the copy). */
+async function reindexSearch(base: GridsBase) {
+  for (const t of base.schema.tables) {
+    if (!searchDdl(t)) continue;
+    const ins = tableTriggers(t, base.schema).find((x) => x.name.endsWith("_fts_ins"))!;
+    const body = /VALUES \(NEW\.id, (.*)\); END$/.exec(ins.sql)![1]!.replaceAll("NEW.", "r.");
+    await base.store.transaction([{ sql: `INSERT INTO ${q(`${t.name}_search`)} (rowid, body) SELECT r.id, ${body} FROM ${q(t.name)} r` }]);
+  }
+}
+
+/** Integrity check: Summe fields equal their lists, Summe über Verweis equals a fresh recount. */
+export async function verify(base: GridsBase) {
+  for (const t of base.schema.tables)
+    for (const f of t.fields)
+      if (f.type === "refsum") {
+        const [r] = await base.store.query(
+          `SELECT count(*) AS n FROM ${q(t.name)} p LEFT JOIN ${q(`grids_sums_${t.name}`)} s ON s.id = p.id WHERE s.${q(f.name)} IS NOT coalesce((SELECT sum(c.${q(f.of)}) FROM ${q(f.table)} c WHERE c.${q(f.ref)} = p.id), 0)`,
+        );
+        if ((r!.n as number) > 0) throw new GridsDbError(`${t.name}.${f.name} does not match its rows`, "sum");
+      } else if (f.type === "sum") {
+        const [r] = await base.store.query(
+          `SELECT count(*) AS n FROM ${q(t.name)} r WHERE r.${q(f.name)} IS NOT coalesce((SELECT sum(json_extract(j.value, ?)) FROM json_each(r.${q(f.list)}) j), 0)`,
+          [`$.${f.of}`],
+        );
+        if ((r!.n as number) > 0) throw new GridsDbError(`${t.name}.${f.name} does not match its list`, "import");
+      }
+}

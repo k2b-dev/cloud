@@ -540,6 +540,21 @@ const defineSchema = async (sql: SQL): Promise<void> => {
   await sql`
     CREATE UNIQUE INDEX IF NOT EXISTS idx_grids_bases_short_id ON grids.bases USING btree (short_id)
   `.simple();
+  // A base's own sign: an icon and its colour, both optional (none: the Grids base icon in the app's colour). As for
+  // records below, only the one-way upgrade takes the table's exclusive lock, not every restart.
+  await sql`
+    DO $upgrade$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'grids.bases'::regclass AND attname = 'icon' AND NOT attisdropped
+      ) THEN
+        ALTER TABLE grids.bases ADD COLUMN icon text,
+          ADD COLUMN color text CONSTRAINT bases_color_format_chk CHECK (color ~ '^#[0-9a-fA-F]{6}$');
+      END IF;
+    END;
+    $upgrade$
+  `.simple();
   await sql`
     CREATE TABLE IF NOT EXISTS grids.files (
       id uuid DEFAULT gen_random_uuid() NOT NULL,

@@ -72,7 +72,8 @@ test("there is one hairline of 1 px, and the radii and heights are the tokens", 
 
 test("dark mode redefines only colours and shadows, never a measure", () => {
   const dark = declarations(
-    '.dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui),\n.k2-ui.dark,\n.k2-ui[data-theme="dark"]',
+    '.dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui),\n  .k2-ui.dark,\n  .k2-ui[data-theme="dark"]',
+    "screen",
   );
   expect(dark.size).toBeGreaterThan(20);
   for (const [property, value] of dark) {
@@ -82,6 +83,18 @@ test("dark mode redefines only colours and shadows, never a measure", () => {
   }
   // Every colour the dark theme sets exists in light first.
   for (const property of dark.keys()) expect(scope.has(property)).toBe(true);
+});
+
+// Paper is light (`Pane print`): every rule of the dark theme stands under `@media screen`, so a dark page prints with
+// the one set of light values, its app colour and its marks included.
+test("the dark theme is for the screen only", () => {
+  const offScreen: string[] = [];
+  root.walkRules((rule) => {
+    if (!/\.dark\b|data-theme="dark"/.test(rule.selector)) return;
+    const media = rule.parent?.type === "atrule" ? (rule.parent as postcss.AtRule).params : undefined;
+    if (media !== "screen") offScreen.push(rule.selector.split("\n")[0]!);
+  });
+  expect(offScreen).toEqual([]);
 });
 
 type SelectorNode = selectorParser.Node;
@@ -144,6 +157,7 @@ test("the namespace guard catches a tag beside a primitive and a tag after a pse
 // (`--tree-level`). v2.css may read them, never define them.
 // the ui-sdk core writes the colour of a colour picker and the gradients of its surface and slider on their parts, and
 // the share of a star a rating covers (`--rating-fill`, 0 to 1) on each star
+// the head's fold writes the least of a quiet toolbar in its row on the bar (`--k2-quiet-least`, bar-fold.ts)
 const foreignVariables = new Set([
   "--anchor-width",
   "--available-height",
@@ -155,10 +169,17 @@ const foreignVariables = new Set([
   "--color-slider-background",
   "--tree-level",
   "--rating-fill",
+  "--k2-quiet-least",
 ]);
+
+// The one exception: the shared scrollbar is drawn for every scroller in the scope, foreign markup included, between
+// the markers that scripts/checks/scrollbars.ts reads too.
+const scrollbarRule = [css.indexOf("scrollbars: central rule begin"), css.indexOf("scrollbars: central rule end")] as const;
 
 test("v2.css stays in its namespace below .k2-ui, beside v1", () => {
   const problems: string[] = [];
+  /** The print rules of the page itself, after its mark: all else hides, the way to the printing pane opens. */
+  const pageRules = new Set(["body :not([data-k2-print-path], [data-print-region], [data-print-region] *)", "[data-k2-print-path]"]);
   root.walkDecls((declaration) => {
     if (declaration.prop.startsWith("--") && !declaration.prop.startsWith("--k2-")) problems.push(`custom property ${declaration.prop}`);
     for (const match of declaration.value.matchAll(/var\(\s*(--[\w-]+)/g))
@@ -167,6 +188,19 @@ test("v2.css stays in its namespace below .k2-ui, beside v1", () => {
   root.walkRules((rule: Rule) => {
     // the steps of a keyframes rule are no selectors
     if (rule.parent?.type === "atrule" && /keyframes$/.test((rule.parent as postcss.AtRule).name)) return;
+    const at = rule.source?.start?.offset ?? -1;
+    if (at > scrollbarRule[0] && at < scrollbarRule[1]) return;
+    // On paper a printing `Pane` marks the page (`html[data-k2-print]`) and its way to it, so its print rules start
+    // there. What follows the mark stands below `.k2-ui`, except the two rules of the page itself, which hide all
+    // else and open the way: they name only the marks.
+    if (rule.parent?.type === "atrule" && (rule.parent as postcss.AtRule).params === "print") {
+      for (const selector of rule.selectors) {
+        const rest = selector.replace(/^html\[data-k2-print\]\s+/, "");
+        if (rest !== selector && pageRules.has(rest)) continue;
+        problems.push(...namespaceProblems(rest));
+      }
+      return;
+    }
     problems.push(...namespaceProblems(rule.selector));
   });
   expect(problems).toEqual([]);
@@ -231,6 +265,25 @@ test("every custom property v2.css reads is one it defines", () => {
       if (!defined.has(match[1]!) && !foreignVariables.has(match[1]!)) missing.push(match[1]!);
   });
   expect(missing).toEqual([]);
+});
+
+// A `:has()` inside a `:has()` is no selector a browser reads: it drops the whole rule without a word (#4671: the room
+// the quiet bar kept for "Ansicht" went, and the grouping lay over it).
+test("no :has() stands inside another :has(), which a browser drops with its whole rule", () => {
+  const nested: string[] = [];
+  root.walkRules((rule) => {
+    selectorParser((selectors) => {
+      selectors.walkPseudos((pseudo) => {
+        if (pseudo.value !== ":has") return;
+        let inner = false;
+        pseudo.walkPseudos((child) => {
+          if (child.value === ":has") inner = true;
+        });
+        if (inner) nested.push(rule.selector);
+      });
+    }).processSync(rule.selector);
+  });
+  expect(nested).toEqual([]);
 });
 
 test("an empty state's sign has a tone for wrong and for waiting, in the tints of those states", () => {

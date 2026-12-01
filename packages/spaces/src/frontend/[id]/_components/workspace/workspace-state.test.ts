@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import type { RequestAuthority } from "@k2b/cloud/server";
 import type { SpaceItem } from "@/contracts";
+import { KANBAN_PAGE_SIZE } from "../kanban/bucket-filter";
 
 // Keep the Cloud and Spaces service fixtures inside their own process so
 // package-wide test runs never replace the real modules used by other suites.
@@ -59,6 +60,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
   let listedFilter: { tagIds?: string[]; columnIds?: string[] } | undefined;
   let listedFilters: Array<Record<string, unknown>> = [];
   let listedCalendarRanges: Array<{ from: string; to: string }> = [];
+  let readOverdue: Array<{ spaceId?: string; type?: string }> = [];
 
   const space = {
     id: SPACE_ID,
@@ -237,6 +239,11 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
             listedCalendarRanges.push({ from: params.from, to: params.to });
             return [];
           },
+          // The month's and the week's overdue line: one read with the calendar's filter.
+          overdue: async (params: { spaceId?: string; type?: string }) => {
+            readOverdue.push({ spaceId: params.spaceId, type: params.type });
+            return { total: 2, firstTitle: "Countersign the contract" };
+          },
         },
       },
       comment: {
@@ -286,6 +293,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
     listedFilter = undefined;
     listedFilters = [];
     listedCalendarRanges = [];
+    readOverdue = [];
   });
 
   describe("Spaces workspace SSR state", () => {
@@ -446,7 +454,8 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
           search: "ship",
           columnIds: [COLUMN_ID],
           sort: "column",
-          pageSize: 30,
+          // each column's first page is the approved frame's (spaces-v2-mockup v6, "kanban")
+          pageSize: KANBAN_PAGE_SIZE,
         }),
         expect.objectContaining({
           status: "active",
@@ -476,16 +485,17 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       if (snapshot.kind === "kanban") expect(snapshot.buckets[0]?.unfilteredTotal).toBeUndefined();
     });
 
-    test("does not block remote calendar ranges on unavailable forecast data", async () => {
+    test("reads no weather: the calendar shows none (mockup v7), also for the days in the forecast", async () => {
       const snapshot = await loadSpacesViewSnapshot({
         authority: null,
         user: { id: USER_ID, roles: ["user"] },
         spaceId: SPACE_ID,
         spaceShortId: SPACE_SHORT_ID,
-        href: `/app/spaces/${SPACE_SHORT_ID}?view=calendar&cv=week&cd=2099-01-01`,
+        href: `/app/spaces/${SPACE_SHORT_ID}?view=calendar&cv=week&cd=${new Date().toISOString().slice(0, 10)}`,
       });
 
       expect(snapshot.kind).toBe("calendar");
+      expect(snapshot).not.toHaveProperty("weather");
       expect(calls).not.toContain("weather.get");
     });
 
@@ -517,11 +527,20 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       const day = await loadSpacesViewSnapshot(request);
       expect(listedFilters.map((filter) => filter.deadlineFilter)).toEqual(["overdue", "none"]);
       expect(day).toMatchObject({ kind: "calendar", view: "day", tray: { overdue: { total: 1 }, undated: { total: 1 } } });
+      // The day has its tray; the overdue line is the month's and the week's.
+      expect(readOverdue).toEqual([]);
+      expect(day).not.toHaveProperty("overdue");
 
       listedFilters = [];
       const week = await loadSpacesViewSnapshot({ ...request, href: request.href.replace("cv=day", "cv=week") });
       expect(listedFilters).toEqual([]);
-      expect(week).toMatchObject({ kind: "calendar", view: "week", tray: null });
+      expect(week).toMatchObject({
+        kind: "calendar",
+        view: "week",
+        tray: null,
+        overdue: { total: 2, firstTitle: "Countersign the contract" },
+      });
+      expect(readOverdue).toEqual([{ spaceId: SPACE_ID, type: "all" }]);
     });
 
     test("loads one generated occurrence with an occurrence-scoped comment target", async () => {

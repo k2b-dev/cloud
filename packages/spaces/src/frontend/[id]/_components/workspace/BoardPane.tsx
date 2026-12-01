@@ -1,19 +1,20 @@
 import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import { Canvas, FilterBar, ListOrder, Notice, Pane } from "@k2b/ui/v2";
-import { createMemo, createSignal, Show } from "solid-js";
+import { createMemo, createSignal, type JSX, Show } from "solid-js";
 import type { SpaceDetail, SpaceWormhole } from "@/contracts";
-import type { SpacePulse as SpacePulseData } from "@/overview-contracts";
 import { useSpaceMessages } from "../../messages";
 import { boardStateOf, type SpaceBoardState, spaceBoardQuery } from "../filter/query";
 import { boardFilter, type FilterState } from "../filter/types";
+import { KANBAN_PAGE_SIZE } from "../kanban/bucket-filter";
 import KanbanBoard from "../kanban/KanbanBoard";
 import type { KanbanBucketInitial } from "../kanban/types";
 import { writeSpaceSettings } from "../settings/SpaceSettingsStore";
 import { useSpacesRouteQuery } from "./route-query";
-import SpacePulse from "./SpacePulse";
 
 type Props = {
+  /** The Space's head: the pane's toolbar joins it as one block. */
+  head: JSX.Element;
   /** Hands the head its search: it writes `q` into the address of this view and loads it. */
   onSearchReady?: (run: (text: string) => void) => void;
   space: SpaceDetail;
@@ -21,14 +22,15 @@ type Props = {
   baseUrl: string;
   wormholes: SpaceWormhole[];
   initialBuckets: KanbanBucketInitial[];
-  /** Board column keys this person folded away in this browser; read from the settings cookie for SSR. */
-  foldedColumns: string[];
+  /**
+   * Board column keys this person folded away in this browser, read from the settings cookie for SSR; none means no
+   * choice yet, and the done columns stand folded (spaces-v2-mockup v6).
+   */
+  foldedColumns?: string[];
   selectedItemId: string;
   dateConfig?: DateContext;
   canWrite: boolean;
   currentUserId: string;
-  /** The Space's first band above the board. */
-  pulse: SpacePulseData;
 };
 
 /**
@@ -62,7 +64,12 @@ export default function BoardPane(props: Props) {
     const board = boardFilter(filter);
     return { ...board, tagIds: board.tagIds.filter((tagId) => props.space.tags.some((tag) => tag.id === tagId)) };
   };
-  const [folded, setFolded] = createSignal(new Set(props.foldedColumns));
+  // The server and the first browser render derive the same set from the same props.
+  const [folded, setFolded] = createSignal(
+    new Set(
+      props.foldedColumns ?? props.initialBuckets.filter((bucket) => bucket.kind === "column" && bucket.isDone).map((bucket) => bucket.key),
+    ),
+  );
   const toggleFolded = (bucketKey: string) => {
     const next = new Set(folded());
     if (!next.delete(bucketKey)) next.add(bucketKey);
@@ -72,10 +79,16 @@ export default function BoardPane(props: Props) {
     setFolded(new Set(stored));
     writeSpaceSettings(props.space.id, { foldedColumns: stored });
   };
-  const total = () => view.current().buckets.reduce((sum, bucket) => sum + (bucket.kind === "column" ? bucket.total : 0), 0);
+  // The open items, as the Space counts them in the sidebar ("41 open"): each once, under a filter the filtered ones. The
+  // automatic columns gather theirs out of the status columns (bucket-filter.ts: Blocked, then Overdue), so every column
+  // counts but the done ones.
+  const open = () =>
+    view.current().buckets.reduce((sum, bucket) => sum + (bucket.kind === "column" && bucket.isDone ? 0 : bucket.total), 0);
+  const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
 
   return (
     <Pane
+      head={props.head}
       label={t.kanban}
       // The one row under the head (rule 9): the filters, then the count at its end; the board's order is its columns.
       // k2b-ui gap: the bar has no loading mark yet; while a change loads, the columns stay until the new ones arrive.
@@ -86,7 +99,7 @@ export default function BoardPane(props: Props) {
           onChange={change}
           base={base()}
           icons={{ assignedTo: "user", priority: "flag", deadline: "calendar-due", tags: "tag", activity: "activity" }}
-          results={view.failedElsewhere() ? undefined : t.itemCount({ count: total() })}
+          results={view.failedElsewhere() ? undefined : t.openCount({ count: number(open()) })}
           end={<ListOrder query={query()} state={state()} onChange={change} />}
         />
       }
@@ -99,8 +112,6 @@ export default function BoardPane(props: Props) {
           </Notice>
         )}
       </Show>
-      {/* The Space's pulse follows the problem: a failure is the first thing to read under the filter row. */}
-      <SpacePulse pulse={props.pulse} color={props.space.color} description={props.space.description} />
       {/* The board is the rest of the pane and scrolls inside its own columns. k2b-ui gap: columns page with "Load
           more" and are not virtualized yet. */}
       <Canvas label={t.kanban} height="fill">
@@ -117,7 +128,7 @@ export default function BoardPane(props: Props) {
               filter={appliedFilter(view.filter())}
               folded={folded()}
               onToggleFolded={toggleFolded}
-              pageSize={30}
+              pageSize={KANBAN_PAGE_SIZE}
               dateConfig={props.dateConfig}
               canWrite={props.canWrite}
               currentUserId={props.currentUserId}

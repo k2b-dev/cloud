@@ -60,7 +60,7 @@ const STATUS = '[data-k2-part="StatusRow"]';
 /** The warning above the calendar when a source does not answer, with Try again. */
 const NOTICE = '[data-k2-part="Notice"]';
 /** The page head: the views, search, and the calendar choice. */
-const HEAD = '[data-k2-workspace] > .k2-ws-main > [data-slot="head"]';
+const HEAD = '[data-k2-workspace] > div[data-k2-column] > [data-slot="head"]';
 /** The calendar choice in the head: "Kalender 9". */
 const CHOOSER = `${HEAD} button[aria-haspopup="menu"]`;
 
@@ -232,7 +232,7 @@ describe("calendar of all Spaces and apps", () => {
     const { page, errors, close } = await open(desktop, "/app/spaces/calendar?view=week&date=2026-10-27", { locale: "de" });
     try {
       await shoot(page, "01-week-de");
-      expect(await page.locator('.k2-ws-side [aria-current="page"]').textContent()).toContain("Kalender");
+      expect(await page.locator('[data-k2-workspace] > aside[data-k2-column] [aria-current="page"]').textContent()).toContain("Kalender");
       expect(await page.locator(`${HEAD} [aria-current="page"]`).textContent()).toContain("Woche");
       // Nine suggested calendars; the busy-only and the shift calendar wait for a choice.
       expect(await page.getByRole("button", { name: /Kalender 9/ }).count()).toBe(1);

@@ -199,6 +199,27 @@ export const requestSpacesDetailStep = (direction: 1 | -1, selection: { itemId: 
   return detail.target;
 };
 
+const SPACES_DETAIL_POSITION_EVENT = "spaces-detail-position";
+/** The view's rows changed (more loaded, one left, another order): an open item asks again where it stands. */
+export const SPACES_DETAIL_POSITIONS_EVENT = "spaces-detail-positions";
+
+/** Where the open item stands among the rows the step goes through: its place from 1 and how many there are. */
+export type SpacesDetailPosition = { position: number; count: number };
+type SpacesDetailPositionRequest = { itemId: string | null; occurrenceId: string | null; answer?: SpacesDetailPosition };
+
+/**
+ * Asks the current view where the open item stands among the rows J and K step through ("4 of 12"); null where no view
+ * steps or the view does not show the item.
+ */
+export const requestSpacesDetailPosition = (selection: { itemId: string | null; occurrenceId: string | null }) => {
+  const detail: SpacesDetailPositionRequest = { ...selection };
+  window.dispatchEvent(new CustomEvent<SpacesDetailPositionRequest>(SPACES_DETAIL_POSITION_EVENT, { detail }));
+  return detail.answer ?? null;
+};
+
+/** A stepping view says that its rows changed, once they are drawn. */
+export const announceSpacesDetailPositions = () => window.dispatchEvent(new CustomEvent(SPACES_DETAIL_POSITIONS_EVENT));
+
 /** Whether the focus has nowhere to be: the element that had it left the page or the layout. */
 const focusLost = () => document.activeElement === null || document.activeElement === document.body;
 
@@ -238,14 +259,26 @@ export const subscribeToSpacesDetailStep = (links: () => HTMLAnchorElement[], op
     const anchor = event.target instanceof Element ? event.target.closest("a") : null;
     if (anchor && links().includes(anchor)) lastOpened = anchor;
   };
+  /** The visible links and the one that stands for the selection: the focused copy, the one clicked last, or the first. */
+  const locate = (selection: { itemId: string | null; occurrenceId: string | null }) => {
+    const visible = links().filter(shownInPane);
+    const matching = visible.filter((link) => matches(link, selection));
+    const current =
+      matching.find((link) => link.contains(document.activeElement)) ?? matching.find((link) => link === lastOpened) ?? matching[0];
+    return { visible, current };
+  };
+  const onPosition = (event: Event) => {
+    if (!(event instanceof CustomEvent)) return;
+    const request: SpacesDetailPositionRequest = event.detail;
+    if (!request || request.answer) return;
+    const { visible, current } = locate(request);
+    if (current) request.answer = { position: visible.indexOf(current) + 1, count: visible.length };
+  };
   const onStep = (event: Event) => {
     if (!(event instanceof CustomEvent)) return;
     const detail: SpacesDetailStep = event.detail;
     if (!detail || detail.target) return;
-    const visible = links().filter(shownInPane);
-    const matching = visible.filter((link) => matches(link, detail));
-    const current =
-      matching.find((link) => link.contains(document.activeElement)) ?? matching.find((link) => link === lastOpened) ?? matching[0];
+    const { visible, current } = locate(detail);
     const index = current ? visible.indexOf(current) + detail.direction : detail.direction === 1 ? 0 : visible.length - 1;
     const next = visible[index];
     const href = next?.getAttribute("href");
@@ -273,10 +306,12 @@ export const subscribeToSpacesDetailStep = (links: () => HTMLAnchorElement[], op
     });
   };
   window.addEventListener(SPACES_DETAIL_STEP_EVENT, onStep);
+  window.addEventListener(SPACES_DETAIL_POSITION_EVENT, onPosition);
   window.addEventListener(SPACES_DETAIL_STATE_EVENT, onState);
   document.addEventListener("click", onClick, true);
   return () => {
     window.removeEventListener(SPACES_DETAIL_STEP_EVENT, onStep);
+    window.removeEventListener(SPACES_DETAIL_POSITION_EVENT, onPosition);
     window.removeEventListener(SPACES_DETAIL_STATE_EVENT, onState);
     document.removeEventListener("click", onClick, true);
   };
