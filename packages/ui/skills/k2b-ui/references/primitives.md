@@ -890,6 +890,7 @@ screens. Compact buttons keep 28 px.
   server addresses): `value`, `onChange`, `suggestions` (values to pick
   while typing; any other text is taken on Enter), `placeholder`,
   `disabled`. Backspace in the empty field takes the last chip back.
+  Long values wrap inside their chip, leaving its remove button visible.
 - `ImageInput`: one image: `value` (its address), `onChange` (the new
   address, or `null` when removed), `transform` (file to address; by
   default a square picture as a data URL; upload and return a URL for

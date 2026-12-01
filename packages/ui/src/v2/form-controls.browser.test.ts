@@ -487,6 +487,57 @@ test("select: a locked select takes no focus and opens nothing; a dimmed option 
   });
 });
 
+for (const width of [390, 1440])
+  test(`tags at ${width} px: long values wrap inside their chip and keep the remove button contained`, async () => {
+    await withPage(async (page) => {
+      const tags = field(page, "Erlaubte Domains").locator("[data-tags]");
+      const input = tags.locator("input:not([type=hidden])").first();
+      const value = `Bestand · 李明 🚲 ${"ErsatzteilversorgungBodensee".repeat(4)}`;
+      await input.fill(value);
+      await input.press("Enter");
+      const chip = tags.locator(":scope > .k2-chip", { hasText: value });
+      await chip.waitFor();
+      const geometry = await chip.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const field = element.parentElement!.getBoundingClientRect();
+        const remove = element.querySelector("button")!.getBoundingClientRect();
+        const inside = (rect: DOMRect, bounds: DOMRect) =>
+          rect.left >= bounds.left - 0.5 &&
+          rect.right <= bounds.right + 0.5 &&
+          rect.top >= bounds.top - 0.5 &&
+          rect.bottom <= bounds.bottom + 0.5;
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        const words: DOMRect[] = [];
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (!node.textContent?.trim()) continue;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          words.push(...range.getClientRects());
+        }
+        return {
+          contained: inside(box, field),
+          wordsContained: words.every((rect) => inside(rect, box) && rect.right <= remove.left),
+          removeContained: inside(remove, box),
+          removeWidth: remove.width,
+          wraps: box.height > 24,
+          font: getComputedStyle(element).fontSize,
+        };
+      });
+      expect(geometry).toEqual({
+        contained: true,
+        wordsContained: true,
+        removeContained: true,
+        removeWidth: 20,
+        wraps: true,
+        font: width < 768 ? "16px" : "13px",
+      });
+      expect(await chip.textContent()).toBe(value);
+      await chip.getByRole("button").click();
+      await chip.waitFor({ state: "detached" });
+      expect((await deeds(page)).at(-1)).toBe("tags:werkstatt.example");
+    }, width);
+  });
+
 test("tags: Enter adds the typed text as a chip, Backspace in the empty field takes it back, a chip's x removes it", async () => {
   await withPage(async (page) => {
     const input = field(page, "Erlaubte Domains").locator("input:not([type=hidden])").first();

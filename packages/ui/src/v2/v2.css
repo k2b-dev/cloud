@@ -5694,6 +5694,13 @@
   padding-right: 2px;
   background: var(--k2-n100);
   max-width: 100%;
+  /* A long value wraps inside the field, leaving its remove button in reach even at phone text size. */
+  height: auto;
+  min-height: 24px;
+  /* Keep the single-line pill's 12 px corners when several lines make the chip taller. */
+  border-radius: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
   font: var(--k2-t-row);
   color: var(--k2-text);
 }
@@ -5703,6 +5710,7 @@
 }
 .k2-ui .k2-chip-x {
   display: grid;
+  flex: none;
   place-items: center;
   padding: 0;
   border: 0;
