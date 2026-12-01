@@ -1,3 +1,5 @@
+import { LocaleProvider } from "@k2b/ui";
+import { render } from "solid-js/web";
 import { EMPTY_BASE, FIXTURE_NOW, FIXTURE_TIME_ZONE, SWITCHER, WERKSTATT_ACCESS, WERKSTATT_BASE } from "./_fixtures/bases";
 import { fixtureFieldsStore } from "./_fixtures/fields-store";
 import { INVOICE_VIEWS, invoiceDetail, neighboursOf } from "./_fixtures/rechnungen";
@@ -9,11 +11,9 @@ import FieldsScreen from "./config/FieldsScreen";
 import { v2Messages } from "./messages";
 import { BASE_SETTINGS_TABS, GRIDS_V2_BASE } from "./paths";
 import RecordScreen from "./record/RecordScreen";
-import TableScreen from "./table/TableScreen";
 import { invoicePage } from "./table/data";
 import { invoiceQuery } from "./table/query";
-import { LocaleProvider } from "@k2b/ui";
-import { render } from "solid-js/web";
+import TableScreen from "./table/TableScreen";
 
 /**
  * The Grids v2 screens for a browser test, rendered for the page's address as the server renders them, from the
