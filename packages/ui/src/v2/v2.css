@@ -8667,8 +8667,10 @@
 .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > .k2-reactions {
   padding: 0 var(--k2-edge);
 }
+.k2-ui .k2-reaction-emoji {
+  margin-inline-end: 4px;
+}
 .k2-ui .k2-reaction-count {
-  margin-inline-start: 4px;
   font-variant-numeric: tabular-nums;
 }
 .k2-ui .k2-reactions > .k2-chip[data-kind="control"] {
