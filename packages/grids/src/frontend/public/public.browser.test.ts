@@ -200,7 +200,8 @@ describe("the public pages of Grids on v2", () => {
           // column content, without v2 structure to outline: the frame is measured, the ported content (like a
           // Canvas) is free
           if (name.startsWith("document")) {
-            const frame = await measureV2Layout(tab, { root: ".minimal-layout", skip: "[data-k2-canvas], .gp-pubdoc" });
+            // The reception plate has its own approved type scale. Core tests it separately; measure this task column.
+            const frame = await measureV2Layout(tab, { root: ".minimal-reception-task", skip: "[data-k2-canvas], .gp-pubdoc" });
             expect(frame.problems).toEqual([]);
           } else {
             const outline = await describeV2Page(tab, "#root");
