@@ -1,7 +1,20 @@
 import type { AiProject } from "@k2b/cloud/ai";
 import { conversationFileSource } from "@k2b/cloud/ai/solid";
 import { formatFileViewSize, useLocale } from "@k2b/ui";
-import { type Accessor, createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show } from "solid-js";
+import {
+  type Accessor,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  type JSX,
+  lazy,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+  Suspense,
+} from "solid-js";
 import { type ContextBoxActions, createHeldContextSnapshot } from "../AssistantChatContextBox";
 import { type ChatSidebarState, createReadingFreeze } from "../AssistantChatSidebar";
 import { chatSidebarMessages } from "../chat-sidebar-messages";
@@ -10,8 +23,11 @@ import { assistantV2Messages } from "./assistant-v2-messages";
 import { ChatPanelTabs } from "./ChatPanelTabs";
 import { useChatPanelGrip } from "./chat-panel-grip";
 import { chatPanelMessages } from "./chat-panel-messages";
-import { buildChatPanel, type ChatPanelModel, type ChatPanelRow, type ChatPanelTabId } from "./chat-panel-model";
+import { buildChatPanel, type ChatPanelModel, type ChatPanelRow, type ChatPanelTabId, type ChatPanelUnfold } from "./chat-panel-model";
 import { CHAT_PANEL_WIDTH, type ChatPanelLayout, clampChatPanelWidth, writeChatPanelCookie } from "./chat-panel-state";
+
+/** An unfolded row's preview loads only once a row unfolds, so the island's first load stays small. */
+const ChatPanelPreview = lazy(() => import("./ChatPanelPreview"));
 
 /** What the panel's rows do; the same as the chat's other places, plus catching up a missed alarm. */
 export type ChatPanelActions = ContextBoxActions & { onCatchUp: (wakeupId: string) => void };
@@ -90,6 +106,7 @@ export const createChatPanel = (props: {
     held,
     fresh,
     downloadHref: (path: string) => fileSource()?.downloadHref?.(path) ?? undefined,
+    source: fileSource,
   };
 };
 
@@ -118,8 +135,21 @@ export function ChatPanelContent(props: {
     return tabs().some((tab) => tab.id === pick) ? pick! : (tabs()[0]?.id ?? null);
   };
 
-  const Row = (row: { row: ChatPanelRow; onActivate?: () => void }) => {
+  // Rows of Now that show their file unfolded under them (mockup: "Einträge aufklappen"); a click folds them again.
+  const [unfolded, setUnfolded] = createSignal<ReadonlySet<string>>(new Set());
+  const toggleUnfold = (key: string) =>
+    setUnfolded((now) => {
+      const next = new Set(now);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  const unfoldId = (key: string) => `gv-${props.place}-unfold-${key.replace(/[^\w-]/g, "_")}`;
+
+  const Row = (row: { row: ChatPanelRow; onActivate?: () => void; unfolds?: boolean }) => {
+    const unfolds = () => !!row.unfolds && !!row.row.unfold;
     const open = () => {
+      if (unfolds()) return toggleUnfold(row.row.key);
       if (row.onActivate) return row.onActivate();
       const target = row.row.open;
       if (target.kind !== "none") props.actions.onOpen(target);
@@ -165,7 +195,9 @@ export function ChatPanelContent(props: {
           type="button"
           class="gv-r__main"
           title={row.row.tooltip}
-          disabled={!row.onActivate && row.row.open.kind === "none"}
+          disabled={!row.onActivate && !unfolds() && row.row.open.kind === "none"}
+          aria-expanded={unfolds() ? unfolded().has(row.row.key) : undefined}
+          aria-controls={unfolds() && unfolded().has(row.row.key) ? unfoldId(row.row.key) : undefined}
           onClick={open}
         >
           <span class="gv-mark gv-m28" data-kind={row.row.kind}>
@@ -195,6 +227,35 @@ export function ChatPanelContent(props: {
     );
   };
 
+  // The unfolded file under its row: its preview, then "Open large" (the tab beside the chat, as a click did before)
+  // and "Download". A mail under Now is a file Gustav wrote (`.eml`), so it opens large too: a draft Gustav made in Mail
+  // is not a result of the chat's snapshot (only a source), so "In Mail öffnen" and "Senden" wait for #4809.
+  const Unfolded = (unfolded: { row: ChatPanelRow; file: ChatPanelUnfold }) => (
+    <li class="gv-inline" id={unfoldId(unfolded.row.key)} aria-label={t().preview({ name: unfolded.row.title })}>
+      <Show when={props.panel.source()}>
+        {(source) => (
+          <Suspense fallback={<span class="gv-inline__wait" aria-hidden="true" />}>
+            <ChatPanelPreview file={unfolded.file} source={source()} />
+          </Suspense>
+        )}
+      </Show>
+      <div class="gv-inline__bar">
+        <button
+          type="button"
+          class="gv-btn gv-sm"
+          onClick={() => props.actions.onOpen({ kind: "file", path: unfolded.file.path, title: unfolded.row.title })}
+        >
+          <i class="ti ti-maximize" aria-hidden="true" />
+          {t().openLarge}
+        </button>
+        <a class="gv-btn gv-sm" href={props.panel.downloadHref(unfolded.file.path) ?? "#"} download={unfolded.file.name}>
+          <i class="ti ti-download" aria-hidden="true" />
+          {t().download}
+        </a>
+      </div>
+    </li>
+  );
+
   const More = (more: { count: number; onClick: () => void }) => (
     <Show when={more.count > 0}>
       <button type="button" class="gv-more" onClick={() => more.onClick()}>
@@ -211,7 +272,14 @@ export function ChatPanelContent(props: {
             <h3 class="gv-feedgrp">{group.label}</h3>
             <ul class="gv-rows">
               <For each={group.rows}>
-                {(row) => <Row row={row} onActivate={row.key === "context" ? () => props.actions.onOpenContext() : undefined} />}
+                {(row) => (
+                  <>
+                    <Row row={row} unfolds onActivate={row.key === "context" ? () => props.actions.onOpenContext() : undefined} />
+                    <Show when={row.unfold && unfolded().has(row.key) ? row.unfold : null}>
+                      {(file) => <Unfolded row={row} file={file()} />}
+                    </Show>
+                  </>
+                )}
               </For>
             </ul>
           </section>
