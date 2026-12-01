@@ -7,7 +7,7 @@ import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../
 import { GridsBase } from "../engine/base";
 import { anna as engineAnna, frozenClock } from "../engine/engine.test-fixture";
 import type { BaseSchema, Field } from "../engine/model";
-import { applySchema } from "../engine/schema-change";
+import { applySchema, currentBackup } from "../engine/schema-change";
 import { GridsDbError } from "../engine/store";
 import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess, listBaseAccess, revokeBaseAccess, updateBaseAccess } from "./access";
@@ -202,6 +202,35 @@ describe("Grids v2 base directory", () => {
     expect(await notes(second.backup!)).toEqual([null]);
     await host.cleanBackups(id);
     expect(await host.copies(id)).toEqual([second.backup!]);
+
+    // A reply lost after the commit, and the probe for it cannot read: the outcome is unknown, so the change fails.
+    // It did commit, so its report names its copy, and that is the copy a cleanup keeps.
+    const current = await GridsBase.open(real, frozenClock());
+    await apply(current, { ...items({ name: "title", type: "text" }, note), version: current.schema.version });
+    await current.insert(engineAnna, "item", { title: "zwei", note: "bleibt" });
+    const blind = await GridsBase.open(
+      {
+        name: real.name,
+        query: (sql, params) =>
+          sql === "SELECT count(*) AS n FROM grids_migrations WHERE version = ?"
+            ? Promise.reject(new GridsDbError("probe", "unavailable"))
+            : real.query(sql, params),
+        exportFile: () => real.exportFile(),
+        duplicate: (target) => real.duplicate(target),
+        transaction: async (statements) => {
+          const results = await real.transaction(statements);
+          if (statements.some((s) => s.sql.includes("INSERT INTO grids_migrations"))) throw new GridsDbError("reply lost", "unavailable");
+          return results;
+        },
+      },
+      frozenClock(),
+    );
+    await expect(apply(blind, { ...items({ name: "title", type: "text" }), version: blind.schema.version })).rejects.toThrow("reply lost");
+    const kept = await currentBackup(real);
+    expect(kept).not.toBe(second.backup!);
+    expect(await notes(kept!)).toEqual([null, "bleibt"]);
+    await host.cleanBackups(id);
+    expect(await host.copies(id)).toEqual([kept!]);
 
     // Deleting the base goes through every copy the platform knows, also more than a page of them.
     for (let n = 0; n < 205; n++)
