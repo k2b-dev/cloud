@@ -1,5 +1,6 @@
 import { type AccountCategory, AppLoginStartResultSchema, AppLoginStatusSchema } from "@k2b/cloud/contracts";
 import { cookies } from "@k2b/stdlib/browser";
+import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Button, Field, Input, Notice } from "@k2b/ui/v2";
 import { createSignal, createUniqueId, onCleanup, onMount, Show } from "solid-js";
@@ -28,7 +29,7 @@ export default function AppLoginForm(props: {
   const t = () => appApprovalMessages.resolve([locale()]).t;
   const [identifier, setIdentifier] = createSignal("");
   const [pending, setPending] = createSignal<z.infer<typeof AppLoginStartResultSchema>>();
-  const [busy, setBusy] = createSignal(false);
+  const busy = () => startMutation.loading() || completeMutation.loading();
   // Terminal: the session exists and navigation has started. The form must not return.
   const [signedIn, setSignedIn] = createSignal(false);
   const [error, setError] = createSignal<unknown>();
@@ -47,6 +48,28 @@ export default function AppLoginForm(props: {
     forget();
     setPending(undefined);
   };
+  const completeMutation = mutation.create({
+    mutation: async (json: { requestId: string; browserSecret: string }, { abortSignal }) => {
+      try {
+        await checked(
+          await approvalApi.login.complete.$post(
+            { json },
+            {
+              ...approvalRequestOptions(abortSignal),
+              ...confirmationRequestOptions(props.redirectTo),
+            },
+          ),
+        );
+      } catch (cause) {
+        if (!disposed) {
+          setPending(undefined);
+          if (cause instanceof ApprovalError && cause.code === "ACCOUNT_MISMATCH") setError(cause);
+          else setMessage("uncertain");
+        }
+        throw cause;
+      }
+    },
+  });
   const wait = (request: z.infer<typeof AppLoginStartResultSchema>) => {
     stop();
     setPending(request);
@@ -65,23 +88,8 @@ export default function AppLoginForm(props: {
         // Remove before the one-use completion. A lost response must never be retried after reload.
         forget();
         if (status.state === "approved") {
-          setBusy(true);
-          try {
-            await checked(
-              await approvalApi.login.complete.$post(
-                { json },
-                { ...approvalRequestOptions(), ...confirmationRequestOptions(props.redirectTo) },
-              ),
-            );
-          } catch (cause) {
-            if (!disposed) {
-              setBusy(false);
-              setPending(undefined);
-              if (cause instanceof ApprovalError && cause.code === "ACCOUNT_MISMATCH") setError(cause);
-              else setMessage("uncertain");
-            }
-            return false;
-          }
+          const outcome = await completeMutation.mutate(json);
+          if (outcome !== "success") return false;
           if (!disposed) {
             setSignedIn(true);
             // Reopen this account type next time; a FreeIPA browser also keeps the app ahead of the password.
@@ -125,30 +133,34 @@ export default function AppLoginForm(props: {
     disposed = true;
     stop();
   });
-  const start = async () => {
-    if (busy() || pending() || !identifier().trim()) return;
-    setBusy(true);
-    setError(undefined);
-    setMessage(undefined);
-    try {
-      const request = await parsed(
-        await approvalApi.login.start.$post(
-          { json: { identifier: identifier().trim(), category: props.category } },
-          approvalRequestOptions(),
-        ),
-        AppLoginStartResultSchema,
-      );
-      if (disposed) return;
+  const startMutation = mutation.create({
+    onBefore: () => ({ intent: { pending: pending(), identifier: identifier() } }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      if (intent.pending || !intent.identifier.trim()) return;
+
+      setError(undefined);
+      setMessage(undefined);
       try {
-        window.sessionStorage.setItem(storageKey, JSON.stringify(request));
-      } catch {}
-      wait(request);
-    } catch (cause) {
-      if (!disposed) setError(cause);
-    } finally {
-      if (!disposed) setBusy(false);
-    }
-  };
+        const request = await parsed(
+          await approvalApi.login.start.$post(
+            { json: { identifier: intent.identifier.trim(), category: props.category } },
+            approvalRequestOptions(abortSignal),
+          ),
+          AppLoginStartResultSchema,
+        );
+        if (disposed) return;
+        try {
+          window.sessionStorage.setItem(storageKey, JSON.stringify(request));
+        } catch {}
+        wait(request);
+      } catch (cause) {
+        if (abortSignal.aborted) throw cause;
+        if (!disposed) setError(cause);
+        throw cause;
+      }
+    },
+  });
+  const start = async () => startMutation.mutate();
   // The password or email form for the same account, under the form's own action; not while a request starts.
   // a link like every other way out of a visitor form; following it drops the pending request
   const fallbackLink = () =>
@@ -211,7 +223,14 @@ export default function AppLoginForm(props: {
                 </Field>
               </VisitGap>
               <VisitAction>
-                <Button variant="primary" type="submit" form={formId} busy={busy()} disabled={!identifier().trim()}>
+                <Button
+                  variant="primary"
+                  type="submit"
+                  form={formId}
+                  mutation={startMutation}
+                  failed={false}
+                  disabled={!identifier().trim()}
+                >
                   {t().signIn}
                 </Button>
               </VisitAction>

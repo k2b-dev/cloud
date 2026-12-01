@@ -14,11 +14,7 @@ packages/accounts/src/frontend/users/new/DenyRequestDialog.tsx | 1
 packages/accounts/src/frontend/users/new/NewUserScreen.tsx | 1
 packages/cloud/src/ssr/code-page/v2/CodeProject.tsx | 1
 packages/core/src/pages/admin/apps/Keys.tsx | 1
-packages/core/src/pages/app-approval/DevicesSection.tsx | 1
-packages/core/src/pages/app-approval/Pairing.tsx | 1
-packages/core/src/pages/app-approval/RevokeDevice.tsx | 1
-packages/core/src/pages/auth/AppLoginForm.island.tsx | 2
-packages/core/src/pages/auth/ConsentForm.island.tsx | 1
+packages/core/src/pages/auth/AppLoginForm.island.tsx | 1
 packages/core/src/pages/me/PasskeysSection.tsx | 1
 packages/dashboard/src/frontend/dashboard-home.tsx | 1
 packages/filesv2/src/frontend/PublicInbox.port.island.tsx | 1

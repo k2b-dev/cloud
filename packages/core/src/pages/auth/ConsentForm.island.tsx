@@ -1,5 +1,6 @@
 import { signOutBrowserSession } from "@k2b/cloud/browser/session";
 import { apiClient } from "@k2b/cloud/clients/core";
+import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Button, Check, Notice } from "@k2b/ui/v2";
 import { createSignal, createUniqueId, Show } from "solid-js";
@@ -40,40 +41,48 @@ export default function ConsentForm(props: {
   const locale = useLocale();
   const t = () => authMessages.resolve([locale()]).t;
   const [accepted, setAccepted] = createSignal(false);
-  const [busy, setBusy] = createSignal(false);
+  const busy = () => submitMutation.loading();
   const [error, setError] = createSignal<string>();
   const [stale, setStale] = createSignal(false);
-  const submit = async (accept: boolean) => {
-    if (busy() || (accept && (!accepted() || stale()))) return;
-    setBusy(true);
-    setError(undefined);
-    try {
-      if (!accept) {
-        await signOutBrowserSession(props.userId, t().consentFailed);
-        window.location.assign("/auth/login?signedOut=1");
-        return;
-      }
-      // Authentication and consent middleware also return 401/409 before the handler.
-      const response: Pick<Response, "ok" | "status"> = await apiClient.auth["legal-consent"].$post({
-        json: { accepted: true, version: props.version },
-      });
-      if (!response.ok) {
-        if (response.status === 409) {
-          setStale(true);
-          throw new Error(t().consentChanged);
-        }
-        if (response.status === 401) {
-          window.location.assign(`/auth/login?${new URLSearchParams({ redirectTo: props.redirectTo })}`);
+  const submitMutation = mutation.create({
+    onBefore: () => ({ intent: { accepted: accepted(), stale: stale() } }),
+    mutation: async ([accept]: [accept: boolean], { abortSignal, intent }) => {
+      if (accept && (!intent.accepted || intent.stale)) return;
+
+      setError(undefined);
+      try {
+        if (!accept) {
+          await signOutBrowserSession(props.userId, t().consentFailed);
+          window.location.assign("/auth/login?signedOut=1");
           return;
         }
-        throw new Error(t().consentFailed);
+        // Authentication and consent middleware also return 401/409 before the handler.
+        const response: Pick<Response, "ok" | "status"> = await apiClient.auth["legal-consent"].$post(
+          {
+            json: { accepted: true, version: props.version },
+          },
+          { init: { signal: abortSignal } },
+        );
+        if (!response.ok) {
+          if (response.status === 409) {
+            setStale(true);
+            throw new Error(t().consentChanged);
+          }
+          if (response.status === 401) {
+            window.location.assign(`/auth/login?${new URLSearchParams({ redirectTo: props.redirectTo })}`);
+            return;
+          }
+          throw new Error(t().consentFailed);
+        }
+        window.location.assign(accept ? props.redirectTo : "/auth/login");
+      } catch (cause) {
+        if (abortSignal.aborted) throw cause;
+        setError(cause instanceof Error ? cause.message : t().consentFailed);
+        throw cause;
       }
-      window.location.assign(accept ? props.redirectTo : "/auth/login");
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t().consentFailed);
-      setBusy(false);
-    }
-  };
+    },
+  });
+  const submit = async (accept: boolean) => submitMutation.mutate([accept]);
   // the form stands apart and hidden; its fields and buttons name it, so no form box stands in the column
   const formId = createUniqueId();
   const changed = () => (props.changedSince ? props.documents.filter((document) => document.change) : []);
@@ -151,7 +160,7 @@ export default function ConsentForm(props: {
         )}
       </Show>
       <VisitAction>
-        <Button variant="primary" type="submit" form={formId} busy={busy()} disabled={!accepted() || stale()}>
+        <Button variant="primary" type="submit" form={formId} mutation={submitMutation} failed={false} disabled={!accepted() || stale()}>
           {t().consentContinue}
         </Button>
       </VisitAction>
