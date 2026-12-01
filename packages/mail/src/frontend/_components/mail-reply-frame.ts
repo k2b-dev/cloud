@@ -3,7 +3,7 @@ import type { MenuEntry, MenuItem } from "@k2b/ui/v2";
 import type { Accessor, JSX } from "solid-js";
 
 /**
- * Another presentation of the reply box's open draft, chosen by its host (the Mail v2 pilot). The composer keeps every
+ * Another presentation of the reply box's open draft, chosen by its host (the Mail v2). The composer keeps every
  * draft, save, lease, recipient, attachment, assistant and send rule and hands the frame the parts it already drew
  * (the recipient field, the text, the notices) plus the state and the deeds of its head and its bar. The frame only
  * places them; it never sends, saves or decides on its own. Without a frame the box draws v1, unchanged.

@@ -3,7 +3,7 @@ import { cloudIdMessages, useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import { listenPopState } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
-import { useLocale } from "@k2b/ui";
+import { type CalendarController, useLocale } from "@k2b/ui";
 import { type Action, Avatar, Bar, Canvas, Menu, type MenuEntry, Pane, Tabs, useToast, Workspace } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { SpaceAssignableUser } from "@/contracts";
@@ -186,6 +186,32 @@ export default function SpaceScreen(props: SpaceScreenProps) {
 
   const ical = createIcalCopy({ icalToken: state.space.icalToken });
   const shortcuts = createKanbanShortcuts({ canWrite: state.canWrite });
+  const [calendarController, setCalendarController] = createSignal<CalendarController>();
+  // Menu selection closes first. Focus the visible page-menu trigger before the dialog captures its opener,
+  // also when the same command starts with ? rather than a menu item.
+  const openCalendarShortcuts = () =>
+    queueMicrotask(() => {
+      const trigger = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find(
+        (button) => button.getAttribute("aria-label") === t.headSpaceMenu && button.getClientRects().length > 0,
+      );
+      trigger?.focus({ preventScroll: true });
+      void calendarController()
+        ?.openShortcuts()
+        .then(() => trigger?.focus({ preventScroll: true }));
+    });
+  createEffect(() => {
+    if (view !== "calendar") return;
+    onCleanup(
+      registerContextAwareCommand({
+        id: "spaces.calendar.shortcuts",
+        title: t.keyboardShortcuts,
+        description: t.keyboardShortcuts,
+        icon: "ti ti-keyboard",
+        shortcut: "shift+/",
+        action: openCalendarShortcuts,
+      }),
+    );
+  });
   const cloudId = useCloudIdCopy();
   /**
    * The Space's main action, at the top of the sidebar and floating on the phone: a command link (the view's address with
@@ -217,7 +243,9 @@ export default function SpaceScreen(props: SpaceScreenProps) {
           },
         ]
       : []),
-    ...(view === "kanban" ? [{ label: t.keyboardShortcuts, icon: "keyboard", onClick: () => void shortcuts() }] : []),
+    ...(view === "calendar" || view === "kanban"
+      ? [{ label: t.keyboardShortcuts, icon: "keyboard", onClick: view === "calendar" ? openCalendarShortcuts : () => void shortcuts() }]
+      : []),
     ...(cloudId.available()
       ? [
           {
@@ -316,7 +344,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
               </span>
             </Canvas>
           </Show>
-          <Menu label={t.headSpaceMenu} items={spaceMenu()} />
+          <Menu hosted label={t.headSpaceMenu} items={spaceMenu()} />
         </>
       }
     />
@@ -324,7 +352,14 @@ export default function SpaceScreen(props: SpaceScreenProps) {
 
   return (
     <Workspace
-      sidebar={<SpacesNav nav={nav} label={state.space.name} primary={state.canWrite ? createAction() : null} />}
+      sidebar={
+        <SpacesNav
+          nav={nav}
+          label={state.space.name}
+          primary={state.canWrite ? createAction() : null}
+          menu={{ label: t.headSpaceMenu, items: spaceMenu() }}
+        />
+      }
       // Design pass (25.11.): a detail is useful or absent; nothing stands in its place while no item is open.
       head={view === "calendar" ? head() : undefined}
       primary={
@@ -374,6 +409,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
         <Show when={view === "calendar"}>
           <SpacesCalendarRoute
             onCreateReady={(choose) => setCalendarChoose(() => choose)}
+            controller={setCalendarController}
             spaceId={state.space.id}
             baseUrl={route.itemLinkBaseUrl}
             spaceColor={state.space.color}

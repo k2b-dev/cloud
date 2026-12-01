@@ -24,7 +24,7 @@ import { mailOverviewMessages } from "./mail-overview-messages";
 import type { MailSidebarData } from "./mail-sidebar-data";
 
 /**
- * Code of one mailbox on UI v2 (pilot `mail.ui_v2_pilot`), ported from the approved mockup cloud-dev/m-mail-v2 v2, frame
+ * Code of one mailbox on UI v2, ported from the approved mockup cloud-dev/m-mail-v2 v2, frame
  * "06-code": Mail's sidebar with "Code · <mailbox>" open at its foot; the Code's tinted head with its facts; the tabs
  * Code, Process existing mail (`?catchUp=1`) and Retired rules (`?history=1`). Each tab is an address read on the
  * server, so reload and back return to it.

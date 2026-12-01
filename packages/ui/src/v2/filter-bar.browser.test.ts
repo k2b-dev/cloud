@@ -587,8 +587,30 @@ test("phone: a range editor follows a reset, so a new end never brings back the 
       await page.getByRole("button", { name: "Zurücksetzen" }).tap();
       await page.waitForFunction(() => !new URL(location.href).searchParams.has("price"));
       const fields = page.locator(".k2-fsheet .k2-fed-field input");
+      const sizes = () =>
+        fields.evaluateAll((inputs) =>
+          inputs.map((input) => ({
+            height: input.parentElement!.getBoundingClientRect().height,
+            font: getComputedStyle(input).fontSize,
+          })),
+        );
+      expect(await sizes()).toEqual([
+        { height: 44, font: "16px" },
+        { height: 44, font: "16px" },
+      ]);
       expect(await fields.first().inputValue()).toBe("");
+      await fields.nth(1).focus();
+      await settled(page);
+      expect(await sizes()).toEqual([
+        { height: 44, font: "16px" },
+        { height: 44, font: "16px" },
+      ]);
       await fields.nth(1).fill("3000");
+      await settled(page);
+      expect(await sizes()).toEqual([
+        { height: 44, font: "16px" },
+        { height: 44, font: "16px" },
+      ]);
       await fields.nth(1).press("Enter");
       expect(new URL(page.url()).searchParams.get("price")).toBe("..3000");
     },

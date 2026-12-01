@@ -14,7 +14,7 @@ type DeriveChoice = Omit<DeriveDraftFromMessageInput, "idempotencyKey">;
  * "Use as new" for one message: the person picks the sender and whether the attachments come along, the server derives
  * a draft from the message, and it opens as a window over the mailbox, as a new message does. One at a time: while the
  * draft is on its way, `busy` holds and a second request is dropped. A failure says why; a change of mailbox aborts it.
- * The v1 reader and the v2 pilot use this.
+ * The v1 reader and the v2 use this.
  */
 export function createMailMessageDerive(props: {
   mailboxId: () => string;

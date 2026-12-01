@@ -22,12 +22,72 @@ beforeAll(buildV2Browser, v2BuildMs);
 beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
 afterAll(stopV2Browser);
 
+declare global {
+  interface Window {
+    __gridsResizeWrites: string[];
+  }
+}
+
 const ALLE = "/app/grids/v2/werkstatt/rechnungen?group=zustand";
 /** Text as a person reads it: the narrow spaces of numbers and units as plain spaces. */
 const words = async (locator: { innerText: () => Promise<string> }) => (await locator.innerText()).replace(/[  ]/g, " ");
 const table = (tab: Page) => tab.locator("table.gv-tbl");
 
 describe("Tabelle", () => {
+  test("filter-view selection while resizing keeps hiding writes outside resize delivery", async () => {
+    const { context, tab, errors } = await openV2(wide, ALLE, async (tab) => {
+      await tab.addInitScript(() => {
+        const Native = ResizeObserver;
+        let delivering = false;
+        window.__gridsResizeWrites = [];
+        // Observe write attempts without changing native delivery, resizing the page, or filtering its errors.
+        const toggle = Element.prototype.toggleAttribute;
+        Element.prototype.toggleAttribute = function (this: Element, name: string, force?: boolean) {
+          if (delivering && name === "data-k2-wrapped" && this.closest(".k2-fbar-tail"))
+            window.__gridsResizeWrites.push(`${this.tagName}: ${name}`);
+          return arguments.length === 1 ? toggle.call(this, name) : toggle.call(this, name, force);
+        };
+        window.ResizeObserver = class extends Native {
+          constructor(callback: ResizeObserverCallback) {
+            super((entries, observer) => {
+              delivering = true;
+              try {
+                callback.call(observer, entries, observer);
+              } finally {
+                delivering = false;
+              }
+            });
+          }
+        };
+      });
+    });
+    try {
+      for (const width of [1280, 1080, 1024]) {
+        await tab.setViewportSize({ width: 1440, height: 900 });
+        await settled(tab);
+        await tab
+          .getByRole("link", { name: /Nicht finalisiert/ })
+          .first()
+          .click();
+        await Promise.all([
+          tab.setViewportSize({ width, height: 900 }),
+          tab.getByRole("checkbox", { name: "Mia Lindqvist · Mo., 30.11. auswählen" }).check(),
+        ]);
+        await tab.locator(".gv-count").filter({ hasText: "1 ausgewählt" }).waitFor({ state: "visible" });
+        await settled(tab);
+        expect(await words(tab.locator(".gv-count"))).toContain("1 ausgewählt");
+        expect(errors).toEqual([]);
+        expect(await tab.evaluate(() => window.__gridsResizeWrites)).toEqual([]);
+        await tab.setViewportSize({ width: 1440, height: 900 });
+        await settled(tab);
+        await tab.getByRole("link", { name: /^Alle/ }).first().click();
+        await settled(tab);
+      }
+    } finally {
+      await context.close();
+    }
+  }, 120_000);
+
   test("unfinished preview actions explain their limit without leaving the table", async () => {
     const { context, tab, errors } = await openV2(wide, ALLE);
     try {
@@ -133,6 +193,7 @@ describe("Tabelle", () => {
       await settled(tab);
       expect(await table(tab).locator("tbody tr").count()).toBe(3);
       await tab.getByRole("checkbox", { name: "Mia Lindqvist · Mo., 30.11. auswählen" }).check();
+      await tab.locator(".gv-count").filter({ hasText: "1 ausgewählt" }).waitFor({ state: "visible" });
       expect(await words(tab.locator(".gv-count"))).toContain("1 ausgewählt");
       // the selected row keeps open and "…" at its end, as the mockup draws it
       await tab.mouse.move(0, 0);

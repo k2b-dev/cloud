@@ -1,7 +1,8 @@
 /* MOCKUP-PORT STANDARD: cloud-dev/spaces-v2-mockup v7, section 6 calendar.
    Quick create and the day task tray have no frame in v7: the v2 form/actions recipes own controls;
    the existing calendar owns placement and the fixed-height tray. Un-tokened numbers preserve that geometry:
-   44px tray, 28px chips, 288px maximum title chip, 6px chip gap, 8/10/12px port spacing, 152px template slot.
+   44px tray, 28px chips, 6px chip gap, 8/10/12px port spacing, 152px template slot.
+   Task names stay whole: entries take their content width and the tray scrolls as one strip.
    No time editor: the selected slot is retained and With details opens the full form. */
 .sp-cal-engine { display: grid; min-height: 0; flex: 1; }
 .sp-qc { display: flex; min-width: 0; flex-direction: column; gap: 8px; font: var(--k2-t-body); color: var(--k2-text); }
@@ -24,10 +25,10 @@
 .sp-tray-items { flex-shrink: 0; margin: 0; padding: 0; list-style: none; }
 .sp-tray-item-body { min-width: 0; }
 .sp-tray [data-collapsing] { overflow: hidden; }
-.sp-tray-chip { display: flex; height: 28px; min-width: 0; max-width: 288px; align-items: center; gap: 6px; border-radius: var(--k2-r-round); background: var(--k2-n50); padding: 0 10px; }
+.sp-tray-chip { display: flex; height: 28px; min-width: 0; align-items: center; gap: 6px; border-radius: var(--k2-r-round); background: var(--k2-n50); padding: 0 10px; }
 .sp-tray-check { display: flex; flex-shrink: 0; }
 .sp-tray-link { position: relative; display: flex; min-width: 0; align-items: center; gap: 6px; color: var(--k2-text-2); text-decoration: none; border-radius: var(--k2-r-control); }
-.sp-tray-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.sp-tray-title { flex-shrink: 0; white-space: nowrap; font-weight: 500; }
 .sp-tray-title[data-done] { color: var(--k2-subtle); text-decoration: line-through; }
 .sp-tray-due { flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .sp-tray-lock { flex-shrink: 0; color: var(--k2-warn-ink); }

@@ -16,6 +16,7 @@ import {
   squashMessage,
   verifyReleaseData,
 } from "./release-pr-body";
+import { readReleasePrJson } from "./release-pr-body-api";
 
 const root = resolve(import.meta.dir, "..");
 const run = promisify(execFile);
@@ -53,6 +54,8 @@ async function command(file: string, args: string[], cwd = root, timeout = 30_00
     );
   }
 }
+
+const githubJson = (endpoint: string) => readReleasePrJson(endpoint, (timeout) => command("gh", ["api", endpoint], root, timeout));
 
 function collectingLogger(messages: string[]) {
   const collect = (...values: unknown[]) => {
@@ -203,7 +206,7 @@ function messageFindings(parseCommits: CommitParser, title: string, number: stri
 
 async function checkMessage(number: string): Promise<boolean> {
   const { parseCommits } = await parser();
-  const pr = json(await command("gh", ["api", `repos/${repositoryName()}/pulls/${number}`]));
+  const pr = await githubJson(`repos/${repositoryName()}/pulls/${number}`);
   if (!isRecord(pr) || typeof pr.title !== "string" || (pr.body !== null && typeof pr.body !== "string")) {
     throw new Error("Invalid pull request response: expected title and body");
   }
@@ -220,7 +223,7 @@ async function checkMessage(number: string): Promise<boolean> {
 async function checkPr(number: string, bodyFile?: string): Promise<boolean> {
   const { parseBody } = await parser();
   const repository = repositoryName();
-  const pr = json(await command("gh", ["api", `repos/${repository}/pulls/${number}`]));
+  const pr = await githubJson(`repos/${repository}/pulls/${number}`);
   if (!isRecord(pr) || !isRecord(pr.head) || typeof pr.head.ref !== "string")
     throw new Error("Invalid pull request response: missing head.ref");
   if (!pr.head.ref.startsWith("release-please--")) {
@@ -237,7 +240,7 @@ async function checkPr(number: string, bodyFile?: string): Promise<boolean> {
   }
   const readManifest = async (sha: string) => {
     if (!/^[0-9a-f]{40}$/i.test(sha)) throw new Error("Invalid pull request SHA");
-    const value = json(await command("gh", ["api", `repos/${repository}/contents/.release-please-manifest.json?ref=${sha}`]));
+    const value = await githubJson(`repos/${repository}/contents/.release-please-manifest.json?ref=${sha}`);
     if (
       !isRecord(value) ||
       value.encoding !== "base64" ||

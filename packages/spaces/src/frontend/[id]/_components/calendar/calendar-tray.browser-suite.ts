@@ -349,6 +349,73 @@ const focusedInTray = (page: Page) =>
   });
 
 describe(`Spaces task tray in ${browserName}`, () => {
+  test.each([desktop, phone])(
+    "keeps whole task names in the scrolling tray before and after hydration at %j",
+    async (view) => {
+      const names = [
+        "Reklamation Hagedorn mit Rücksendung abstimmen",
+        "Vertrag Stadtwerke gegenzeichnen",
+        "Änderungen für größere Büroräume prüfen",
+        "Donaudampfschifffahrtsgesellschaftskapitänsmützenbestellungsänderungsrückmeldungsverzeichnis",
+      ];
+      const tray: CalendarTray = {
+        overdue: { items: names.slice(0, 2).map((name, index) => trayTask(`Long${index}`, name, at(6, "17:00"))), total: 2 },
+        undated: { items: names.slice(2).map((name, index) => trayTask(`Word${index}`, name)), total: 2 },
+      };
+      // Measure rendered text, not textContent alone: CSS ellipsis keeps the full DOM text while cutting a word on screen.
+      const shown = (page: Page) =>
+        page.locator(`${TRAY} .sp-tray-title`).evaluateAll((titles) =>
+          titles.map((title) => {
+            const text = document.createRange();
+            text.selectNodeContents(title);
+            const bounds = title.getBoundingClientRect();
+            const chip = title.closest(".sp-tray-chip")!.getBoundingClientRect();
+            return {
+              name: title.textContent,
+              width: Math.round(bounds.width),
+              full:
+                bounds.width + 0.5 >= text.getBoundingClientRect().width &&
+                title.clientWidth >= title.scrollWidth &&
+                bounds.left >= chip.left &&
+                bounds.right <= chip.right,
+            };
+          }),
+        );
+      const server = await open(view, { javaScript: false, tray });
+      const page = await open(view, { tray });
+      try {
+        const before = await shown(server);
+        const after = await shown(page);
+        expect(after).toEqual(before);
+        expect(after.map((item) => item.name)).toEqual(names);
+        expect(after).toEqual(after.map((item) => ({ ...item, full: true })));
+        expect(await rounded(page, DAY)).toEqual(await rounded(server, DAY));
+        expect(await rounded(page, TRAY)).toEqual(await rounded(server, TRAY));
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+        // Even one word wider than the phone remains whole; pan the tray to read either end of it.
+        const word = page.locator(`${TRAY} .sp-tray-title`).last();
+        expect((await word.boundingBox())!.width).toBeGreaterThan(phone.width);
+        for (const edge of ["left", "right"] as const) {
+          expect(
+            await word.evaluate((title, edge) => {
+              const scroll = title.closest(".sp-tray-scroll");
+              if (!scroll) throw new Error("The task name has no scrolling tray");
+              const viewport = scroll.getBoundingClientRect();
+              scroll.scrollLeft += title.getBoundingClientRect()[edge] - viewport[edge];
+              const position = title.getBoundingClientRect()[edge];
+              return position >= viewport.left - 1 && position <= viewport.right + 1;
+            }, edge),
+          ).toBe(true);
+        }
+        await page.getByRole("link", { name: names[3], exact: true }).waitFor();
+      } finally {
+        await server.context().close();
+        await page.context().close();
+      }
+    },
+    60_000,
+  );
+
   // One case per screen.
   for (const [name, view] of [
     ["desktop-1440", desktop],
@@ -570,7 +637,8 @@ describe(`Spaces task tray in ${browserName}`, () => {
         route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Try again" }) }),
       );
       const box = page.getByRole("checkbox", { name: "Als erledigt markieren: Vertrag Stadtwerke gegenzeichnen" });
-      await box.check();
+      // The immediate refusal can restore the box before check() verifies its post-click checked state.
+      await box.click();
       const failure = page.locator('[data-k2-part="Toast"] [data-type="error"]');
       await failure.waitFor();
       expect(await box.isChecked()).toBe(false);
@@ -756,8 +824,7 @@ describe(`Spaces task tray in ${browserName}`, () => {
     }
   }, 90_000);
 
-  // A long title gives way in its own words: the checkbox keeps its whole box and the gap of the chip's other parts,
-  // so it never touches the title's first letter.
+  // Even a long title leaves the checkbox whole and the gap of the chip's other parts before its first letter.
   test("keeps the checkbox of a task whole and a gap away from its title", async () => {
     for (const view of [desktop, phone]) {
       const page = await open(view);

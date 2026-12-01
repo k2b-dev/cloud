@@ -91,7 +91,7 @@ export type MailV2Shell = {
 };
 
 /**
- * Mail's mailbox on @k2b/ui v2 (pilot): the same controller as v1, drawn only from v2 primitives. No class, no style,
+ * Mail's mailbox on @k2b/ui v2: the same controller as v1, drawn only from v2 primitives. No class, no style,
  * no CSS of its own; the message text keeps its sandboxed frame inside a `Canvas`.
  */
 export default function MailWorkspaceV2(props: {
