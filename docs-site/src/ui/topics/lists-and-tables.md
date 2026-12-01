@@ -40,6 +40,8 @@ Files with its folder tree: the sidebar's `Nav` group takes a `tree`, the table 
 - They sort by a column, select many rows or group them.
 - On the phone it becomes two-line rows (`phone`).
 
+`Chip amount="in"` shows text on the surface, `amount="out"` secondary text on n100; both keep a neutral control border and direction arrow, with the sign supplied in the text, for one amount in a head or headline.
+
 ## Parts
 
 Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so this list cannot fall behind the code.
