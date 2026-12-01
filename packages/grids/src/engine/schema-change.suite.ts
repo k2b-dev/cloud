@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { GridsBase } from "./base";
+import { applyChange, GridsBase } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import type { BaseSchema, Field, Table } from "./model";
 import { applySchema, continueAuditAfter, previewSchema, retire, schemaVersions, unretire } from "./schema-change";
@@ -195,8 +195,26 @@ export function schemaChangeSuite(host: Host) {
       await base.insert(anna, "meter", { value: "34" });
       await continueAuditAfter(base.store, 50);
       await base.insert(anna, "meter", { value: "56" });
+      await continueAuditAfter(base.store, 100);
       await apply(base, withTables(base.schema.version, withFields(table, [{ name: "value", type: "integer" }])));
-      expect((await base.store.query("SELECT id FROM grids_audit ORDER BY id")).map((row) => row.id)).toEqual([1, 2, 51, 52, 53, 54]);
+      expect((await base.store.query("SELECT id FROM grids_audit ORDER BY id")).map((row) => row.id)).toEqual([1, 2, 51, 101, 102, 103]);
+    });
+
+    test("audit changes continue above a restore floor when the direct conversion writes first", async () => {
+      const base = await empty();
+      await apply(base, withTables(base.schema.version, { name: "meter", fields: [{ name: "value", type: "text" }], rules: {} }));
+      await base.insert(anna, "meter", { value: "12" });
+      await base.insert(anna, "meter", { value: "34" });
+      await continueAuditAfter(base.store, 50);
+      await applyChange(
+        base,
+        anna,
+        { op: "change_type", table: "meter", field: "value", to: { name: "value", type: "integer" } },
+        {
+          backupName: "pre_floor",
+        },
+      );
+      expect((await base.store.query("SELECT id FROM grids_audit ORDER BY id")).map((row) => row.id)).toEqual([1, 2, 51, 52]);
     });
 
     test("a retired generation refuses every write and does not open; only its own restore or the lock holder lets it go", async () => {
