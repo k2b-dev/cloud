@@ -4,11 +4,13 @@ import { sql } from "@k2b/cloud";
 import type { Result } from "@k2b/stdlib";
 import * as Y from "yjs";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { createDraftRevisionUpdate } from "../lib/draft-document";
 import { newShortId } from "../lib/short-id";
 import { grantMailboxAccess, requireMailboxPermission } from "./access";
 import * as integrations from "./app-integrations";
 import type { MailRequestContext } from "./auth";
 import { createResponseDraft } from "./calendar-invitations";
+import * as adoption from "./draft-adoption";
 import { lockDraftDocumentInTransaction, readDraftDocument } from "./draft-documents";
 import * as leases from "./draft-leases";
 import * as drafts from "./drafts";
@@ -34,6 +36,7 @@ suite("Mail draft reads and writes stay within the requested mailbox", () => {
   let other: string;
   let requestedSender: string;
   let otherSender: string;
+  let suggestionAuthorId: string;
 
   const user = async (label: string): Promise<MailRequestContext> => {
     const uid = `draft-containment-${newShortId()}`;
@@ -117,6 +120,10 @@ suite("Mail draft reads and writes stay within the requested mailbox", () => {
     expect(await requireMailboxPermission(writer, other, "read")).toMatchObject({ ok: false });
     requestedSender = await sender(requested);
     otherSender = await sender(other);
+    const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind)
+      VALUES ('Fixture suggestion author', 'agent') RETURNING id`;
+    if (!account) throw new Error("Missing fixture suggestion author");
+    suggestionAuthorId = account.id;
   });
   afterAll(async () => {
     const grants = await sql<{ access_id: string }[]>`SELECT access_id FROM mail.mailbox_access
@@ -124,6 +131,7 @@ suite("Mail draft reads and writes stay within the requested mailbox", () => {
     await sql`DELETE FROM mail.mailboxes WHERE id IN (SELECT value::uuid FROM jsonb_array_elements_text(${mailboxes}::jsonb))`;
     await sql`DELETE FROM mail.message_part_blobs WHERE id IN (SELECT value::uuid FROM jsonb_array_elements_text(${blobs}::jsonb))`;
     for (const grant of grants) await sql`DELETE FROM auth.access WHERE id = ${grant.access_id}::uuid`;
+    await sql`DELETE FROM auth.service_accounts WHERE id = ${suggestionAuthorId}::uuid`;
     for (const id of users) await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
   });
 
@@ -220,66 +228,127 @@ suite("Mail draft reads and writes stay within the requested mailbox", () => {
     }
   });
 
-  test("a calendar response does not attach to a draft that moved before the attachment transaction", async () => {
-    const calendar = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n";
-    const blob = await storeReadableBlob(Readable.from([Buffer.from(calendar)]));
-    blobs.push(blob.id);
-    const [conversation] = await sql<{ id: string }[]>`INSERT INTO mail.conversations (short_id, mailbox_id, subject, latest_message_at)
-      VALUES (${newShortId()}, ${requested}::uuid, 'Fixture event', ${at}) RETURNING id`;
-    const [message] = await sql<{ id: string }[]>`INSERT INTO mail.message_contents
-      (short_id, mailbox_id, message_id, subject, internal_date, size_bytes, content_hash, hydration_status)
-      VALUES (${newShortId()}, ${requested}::uuid, ${`<${newShortId()}@example.test>`}, 'Fixture event', ${at},
-        ${blob.byteLength}, ${blob.contentHash}, 'complete') RETURNING id`;
-    if (!conversation || !message) throw new Error("Missing calendar message fixture");
-    await sql`INSERT INTO mail.conversation_messages (conversation_id, message_id, position, added_by)
-      VALUES (${conversation.id}::uuid, ${message.id}::uuid, 0, 'headers')`;
-    const [part] = await sql<{ id: string }[]>`INSERT INTO mail.message_parts
-      (message_id, part_path, content_type, disposition, filename, size_bytes, blob_id, hydration_status)
-      VALUES (${message.id}::uuid, '1', 'text/calendar', 'attachment', 'fixture.ics', ${blob.byteLength}, ${blob.id}::uuid, 'complete')
-      RETURNING id`;
-    if (!part) throw new Error("Missing calendar part fixture");
-    await sql`INSERT INTO mail.attachments (short_id, message_id, part_id, filename, content_type, disposition, size_bytes, blob_id)
-      VALUES (${newShortId()}, ${message.id}::uuid, ${part.id}::uuid, 'fixture.ics', 'text/calendar', 'attachment', ${blob.byteLength}, ${blob.id}::uuid)`;
-    const imported = spyOn(integrations, "importCalendarInvitation").mockResolvedValue({
-      ok: true,
-      data: { itemId: "Event1", spaceId: "Space1", href: "/spaces/Space1/Event1", outcome: "created" },
-    });
-    const prepared = spyOn(integrations, "buildCalendarInvitationResponse").mockResolvedValue({
-      ok: true,
-      data: { to: { name: "Fixture organizer", address: "organizer@example.test" }, subject, body, calendar },
-    });
-    const materialize = drafts.materializeDraftSeed;
-    let movedId: string | undefined;
-    let before: Awaited<ReturnType<typeof snapshot>> | undefined;
-    const created = spyOn(drafts, "materializeDraftSeed").mockImplementation(async (params) => {
-      const result = await materialize(params);
-      const current = value(result);
-      movedId = current.id;
-      await moveToOther(current.id);
-      before = await snapshot(current.id);
-      return result;
-    });
-    try {
-      const result = await createResponseDraft({
-        context: writer,
-        mailboxId: requested,
-        messageId: message.id,
-        participationStatus: "accepted",
-        idempotencyKey: crypto.randomUUID(),
-        spaceId: "Space1",
-        request: {},
-      });
-      expect(created).toHaveBeenCalledTimes(1);
-      expect(movedId).toBeDefined();
-      if (!movedId) throw new Error("Expected the response draft to move");
-      expect(result).toMatchObject({ ok: false, error: { status: 500 } });
-      noContent(result);
-      if (!before) throw new Error("Expected a snapshot after the response draft moved");
-      expect(await snapshot(movedId)).toEqual(before);
-    } finally {
-      created.mockRestore();
-      prepared.mockRestore();
-      imported.mockRestore();
-    }
+  test("a quarantine recovery retry does not return a recovery copy edited in another mailbox", async () => {
+    const draftId = await draft(requested, "shared");
+    const target = { context: owner, mailboxId: requested, draftId };
+    const initial = value(await readDraftDocument(target));
+    await sql`UPDATE mail.drafts SET doc_history_complete = false WHERE id = ${draftId}::uuid`;
+    await sql`DELETE FROM mail.draft_document_revisions WHERE draft_id = ${draftId}::uuid`;
+    const request = {
+      ...target,
+      input: { expectedRevision: initial.revision, generation: initial.generation, requestId: crypto.randomUUID() },
+    };
+    const recovered = value(await drafts.recoverQuarantinedDraft(request));
+    expect(recovered.outcome).toBe("recovery_copy");
+    expect(recovered.draft.id).not.toBe(draftId);
+    expect(value(await drafts.recoverQuarantinedDraft(request))).toEqual(recovered);
+    await moveToOther(recovered.draft.id);
+    const editedSubject = "Recovery copy edited in its current mailbox";
+    await sql`UPDATE mail.drafts SET subject = ${editedSubject} WHERE id = ${recovered.draft.id}::uuid`;
+    const before = await snapshot(recovered.draft.id);
+    const draftsBefore = await sql`SELECT id FROM mail.drafts
+      WHERE mailbox_id IN (${requested}::uuid, ${other}::uuid) ORDER BY id`;
+    const result = await drafts.recoverQuarantinedDraft(request);
+    notFound(result);
+    expect(result).toMatchObject({ error: { message: "Recovery draft not found" } });
+    expect(JSON.stringify(result)).not.toContain(editedSubject);
+    expect(await snapshot(recovered.draft.id)).toEqual(before);
+    expect(
+      await sql`SELECT id FROM mail.drafts
+      WHERE mailbox_id IN (${requested}::uuid, ${other}::uuid) ORDER BY id`,
+    ).toEqual(draftsBefore);
   });
+
+  for (const pendingAdoption of [false, true])
+    test(`a calendar response leaves a moved draft unchanged${pendingAdoption ? " with pending human adoption" : ""}`, async () => {
+      const calendar = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Fixture ${pendingAdoption}//EN\r\nEND:VCALENDAR\r\n`;
+      const blob = await storeReadableBlob(Readable.from([Buffer.from(calendar)]));
+      blobs.push(blob.id);
+      const [conversation] = await sql<{ id: string }[]>`INSERT INTO mail.conversations (short_id, mailbox_id, subject, latest_message_at)
+        VALUES (${newShortId()}, ${requested}::uuid, 'Fixture event', ${at}) RETURNING id`;
+      const [message] = await sql<{ id: string }[]>`INSERT INTO mail.message_contents
+        (short_id, mailbox_id, message_id, subject, internal_date, size_bytes, content_hash, hydration_status)
+        VALUES (${newShortId()}, ${requested}::uuid, ${`<${newShortId()}@example.test>`}, 'Fixture event', ${at},
+          ${blob.byteLength}, ${blob.contentHash}, 'complete') RETURNING id`;
+      if (!conversation || !message) throw new Error("Missing calendar message fixture");
+      await sql`INSERT INTO mail.conversation_messages (conversation_id, message_id, position, added_by)
+        VALUES (${conversation.id}::uuid, ${message.id}::uuid, 0, 'headers')`;
+      const [part] = await sql<{ id: string }[]>`INSERT INTO mail.message_parts
+        (message_id, part_path, content_type, disposition, filename, size_bytes, blob_id, hydration_status)
+        VALUES (${message.id}::uuid, '1', 'text/calendar', 'attachment', 'fixture.ics', ${blob.byteLength}, ${blob.id}::uuid, 'complete')
+        RETURNING id`;
+      if (!part) throw new Error("Missing calendar part fixture");
+      await sql`INSERT INTO mail.attachments (short_id, message_id, part_id, filename, content_type, disposition, size_bytes, blob_id)
+        VALUES (${newShortId()}, ${message.id}::uuid, ${part.id}::uuid, 'fixture.ics', 'text/calendar', 'attachment', ${blob.byteLength}, ${blob.id}::uuid)`;
+      const imported = spyOn(integrations, "importCalendarInvitation").mockResolvedValue({
+        ok: true,
+        data: { itemId: "Event1", spaceId: "Space1", href: "/spaces/Space1/Event1", outcome: "created" },
+      });
+      const prepared = spyOn(integrations, "buildCalendarInvitationResponse").mockResolvedValue({
+        ok: true,
+        data: { to: { name: "Fixture organizer", address: "organizer@example.test" }, subject, body, calendar },
+      });
+      const materialize = drafts.materializeDraftSeed;
+      let movedId: string | undefined;
+      let before: Awaited<ReturnType<typeof snapshot>> | undefined;
+      const created = spyOn(drafts, "materializeDraftSeed").mockImplementation(async (params) => {
+        const result = await materialize(params);
+        const current = value(result);
+        if (pendingAdoption) {
+          await sql`UPDATE mail.drafts SET author_kind = 'service_account', author_id = ${suggestionAuthorId}::uuid,
+            adopted_at = NULL, edit_mode = 'shared' WHERE id = ${current.id}::uuid`;
+          const target = { context: writer, mailboxId: requested, draftId: current.id };
+          const initial = value(await readDraftDocument(target));
+          const update = await createDraftRevisionUpdate(
+            initial.fresh.state,
+            { ...initial.fresh.content, body: "Retained human calendar edit" },
+            { deadline: Date.now() + 10_000 },
+          );
+          await expect(
+            sql.begin(async (db) => {
+              const locked = value(await lockDraftDocumentInTransaction({ ...target, db }));
+              expect(value(await locked.accept({ generation: initial.generation, baseCursor: initial.fresh.cursor, update })).status).toBe(
+                "accepted",
+              );
+              throw new Error("Fixture adoption transaction rolled back");
+            }),
+          ).rejects.toThrow("Fixture adoption transaction rolled back");
+          expect((await snapshot(current.id)).row.adopted_at).toBeNull();
+        }
+        await moveToOther(current.id);
+        movedId = current.id;
+        before = await snapshot(current.id);
+        return result;
+      });
+      const contentWrite = adoption.requireDraftContentWrite;
+      let movedDraftContentChecks = 0;
+      const checked = spyOn(adoption, "requireDraftContentWrite").mockImplementation(async (params) => {
+        if (params.draftId === movedId) movedDraftContentChecks++;
+        return contentWrite(params);
+      });
+      try {
+        const result = await createResponseDraft({
+          context: writer,
+          mailboxId: requested,
+          messageId: message.id,
+          participationStatus: "accepted",
+          idempotencyKey: crypto.randomUUID(),
+          spaceId: "Space1",
+          request: {},
+        });
+        expect(created).toHaveBeenCalledTimes(1);
+        expect(movedId).toBeDefined();
+        if (!movedId) throw new Error("Expected the response draft to move");
+        expect(result).toMatchObject({ ok: false, error: { status: 500 } });
+        noContent(result);
+        if (!before) throw new Error("Expected a snapshot after the response draft moved");
+        expect(await snapshot(movedId)).toEqual(before);
+        expect(movedDraftContentChecks).toBe(0);
+      } finally {
+        checked.mockRestore();
+        created.mockRestore();
+        prepared.mockRestore();
+        imported.mockRestore();
+      }
+    });
 });
