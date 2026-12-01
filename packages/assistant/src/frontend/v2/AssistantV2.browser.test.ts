@@ -1100,9 +1100,33 @@ describe("Assistant on v2", () => {
       const { context, page, errors, unanswered } = await open(view, "/app/assistant", { busy: true });
       try {
         await page.getByText("Belege zählen", { exact: true }).waitFor();
-        await page.getByText("Und schick mir die Summe je Kostenstelle als Tabelle.").first().waitFor();
+        const queue = page.getByRole("region", { name: "Vorgemerkte Nachrichten" });
+        await queue.getByText("Und schick mir die Summe je Kostenstelle als Tabelle.").waitFor();
+        // As in the mockup: the plan, then the queue, then the field, one under the other in the field's column.
+        const tops = await page.evaluate(() =>
+          [
+            ".k2b-chat-tasks",
+            ".gq",
+            ".assistant-chat-composer__column [data-k2b-chat-composer], .assistant-chat-composer__column textarea",
+          ].map((selector) => document.querySelector(selector)?.getBoundingClientRect().top ?? -1),
+        );
+        expect(tops.every((top) => top >= 0)).toBe(true);
+        expect(tops[0]! < tops[1]! && tops[1]! < tops[2]!).toBe(true);
+        expect(await page.locator(".k2b-chat-tasks__count").textContent()).toBe("2 von 5");
         await settled(page);
         await shoot(page, `${view.name}-chat-busy`);
+        // "Alle 2 zeigen" opens every waiting message with its ways out, in order.
+        await queue.getByRole("button", { name: "Alle 2 zeigen" }).click();
+        expect(await queue.locator(".gq-item__text > span").allTextContents()).toEqual([
+          "Und schick mir die Summe je Kostenstelle als Tabelle.",
+          "Belege der Woche zählen",
+        ]);
+        expect(await queue.getByRole("button", { name: "Entfernen" }).count()).toBe(2);
+        expect(await queue.getByRole("button", { name: "Jetzt senden" }).count()).toBe(2);
+        expect(await queue.getByRole("button", { name: "Bearbeiten" }).count()).toBe(1);
+        await queue.getByText("Der Reihe nach.").waitFor();
+        await shoot(page, `${view.name}-chat-busy-queue`);
+        expect(await layoutProblems(page)).toEqual([]);
         expect(errors).toEqual([]);
         expect(unanswered).toEqual([]);
       } finally {
