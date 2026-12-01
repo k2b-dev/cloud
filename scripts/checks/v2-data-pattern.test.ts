@@ -1,0 +1,163 @@
+import { expect, test } from "bun:test";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { handMadeBusySignals, rule } from "./v2-data-pattern";
+
+const screen = 'import { Button } from "@k2b/ui/v2";\n';
+const busy = "const [saving, setSaving] = createSignal(false);\nclient.items.$post({});\n";
+const file = "packages/notes/src/frontend/Screen.tsx";
+
+test("reports one finding with the declaration line for a raw $post and a busy signal", () => {
+  expect(handMadeBusySignals(file, screen + busy)).toEqual([
+    {
+      file,
+      line: 2,
+      message:
+        "saving is a hand-made busy signal beside a raw $post: load with query.create/createInfinite and change with mutation.create bound to Button mutation (docs: /en/docs/frontend/server-backed-island-state)",
+    },
+  ]);
+});
+
+test("accepts mutations without busy signals and busy signals without raw transport", () => {
+  expect(handMadeBusySignals(file, "const save = mutation.create({ run: () => api.save() });\n<Button mutation={save} />")).toEqual([]);
+  expect(handMadeBusySignals(file, "const [saving, setSaving] = createSignal(false);\napi.save();")).toEqual([]);
+});
+
+test("matches getter or setter, case-insensitively, once per declaration, including row and compound names", () => {
+  const names = [
+    "busy",
+    "saving",
+    "loading",
+    "pending",
+    "submitting",
+    "sending",
+    "working",
+    "deleting",
+    "removing",
+    "creating",
+    "updating",
+    "running",
+    "importing",
+    "exporting",
+    "uploading",
+    "refreshing",
+    "fetching",
+    "isSaving",
+    "savingId",
+    "busyKey",
+    "accessBusy",
+    "countLoading",
+    "SAVING",
+  ];
+  for (const name of names) {
+    const findings = handMadeBusySignals(file, `const [${name}, set${name}] = createSignal<string | null>(null);\nfetch('/api');`);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.message).toStartWith(`${name} is a hand-made busy signal`);
+  }
+  expect(handMadeBusySignals(file, "const [, setSaving] = createSignal(false);\nfetch('/api');")[0]?.message).toStartWith("setSaving ");
+  expect(handMadeBusySignals(file, "const [state, setLoading] = createSignal(false);\nfetch('/api');")[0]?.message).toStartWith(
+    "setLoading ",
+  );
+  expect(
+    handMadeBusySignals(file, "const [busy, setBusy] = createSignal(false), [saving, setSaving] = createSignal(false); fetch('/api');"),
+  ).toHaveLength(2);
+});
+
+test("recognizes fetch and every typed transport, including bracket access", () => {
+  for (const call of [
+    "fetch('/api')",
+    ...["$get", "$post", "$put", "$patch", "$delete"].flatMap((name) => [`client.items.${name}({})`, `client.items["${name}"]({})`]),
+  ])
+    expect(handMadeBusySignals(file, `const [busy, setBusy] = createSignal(false);\n${call};`)).toHaveLength(1);
+});
+
+test("does not mistake comments, strings, property names, or ordinary UI signals for data plumbing", () => {
+  expect(
+    handMadeBusySignals(file, 'const [busy, setBusy] = createSignal(false);\n// fetch("/api")\nconst example = "client.$post()";'),
+  ).toEqual([]);
+  expect(
+    handMadeBusySignals(
+      file,
+      'const [open, setOpen] = createSignal(false); const [status, setStatus] = createSignal("loading"); fetch("/api");',
+    ),
+  ).toEqual([]);
+  expect(handMadeBusySignals(file, "const busy = { createSignal: true }; const call = client.$post;")).toEqual([]);
+});
+
+const fixture = async (sources: Record<string, string>, baseline?: string) => {
+  const root = await mkdtemp(join(tmpdir(), "v2-data-pattern-"));
+  const baselinePath = join(root, "scripts/checks/v2-data-pattern.baseline");
+  await mkdir(dirname(baselinePath), { recursive: true });
+  for (const [file, source] of Object.entries(sources)) {
+    await mkdir(dirname(join(root, file)), { recursive: true });
+    await writeFile(join(root, file), source);
+  }
+  if (baseline !== undefined) await writeFile(baselinePath, baseline);
+  return {
+    root,
+    baselinePath,
+    run: (fix = false) => rule.run({ workspaceRoot: root, fix, flags: new Set() }),
+    dispose: () => rm(root, { recursive: true, force: true }),
+  };
+};
+
+test("shares the native-control scope: v2 value imports, barrels, and folders; excludes types, tests, harnesses, fixtures, and ui", async () => {
+  const data = await fixture({
+    [file]: screen + busy,
+    "packages/notes/src/frontend/v2/Part.tsx": busy,
+    "packages/notes/src/frontend/ui.ts": 'export { Button } from "@k2b/ui/v2";',
+    "packages/notes/src/frontend/Barrel.tsx": 'import { Button } from "./ui";\n' + busy,
+    "packages/notes/src/frontend/Type.tsx": 'import type { ButtonProps } from "@k2b/ui/v2";\n' + busy,
+    "packages/notes/src/frontend/NamedType.tsx": 'import { type ButtonProps } from "@k2b/ui/v2";\n' + busy,
+    "packages/notes/src/frontend/Old.tsx": busy,
+    "packages/notes/src/frontend/Screen.test.tsx": screen + busy,
+    "packages/notes/src/frontend/Screen.spec.tsx": screen + busy,
+    "packages/notes/src/frontend/v2/Screen.browser-harness.tsx": busy,
+    "packages/notes/src/frontend/v2/fixture.tsx": busy,
+    "packages/ui/src/v2/Screen.tsx": busy,
+  });
+  try {
+    expect((await data.run()).map(({ file }) => file).sort()).toEqual([
+      "packages/notes/src/frontend/Barrel.tsx",
+      file,
+      "packages/notes/src/frontend/v2/Part.tsx",
+    ]);
+  } finally {
+    await data.dispose();
+  }
+});
+
+test("baseline rejects new files and higher counts, even with --fix, and never raises or adds entries", async () => {
+  const known = "packages/notes/src/frontend/Known.tsx";
+  const baseline = `${known} | 1\n`;
+  const data = await fixture({ [file]: screen + busy, [known]: screen + busy + busy }, baseline);
+  try {
+    expect(await data.run()).toHaveLength(3);
+    expect(await data.run(true)).toHaveLength(3);
+    expect(await readFile(data.baselinePath, "utf8")).toBe(baseline);
+  } finally {
+    await data.dispose();
+  }
+});
+
+test("baseline requires lowering entries; --fix lowers or removes only, retaining unresolved increases", async () => {
+  const gone = "packages/notes/src/frontend/Gone.tsx";
+  const higher = "packages/notes/src/frontend/Higher.tsx";
+  const data = await fixture({ [file]: screen + busy, [higher]: screen + busy + busy }, `${file} | 2\n${gone} | 1\n${higher} | 1\n`);
+  try {
+    const failures = await data.run();
+    expect(failures).toHaveLength(4);
+    expect(failures.filter(({ message }) => message.includes("lower the entry (bun scripts/check.ts v2-data-pattern --fix)"))).toHaveLength(
+      2,
+    );
+    expect(await data.run(true)).toHaveLength(2);
+    const lowered = await readFile(data.baselinePath, "utf8");
+    expect(lowered).toContain(`${file} | 1\n`);
+    expect(lowered).not.toContain(gone);
+    expect(lowered).toContain(`${higher} | 1\n`);
+    expect(lowered).toContain("must be empty to close #5080");
+  } finally {
+    await data.dispose();
+  }
+});
