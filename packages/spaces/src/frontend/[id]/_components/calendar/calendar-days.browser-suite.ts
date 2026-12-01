@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { dates } from "@k2b/stdlib";
 import tailwind from "bun-plugin-tailwind";
@@ -32,7 +31,7 @@ const styleEntries = [
   resolve(import.meta.dir, "../../../../../../cloud/src/styles/global.css"),
 ];
 /** Light screenshots of the day and week views, kept for review. */
-const shots = join(tmpdir(), "spaces-calendar-days", browserName);
+const shots = join(packageCache, "calendar-v2-shots", browserName, "days");
 
 // Friday, October 9, 2026, 10:48 in Kiel: the server renders at this time and the browser's clock shows it.
 const NOW = new Date("2026-10-09T08:48:00.000Z");
@@ -268,6 +267,7 @@ const serverBody = (options: { canWrite: boolean; items: CalendarItem[]; tray: C
 };
 
 let css = "";
+let axeScript = "";
 let server: ReturnType<typeof Bun.serve>;
 const cases = new Map<string, Case>();
 const viewRequests: Array<{ href: string; from: string | null; to: string | null; includeTray: string | null }> = [];
@@ -279,6 +279,7 @@ let hold: (from: string | null) => Promise<void> = async () => {};
 let browser: Browser;
 
 beforeAll(async () => {
+  axeScript = await Bun.file(Bun.resolveSync("axe-core/axe.min.js", ui)).text();
   const built = await Promise.all(styleEntries.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   css = [
@@ -472,6 +473,79 @@ const eventually = async <T>(read: () => T | undefined | null): Promise<T> => {
 };
 
 describe(`Spaces day and week views in ${browserName}`, () => {
+  test("quick create with no templates offers creation without an empty heading", async () => {
+    for (const view of [desktop, phone]) {
+      const page = await open(view);
+      try {
+        await page.locator(".k2b-calendar-days__day[data-today] .k2b-calendar-gap__button").filter({ hasText: "1 Std. 15 frei" }).click();
+        const quick = page.locator(".k2b-calendar-popover:popover-open");
+        await quick.getByRole("button", { name: /^Vorlage · Terminvorlage für Fr 9\. Okt$/ }).click();
+        const menu = page.locator('[data-k2-part="Menu"]');
+        await menu.getByRole("menuitem", { name: /^Vorlage erstellen/ }).waitFor();
+        expect(await menu.getByText(/^Terminvorlagen/).count()).toBe(0);
+        expect(await menu.getByText("Der gewählte Zeitraum bleibt, die Vorlage füllt den Rest.", { exact: true }).count()).toBe(0);
+      } finally {
+        await page.context().close();
+      }
+    }
+  }, 60_000);
+
+  test.each([desktop, phone])(
+    "quick create uses v2 controls, stays in the viewport, and returns focus on Escape at %j",
+    async (view) => {
+      mkdirSync(shots, { recursive: true });
+      const page = await open(view, { href: `${hrefOf(TODAY)}&tpl=1` });
+      try {
+        const trigger = page.locator(".k2b-calendar-days__day[data-today] .k2b-calendar-gap__button").filter({ hasText: "1 Std. 15 frei" });
+        await trigger.focus();
+        await trigger.click();
+        const popover = page.locator(".k2b-calendar-popover:popover-open");
+        await popover.waitFor();
+        await popover.getByRole("textbox").fill("Rückruf Spedition");
+        await popover.getByRole("radio", { name: "Aufgabe", exact: true }).click();
+        await popover.getByRole("radio", { name: "Termin", exact: true }).click();
+        expect(await popover.locator("[data-spaces-quick-create-when]").textContent()).toBe("Fr 9. Okt · 11:15–12:30");
+        await settled(page);
+        const footer = await popover.getByRole("button", { name: "Anlegen", exact: true }).boundingBox();
+        await popover.getByRole("button", { name: /^Vorlage · Terminvorlage für Fr 9\. Okt$/ }).click();
+        await page
+          .locator('[data-k2-part="Menu"]')
+          .getByRole("menuitem", { name: /^Lieferantenbesuch/ })
+          .click();
+        await page.getByRole("alertdialog").getByRole("button", { name: "Ersetzen", exact: true }).click();
+        await page.locator('[data-k2-part="Menu"]').waitFor({ state: "hidden" });
+        expect(await popover.getByRole("textbox").inputValue()).toBe("Lieferantenbesuch");
+        await settled(page);
+        expect(await popover.getByRole("button", { name: "Anlegen", exact: true }).boundingBox()).toEqual(footer);
+        const bounds = await popover.boundingBox();
+        expect(bounds).not.toBeNull();
+        expect(bounds!.x).toBeGreaterThanOrEqual(0);
+        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(view.width);
+        expect(bounds!.y).toBeGreaterThanOrEqual(0);
+        expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(view.height);
+        const font = await popover.getByRole("textbox").evaluate(async (input) => {
+          await document.fonts.ready;
+          return { family: getComputedStyle(input).fontFamily, plexLoaded: document.fonts.check('14px "IBM Plex Sans"') };
+        });
+        expect(font.family).toContain("IBM Plex Sans");
+        expect(font.plexLoaded).toBe(true);
+        await page.addScriptTag({ content: axeScript });
+        expect(
+          await page.evaluate<unknown[]>(
+            "axe.run('.sp-qc').then(result => result.violations.map(({id, nodes}) => ({id, targets: nodes.map(node => node.target)})))",
+          ),
+        ).toEqual([]);
+        await page.screenshot({ path: join(shots, `quick-create-light-${view.width}.png`) });
+        await page.keyboard.press("Escape");
+        await popover.waitFor({ state: "hidden" });
+        expect(await trigger.evaluate((button) => document.activeElement === button)).toBe(true);
+      } finally {
+        await page.context().close();
+      }
+    },
+    60_000,
+  );
+
   test("show the days down the page from 06:00, with the night of the day before folded and empty days merged", async () => {
     mkdirSync(shots, { recursive: true });
     const page = await open(desktop);
@@ -548,14 +622,16 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       await popover.waitFor();
       const trigger = popover.getByRole("button", { name: "Vorlage" });
       await settled(page);
-      const before = await trigger.boundingBox();
+      const details = await popover.getByRole("button", { name: "Mit Details" }).boundingBox();
       const footer = await popover.getByRole("button", { name: "Anlegen" }).boundingBox();
       await trigger.click();
-      const templates = page.locator(".k2b-dropdown__menu:popover-open");
+      const templates = page.locator('[data-k2-part="Menu"]');
       await templates.waitFor();
-      expect(await templates.locator(".k2b-dropdown__note").textContent()).toBe(
-        "Der gewählte Zeitraum bleibt, die Vorlage füllt den Rest.",
-      );
+      await popover
+        .locator("[data-spaces-quick-create-from]")
+        .getByText("Der gewählte Zeitraum bleibt, die Vorlage füllt den Rest.", { exact: true })
+        .waitFor();
+      await templates.getByText("Terminvorlagen · Fr 9. Okt", { exact: true }).waitFor();
       await page.screenshot({ path: join(shots, "plus-quick-create-templates-1440.png") });
       await templates.getByRole("menuitem", { name: /^Lieferantenbesuch/ }).click();
       await settled(page);
@@ -563,7 +639,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       expect(await popover.locator("[data-spaces-quick-create-from]").textContent()).toBe("Ort Halle 2 · Zeit aus dem Zeitraum");
       expect(await popover.locator("[data-spaces-quick-create-when]").textContent()).toBe("Fr 9. Okt · 11:15–12:30");
       // Choosing a template moves nothing in the quick create.
-      expect((await popover.getByRole("button", { name: /Lieferantenbesuch/ }).boundingBox())?.width).toBe(before?.width);
+      expect(await popover.getByRole("button", { name: "Mit Details" }).boundingBox()).toEqual(details);
       expect(await popover.getByRole("button", { name: "Anlegen" }).boundingBox()).toEqual(footer);
       await page.screenshot({ path: join(shots, "plus-quick-create-chosen-1440.png") });
       writes.splice(0);
@@ -778,6 +854,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     await page.waitForSelector(".k2b-calendar-header__progress", { state: "detached" });
     await rested(page);
     // The filtered days arrived around the same day, so Monday stays where the reader had it.
+    await settled(page);
     expect((await box(page, monday)).y).toBe(before.y);
     await page.context().close();
   }, 60_000);

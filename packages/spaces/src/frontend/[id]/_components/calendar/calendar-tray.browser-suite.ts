@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { dates } from "@k2b/stdlib";
 import tailwind from "bun-plugin-tailwind";
@@ -33,7 +32,7 @@ const styleEntries = [
   resolve(import.meta.dir, "../../../../../../cloud/src/styles/global.css"),
 ];
 /** Light screenshots of the day view with its tray on a phone, tablets, and a desktop, kept for review. */
-const shots = join(tmpdir(), "spaces-calendar-tray", browserName);
+const shots = join(packageCache, "calendar-v2-shots", browserName, "tray");
 
 // Thursday, October 8, 2026, 14:20 in Kiel: the server renders at this time and the browser's clock shows it.
 const NOW = new Date("2026-10-08T12:20:00.000Z");
@@ -165,6 +164,7 @@ const serverBody = (options: { canWrite: boolean; items: CalendarItem[]; tray: C
 };
 
 let css = "";
+let axeScript = "";
 let server: ReturnType<typeof Bun.serve>;
 const cases = new Map<string, Case>();
 const viewRequests: string[] = [];
@@ -178,6 +178,7 @@ let holdCompletion: () => Promise<void> = async () => {};
 let browser: Browser;
 
 beforeAll(async () => {
+  axeScript = await Bun.file(Bun.resolveSync("axe-core/axe.min.js", ui)).text();
   const built = await Promise.all(styleEntries.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   css = [
@@ -340,7 +341,11 @@ const focusedInTray = (page: Page) =>
   page.evaluate(() => {
     const focused = document.activeElement;
     if (!focused?.closest("[data-spaces-task-tray]")) return "";
-    return focused.getAttribute("aria-label") ?? focused.textContent?.trim() ?? "tray";
+    return (
+      focused.getAttribute("aria-label") ??
+      (focused instanceof HTMLInputElement ? focused.labels?.[0]?.textContent?.trim() : focused.textContent?.trim()) ??
+      "tray"
+    );
   });
 
 describe(`Spaces task tray in ${browserName}`, () => {
@@ -366,9 +371,21 @@ describe(`Spaces task tray in ${browserName}`, () => {
       expect(tray).toEqual(serverTray);
       expect(tray.y).toBeGreaterThanOrEqual(day.y + day.height - 1);
       expect(tray.y + tray.height).toBeLessThanOrEqual(view.height);
-      await full.getByText("Vertrag Stadtwerke gegenzeichnen").waitFor();
+      await full.getByText("Vertrag Stadtwerke gegenzeichnen", { exact: true }).waitFor();
       // Nothing in the row reaches past the page, not even the words only a screen reader hears.
       expect(await full.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+      const font = await full.locator(TRAY).evaluate(async (tray) => {
+        await document.fonts.ready;
+        return { family: getComputedStyle(tray).fontFamily, plexLoaded: document.fonts.check('14px "IBM Plex Sans"') };
+      });
+      expect(font.family).toContain("IBM Plex Sans");
+      expect(font.plexLoaded).toBe(true);
+      await full.addScriptTag({ content: axeScript });
+      expect(
+        await full.evaluate<unknown[]>(
+          "axe.run('.sp-tray').then(result => result.violations.map(({id, nodes}) => ({id, targets: nodes.map(node => node.target)})))",
+        ),
+      ).toEqual([]);
       await full.screenshot({ path: join(shots, `${name}.png`) });
       await full.context().close();
 
@@ -393,7 +410,7 @@ describe(`Spaces task tray in ${browserName}`, () => {
       const before = await rounded(page, DAY);
       expect(await page.locator(TRAY).getByText("Nichts überfällig").count()).toBe(0);
       loading.open();
-      await page.getByText("Vertrag Stadtwerke gegenzeichnen").waitFor();
+      await page.getByText("Vertrag Stadtwerke gegenzeichnen", { exact: true }).waitFor();
       expect(await page.locator(TRAY).getAttribute("aria-busy")).toBeNull();
       expect(await rounded(page, DAY)).toEqual(before);
     } finally {
@@ -423,7 +440,7 @@ describe(`Spaces task tray in ${browserName}`, () => {
       expect(await rounded(page, TRAY)).toEqual(tray);
       expect(await rounded(page, DAY)).toEqual(day);
       loading.open();
-      await page.locator(`${TRAY}:not([aria-busy])`).getByText("Vertrag Stadtwerke gegenzeichnen").waitFor();
+      await page.locator(`${TRAY}:not([aria-busy])`).getByText("Vertrag Stadtwerke gegenzeichnen", { exact: true }).waitFor();
 
       // A day beyond the loaded ones, through Go to: until it is in, the row links to no day the page has not reached.
       loading = gate();
@@ -544,6 +561,33 @@ describe(`Spaces task tray in ${browserName}`, () => {
     }
   }, 60_000);
 
+  test("a refused tray completion retries at the box without a stale toast action", async () => {
+    const page = await open(desktop);
+    try {
+      completions.splice(0);
+      const path = "**/api/spaces/Space1/items/Late01/completed";
+      await page.route(path, (route) =>
+        route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Try again" }) }),
+      );
+      const box = page.getByRole("checkbox", { name: "Als erledigt markieren: Vertrag Stadtwerke gegenzeichnen" });
+      await box.check();
+      const failure = page.locator('[data-k2-part="Toast"] [data-type="error"]');
+      await failure.waitFor();
+      expect(await box.isChecked()).toBe(false);
+      expect(completions).toEqual([]);
+      expect(await failure.getByRole("button").count()).toBe(0);
+      await page.unroute(path);
+      await box.check();
+      await page.locator('[data-spaces-tray-item="Late01"] [data-done]').waitFor();
+      // The old 503 toast cannot replay its click while the successful task leaves, or after it left.
+      expect(await failure.getByRole("button").count()).toBe(0);
+      await page.locator('[data-spaces-tray-item="Late01"]').waitFor({ state: "detached" });
+      expect(completions).toEqual([{ itemId: "Late01", completed: true }]);
+    } finally {
+      await page.context().close();
+    }
+  }, 60_000);
+
   test("checks off a task the reader claimed with that claim", async () => {
     const tray = sampleTray();
     tray.undated.items[0] = {
@@ -558,7 +602,7 @@ describe(`Spaces task tray in ${browserName}`, () => {
     };
     const page = await open(desktop, { tray });
     completions.splice(0);
-    await page.locator('[data-spaces-tray-item="Open01"] .k2b-check').click();
+    await page.locator('[data-spaces-tray-item="Open01"] input[type=checkbox]').click();
     await page.locator('[data-spaces-tray-item="Open01"]').waitFor({ state: "detached" });
     expect(completions).toEqual([{ itemId: "Open01", completed: true, claimId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }]);
     await page.context().close();
@@ -568,8 +612,8 @@ describe(`Spaces task tray in ${browserName}`, () => {
     const page = await open(desktop);
     completions.splice(0);
     const before = await rounded(page, '[data-space-item-id="Work01"]');
-    await page.locator('[data-spaces-tray-item="Late01"] .k2b-check').click();
-    await page.locator(".k2b-toast__description", { hasText: "Eintrag erledigt" }).waitFor();
+    await page.locator('[data-spaces-tray-item="Late01"] input[type=checkbox]').click();
+    await page.locator("[data-k2-part=Toast]", { hasText: "Eintrag erledigt" }).waitFor();
     expect(completions).toEqual([{ itemId: "Late01", completed: true }]);
     await page.locator('[data-spaces-tray-item="Late01"]').waitFor({ state: "detached" });
     expect(await rounded(page, '[data-space-item-id="Work01"]')).toEqual(before);
@@ -584,53 +628,59 @@ describe(`Spaces task tray in ${browserName}`, () => {
     await page.context().close();
   }, 60_000);
 
-  test("shows a task checked off in the tray as done before it goes, and Undo puts it back in its place", async () => {
-    const page = await open(desktop);
-    const answer = gate();
-    try {
-      completions.splice(0);
-      const tray = await rounded(page, TRAY);
-      const box = page
-        .locator('[data-spaces-tray-item="Late01"]')
-        .getByRole("checkbox", { name: "Als erledigt markieren: Vertrag Stadtwerke gegenzeichnen" });
-      holdCompletion = () => answer.wait;
-      await page.locator('[data-spaces-tray-item="Late01"] .k2b-check').click();
-      // The tick shows at once, with the title struck through, while the server still works on it.
-      expect(await box.isChecked()).toBe(true);
-      await page.locator('[data-spaces-tray-item="Late01"] .line-through').waitFor();
-      expect(completions).toEqual([]);
-      holdCompletion = async () => {};
-      answer.open();
-      // The toast offers Undo once the refresh after the completion is in, so the next view answer is the Undo's.
-      const undo = page.getByRole("button", { name: "Rückgängig" });
-      await undo.waitFor();
-      const most = await mostAtOnce(page, '[data-spaces-tray-item="Late01"]', async () => {
-        const refreshed = page.waitForResponse((response) => response.url().includes("/api/spaces/workspace/view"));
-        await undo.click();
-        await page.locator('[data-spaces-tray-item="Late01"] .line-through').waitFor({ state: "detached" });
-        for (let tries = 0; tries < 200 && completions.length < 2; tries++) await Bun.sleep(25);
-        await (await refreshed).finished();
-      });
-      // Undo must put back exactly one row, never the leaving one beside the restored one.
-      expect(most).toBe(1);
-      // Undo restores the status and position the task had, with the same completion change.
-      expect(completions).toEqual([
-        { itemId: "Late01", completed: true },
-        { itemId: "Late01", move: true, columnId: "Col001", rank: "1024", completed: false },
-      ]);
-      expect(await box.isChecked()).toBe(false);
-      expect(
-        await page
-          .locator(`${TRAY} li[data-spaces-tray-item]`)
-          .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-spaces-tray-item"))),
-      ).toEqual(["Late01", "Late02", "Open01", "Open02"]);
-      expect(await rounded(page, TRAY)).toEqual(tray);
-    } finally {
-      holdCompletion = async () => {};
-      answer.open();
-      await page.context().close();
-    }
-  }, 60_000);
+  test.each(["toast", "checkbox"] as const)(
+    "shows a completed tray task before it leaves, and %s Undo restores it and dismisses its toast",
+    async (source) => {
+      const page = await open(desktop);
+      const answer = gate();
+      try {
+        completions.splice(0);
+        const tray = await rounded(page, TRAY);
+        const box = page
+          .locator('[data-spaces-tray-item="Late01"]')
+          .getByRole("checkbox", { name: "Als erledigt markieren: Vertrag Stadtwerke gegenzeichnen" });
+        holdCompletion = () => answer.wait;
+        await page.locator('[data-spaces-tray-item="Late01"] input[type=checkbox]').click();
+        // The tick shows at once, with the title struck through, while the server still works on it.
+        expect(await box.isChecked()).toBe(true);
+        await page.locator('[data-spaces-tray-item="Late01"] [data-done]').waitFor();
+        expect(completions).toEqual([]);
+        holdCompletion = async () => {};
+        answer.open();
+        // The toast offers Undo once the refresh after the completion is in, so the next view answer is the Undo's.
+        const undo = page.getByRole("button", { name: "Rückgängig" });
+        await undo.waitFor();
+        const most = await mostAtOnce(page, '[data-spaces-tray-item="Late01"]', async () => {
+          const refreshed = page.waitForResponse((response) => response.url().includes("/api/spaces/workspace/view"));
+          if (source === "toast") await undo.click();
+          else await box.uncheck();
+          await undo.waitFor({ state: "detached", timeout: 1000 });
+          await page.locator('[data-spaces-tray-item="Late01"] [data-done]').waitFor({ state: "detached" });
+          for (let tries = 0; tries < 200 && completions.length < 2; tries++) await Bun.sleep(25);
+          await (await refreshed).finished();
+        });
+        // Undo must put back exactly one row, never the leaving one beside the restored one.
+        expect(most).toBe(1);
+        // Undo restores the status and position the task had, with the same completion change.
+        expect(completions).toEqual([
+          { itemId: "Late01", completed: true },
+          { itemId: "Late01", move: true, columnId: "Col001", rank: "1024", completed: false },
+        ]);
+        expect(await box.isChecked()).toBe(false);
+        expect(
+          await page
+            .locator(`${TRAY} li[data-spaces-tray-item]`)
+            .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-spaces-tray-item"))),
+        ).toEqual(["Late01", "Late02", "Open01", "Open02"]);
+        expect(await rounded(page, TRAY)).toEqual(tray);
+      } finally {
+        holdCompletion = async () => {};
+        answer.open();
+        await page.context().close();
+      }
+    },
+    60_000,
+  );
 
   test("closes the gap of tasks that leave and of their part without a jump", async () => {
     const page = await open(desktop);
@@ -644,7 +694,7 @@ describe(`Spaces task tray in ${browserName}`, () => {
             let collapsed: number | null = null;
             const observer = new MutationObserver(() => {
               const row = tray.querySelector(`[data-spaces-tray-item="${itemId}"]`);
-              if (row?.classList.contains("grid-cols-[0fr]") && collapsed === null) collapsed = x();
+              if (row?.classList.contains("sp-tray-collapse") && collapsed === null) collapsed = x();
               if (!row && collapsed !== null) {
                 observer.disconnect();
                 done({ collapsed, gone: x() });
@@ -654,7 +704,7 @@ describe(`Spaces task tray in ${browserName}`, () => {
           }),
         id,
       );
-      await page.locator(`[data-spaces-tray-item="${id}"] .k2b-check`).click();
+      await page.locator(`[data-spaces-tray-item="${id}"] input[type=checkbox]`).click();
       return positions;
     };
     // A task shrinks to nothing, its padding and the gap after it included, so nothing moves once it has gone.
@@ -669,7 +719,7 @@ describe(`Spaces task tray in ${browserName}`, () => {
 
   test("offers no tray checkbox to a reader who may not change tasks", async () => {
     const page = await open(desktop, { canWrite: false });
-    await page.getByText("Vertrag Stadtwerke gegenzeichnen").waitFor();
+    await page.getByText("Vertrag Stadtwerke gegenzeichnen", { exact: true }).waitFor();
     expect(await page.locator(`${TRAY} input[type=checkbox]`).count()).toBe(0);
     await page.context().close();
   }, 60_000);
@@ -711,13 +761,13 @@ describe(`Spaces task tray in ${browserName}`, () => {
   test("keeps the checkbox of a task whole and a gap away from its title", async () => {
     for (const view of [desktop, phone]) {
       const page = await open(view);
-      await page.getByText("Vertrag Stadtwerke gegenzeichnen").waitFor();
+      await page.getByText("Vertrag Stadtwerke gegenzeichnen", { exact: true }).waitFor();
       const chips = await page.locator(`${TRAY} [data-spaces-tray-item]`).evaluateAll((items) =>
         items.flatMap((item) => {
-          const box = item.querySelector(".k2b-check__control")?.getBoundingClientRect();
+          const box = item.querySelector("[data-k2-mark]")?.getBoundingClientRect();
           const link = item.querySelector("a")?.getBoundingClientRect();
           if (!box || !link) return [];
-          const field = item.querySelector(".k2b-check-field")!.getBoundingClientRect();
+          const field = item.querySelector(".sp-tray-check")!.getBoundingClientRect();
           return [
             {
               id: item.getAttribute("data-spaces-tray-item"),
