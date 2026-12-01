@@ -263,7 +263,9 @@ The primitives draw two lines. Do not add your own.
   apart: a head from its content, a column head from the rows, a list from
   its detail, one section from the next, a frame.
 - The quiet line (`--k2-hairline-subtle`, n100, where your version of
-  `@k2b/ui` has it) separates rows of a list or table.
+  `@k2b/ui` has it) separates every pair of rows of a list or table, including
+  selected, current and tinted rows. The last list or plain table row draws
+  no bottom line; a grid table keeps its existing clear end line.
 - No lines between the columns of a table, and never two lines at one
   edge.
 - Air carries the same hierarchy, measured **text edge to text edge**:

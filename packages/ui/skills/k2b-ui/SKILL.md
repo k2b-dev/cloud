@@ -128,7 +128,7 @@ place: [primitives](references/primitives.md).
 | where a sub-page stands | `Path` in the head `Bar start` | – |
 | the one main statement and key figures | `StatusRow` in `Pane status` | `table.tsx` |
 | an exception in the statement ("1 ohne Zugriff") | `StatusRow marks` with a `Chip status` | – |
-| many like things, one per line; a row selected for pairing | `List` of `Row`; pairing uses `Row select={{ selected, onChange }}`: whole-row blue tint, no border; distinct from `current` (open) and `tick` (done); includes a selection checkbox | `mail.tsx` |
+| many like things, one per line; a row selected for pairing | `List` of `Row`; pairing uses `Row select={{ selected, onChange }}`: whole-row blue tint, the same quiet divider as every row, no surrounding border; distinct from `current` (open) and `tick` (done); includes a selection checkbox | `mail.tsx` |
 | a thing with a face (a base, a file, a table); an overview of such things with figures, people and a history; the first start of an app without data | `Mark` (`Row mark`, `Nav` item `color`, `Tiles color`); `Tiles variant="card"` (+ `create` for the new one); first start: `Pane center`, `Tiles perRow={4}` with `preview` and `onOpen`; tiles the person arranges (a start page's widgets): `Board` | `overview.tsx`, `start.tsx` |
 | who did what; several people at once (a team, who has access) | `Digest activity`; `Avatar.Stack` | `overview.tsx`, `home.tsx` |
 | a short history beside a number | `Spark`; in a cell `Cells.Cell trend` | `home.tsx` |

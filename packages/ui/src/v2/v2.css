@@ -3422,11 +3422,6 @@
 .k2-ui .k2-table[data-grid] tbody tr[data-selected] > td {
   background: var(--k2-blue-tint);
 }
-/* The quiet line under a tinted row leaves, as in study B: the tint parts it. The line keeps its pixel, so nothing moves. */
-.k2-ui .k2-row:is([data-current], [data-selected]),
-.k2-ui .k2-table tbody tr:is([aria-current], [data-selected]) > td {
-  border-bottom-color: transparent;
-}
 /* In dark the quiet text of a tinted row moves 60 % towards the muted text (n500 → n600), so it keeps 4.5:1 on the
    tint of every app colour, white included; so does the quiet text of a band in the app's tint. */
 @media screen {
