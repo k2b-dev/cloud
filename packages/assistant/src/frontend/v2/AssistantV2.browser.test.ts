@@ -4,8 +4,8 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appAccentStyle, appV2InkStyle } from "@k2b/cloud/ssr/app-appearance";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
-import type { Browser, Page, Route } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import type { Browser, Locator, Page, Route } from "playwright";
+import { launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../../../ui/test/browser";
 import { FIXTURE_NOW as APPS_NOW, myAppsFixture } from "../code-overview.fixture";
 import {
   type AssistantV2FixtureState,
@@ -81,9 +81,104 @@ const PEOPLE_MODELS = {
   classes: [{ class: "balanced" as const, variantId: "standard" }],
   options: MODELS,
 };
-/** The open chat's context as the server reads it: no files or results yet. */
-/** What a chat holds beside its timeline; `results` gives it the mail draft and the two PDFs of mockup v2-assistant v2. */
-const contextOf = (chatId: string, results = false) => ({
+/**
+ * The chat of the side panel mockup's "Normal" state: the draft's turn (`turn4`) reads the invoice and stores the
+ * draft, so its work line, and the head of its result under Now, say what it did.
+ */
+const draftTurn = FIXTURE_MESSAGES[3]!;
+const stepMessage = (seq: number, message: unknown): (typeof FIXTURE_MESSAGES)[number] => ({
+  ...draftTurn,
+  id: `m${seq}`,
+  shortId: `m${seq}`,
+  seq,
+  message: message as (typeof FIXTURE_MESSAGES)[number]["message"],
+  stopReason: null,
+  loopDoneReason: null,
+});
+const RESULT_MESSAGES = [
+  ...FIXTURE_MESSAGES.slice(0, 3),
+  stepMessage(4, {
+    role: "assistant",
+    content: [
+      { type: "tool_call", id: "read-1", name: "read_file", args: { path: "/Rechnung-2026-118.pdf" } },
+      { type: "tool_call", id: "write-1", name: "write_file", args: { path: "/Rueckfrage-Berger-Kuechen.eml" } },
+    ],
+  }),
+  stepMessage(5, { role: "tool_result", callId: "read-1", name: "read_file", result: "Rechnung 2026-118 …" }),
+  stepMessage(6, {
+    role: "tool_result",
+    callId: "write-1",
+    name: "write_file",
+    result: { path: "/Rueckfrage-Berger-Kuechen.eml", mediaType: "message/rfc822" },
+  }),
+  { ...draftTurn, id: "m7", shortId: "m7", seq: 7 },
+];
+/** The alarm of the side panel mockup's "Normal" state: Monday 09:00, once. */
+const ALARM_NEXT = {
+  id: "0b5d6c7e-0000-4000-8000-000000000001",
+  at: "2026-11-30T08:00:00.000Z",
+  cron: null,
+  timezone: "Europe/Berlin",
+  endsAt: null,
+  note: "Antwort von Berger prüfen",
+  noteSource: { kind: "person" as const, userId: "user-mira" },
+  snoozes: 0,
+  status: "active" as const,
+  missedReason: null,
+  revision: 1,
+  rhythm: "einmalig",
+};
+const ALARM_MISSED = {
+  ...ALARM_NEXT,
+  id: "0b5d6c7e-0000-4000-8000-000000000002",
+  at: "2026-11-21T11:00:00.000Z",
+  note: "Skontofrist Berger nachhaken",
+  status: "missed" as const,
+  missedReason: "delivery" as const,
+};
+/** The three sources of the mockup's "Normal" state: a mail, a contact and a folder of the person's Cloud. */
+const SOURCES = [
+  ["Angebot 2026-031 · Berger Küchen", "Mail · 03.11.", "mail"],
+  ["Berger Küchen GmbH", "Kontakt", "address-book"],
+  ["Buchhaltung 2026 / Belege November", "Ordner in Dateien", "folder"],
+].map(([title, context, icon], index) => ({
+  kind: "resource" as const,
+  key: `source-${index}`,
+  title: title!,
+  context: context!,
+  preview: null,
+  icon: icon!,
+  href: `/app/open/item/~src${index}`,
+  path: null,
+  mediaType: null,
+  size: null,
+  ref: null,
+  occurrences: 1,
+  firstSeenAt: "2026-11-26T09:21:00.000Z",
+  lastSeenAt: "2026-11-26T09:21:00.000Z",
+  sourceTurnId: "turn-2",
+  sourceCallId: "call-2",
+  sourceMessageSeq: 2,
+}));
+/** Gustav's two working files of the mockup's "Normal" state, in the chat folder `temp/`. */
+const WORKING = [
+  ["/temp/vergleich-positionen.csv", 2_048, "text/csv"],
+  ["/temp/rechnung-text.md", 6_144, "text/markdown"],
+].map(([path, size, mediaType]) => ({
+  path: path as string,
+  size: size as number,
+  mediaType: mediaType as string,
+  origin: "assistant" as const,
+  updatedAt: "2026-11-26T09:24:00.000Z",
+  version: 1,
+}));
+/**
+ * What a chat holds beside its timeline. `results` is the side panel mockup's "Normal" state (cloud-dev/v2-assistant-
+ * panel-tabs v24): the mail draft, the two PDFs, Gustav's two working files, Monday's alarm and three sources.
+ * `alarms` gives a chat that holds only alarms, one of them missed.
+ */
+const contextOf = (chatId: string, results = false, alarms = false) => ({
+  ...(alarms || results ? { wakeups: { limit: 20, paused: false, items: alarms ? [ALARM_NEXT, ALARM_MISSED] : [ALARM_NEXT] } } : {}),
   chatId,
   viewerUserId: "user-mira",
   now: FIXTURE_NOW,
@@ -97,7 +192,7 @@ const contextOf = (chatId: string, results = false) => ({
           description: "Mail-Entwurf, noch nicht gesendet",
           icon: "mail",
           deliveredAt: "2026-11-26T09:28:00.000Z",
-          turnId: "turn-4",
+          turnId: "turn4",
           callId: "call-4",
           messageSeq: 4,
           file: { path: "/Rueckfrage-Berger-Kuechen.eml", mediaType: "message/rfc822", size: 2_140 },
@@ -126,10 +221,12 @@ const contextOf = (chatId: string, results = false) => ({
       ]
     : [],
   fileCount: results ? 2 : 0,
-  working: { groups: [], groupCount: 0, looseFiles: [], count: 0, bytes: 0 },
-  storage: { usedBytes: 0, maxBytes: 1_000_000_000 },
-  sources: [],
-  sourceCount: 0,
+  working: results
+    ? { groups: [], groupCount: 0, looseFiles: WORKING, count: WORKING.length, bytes: 8_192 }
+    : { groups: [], groupCount: 0, looseFiles: [], count: 0, bytes: 0 },
+  storage: { usedBytes: results ? 1_363_149 : 0, maxBytes: 104_857_600 },
+  sources: results ? SOURCES : [],
+  sourceCount: results ? SOURCES.length : 0,
   sourceCursor: null,
   skills: [],
   memories: [
@@ -156,6 +253,10 @@ type Scene = {
   now?: string;
   /** The open chat delivered a result and holds files, so its context stands beside the timeline. */
   results?: boolean;
+  /** The open chat has an alarm set and one it missed. */
+  alarms?: boolean;
+  /** How the person left the side panel (its cookie, read on the server). */
+  panel?: { width: number; collapsed: boolean };
 };
 /** A web page the person left open beside the chat, as the server stores the chat's tabs. */
 const storedTabs = (chatId: string) => ({
@@ -295,13 +396,17 @@ const propsOf = (scene: Scene, url: URL) => {
     initialDetail: open
       ? {
           conversation: open,
-          messages: (state === "worst" ? FIXTURE_WORST_MESSAGES : FIXTURE_MESSAGES).map((entry) => ({ ...entry, conversationId: open.id })),
+          messages: (state === "worst" ? FIXTURE_WORST_MESSAGES : scene.results ? RESULT_MESSAGES : FIXTURE_MESSAGES).map((entry) => ({
+            ...entry,
+            conversationId: open.id,
+          })),
           hasMoreMessages: false,
           activeTurn: null,
           timeline: [],
         }
       : null,
-    initialContext: open ? contextOf(open.id, scene.results) : null,
+    initialContext: open ? contextOf(open.id, scene.results, scene.alarms) : null,
+    ...(scene.panel ? { initialChatPanel: scene.panel } : {}),
     initialTabs: open && scene.tabs ? storedTabs(open.id) : null,
     // As the server does: the opened Project stands in the list even where the sidebar has none yet.
     projects: ((opened) => [
@@ -393,6 +498,12 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser?.close();
 });
+
+/** Query completion belongs to the result total and idle feed, not its virtualized DOM row count. */
+const waitForHistoryResults = async (dialog: Locator, total: number) => {
+  await dialog.getByText(total === 1 ? "1 Chat" : `${total.toLocaleString("de")} Chats`, { exact: true }).waitFor();
+  await dialog.getByRole("feed", { name: "Alle Chats" }).and(dialog.locator('[aria-busy="false"]')).waitFor();
+};
 
 const open = async (view: View, address: string, scene: Scene = {}) => {
   const context = await browser.newContext({
@@ -523,11 +634,21 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
     if (url.pathname.endsWith("/conversations/page") && method === "GET") {
       const q = url.searchParams.get("q")?.toLocaleLowerCase();
       const archivedView = url.searchParams.get("archived") === "true";
-      const items = (archivedView ? conversations.slice(0, 2).map((chat) => ({ ...chat, archivedAt: FIXTURE_NOW })) : conversations).filter(
+      const history =
+        scene.state === "huge"
+          ? Array.from({ length: 1000 }, (_, index) => ({
+              ...conversations[index % conversations.length]!,
+              id: `Big${index}`,
+              shortId: `Big${index}`,
+            }))
+          : conversations;
+      const items = (archivedView ? history.slice(0, 2).map((chat) => ({ ...chat, archivedAt: FIXTURE_NOW })) : history).filter(
         (chat) => !q || chat.title.toLocaleLowerCase().includes(q),
       );
       const total = scene.state === "worst" && !q ? 500 : items.length;
-      return route.fulfill({ json: { items: items.slice(0, 20), total, page: 1, perPage: 20, hasNext: total > 20 } });
+      const page = Number(url.searchParams.get("page") ?? "1");
+      const slice = items.slice((page - 1) * 20, page * 20);
+      return route.fulfill({ json: { items: slice, total, page, perPage: 20, hasNext: page * 20 < items.length } });
     }
     if (url.pathname.endsWith("/restore") && method === "POST") {
       const id = url.pathname.split("/").at(-2);
@@ -614,7 +735,9 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
       }
     }
     const chatContext = /^\/api\/assistant\/workspace\/conversations\/(\w+)\/context$/.exec(url.pathname);
-    if (chatContext) return route.fulfill({ json: contextOf(chatContext[1]!, scene.results) });
+    if (chatContext) return route.fulfill({ json: contextOf(chatContext[1]!, scene.results, scene.alarms) });
+    // A missed alarm caught up from the side panel.
+    if (method === "POST" && /\/wakeups\/[\w-]+\/catch-up$/.test(url.pathname)) return route.fulfill({ json: { ok: true } });
     if (/^\/api\/assistant\/workspace\/projects\/\w+\/context$/.test(url.pathname))
       return route.fulfill({
         json: { projectId: url.pathname.split("/")[5], knowledge: [], files: [], references: [], skills: { items: [] } },
@@ -683,6 +806,9 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
     },
   };
 };
+
+/** A tab of the side panel's v2 `Tabs` by its name (its count follows the name). */
+const tab = (panel: Locator, name: string) => panel.locator(".k2-tab", { hasText: new RegExp(`^${name}\\d*$`) });
 
 /** The rules of v2 on the resting page: no outline problem and no layout finding outside the chat's own drawing. */
 const layoutProblems = async (page: Page): Promise<string[]> => {
@@ -753,13 +879,18 @@ describe("Assistant on v2", () => {
         expect(await page.locator('[data-k2-part="Loading"]').count()).toBe(0);
         if (view === wide) {
           await page.getByText("Rückfrage an Berger Küchen").first().waitFor();
-          // The ported column (mockup `aside.ctx`): its sections in the mockup's order, 320 px at the chat's full
-          // height behind one line, and the timeline ends where the column begins, so no message passes under it.
-          const column = page.getByRole("complementary", { name: "In diesem Chat" });
-          expect(await column.locator(".gv-shead h2").allTextContents()).toEqual(["Ergebnisse1", "Dateien2", "Projekt"]);
-          await column.getByRole("button", { name: "Dateien zur nächsten Nachricht hinzufügen" }).waitFor({ state: "visible" });
-          const frame = await column.evaluate((element) => {
-            const place = element.parentElement!.getBoundingClientRect();
+          // The ported panel (mockup v2-assistant-panel-tabs, variant B): tabs as its one head, a tab only with
+          // content, 384 px at the chat's full height behind one line, and the timeline ends where it begins.
+          const panel = page.getByRole("complementary", { name: "Seitenpanel" });
+          expect(await panel.locator(".k2-tab").allTextContents()).toEqual(["Aktuell", "Dateien2", "Wecker1", "Quellen3"]);
+          expect(await panel.locator(".gv-feedgrp").allTextContents()).toEqual([
+            "10:28 · 1 Datei abgelegt, Dateien gelesen",
+            "10:20 · von dir geteilt",
+            "Als Nächstes",
+            "Projekt",
+          ]);
+          const frame = await panel.evaluate((element) => {
+            const place = element.getBoundingClientRect();
             const timeline = element.closest(".assistant-chat-layout")!.querySelector(".assistant-chat-messages")!.getBoundingClientRect();
             return {
               width: place.width,
@@ -769,9 +900,56 @@ describe("Assistant on v2", () => {
               start: place.left,
             };
           });
-          expect(frame.width).toBe(320);
+          // 384 px, or the tab row's natural width where its four names need more: every tab stays whole, none in "Mehr".
+          expect(frame.width).toBeGreaterThanOrEqual(384);
+          expect(frame.width).toBeLessThanOrEqual(420);
+          expect(await panel.locator(".k2-tab[data-overflow], .k2-tab[data-k2-more]").count()).toBe(0);
           expect(frame.height).toBe(frame.layout);
+          // The alarm stands once: under "Als Nächstes" in the panel, not again in a row above the field (QA 29).
+          await page.locator(".assistant-wakeups").waitFor({ state: "attached" });
+          await page.locator(".assistant-wakeups").waitFor({ state: "hidden" });
           expect(frame.timelineEnd).toBeLessThanOrEqual(frame.start);
+          // Files shows the chat's files as pages, its way to add more, and Gustav's working files with the room used.
+          await tab(panel, "Dateien").click();
+          await panel.locator('.k2-tab[aria-current="page"]', { hasText: "Dateien" }).waitFor();
+          expect(await panel.locator(".gv-tile .gv-nm").allTextContents()).toEqual(["Rechnung-2026-118.pdf", "Angebot-2026-031.pdf"]);
+          await panel.getByRole("button", { name: "Dateien zur nächsten Nachricht hinzufügen" }).waitFor({ state: "visible" });
+          expect(await panel.locator(".gv-working h3").textContent()).toBe("Arbeitsdateien2");
+          await shoot(page, `${view.name}-chat-panel-files`);
+          // Alarms and Sources, as in the mockup's "Normal" state.
+          await tab(panel, "Wecker").click();
+          expect(await panel.locator(".gv-pbody .gv-nm").allTextContents()).toEqual(["Antwort von Berger prüfen"]);
+          await shoot(page, `${view.name}-chat-panel-alarms-normal`);
+          await tab(panel, "Quellen").click();
+          expect(await panel.locator(".gv-feedgrp").allTextContents()).toEqual(["Aus deiner Cloud"]);
+          expect(await panel.locator(".gv-pbody .gv-nm").allTextContents()).toEqual([
+            "Angebot 2026-031 · Berger Küchen",
+            "Berger Küchen GmbH",
+            "Buchhaltung 2026 / Belege November",
+          ]);
+          await shoot(page, `${view.name}-chat-panel-sources`);
+          // A click leaves no focus ring on the tab: v2's ring shows on keyboard focus only.
+          await settled(page);
+          expect(await tab(panel, "Quellen").evaluate((element) => getComputedStyle(element).outlineStyle)).toBe("none");
+        } else {
+          // The chat's way back leads to its Project and stands alone: the chat's own row names the chat, once.
+          expect(await page.locator('[data-k2-part="Back"]').textContent()).toContain("Buchhaltung 2026");
+          expect(await page.getByText("Rechnung 2026-118 prüfen", { exact: true }).filter({ visible: true }).count()).toBe(1);
+          // No room beside the chat: its row names it and opens the same tabs as a sheet.
+          // On the phone no panel names the alarm, so its row above the field stays.
+          await page.locator(".assistant-wakeups").waitFor({ state: "visible" });
+          const open = page.getByRole("button", { name: "Inhalte dieses Chats" });
+          expect(await open.textContent()).toBe("4");
+          await open.click();
+          const sheet = page.locator(".gv-sheet");
+          await sheet.locator('.k2-tab[aria-current="page"]', { hasText: "Aktuell" }).waitFor();
+          // All four tabs stand in the sheet at 390, as in the mockup, in every engine: none hides in "Mehr". (The
+          // sheet's tabs measure once it opens; measured while closed, WebKit kept three of them folded.)
+          expect(await sheet.locator(".k2-tab").allTextContents()).toEqual(["Aktuell", "Dateien2", "Wecker1", "Quellen3"]);
+          expect(await sheet.locator(".k2-tab[data-overflow], .k2-tab[data-k2-more]").count()).toBe(0);
+          await shoot(page, `${view.name}-chat-panel-sheet`);
+          await sheet.getByRole("button", { name: "Schließen" }).click();
+          await sheet.waitFor({ state: "detached" });
         }
         expect(await layoutProblems(page)).toEqual([]);
         expect(errors).toEqual([]);
@@ -780,6 +958,87 @@ describe("Assistant on v2", () => {
         await context.close();
       }
     }, 60_000);
+  test("1440: the side panel keeps the width the person left it at, folds away and comes back, and remembers both", async () => {
+    const { context, page, errors, unanswered } = await open(wide, "/app/assistant", {
+      results: true,
+      panel: { width: 460, collapsed: false },
+    });
+    try {
+      const panel = page.getByRole("complementary", { name: "Seitenpanel" });
+      expect(await panel.evaluate((element) => element.getBoundingClientRect().width)).toBe(460);
+      // The grip says its width and moves it with the keys; Enter puts it back to 384 (or the tabs' natural width).
+      const grip = panel.getByRole("separator", { name: "Breite des Seitenpanels" });
+      await grip.focus();
+      await page.keyboard.press("ArrowLeft");
+      await page.waitForFunction(() => document.querySelector(".gv-pnl")?.getBoundingClientRect().width === 468);
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => {
+        const width = document.querySelector(".gv-pnl")?.getBoundingClientRect().width ?? 0;
+        return width >= 384 && width < 468 && document.cookie.includes("assistant_chat_panel=384");
+      });
+      // The grip says the width the panel has, once it measured it again.
+      await page.waitForFunction(() => {
+        const element = document.querySelector(".gv-pnl");
+        return (
+          element !== null &&
+          element.querySelector('[role="separator"]')?.getAttribute("aria-valuenow") === String(element.getBoundingClientRect().width)
+        );
+      });
+      // Hide folds it into a button at the chat's top end, which counts what it holds; Ctrl+Alt+B brings it back.
+      await panel.getByRole("button", { name: "Seitenpanel ausblenden (Strg+Alt+B)" }).click();
+      const show = page.getByRole("button", { name: "Seitenpanel einblenden (Strg+Alt+B)" });
+      expect(await show.textContent()).toBe("4");
+      // Folded away, the panel names no alarm: the row above the field says it again.
+      await page.locator(".assistant-wakeups").waitFor({ state: "visible" });
+      const cookie = async () => (await storedCookie(page, "assistant_chat_panel"))?.value;
+      expect(await cookie()).toBe("384.c");
+      await page.keyboard.press("Control+Alt+KeyB");
+      await panel.waitFor();
+      expect(await cookie()).toBe("384");
+      // Beside the chat the panel names the alarm under "Als Nächstes": the row above the field gives way (QA 29).
+      await page.locator(".assistant-wakeups").waitFor({ state: "hidden" });
+      expect(errors).toEqual([]);
+      expect(unanswered).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+  test("1440: a missed alarm needs the person under Now and catches up from there; Alarms lists every one", async () => {
+    const { context, page, errors, unanswered, posted } = await open(wide, "/app/assistant", { alarms: true });
+    try {
+      const panel = page.getByRole("complementary", { name: "Seitenpanel" });
+      expect(await panel.locator(".k2-tab").allTextContents()).toEqual(["Aktuell", "Wecker2"]);
+      const needs = panel.getByRole("region", { name: "Braucht dich" });
+      expect(await needs.locator(".gv-nm").allTextContents()).toEqual(["Skontofrist Berger nachhaken"]);
+      expect(await panel.getByRole("region", { name: "Als Nächstes" }).locator(".gv-nm").allTextContents()).toEqual([
+        "Antwort von Berger prüfen",
+      ]);
+      await shoot(page, "1440-chat-panel-alarms");
+      const caughtUp = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/catch-up"));
+      await needs.getByRole("button", { name: "Nachholen" }).click();
+      await caughtUp;
+      expect(posted.filter((entry) => entry.path.endsWith("/catch-up"))).toHaveLength(1);
+      await tab(panel, "Wecker").click();
+      expect(await panel.locator(".gv-pbody .gv-nm").allTextContents()).toEqual([
+        "Antwort von Berger prüfen",
+        "Skontofrist Berger nachhaken",
+      ]);
+      expect(errors).toEqual([]);
+      expect(unanswered).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+  test("1440 and 390: a chat with nothing to show has no panel and no row above it", async () => {
+    for (const view of [wide, phone]) {
+      const { context, page } = await open(view, "/app/assistant", {});
+      try {
+        expect(await page.locator(".gv-pnl, .gv-edgebtn, .gv-phead").count()).toBe(0);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
   for (const state of ["usual", "worst"] as const)
     test.todo(`1024 ${state}: an open chat's head keeps "Neuer Chat" whole beside its path (#4392)`, async () => {
       const { context, page } = await open(narrow, "/app/assistant", { state });
@@ -1211,6 +1470,38 @@ describe("Assistant on v2", () => {
     }
   }, 60_000);
 
+  test("All chats holds a thousand chats in one list: scrolling asks for the next pages, and the rendered rows stay bounded", async () => {
+    const { context, page, errors, unanswered, calls } = await open(wide, "/app/assistant", { state: "huge" });
+    try {
+      // A long history: the sidebar's "Weitere Chats …" opens All chats.
+      await page.locator('[data-k2-part="Nav"]').getByText("Weitere Chats …", { exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Alle Chats" });
+      await dialog.locator(".gc-r").first().waitFor();
+      const pages = () => calls.filter((call) => call.includes("/conversations/page?") && call.includes("perPage=20"));
+      const highest = () => Math.max(0, ...pages().map((call) => Number(/[?&]page=(\d+)/.exec(call)?.[1] ?? 0)));
+      // The feed fills its window (520 px and 600 px overscan each side) by itself; every scroll to the end asks for the
+      // next page of twenty, never all of them.
+      for (let round = 0; round < 3; round++) {
+        const next = highest() + 1;
+        const loaded = page.waitForResponse(
+          (response) => response.url().includes("/conversations/page") && new RegExp(`[?&]page=${next}(&|$)`).test(response.url()),
+        );
+        await dialog.evaluate((root) => {
+          const scroller = [...root.querySelectorAll<HTMLElement>("*")].find((element) => element.scrollHeight > element.clientHeight + 4);
+          scroller?.scrollTo({ top: scroller.scrollHeight });
+        });
+        await loaded;
+      }
+      expect(highest()).toBeLessThan(10);
+      expect(await dialog.locator(".gc-r").count()).toBeLessThanOrEqual(45);
+      await dialog.getByText("1.000 Chats", { exact: true }).waitFor();
+      expect(errors).toEqual([]);
+      expect(unanswered).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   for (const view of [wide, narrow])
     test(`${view.name}: All chats opens as a v2 dialog, searches, and restores an archived chat`, async () => {
       const { context, page, errors, unanswered, posted } = await open(view, "/app/assistant");
@@ -1231,15 +1522,25 @@ describe("Assistant on v2", () => {
         // Every view says how many chats it holds, as the mockup does.
         await views.getByRole("button", { name: /^Archiv\s*\d/ }).waitFor();
         await views.getByRole("button", { name: /^Erledigt\s*\d/ }).waitFor();
-        expect(await dialog.locator(".gc-r").count()).toBe(20);
-        expect(await dialog.locator(".gc-grp h3").count()).toBeGreaterThan(0);
+        // One list without pages: Cloud's VirtualFeed renders the rows in view, the days head their first chat, and the
+        // foot says how many chats the view holds.
+        expect(await dialog.locator(".gc-r").count()).toBeGreaterThan(4);
+        expect(await dialog.locator(".gc-day").count()).toBeGreaterThan(0);
+        expect(await dialog.getByRole("button", { name: "Weiter" }).count()).toBe(0);
         // The search narrows the page as the server does.
         await dialog.getByRole("searchbox").fill("Rechnung");
-        await dialog.locator(".gc-r").nth(1).waitFor({ state: "detached" });
+        await waitForHistoryResults(dialog, 1);
         expect(await dialog.locator(".gc-r").first().textContent()).toContain("Rechnung 2026-118 prüfen");
         // Archived chats are restored from their row.
         await dialog.getByRole("searchbox").fill("");
-        await views.getByRole("button", { name: /^Archiv/ }).click();
+        // Clearing is debounced; the feed may already have loaded more than one page when it completes.
+        await waitForHistoryResults(dialog, fixtureConversations("usual").length);
+        const archive = views.getByRole("button", { name: /^Archiv/ });
+        await archive.click();
+        await views
+          .locator('button[aria-current="page"]')
+          .filter({ hasText: /^Archiv/ })
+          .waitFor();
         await dialog.getByRole("button", { name: "Chat wiederherstellen" }).first().waitFor({ state: "attached" });
         await settled(page);
         await shoot(page, `${view.name}-all-chats-archived`);

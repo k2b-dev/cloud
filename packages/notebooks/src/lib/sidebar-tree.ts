@@ -16,6 +16,8 @@ export type SidebarNote = {
   createdAt: string;
   updatedAt: string;
   lockedAt: string | null;
+  /** The note's symbol: `emoji:<emoji>` or `ti:<Tabler name>` (lib/note-appearance.ts), or none. */
+  icon?: string | null;
 };
 
 /** A filtered list row also names the note's tags. */

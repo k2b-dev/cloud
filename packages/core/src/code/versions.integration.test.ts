@@ -42,7 +42,7 @@ import type { CoreNotificationSender } from "../notifications";
 import type { CodeContext } from "./access";
 import * as access from "./access";
 import { processCodeActivation } from "./activation";
-import { readCodeAdminApproval } from "./admin";
+import { listCodeAdminCodes, readCodeAdminApproval } from "./admin";
 import { codeAuthoringServices } from "./authoring";
 import * as authoringChecks from "./authoring-check";
 import { codeAuthoringContracts } from "./authoring-contracts";
@@ -1073,6 +1073,29 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     await expect(revokeCodeVersion(args, context(strangerId))).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect(await revokeCodeVersion(args, { ...reviewer, requestId })).toEqual({ state: "paused", versionId: version.version.id });
     expect(await findCode(code.id)).toMatchObject({ state: "paused", pauseReason: "revoked", activeVersionId: version.version.id });
+    // Administration › Code takes back an approval through its admin route, which answers like the Action: a repeated
+    // revocation returns the current state, and someone who is no Cloud admin is refused.
+    {
+      const role = spyOn(auth, "requireRole").mockReturnValue(async (_c, next) => next());
+      const scope = spyOn(auth, "requireOAuthScope").mockReturnValue(async (_c, next) => next());
+      const authority = spyOn(auth, "getAuthority").mockReturnValue(reviewer.authority);
+      try {
+        const routes = createCodeAdminRoutes();
+        const revoke = () =>
+          routes.request("/revoke", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(args) });
+        const again = await revoke();
+        expect({ status: again.status, data: (await again.json()).data }).toEqual({
+          status: 200,
+          data: { state: "paused", versionId: version.version.id },
+        });
+        authority.mockReturnValue(context(strangerId).authority);
+        expect((await revoke()).status).toBe(403);
+      } finally {
+        authority.mockRestore();
+        scope.mockRestore();
+        role.mockRestore();
+      }
+    }
     expect(
       await sql<
         { state: string; outcome: string; generation: number; lease_expires_at: null }[]
@@ -1111,7 +1134,8 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     } finally {
       rmSync(renderRoot, { recursive: true, force: true });
     }
-    await sql`UPDATE code.codes SET state='paused' WHERE id=${code.id}`;
+    await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${code.id}`;
+    await expect(codeRequestVersion(code.id)).rejects.toMatchObject({ code: "code_route_not_found" });
     // Relaxing policy cannot restore a revoked immutable version's authority.
     await sql`UPDATE code.policy_rules SET value='automatic' WHERE group_id IS NULL AND row IN ('silent_shared','public_routes')`;
     await expect(sql.begin((tx) => requireCodeVersionApproval(code, version.version.id, tx))).rejects.toMatchObject({
@@ -2016,7 +2040,10 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       null;
     await sql`UPDATE auth.users SET display_name='Lena' WHERE id=${authorId}::uuid`;
     try {
-      expect((await readCode(code.id, author)).code.pausedBy).toEqual({ name: "Lena" });
+      expect((await readCode(code.id, author)).code.pausedBy).toEqual({ name: "Lena", isYou: true });
+      expect((await listCodeAdminCodes({ status: "paused" }, reviewer)).items).toContainEqual(
+        expect.objectContaining({ id: code.id, status: "paused", pauseReason: "manual", pausedByName: "Lena" }),
+      );
     } finally {
       await sql`UPDATE auth.users SET display_name=${originalName} WHERE id=${authorId}::uuid`;
     }

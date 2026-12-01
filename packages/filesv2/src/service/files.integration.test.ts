@@ -746,6 +746,8 @@ suite("Files service and durable bindings", () => {
     await migrateAudit();
     await sql`ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS display_name text, ADD COLUMN IF NOT EXISTS avatar_hash text`.simple();
     await sql`CREATE TABLE IF NOT EXISTS auth.groups(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),name text,provider text,gid_number integer)`.simple();
+    // the administration's template list names service accounts that may use a template, as the platform keeps them
+    await sql`CREATE TABLE IF NOT EXISTS auth.service_accounts(id uuid PRIMARY KEY,name text,kind text,status text)`.simple();
     await migratePosix();
     await sql`CREATE TABLE IF NOT EXISTS auth.user_groups_v2(user_id uuid REFERENCES auth.users(id),group_id uuid REFERENCES auth.groups(id))`.simple();
     await sql`CREATE TABLE IF NOT EXISTS auth.service_account_groups(service_account_id uuid,group_id uuid)`.simple();
@@ -2491,6 +2493,94 @@ suite("Files service and durable bindings", () => {
     await expect(service.unlockShare(token, "download", password)).rejects.toMatchObject({ code: "not_found" });
     await sql`UPDATE filesv2.shares SET expires_at=now()-interval '1 minute' WHERE id=${inbox.id}::uuid`;
     await expect(service.publicShare(inboxToken, "inbox", {}, inboxAccess)).rejects.toMatchObject({ code: "not_found" });
+  });
+  test("a download link's picture of a shared file rechecks the link on every request and answers every refusal alike", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    directory("freeipa", "users/alice/Fotos");
+    directory("freeipa", "users/alice/Fotos/vase.jpg", 1001, 2001, "0640", false);
+    directory("freeipa", "users/alice/Fotos/plan.pdf", 1001, 2001, "0640", false);
+    directory("freeipa", "users/alice/Fotos/notes.txt", 1001, 2001, "0640", false);
+    directory("freeipa", "users/alice/Fotos/Sub");
+    directory("freeipa", "users/alice/offer.pdf", 1001, 2001, "0640", false);
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    const open = await service.createShare(testCall(actor), { baseId, kind: "download", paths: ["Fotos"], title: "Fotos" });
+    const password = "separate secret 123";
+    const guarded = await service.createShare(testCall(actor), { baseId, kind: "download", paths: ["Fotos"], title: "Fotos", password });
+    const other = await service.createShare(testCall(actor), { baseId, kind: "download", paths: ["Fotos"], title: "Other", password });
+    const token = open.url!.split("/").at(-1)!;
+    const guardedToken = guarded.url!.split("/").at(-1)!;
+    const otherToken = other.url!.split("/").at(-1)!;
+    let answer: () => Promise<Awaited<ReturnType<typeof previews.read>>> = async () => ({
+      state: "ready",
+      body: new Blob(["webp"]),
+      type: "image/webp",
+      bytes: 4,
+    });
+    const read = spyOn(previews, "read").mockImplementation(async () => answer());
+    const signal = new AbortController().signal;
+    const refusal = async (attempt: Promise<unknown>) => {
+      const error = await attempt.then(
+        () => null,
+        (failure: unknown) => failure,
+      );
+      expect(error).toBeInstanceOf(FilesError);
+      const { name, code, status, message } = error as FilesError;
+      return { name, code, status, message };
+    };
+    const missing = { name: "FilesError", code: "not_found", status: 404 as const, message: "not_found" };
+    const sizes = ["large", "small"] as const;
+    try {
+      // the shared image: its large preview for a single file and its small one for its row, from the preview
+      // pipeline under the link's checks, never kept as unchanging
+      for (const size of sizes)
+        expect(await service.publicSharePreview(token, "Fotos/vase.jpg", size, undefined, signal)).toMatchObject({
+          result: { state: "ready", type: "image/webp" },
+          immutable: false,
+        });
+      expect(read.mock.calls.map((call) => call[1])).toEqual(["large", "small"]);
+      expect(read.mock.calls[0]?.[0]).toMatchObject({ locator: JSON.stringify({ baseId, path: "Fotos/vase.jpg" }) });
+      // a document has its first page as its large picture, but no small one: rows of documents show their sign
+      expect((await service.publicSharePreview(token, "Fotos/plan.pdf", "large", undefined, signal)).result.state).toBe("ready");
+      expect(await refusal(service.publicSharePreview(token, "Fotos/plan.pdf", "small", undefined, signal))).toEqual(missing);
+      // outside the link, a text file, a folder, a missing file, a way out of the link: all read like a missing picture
+      for (const path of ["offer.pdf", "Fotos/notes.txt", "Fotos/Sub", "Fotos/absent.jpg", "../users/bob/vase.jpg", "Fotos/../offer.pdf"])
+        for (const size of sizes) expect(await refusal(service.publicSharePreview(token, path, size, undefined, signal))).toEqual(missing);
+      // the preview's content limits (too large, a format Filegate refuses) read like a missing picture too
+      for (const [status, code] of [
+        [413, "too_large"],
+        [415, "unsupported_media_type"],
+        [422, "unprocessable"],
+      ] as const) {
+        answer = async () => {
+          throw new FilegateError(status, code, code);
+        };
+        for (const size of sizes)
+          expect(await refusal(service.publicSharePreview(token, "Fotos/vase.jpg", size, undefined, signal))).toEqual(missing);
+      }
+      answer = async () => ({ state: "ready", body: new Blob(["webp"]), type: "image/webp", bytes: 4 });
+      // a protected link shows nothing before its password, nor with the access of another link; its pictures after it
+      const otherAccess = await service.unlockShare(otherToken, "download", password);
+      for (const size of sizes) {
+        expect(await refusal(service.publicSharePreview(guardedToken, "Fotos/vase.jpg", size, undefined, signal))).toEqual(missing);
+        expect(await refusal(service.publicSharePreview(guardedToken, "Fotos/vase.jpg", size, otherAccess, signal))).toEqual(missing);
+        expect(await refusal(service.publicSharePreview(guardedToken, "Fotos/vase.jpg", size, "forged", signal))).toEqual(missing);
+      }
+      const access = await service.unlockShare(guardedToken, "download", password);
+      for (const size of sizes)
+        expect((await service.publicSharePreview(guardedToken, "Fotos/vase.jpg", size, access, signal)).result.state).toBe("ready");
+      const reads = read.mock.calls.length;
+      // a link revoked or expired ends both of its pictures on the next request, before the pipeline is asked
+      await service.revokeShare(testCall(actor), { id: open.id });
+      await sql`UPDATE filesv2.shares SET expires_at=now()-interval '1 minute' WHERE id=${guarded.id}::uuid`;
+      for (const size of sizes) {
+        expect(await refusal(service.publicSharePreview(token, "Fotos/vase.jpg", size, undefined, signal))).toEqual(missing);
+        expect(await refusal(service.publicSharePreview(guardedToken, "Fotos/vase.jpg", size, access, signal))).toEqual(missing);
+      }
+      expect(read.mock.calls.length).toBe(reads);
+    } finally {
+      read.mockRestore();
+    }
   });
   test("shares stay inside one base, are private to their owner, and serve leases only while active", async () => {
     const actor = await user("alice", "ipa");

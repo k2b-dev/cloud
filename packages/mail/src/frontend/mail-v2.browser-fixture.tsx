@@ -4,11 +4,13 @@ import { DEFAULT_MAIL_CONTACT_DIRECTORY } from "../contact-directory-settings";
 import type { DraftFolderItem, DraftFolderPage, MailDraft, ScheduledSendPage } from "../contracts";
 import type { MailboxPageData, MailListItem, MailWorkspaceMessage } from "../service/workspace";
 import type { MailComposeIntentProps } from "./_components/mail-compose-intent-state";
+import { readMailComposerPanesFromCookieHeader } from "./_components/mail-composer-panes";
 import { mailConversationUiMessages } from "./_components/mail-conversation-ui-messages";
 import { mailTestRow } from "./_components/mail-list-test-fixtures";
 import { summaryState } from "./_components/mail-summary-fixtures";
 import { readMailUserPreferencesFromCookieHeader } from "./_components/mail-user-preferences";
 import { readMailWorkspacePreferences } from "./_components/mail-workspace-preferences";
+import MailSeedComposePageV2 from "./_components/v2/MailSeedComposePageV2.island";
 import { MailComposePageV2 } from "./MailComposePageV2";
 import { MailDraftReviewChangedV2, MailDraftReviewV2 } from "./MailDraftReviewV2";
 import MailLandingV2 from "./MailLandingV2.island";
@@ -23,6 +25,45 @@ import { mailPageMessages } from "./pages-messages";
  */
 
 const minutesAgo = (now: number, minutes: number) => new Date(now - minutes * 60_000).toISOString();
+
+/** The unsaved new message of `?seedPage=1`, as the browser holds it for Mira until it is saved. */
+export const MAIL_V2_SEED_ID = "20000000-0000-4000-8000-0000000000c1";
+/** The sender the seed writes from, by its public id as the page has it. */
+const MAIL_V2_SEED_SENDER = "Send01";
+export const mailV2SeedStorage = (createdAt: string): Record<string, string> => {
+  const key = `cloud:mail:draft-seed:Box001:${MAIL_V2_SEED_ID}`;
+  const content = {
+    quoteSource: null,
+    senderIdentityId: MAIL_V2_SEED_SENDER,
+    to: [{ name: null, address: "petra.lindqvist@example.org" }],
+    cc: [],
+    bcc: [],
+    subject: "Termin Küche",
+    body: "",
+    format: "markdown",
+    priority: "normal",
+    requestDeliveryReceipt: false,
+    requestReadReceipt: false,
+  };
+  const seed = {
+    id: MAIL_V2_SEED_ID,
+    mailboxId: "Box001",
+    conversationId: null,
+    intent: "new",
+    sourceMessageId: null,
+    derivedFromMessageId: null,
+    derivationKind: null,
+    content,
+    attachments: [],
+    origin: { kind: "compose", input: content },
+    createdAt,
+  };
+  // the user's own Mail storage (openMailUserDraftStorage): the entry and when it expires
+  return {
+    [`cloud:user:user-mira:mail:${key}`]: JSON.stringify(seed),
+    [`cloud:user:user-mira:mail-expiry:${key}`]: String(Date.parse(createdAt) + 7 * 24 * 60 * 60_000),
+  };
+};
 const DAY = 24 * 60;
 /** The demo's signature, as the mockup shows it under the reply. */
 export const MAIL_V2_SIGNATURE = { id: "DemoSig1", name: "Kontakt", text: "Mira Solberg\nTischlerei Solberg & Kramer" };
@@ -783,6 +824,29 @@ export default function MailV2Fixture(props: {
           error={landing === "failed" ? "Die Datenbank ist gerade nicht erreichbar." : null}
           retryHref={props.source}
           currentUserEmail="mira@solberg-kramer.example"
+          contactDirectory={DEFAULT_MAIL_CONTACT_DIRECTORY}
+        />
+      </LocaleProvider>
+    );
+  // `?seedPage=1`: an unsaved new message in its own window (`MAIL_V2_SEED_ID`, which the browser holds; without it the
+  // page says the message is gone)
+  if (url.searchParams.get("seedPage") === "1")
+    return (
+      <LocaleProvider locale={locale}>
+        <MailSeedComposePageV2
+          mailboxId="Box001"
+          currentActor={{ kind: "user", id: "user-mira" }}
+          seedId={MAIL_V2_SEED_ID}
+          identities={mailV2Data(url, props.now).identities.map((identity) => ({ ...identity, id: MAIL_V2_SEED_SENDER }))}
+          signatures={{ templates: [], personalDefaults: [] }}
+          initialPanes={readMailComposerPanesFromCookieHeader(props.cookieHeader ?? "")}
+          returnHref="/app/mail/Box001"
+          popout
+          dateConfig={{ locale, timeZone: "UTC" }}
+          canShareAttachments={false}
+          canManageMailbox={false}
+          currentUserEmail="mira@solberg-kramer.example"
+          calendarIntegrationAvailable={false}
           contactDirectory={DEFAULT_MAIL_CONTACT_DIRECTORY}
         />
       </LocaleProvider>

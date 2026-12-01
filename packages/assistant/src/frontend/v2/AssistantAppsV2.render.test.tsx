@@ -20,8 +20,14 @@ afterAll(() => {
 const [{ default: AppsV2 }, { LocaleProvider }] = await Promise.all([import("./AssistantAppsV2"), import("@k2b/ui")]);
 
 type Locale = "de" | "en";
-const apps = (state: import("../code-overview.fixture").AppsState, locale: Locale = "de") =>
-  renderToString(() =>
+const apps = (state: import("../code-overview.fixture").AppsState, locale: Locale = "de", pauseReason?: string | null) => {
+  const fixture = fixtures.myAppsFixture(state);
+  if (fixture.initial && pauseReason !== undefined)
+    fixture.initial = {
+      ...fixture.initial,
+      items: fixture.initial.items.map((item) => (item.state === "paused" ? { ...item, pauseReason } : item)),
+    };
+  return renderToString(() =>
     createComponent(LocaleProvider, {
       locale,
       get children() {
@@ -29,11 +35,12 @@ const apps = (state: import("../code-overview.fixture").AppsState, locale: Local
           onCreateInChat: () => undefined,
           userId: "fixture",
           timeZone: fixtures.FIXTURE_TIME_ZONE,
-          ...fixtures.myAppsFixture(state),
+          ...fixture,
         });
       },
     }),
   );
+};
 const visible = (html: string) =>
   html
     .replace(/<!--[\s\S]*?-->/g, "")
@@ -45,6 +52,15 @@ const visible = (html: string) =>
 const count = (html: string, needle: string) => html.split(needle).length - 1;
 
 describe("My apps & automations on v2", () => {
+  test.each([
+    ["manual", "Automationen pausiert", "Automations paused"],
+    ["policy_changed", "Pausiert: Richtlinie", "Paused: policy"],
+    ["revoked", "Freigabe widerrufen", "Approval revoked"],
+    [null, "Pausiert", "Paused"],
+  ] as const)("the overview names a %s pause by its reason in both languages", (reason, de, en) => {
+    expect(visible(apps("normal", "de", reason))).toContain(de);
+    expect(visible(apps("normal", "en", reason))).toContain(en);
+  });
   test("one statement of today's runs, the day line, then one table row per app in the server's order", () => {
     const html = apps("normal");
     const text = visible(html);

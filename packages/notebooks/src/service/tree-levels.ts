@@ -21,6 +21,8 @@ export type TreeEntry = {
   createdAt: string;
   updatedAt: string;
   lockedAt: string | null;
+  /** The note's symbol (lib/note-appearance.ts), or none. */
+  icon?: string | null;
 };
 
 export type TreeLevelWindow = {
@@ -43,6 +45,7 @@ type DbTreeEntry = {
   created_at: Date;
   updated_at: Date;
   locked_at: Date | null;
+  icon: string | null;
 };
 
 const toEntry = (row: DbTreeEntry): TreeEntry => ({
@@ -55,6 +58,7 @@ const toEntry = (row: DbTreeEntry): TreeEntry => ({
   createdAt: row.created_at.toISOString(),
   updatedAt: row.updated_at.toISOString(),
   lockedAt: row.locked_at?.toISOString() ?? null,
+  icon: row.icon,
 });
 
 const byDate = (field: "createdAt" | "updatedAt") => (left: TreeEntry, right: TreeEntry) =>
@@ -74,7 +78,7 @@ export const sortLevel = (entries: TreeEntry[], sort: TreeSort, locale: string, 
 
 const selectEntries = () => sql`
   SELECT
-    n.id, n.short_id, n.parent_id, n.title, n.position, n.created_at, n.updated_at, n.locked_at,
+    n.id, n.short_id, n.parent_id, n.title, n.position, n.created_at, n.updated_at, n.locked_at, n.icon,
     EXISTS(SELECT 1 FROM notebooks.notes child WHERE child.parent_id = n.id) AS has_children
   FROM notebooks.notes n
 `;
@@ -227,7 +231,7 @@ export const listFiltered = async (params: {
   // for the whole table.
   const rows = await sql<(DbTreeEntry & { tags: string[] })[]>`
     WITH page AS MATERIALIZED (
-      SELECT n.id, n.short_id, n.parent_id, n.title, n.position, n.created_at, n.updated_at, n.locked_at
+      SELECT n.id, n.short_id, n.parent_id, n.title, n.position, n.created_at, n.updated_at, n.locked_at, n.icon
       FROM ${source}
       ORDER BY n.updated_at DESC, n.title, n.short_id
       LIMIT ${limit} OFFSET ${offset}

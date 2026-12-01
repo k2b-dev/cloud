@@ -26,7 +26,9 @@ export async function processCodePolicyPauseBatch(row: PauseRow): Promise<void> 
       pausedCount++;
       await cancelResourceEventSubscriptions(tx, "core.code", candidate.id);
       await tx`UPDATE code.codes SET state='paused',pause_reason=${impact.reason},pause_rows=${tx.array(impact.rows, "text")},
-        pause_policy_revision=${current.revision} WHERE id=${candidate.id} AND state='active' AND active_version_id IS NOT DISTINCT FROM ${candidate.active_version_id}::uuid`;
+        pause_policy_revision=${current.revision} WHERE id=${candidate.id}
+          AND (state='active' OR (state='paused' AND pause_reason='manual'))
+          AND active_version_id IS NOT DISTINCT FROM ${candidate.active_version_id}::uuid`;
     }
     if (pausedCount)
       await audit.record(
