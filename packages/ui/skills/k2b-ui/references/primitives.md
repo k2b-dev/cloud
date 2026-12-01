@@ -1042,7 +1042,9 @@ height and line. Only the shown words are there for assistive technology.
   holds them. The first tab hides too where it has no room. The open tab
   stays: where it would hide, it stands right after the tabs that leave it
   room; only without room even for it does the menu tab stand for it, marked
-  as open. A tab that holds the focus and hides hands it to the menu tab,
+  as open. The 2 px line uses the app's readable ink in each theme, with the
+  original blue as fallback without an app colour. A tab that holds the
+  focus and hides hands it to the menu tab,
   and a "Mehr" that goes hands it to the last tab. Known: while tabs hide, a
   gap of less than one tab may stand before the menu tab.
 - `StatusRow`: `lead` (the one statement, "7 ungelesen"; cut with "…"
