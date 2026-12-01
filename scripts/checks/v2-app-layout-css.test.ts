@@ -408,3 +408,26 @@ test("a port at the root of an exported component is placed where that component
     }),
   ).toEqual([]);
 });
+
+test("what a placed port holds, as children or in a slot, stands in its drawing; under a port placed nowhere it does not", async () => {
+  const ports = [
+    'export const SectionPort = (props: { children?: unknown; more?: unknown }) => <section class="m-sec" data-port="">{props.children}{props.more}</section>;',
+    'export const RowPort = (props: { name: string }) => <div class="m-row" data-port="">{props.name}</div>;',
+  ].join("\n");
+  expect(
+    await tree({
+      "packages/spaces/src/history/history.port.tsx": ports,
+      "packages/spaces/src/history/History.tsx": [
+        'import { Notice } from "@k2b/ui/v2";',
+        'import { RowPort, SectionPort } from "./history.port";',
+        "export default function History() {",
+        '  return <SectionPort more={<RowPort name="Mehr" />}><RowPort name="Eins" /></SectionPort>;',
+        "}",
+        'export const Loose = () => <Notice tone="bad"><SectionPort><RowPort name="Zwei" /></SectionPort></Notice>;',
+      ].join("\n"),
+    }),
+  ).toEqual([
+    ["packages/spaces/src/history/History.tsx", 6, "<RowPort> comes from the port history.port.tsx and stands outside a Canvas"],
+    ["packages/spaces/src/history/History.tsx", 6, "<SectionPort> comes from the port history.port.tsx and stands outside a Canvas"],
+  ]);
+});

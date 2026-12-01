@@ -30,6 +30,13 @@ const rejected = [
   "sql`SELECT substr(md5(random()::text), 1, 6)`;",
   "sql`SELECT left(gen_random_uuid()::text, 8)`;",
   "sql`SELECT substring(random()::text, 1, 10)`;",
+  "sql`SELECT substr(md5('seed' || n::text), 1, 6)`;",
+  "sql`SELECT substr(md5(${suffix} || v::text || d::text), 1, 6)`;",
+  "sql`SELECT SUBSTRING(MD5(${suffix} || v::text), 1, 8)`;",
+  "sql`SELECT left(md5(coalesce(v::text, '')), 6)`;",
+  "sql`SELECT right(md5(${suffix} || v::text)::text, 8)`;",
+  "sql`SELECT substring(md5(${suffix} || n::text) FROM 1 FOR 10)`;",
+  "sql`SELECT substr(md5(${makeSeed(input)} || coalesce(v::text, '')), 1, 6)`;",
 ];
 
 for (const source of rejected) {
@@ -39,7 +46,7 @@ for (const source of rejected) {
         file,
         line: 1,
         message:
-          "Fixture short IDs come from testShortId() in scripts/fixtures/test-short-id; a random value cut to short-ID length repeats and fails the unique index at random (#1594).",
+          "Fixture short IDs come from testShortId() in scripts/fixtures/test-short-id; a random or hashed value cut to short-ID length repeats and fails the unique index at random (#1594, #4938).",
       },
     ]);
   });
@@ -70,12 +77,26 @@ test("accepts service generators, deterministic IDs, and unrelated randomness", 
     "// const shortId = crypto.randomUUID().slice(0, 6);",
     "sql`SELECT left(gen_random_uuid()::text, 16)`;",
     "sql`SELECT gen_random_uuid(), random()`;",
+    "sql`SELECT md5(${suffix} || n::text)`;",
+    "sql`SELECT substr(md5(${suffix} || n::text), 1, 16), left(label, 6)`;",
+    "sql`SELECT left(md5('seed'), 16)`;",
+    "sql`SELECT substring(md5('seed') FROM 1 FOR 16)`;",
+    "sql`SELECT substr(md5('seed'), 6)`;",
+    "sql`SELECT substr(md5('seed'), 1, width)`;",
+    'sql`SELECT ${"substr(md5(seed), 1, 6)"}`;',
+    'const example = "SELECT substr(md5(seed), 1, 6)";',
+    "// sql`SELECT substr(md5(seed), 1, 6)`;",
   ];
   expect(allowed.flatMap(check)).toEqual([]);
 });
 
 test("reports the actual source line", () => {
   expect(check("\n\nconst shortId = crypto.randomUUID().slice(0, 6);").map(({ line }) => line)).toEqual([3]);
+});
+
+test("reports SQL hash cuts across interpolations at their actual lines", () => {
+  const source = "sql`\nSELECT substr(md5(${\n  suffix\n} || v::text || d::text), 1, 6),\nleft(md5(${suffix} || v::text), 6)`;";
+  expect(check(source).map(({ line }) => line)).toEqual([2, 5]);
 });
 
 test("scans package test and fixture names only, without a baseline", async () => {

@@ -1,5 +1,5 @@
-import { accessMemberEntries, type GrantableLevel, openAccessDialog, type ResourceApiKey } from "@k2b/cloud/access/ui";
-import { ResourceApiKeys } from "@k2b/cloud/access/v2";
+import { accessMemberEntries, type GrantableLevel, type ResourceApiKey } from "@k2b/cloud/access/ui";
+import { openAccessDialog, ResourceApiKeys } from "@k2b/cloud/access/v2";
 import type { Principal } from "@k2b/cloud/contracts";
 import { useLocale } from "@k2b/ui";
 import { Button, Row, useToast } from "@k2b/ui/v2";
