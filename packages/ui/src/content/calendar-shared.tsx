@@ -78,7 +78,7 @@ export const EventChip = (props: {
   compact?: boolean;
   fill?: boolean;
   moving?: boolean;
-  /** Replaces the title and time at the start of the accessible name, for example with the dates a long event spans. */
+  /** The complete title and date range for the accessible description, for example with the dates a long event spans. */
   label?: string;
   /** A bar of a long event that goes on before or after the week row it sits in. */
   continuesBefore?: boolean;
@@ -146,7 +146,7 @@ export const EventChip = (props: {
     );
   const timeLabel = () =>
     props.timeLabel ?? `${formatTime(props.event.startDate, dateConfig())} - ${formatTime(props.event.endDate, dateConfig())}`;
-  const ariaLabel = () => {
+  const accessibleDescription = () => {
     const label = props.label
       ? props.label
       : props.event.allDay
@@ -332,7 +332,9 @@ export const EventChip = (props: {
     "data-col": props.stop?.column,
     "data-minute": props.stop?.minute,
     style: style(),
-    "aria-label": ariaLabel(),
+    // Visible content names the entry, including custom content and its actual time format. The full range and
+    // nonvisual state supplement it as a description instead of replacing that name (WCAG 2.5.3).
+    "aria-description": accessibleDescription(),
   });
 
   return props.href ? (

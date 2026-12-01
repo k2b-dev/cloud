@@ -201,7 +201,7 @@ export default function PhoneAgenda(props: {
                   }}
                   href={props.dayHref(day)}
                   aria-current={day === chosen() ? "date" : undefined}
-                  aria-label={`${fmt({ weekday: "long", day: "numeric", month: "long" }, day)}${list().length > 0 ? `, ${list().length} ${t.calendarEntries({ count: list().length })}` : ""}`}
+                  aria-description={`${fmt({ weekday: "long", day: "numeric", month: "long" }, day)}${list().length > 0 ? `, ${list().length} ${t.calendarEntries({ count: list().length })}` : ""}`}
                 >
                   <Show when={props.view === "week"}>
                     <small>{fmt({ weekday: "short" }, day).slice(0, 2)}</small>
@@ -238,11 +238,11 @@ export default function PhoneAgenda(props: {
               </p>
             ) : (
               <section class="xp-grp" aria-labelledby={`sp-cal-gh-${block.day}`}>
-                <h3 class="xp-gh" id={`sp-cal-gh-${block.day}`}>
+                <h2 class="xp-gh" id={`sp-cal-gh-${block.day}`}>
                   {dayName(block.day)}
                   <em>{block.list.length}</em>
                   <span class="xp-d">{dayDate(block.day)}</span>
-                </h3>
+                </h2>
                 <ul class="xp-lst">
                   <For each={block.list}>
                     {(entry, index) => (

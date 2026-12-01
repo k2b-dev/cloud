@@ -514,7 +514,7 @@ export const spaceMessages = i18n.define({
       fewerDependencies: "Show fewer",
       noEstimate: "No estimate",
       addTagShort: "Tag",
-      workingOnIt: "working on it",
+      claimed: "Claimed",
       claimedSince: "since",
       taskUnavailable: "Task unavailable or no longer accessible",
       noTags: "No tags",
@@ -522,8 +522,7 @@ export const spaceMessages = i18n.define({
       reactionSaveFailed: "The reaction could not be saved.",
       reactionRetry: "Try again",
       reactionLimitReached: ({ count }: { count: number }) =>
-        `An item can have up to ${count} different reactions. React with one that is already there.`,
-      moreReactionsInItem: ({ count }: { count: number }) => `${count} more ${count === 1 ? "reaction" : "reactions"}, shown in the item`,
+        `An item can have up to ${count} different reactions; react with one that is already there.`,
       reactionTotal: ({ count, emoji }: { count: number; emoji: string }) =>
         `${count} ${count === 1 ? "reaction" : "reactions"}, most of them ${emoji}`,
       addCommentFailed: "Failed to add comment",
@@ -1445,7 +1444,7 @@ export const spaceMessages = i18n.define({
       fewerDependencies: "Weniger anzeigen",
       noEstimate: "Keine Schätzung",
       addTagShort: "Tag",
-      workingOnIt: "arbeitet daran",
+      claimed: "Übernommen",
       claimedSince: "seit",
       taskUnavailable: "Aufgabe nicht verfügbar oder nicht mehr zugänglich",
       noTags: "Keine Tags",
@@ -1454,8 +1453,7 @@ export const spaceMessages = i18n.define({
       reactionTotal: ({ count, emoji }) => `${count} ${count === 1 ? "Reaktion" : "Reaktionen"}, meist ${emoji}`,
       reactionRetry: "Erneut versuchen",
       reactionLimitReached: ({ count }) =>
-        `Ein Eintrag kann bis zu ${count} verschiedene Reaktionen haben. Reagiere mit einer, die schon da ist.`,
-      moreReactionsInItem: ({ count }) => `${count} ${count === 1 ? "weitere Reaktion" : "weitere Reaktionen"}, im Eintrag sichtbar`,
+        `Ein Eintrag kann bis zu ${count} verschiedene Reaktionen haben; reagiere mit einer, die schon da ist.`,
       addCommentFailed: "Der Kommentar konnte nicht hinzugefügt werden",
       deleteCommentFailed: "Der Kommentar konnte nicht gelöscht werden",
       updateCommentFailed: "Der Kommentar konnte nicht aktualisiert werden",

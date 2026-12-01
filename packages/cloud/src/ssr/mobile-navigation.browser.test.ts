@@ -118,6 +118,44 @@ test("390 px: v2 hints wrap in the real phone menu and describe the entry and cl
   }
 }, 20_000);
 
+test("390 px: descriptions span beneath colour and empty status slots while preserving their plain-row widths", async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    await page.route("http://localhost/mobile-navigation", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><html lang="en" data-accessories><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head><body class="k2b-ui"><div id="workspace"></div></body></html>`,
+      }),
+    );
+    await page.goto("http://localhost/mobile-navigation");
+    await page.addScriptTag({ content: harness });
+    await page.getByRole("button", { name: "Open menu", exact: true }).tap();
+    await page.getByRole("link", { name: "Described", exact: true }).waitFor();
+    await settled(page);
+    const sizes = await page.locator("dialog .k2b-navigation__control").evaluateAll((controls) =>
+      controls.map((control) => ({
+        color: control.querySelector(".k2b-navigation__color")!.getBoundingClientRect().width,
+        status: control.querySelector(".k2b-navigation__status")!.getBoundingClientRect().width,
+      })),
+    );
+    expect(sizes).toHaveLength(2);
+    expect(sizes[0]!.color).toBeGreaterThan(0);
+    expect(sizes[0]!.status).toBeGreaterThan(0);
+    expect(sizes[1]).toEqual(sizes[0]);
+    const width = await page.locator("dialog .k2b-navigation__copy small").evaluate((hint) => {
+      const control = hint.closest<HTMLElement>(".k2b-navigation__control")!;
+      const style = getComputedStyle(control);
+      return {
+        actual: hint.getBoundingClientRect().width,
+        expected: control.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight),
+      };
+    });
+    expect(Math.abs(width.actual - width.expected)).toBeLessThanOrEqual(1);
+  } finally {
+    await page.close();
+  }
+}, 20_000);
+
 test("the phone menu uses each app's accent for its active row, switcher icon and current check", async () => {
   const colors: string[] = [];
   for (const accent of ["#eab308", "#008f4c"]) {

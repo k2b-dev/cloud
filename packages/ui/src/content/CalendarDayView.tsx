@@ -11,6 +11,7 @@ import {
   Show,
   untrack,
 } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import { prefersReducedMotion } from "../motion";
 import { brakedScroll, GESTURE_GAP_MS, SETTLE_RADIUS, settleTarget, stopCrossing, stopIndexAt, wheelPixels } from "./calendar-day-scroll";
 import {
@@ -691,7 +692,7 @@ const DaySection = (props: {
       data-selected={selectedDay() ? "true" : undefined}
     >
       <header class="k2b-calendar-days__head">
-        <h2 class="k2b-calendar-days__title" id={headingId}>
+        <Dynamic component={`h${view.props.owner.headingLevel ?? 2}` as const} class="k2b-calendar-days__title" id={headingId}>
           <button
             type="button"
             class="k2b-calendar-days__title-button"
@@ -707,7 +708,7 @@ const DaySection = (props: {
             <span class="k2b-calendar-days__long">{longDay(view, props.dayKey)}</span>
             <span class="k2b-calendar-days__short">{shortDay(view, props.dayKey, true)}</span>
           </button>
-        </h2>
+        </Dynamic>
         <span class="k2b-calendar-days__note" data-cheer={view.cheered() === props.dayKey ? "true" : undefined}>
           <span class="k2b-calendar-days__soon">
             <Show when={soon()}>
@@ -978,9 +979,9 @@ const EmptyRun = (props: { view: TimeView; keys: string[]; onUnfold: (keys: read
       aria-labelledby={headingId}
     >
       <header class="k2b-calendar-days__head">
-        <h2 class="k2b-calendar-days__title" id={headingId}>
+        <Dynamic component={`h${view.props.owner.headingLevel ?? 2}` as const} class="k2b-calendar-days__title" id={headingId}>
           <span class="k2b-calendar-days__run">{title()}</span>
-        </h2>
+        </Dynamic>
         <span class="k2b-calendar-days__note" />
         <For each={props.keys.filter((key) => view.props.owner.dayBadges?.[key])}>
           {(key) => {

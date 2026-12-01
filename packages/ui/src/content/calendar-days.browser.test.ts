@@ -1137,7 +1137,7 @@ describe(`Calendar day and week views in ${browserName}`, () => {
       await page.waitForFunction((selector) => {
         const active = document.activeElement;
         const cell = document.querySelector(selector);
-        return Boolean(cell && active && cell.contains(active) && active.getAttribute("aria-label")?.includes("Call back"));
+        return Boolean(cell && active && cell.contains(active) && active.getAttribute("aria-description")?.includes("Call back"));
       }, fold);
       expect(await chip.evaluate((element) => element.contains(document.activeElement))).toBe(true);
       expect(await chip.getAttribute("tabindex")).toBe("0");

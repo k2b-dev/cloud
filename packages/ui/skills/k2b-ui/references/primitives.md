@@ -475,6 +475,7 @@ quiet beside it, the clear line and 16 px of air above it, no line under it
   key says: `nowIndex(keys, now)` is the index of the first row after now
   (the list's length when all are earlier). Assistive technology hears it as
   an entry "Jetzt, 10:40".
+- `select: { selected, mode: "tint" }`: the row currently chosen for pairing, with the selection tint and `aria-current`, without a checkbox, selection keys or `onChange`.
 - `select: { selected, onChange(selected, { range }), active? }`: the row
   can be chosen (pair it with `StatusRow select` and `selection`). Give it
   to every row that can be chosen, always. A box named by the title stands
@@ -527,7 +528,7 @@ with the quiet line, the column head with the clear one). A column: `title`, `ce
 returning one value or `{ lines: [line, quietLine] }`, `align: "end"` for
 numbers and amounts, `width={{ min, default }}` (exactly that wide, cut text
 never widens it, a grip in the head that a drag or the keys move; it shows while the head is under the pointer or holds the focus, and while dragged; on touch screens it stays, and after a touch on the head it takes a 44 px target; `{ fixed }`: one width, no grip), `wrap` (one text column may take 3
-lines), `drop` (leaves on the phone), `sort` (its head is pressed to sort:
+lines; no two-line maximum prop), `drop` (leaves on the phone), `sort` (its head is pressed to sort:
 `{ href }` to the page sorted so, with `onNavigate` to open it in place, or
 `{ onSort }` for a deed). The phone rows have no heads: a sort given by
 `href` stays in the address there; offer another order on the phone in the
@@ -680,11 +681,15 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
   `open` (a hollow ring: not yet or closed now, "Öffnet Sa. um 10:00"),
   `running` (a blue ring that turns, still for less motion: "Läuft").
   Colour stays for state only; "Pausiert" is `warn` or `open`.
+  `amount="in"` uses text on the surface; `"out"` uses secondary text on n100, both with a control border and direction arrow; supply the sign in the text, for one amount in a head or headline.
   With `status`, `quiet` drops the tinted round: the dot in the colour of
   the state and its word, on the chip's height. A state that asks for
   nothing keeps its word in the ink of the text ("● Aktiv"); `warn` and
   `bad` colour their word too, in 500 ("● Dringend"). Use it for a column of states in a dense table or list, where a
-  chip on every line is too loud.
+  chip on every line is too loud. `amount="in"` / `"out"` is for one
+  amount in a head or headline, never per table row: use a plain tabular
+  number there. Both directions currently share AI plum, with different
+  arrows; there is no direction colour prop.
 - `Progress`: `value`, `of`, `label` ("Arbeitstag 5 von 22"), `status`
   (`warn` almost full, `bad` full: the bar says it in colour too, beside the
   chip or words that say why).
@@ -991,7 +996,9 @@ screens. Compact buttons keep 28 px.
   `search` (`{ label, value, onInput, onKeyDown? }`) stands under the name,
   across the column; `primary` (an `Action`, such as "Neuer Chat") is an
   icon button at the end of the name's row, its label its name and tooltip;
-  pass the same action as `Workspace` `primary`, which floats on the
+  for several create kinds, use a contextual `label`, omit `items`, and
+  change the kind inside the draft rather than before it.
+  Pass the same action as `Workspace` `primary`, which floats on the
   phone. In a `collapsible` Workspace the first `Nav` of the sidebar ends
   that row with the button that hides the sidebar, after `primary`; it is
   not there in the drawer. `list` holds the app's own rows after the groups (a `List` of
@@ -1003,7 +1010,8 @@ screens. Compact buttons keep 28 px.
   search is the phone's page while no pane is open beside it; the title,
   the groups and the foot are then in the platform's menu, and any pane
   that opens (a detail or a page of its own) is the page in its place.
-  A group's `action` is one quiet icon button, or `{ label, items }`: a "…"
+  A group has no description line or worded action. Its `action` is one
+  quiet icon button with its label as tooltip, or `{ label, items }`: a "…"
   with the group's deeds ("Neues Postfach", "Gelöschte Postfächer").
   An item: `label`, `icon`, `href` or `onClick`, `count`, `current`,
   `hint` (a quiet meta line under the label, wrapping in full beneath counts
@@ -1031,8 +1039,11 @@ screens. Compact buttons keep 28 px.
   75 %, red from 90 %); a part of its own, so a sidebar without one loads
   none of it. An item with `items` instead of `icon` and a link folds
   them away ("Mehr" with archive, bin and spam): a chevron in the symbol's
-  place, its entries one level further in, open while one of them is the
-  open one. It remembers nothing; keep what is folded the same on each page.
+  place, its entries one level further in. It starts open for a direct
+  current child and reopens when that child becomes current, but still
+  permits closing and does not check deeper descendants. Keep the active
+  child visible in the mockup and report this gap (look "Long navigation").
+  It remembers nothing; keep what is folded the same on each page.
   A group with `tree` in place of `items` holds places in levels (the
   folders of Files, the pages of a notebook): `tree: navTree({ label, items,
   current?, expanded?, onExpandedChange?, load?, more?, loadMore? })`
@@ -1064,10 +1075,20 @@ screens. Compact buttons keep 28 px.
   focus and hides hands it to the menu tab,
   and a "Mehr" that goes hands it to the last tab. Known: while tabs hide, a
   gap of less than one tab may stand before the menu tab. For a tab that leads
-  to another page, use `endIcon: "arrow-up-right", iconLabel: "opens another page"`:
+  to another page, the design default is `endIcon: "arrow-up-right"` with
+  `iconLabel: "opens another page"`; choose another `endIcon` (such as
+  `"external-link"`) when the arrow already has a domain meaning:
   a symbol in the label's colour after the label and count, also in its menu entry; without
   `iconLabel` it is decorative. The app supplies the words in its language;
-  `icon` keeps its leading place and `href` alone adds nothing.
+  `icon` keeps its leading place and `href` alone adds nothing. The arrow
+  is a skill default to pass explicitly, not an automatic API default.
+  For mixed section and link tabs, group the section views first and links
+  second, with one quiet vertical divider between the groups in the mockup:
+  `Overview · History | Related record ↗ · Source ↗`. Keep one horizontal
+  head and use `href` for links, `onClick` only for an in-place switch.
+  Current gap: `Tabs` accepts only a flat `items: Tab[]`, with no groups or
+  divider entry. Do not invent `groups`, `divider` or a `"separator"` tab,
+  or add wrapper CSS in a port; name the gap for a mockup needing a divider.
 - `StatusRow`: `lead` (the one statement, "7 ungelesen"; cut with "…"
   first where it does not fit, its whole words as a hint on hover),
   `status` (`ok`, `warn`, `bad`: the sign of the state before the lead in

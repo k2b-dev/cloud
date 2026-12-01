@@ -4041,9 +4041,13 @@
   padding: 0 12px 0 6px;
   gap: 8px;
   font: var(--k2-t-lead);
-  background: var(--k2-ai-tint);
-  color: var(--k2-ai);
-  border: 1px solid color-mix(in srgb, var(--k2-ai) 18%, var(--k2-surface));
+  background: var(--k2-surface);
+  color: var(--k2-text);
+  border: 1px solid var(--k2-line-control);
+}
+.k2-ui .k2-chip[data-kind="amount"][data-direction="out"] {
+  background: var(--k2-n100);
+  color: var(--k2-text-2);
 }
 .k2-ui .k2-chip[data-kind="amount"] > .k2-icon {
   width: 20px;

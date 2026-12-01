@@ -5,7 +5,7 @@ section: Work
 order: 130
 description: Shared boards for tasks, events, comments, views, and calendar planning.
 tags: [spaces, tasks, calendar]
-updated: 2026-11-05
+updated: 2026-12-01
 ---
 
 # Spaces
@@ -73,6 +73,18 @@ to the same item are grouped to keep the feed useful.
 
 Use one Space for work that shares a team and access boundary. Create another
 when the audience or lifecycle is different.
+
+## React to an item
+
+Open a task or event to see its reactions below **Properties**. Each emoji
+shows how many people reacted; hover it to see their names. If you can edit
+the item, you can also focus a chip to see names. Press an emoji to add or
+remove your reaction, or choose **Add reaction** to search for another emoji
+in English or German.
+
+An item can have up to 20 different emoji. At that limit, choose an emoji
+already on the item. If saving fails, the reaction returns to its previous
+state and **Try again** repeats the failed change.
 
 ## Check off tasks in the Cloud app
 
@@ -279,11 +291,13 @@ to the series item. Generated occurrences have none; saved overrides have their 
 Kanban cards show no reactions; open the item to see, add, or remove them.
 The item shows all reactions above the comments, with an add button that is
 always visible for people who can edit the item.
-Readers see read-only chips. Generated occurrences show no reactions. Recent
-emoji are stored per browser under `spaces:recent-emoji`. If saving fails, a
+Readers see read-only chips. Generated occurrences show no reactions. If saving fails, a
 toast offers **Try again** to repeat the failed action. When the item already has
 20 different emoji, a new one is not sent; the toast says to react with one that is
 already there and offers no **Try again**.
+
+For a claimed task, **Claimed** shows the claimant's avatar and name, followed by
+**since** and the claim time in your time zone, or the date for an earlier day.
 
 Item reads include `reactions`: each summary has an `emoji`, `count`, `own`, and
 up to three other `people` in reaction order. Responses to other item changes

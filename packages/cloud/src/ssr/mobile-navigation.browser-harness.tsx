@@ -38,22 +38,31 @@ render(() => {
   const navigation = createNavigation({
     // `<html data-folds>`: a mailbox with its folders, among them a fold without a symbol ("Mehr")
     items: () =>
-      document.documentElement.dataset.folds === undefined
-        ? [{ id: "notes", label: "Notes", href: "#notes", active: true }]
-        : [
-            {
-              id: "box",
-              label: "Kontakt",
-              icon: "ti ti-mail",
-              href: "#box",
-              disclosure: false,
-              children: [
-                { id: "inbox", label: "Posteingang", icon: "ti ti-inbox", href: "#inbox", active: true },
-                { id: "more", label: "Mehr", children: [{ id: "spam", label: "Spam", icon: "ti ti-alert-octagon", href: "#spam" }] },
-                { id: "suppliers", label: "Lieferanten", icon: "ti ti-folder", href: "#suppliers" },
-              ],
-            },
-          ],
+      document.documentElement.dataset.accessories !== undefined
+        ? ["Plain", "Described"].map((label) => ({
+            id: label,
+            label,
+            href: `#${label}`,
+            color: "#008f4c",
+            status: null,
+            description: label === "Described" ? "An explanation spanning beneath the colour dot and reserved status slot." : undefined,
+          }))
+        : document.documentElement.dataset.folds === undefined
+          ? [{ id: "notes", label: "Notes", href: "#notes", active: true }]
+          : [
+              {
+                id: "box",
+                label: "Kontakt",
+                icon: "ti ti-mail",
+                href: "#box",
+                disclosure: false,
+                children: [
+                  { id: "inbox", label: "Posteingang", icon: "ti ti-inbox", href: "#inbox", active: true },
+                  { id: "more", label: "Mehr", children: [{ id: "spam", label: "Spam", icon: "ti ti-alert-octagon", href: "#spam" }] },
+                  { id: "suppliers", label: "Lieferanten", icon: "ti ti-folder", href: "#suppliers" },
+                ],
+              },
+            ],
     switcher: () => ({
       currentId: "work",
       label: "Work",
