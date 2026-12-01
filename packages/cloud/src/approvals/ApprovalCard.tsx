@@ -137,7 +137,7 @@ export function ApprovalCard(props: ApprovalCardProps): JSX.Element {
       sentence={open() ? (editing() ? intent(props.card) : props.card.question) : resultSentence()}
       reason={
         open()
-          ? { text: [reason().text, ...meta().map((fact) => fact.text)].join(" · ") }
+          ? { text: reason().text }
           : {
               text: (
                 <>
@@ -196,6 +196,7 @@ export function ApprovalCard(props: ApprovalCardProps): JSX.Element {
       detailsPlacement="quiet"
       secondary={open() ? { label: props.card.decline, onSelect: props.onDecline } : undefined}
       meta={editing() ? [] : meta()}
+      expires={open() && !editing() ? meta()[0]?.text : undefined}
       confirm={
         !open()
           ? currentLine()?.action
