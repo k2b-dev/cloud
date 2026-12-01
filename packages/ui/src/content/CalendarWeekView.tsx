@@ -26,6 +26,7 @@ import {
   dayMinuteAt,
   dayY,
   dayYTerms,
+  isoWeek,
   markerLanes,
   termsCss,
 } from "./calendar-days";
@@ -1299,15 +1300,6 @@ const WeekColumn = (props: {
       </Show>
     </div>
   );
-};
-
-/** ISO week number of a day key. */
-const isoWeek = (key: string) => {
-  const date = new Date(`${key}T00:00:00Z`);
-  const day = date.getUTCDay() || 7;
-  date.setUTCDate(date.getUTCDate() + 4 - day);
-  const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
-  return Math.ceil(((date.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7);
 };
 
 /** The day at a torn end of a bar, with its month when it lies in another month than the shown week. */
