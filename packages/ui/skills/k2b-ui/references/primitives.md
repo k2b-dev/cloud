@@ -240,7 +240,7 @@ cuts, from its start, until the fold takes over.
 A block of free height with one line below. `tone`: `note`, `ai`, `yours`,
 `bad`, `warn`, `app` (the app's tint, for the one statement that belongs to
 it, such as a hero without a picture above it) (meaning only). Holds `Text`, `Row`, `Prose`, `Tiles`,
-fields. A message in a thread is one `Band`. `print`: the band alone prints,
+fields. An email message in a reader is one `Band`; chat bubbles follow `conversations.tsx`. `print`: the band alone prints,
 without the page around it and without a script, such as a legal text.
 
 ### Cells and Cells.Cell
@@ -1263,6 +1263,19 @@ For a button whose only deed is its menu, use `Menu` with words or an
   its sign with `mark` (`icon`, `color`: a 32 px `Mark` before the title)
   and one quiet line of facts under the title with `meta`
   ("werkstatt.sqlite · 24 MB"); the head grows with them.
+  **Alternatives:** one primary path, chosen by default. When an alternative
+  changes which fields are needed (assign, rebook, close with a reason), put
+  a `Choice` at the top of the children, before those fields: `name`,
+  `label`, `options={[{ value: "assign", label: "Zuweisen" }, …]}`,
+  `value` and `onChange`. Render the fields for that value and name the
+  footer's one primary after the chosen action; preserve entered values
+  when switching back. A role or another value within the same form is
+  still an ordinary field, as in `dialogs.tsx`.
+  When an alternative uses the same fields (save, save and close), keep
+  the primary visible and put the alternatives in a quiet `Menu` in
+  `foot`, before the primary: `label="Weitere Aktionen"`, `variant="ghost"`,
+  `items={[{ label: "Speichern und schließen", onClick: … }]}`.
+  Never tabs inside a dialog: these are ways to finish one task, not views.
 - `SearchDialog`: the frame of a search over everything, such as an
   application's global search: `label` (its name; it has no head),
   `open`, `onOpenChange`, children (the search lays itself out and fills

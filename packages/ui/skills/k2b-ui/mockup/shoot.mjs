@@ -5,7 +5,8 @@
 // label=hash (`01-list=default`) names its images by the label, for numbered frames in a review gallery.
 // Needs Playwright with Chromium, pinned so every agent sees the same rendering
 // (`npm i -D playwright@1.65.1 && npx playwright install chromium`). It stops when a font did not load and warns
-// when lines have no rhythm, row type drifts, nav names repeat, table rows have amount chips or phone heads stack. Writes
+// when lines have no rhythm, row type drifts, nav names repeat, table rows have amount chips, phone heads stack,
+// threads open away from their newest entry or a floating primary covers an open sheet/dialog. Writes
 // <name>-<state>-<theme>-<width>.png (or <label>-<theme>-<width>.png), the naming a review gallery groups by theme and
 // width.
 import { mkdirSync } from "node:fs";
@@ -63,6 +64,66 @@ try {
           failed = true;
           continue;
         }
+        // Mockup roles, not library APIs; see references/mockups.md. Inspect initial positions after fonts have
+        // loaded, before the measurement probes can change the DOM. All findings stay non-fatal.
+        const threadAndOverlays = await page.evaluate(() => {
+          const findings = [];
+          const visible = (element) =>
+            element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && element.getAttribute("aria-hidden") !== "true";
+          const threadMark = '[data-v2="Thread"], [data-v2^="Thread "]';
+          const scrollMark = '[data-v2="Thread.Scroll"], [data-v2^="Thread.Scroll "]';
+          const threads = [
+            ...document.querySelectorAll(threadMark),
+            ...[...document.querySelectorAll(scrollMark)].filter((element) => !element.closest(threadMark)),
+          ];
+          for (const thread of threads) {
+            const scroll = thread.querySelector(scrollMark) ?? thread;
+            if (!visible(scroll) || !scroll.clientHeight) continue;
+            const reverse = getComputedStyle(scroll).flexDirection === "column-reverse";
+            const distance = reverse ? Math.abs(scroll.scrollTop) : scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop;
+            const newest = [...scroll.querySelectorAll('[data-v2="Thread.Entry"], [data-v2^="Thread.Entry "]')].at(-1);
+            const frame = scroll.getBoundingClientRect();
+            const entry = newest?.getBoundingClientRect();
+            const bottom = frame.top + scroll.clientTop + scroll.clientHeight - Number.parseFloat(getComputedStyle(scroll).paddingBottom);
+            const newestAtBottom =
+              newest &&
+              visible(newest) &&
+              entry.top >= frame.top + scroll.clientTop - 2 &&
+              entry.left >= frame.left - 2 &&
+              entry.right <= frame.right + 2 &&
+              Math.abs(entry.bottom - bottom) <= 2;
+            if (distance > 2 && !newestAtBottom)
+              findings.push(
+                `thread: opens away from the newest entry (${distance.toFixed(1)} px from bottom); open at the bottom and follow arrivals unless the reader scrolls up`,
+              );
+          }
+          const surfaces = [...document.querySelectorAll('[data-v2^="Sheet"], [data-v2^="Dialog"], dialog[open]')].filter(visible);
+          for (const action of document.querySelectorAll('[data-v2*="primary"], .fab, [data-v2="FAB"]')) {
+            if (!visible(action)) continue;
+            const style = getComputedStyle(action);
+            if (!["fixed", "absolute"].includes(style.position)) continue;
+            const a = action.getBoundingClientRect();
+            if (!a.width || !a.height) continue;
+            if (
+              surfaces.some((surface) => {
+                // A dialog's own footer action belongs to it; this guard concerns floating actions from the page.
+                if (surface.contains(action)) return false;
+                const b = surface.getBoundingClientRect();
+                return (
+                  b.width &&
+                  b.height &&
+                  Math.min(a.right, b.right) > Math.max(a.left, b.left) &&
+                  Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top)
+                );
+              })
+            )
+              findings.push(
+                "floating action: overlaps an open sheet or dialog; hide or move the page's floating action while that surface is open",
+              );
+          }
+          return findings;
+        });
+        for (const finding of threadAndOverlays) console.warn(`${label} ${width}: ${finding}`);
         // rhythm (references/gold.md, point 6): in a list, the group heads (marked data-v2="ListGroup") must part with a
         // visibly stronger line than its rows (data-v2="Row"), text-edge ratios and equal head heights. Colours go through a
         // canvas, composited on the list's surface, so oklab(), color() and alpha count as they are seen.

@@ -62,6 +62,45 @@ afterAll(async () => {
 });
 
 describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
+  for (const width of [1440, 390])
+    test(`conversation follows new entries unless the reader scrolls up at ${width} px`, async () => {
+      const { page, errors } = await open(width, { name: "conversations.tsx" });
+      try {
+        const history = page.locator('[data-v2="Thread"]');
+        const position = () => history.evaluate((element) => element.scrollTop);
+        expect(Math.abs(await position())).toBeLessThanOrEqual(2);
+        expect(await history.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+        const append = async (text: string) => {
+          await page.getByRole("textbox", { name: "Antwort", exact: true }).fill(text);
+          await page.getByRole("button", { name: "Senden", exact: true }).click();
+          await settled(page);
+          expect(await history.getByText(text, { exact: true }).count()).toBe(1);
+        };
+        await append("Die Korrektur ist angefragt.");
+        expect(Math.abs(await position())).toBeLessThanOrEqual(2);
+        await history.evaluate((element) => {
+          element.scrollTop = -200;
+        });
+        await settled(page);
+        const first = history.locator('[data-v2="Thread.Entry"]').first();
+        const before = await first.evaluate((element) => element.getBoundingClientRect().top);
+        await append("Eine weitere Nachricht trifft ein, während du den Verlauf liest.");
+        expect(await position()).toBeLessThan(-2);
+        expect(Math.abs((await first.evaluate((element) => element.getBoundingClientRect().top)) - before)).toBeLessThanOrEqual(2);
+        await history.evaluate((element) => {
+          element.scrollTop = 0;
+        });
+        await settled(page);
+        await append("Die Rechnung ist jetzt korrigiert.");
+        expect(Math.abs(await position())).toBeLessThanOrEqual(2);
+        const composer = await page.getByRole("textbox", { name: "Antwort", exact: true }).boundingBox();
+        const box = await history.boundingBox();
+        expect(composer && box && composer.y >= box.y + box.height).toBe(true);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
   test("the bundle knows every recipe", () => {
     expect(Object.keys(listed).sort()).toEqual(files);
   });
