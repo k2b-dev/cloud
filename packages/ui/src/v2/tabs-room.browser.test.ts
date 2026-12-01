@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Locator } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-tabs-room.client";
 import { measureV2Layout } from "./testing";
@@ -140,7 +140,7 @@ for (const width of [1440, 390])
           expect(await decorative.locator('.ti-star[aria-hidden="true"]').count()).toBe(1);
           expect(await decorative.locator(".k2-hidden-text").count()).toBe(0);
           await expectEndColour(decorative);
-          await decorative.hover();
+          await hoverInPlace(decorative);
           await settled(page);
           await expectEndColour(decorative);
           await decorative.focus();
