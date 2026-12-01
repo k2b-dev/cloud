@@ -39,8 +39,7 @@ export const maintenanceNoticeMessages = i18n.define({
         `${name ?? "Diese App"} wird gerade aktualisiert. Das geht wieder, sobald die Aktualisierung abgeschlossen ist.`,
       appUpdated: "Aktualisierung abgeschlossen",
       appDown: ({ name }: Name) => `${name ?? "Diese App"} ist gerade nicht erreichbar`,
-      appDownKeeps: ({ name }: Name) =>
-        `Speichern ist möglich, sobald ${name ?? "diese App"} verfügbar ist.`,
+      appDownKeeps: ({ name }: Name) => `Speichern ist möglich, sobald ${name ?? "diese App"} verfügbar ist.`,
       appDownBlocked: ({ name }: Name) =>
         `${name ?? "Diese App"} ist gerade nicht erreichbar. Das geht wieder, sobald ${name ?? "diese App"} verfügbar ist.`,
       appBack: ({ name }: Name) => `${name ?? "Diese App"} ist verfügbar`,

@@ -41,10 +41,7 @@ const notice = (page: Page) => page.locator("[data-k2b-toast]:not([data-closing]
 /** What each state says, in the order of the approved mockup; the bypass notice follows the decision of section 5. */
 const expected: Record<MaintenanceNoticeScenario, string[]> = {
   vorher: [],
-  "app-updating": [
-    "Mail wird gerade aktualisiert",
-    "Speichern ist nach der Aktualisierung möglich.",
-  ],
+  "app-updating": ["Mail wird gerade aktualisiert", "Speichern ist nach der Aktualisierung möglich."],
   maintenance: ["Wartungsmodus aktiv", "Speichern ist nach der Wartung möglich."],
   done: ["Aktualisierung abgeschlossen", "Du kannst jetzt wieder speichern."],
   "bypass-admin": ["Wartungsmodus aktiv", "Nur du siehst die Cloud.", "Wartung beenden"],

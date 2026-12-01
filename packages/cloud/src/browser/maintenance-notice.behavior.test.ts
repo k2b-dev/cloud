@@ -130,7 +130,7 @@ else {
     const read = window.fetch("/api/mail/threads");
     await Bun.sleep(5);
     expect(notices()[0]).toContain("Mail wird gerade aktualisiert");
-    expect(notices()[0]).toContain("Speichern und Senden ist nach der Aktualisierung möglich.");
+    expect(notices()[0]).toContain("Speichern ist nach der Aktualisierung möglich.");
     const removed = await window.fetch("/api/mail/threads/t1", { method: "DELETE" });
     expect(await removed.json()).toMatchObject({
       code: "app_unavailable",
