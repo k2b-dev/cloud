@@ -20,6 +20,8 @@ Sources of Pulse: two-line rows, the open one tinted, its detail beside the list
 
 <Example recipe="list-detail" height="560" default="Open" />
 
+`Row select={{ selected, mode: "tint" }}` marks the row currently chosen for pairing with the selection tint and `aria-current`, without a checkbox or selection keys; the application owns changing the choice.
+
 ## Folders as a tree
 
 Files with its folder tree: the sidebar's `Nav` group takes a `tree`, the table takes `tree` for rows in levels. The open folder comes from the address, so the way to it stands open on the server's page. The arrow, or Right and Left, folds a folder without opening it; a press on its name opens it. Load only what opens: a folder loads its children the first time it opens (`load`), a level with thousands of entries ends in "Weitere laden", and a folder that failed to load shows a red mark until opening it again works.
