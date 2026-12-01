@@ -159,7 +159,8 @@ export default function FieldsScreen(props: FieldsScreenProps) {
     // A new field gets its lasting id when it is saved; its editor closes rather than point to the draft's id.
     if (open() && !saved.config.fields.some((field) => field.id === open())) go(undefined);
     const made = saved.config.schemaVersion;
-    toast(t().versionSaved({ version: made }), { status: "ok", undo: () => void restoreTo(made) });
+    // Undoing a change brings the whole base back, so it asks first, as the button in Versionen does.
+    toast(t().versionSaved({ version: made }), { status: "ok", undo: () => void restore(made) });
   };
   const addInstead = () => {
     const retype = pending()?.changes.find((change) => change.kind === "type");

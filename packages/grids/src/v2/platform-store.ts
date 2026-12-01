@@ -18,8 +18,17 @@ type Database = Awaited<ReturnType<ReturnType<typeof connectRsql>["database"]>>;
  */
 const backupOf = (id: string, version: string) => `${id}:backup:${version}`;
 
-/** The rsql object of a base at `generation`: the base id itself for the first, `<id>:g<N>` after N restores. */
-export const objectOf = (id: string, generation: number) => (generation === 0 ? id : `${id}:g${generation}`);
+/**
+ * The object a restore attempt builds for generation `generation`: unique per attempt, so an attempt that lost its
+ * lock can never overwrite or remove what another one built. The directory names the one that won.
+ */
+export const attemptObject = (id: string, generation: number, token: string) => `${id}:g${generation}.${token}`;
+
+/** The generation an object of base `id` belongs to: 0 for the base id and its backups, N for `<id>:g<N>.…` and its backups. */
+export const generationIn = (id: string, name: string) => {
+  const built = /^:g(\d+)\./.exec(name.slice(id.length));
+  return built ? Number(built[1]) : 0;
+};
 
 /** Transport failures (unreachable, timeout, response over budget) become one Grids code; nothing hangs or leaks. */
 const transport = async <T>(work: () => Promise<T>): Promise<T> => {
@@ -114,18 +123,19 @@ export class PlatformHost implements Host {
    */
   async cleanBackups(
     id: string,
-    generation: number,
+    now: () => Promise<{ generation: number; object: string }>,
     opts: { limit?: number; signal?: AbortSignal; paused?: () => Promise<void> } = {},
   ): Promise<void> {
     const limit = opts.limit ?? 20;
-    const current = objectOf(id, generation);
-    const keep = new Set([current, await currentBackup(await this.open(current, opts.signal))]);
+    const listed = [id, ...(await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).objects(`${id}:`, { limit: 200, signal: opts.signal })))];
     await opts.paused?.();
-    const listed = await transport(() =>
-      connectRsql(GRIDS_RSQL_BUDGETS).objects(`${id}:`, { limit: limit + keep.size, signal: opts.signal }),
-    );
-    // The first generation is the base id itself, outside the listing; once the base moved on it is a copy too.
-    const stale = [...(generation > 0 ? [id] : []), ...listed].filter((name) => !keep.has(name)).slice(0, limit);
+    // Right before removing anything: the base as the directory names it now, never an older view. Generations only
+    // grow, so a copy of a generation newer than the current one (a restore building it) is never removed.
+    const current = await now();
+    const keep = await currentBackup(await this.open(current.object, opts.signal));
+    const stale = listed
+      .filter((name) => name !== current.object && name !== keep && generationIn(id, name) <= current.generation)
+      .slice(0, limit);
     for (const name of stale) {
       opts.signal?.throwIfAborted();
       await this.remove(name, { backup: false, signal: opts.signal });
@@ -133,14 +143,12 @@ export class PlatformHost implements Host {
   }
 
   /**
-   * Builds generation `generation + 1` of a base from the backup its current generation names; answers its object.
-   * Nothing changes for anyone until the directory switches to it: the current generation stays as it is and takes
-   * writes, and a copy left by a restore that stopped goes with the next cleanup.
+   * Builds the object `next` from the backup the object `from` names; answers it. Nothing changes for anyone until
+   * the directory switches to it: `from` stays as it is and takes writes.
    */
-  async nextGeneration(id: string, generation: number): Promise<string> {
-    const slot = await currentBackup(await this.open(objectOf(id, generation)));
+  async nextGeneration(from: string, next: string): Promise<string> {
+    const slot = await currentBackup(await this.open(from));
     if (!slot) throw new GridsDbError("the base has no backup", "no_backup");
-    const next = objectOf(id, generation + 1);
     await this.copy(slot, next);
     return next;
   }
