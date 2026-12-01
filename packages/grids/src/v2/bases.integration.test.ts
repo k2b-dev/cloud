@@ -488,4 +488,31 @@ describe("Grids v2 base directory", () => {
     expect(after.ok && after.data.tables.map((t) => t.label)).toEqual(["Kunden"]);
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
   });
+  baseTest("every change cleans copies best effort; a copy that cannot go keeps the base until it can", async () => {
+    const created = await createBase({ name: "Aufräumen" }, anna.caller);
+    if (!created.ok) throw new Error(created.error.message);
+    const id = created.data.id;
+    const host = new PlatformHost(async () => 1_048_576);
+    const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
+      if (!result.ok) throw new Error(result.error.message);
+      return result.data;
+    };
+    const name = { id: "name", name: "Name", type: "text" as const };
+    const note = { id: "notiz", name: "Notiz", type: "text" as const };
+    let version = must(await addTable(id, { version: created.data.schemaVersion, name: "Kunden" }, anna.caller)).schemaVersion;
+    version = must(await changeFields(id, "kunden", { version, fields: [name, note] }, anna.caller)).schemaVersion;
+    version = must(await changeFields(id, "kunden", { version, fields: [name] }, anna.caller)).schemaVersion;
+    // A copy the platform knows but cannot reach: it stays, and nothing about the change fails.
+    await sql`INSERT INTO rsql.namespaces(app_id, object_id, namespace, server_url)
+      VALUES ('grids', ${`${id}:backup:unreachable`}, ${`unreachable_${id.slice(0, 8)}`}, 'http://elsewhere.test')`;
+    version = must(await changeFields(id, "kunden", { version, fields: [name, note] }, anna.caller)).schemaVersion;
+    expect((await host.copies(id)).sort()).toEqual([`${id}:backup:unreachable`, `${id}:backup:v${version - 1}`].sort());
+    // Deleting the base cannot remove it either: the base stays, ready for another try.
+    const blocked = await deleteBase(id, anna.caller);
+    expect(blocked.ok ? 200 : blocked.error.status).toBe(503);
+    expect((await getBase(id, anna.caller)).ok).toBe(true);
+    await sql`DELETE FROM rsql.namespaces WHERE app_id = 'grids' AND object_id = ${`${id}:backup:unreachable`}`;
+    expect((await deleteBase(id, anna.caller)).ok).toBe(true);
+    expect(await host.copies(id)).toEqual([]);
+  });
 });

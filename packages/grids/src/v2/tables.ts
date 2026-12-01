@@ -7,7 +7,7 @@ import { applySchema, previewSchema, type SchemaPreview, type SchemaStep, schema
 import { GridsDbError } from "../engine/store";
 import type { Field as UiField } from "../frontend/v2/model";
 import { type BaseCaller, basePermission } from "./access";
-import { openBase, openEngine } from "./bases";
+import { cleanBaseBackups, openBase, openEngine } from "./bases";
 import { actorIdOf, people, type V2Person } from "./people";
 import { baseBytes } from "./platform-store";
 import { fieldsOfTable, identifierOf, type MapIssue, withTableFields } from "./schema-map";
@@ -143,6 +143,7 @@ export const previewFields = async (
 
 /** One schema change of the whole base; Manage is required. A destructive change takes the base's backup first. */
 async function change(baseId: string, caller: BaseCaller, version: number, next: (schema: BaseSchema) => Result<BaseSchema>) {
+  let attempted = false;
   try {
     return await sql.begin(async (tx): Promise<Result<GridsBase>> => {
       // As for every grant: the caller's standing is locked first, then the base; Manage is checked under both, so a
@@ -158,11 +159,15 @@ async function change(baseId: string, caller: BaseCaller, version: number, next:
       if (base.schema.version !== version) return refused(new GridsDbError("changed", "changed"));
       const schema = next(base.schema);
       if (!schema.ok) return schema;
+      attempted = true;
       await applySchema(base, engineActor(caller), schema.data, { expectVersion: version, backupName: `v${version + 1}` });
       return ok(base);
     });
   } catch (error) {
     return refused(error);
+  } finally {
+    // Whatever came of it, every change (also one that removed nothing) leaves the base with one backup.
+    if (attempted) await cleanBaseBackups(baseId);
   }
 }
 
