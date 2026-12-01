@@ -742,11 +742,26 @@ reactions to a comment or message, a framed round chip per emoji with its
 count, pressed (app tint) where the reader reacted; `label` on a reaction
 says who reacted (its hint). A press calls `onToggle(key)`; the app adds or
 takes back the reader's own and passes the new list; the chip keeps its
-place and the focus. `add: { label, choices, onPick }` puts a "+" that
-offers a few emoji in a panel (it closes on a pick); `add: { label, onOpen }`
-opens the app's own picker at the "+" instead (a full emoji picker). Without
-`onToggle` the chips are no controls. In a column the group stands on the
-text edge.
+place and the focus. `add: { onPick }` opens the searchable emoji picker,
+a popover on a wide screen and a sheet on the phone. Its `label` is optional
+and defaults to "Add reaction" in the inherited locale. `add: { label,
+choices, onPick }` offers a short list instead; `add: { label, onOpen }`
+opens the app's own picker at the button. A pick closes the built-in panel
+and calls `onPick(emoji)`. The app owns counts, distinct-emoji limits and
+save errors; at a limit, allow existing emoji and reject new ones in that
+callback. Without `onToggle` the chips are no controls. In a column the
+group stands on the text edge. Touch controls take 44 px without overlapping.
+
+### EmojiPicker
+
+`EmojiPicker onPick` is a labelled search and an emoji grid for a v2
+`Popover` or `Dialog`. Mount it only while open: it loads the shared emoji
+data then, with visible loading, no matches, and failure with retry. Search
+matches English and German names, keywords and shortcodes. Enter in search
+picks the first match. Arrow Down from
+search enters the grid, arrows move by cell or row, Enter picks, and typing
+returns to search. The containing overlay owns Escape and focus return;
+close it in `onPick(emoji)` when the pick completes the task.
 
 ### PaneName
 

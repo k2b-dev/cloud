@@ -1,7 +1,9 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { Button } from "./button";
+import { EmojiPicker } from "./emoji-picker";
 import { Chip } from "./marks";
 import { Popover } from "./popover";
+import { useReactionMessages } from "./reaction-messages";
 
 /** One kind of reaction to a thing: its emoji, how many reacted so, and whether the reader is one of them. */
 export type Reaction = {
@@ -15,12 +17,12 @@ export type Reaction = {
   label?: string;
 };
 
-/** "+": a few emoji to choose from in a small panel … */
+/** "+": the searchable emoji picker, or a few choices supplied by the application. */
 export type ReactionChoices = {
-  /** The name of the "+", such as "Reaktion hinzufügen". */
-  label: string;
-  /** The emoji offered, such as the ones the reader used last. */
-  choices: readonly string[];
+  /** The name of the "+"; defaults to "Add reaction" in the inherited locale. */
+  label?: string;
+  /** A short list instead of the searchable picker, such as the emoji the reader used last. */
+  choices?: readonly string[];
   /** Called with the emoji chosen; the panel closes. */
   onPick: (emoji: string) => void;
 };
@@ -44,10 +46,11 @@ export type ReactionsProps = {
 
 /**
  * Reactions to a thing (a comment, a message): a chip per emoji with its count, pressed where the reader reacted, and a
- * "+" chip for a new one. The chips wrap in a narrow place; a count keeps its width as it changes. A press toggles the
+ * "+" chip for a new one. The chips wrap in a narrow place; counts use tabular figures. A press toggles the
  * reader's own reaction; the app adds or removes it and passes the new list.
  */
 export const Reactions = (props: ReactionsProps) => {
+  const t = useReactionMessages();
   const [open, setOpen] = createSignal(false);
   // the chips follow the reactions by key, so a new count keeps the chip (and the focus on it) in place
   const byKey = createMemo(() => new Map(props.reactions.map((reaction) => [reaction.key, reaction])));
@@ -80,25 +83,42 @@ export const Reactions = (props: ReactionsProps) => {
           ) : (
             <Popover
               icon="mood-plus"
-              label={given.label}
+              label={given.label ?? t().add}
+              title={given.choices ? undefined : t().emoji}
               open={open()}
               onOpenChange={setOpen}
               content={
-                <div class="k2-reaction-choices">
-                  <For each={given.choices}>
-                    {(emoji) => (
-                      <Button
-                        variant="ghost"
-                        onClick={() => {
+                <Show
+                  when={given.choices}
+                  fallback={
+                    <Show when={open()}>
+                      <EmojiPicker
+                        onPick={(emoji) => {
                           setOpen(false);
                           given.onPick(emoji);
                         }}
-                      >
-                        {emoji}
-                      </Button>
-                    )}
-                  </For>
-                </div>
+                      />
+                    </Show>
+                  }
+                >
+                  {(choices) => (
+                    <div class="k2-reaction-choices">
+                      <For each={choices()}>
+                        {(emoji) => (
+                          <Button
+                            variant="ghost"
+                            onClick={() => {
+                              setOpen(false);
+                              given.onPick(emoji);
+                            }}
+                          >
+                            {emoji}
+                          </Button>
+                        )}
+                      </For>
+                    </div>
+                  )}
+                </Show>
               }
             />
           );

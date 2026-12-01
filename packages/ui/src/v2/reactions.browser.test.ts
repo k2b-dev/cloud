@@ -1,46 +1,17 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import type { Browser, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
-import { bundleV2Entry } from "../../test/v2-bundle";
-import type {} from "../../test/v2-reactions.client";
+import type { Page, Route } from "playwright";
+import { launchHookMs, settled } from "../../test/browser";
+import { reactionsBrowser } from "../../test/v2-reactions-browser";
 import { measureV2Layout } from "./testing";
 
-// Reactions under a comment (test/v2-reactions.client.tsx): a chip per emoji with its count, pressed where the reader
-// reacted; a press toggles their own and keeps the focus on the chip; "+" offers a few emoji in a panel that closes on
-// a pick, or opens the app's own picker at the "+"; reactions without `onToggle` are no controls.
-
-const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
-const testCss =
-  "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }";
-
-let browser: Browser;
-let client: string;
+let harness: Awaited<ReturnType<typeof reactionsBrowser>>;
 beforeAll(async () => {
-  [client, browser] = await Promise.all([bundleV2Entry("v2-reactions.client.tsx", "dom"), launchBrowser()]);
+  harness = await reactionsBrowser();
 }, launchHookMs);
 afterAll(async () => {
-  await browser?.close();
+  await harness?.close();
 });
-
-const withPage = async (width: number, run: (page: Page) => Promise<void>) => {
-  const page = await browser.newPage({ viewport: { width, height: 900 } });
-  page.setDefaultTimeout(2000);
-  const errors = pageErrors(page);
-  try {
-    await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
-    );
-    await page.addScriptTag({ content: client });
-    await page.waitForFunction(() => window.__k2Mounted === true);
-    await settled(page);
-    await run(page);
-    expect(errors).toEqual([]);
-  } finally {
-    await page.close();
-  }
-};
+const withPage = (width: number, run: (page: Page) => Promise<void>) => harness.withPage(width, run);
 
 const log = (page: Page) => page.evaluate(() => window.__k2ReactionLog);
 const group = (page: Page) => page.getByRole("group", { name: "Reaktionen", exact: true });
@@ -51,13 +22,13 @@ for (const width of [1440, 1024, 390])
       const chips = () => group(page).locator(".k2-chip");
       const read = () => chips().evaluateAll((all) => all.map((chip) => `${chip.textContent} ${chip.getAttribute("aria-pressed")}`));
       expect(await read()).toEqual(["👍3 true", "🎉1 false", "👀12 false"]);
-      // the chips and the "+" are controls of one height (28 px), on one line here
+      // the chips and the "+" are controls of one height (28 px, 44 px on touch), on one line here
       const boxes = await group(page)
         .locator(":scope > :is(.k2-chip, .k2-btn)")
         .evaluateAll((all) =>
           all.map((part) => [Math.round(part.getBoundingClientRect().height), Math.round(part.getBoundingClientRect().top)]),
         );
-      expect(new Set(boxes.map(([height]) => height))).toEqual(new Set([28]));
+      expect(new Set(boxes.map(([height]) => height))).toEqual(new Set([width < 768 ? 44 : 28]));
       expect(new Set(boxes.map(([, top]) => top)).size).toBe(1);
       // the first chip stands on the text edge of its column, as the comment above it
       const edges = await page.evaluate(() => {
@@ -77,12 +48,13 @@ for (const width of [1440, 1024, 390])
       expect(await read()).toEqual(["👍2 false", "🎉1 false", "👀12 false"]);
       expect(await thumbs.evaluate((chip) => chip === document.activeElement)).toBe(true);
 
-      // + offers six emoji; a pick adds it and closes the panel
+      // + searches the shared dataset; a pick adds the emoji and closes the panel
       await group(page).getByRole("button", { name: "Reaktion hinzufügen" }).click();
-      await page.getByRole("button", { name: "🙏", exact: true }).click();
+      await page.getByRole("searchbox", { name: "Emoji suchen" }).fill("folded_hands");
+      await page.getByRole("gridcell").first().click();
       await settled(page);
       expect(await read()).toEqual(["👍2 false", "🎉1 false", "👀12 false", "🙏1 true"]);
-      expect(await page.getByRole("button", { name: "😄", exact: true }).count()).toBe(0);
+      expect(await page.getByRole("grid").count()).toBe(0);
       expect(await log(page)).toEqual(["toggle:👍", "pick:🙏"]);
     });
   }, 20_000);
@@ -95,4 +67,204 @@ test("an app's own picker opens at the +, and reactions without onToggle are no 
     expect(await read.getByRole("button").count()).toBe(0);
     expect(await read.locator(".k2-chip").textContent()).toBe("❤️5");
   });
+});
+
+const add = (page: Page) => group(page).getByRole("button", { name: "Reaktion hinzufügen" });
+const search = (page: Page) => page.getByRole("searchbox", { name: "Emoji suchen" });
+const focused = (page: Page) => page.evaluate(() => document.activeElement?.textContent);
+
+for (const width of [1440, 390]) {
+  test(`${width} px: keyboard grid, typing, filtering, Enter and Escape with focus return`, async () => {
+    await withPage(width, async (page) => {
+      await add(page).focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("gridcell").first().waitFor();
+      expect(await search(page).evaluate((element) => element === document.activeElement)).toBe(true);
+      expect(await page.locator(".k2-pop").getAttribute("data-presentation")).toBe(width < 768 ? "sheet" : "popover");
+      const emoji = await page.getByRole("gridcell").evaluateAll((cells) => cells.slice(0, 10).map((cell) => cell.textContent));
+      await page.keyboard.press("ArrowDown");
+      expect(await focused(page)).toBe(emoji[0]);
+      await page.keyboard.press("ArrowRight");
+      expect(await focused(page)).toBe(emoji[1]);
+      await page.keyboard.press("ArrowDown");
+      expect(await focused(page)).toBe(emoji[9]);
+      await page.keyboard.press("ArrowUp");
+      await page.keyboard.press("ArrowLeft");
+      expect(await focused(page)).toBe(emoji[0]);
+      await page.keyboard.type("tada");
+      expect(await search(page).inputValue()).toBe("tada");
+      expect(await page.getByRole("gridcell").first().textContent()).toBe("🎉");
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Enter");
+      await page.getByRole("grid").waitFor({ state: "hidden" });
+      expect(await log(page)).toEqual(["pick:🎉", "toggle:🎉"]);
+      expect(await add(page).evaluate((element) => element === document.activeElement)).toBe(true);
+      await add(page).click();
+      await search(page).fill("unfindable_emoji_xyz");
+      await page.getByRole("status").filter({ hasText: "Keine Emoji gefunden." }).waitFor();
+      await search(page).fill("Daumen hoch");
+      expect(await page.getByRole("gridcell").first().textContent()).toBe("👍");
+      await page.keyboard.press("Enter");
+      await search(page).waitFor({ state: "hidden" });
+      expect(await group(page).locator(".k2-chip").first().textContent()).toBe("👍3");
+      await add(page).click();
+      await search(page).fill("herz");
+      // Escape closes even a non-empty search and returns to the exact trigger.
+      await page.keyboard.press("Escape");
+      await search(page).waitFor({ state: "hidden" });
+      expect(await add(page).evaluate((element) => element === document.activeElement)).toBe(true);
+    });
+  }, 30_000);
+
+  test(`${width} px: server chips, counts and + keep their elements and geometry through hydration`, async () => {
+    const snapshot = (page: Page) =>
+      group(page)
+        .locator(":scope > :is(.k2-chip, .k2-btn)")
+        .evaluateAll((elements) =>
+          elements.map((element) => {
+            const { x, y, width, height } = element.getBoundingClientRect();
+            return { text: element.textContent, name: element.getAttribute("aria-label"), x, y, width, height };
+          }),
+        );
+    let before: Awaited<ReturnType<typeof snapshot>> = [];
+    await harness.withPage(
+      width,
+      async (page) => {
+        expect(await snapshot(page)).toEqual(before);
+        expect(await group(page).locator(".k2-chip").allTextContents()).toEqual(["👍3", "🎉1", "👀12"]);
+        expect(await page.evaluate(() => document.querySelectorAll("[data-sent-chip]").length)).toBe(3);
+        expect(await page.getByRole("grid").count()).toBe(0);
+      },
+      {
+        fonts: true,
+        beforeHydrate: async (page) => {
+          before = await snapshot(page);
+          await group(page)
+            .locator(".k2-chip")
+            .evaluateAll((elements) => elements.forEach((element) => element.setAttribute("data-sent-chip", "")));
+          expect(await add(page).count()).toBe(1);
+        },
+      },
+    );
+  });
+}
+
+test("the emoji data is a lazy chunk, requested only on first open, with a loading state", async () => {
+  let requests = 0;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const route = async (request: Route) => {
+    requests += 1;
+    await held;
+    await request.continue();
+  };
+  try {
+    await harness.withPage(
+      1440,
+      async (page) => {
+        expect(harness.initialInputs.some((input) => input.endsWith("emoji-data.ts"))).toBe(false);
+        expect(harness.lazyInputs.some((input) => input.endsWith("emoji-data.ts"))).toBe(true);
+        expect(requests).toBe(0);
+        await add(page).click();
+        await page.getByRole("status").filter({ hasText: "Emoji werden geladen…" }).waitFor();
+        await search(page).press("Enter");
+        expect(await log(page)).toEqual([]);
+        release();
+        await page.getByRole("gridcell").first().waitFor();
+        expect(requests).toBe(1);
+        await page.keyboard.press("Escape");
+        await search(page).waitFor({ state: "hidden" });
+        await add(page).click();
+        await page.getByRole("gridcell").first().waitFor();
+        expect(requests).toBe(1);
+      },
+      { chunk: route },
+    );
+  } finally {
+    release();
+  }
+});
+
+test("a failed data load offers retry, and a late load after Escape neither reopens nor steals focus", async () => {
+  let requests = 0;
+  await harness.withPage(
+    1440,
+    async (page) => {
+      await add(page).click();
+      await page.getByRole("alert").filter({ hasText: "Emoji konnten nicht geladen werden." }).waitFor();
+      await search(page).fill("tada");
+      await page.getByRole("button", { name: "Erneut versuchen" }).focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("gridcell").first().waitFor();
+      expect(requests).toBe(2);
+      expect(await page.getByRole("gridcell").first().textContent()).toBe("🎉");
+      expect(await search(page).inputValue()).toBe("tada");
+      expect(await search(page).evaluate((element) => element === document.activeElement)).toBe(true);
+    },
+    {
+      chunk: async (route) => {
+        requests += 1;
+        if (requests === 1) await route.fulfill({ status: 503, body: "unavailable" });
+        else await route.continue();
+      },
+    },
+  );
+
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    await harness.withPage(
+      390,
+      async (page) => {
+        await add(page).click();
+        await page.getByRole("status").filter({ hasText: "Emoji werden geladen…" }).waitFor();
+        await search(page).focus();
+        await page.keyboard.press("Escape");
+        await search(page).waitFor({ state: "hidden" });
+        const loaded = page.waitForResponse((response) => response.url().endsWith(harness.dataChunk));
+        release();
+        await loaded;
+        await settled(page);
+        expect(await search(page).count()).toBe(0);
+        expect(await add(page).evaluate((element) => element === document.activeElement)).toBe(true);
+      },
+      {
+        chunk: async (route) => {
+          await held;
+          await route.continue();
+        },
+      },
+    );
+  } finally {
+    release();
+  }
+});
+
+test("a supplied quick choice still calls onPick and closes its panel", async () => {
+  await withPage(1440, async (page) => {
+    await page.getByRole("button", { name: "Schnell reagieren" }).click();
+    await page.getByRole("button", { name: "🙏", exact: true }).click();
+    expect(await log(page)).toEqual(["quick:🙏"]);
+    expect(await page.getByRole("button", { name: "🙏", exact: true }).count()).toBe(0);
+  });
+});
+
+test("a wide touch screen keeps the eight emoji columns at least 44 px wide", async () => {
+  await harness.withPage(
+    1440,
+    async (page) => {
+      await add(page).click();
+      await page.getByRole("gridcell").first().waitFor();
+      await settled(page);
+      const box = await page.getByRole("gridcell").first().boundingBox();
+      expect(box?.width).toBeGreaterThanOrEqual(44);
+      expect(box?.height).toBe(44);
+      expect(await page.locator(".k2-pop").getAttribute("data-presentation")).toBe("popover");
+    },
+    { touch: true },
+  );
 });

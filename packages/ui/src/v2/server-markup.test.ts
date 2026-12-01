@@ -20,6 +20,30 @@ const { Empty } = await import("./states");
 const { Heat } = await import("./heat");
 const { Section } = await import("./structure");
 const { SectionLevel } = await import("./section-level");
+const { Reactions } = await import("./reactions");
+const { checkReactionMessages } = await import("./reaction-messages");
+
+test("Reactions sends its chips, counts, pressed state and add button, without an open picker", () => {
+  expect(checkReactionMessages()).toEqual([]);
+  const markup = renderToString(() =>
+    createComponent(Reactions, {
+      label: "Reactions",
+      reactions: [
+        { key: "👍", emoji: "👍", count: 3, own: true },
+        { key: "🎉", emoji: "🎉", count: 12 },
+      ],
+      onToggle: () => {},
+      add: { onPick: () => {} },
+    }),
+  );
+  expect(markup).toContain('role="group" aria-label="Reactions"');
+  expect(markup).toContain('aria-pressed="true"');
+  expect(markup).toContain('aria-pressed="false"');
+  expect(markup).toContain('class="k2-reaction-count">3');
+  expect(markup).toContain('class="k2-reaction-count">12');
+  expect(markup).toContain('aria-label="Add reaction"');
+  expect(markup).not.toContain('data-k2-part="EmojiPicker"');
+});
 
 const split = (more: JSX.Element) =>
   renderToString(() =>
