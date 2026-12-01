@@ -202,8 +202,9 @@ from the place: 56 as a head, 52 as a status row, 40 inside a pane. Its
 controls take their size from it too: 28 px inside a pane (also a bar in
 markup ported from a mockup, such as a head's edge row with "‹ ›"), with
 a hit area of 44 px on a touch screen. Below 768 px, text-entry fields
-are 44 px high with 16 px text and their bar makes room for them;
-button-only bars keep their height. There is no size prop. Put
+are 44 px high with 16 px text. A bar in the content flow makes room for them;
+heads, status rows and footers keep their frame heights. A folded search keeps
+its 36 px icon width. Button-only bars keep their height. There is no size prop. Put
 `Text`, `Tabs`, `RecordHead`, `Inline`, `Button`s, `Avatar` in it. Text in
 a bar is cut to one line. Inside a pane a bar stands at the top (a line of
 state under the head, as in `mail.tsx`) or directly after the fields it

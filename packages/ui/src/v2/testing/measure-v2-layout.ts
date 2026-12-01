@@ -900,7 +900,10 @@ function measureInPage(options: InPage): DomResult {
       // The phone's field values use 16 px to avoid focus zoom. This exception belongs only to those values,
       // never to labels, field actions or ordinary body text, nor to a wide touch screen.
       const phoneValue =
-        phone && !!parent.closest(".k2-input[data-select] .k2-input-value, .k2-input[data-tags] > .k2-chip, .k2-code-box, .k2-time-sep");
+        phone &&
+        !!parent.closest(
+          ".k2-input > textarea, .k2-input[data-select] .k2-input-value, .k2-input[data-tags] > .k2-chip, .k2-code-box, .k2-time-sep",
+        );
       const sizeOk = options.sizes.includes(size) || ((prose || phoneValue) && size === 16);
       const lineOk = options.lineHeights.includes(lineHeight) || (prose && lineHeight === 22);
       if (sizeOk && lineOk && options.weights.includes(weight)) continue;

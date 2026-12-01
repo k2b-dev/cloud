@@ -68,6 +68,7 @@ for (const width of [1440, 390])
       '<button class="k2-input" data-select><span class="k2-input-value" style="font-size:16px">Chosen value</span></button>' +
         '<div class="k2-input" data-tags><span class="k2-chip" style="font-size:16px">Tag</span></div>' +
         '<div class="k2-code"><span class="k2-code-box" style="font-size:16px; font-weight:400">1</span></div>' +
+        '<div class="k2-input" data-multiline><textarea style="font-size:16px">Written text</textarea></div>' +
         '<span class="k2-field-label" style="font-size:16px">Field label</span>' +
         '<span class="k2-text" style="font-size:16px">Body text</span>' +
         '<div class="k2-input"><button class="k2-btn" style="font-size:16px">Field action</button></div>',
@@ -78,6 +79,7 @@ for (const width of [1440, 390])
       expect(type.some((problem) => problem.includes("k2-input-value"))).toBe(width >= 768);
       expect(type.some((problem) => problem.includes("k2-chip"))).toBe(width >= 768);
       expect(type.some((problem) => problem.includes("k2-code-box"))).toBe(width >= 768);
+      expect(type.some((problem) => problem.includes("textarea"))).toBe(width >= 768);
       expect(type.some((problem) => problem.includes("k2-field-label"))).toBe(true);
       expect(type.some((problem) => problem.includes("k2-text"))).toBe(true);
       expect(type.some((problem) => problem.includes("k2-btn"))).toBe(true);

@@ -84,7 +84,7 @@ One setting of a settings page: name and hint on the left, the control in a colu
 
 Below 768 px, text-entry fields are 44 px high with 16 px input text, including selects, dates, times, colour codes, one-time codes and searches. This is the default from the server page onward; focus, errors and disabled fields keep the same size. Textareas keep their rows and growth; tags can wrap onto further lines. From 768 px, fields keep their desktop size of 36 px with 13 px text.
 
-Compact buttons keep their 28 px size. Text-entry fields in bars and filter editors use the phone size too; a bar with a field makes room for it. A wide touch screen keeps the desktop field sizes.
+Compact buttons keep their 28 px size. Text-entry fields in bars and filter editors use the phone size too; a bar in the content flow makes room for its field. Heads, status rows and footers keep their frame heights, and a folded search keeps its 36 px icon width. A wide touch screen keeps the desktop field sizes.
 
 ### Input
 

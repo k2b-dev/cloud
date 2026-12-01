@@ -873,7 +873,8 @@ test("390 px: the search of the head stays as its symbol, opens over the head, k
           };
         });
       const folded = await shape();
-      expect(folded).toEqual({ size: [36, 36], left: folded.left, right: folded.right, middle: 0, beforeMore: true });
+      // The phone field is 44 px high; its folded symbol keeps the head's 36 px width.
+      expect(folded).toEqual({ size: [36, 44], left: folded.left, right: folded.right, middle: 0, beforeMore: true });
       // a tap on the symbol is a tap into the field
       await page.mouse.click(folded.left + 18, (await page.locator('[data-slot="head"] > .k2-bar').boundingBox())!.y + 28);
       await settled(page);
@@ -882,7 +883,7 @@ test("390 px: the search of the head stays as its symbol, opens over the head, k
       expect({ left: open.left, right: open.right, height: open.size[1], middle: open.middle }).toEqual({
         left: textEdge.phone,
         right: textEdge.phone,
-        height: 36,
+        height: 44,
         middle: 0,
       });
       // the open field covers the views and draws no line of its own: the head keeps its one line
@@ -1027,7 +1028,8 @@ test("390 px in a host's bar with a path: the search opens over the status row a
       expect({ head: folded.head, status: folded.status }).toEqual({ head: 0, status: 0 });
       await search.focus();
       await settled(page);
-      expect(await state()).toEqual({ head: 0, status: 0, field: [390 - 2 * textEdge.phone, textEdge.phone, 8], onTop: true });
+      // The 44 px phone field stays centred in the unchanged 52 px status row: 4 px above and below.
+      expect(await state()).toEqual({ head: 0, status: 0, field: [390 - 2 * textEdge.phone, textEdge.phone, 4], onTop: true });
       await page.keyboard.press("Escape");
       await settled(page);
       expect({ ...(await state()), field: [], onTop: false }).toEqual({ head: 0, status: 0, field: [], onTop: false });
