@@ -21,6 +21,7 @@ const allowed: Record<string, number> = {
   "content/markdown-reference-messages.ts": 700,
   "inputs/date-input.ts": 6_600, // formatDateInput, parseDateInput
   "inputs/date-picker.ts": 450, // dateKey, isCalendarDay, isDateKey
+  "inputs/emoji/emoji-index.ts": 2_600, // loadEmojiIndex, searchEmoji, emojiName for `EmojiPicker`; the data loads on first open (2,050 B, 01.12.2026)
   "surfaces/notice-card-classes.ts": 370, // the notice classes of Markdown's info blocks
   "surfaces/person-color.ts": 270, // personColor for `Avatar`
 };
