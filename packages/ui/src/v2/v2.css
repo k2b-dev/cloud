@@ -322,7 +322,7 @@
 .k2-ui :where(.k2-table th, .k2-table td, .k2-fact-pair > dt, .k2-fact-pair > dd, .k2-path > b, .k2-tile > span) {
   box-sizing: border-box;
 }
-.k2-ui :where(.k2-record-name, .k2-sh > h3, .k2-sec-summary, .k2-facts, .k2-fact-pair > dt, .k2-fact-pair > dd) {
+.k2-ui :where(.k2-record-name, .k2-sh > :is(h2, h3), .k2-sec-summary, .k2-facts, .k2-fact-pair > dt, .k2-fact-pair > dd) {
   margin: 0;
   padding: 0;
 }
@@ -2022,14 +2022,14 @@
   padding: 8px var(--k2-edge) 0;
   min-width: 0;
 }
-.k2-ui .k2-sh > h3 {
+.k2-ui .k2-sh > :is(h2, h3) {
   font: var(--k2-t-body);
   font-weight: 600;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 /* the symbol, the count and the deeds keep their size; only the title wraps */
-.k2-ui .k2-sh > :not(h3) {
+.k2-ui .k2-sh > :not(h2, h3) {
   flex: none;
 }
 .k2-ui .k2-sh > .k2-sh-count {
@@ -2079,7 +2079,7 @@
 }
 /* the 20 px tile stands on the symbol axis; the title after it keeps the one text edge of 44 px */
 /* one primitive: the symbol and the title of a Section head */
-.k2-ui .k2-sh > .k2-stile + h3 {
+.k2-ui .k2-sh > .k2-stile + :is(h2, h3) {
   margin-left: -4px;
 }
 /* Rule 9: lines separate groups, not the items of a group. No line under the head, none between its rows. */
@@ -2119,7 +2119,7 @@
   min-height: var(--k2-h-control-small);
   padding: 0 var(--k2-edge);
 }
-.k2-ui .k2-pane[data-side] .k2-sh > h3 {
+.k2-ui .k2-pane[data-side] .k2-sh > :is(h2, h3) {
   font: var(--k2-t-row);
   font-weight: 600;
 }
@@ -3728,12 +3728,24 @@
 }
 /* a quiet state: its dot and its word in the ink of the text, without the tinted round, for a column of states in a
    dense table or list; the height stays, so a chip and a quiet state stand on one line */
+/* a quiet state: its dot and its word, without the tinted round, for a column of states in a dense table or list; the
+   height stays, so a chip and a quiet state stand on one line. A state that asks for nothing (ok, neutral, open,
+   running) keeps its word in the ink of the text; a warning says it in amber, a failure in red, both in 500, as the
+   look page draws them ("● Dringend") */
 .k2-ui .k2-chip[data-quiet] {
   gap: 6px;
   padding: 0;
   background: none;
   color: var(--k2-text);
   font-weight: 400;
+}
+.k2-ui .k2-chip[data-quiet][data-status="warn"] {
+  color: var(--k2-warn-ink);
+  font-weight: 500;
+}
+.k2-ui .k2-chip[data-quiet][data-status="bad"] {
+  color: var(--k2-bad);
+  font-weight: 500;
 }
 .k2-ui .k2-chip[data-kind="ai"] {
   background: var(--k2-ai-tint);
@@ -4887,6 +4899,48 @@
   flex-direction: column;
   min-width: 0;
 }
+/* An inline choice: its options as one row of chips to press, 36 px high like a field, the row wraps on a narrow
+   column. A chosen chip stands in the accent, its tint and its edge, as a chosen value does. */
+.k2-ui .k2-choices[data-inline] {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.k2-ui .k2-choice-chip {
+  position: relative;
+  display: inline-flex;
+}
+.k2-ui .k2-choice-chip > .k2-mark-input {
+  cursor: pointer;
+}
+.k2-ui .k2-choice-chip > .k2-chip {
+  height: var(--k2-h-control);
+  min-width: 44px;
+  justify-content: center;
+  font: var(--k2-t-body);
+}
+.k2-ui .k2-choice-chip > .k2-chip[data-pressed] {
+  background: var(--k2-blue-tint);
+  border-color: var(--k2-blue);
+  color: var(--k2-blue-ink);
+}
+.k2-ui .k2-choice-chip > .k2-mark-input:focus-visible + .k2-chip {
+  border-color: var(--k2-blue);
+  box-shadow: 0 0 0 3px var(--k2-blue-ring);
+}
+.k2-ui .k2-choice-chip[data-disabled] {
+  opacity: 0.5;
+}
+/* A moment: its day and its time side by side under one label, also on the phone; the time takes what "23:45" needs */
+.k2-ui .k2-dtinput {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(96px, 120px);
+  gap: 8px;
+  min-width: 0;
+}
+.k2-ui .k2-choice-chip[data-disabled] > .k2-mark-input {
+  cursor: default;
+}
 .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > :is(.k2-choice, .k2-choices) {
   padding-inline: var(--k2-edge);
 }
@@ -4921,6 +4975,75 @@
 /* a box, a switch or the options of a choice that cannot be changed now: dimmed like a disabled button */
 .k2-ui .k2-choice[data-disabled] {
   opacity: 0.5;
+}
+/* A few values side by side, one chosen (SegmentedControl): a grey track of a control's height, the values in it
+   quiet, the chosen one lifted on the surface with a control's edge. Every value keeps its weight, so choosing moves
+   nothing; directly in a column the track stands on the text edge, as a flow part does. */
+.k2-ui .k2-seg {
+  display: inline-flex;
+  /* as wide as its values, in a column and in a field's grid */
+  align-self: flex-start;
+  justify-self: start;
+  gap: 2px;
+  box-sizing: border-box;
+  height: var(--k2-h-control);
+  padding: 3px;
+  max-width: 100%;
+  min-width: 0;
+  border-radius: var(--k2-r-control);
+  background: var(--k2-n100);
+}
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > .k2-seg {
+  margin-inline: var(--k2-edge);
+}
+.k2-ui .k2-seg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: var(--k2-t-row);
+  font-weight: 500;
+  color: var(--k2-subtle);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.k2-ui .k2-seg-item > .k2-icon {
+  font-size: 16px;
+}
+.k2-ui .k2-seg-item:hover {
+  color: var(--k2-text-2);
+}
+.k2-ui .k2-seg-item:is([aria-checked="true"], [aria-current="true"]) {
+  background: var(--k2-surface);
+  color: var(--k2-text);
+  box-shadow: 0 0 0 1px var(--k2-line-control);
+}
+/* a value with an address of its own is a link: no underline, the words as a button's */
+.k2-ui .k2-seg-item[href] {
+  text-decoration: none;
+}
+/* `wide`: the values share the whole width in equal parts, each centred */
+.k2-ui .k2-seg[data-wide] {
+  display: flex;
+  align-self: stretch;
+  justify-self: stretch;
+}
+.k2-ui .k2-seg[data-wide] > .k2-seg-item {
+  flex: 1 1 0;
+  justify-content: center;
+}
+.k2-ui .k2-seg-item:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--k2-blue-ring);
+}
+/* values that cannot be changed now: dimmed like a disabled button, the chosen one still shown */
+.k2-ui .k2-seg-item[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
 }
 .k2-ui .k2-input > input,
 .k2-ui .k2-input > textarea {
@@ -5268,10 +5391,14 @@
   height: 24px;
   padding-left: 7px;
 }
+/* a value in a field speaks in one type step: a chip of tags reads as the typed text and the placeholder beside it
+   (row, 400, the text colour), not as a chip's meta label */
 .k2-ui .k2-input[data-tags] > .k2-chip {
   padding-right: 2px;
   background: var(--k2-n100);
   max-width: 100%;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
 }
 /* a chip with its remove button: the button sits in its round end */
 .k2-ui .k2-chip:has(> .k2-chip-x) {

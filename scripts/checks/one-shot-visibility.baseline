@@ -35,7 +35,6 @@ packages/cloud/src/ssr/shell-focus.browser.test.ts | 13
 packages/cloud/src/ssr/theme-cycle.browser.test.ts | 1
 packages/cloud/test/island-errors/island-errors.browser-suite.ts | 1
 packages/contacts/src/frontend/_components/ContactAddressGeo.browser.test.ts | 15
-packages/core/src/code/page.browser.test.ts | 2
 packages/core/src/pages/admin/ai/AiContent.browser.test.ts | 5
 packages/core/src/pages/admin/ai/AiInsight.browser.test.ts | 1
 packages/core/src/pages/admin/ai/AiReview.browser.test.ts | 7

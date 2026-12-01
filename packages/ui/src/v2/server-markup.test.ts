@@ -16,6 +16,8 @@ const { Input } = await import("./controls");
 const { List, Row, Text } = await import("./content");
 const { Empty } = await import("./states");
 const { Heat } = await import("./heat");
+const { Section } = await import("./structure");
+const { SectionLevel } = await import("./section-level");
 
 const split = (more: JSX.Element) =>
   renderToString(() =>
@@ -534,6 +536,22 @@ test("a button with a person draws the avatar it was given in place of its symbo
   expect(markup).toContain(">MS<");
   // the person takes the symbol's place
   expect(markup).not.toContain("ti-user");
+});
+
+test("a section heads itself one level below the page's h1, one below a dialog's title, or at the level it is given", () => {
+  const heading = (markup: string) => /<(h[23])\b[^>]*>Termine</.exec(markup)?.[1];
+  expect(heading(renderToString(() => createComponent(Section, { title: "Termine" })))).toBe("h2");
+  expect(heading(renderToString(() => createComponent(Section, { title: "Termine", level: 3 })))).toBe("h3");
+  // a Dialog provides level 3 for what it holds, as its title is the h2
+  const inDialog = renderToString(() =>
+    createComponent(SectionLevel.Provider, {
+      value: 3,
+      get children() {
+        return createComponent(Section, { title: "Termine" });
+      },
+    }),
+  );
+  expect(heading(inDialog)).toBe("h3");
 });
 
 // A detail that opens as a sheet on the phone is one on the server's page already (v2.css draws it from these marks),
