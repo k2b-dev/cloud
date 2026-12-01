@@ -81,6 +81,8 @@ export {
   type TableTree,
   Text,
   type TextProps,
+  Tools,
+  type ToolsProps,
 } from "./content";
 export {
   Check,
