@@ -33,9 +33,13 @@ The working surface of an app: one per screen.
   when a detail opens or closes; a line parts it from the columns. On the
   phone it scrolls away with the list and gives way while a detail is the
   page.
-- `primary`: the main `Action`. It floats bottom right on the phone only;
-  also put the same action as `Button variant="primary" floats` in the head
-  end, so the head lets it go on the phone (one primary per page).
+- `primary`: the `Action` that floats bottom right on the phone only (one
+  per page). Which action it is follows one rule: on a list, creating
+  something new, which also stands as `Nav primary` (an icon button beside
+  the app's name), never as a button in a head; while an object is open,
+  its main deed, which also stands as the one filled `Button
+  variant="primary" floats` in the object's head, so the head lets it go on
+  the phone.
 - children: a `Pane` or a `Pane.Split`, written as JSX inside the Workspace
   (a pane made before it, kept in a variable, is not counted).
 - `plain`: no card around the content (no surface, edge or corners, no line
@@ -359,7 +363,10 @@ words on their text edge, never at the right: "All deliveries ›"; its
 `icon` replaces the chevron, `chevron-up` for "Show fewer"; its
 `meta` shows only in a
 `Pane side`, where the link becomes a row), `id` (an anchor for a link
-such as `/me#screen`), children. No line under
+such as `/me#screen`), `level` (its heading: `h2` on a page, under the
+page's one `h1`, and `h3` in a `Dialog`, whose title is the `h2`; pass `3`
+where a pane's own head names its thing with an `h2`, such as a details
+panel), children. No line under
 the head or between entries, one line at the end that separates it from
 what follows; the last section of a pane has nothing below it and draws
 none. The section owns that line, so a
