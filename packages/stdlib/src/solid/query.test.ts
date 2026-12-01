@@ -1,5 +1,5 @@
 import { describe, expect, it, mock } from "bun:test";
-import { createSignal } from "solid-js";
+import { createComputed, createSignal } from "solid-js";
 import { testRoot } from "../_test-helpers";
 import { type QueryCause, query } from "./query";
 
@@ -635,6 +635,41 @@ const defineBrowserQueryTests = () => {
       load.resolve({ items: ["second"], nextCursor: null });
       await first;
       expect(result.pages()).toHaveLength(2);
+      dispose();
+    });
+
+    it("starts one request when a computation reacts to loadMore clearing the error", async () => {
+      let calls = 0;
+      let armed = false;
+      const { result, dispose } = testRoot(() => {
+        const items = query.createInfinite<string, Page, string>({
+          source: () => "/items",
+          initial: { source: "/items", pages: [{ items: ["first"], nextCursor: "cursor-2" }] },
+          loadPage: async () => {
+            calls++;
+            if (calls === 1) throw new Error("load more failed");
+            return { items: ["second"], nextCursor: null };
+          },
+          getNextCursor: (page) => page.nextCursor,
+        });
+        // A prefetch that loads whenever the list is idle without an error.
+        createComputed(() => {
+          const idle = items.error() === null && !items.loadingMore() && items.hasMore();
+          if (armed && idle) void items.loadMore();
+        });
+        return items;
+      });
+
+      await result.loadMore();
+      expect(result.error()?.message).toBe("load more failed");
+      armed = true;
+
+      await result.loadMore();
+      await flush();
+
+      expect(calls).toBe(2);
+      expect(result.pages().flatMap((page) => page.items)).toEqual(["first", "second"]);
+      expect(result.error()).toBeNull();
       dispose();
     });
 
