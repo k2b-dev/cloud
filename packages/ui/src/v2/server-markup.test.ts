@@ -14,7 +14,7 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { Pane, Tiles, Workspace } = await import("./layout");
 const { Check, Field, Input, Select } = await import("./controls");
 const { List, Row, Table, Text } = await import("./content");
-const { CodeFigure, Tabs } = await import("./components");
+const { CodeFigure, Nav, Tabs } = await import("./components");
 const { Button } = await import("./button");
 const { Empty } = await import("./states");
 const { Heat } = await import("./heat");
@@ -22,6 +22,27 @@ const { Section } = await import("./structure");
 const { SectionLevel } = await import("./section-level");
 const { Reactions } = await import("./reactions");
 const { checkReactionMessages } = await import("./reaction-messages");
+
+test("NavFold opens every ancestor of a current descendant on the server and leaves unrelated folds closed", () => {
+  const markup = renderToString(() =>
+    createComponent(Nav, {
+      title: "Invoices",
+      icon: "receipt",
+      groups: [
+        {
+          items: [
+            { label: "More", items: [{ label: "Invoices", items: [{ label: "Open", icon: "receipt", href: "/open", current: true }] }] },
+            { label: "Archive", items: [{ label: "2025", icon: "archive", href: "/archive" }] },
+          ],
+        },
+      ],
+    }),
+  );
+  expect(markup.match(/aria-expanded="true"/g)).toHaveLength(2);
+  expect(markup.match(/aria-expanded="false"/g)).toHaveLength(1);
+  expect(markup).toContain('aria-current="page"');
+  expect(markup.match(/data-holds-current/g)).toHaveLength(2);
+});
 
 test("Reactions sends its chips, counts, pressed state and add button, without an open picker", () => {
   expect(checkReactionMessages()).toEqual([]);

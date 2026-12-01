@@ -1028,7 +1028,7 @@ screens. Compact buttons keep 28 px.
   none of it. An item with `items` instead of `icon` and a link folds
   them away ("Mehr" with archive, bin and spam): a chevron in the symbol's
   place, its entries one level further in, open while one of them is the
-  open one. It remembers nothing; keep what is folded the same on each page.
+  open one, at any depth, in server markup too; a manual close lasts through model refreshes until navigation makes another descendant current; unrelated folds keep their visit state, with no persisted state between visits.
   A group with `tree` in place of `items` holds places in levels (the
   folders of Files, the pages of a notebook): `tree: navTree({ label, items,
   current?, expanded?, onExpandedChange?, load?, more?, loadMore? })`

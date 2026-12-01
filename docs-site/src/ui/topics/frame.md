@@ -95,6 +95,8 @@ The app's places in the sidebar: groups with a heading and a deed, counts, dots,
 
 <Props of="Nav NavGroup NavItem" />
 
+An entry with `items` starts open for a current descendant at any depth, including on the server; a manual close lasts through model refreshes until another descendant becomes current, while unrelated folds keep their visit state.
+
 ### Tabs
 
 Views of one thing; a menu tab at the end holds the views without a tab of their own.
