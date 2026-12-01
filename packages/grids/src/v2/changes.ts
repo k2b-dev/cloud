@@ -25,19 +25,28 @@ const log = logger("grids:v2-changes");
 const CONCURRENCY = 4;
 /** How often failed bases are tried again and the next page of the sweep is read. */
 const TICK_MS = 30_000;
+/** Contention retries are separate from transport failures: a restore or another replica may release the base soon. */
+const LOCK_BACKOFF_MS = 100;
 const SWEEP_PAGE = 500;
 
 /** Delivery and restore serialize on the directory row: a stalled old delivery finishes before the switch. */
 export const deliverChanges = async (baseId: string): Promise<number> => {
-  const published = await sql.begin(async (tx) => {
-    const store = await baseStore(baseId, tx);
-    if (!store) return null;
-    return { store, batch: await publishStoreChanges(tx, baseId, store) };
-  });
-  if (!published) {
-    failed.add(baseId);
-    return 0;
-  }
+  const published = await sql
+    .begin(async (tx) => {
+      // Wait out ordinary short holders, but never occupy a connection throughout a restore's backup copy.
+      await tx`SET LOCAL lock_timeout = '200ms'`.simple();
+      const store = await baseStore(baseId, tx);
+      if (!store) return null;
+      return { store, batch: await publishStoreChanges(tx, baseId, store) };
+    })
+    .catch((error: unknown) => {
+      if (error && typeof error === "object" && "errno" in error && error.errno === "55P03") {
+        retryContention(baseId);
+        return null;
+      }
+      throw error;
+    });
+  if (!published) return 0;
   const { store, batch } = published;
   if (batch.count) wakeChanges();
   await acknowledgeChanges(store, batch);
@@ -47,10 +56,25 @@ export const deliverChanges = async (baseId: string): Promise<number> => {
 let started = false;
 /** Bases with changes to deliver, each once; bounded by the number of bases. */
 const pending = new Set<string>();
-/** Bases whose delivery failed, tried again after `RETRY_MS`. */
+/** Bases whose delivery failed, tried again after `TICK_MS`. */
 const failed = new Set<string>();
+/** At most one short retry per contended base; shutdown cancels every owned timeout. */
+const retrying = new Map<string, ReturnType<typeof setTimeout>>();
 const active = new Map<string, Promise<void>>();
 let timer: ReturnType<typeof setInterval> | null = null;
+
+const retryContention = (baseId: string) => {
+  if (!started || retrying.has(baseId)) return;
+  pending.add(baseId);
+  // runtime-timer: pump() respects maintenance pause; stopV2Changes() clears these timeouts before draining jobs.
+  retrying.set(
+    baseId,
+    setTimeout(() => {
+      retrying.delete(baseId);
+      pump();
+    }, LOCK_BACKOFF_MS),
+  );
+};
 
 /** After a committed change of a base: its changes go out soon. Does nothing before the runtime starts. */
 export const notifyChanges = (baseId: string) => {
@@ -63,7 +87,7 @@ function pump() {
   if (!started || backgroundWork.paused()) return;
   for (const baseId of pending) {
     if (active.size >= CONCURRENCY) return;
-    if (active.has(baseId)) continue;
+    if (active.has(baseId) || retrying.has(baseId)) continue;
     pending.delete(baseId);
     const turn = (async () => {
       for (let round = 0; round < CHANGE_ROUNDS; round++) if ((await deliverChanges(baseId)) < CHANGE_BATCH) return;
@@ -130,6 +154,8 @@ export const stopV2Changes = async (): Promise<void> => {
         started = false;
         if (timer) clearInterval(timer);
         timer = null;
+        for (const timeout of retrying.values()) clearTimeout(timeout);
+        retrying.clear();
         pending.clear();
         failed.clear();
       },

@@ -4,7 +4,7 @@ import { GridsV2LiveEventSchema } from "../../../live-events";
 import { GRIDS_V2_BASE } from "../paths";
 
 /** The page's cursor is captured before its SSR reads, so a restore during hydration is replayed too. */
-export type BaseLive = { cursor: string; refresh: (signal: AbortSignal) => Promise<void> };
+export type BaseLive = { cursor: string; schemaChanges?: boolean; refresh: (signal: AbortSignal) => Promise<void> };
 
 /** One subscription per mounted base screen; the live client serializes refetches and acknowledges after them. */
 export function followBase(id: () => string, live: () => BaseLive | undefined) {
@@ -28,7 +28,10 @@ export function followBase(id: () => string, live: () => BaseLive | undefined) {
         {
           cursor: options.cursor,
           parse: (data) => GridsV2LiveEventSchema.parse(data),
-          apply: refresh,
+          apply: async (events) => {
+            if (events.some(({ data }) => data.type === "v2.base.restored" || (options.schemaChanges && data.type === "v2.schema.changed")))
+              await refresh();
+          },
           resync: refresh,
           revoked: () => location.assign(GRIDS_V2_BASE),
           unavailable: () => setFailed(true),

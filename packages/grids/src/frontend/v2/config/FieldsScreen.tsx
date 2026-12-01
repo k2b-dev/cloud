@@ -195,6 +195,7 @@ export default function FieldsScreen(props: FieldsScreenProps) {
           ? undefined
           : {
               cursor: props.liveCursor,
+              schemaChanges: true,
               refresh: async (signal) => {
                 const [read, storedBase] = await Promise.all([
                   store.read(signal),

@@ -96,7 +96,7 @@ const host = new PlatformHost(async () => Number(await app.settings.get("grids.v
  */
 export const baseStore = async (id: string, tx?: SQL) => {
   const [row] = await (tx ?? sql)<{ generation: number; object: string | null }[]>`
-    SELECT generation, object FROM grids.v2_bases WHERE id = ${id}::uuid ${tx ? sql`FOR UPDATE SKIP LOCKED` : sql``}`;
+    SELECT generation, object FROM grids.v2_bases WHERE id = ${id}::uuid ${tx ? sql`FOR UPDATE` : sql``}`;
   if (!row) {
     if (tx) return null;
     throw new GridsDbError("no such base", "not_found");

@@ -92,6 +92,7 @@ export default function BaseSettings(props: BaseSettingsProps) {
           ? undefined
           : {
               cursor: props.liveCursor,
+              schemaChanges: true,
               refresh: async (signal) => {
                 const next = await basesApi.read(stored().id, words(), { signal });
                 const nextIdentity = { name: next.name, icon: next.icon, color: next.color };

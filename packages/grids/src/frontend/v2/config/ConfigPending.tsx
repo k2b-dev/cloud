@@ -28,6 +28,7 @@ export default function ConfigPending(props: { base: Base; config: TableConfig; 
           ? undefined
           : {
               cursor: props.liveCursor,
+              schemaChanges: true,
               refresh: async (signal) => {
                 const [read, storedBase] = await Promise.all([
                   apiFieldsStore(base().id, config().id, t, locale).read(signal),

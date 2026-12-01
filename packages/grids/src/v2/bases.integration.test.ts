@@ -22,7 +22,8 @@ import { testUuid } from "../integration-test-utils";
 import { gridsLiveKey } from "../service/live";
 import { type BaseCaller, grantBaseAccess, listBaseAccess, listV2BaseManagers, revokeBaseAccess, updateBaseAccess } from "./access";
 import { cleanBaseBackups, createBase, deleteBase, getBase, listBases, restoreBackup, sweepOrphanObjects, updateBase } from "./bases";
-import { CHANGE_BATCH, deliverChanges, sweepPage } from "./changes";
+import { acknowledgeChanges, publishStoreChanges } from "./change-delivery";
+import { CHANGE_BATCH, deliverChanges, startV2Changes, stopV2Changes, sweepPage } from "./changes";
 import { people } from "./people";
 import { attemptObject, PlatformHost } from "./platform-store";
 import { createRecord, deleteRecord, getRecord, recordPage, updateRecord } from "./records";
@@ -511,6 +512,69 @@ describe("Grids v2 base directory", () => {
       SELECT id, payload FROM events.outbox
       WHERE app_id = 'grids' AND kind = 'event' AND payload->'place'->>'id' = ${id} ORDER BY seq`;
 
+  baseTest("delivery contention: a second replica waits out a short delivery and publishes within one second", async () => {
+    const { id, must, current, engine, actor } = await restorable("Short delivery contention");
+    const store = await current();
+    const held = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    // The other replica's real publication holds the same directory lock until its outbox commit.
+    const first = sql.begin(async (tx) => {
+      await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE`;
+      const batch = await publishStoreChanges(tx, id, store);
+      held.resolve();
+      await release.promise;
+      return batch;
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await held.promise;
+      await (await engine()).insert(actor, "kunden", { name: "Second replica" });
+      const began = performance.now();
+      // fixed wait: model an ordinary short delivery transaction, below the 200 ms lock budget.
+      timer = setTimeout(() => release.resolve(), 75);
+      expect(await deliverChanges(id)).toBeGreaterThan(0);
+      expect(performance.now() - began).toBeLessThan(1_000);
+      expect((await restoreEvents(id)).map((row) => row.payload.data.change)).toEqual([1, 2]);
+    } finally {
+      if (timer) clearTimeout(timer);
+      release.resolve();
+      await acknowledgeChanges(store, await first);
+      must(await deleteBase(id, anna.caller));
+    }
+  });
+
+  baseTest("delivery contention: an expired lock wait retries pending work within one second", async () => {
+    const { id, must } = await restorable("Long delivery contention");
+    const held = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const holder = sql.begin(async (tx) => {
+      await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE`;
+      held.resolve();
+      await release.promise;
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await held.promise;
+      const began = performance.now();
+      // fixed wait: force the first 200 ms lock wait to expire before releasing this longer holder.
+      timer = setTimeout(() => release.resolve(), 350);
+      await startV2Changes();
+      let events = await restoreEvents(id);
+      while (events.length === 0 && performance.now() - began < 1_000) {
+        await Bun.sleep(10);
+        events = await restoreEvents(id);
+      }
+      expect(events.map((row) => row.payload.data.change)).toEqual([1]);
+      expect(performance.now() - began).toBeLessThan(1_000);
+    } finally {
+      if (timer) clearTimeout(timer);
+      release.resolve();
+      await holder;
+      await stopV2Changes();
+      must(await deleteBase(id, anna.caller));
+    }
+  });
+
   baseTest(
     "restore delivery: write, restore, write keeps both writes in order and one restore event",
     async () => {
@@ -564,7 +628,7 @@ describe("Grids v2 base directory", () => {
         expect(await generation()).toBe(0);
         // The pre-drain published Mia; Pending has never been published. The final fenced delivery is held above.
         expect((await restoreEvents(id)).map((row) => row.payload.data.change)).toEqual([1]);
-        // Ordinary delivery skips this locked base rather than occupying a connection for the copy/drain.
+        // Ordinary delivery stops waiting after its lock budget rather than blocking throughout the copy/drain.
         expect(await deliverChanges(id)).toBe(0);
       } finally {
         release.resolve();

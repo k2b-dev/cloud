@@ -334,7 +334,9 @@ Before a restore switches the base, it delivers every pending record change of
 the generation it replaces. The restore event follows those changes; writes
 in the new generation follow it. If delivery cannot finish, the restore asks
 you to try again and keeps the current base. Open screens refetch their data
-after a restore, preserving their current view and unsaved edits. The event's
+after a restore, preserving their current view and unsaved edits. Settings and
+configuration screens also refetch after a schema change. Record events do
+not refetch these screens or dismiss an open schema-change preview. The event's
 `change` number increases across restores as well as within a generation. A
 retired generation can be removed once its drain committed with the switch
 and it is no longer the current backup; a lost cursor acknowledgement does
