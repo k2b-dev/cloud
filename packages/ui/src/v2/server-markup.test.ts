@@ -16,6 +16,8 @@ const { Input } = await import("./controls");
 const { List, Row, Table, Text } = await import("./content");
 const { Empty } = await import("./states");
 const { Heat } = await import("./heat");
+const { Section } = await import("./structure");
+const { SectionLevel } = await import("./section-level");
 
 const split = (more: JSX.Element) =>
   renderToString(() =>
@@ -76,6 +78,24 @@ test("a centred pane and tiles that share a row are placed by the server's marku
   expect(tiles(-3)).toMatch(/--k2-per-row:\s*1;\s*--k2-per-row-half:\s*1"/);
   expect(tiles(undefined)).not.toContain("data-per-row");
   expect(tiles(undefined)).not.toContain("--k2-per-row");
+});
+
+test("a table with a phone form sends both forms from the server, so the first picture is right at any width", () => {
+  const markup = renderToString(() =>
+    createComponent(Table<{ id: string; name: string }>, {
+      label: "Anfragen",
+      rows: [
+        { id: "a", name: "Erste" },
+        { id: "b", name: "Zweite" },
+      ],
+      rowKey: (row) => row.id,
+      columns: [{ title: "Name", cell: (row) => row.name }],
+      phone: (row) => ({ lines: [row.name, row.id] }),
+    }),
+  );
+  const phone = markup.slice(markup.indexOf('class="k2-table-phone"'));
+  expect(markup).toContain('class="k2-table-scroll"');
+  expect(phone.match(/data-k2-part="Row"/g)?.length).toBe(2);
 });
 
 test("a multi-line field sends its value as the text of its textarea, leading blank lines too", () => {
@@ -536,22 +556,20 @@ test("a button with a person draws the avatar it was given in place of its symbo
   expect(markup).not.toContain("ti-user");
 });
 
-test("a table with a phone form sends both forms from the server, so the first picture is right at any width", () => {
-  const markup = renderToString(() =>
-    createComponent(Table<{ id: string; name: string }>, {
-      label: "Anfragen",
-      rows: [
-        { id: "a", name: "Erste" },
-        { id: "b", name: "Zweite" },
-      ],
-      rowKey: (row) => row.id,
-      columns: [{ title: "Name", cell: (row) => row.name }],
-      phone: (row) => ({ lines: [row.name, row.id] }),
+test("a section heads itself one level below the page's h1, one below a dialog's title, or at the level it is given", () => {
+  const heading = (markup: string) => /<(h[23])\b[^>]*>Termine</.exec(markup)?.[1];
+  expect(heading(renderToString(() => createComponent(Section, { title: "Termine" })))).toBe("h2");
+  expect(heading(renderToString(() => createComponent(Section, { title: "Termine", level: 3 })))).toBe("h3");
+  // a Dialog provides level 3 for what it holds, as its title is the h2
+  const inDialog = renderToString(() =>
+    createComponent(SectionLevel.Provider, {
+      value: 3,
+      get children() {
+        return createComponent(Section, { title: "Termine" });
+      },
     }),
   );
-  const phone = markup.slice(markup.indexOf('class="k2-table-phone"'));
-  expect(markup).toContain('class="k2-table-scroll"');
-  expect(phone.match(/data-k2-part="Row"/g)?.length).toBe(2);
+  expect(heading(inDialog)).toBe("h3");
 });
 
 // A detail that opens as a sheet on the phone is one on the server's page already (v2.css draws it from these marks),
