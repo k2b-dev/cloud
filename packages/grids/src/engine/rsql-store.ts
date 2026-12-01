@@ -4,6 +4,8 @@ import { type BaseStore, GridsDbError, gridsError, type Host, type Result, type 
 const unwrap = <T>(result: RsqlResult<T>, fallback: string): T => {
   if (result.ok) return result.data;
   const { error, message, statement_index } = result.error;
+  if (error === "database_busy" || (error === "conflict" && message === "namespace name is busy; retry shortly"))
+    throw new GridsDbError(`${error}: ${message}`, "unavailable");
   // Rules raised by generated triggers keep their Grids code; transport failures keep rsql's.
   if (result.status >= 500 || result.status === 401 || result.status === 403) throw new GridsDbError(`${error}: ${message}`, fallback);
   throw gridsError(`${error}: ${message}`, statement_index);

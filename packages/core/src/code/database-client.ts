@@ -23,6 +23,8 @@ const refuse = (code: string): never => {
 export function codeRsqlResult<T>(result: RsqlResult<T>): T {
   if (result.ok) return result.data;
   const code = result.error.error.toLowerCase();
+  if (code === "database_busy" || (code === "conflict" && result.error.message === "namespace name is busy; retry shortly"))
+    return refuse("code_db_unavailable");
   if (["quota_exceeded", "database_full"].includes(code)) return refuse("code_db_full");
   if (["sql_timeout", "query_timeout", "statement_timeout", "timeout"].includes(code)) return refuse("code_db_timeout");
   if (code === "sql_limit_exceeded") return refuse("code_db_limit");
@@ -40,7 +42,11 @@ export function createCodeDatabaseClient(connection: RsqlConnection, signal?: Ab
     async create(namespace, bytes, timeoutMs) {
       const created = await (await database(namespace)).create(bytes, timeoutMs);
       // A previous attempt may have created it before losing the response. The persisted intent owns this exact name.
-      if (!created.ok && created.status !== 409) codeRsqlResult(created);
+      if (
+        !created.ok &&
+        !(created.status === 409 && created.error.error === "conflict" && created.error.message === "namespace already exists")
+      )
+        codeRsqlResult(created);
     },
     async configure(namespace, bytes, timeoutMs) {
       codeRsqlResult(await (await database(namespace)).configure(bytes, timeoutMs));
