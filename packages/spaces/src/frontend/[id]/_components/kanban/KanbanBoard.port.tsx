@@ -46,7 +46,7 @@ import {
 } from "../workspace/workspace-events";
 import { canTransferThroughWormhole, showWormholeTransferToast, transferThroughWormhole } from "../wormhole-transfer";
 import { Tinted } from "./board-colour.port";
-import { boardVirtualKinds, kanbanBucketFilter } from "./bucket-filter";
+import { boardVirtualKinds, kanbanBucketFilter, urgencyOrder } from "./bucket-filter";
 import { shouldReloadKanbanColumn } from "./live-scope";
 import type { KanbanBucketInitial } from "./types";
 
@@ -182,15 +182,25 @@ export default function KanbanBoard(props: Props) {
   const locale = useLocale();
   const t = useSpaceMessages();
   const toast = useToast();
-  // A failure that arrives after the board is gone (an aborted refresh) shows nothing: its retry has no board left.
+  // The page's toaster outlives the board: a new filter or view mounts another one. A failure that arrives after this
+  // board is gone shows nothing, and a "Try again" it showed before does nothing once it is gone, so a retry never
+  // runs against a board that no longer exists. k2b-ui gap: v2's `useToast` cannot take a toast back
+  // (packages/ui/src/v2/toast.tsx:17 returns only its id), so the toast stays until its time is up.
   let gone = false;
   onCleanup(() => {
     gone = true;
   });
-  /** A deed that failed: its reason, and "Erneut versuchen", which runs it again. */
+  /** A deed that failed: its reason, and "Try again", which runs it again while this board stands. */
   const retryToast = (message: string, retry: () => unknown) => {
-    if (!gone) toast(message, { status: "bad", retry });
+    if (gone) return;
+    toast(message, {
+      status: "bad",
+      retry: () => {
+        if (!gone) return retry();
+      },
+    });
   };
+
   const cardMetaId = (itemId: string) => `spaces-kanban-card-meta-${props.spaceId}-${itemId}`;
   // The route mounts a new board for every snapshot, so one board keeps one filter for its lifetime.
   const filter = props.filter;
@@ -649,11 +659,17 @@ export default function KanbanBoard(props: Props) {
     if (virtualKinds.has("blocked") && item.activeBlockerCount > 0) return "blocked";
     return virtualKinds.has("overdue") && isTaskOverdue(item, props.dateConfig) ? "overdue" : null;
   };
-  /** Where a card with this status joins an automatic column, which lists its tasks in status order. */
-  const gatheredIndex = (bucket: KanbanBucketInitial, columnId: string) => {
+  /**
+   * Where a card joins an automatic column, in the order that column's read gives: Overdue by urgency, then due date
+   * (`urgencyOrder`); Blocked by status.
+   */
+  const gatheredIndex = (bucket: KanbanBucketInitial, card: SpaceItem) => {
+    const order = urgencyOrder(props.dateConfig);
     const statusIndex = (id: string) => props.columns.findIndex((column) => column.id === id);
-    const status = statusIndex(columnId);
-    const next = bucket.items.findIndex((item) => statusIndex(item.columnId) > status);
+    const status = statusIndex(card.columnId);
+    const next = bucket.items.findIndex((item) =>
+      bucket.kind === "overdue" ? order(card, item) < 0 : statusIndex(item.columnId) > status,
+    );
     return next < 0 ? bucket.items.length : next;
   };
 
@@ -703,7 +719,7 @@ export default function KanbanBoard(props: Props) {
           ? targetIndexClamped
           : landing.key === sourceBucket.key
             ? resolved.source.index
-            : gatheredIndex(landing, targetColumnId);
+            : gatheredIndex(landing, optimisticUpdated);
 
       withBoardScrollPreserved(() => {
         withViewTransition(() => {
