@@ -21,6 +21,7 @@ export const spaceOpener =
     const page = screen.open(view, address, {
       pages: ["/app/spaces/Space1"],
       now: SPACE_NOW,
+      pageMenu: true,
       state,
       api: async (url: URL, route: Route) => {
         const own = await options.api?.(url, route);

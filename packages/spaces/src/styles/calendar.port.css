@@ -48,10 +48,6 @@
   flex: 0 1 auto;
   min-width: 0;
 }
-/* the calendar's shortcuts dialog stays reachable: a quiet key at the row's end */
-.sp-cal[data-view] .k2b-calendar-header__shortcuts {
-  color: var(--k2-n500);
-}
 .sp-cal[data-view] .k2b-calendar-header__navigation {
   gap: 0;
 }
@@ -93,29 +89,47 @@
   min-width: 0;
   flex-wrap: nowrap;
 }
-.sp-cal-tools {
+.sp-cal-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
   flex: 1;
 }
-/* k2b-ui gap: FilterBar has no form for a host's toolbar row (no edge, no 240 px room kept for statements, quiet
-   display menus); inside the calendar's header it keeps its own, so a narrow pane gives it a second line. */
-/* a value menu keeps the width of its widest value (the colour, the view): the menu and hidden copies of every value
-   share one cell; the copies carry the button's symbol, chevron and padding as room (76 px, more than the button takes).
-   k2b-ui gap: a value-named Menu takes the width of its longest option only with #4743. */
-.sp-cal-sized {
+.sp-cal-week-label {
+  flex: none;
+  min-width: 6ch;
+  margin-left: 4px;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  font-size: 12px;
+  white-space: nowrap;
+}
+/* v7's .ctools: one right-aligned group with 8 px gaps. */
+.sp-cal-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.sp-cal-toolbar .sp-cal-view-purpose {
+  display: none;
+}
+/* Reserve just the longest label inside the primitive's button; its frame adds the icon, chevron and padding. */
+.sp-cal-toolbar .sp-cal-menu-word {
   display: inline-grid;
-  justify-items: start;
   align-items: center;
 }
-.sp-cal-sized > * {
+.sp-cal-menu-word > * {
   grid-area: 1 / 1;
 }
-.sp-cal-size {
+.sp-cal-toolbar .sp-cal-size {
   height: 0;
-  padding-inline-end: 76px;
   overflow: hidden;
   visibility: hidden;
-  font-size: 13px;
+  font: inherit;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -168,9 +182,6 @@
 .sp-cal-view {
   display: inline-flex;
   flex: none;
-}
-.sp-cal-narrow {
-  display: none;
 }
 .sp-cal-exc {
   display: inline-flex;
@@ -425,12 +436,6 @@
 }
 /* the mockup hides times below a 1200 px window, a pane of about 900 px */
 @container sp-cal (max-width: 900px) {
-  .sp-cal[data-view] .sp-cal-wide {
-    display: none;
-  }
-  .sp-cal[data-view] .sp-cal-narrow {
-    display: inline-flex;
-  }
   .sp-cal :is(.sp-cal-tm, .sp-cal-dots) {
     display: none;
   }
@@ -533,12 +538,6 @@
   .sp-cal[data-view="week"] > .sp-cal-main {
     flex: none;
   }
-  .sp-cal[data-view] .sp-cal-wide {
-    display: none;
-  }
-  .sp-cal[data-view] .sp-cal-narrow {
-    display: inline-flex;
-  }
   /* the phone names what is overdue in its own line below the days */
   .sp-cal[data-view] .sp-cal-exc {
     display: none;
@@ -566,19 +565,32 @@
   .sp-cal:is([data-view="month"], [data-view="week"]) .k2b-calendar-header__content {
     flex: 1 1 auto;
   }
-  /* the bar keeps room for statements it has none of on the phone; its wrapper takes what "Filter" needs */
-  /* the bar keeps its edge padding and the room of its empty end slots; in this row only its Filter button stands, so
-     its wrapper takes the padding back and ends after the button (k2b-ui gap: FilterBar has no form for a toolbar row) */
-  .sp-cal[data-view] .sp-cal-tools {
+  .sp-cal-toolbar,
+  .sp-cal-group {
+    gap: 0;
+  }
+  .sp-cal-group {
     flex: none;
-    max-width: 6rem;
-    margin-inline-start: calc(-1 * var(--k2-edge));
-    overflow: clip;
-    overflow-clip-margin: 4px;
+  }
+  .sp-cal-week-label {
+    display: none;
   }
   /* the bar lets its end go on the phone but keeps its room; the colour choice leaves the phone's row entirely */
   .sp-cal[data-view] .sp-cal-color {
     display: none;
+  }
+  .sp-cal-toolbar .sp-cal-view-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .sp-cal-toolbar .sp-cal-view-purpose {
+    display: inline;
+  }
+  .sp-cal-ptitle {
+    margin-left: 2px;
   }
   .sp-cal-pnav {
     display: flex;

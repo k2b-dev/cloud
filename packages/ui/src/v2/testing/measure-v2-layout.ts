@@ -883,6 +883,7 @@ function measureInPage(options: InPage): DomResult {
 
     // 5. Type roles: every run of text that a person sees.
     const type = new Map<string, number>();
+    const phone = matchMedia("not all and (min-width: 768px)").matches;
     let texts = 0;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -896,7 +897,14 @@ function measureInPage(options: InPage): DomResult {
       const lineHeight = Number.parseFloat(style.lineHeight);
       const weight = Number(style.fontWeight);
       const prose = !!parent.closest(options.prose);
-      const sizeOk = options.sizes.includes(size) || (prose && size === 16);
+      // The phone's field values use 16 px to avoid focus zoom. This exception belongs only to those values,
+      // never to labels, field actions or ordinary body text, nor to a wide touch screen.
+      const phoneValue =
+        phone &&
+        !!parent.closest(
+          ".k2-input > textarea, .k2-input[data-select] .k2-input-value, .k2-input[data-tags] > .k2-chip, .k2-code-box, .k2-time-sep",
+        );
+      const sizeOk = options.sizes.includes(size) || ((prose || phoneValue) && size === 16);
       const lineOk = options.lineHeights.includes(lineHeight) || (prose && lineHeight === 22);
       if (sizeOk && lineOk && options.weights.includes(weight)) continue;
       const key = `${style.fontSize}/${style.lineHeight} ${weight} in ${name(parent)}`;
