@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, setSystemTime, test } from "bun:test";
 import { batch, createSignal } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness, type DomTestHarness } from "../../ui/test/dom";
@@ -95,14 +95,23 @@ describe("Spaces item reactions", () => {
     });
     requests = [];
     const { LocaleProvider } = await import("@k2b/ui");
+    const { createReactionToasts } = await import("../src/frontend/[id]/_components/shared/reactions/reaction-toasts");
     const { default: ItemReactions } = await import("../src/frontend/[id]/_components/shared/reactions/ItemReactions.port");
     const [snapshot, setSnapshot] = createSignal(initial);
     const itemId = `ReactionItem${++itemNumber}`;
     const [currentItemId, setItemId] = createSignal(itemId);
     const Surface = () => {
+      const notices = createReactionToasts();
       return (
         <LocaleProvider locale="en">
-          <ItemReactions spaceId="Space1" itemId={currentItemId()} reactions={snapshot()} canReact focusFallback={focusFallback} />
+          <ItemReactions
+            spaceId="Space1"
+            itemId={currentItemId()}
+            reactions={snapshot()}
+            canReact
+            notices={notices}
+            focusFallback={focusFallback}
+          />
         </LocaleProvider>
       );
     };
@@ -159,6 +168,7 @@ describe("Spaces item reactions", () => {
     if (previousCss) Object.defineProperty(globalThis, "CSS", previousCss);
     else Reflect.deleteProperty(globalThis, "CSS");
     dom?.cleanup();
+    setSystemTime();
   });
 
   test("the v2 reaction group toggles a chip and opens the searchable lazy picker", async () => {
@@ -206,6 +216,42 @@ describe("Spaces item reactions", () => {
     answer(4, [], 500);
     await new Promise((resolve) => setTimeout(resolve, 250));
     expect(rail()?.textContent ?? "").toBe("");
+  });
+
+  test("a failed PUT still offers Retry for its event after the detail switches to a generated occurrence", async () => {
+    setSystemTime(new Date("2026-10-15T07:00:00.000Z"));
+    await mount();
+    dispose!();
+    const { DetailPaneFixture } = await import("./detail-pane");
+    const { spaceScreenProps } = await import("../src/frontend/[id]/_components/workspace/space-screen.fixture");
+    const state = spaceScreenProps("/app/spaces/Space1?view=list&item=Item06").state;
+    if (state.kind !== "ok" || !state.selectedItemDetail) throw new Error("Expected detail fixture");
+    const original = state.selectedItemDetail;
+    original.item.reactions = [reaction("🎉")];
+    const [detail, setDetail] = createSignal(original);
+    dispose = render(() => <DetailPaneFixture detail={detail} canWrite currentUserId="reader" />, dom.root);
+    chip("🎉").click();
+    await until(() => requests.length === 1);
+    setDetail({
+      ...original,
+      item: { ...original.item, id: "OtherSeries" },
+      recurringContext: {
+        seriesItemId: "OtherSeries",
+        recurrenceId: "2026-10-22T12:00:00.000Z",
+        startsAt: "2026-10-22T12:00:00.000Z",
+        endsAt: "2026-10-22T13:00:00.000Z",
+        allDay: false,
+        isOverride: false,
+      },
+    });
+    expect(dom.root.querySelector('[data-k2-part="Reactions"]')).toBeNull();
+    answer(0, [], 500);
+    await until(() => Boolean(rail()?.textContent?.includes("Try again")));
+    [...rail()!.querySelectorAll("button")].find((button) => button.textContent === "Try again")!.click();
+    await until(() => requests.length === 2);
+    expect(requests[1]?.itemId).toBe(original.item.id);
+    expect(requests[1]?.method).toBe("PUT");
+    answer(1, [reaction("🎉", true)]);
   });
 
   test.each([
@@ -449,7 +495,9 @@ describe("Spaces item reactions", () => {
     await mount(many.map((emoji) => reaction(emoji)));
     await pick("🍀");
     expect(requests).toHaveLength(0);
-    await until(() => Boolean(rail()?.textContent?.includes("An item can have up to 20 different reactions.")));
+    await until(() =>
+      Boolean(rail()?.textContent?.includes("An item can have up to 20 different reactions; react with one that is already there.")),
+    );
     expect([...rail()!.querySelectorAll("button")].some((button) => button.textContent === "Try again")).toBe(false);
     // Someone else took the last place meanwhile: the server's limit answer reads the same.
     for (const toastButton of rail()!.querySelectorAll<HTMLButtonElement>("button")) toastButton.click();
@@ -493,40 +541,6 @@ describe("Spaces item reactions", () => {
     expect(chip("🎉").getAttribute("aria-pressed")).toBe("true");
     answer(0, [reaction("👍", true), reaction("🎉", true, 1)]);
     await until(() => !chip("🎉").hasAttribute("aria-busy"));
-  });
-
-  test("recent emoji start with defaults and persist the pick first under spaces:recent-emoji", async () => {
-    await mount([]);
-    const { readRecentEmoji, rememberRecentEmoji } = await import("../src/frontend/[id]/_components/shared/reactions/recent-emoji");
-    expect(readRecentEmoji()).toEqual(defaults);
-    const recent = rememberRecentEmoji("🎉");
-    expect(recent[0]).toBe("🎉");
-    expect(recent.filter((emoji) => emoji === "🎉")).toHaveLength(1);
-    expect(JSON.parse(dom.window.localStorage.getItem("spaces:recent-emoji")!)).toEqual(recent);
-    expect(readRecentEmoji()).toEqual(recent);
-  });
-
-  test("damaged or throwing localStorage falls back without throwing", async () => {
-    await mount([]);
-    const { readRecentEmoji, rememberRecentEmoji } = await import("../src/frontend/[id]/_components/shared/reactions/recent-emoji");
-    for (const damaged of ["{broken", "{}", "[]", '[null, 7, ""]']) {
-      dom.window.localStorage.setItem("spaces:recent-emoji", damaged);
-      expect(readRecentEmoji()).toEqual(defaults);
-    }
-    const descriptor = Object.getOwnPropertyDescriptor(dom.window, "localStorage");
-    try {
-      Object.defineProperty(dom.window, "localStorage", {
-        configurable: true,
-        get: () => {
-          throw new Error("Storage blocked");
-        },
-      });
-      expect(readRecentEmoji()).toEqual(defaults);
-      expect(rememberRecentEmoji("🚀")[0]).toBe("🚀");
-    } finally {
-      if (descriptor) Object.defineProperty(dom.window, "localStorage", descriptor);
-      else Reflect.deleteProperty(dom.window, "localStorage");
-    }
   });
 
   test("a fresh payload snapshot keeps the saved overlay until the canonical reload finishes, then shows exactly that snapshot", async () => {

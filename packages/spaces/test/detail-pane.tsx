@@ -1,3 +1,4 @@
+import type { DateContext } from "@k2b/stdlib";
 import { LocaleProvider } from "@k2b/ui";
 import { Pane, Workspace } from "@k2b/ui/v2";
 import type { SpaceColumn, SpaceDetail, SpaceTag } from "@/contracts";
@@ -16,6 +17,8 @@ export function DetailPaneFixture(props: {
   columns?: SpaceColumn[];
   tags?: SpaceTag[];
   locale?: string;
+  now?: string;
+  dateConfig?: DateContext;
   /** Who has access, as the route hands it to the detail: null for a reader without access of their own. */
   access?: ReturnType<ReturnType<typeof useItemDetailRoute>["access"]>;
 }) {
@@ -58,6 +61,8 @@ export function DetailPaneFixture(props: {
             currentUserId={props.currentUserId}
             canWrite={props.canWrite}
             mailIntegrationAvailable={false}
+            now={props.now}
+            dateConfig={props.dateConfig}
           />
         </Pane.Split>
       </Workspace>

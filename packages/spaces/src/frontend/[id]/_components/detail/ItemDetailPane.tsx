@@ -1,4 +1,5 @@
 import { accessMemberEntries } from "@k2b/cloud/access/ui";
+import { cloudAvatarImage } from "@k2b/cloud/account/ui";
 import { cloudIdMessages, useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import { type DateContext, dates } from "@k2b/stdlib";
@@ -56,6 +57,7 @@ import {
 import { setItemCompleted } from "../shared/completion";
 import { openEditItemDialog } from "../shared/editItem";
 import ItemReactions from "../shared/reactions/ItemReactions.port";
+import { createReactionToasts } from "../shared/reactions/reaction-toasts";
 import {
   invalidateSpacesData,
   requestSpacesRouteNavigation,
@@ -214,6 +216,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   const t = useSpaceMessages();
   const toast = useToast();
   const retryToast = createRetryToasts();
+  const reactionNotices = createReactionToasts();
   const item = () => props.detail.item;
   const spaceId = props.space.id;
   const baseHref = () => props.route.baseHref();
@@ -907,6 +910,13 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       .filter(Boolean)
       .join(" · ");
   const facts = (): Fact[] => {
+    const claim = item().claim;
+    const dateConfig = { ...props.dateConfig, locale: props.dateConfig?.locale ?? locale() };
+    const claimedWhen = claim
+      ? dates.formatDateKey(claim.claimedAt, dateConfig) === dates.formatDateKey(new Date(now()), dateConfig)
+        ? dates.formatTime(claim.claimedAt, dateConfig)
+        : dates.formatDate(claim.claimedAt, dateConfig)
+      : "";
     const schedule: Fact[] = isEvent()
       ? [
           ...(item().location ? [{ label: t.location, value: item().location! }] : []),
@@ -915,7 +925,26 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
         ]
       : [];
     return [
-      ...(item().claim && !isEvent() ? [{ label: t.workingOnIt, value: item().claim!.displayName }] : []),
+      ...(claim && !isEvent()
+        ? [
+            {
+              label: t.claimed,
+              value: (
+                <>
+                  <Avatar
+                    name={claim.displayName}
+                    image={cloudAvatarImage({ kind: claim.actor.kind, userId: claim.actor.id, avatarHash: claim.avatarHash })}
+                    decorative
+                  />
+                  <span>{claim.displayName}</span>
+                  <Text muted>
+                    {t.claimedSince} {claimedWhen}
+                  </Text>
+                </>
+              ),
+            },
+          ]
+        : []),
       ...schedule,
       // Editors see the empty rows as places to set them in place; readers see only what is set. A Space without tags
       // has nothing to add, so its empty Tags row stays away for editors too.
@@ -1251,7 +1280,13 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
               and their lazy emoji picker come from the shared v2 Reactions part. */}
             <Show when={!isGeneratedOccurrence() && (canEditItem() || (item().reactions?.length ?? 0) > 0)}>
               <div class="it-reacts">
-                <ItemReactions spaceId={spaceId} itemId={item().id} reactions={item().reactions} canReact={canEditItem()} />
+                <ItemReactions
+                  spaceId={spaceId}
+                  itemId={item().id}
+                  reactions={item().reactions}
+                  canReact={canEditItem()}
+                  notices={reactionNotices}
+                />
               </div>
             </Show>
           </section>

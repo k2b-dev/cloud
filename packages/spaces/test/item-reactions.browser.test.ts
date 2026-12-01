@@ -75,8 +75,10 @@ for (const view of [wide, phone]) {
     const { context, tab, errors, writes } = await open(view);
     try {
       await chip(tab, "👍").waitFor();
+      expect(await group(tab).getByRole("button", { name: /👍.*3/ }).count()).toBe(1);
       await hoverInPlace(chip(tab, "👍"));
       await tab.getByRole("tooltip").filter({ hasText: "You, Kim Example and Sam Example" }).waitFor();
+      expect(await group(tab).getByRole("button", { name: /👍.*3/ }).count()).toBe(1);
       await chip(tab, "👍").focus();
       await tab.keyboard.press("Enter");
       await tab.waitForFunction(() => document.querySelector('[data-reaction-key="👍"]')?.getAttribute("aria-pressed") === "false");
@@ -161,16 +163,18 @@ for (const view of [wide, phone]) {
       expect(font.family).toContain("IBM Plex Sans");
       expect(font.loaded).toBe(true);
       expect(font.faces).toContain("400");
-      if (process.env.SPACES_REACTIONS_SHOTS === "1") {
+      if (process.env.SPACES_REACTIONS_SHOTS) {
         await mkdir("reaction-shots", { recursive: true });
         await Bun.write(`reaction-shots/font-${view.name}.json`, JSON.stringify(font, null, 2));
         await settled(tab);
         await tab.screenshot({ path: `reaction-shots/task-chips-light-${view.name}.png` });
-        await hoverInPlace(chip(tab, "👍"));
-        await tab.getByRole("tooltip").filter({ hasText: "You, Kim Example and Sam Example" }).waitFor();
-        await settled(tab);
-        await tab.screenshot({ path: `reaction-shots/task-people-light-${view.name}.png` });
-        await tab.mouse.move(0, 0);
+        if (process.env.SPACES_REACTIONS_SHOTS === "1") {
+          await hoverInPlace(chip(tab, "👍"));
+          await tab.getByRole("tooltip").filter({ hasText: "You, Kim Example and Sam Example" }).waitFor();
+          await settled(tab);
+          await tab.screenshot({ path: `reaction-shots/task-people-light-${view.name}.png` });
+          await tab.mouse.move(0, 0);
+        }
       }
       await add(tab).click();
       await tab.getByRole("searchbox", { name: "Search emoji" }).fill("tada");

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { LocaleProvider } from "@k2b/ui";
 import { renderToString } from "solid-js/web";
 import ItemReactions from "../src/frontend/[id]/_components/shared/reactions/ItemReactions.port";
+import { createReactionToasts } from "../src/frontend/[id]/_components/shared/reactions/reaction-toasts";
 import { initialReactions } from "./reactions-browser-data";
 
 for (const [locale, label, add] of [
@@ -11,7 +12,7 @@ for (const [locale, label, add] of [
   test(`${locale}: the server sends the same chips, counts and add control as the first browser render`, () => {
     const html = renderToString(() => (
       <LocaleProvider locale={locale}>
-        <ItemReactions spaceId="Space1" itemId="Item05" reactions={initialReactions} canReact />
+        <ItemReactions spaceId="Space1" itemId="Item05" reactions={initialReactions} canReact notices={createReactionToasts()} />
       </LocaleProvider>
     ));
     expect(html).toContain('data-k2-part="Reactions"');

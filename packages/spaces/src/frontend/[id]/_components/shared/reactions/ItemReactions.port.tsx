@@ -1,10 +1,11 @@
-import { reactionPeople, useLocale } from "@k2b/ui";
-import { Reactions, useToast } from "@k2b/ui/v2";
+import { reactionPeople } from "@k2b/ui";
+import { Reactions, useLocale } from "@k2b/ui/v2";
 import { createEffect, createMemo, onCleanup, onMount } from "solid-js";
 import { isServer } from "solid-js/web";
 import { MAX_ITEM_REACTION_EMOJI, type SpaceItemReaction } from "@/contracts";
 import { useSpaceMessages } from "../../../messages";
 import { queueReaction, type ReactionIntent, type ReactionNotice, shownReactions, showReactions } from "./reaction-queue";
+import type { ReactionToasts } from "./reaction-toasts";
 
 const ADD = "add";
 /**
@@ -29,6 +30,7 @@ type Props = {
   reactions: SpaceItemReaction[] | undefined;
   /** Chips toggle and "Add reaction" shows; otherwise chips only read. */
   canReact: boolean;
+  notices: ReactionToasts;
   focusFallback?: () => HTMLElement | null | undefined;
 };
 
@@ -40,34 +42,6 @@ type Props = {
 export default function ItemReactions(props: Props) {
   const t = useSpaceMessages();
   const locale = useLocale();
-  const toast = useToast();
-  const notices = new Set<string>();
-  let disposed = false;
-  onCleanup(() => {
-    disposed = true;
-    for (const id of notices) toast.dismiss(id);
-    notices.clear();
-  });
-  const retryToast = (message: string, label: string, retry: () => unknown) => {
-    if (disposed) return;
-    const id = toast(message, {
-      status: "bad",
-      action: {
-        label,
-        onClick: () => {
-          notices.delete(id);
-          void retry();
-        },
-      },
-    });
-    notices.add(id);
-    // Keep at most the rail's three visible notices, dismissing older queued notices as well.
-    for (const older of notices) {
-      if (notices.size <= 3) break;
-      toast.dismiss(older);
-      notices.delete(older);
-    }
-  };
   const target = () => ({ spaceId: props.spaceId, itemId: props.itemId });
   const shown = createMemo(() => shownReactions(target(), props.reactions ?? []));
   const ownReaction = (emoji: string) => shown().reactions.some((reaction) => reaction.emoji === emoji && reaction.own);
@@ -76,12 +50,9 @@ export default function ItemReactions(props: Props) {
     // The detail can show another item without remounting. A failure and its Retry keep the item that made them.
     const origin = target();
     const callbacks: ReactionNotice = {
-      failed: (intent) => retryToast(t.reactionSaveFailed, t.reactionRetry, () => queueReaction(origin, intent, callbacks)),
-      refreshFailed: (retry) => retryToast(t.itemRefreshFailed, t.retry, retry),
-      // A coded limit failure explains the cap without offering a Retry that cannot add another emoji.
-      limitReached: () => {
-        if (!disposed) toast(t.reactionLimitReached({ count: MAX_ITEM_REACTION_EMOJI }), { status: "bad" });
-      },
+      failed: (intent) => props.notices.failed(() => queueReaction(origin, intent, callbacks)),
+      refreshFailed: (retry) => props.notices.refreshFailed(retry),
+      limitReached: () => props.notices.limitReached(),
     };
     return callbacks;
   });
