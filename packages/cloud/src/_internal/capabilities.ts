@@ -856,8 +856,6 @@ const normalizeSearchTags = (definition: QueryDefinition, label: string) => {
       ...(aliases.length > 0 ? { aliases } : {}),
     };
   });
-  if (definition.universalSearch.lookup !== undefined && definition.universalSearch.lookup !== true)
-    throw new Error(`${label} universalSearch.lookup must be true when set`);
   return {
     tags,
     ...(definition.universalSearch.scopeTypes ? { scopeTypes: [...new Set(definition.universalSearch.scopeTypes)] } : {}),

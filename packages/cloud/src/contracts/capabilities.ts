@@ -846,7 +846,7 @@ export type CapabilityUniversalSearchDefinition = {
    * The Query also answers `refs`: the same result view for known resources the caller may still read, such as the ones
    * a person opened recently. A resource that is gone or no longer readable is simply not in the answer.
    */
-  lookup?: true;
+  lookup?: boolean;
 };
 
 export type CapabilitySchemaPresentation = Readonly<Record<string, string>>;

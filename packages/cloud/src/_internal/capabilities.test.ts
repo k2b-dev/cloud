@@ -983,7 +983,7 @@ describe("capability v1 compilation", () => {
         "example",
         defineCapabilities({
           protocolVersion: 2,
-          queries: { search: { ...search, universalSearch: { ...search.universalSearch, ...(lookup ? { lookup: true as const } : {}) } } },
+          queries: { search: { ...search, universalSearch: { ...search.universalSearch, lookup } } },
         }),
       ).manifest;
       const query = manifest.queries[0]!;
