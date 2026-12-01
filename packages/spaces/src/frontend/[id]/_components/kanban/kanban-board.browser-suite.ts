@@ -1008,26 +1008,24 @@ describePart("board", "Spaces Kanban board in a browser", () => {
 
   // Holding and moving a finger needs Chromium's input protocol: WebKit only supports whole taps.
   test.skipIf(browserName === "webkit")(
-    "phone: a long-press on the visible grip moves a card to In progress",
+    "phone: with the grip hidden at rest, holding a card's body moves it to In progress",
     async () => {
       const page = await open(phone, { locale: "en" });
       try {
         moves.splice(0);
+        // the grip waits for the pointer or the focus (design QA 01.12.); a finger holds the card itself
         const state = await cardControls(page, "Ask the bakery about a stand");
-        expect(state.grip.opacity).toBe(1);
+        expect(state.grip.opacity).toBe(0);
         const board = page.locator('[role="region"]');
         await board.evaluate((element) => {
           element.scrollLeft = 140;
         });
-        const from = await center(
-          page.locator("article").filter({ hasText: "Ask the bakery about a stand" }).locator("[data-dnd-card-handle]"),
-        );
+        const from = await center(page.locator('[data-item-id="Item02"] p').first());
         const target = (await page.locator('[data-spaces-kanban-column="column:Col002"] article').first().boundingBox())!;
         const to = { x: Math.min(target.x + target.width / 2, 360), y: target.y + target.height / 2 };
         const cdp = await page.context().newCDPSession(page);
         await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
-        // dnd.create waits 120 ms on touch and needs 6 px of movement to activate.
-        await page.waitForTimeout(200);
+        await waitForLiftedCards(page, ["Item02"]);
         for (let step = 1; step <= 20; step++) {
           await cdp.send("Input.dispatchTouchEvent", {
             type: "touchMove",
