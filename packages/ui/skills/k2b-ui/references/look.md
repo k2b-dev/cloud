@@ -212,11 +212,13 @@ An amount in a table defaults to a plain right-aligned number in the row
 font, with tabular figures and its sign. If direction needs colour, use
 colour OR weight, never both. `Chip amount="in"` or `"out"` normally marks
 a single amount in a head or headline. One exception: an app with an
-approved money-direction language may use amount chips in rows, in the
-row's type and weight, never larger. It sets direction colours through
-`--k2-amount-in` / `--k2-amount-out` and uses `variant="mark"` for out.
-Port gap until #5059 item 20 lands: these tokens and variant do not exist
-in the current API; both directions use AI plum and differ by their arrow.
+approved money-direction language may use amount chips in rows, as a badge
+or as `variant="mark"` for the arrow in a circle and the number without a
+badge ground. Both keep the row's type and weight, never larger, so colour
+adds no third type style. The host sets `--k2-amount-in` and
+`--k2-amount-out` as readable inks for each theme; the badge derives a 10%
+tint. Without them, incoming is text on the surface and outgoing secondary
+text on n100. The arrow names the direction in the inherited locale.
 Mockups opt in with the [direction-language mark](mockups.md).
 
 Codes and names stay whole: never `EP-20…`. For a long table name, use
@@ -323,7 +325,9 @@ The primitives draw two lines. Do not add your own.
   apart: a head from its content, a column head from the rows, a list from
   its detail, one section from the next, a frame.
 - The quiet line (`--k2-hairline-subtle`, n100, where your version of
-  `@k2b/ui` has it) separates rows of a list or table.
+  `@k2b/ui` has it) separates every pair of rows of a list or table, including
+  selected, current and tinted rows. The last list or plain table row draws
+  no bottom line; a grid table keeps its existing clear end line.
 - No lines between the columns of a table, and never two lines at one
   edge.
 - Air carries the same hierarchy, measured **text edge to text edge**:

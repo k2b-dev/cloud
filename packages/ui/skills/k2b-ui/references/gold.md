@@ -59,8 +59,8 @@ decides.
    (look rule 4 and its primitive gap); never cut mid-word. Table amounts
    default to plain tabular numbers; `Chip amount` normally marks one
    head/headline amount. An approved money-direction language may use
-   row-weight amount chips, never larger; direction tokens and out
-   `variant="mark"` remain a port gap ([look rule 4](look.md#4-rows-keep-one-height)).
+   row-weight amount chips, never larger, with `--k2-amount-in` /
+   `--k2-amount-out` and out `variant="mark"` ([look rule 4](look.md#4-rows-keep-one-height)).
    `shoot.mjs` warns on baseline drift over 0.5 px
    or more than two styles; mono is for a `Facts` value read/copied sign by
    sign. A red 500 state beside a 600 name and a 12 px mono code fails this
