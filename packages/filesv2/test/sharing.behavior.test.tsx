@@ -55,7 +55,7 @@ describe("public folder navigation", () => {
   });
   test("opens a shared folder, loads its next page and returns to the selection", async () => {
     const dom = createDomTestHarness();
-    const { default: PublicShareList } = await import("../src/frontend/PublicShare.island");
+    const { default: PublicShareList } = await import("../src/frontend/PublicShare.port.island");
     const dispose = render(() => createComponent(PublicShareList, { token: "test-token", share: initial, facts: [] }), dom.root);
     cleanup = () => {
       dispose();
@@ -99,7 +99,7 @@ describe("public folder navigation", () => {
   });
   test("unmount aborts a pending folder request", async () => {
     const dom = createDomTestHarness();
-    const { default: PublicShareList } = await import("../src/frontend/PublicShare.island");
+    const { default: PublicShareList } = await import("../src/frontend/PublicShare.port.island");
     const dispose = render(() => createComponent(PublicShareList, { token: "test-token", share: initial, facts: [] }), dom.root);
     cleanup = () => dom.cleanup();
     [...dom.root.querySelectorAll("button")].find((button) => buttonName(button).includes("Docs"))!.click();
@@ -109,7 +109,7 @@ describe("public folder navigation", () => {
   });
   test("an expired public cursor discards old pages and retries the first page only once", async () => {
     const dom = createDomTestHarness();
-    const { default: PublicShareList } = await import("../src/frontend/PublicShare.island");
+    const { default: PublicShareList } = await import("../src/frontend/PublicShare.port.island");
     const dispose = render(
       () =>
         createComponent(PublicShareList, {

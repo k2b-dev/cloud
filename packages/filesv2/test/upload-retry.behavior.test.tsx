@@ -109,7 +109,7 @@ const loadDom = createDomTestHarness();
 const { apiError } = await import("../src/api/api-error");
 const { createFilesUploads } = await import("../src/frontend/files-uploads");
 const { UploadSurface } = await import("../src/frontend/UploadPanel");
-const { default: PublicInbox } = await import("../src/frontend/PublicInbox.island");
+const { default: PublicInbox } = await import("../src/frontend/PublicInbox.port.island");
 const { createUploadQueue } = await import("../src/frontend/upload-queue");
 loadDom.cleanup();
 
