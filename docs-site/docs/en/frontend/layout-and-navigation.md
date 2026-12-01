@@ -310,6 +310,12 @@ everywhere”. Without such a field, or while an open detail hides the head, the
 button opens the global search, and the app menu has no such entry. The app changes nothing for this: Layout marks the v2 content with
 `data-k2-host-search`, and `@k2b/ui/v2` folds the head's search away there.
 
+A v2 page can also give its own menu to the phone bar. Pass the same
+`{ label, items }` as `menu` to `V2WorkspaceNavigation` and mark the head's
+`Menu` as `hosted`. On a phone the menu appears beside the shell's search,
+leaving the head's width for its view tabs. On wider screens it stays in
+the head. Layout reserves its place in the server render.
+
 Use `fullWidth` for a multi-column workspace. Use `fullPage` for a fill-height
 surface without the footer. Full-page and focus-mode surfaces contain viewport
 overscroll: their inner content, including embedded editors, owns scrolling
