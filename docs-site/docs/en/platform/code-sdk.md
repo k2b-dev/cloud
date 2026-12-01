@@ -488,20 +488,35 @@ origin (`app.url`).
 
 ### Where a page appears
 
-A page appears inside the Cloud layout, like every Cloud page, in the app card
-every app has from 768 px, without a sidebar. Signed-in people see it in their
-workspace, with the icon bar and their apps. Visitors
-who are not signed in, on a public route, see the signed-out header with the
-Cloud logo and **Sign in**, as on the legal pages; signing in returns to the
-page. Someone who opens a non-public page in a browser without a session goes
-to sign-in and comes back to it.
+Each route decides where its pages stand; there is no setting for the whole
+Code.
 
-Every Code page, with or without the layout, carries a label in a footer at
-the bottom edge. Cloud draws it outside the page, so a page cannot hide, move,
+- **A members' route** (without `public`) appears inside the Cloud layout, like
+  every Cloud page, in the app card every app has from 768 px, without a
+  sidebar. Signed-in members see it in their workspace, with the icon bar and
+  their apps. Someone who opens it in a browser without a session goes to
+  sign-in and comes back to it.
+- **A public route** (`{ public: true }`) stands in the frame of the Cloud's
+  visitor pages, the same one sign-in and shared files use, for everyone who
+  opens it, signed-in members included: the Cloud's logo and name on top, the
+  page as one card in a column up to 640 px wide (the full width less 16 px
+  edges on a phone) with the label as its top row, and the footer with the
+  legal links, language and theme. The page knows no viewer there (`c.user` is
+  `null`), so a member sees exactly what visitors see. The column starts right
+  under the frame's top edge, so an answer shorter or longer than its form
+  moves nothing above it.
+- **`{ layout: "plain" }`** draws the route's pages alone, filling the window,
+  with only the label floating over the page above its bottom edge: for a
+  screen you hand out or hang up, such as an information board, public or not.
+
+Every Code page, wherever it stands, carries a label: in a footer at the
+bottom edge of the workspace, floating at the bottom of a plain page, and as
+the card's top row in the visitor frame, so visitors read it before the page.
+Cloud draws it outside the page, so a page cannot hide, move,
 restyle or word it. It says whose page it is, decided per viewer on the server:
-members of the Cloud see the owner, a person by name, an app by its name, and a
-mailbox or place only by its type; visitors without an account and guests see
-that someone built the page. On every Code page the same label says not to
+everyone sees an app by its name and a mailbox or place only by its type; a
+person's name only members of the Cloud see, while visitors without an account
+and guests see that someone built the page. On every Code page the same label says not to
 enter passwords there, without a press: any page can draw a field at any time. A press opens a card: what Cloud
 checks, the automation and its running version for people who may see the
 Code, what Cloud passes to the page about the account (nothing on a public
@@ -513,9 +528,7 @@ when a newer version runs by now. A page can draw any field, so the label and
 the frame's edge stay outside its reach; Cloud never asks for a password inside
 a Code page.
 
-`{ layout: "plain" }` on a route draws its pages alone, without the layout, for
-a page you hand out. There is no setting for the whole Code; each route
-decides. This public survey in personal Code files each answer as a Space task.
+This public survey in personal Code files each answer as a Space task.
 A public route has no visitor, so it checks something else, here the closing
 date; it reads and writes with the Code's rights and shows only the form:
 
@@ -532,8 +545,21 @@ const RATINGS = ["5", "4", "3", "2", "1"];
 type Answer = { rating: string; comment: string };
 const isClosed = () => new Date().toISOString().slice(0, 10) > CLOSES;
 
+// The page's own look on the visitor card: 24 px inside (16 px in a narrow frame), room between the questions, the
+// browser's own choices in the Cloud's accent colour and a text field for a few lines.
 const page = (body: CodeHtml) => html`
   <title>How was the workshop?</title>
+  <style>
+    .page { padding: 24px 24px 28px; }
+    @media (max-width: 479px) { .page { padding: 20px 16px 28px; } }
+    .field + .field { margin-top: 20px; }
+    fieldset.field { min-width: 0; margin: 0; padding: 0; border: 0; }
+    legend { margin-bottom: 6px; padding: 0; color: var(--k2-text-2); font: 500 13px/20px var(--k2-font); }
+    .choices { display: grid; gap: 6px; }
+    .choices label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+    input[type="radio"], input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--k2-primary); }
+    textarea { min-height: 84px; }
+  </style>
   <main class="page narrow">
     <h1>How was the workshop?</h1>
     ${body}
@@ -541,16 +567,16 @@ const page = (body: CodeHtml) => html`
 `;
 const survey = (token: string, answer: Answer, errors: Partial<Answer> = {}) => page(html`
   <p class="muted">Two questions, no sign-in needed</p>
-  <form method="post" action="./answer/${token}" class="section">
-    <label class="field"><span>How useful was it? (5 = very)</span>
-      <select name="rating" required aria-invalid="${errors.rating ? "true" : "false"}">
-        <option value="">Choose</option>
-        ${RATINGS.map(rating => html`<option value="${rating}" ${rating === answer.rating && raw("selected")}>${rating}</option>`)}
-      </select>
+  <form method="post" action="./answer/${token}">
+    <fieldset class="field">
+      <legend>How useful was it? (5 = very)</legend>
+      <div class="choices">
+        ${RATINGS.map(rating => html`<label><input type="radio" name="rating" value="${rating}" required ${rating === answer.rating && raw("checked")}>${rating}</label>`)}
+      </div>
       ${errors.rating && html`<small class="error">${errors.rating}</small>`}
-    </label>
-    <label class="field"><span>What should we change?</span>
-      <textarea name="comment" rows="4" aria-invalid="${errors.comment ? "true" : "false"}">${answer.comment}</textarea>
+    </fieldset>
+    <label class="field"><span>What should we change? <small class="muted">optional</small></span>
+      <textarea name="comment" aria-invalid="${errors.comment ? "true" : "false"}">${answer.comment}</textarea>
       ${errors.comment && html`<small class="error">${errors.comment}</small>`}
     </label>
     <button class="btn primary">Send</button>
@@ -558,13 +584,10 @@ const survey = (token: string, answer: Answer, errors: Partial<Answer> = {}) => 
 `);
 const closed = page(html`<p class="notice" data-tone="info">The survey has closed. Thank you for your interest.</p>`);
 
-// Public, without the Cloud layout: the page stands alone, like a form you hand out.
+// Public: the page stands in the frame of the Cloud's visitor pages, for everyone who opens it.
 // A public route never sees who is signed in: c.user is always null, also for signed-in visitors. A page that
 // recognises its visitors leaves out public; then every signed-in member sees it and c.user names them.
-app.get("/", () => (isClosed() ? closed : survey(crypto.randomUUID(), { rating: "", comment: "" })), {
-  public: true,
-  layout: "plain",
-});
+app.get("/", () => (isClosed() ? closed : survey(crypto.randomUUID(), { rating: "", comment: "" })), { public: true });
 
 app.post("/answer/:token", async c => {
   // The check: answers count only while the survey is open.
@@ -583,7 +606,7 @@ app.post("/answer/:token", async c => {
     idempotencyKey: `survey:${token}`,
   });
   return page(html`<p class="notice" data-tone="ok">Your answer arrived. You can close this page.</p>`);
-}, { public: true, layout: "plain" });
+}, { public: true });
 
 export default app;
 ```
