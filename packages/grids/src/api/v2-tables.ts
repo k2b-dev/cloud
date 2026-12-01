@@ -70,7 +70,7 @@ const FieldsChangeSchema = z
   .strict();
 const TableNameSchema = z.object({ version: Version, name: label, recordName: z.string().trim().max(200).nullish() }).strict();
 
-const StepKind = z.enum(["add_table", "remove_table", "edit_table", "add_field", "remove_field", "change_type", "edit_field"]);
+const StepKind = z.enum(["add_table", "remove_table", "edit_table", "add_field", "remove_field", "change_type", "edit_field", "restore"]);
 const TableConfigSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -86,7 +86,9 @@ const TableConfigSchema = z.object({
       version: z.number(),
       at: z.string(),
       by: z.object({ id: z.string(), name: z.string() }),
-      steps: z.array(z.object({ kind: StepKind, field: z.object({ id: z.string(), name: z.string() }).optional() })),
+      steps: z.array(
+        z.object({ kind: StepKind, field: z.object({ id: z.string(), name: z.string() }).optional(), before: z.number().optional() }),
+      ),
       backup: z.boolean(),
     }),
   ),

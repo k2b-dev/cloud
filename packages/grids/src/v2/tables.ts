@@ -36,7 +36,8 @@ export type V2SchemaVersion = {
   version: number;
   at: string;
   by: V2Person;
-  steps: { kind: SchemaStep["kind"]; field?: { id: string; name: string } }[];
+  /** `before`: for a restore, the version whose backup came back. */
+  steps: { kind: SchemaStep["kind"]; field?: { id: string; name: string }; before?: number }[];
   /** The base's backup holds the state before this version (only the latest destructive change keeps one). */
   backup: boolean;
 };
@@ -65,6 +66,8 @@ const refused = (error: unknown): Result<never> => {
     case "unique":
     case "schema_empty":
       return fail({ code: `SCHEMA_${error.code.toUpperCase()}`, message: error.message, status: 409 });
+    case "restoring":
+      return fail({ code: "BASE_RESTORING", message: "The base is being restored. Try again in a moment.", status: 409 });
     case "too_large":
       return fail({ code: "TOO_LARGE", message: "The change is too large for one step.", status: 413 });
     default:
@@ -82,7 +85,9 @@ async function config(base: GridsBase, t: Table): Promise<V2TableConfig> {
       : `SELECT count(*) AS records FROM ${q(t.name)}`,
   );
   const all = await schemaVersions(base, VERSIONS);
-  const history = all.filter((v) => v.steps.some((s) => typeof s === "object" && s !== null && (s as SchemaStep).table === t.name));
+  // A restore concerns every table; the other steps their own.
+  const concerns = (s: SchemaStep) => s.kind === "restore" || s.table === t.name;
+  const history = all.filter((v) => v.steps.some((s) => typeof s === "object" && s !== null && concerns(s as SchemaStep)));
   const named = await people(history.map((v) => v.actor));
   const labels = new Map(t.fields.map((f) => [f.name, f.label || f.name]));
   // Only the newest destructive change keeps a backup; older versions name a backup that was replaced.
@@ -101,9 +106,11 @@ async function config(base: GridsBase, t: Table): Promise<V2TableConfig> {
       version: v.version,
       at: v.at,
       by: named.get(v.actor)!,
-      steps: (v.steps as SchemaStep[])
-        .filter((s) => s.table === t.name)
-        .map((s) => ({ kind: s.kind, ...("field" in s ? { field: { id: s.field, name: labels.get(s.field) ?? s.field } } : {}) })),
+      steps: (v.steps as SchemaStep[]).filter(concerns).map((s) => ({
+        kind: s.kind,
+        ...("field" in s ? { field: { id: s.field, name: labels.get(s.field) ?? s.field } } : {}),
+        ...(s.kind === "restore" ? { before: s.before } : {}),
+      })),
       backup: v.version === newestBackup,
     })),
   };
