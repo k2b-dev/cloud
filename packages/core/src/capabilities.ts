@@ -74,7 +74,16 @@ import { startCodeRun } from "./code/scheduling";
 import { codeSchedulingContracts } from "./code/scheduling-contracts";
 import { codeSecretContracts } from "./code/secret-contracts";
 import { deleteCodeSecret, listCodeSecrets, reviewCodeSecretDeletion, setCodeSecret } from "./code/secrets";
-import { countOwnCodeRuns, listCodes, lockCodeForEdit, readCode, readCodeRun, readCodeRunEntries, readCodeVersion } from "./code/store";
+import {
+  countCodeRunDays,
+  countOwnCodeRuns,
+  listCodes,
+  lockCodeForEdit,
+  readCode,
+  readCodeRun,
+  readCodeRunEntries,
+  readCodeVersion,
+} from "./code/store";
 import { readCodeVersionCards } from "./code/version-cards";
 import { codeVersionContracts } from "./code/version-contracts";
 import {
@@ -845,6 +854,15 @@ export const aiCapabilities = defineCapabilities({
       openWorld: false,
       run: (input, context) => runCodeQuery(context, (ctx) => listCodeAutomations(input, ctx)),
     },
+    "code.run.days": {
+      title: "Count a Code's runs per day",
+      description: "Count succeeded and failed runs of one readable Code per local day, at most 30 days up to today.",
+      ...codeQueryContracts.runDays,
+      openWorld: false,
+      // The chart of a Code page; Code itself never needs it, so it stays out of the Code SDK and its tool budget.
+      code: false,
+      run: (input, context) => runCodeQuery(context, (ctx) => countCodeRunDays(input, ctx)),
+    },
     "code.run.count": {
       title: "Count own Code runs",
       description: "Count own personal Code runs/failures since a moment within the last 7 days.",
@@ -1533,8 +1551,9 @@ export const aiCapabilities = defineCapabilities({
       run: (input, context) => runCodeQuery(context, (ctx) => revokeCodeVersion({ ...input, codeId: codeTargetId(context) }, ctx)),
     },
     "code.pause": {
-      title: "Pause Code",
-      description: "Pause future Code execution without replacing the running version or replaying missed events.",
+      title: "Pause automations",
+      description:
+        "Pause Code schedules and events while its pages remain reachable, without replacing the active version or replaying missed events.",
       ...codeVersionContracts.pause,
       target: "code",
       input: codeVersionContracts.pause.input.omit({ codeId: true }),
@@ -1550,8 +1569,8 @@ export const aiCapabilities = defineCapabilities({
       run: (input, context) => runCodeQuery(context, (ctx) => setCodePaused(codeTargetId(context), true, ctx)),
     },
     "code.resume": {
-      title: "Resume Code",
-      description: "Resume the active version only after checking current policy and live approval evidence.",
+      title: "Resume automations",
+      description: "Resume Code automations only after checking current policy and live approval evidence.",
       ...codeVersionContracts.resume,
       target: "code",
       input: codeVersionContracts.resume.input.omit({ codeId: true }),

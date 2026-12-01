@@ -325,6 +325,27 @@ test("“+ Filter” adds a dashed statement that applies once it has a value; a
   });
 });
 
+// W3 (Spaces' board, WebKit): an app whose state follows a change only once it has loaded. The new statement stays
+// while the value is on its way, so its popover stays the same layer and Escape right after the choice closes it
+test("a value an app takes in late keeps its statement, and Escape right after the choice closes the editor", async () => {
+  await withPage(`${articles}&_late`, async (page) => {
+    await page.getByRole("button", { name: "Filter", exact: true }).click();
+    await page.getByRole("menuitem", { name: /Lagerort/ }).click();
+    await page.getByRole("option", { name: "Halle B" }).click();
+    expect(new URL(page.url()).searchParams.get("location")).toBe("hall-b");
+    // the state has not come yet: the statement is still there, its editor open
+    expect(await page.locator(".k2-stmt").count()).toBe(4);
+    await page.keyboard.press("Escape");
+    await page.locator(".k2-fpop").waitFor({ state: "detached" });
+    expect(await page.locator(".k2-stmt").count()).toBe(4);
+    // once the state comes, the editor stays shut and the statement says its value
+    await page.getByRole("button", { name: "Filter Lagerort ist Halle B bearbeiten" }).waitFor();
+    await page.waitForTimeout(400);
+    expect(await page.locator(".k2-fpop").count()).toBe(0);
+    expect(await page.locator(".k2-stmt[data-draft]").count()).toBe(0);
+  });
+});
+
 test("at the length limit of the address a change is refused and every filter stays", async () => {
   // 1,995 characters of owned parameters: one more value or a sort goes over the 2,000 a link carries
   const base = "status=consigned&q=";

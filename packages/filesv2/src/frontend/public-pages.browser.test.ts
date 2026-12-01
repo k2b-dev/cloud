@@ -22,21 +22,19 @@ registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 
 const { MinimalLayout } = await import("@k2b/cloud/ssr");
-const { PublicShareView } = await import("./PublicShareView");
-const { PublicFrame } = await import("./PublicFrame");
-const { PublicHead } = await import("./public.port");
+const { PublicShareView, publicShareWidth } = await import("./PublicShareView");
+const { PublicHead, PublicTask } = await import("./public.port");
 const { Button } = await import("@k2b/ui/v2");
 const { PublicUploads } = await import("./PublicUploads");
 const { createBatch } = await import("./upload-batch");
-const { publicShareFacts } = await import("./public-facts");
+const { publicShareMeta } = await import("./public-facts");
 const { app } = await import("../config");
 
 const ui = resolve(import.meta.dir, "../../../ui");
 const origin = "https://cloud.example.test";
 const shotsDir = process.env.FILESV2_PUBLIC_SHOTS;
-const now = new Date("2026-11-28T09:00:00Z");
 
-type State = "download" | "download-worst" | "inbox" | "inbox-worst" | "uploads" | "locked" | "gone";
+type State = "file" | "download" | "download-worst" | "inbox" | "inbox-worst" | "uploads" | "locked" | "gone";
 type View = { name: string; width: number; height: number; touch: boolean };
 const views: View[] = [
   { name: "1440", width: 1440, height: 900, touch: false },
@@ -46,19 +44,20 @@ const views: View[] = [
 const file = (path: string, size: number) => ({ path, name: path.split("/").at(-1)!, directory: false, size });
 const folder = (path: string) => ({ path, name: path, directory: true, size: 0 });
 const base: PublicShare = {
+  sharedBy: "Jonas Kern",
   kind: "download",
-  title: "Angebot Küche Lindqvist",
-  expiresAt: "2026-12-02T17:00:00Z",
+  title: "Fotos Sommerfest 2026",
+  expiresAt: "2026-12-14T17:00:00Z",
   items: [
-    folder("Pläne"),
-    folder("Fotos vom Aufmaß"),
-    file("Angebot RE-2026-0182.pdf", 84_312),
-    file("Grundriss Erdgeschoss.dwg", 2_480_113),
-    file("Materialliste.xlsx", 41_870),
-    file("Arbeitsplatte Eiche.jpg", 3_912_004),
-    file("Montageablauf.docx", 128_400),
+    folder("Backstage"),
+    file("Bühne-Totale-01.jpg", 4_800_000),
+    file("Bühne-Totale-02.jpg", 5_100_000),
+    file("Chor-Probe.jpg", 3_900_000),
+    file("Publikum-Abend.jpg", 4_200_000),
+    file("Eröffnung-Kurzfilm.mp4", 212_000_000),
+    file("Ablauf-Sommerfest.pdf", 180_000),
   ],
-  note: null,
+  note: "Alle Bilder in voller Größe. Nennt bei Veröffentlichung bitte „Foto: Kulturhaus“.",
   path: "",
   next: null,
   maxFileSize: 0,
@@ -67,6 +66,12 @@ const base: PublicShare = {
   uploadedNames: [],
 };
 const shares: Record<State, PublicShare | null | "locked"> = {
+  file: {
+    ...base,
+    title: "Plakat Lesenacht",
+    note: "Hier das Plakat für die Lesenacht. Bitte noch nicht weitergeben.",
+    items: [file("Lesenacht-Plakat-A2.pdf", 2_400_000)],
+  },
   download: base,
   "download-worst": {
     ...base,
@@ -172,25 +177,30 @@ const serverPage = async (state: State) => {
     ],
   };
   const c = {
-    get: (key: string) => (key === "page" ? page : key === "runtime" ? runtime : undefined),
+    get: (key: string) => (key === "page" ? page : key === "runtime" ? runtime : key === "settings" ? settings : undefined),
     req: { raw: { headers: new Headers({ "Accept-Language": "de" }), url: `${origin}/share/filesv2/s/tok_Example01` } },
   } as unknown as Parameters<typeof MinimalLayout>[0]["c"];
   const share = shares[state];
   const open = share && share !== "locked" ? share : null;
+  const settings = {
+    app: { name: state.endsWith("worst") ? "Fahrradwerkstatt Kern & Solberg – Reparatur, Verleih und Ersatzteile" : "Werkstatt Kern" },
+  };
   const html = await withCoreStylesheet(() =>
     renderToString(() =>
       createComponent(MinimalLayout, {
         c,
         ui: "v2",
+        reception: { width: state === "uploads" ? "document" : publicShareWidth(share) },
         get children() {
           if (state === "uploads")
-            return createComponent(PublicFrame, {
-              org: "Werkstatt Kern",
-              via: "· geteilt über Cloud",
-              label: "Belege November",
+            return createComponent(PublicTask, {
               get children() {
                 return [
-                  createComponent(PublicHead, { icon: "inbox", title: "Belege November", sentence: "Lade hier Dateien hoch." }),
+                  createComponent(PublicHead, {
+                    sign: { icon: "inbox", color: "#2563eb" },
+                    title: "Belege November",
+                    meta: "bis 95,4 MiB pro Datei · 1,86 GiB insgesamt",
+                  }),
                   createComponent(PublicUploads, { queue: uploadsUnderWay(), Button }),
                 ];
               },
@@ -199,8 +209,7 @@ const serverPage = async (state: State) => {
             kind: state.startsWith("inbox") ? "inbox" : "download",
             token: "tok_Example01",
             share,
-            facts: open ? publicShareFacts(open, { dateConfig: { locale: "de", timeZone: "Europe/Berlin" }, now }) : [],
-            org: state.endsWith("worst") ? "Fahrradwerkstatt Kern & Solberg – Reparatur, Verleih und Ersatzteile" : "Werkstatt Kern",
+            meta: open ? publicShareMeta(open, { dateConfig: { locale: "de", timeZone: "Europe/Berlin" } }) : "",
             locale: "de",
           });
         },
@@ -248,6 +257,9 @@ const open = async (view: View, state: State) => {
     if (url.pathname.startsWith("/ui/")) return route.fulfill({ path: resolve(ui, "dist", url.pathname.slice(4)) });
     // Core serves the installation's logo, Cloud's own without one
     if (url.pathname === "/branding/logo") return route.fulfill({ path: resolve(ui, "../cloud/public/logo.svg") });
+    // the picture route: a single file's large preview, an image's small one for its row
+    if (url.pathname.endsWith("/api/preview"))
+      return route.fulfill({ contentType: "image/svg+xml", body: url.searchParams.get("size") === "small" ? PHOTO : POSTER });
     if (url.pathname.startsWith("/share/"))
       return route.fulfill({
         contentType: "text/html; charset=utf-8",
@@ -264,12 +276,23 @@ const open = async (view: View, state: State) => {
   return { context, tab, errors };
 };
 
+/** The first page of the shared poster, as the preview route answers with a picture. */
+const POSTER =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="594" viewBox="0 0 420 594"><rect width="420" height="594" fill="#1e293b"/>' +
+  '<circle cx="110" cy="120" r="190" fill="#f97316"/><circle cx="400" cy="420" r="150" fill="#38bdf8"/>' +
+  '<text x="42" y="520" font-family="sans-serif" font-size="30" font-weight="600" fill="#fff">Lesenacht</text></svg>';
+/** A photo's small preview. */
+const PHOTO =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
+  '<stop offset="0" stop-color="#fdba74"/><stop offset="1" stop-color="#f472b6"/></linearGradient></defs><rect width="64" height="64" fill="url(#g)"/></svg>';
+
 const shoot = async (tab: Page, name: string) => {
   if (shotsDir) await tab.screenshot({ path: join(shotsDir, `${name}.png`), fullPage: true });
 };
 
 const headings: Record<State, string> = {
-  download: "Angebot Küche Lindqvist",
+  file: "Plakat Lesenacht",
+  download: "Fotos Sommerfest 2026",
   "download-worst": "Ausschreibungsunterlagen-Neubau-Werkstatthalle-Nordhausen-Bauabschnitt-2-final-freigegeben",
   inbox: "Belege November",
   uploads: "Belege November",
@@ -284,9 +307,12 @@ describe("filesv2 share pages on v2", () => {
       test(`${state} at ${view.name} px keeps the layout rules`, async () => {
         const { context, tab, errors } = await open(view, state);
         try {
-          const outline = await describeV2Page(tab, "main");
-          expect(outline.includes("Problems (") ? outline : "").toBe("");
-          const layout = await measureV2Layout(tab, { root: "[data-k2-workspace]" });
+          // the v2 parts of the password page keep their rules; the rest is the ported task
+          if (state === "locked") {
+            const outline = await describeV2Page(tab, ".minimal-layout");
+            expect(outline.includes("Problems (") ? outline : "").toBe("");
+          }
+          const layout = await measureV2Layout(tab, { root: ".minimal-reception-task" });
           expect(layout.problems).toEqual([]);
           expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(view.width);
           // the first view comes with its data: nothing loads
@@ -296,27 +322,41 @@ describe("filesv2 share pages on v2", () => {
           expect(await tab.locator('[data-k2-part="Button"][data-variant="primary"]:visible').count()).toBe(
             state === "gone" || state === "uploads" ? 0 : 1,
           );
-          // the white page of the mockup: the frame spans the window down to the footer, the text stands in a column
-          // of 680 px in its middle (QA round 30: not a small card on grey)
-          const frame = await tab.locator("[data-k2-workspace]").boundingBox();
-          const footer = await tab.locator("footer").boundingBox();
-          expect(Math.round(frame!.width)).toBe(view.width);
-          expect(frame!.y + frame!.height).toBeGreaterThanOrEqual(footer!.y - 1);
-          const column = await tab.locator(".fp-pub-col").boundingBox();
-          if (view.width >= 768) {
-            expect(Math.round(column!.width)).toBe(680);
-            expect(Math.round(column!.x)).toBe((view.width - 680) / 2);
-          } else expect(Math.round(column!.width)).toBe(view.width);
-          if (state.startsWith("download")) {
-            // each file downloads from its own row; a folder opens from its title
-            const rows = tab.locator('[data-k2-part="List"] [role="listitem"]');
-            expect(await rows.count()).toBe((shares[state] as PublicShare).items.length);
-            const name = (shares[state] as PublicShare).items.find((item) => !item.directory)!.name;
-            expect(await tab.getByRole("button", { name: `${name} herunterladen` }).count()).toBe(1);
+          // the Empfang frame: the operator's plate on top; a file or a list in the column of a document (640 px),
+          // a password or a dead link in the one of a form (360 px) (core-besucherseiten-v2, motifs 20 to 23)
+          expect(await tab.locator(".minimal-reception-house").textContent()).toBe(
+            state.endsWith("worst") ? "Fahrradwerkstatt Kern & Solberg – Reparatur, Verleih und Ersatzteile" : "Werkstatt Kern",
+          );
+          const column = await tab.locator(".minimal-reception-col").boundingBox();
+          const measure = state === "locked" || state === "gone" ? 360 : 640;
+          expect(Math.round(column!.width)).toBe(Math.min(measure, view.width - 32));
+          if (view.width >= 768) expect(Math.round(column!.x + column!.width / 2)).toBe(view.width / 2);
+          if (state === "file") {
+            // one file: its name and size in the quiet line, the note of who shared it, its first page
+            expect(await tab.locator(".fp-meta").textContent()).toBe(
+              "Lesenacht-Plakat-A2.pdf · 2,4 MB · verfügbar bis 14. Dezember 2026, 18:00",
+            );
+            expect(await tab.locator(".fp-note > span").textContent()).toBe("Notiz von Jonas Kern");
+            const picture = tab.locator(".fp-preview > img");
+            await picture.waitFor({ state: "visible" });
+            expect(await picture.evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+            expect(await tab.getByRole("button", { name: "Herunterladen" }).count()).toBe(1);
           }
-          if (state === "download-worst") {
-            // the link ends today: its time left stands in amber, also on the phone
-            await tab.locator("[data-ends-today]").waitFor({ state: "visible" });
+          if (state === "download" || state === "download-worst") {
+            // each file downloads from its own row; a folder opens from its row; a photo shows its small preview
+            const share = shares[state] as PublicShare;
+            expect(await tab.locator(".fp-rows > .fp-row").count()).toBe(share.items.length);
+            const name = share.items.find((item) => !item.directory)!.name;
+            expect(await tab.getByRole("button", { name: `${name} herunterladen` }).count()).toBe(1);
+            expect(await tab.locator(".fp-row button.fp-row-face").count()).toBe(share.items.filter((item) => item.directory).length);
+          }
+          if (state === "download") {
+            expect(await tab.locator(".fp-meta").textContent()).toBe("1 Ordner, 6 Dateien · verfügbar bis 14. Dezember 2026, 18:00");
+            expect(await tab.locator(".fp-row .fp-mark > img").count()).toBe(4);
+            // a row's picture is the small preview from the link's own picture route, never a direct file address
+            expect(await tab.locator(".fp-row .fp-mark > img").first().getAttribute("src")).toBe(
+              "/share/filesv2/s/tok_Example01/api/preview?size=small&path=B%C3%BChne-Totale-01.jpg",
+            );
           }
           if (state === "uploads") {
             // the failed file keeps its reason and its own way to try again; the batch's action is Cancel while it runs

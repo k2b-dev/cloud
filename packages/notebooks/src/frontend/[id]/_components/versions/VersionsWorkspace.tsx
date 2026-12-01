@@ -29,6 +29,7 @@ import { apiClient } from "@/api/client";
 import { renderNotebookBook } from "@/lib/book-renderer";
 import { buildNoteUrl, buildVersionsUrl } from "../../../params";
 import { notebookWorkspaceMessages } from "../../messages";
+import { NoteSymbolGlyph } from "../look/NoteLook";
 import { readErrorMessage } from "../settings/utils";
 import NotebookSidebarBody from "../sidebar/NotebookSidebarBody";
 import { useNotebookSidebar } from "../sidebar/notebook-sidebar-state";
@@ -58,6 +59,8 @@ export type VersionsWorkspaceProps = {
   ctx: NotebookContext;
   noteId: string;
   noteTitle: string;
+  /** The note's symbol, in the head's sign. */
+  noteIcon?: string | null;
   /** When the note was made, for the head's meta line; absent when the page has no note row. */
   noteCreatedAt?: string;
   isLocked: boolean;
@@ -361,7 +364,7 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
             <div class="nb-vhead">
               <div class="nb-orow">
                 <span class="nb-sign" aria-hidden="true">
-                  <i class="ti ti-file-text" />
+                  <NoteSymbolGlyph icon={props.noteIcon} fallback="ti ti-file-text" />
                 </span>
                 <div class="nb-oname">
                   <h1 title={props.noteTitle || t().untitled}>{props.noteTitle || t().untitled}</h1>

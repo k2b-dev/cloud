@@ -14,7 +14,7 @@ A new source with required fields, a range limit, an option and a switch. The se
 
 ## A form beside a list
 
-A new appointment, opened from the head's "Neuer Termin" as a `Pane detail`, so the week's appointments stay in view while it is filled in. The page keeps that one primary, so the form saves with a default button in its own footer. On the phone the form is the page, with one way back to the list. A form that opens over the page is a `Dialog`; see [Dialogs and overlays](/en/ui/v2/dialogs-and-overlays).
+A new appointment, opened from the Nav's "+" ("Neuer Termin") as a `Pane detail`, so the week's appointments stay in view while it is filled in. Creating stays the page's one primary, so the form saves with a default button in its own footer. On the phone the form is the page, with one way back to the list. A form that opens over the page is a `Dialog`; see [Dialogs and overlays](/en/ui/v2/dialogs-and-overlays).
 
 <Example recipe="form-detail" height="640" default="Filled" />
 
@@ -37,7 +37,7 @@ The sign-in settings of an app: a field that goes back to its default through th
 - **Conflict:** what blocks the whole form, such as a change by someone else, is a `Notice tone="warn"` above the fields with the deed that solves it. The save button is `disabled` while it lasts.
 - **Saving:** `Button busy` while the save runs. The button keeps its width and focus, and a second press does nothing.
 - **Unsaved changes:** settings that change stored values keep them in a `createDraft` and save with the `UnsavedBar`, last in the form's `Pane`. It floats at the bottom of the pane, in the middle (across the pane on the phone, above the safe area), and shows only while something changed: a light card with a warning dot, "**1 Änderung** nicht gespeichert", a quiet "Verwerfen" and "Speichern". While it shows, the pane keeps a room of its own at its bottom and the column ends above that room, so it covers no field, scrolled or not, also where a `Canvas` draws the form; nothing moves when it comes. A save that throws keeps it with the reason and "Erneut versuchen". A save that takes a step first names it with `saveLabel` ("Vorschau" for a schema change checked in a dialog); its `onSave` resolves `false` when the person steps back, and the bar and the changes stay. Escape discards and asks first when more than one change would go. Leaving the page with changes asks first: a page swap with `Dialog.confirm`, a reload or a closed tab with the browser's own question.
-- **One primary:** a form that makes something new has "Speichern" as its one primary in the footer `Bar`. A form beside a page with a head primary saves with a default button. Settings with the `UnsavedBar` have no footer save.
+- **One primary:** a form that makes something new has "Speichern" as its one primary in the footer `Bar`. A form beside a page whose one primary is creating (`Nav primary`) saves with a default button. Settings with the `UnsavedBar` have no footer save.
 
 ## Choice or select?
 
@@ -70,7 +70,7 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### Field
 
-Names one control with a label, a hint or an error, and "optional" or a unit, or one deed at the end of its label line (`action`, such as "Auf Standard zurücksetzen"); `Field.Row` puts fields side by side.
+Names one control with a label, a hint or an error, and "optional" or a unit, or one deed at the end of its label line (`action`, such as "Auf Standard zurücksetzen"); `Field.Row` puts fields side by side. An `action` with `href` leads elsewhere, such as "Passwort vergessen?", and reads as a link in the link colour. An error carries the alert sign before its words.
 
 <Props of="Field Field.Row" />
 
@@ -82,7 +82,7 @@ One setting of a settings page: name and hint on the left, the control in a colu
 
 ### Input
 
-A text field of one line or several (`multiline`), a number, an address or a search. A field of several lines shows `rows` lines at least (3 by default) and grows with its words up to ten lines, then it scrolls.
+A text field of one line or several (`multiline`), a number, an address or a search. A field of several lines shows `rows` lines at least (3 by default) and grows with its words up to ten lines, then it scrolls. `autofocus` gives the focus to the one field a page is for, such as the code on a page of its own: the server's markup carries it, and a field rendered anew in the browser takes the focus itself without scrolling, unless the person already put it elsewhere. Never in a dialog or beside other content.
 
 <Props of="Input" />
 
@@ -197,7 +197,7 @@ Until they ship, use the nearest part and write `// k2b-ui gap: …` at that pla
 
 - Write a red line of your own under the form.
 - Mark required fields with a star; mark the optional ones.
-- Add a second primary button beside the head's primary.
+- Add a second filled button beside the page's one primary.
 - Confirm a form with `Workspace primary`.
 
 ## Next

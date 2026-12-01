@@ -177,7 +177,11 @@ export const migrate = async (): Promise<void> => {
   `.simple();
   await createIndexes(sql, "spaces.spaces", [{ name: "idx_spaces_ical_token", definition: "(ical_token) WHERE ical_token IS NOT NULL" }]);
   await addColumns(sql, "spaces.spaces", { short_id: "TEXT" });
-  await createIndexes(sql, "spaces.spaces", [{ name: "idx_spaces_short_id", definition: "(short_id)", unique: true }]);
+  await createIndexes(sql, "spaces.spaces", [
+    { name: "idx_spaces_short_id", definition: "(short_id)", unique: true },
+    // The administration's page of Spaces in name order.
+    { name: "idx_spaces_name_lower", definition: "(lower(name), created_at)" },
+  ]);
   console.log("  ✓ spaces.spaces table");
 
   await sql`

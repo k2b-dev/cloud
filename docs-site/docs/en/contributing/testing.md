@@ -254,6 +254,21 @@ assertions in browser tests, suites, and harnesses. Known findings live in
 `scripts/checks/one-shot-visibility.baseline`. Its counts can only decrease;
 `bun scripts/check.ts one-shot-visibility --fix` lowers them.
 
+Count what a person sees, not what the DOM holds. A component can keep parts it
+does not draw at the current size: a table keeps its phone rows beside its
+table, and a month cell keeps rows for other heights. A raw `count()` or
+`querySelectorAll(…).length` counts those too, so the test passes or fails for
+the wrong reason. Count with `visibleCount(locator)` and read with
+`visibleTexts(locator)` from `@k2b/ui/v2/testing`, or use a `:visible` selector
+or `locator.filter({ visible: true })`. The `visible-counts` check rejects new
+raw counts of rows, items, and segments (`.k2-row`, `__row`, `__item`,
+`__segment`, `__more`, `-item` classes, and the `row`, `listitem`, and `option`
+roles) in browser tests, suites, and harnesses. A line comment
+`// all-forms: <reason>` on the statement or directly above allows a count of
+every form on purpose, such as the size of the DOM. Known findings live in
+`scripts/checks/visible-counts.baseline`. Its counts can only decrease;
+`bun scripts/check.ts visible-counts --fix` lowers them.
+
 Scroll-driven animations, such as the navigation label fade in `@k2b/ui`,
 keep running and never finish. Before waiting for page animations to stop or
 awaiting their `finished` promises, select only the document timeline with
@@ -1364,8 +1379,10 @@ deterministic per process; the `o` mark never appears in `readableId()` output,
 so fixture IDs stay apart from service-generated IDs.
 
 Never cut a random UUID or `Math.random()` to short-ID length: the small space
-repeats and fails a unique index at random. `bun run check` flags this with the
-`test-short-ids` rule.
+repeats and fails a unique index at random. Truncated SQL hashes such as
+`substr(md5(seed || row_id), 1, 6)` have the same collision risk, even with
+distinct inputs. The `test-short-ids` rule flags both forms, including SQL
+hash inputs split across template interpolations.
 
 ### Statement budgets for hot paths
 

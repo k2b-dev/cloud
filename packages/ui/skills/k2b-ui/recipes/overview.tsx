@@ -1,24 +1,6 @@
 // Recipe: an overview of things that each have a face (the bases of Grids, the projects of a team). Each thing leads
 // with its mark in the sidebar, on its card and in its rows; people stand beside what they did.
-import {
-  Bar,
-  Button,
-  Chip,
-  Digest,
-  Empty,
-  Input,
-  List,
-  Mark,
-  Nav,
-  Pane,
-  Row,
-  Section,
-  StatusRow,
-  Tabs,
-  Text,
-  Tiles,
-  Workspace,
-} from "@k2b/ui/v2";
+import { Bar, Chip, Digest, Empty, Input, List, Mark, Nav, Pane, Row, Section, StatusRow, Tabs, Text, Tiles, Workspace } from "@k2b/ui/v2";
 
 // The data colour and symbol of each base, the same in the sidebar, on the card and in a sentence.
 const base = {
@@ -55,6 +37,7 @@ export default function BasesOverview(props: Props) {
     <Workspace
       sidebar={
         <Nav
+          primary={{ label: "Neue Base", icon: "plus" }}
           title="Grids"
           icon="table"
           groups={[
@@ -66,7 +49,6 @@ export default function BasesOverview(props: Props) {
             },
             {
               label: "Bases",
-              action: { label: "Neue Base", icon: "plus" },
               items: props.empty
                 ? []
                 : [
@@ -100,9 +82,6 @@ export default function BasesOverview(props: Props) {
           end={
             <>
               <Input type="search" icon="search" label="Bases und Tabellen" placeholder="Bases und Tabellen" />
-              <Button variant="primary" floats icon="plus">
-                Neue Base
-              </Button>
             </>
           }
         />

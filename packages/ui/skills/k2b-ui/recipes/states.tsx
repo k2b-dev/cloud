@@ -2,7 +2,7 @@
 // Nothing yet and nothing behind a filter are two different sentences with their own way out; loading holds the place
 // of the rows that will come; data that failed to load once offers "Erneut versuchen" there and nowhere else. A problem
 // a person must fix is a Notice that names the deed; a connection that retries on its own says so in the status row.
-import { Bar, Button, Chip, Empty, Failed, List, Loading, Notice, Pane, Row, StatusRow, Tabs, Workspace } from "@k2b/ui/v2";
+import { Bar, Button, Chip, Empty, Failed, List, Loading, Nav, Notice, Pane, Row, StatusRow, Tabs, Workspace } from "@k2b/ui/v2";
 
 type Delivery = { id: string; supplier: string; place: string; time: string; state: "ok" | "warn" | "bad" };
 
@@ -31,6 +31,21 @@ export default function IncomingGoods(props: Props) {
   return (
     <Workspace
       primary={{ label: "Einlieferung erfassen", icon: "plus", href: "#neu" }}
+      sidebar={
+        <Nav
+          title="Lager"
+          icon="building-warehouse"
+          primary={{ label: "Einlieferung erfassen", icon: "plus", href: "#neu" }}
+          groups={[
+            {
+              items: [
+                { label: "Wareneingang", icon: "truck-delivery", current: true },
+                { label: "Einlagerung", icon: "stack-2" },
+              ],
+            },
+          ]}
+        />
+      }
       head={
         <Bar
           start={
@@ -41,11 +56,6 @@ export default function IncomingGoods(props: Props) {
                 { label: "Diese Woche", href: "#woche" },
               ]}
             />
-          }
-          end={
-            <Button variant="primary" floats icon="plus" href="#neu">
-              Einlieferung erfassen
-            </Button>
           }
         />
       }

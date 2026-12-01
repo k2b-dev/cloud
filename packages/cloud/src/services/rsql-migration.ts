@@ -1,12 +1,24 @@
 import type { SQL } from "bun";
+import { buildConcurrentIndexesInBackground } from "./concurrent-index";
+import { logger } from "./logging";
+import { createIndexes } from "./migration-ddl";
+
+const log = logger("cloud:rsql");
+const PREFIX_INDEX = { name: "namespaces_app_object_c", table: "rsql.namespaces", definition: `(app_id, object_id COLLATE "C")` };
 
 /** Called by Core under its migration lock, before applications start. */
 export async function migrateRsqlSchema(tx: SQL) {
   await tx`CREATE SCHEMA IF NOT EXISTS rsql`.simple();
+  const [before] = await tx<{ table: boolean; index: boolean }[]>`SELECT to_regclass(${PREFIX_INDEX.table}) IS NOT NULL AS table,
+    EXISTS (SELECT 1 FROM pg_catalog.pg_index WHERE indexrelid = to_regclass(${`rsql.${PREFIX_INDEX.name}`}) AND indisvalid) AS index`;
   await tx`CREATE TABLE IF NOT EXISTS rsql.namespaces (
     app_id TEXT NOT NULL, object_id TEXT NOT NULL, namespace TEXT NOT NULL UNIQUE,
     server_url TEXT NOT NULL, PRIMARY KEY(app_id,object_id)
   )`.simple();
+  // Listings by prefix compare ids as bytes; this index serves them under any database collation. A new, empty table
+  // gets it at once; an installation that has placements builds it next to live writes, and listings work meanwhile.
+  if (!before?.table) await createIndexes(tx, PREFIX_INDEX.table, [PREFIX_INDEX]);
+  else if (!before.index) void buildConcurrentIndexesInBackground([PREFIX_INDEX], { log, purpose: "rsql object listings" });
   await tx`CREATE TABLE IF NOT EXISTS rsql.migrations(name TEXT PRIMARY KEY)`.simple();
 }
 

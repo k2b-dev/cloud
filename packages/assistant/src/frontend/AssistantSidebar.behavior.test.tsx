@@ -440,11 +440,11 @@ test("My apps & automations appears only for a person with Code and opens its vi
     expect(row()).toBeNull();
     expect(mobileIds()).not.toContain("code");
     setHasCode(true);
-    expect(row()?.textContent).toContain("My apps & automations");
+    expect(row()?.textContent).toContain("Code");
     // The entry carries the feat/code sign in the row's colour.
     expect(row()!.querySelector('.cloud-featcode[data-variant="glyph"][data-tone="current"]')).not.toBeNull();
     const labels = Array.from(footer().querySelectorAll(".k2b-app-workspace__sidebar-item-label-text")).map((label) => label.textContent);
-    expect(labels.slice(0, 3)).toEqual(["Waiting for you", "My apps & automations", "Projects"]);
+    expect(labels.slice(0, 3)).toEqual(["Waiting for you", "Code", "Projects"]);
     expect(mobileIds()).toContain("code");
     const click = new MouseEvent("click", { bubbles: true, cancelable: true });
     row()!.dispatchEvent(click);

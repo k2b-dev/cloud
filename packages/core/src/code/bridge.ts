@@ -21,6 +21,7 @@ import { coreSettings, mandates } from "@k2b/cloud/services";
 import type { SQL } from "bun";
 import { z } from "zod";
 import { CodeDataError } from "./access";
+import { codeAllowsTrigger } from "./admission";
 import { codeAiReferenceCost, codeAiReservesAttemptBudget, reserveCodeAiBudget, settleCodeAiBudget } from "./ai-budget";
 import { codeChatBudgetMessages } from "./chat-budget-messages";
 import { publishCodeCallHint } from "./live";
@@ -120,7 +121,7 @@ async function lockCall(call: CodeBridgeCall, db: SQL) {
   )
     denied("runner_lease_lost", 409);
   const code = mapCode(entry);
-  if (code.state !== "active") denied("code_not_active");
+  if (!codeAllowsTrigger(code, entry.trigger)) denied("code_not_active");
   const version = {
     bundle_hash: entry.bundle_hash,
     source_hash: entry.source_hash,

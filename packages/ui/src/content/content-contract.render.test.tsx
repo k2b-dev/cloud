@@ -182,6 +182,17 @@ describe("@k2b/ui Cloud content contract", () => {
     expect(contentCss).toMatch(/\.k2b-calendar-event\[data-display="marker"\] \{\s*border-style: dashed;\s*background: transparent;/);
     // Hover and selection come later in the sheet, so a marker still tints like an event.
     expect(contentCss.indexOf('[data-display="marker"]')).toBeLessThan(contentCss.indexOf('.k2b-calendar-event[data-selected="true"] {'));
+    // A timed deadline is a moment: the month names its one time, as the day and the week do, not a span of an hour.
+    const deadlineHtml = renderToString(() =>
+      createComponent(Calendar, {
+        date: "2026-08-12T12:00:00Z",
+        events: [{ id: "kit", title: "Send the press kit", start: "2026-08-12T16:00:00Z", end: "2026-08-12T16:00:00Z" }],
+        view: "month",
+        timeZone: "UTC",
+      }),
+    );
+    expect(deadlineHtml).toMatch(/aria-label="Send the press kit, 16:00"/);
+    expect(deadlineHtml).not.toMatch(/Send the press kit[^"]*17:00/);
     const describedEventHtml = renderToString(() =>
       createComponent(Calendar, {
         date: "2026-07-15T12:00:00Z",

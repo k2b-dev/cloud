@@ -13,10 +13,11 @@ import {
   onMount,
   children as resolveChildren,
   Show,
+  sharedConfig,
   untrack,
   useContext,
 } from "solid-js";
-import { Dynamic } from "solid-js/web";
+import { Dynamic, isServer } from "solid-js/web";
 import { renderSafeMarkdown } from "../content/MarkdownView";
 import { useLocale } from "../intl/locale";
 import { useBehaviorMessages } from "./behavior/messages";
@@ -957,6 +958,26 @@ const MORE_ROW = "\u2060more:";
  * rows and cells under the pointer, groups as tinted rows.
  */
 export const Table = <T,>(props: TableProps<T>) => {
+  // The phone form (a column narrower than 480 px) stands in the server's markup beside the table, so the first
+  // picture is right at any width. In the browser its rows are built only once it shows: a wide table would build
+  // about ten hidden elements a row for it (#4942). Its frame is always there, so the stylesheet still knows the table
+  // has a phone form; a hydrating page keeps what the server sent.
+  const [phoneShown, setPhoneShown] = createSignal(isServer || sharedConfig.context !== undefined);
+  const watchPhone = (element: HTMLElement) => {
+    if (untrack(phoneShown)) return;
+    if (typeof ResizeObserver === "undefined") {
+      setPhoneShown(true);
+      return;
+    }
+    // it reports before the frame is painted, so its rows are there in the same picture
+    const observer = new ResizeObserver(() => {
+      if (element.getClientRects().length === 0) return;
+      setPhoneShown(true);
+      observer.disconnect();
+    });
+    observer.observe(element);
+    onCleanup(() => observer.disconnect());
+  };
   const t = useTreeMessages();
   const said = useBehaviorMessages();
   const grid = () => props.select !== undefined || props.sticky === true;
@@ -1328,9 +1349,13 @@ export const Table = <T,>(props: TableProps<T>) => {
     return sizes()[index] ?? (width ? columnPx(width) : undefined);
   };
   const sizeOf = (px: number | undefined) => (px === undefined ? undefined : { width: `${px}px` });
-  // with a column that takes the rest: every width together (the rest's own as its least) is the table's least
+  // with a column that takes the rest (the one marked `rest`, else the last one of a small table): every width together,
+  // the rest's own as its least, is the table's least, so a place narrower than that scrolls sideways instead of
+  // squeezing the rest to nothing (Pulse's targets at 1024: a menu of 56 px at 0)
   const least = () =>
-    restIndex() < 0 ? undefined : `${props.columns.reduce((sum, _, index) => sum + (columnWidth(index) ?? 0), props.select ? 44 : 0)}px`;
+    restIndex() < 0 && (grid() || !sized())
+      ? undefined
+      : `${props.columns.reduce((sum, _, index) => sum + (columnWidth(index) ?? 0), props.select ? 44 : 0)}px`;
   // The sticky first data column stands after the box column (44 px).
   const stickyLeft = () => (props.select ? "44px" : "0px");
   const firstSticky = (index: number) => (props.sticky && index === 0 ? "last" : undefined);
@@ -1664,80 +1689,82 @@ export const Table = <T,>(props: TableProps<T>) => {
       </div>
       <Show when={props.phone}>
         {(phone) => (
-          <div class="k2-table-phone">
-            {/* while the rows load, the phone shows rows of placeholders of two lines, not an empty list */}
-            <Show when={!loading()} fallback={<Loading rows={loading()?.rows} lines={2} />}>
-              <List label={props.label} color={props.color}>
-                {/* a tree shows its top level on the phone; its rows open as pages */}
-                <For
-                  each={items().filter(
-                    (item) =>
-                      ("row" in item
-                        ? item.tree
-                          ? (places().get(key(item.row, item.index))?.level ?? 1)
-                          : 1
-                        : "more" in item
-                          ? item.more.level
-                          : 1) === 1,
-                  )}
-                >
-                  {(item) =>
-                    "group" in item ? (
-                      <div class="k2-bar" role="presentation">
-                        <div class="k2-bar-start">
-                          {item.group.head()}
-                          <Show when={item.group.count ?? item.group.meta}>
-                            <span class="k2-t-meta">{item.group.count ?? item.group.meta}</span>
-                          </Show>
+          <div class="k2-table-phone" ref={watchPhone}>
+            <Show when={phoneShown()}>
+              {/* while the rows load, the phone shows rows of placeholders of two lines, not an empty list */}
+              <Show when={!loading()} fallback={<Loading rows={loading()?.rows} lines={2} />}>
+                <List label={props.label} color={props.color}>
+                  {/* a tree shows its top level on the phone; its rows open as pages */}
+                  <For
+                    each={items().filter(
+                      (item) =>
+                        ("row" in item
+                          ? item.tree
+                            ? (places().get(key(item.row, item.index))?.level ?? 1)
+                            : 1
+                          : "more" in item
+                            ? item.more.level
+                            : 1) === 1,
+                    )}
+                  >
+                    {(item) =>
+                      "group" in item ? (
+                        <div class="k2-bar" role="presentation">
+                          <div class="k2-bar-start">
+                            {item.group.head()}
+                            <Show when={item.group.count ?? item.group.meta}>
+                              <span class="k2-t-meta">{item.group.count ?? item.group.meta}</span>
+                            </Show>
+                          </div>
                         </div>
-                      </div>
-                    ) : "more" in item ? (
-                      <div class="k2-bar" role="presentation">
-                        <div class="k2-bar-start">
-                          <ActionButton
-                            action={{
-                              label: t().loadMore({ count: item.more.count === true ? undefined : item.more.count }),
-                              onClick: () => loadMore(item.more),
-                            }}
-                            variant="text"
-                          />
+                      ) : "more" in item ? (
+                        <div class="k2-bar" role="presentation">
+                          <div class="k2-bar-start">
+                            <ActionButton
+                              action={{
+                                label: t().loadMore({ count: item.more.count === true ? undefined : item.more.count }),
+                                onClick: () => loadMore(item.more),
+                              }}
+                              variant="text"
+                            />
+                          </div>
                         </div>
-                      </div>
-                    ) : (
-                      (() => {
-                        // read again when the row's object changes (a refetch hands a new one for the same key)
-                        const form = createMemo(() => phone()(item.row));
-                        const target = createMemo(() => props.open?.(item.row));
-                        return (
-                          <Row
-                            lines={form().lines}
-                            // with a selection the box takes the face's place, as before: the phone's boxes always show
-                            avatar={props.select ? undefined : form().avatar}
-                            mark={props.select ? undefined : form().mark}
-                            time={form().time}
-                            marks={form().marks}
-                            strong
-                            href={target()?.href}
-                            onNavigate={target()?.onNavigate}
-                            onOpen={target()?.onOpen}
-                            current={props.current !== undefined && props.current === key(item.row, item.index)}
-                            select={
-                              props.select
-                                ? {
-                                    selected: selected(item.row, item.index),
-                                    onChange: (on) => toggle(key(item.row, item.index), on),
-                                    // the phone's rows show their box always, as the table's boxes do
-                                    active: true,
-                                  }
-                                : undefined
-                            }
-                          />
-                        );
-                      })()
-                    )
-                  }
-                </For>
-              </List>
+                      ) : (
+                        (() => {
+                          // read again when the row's object changes (a refetch hands a new one for the same key)
+                          const form = createMemo(() => phone()(item.row));
+                          const target = createMemo(() => props.open?.(item.row));
+                          return (
+                            <Row
+                              lines={form().lines}
+                              // with a selection the box takes the face's place, as before: the phone's boxes always show
+                              avatar={props.select ? undefined : form().avatar}
+                              mark={props.select ? undefined : form().mark}
+                              time={form().time}
+                              marks={form().marks}
+                              strong
+                              href={target()?.href}
+                              onNavigate={target()?.onNavigate}
+                              onOpen={target()?.onOpen}
+                              current={props.current !== undefined && props.current === key(item.row, item.index)}
+                              select={
+                                props.select
+                                  ? {
+                                      selected: selected(item.row, item.index),
+                                      onChange: (on) => toggle(key(item.row, item.index), on),
+                                      // the phone's rows show their box always, as the table's boxes do
+                                      active: true,
+                                    }
+                                  : undefined
+                              }
+                            />
+                          );
+                        })()
+                      )
+                    }
+                  </For>
+                </List>
+              </Show>
             </Show>
           </div>
         )}

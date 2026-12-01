@@ -72,6 +72,22 @@ export const app = defineApp({
         },
       },
     },
+    "grids.v2_base_bytes": {
+      kind: "number",
+      label: "Storage per Grids v2 base (bytes)",
+      default: 1_073_741_824,
+      min: 1_048_576,
+      integer: true,
+      description: "The rsql storage budget a new Grids v2 base gets. Existing bases keep their budget.",
+      presentation: {
+        translations: {
+          de: {
+            label: "Speicher je Grids-v2-Base (Bytes)",
+            description: "So viel rsql-Speicher bekommt eine neue Grids-v2-Base. Bestehende Basen behalten ihr Budget.",
+          },
+        },
+      },
+    },
     "grids.workflow_concurrency": {
       kind: "number",
       label: "Concurrent workflow runs",
