@@ -189,6 +189,7 @@ test("no button puts the sidebar away: its seam is a separator that says how, an
 
 /** Drags the sidebar's seam from the middle of its grip by `dx` px, in steps, and lets go. */
 const drag = async (page: Page, dx: number) => {
+  await settled(page);
   const box = await page.locator(SEAM).boundingBox();
   if (!box) throw new Error("no seam of the sidebar");
   const x = box.x + box.width / 2;
