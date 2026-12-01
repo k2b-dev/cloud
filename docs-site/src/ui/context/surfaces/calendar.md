@@ -445,8 +445,9 @@ day on screen, with the first as `focus`, once the view opened and whenever
 scrolling changed them, for example to keep the first in the URL or to count
 what is in view; the header title, the view switcher, and the previous and
 next links follow the first too. A week grid under `display: none` reports no
-visible dates. When shown again, it keeps the reader's day and hour unless
-`date` changed while hidden; a new date opens its week. A grid first shown
+visible dates. When shown again, it keeps the reader's day and hour while that
+day is still loaded and `date` is unchanged; otherwise it opens at `date`.
+Navigation accepted while hidden opens its target when shown. A grid first shown
 after mounting hidden also opens at `date`. Returning to the last reported
 day cancels a pending report for another day. A `date` outside `range` puts its day on
 screen as soon as `range` covers it, so a host may change `date` first and
