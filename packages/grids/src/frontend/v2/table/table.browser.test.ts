@@ -53,8 +53,8 @@ describe("Tabelle", () => {
         await expectClean(tab);
         expect(await axeViolations(tab)).toEqual([]);
         if (view === wide) {
-          expect(await tab.locator('[data-k2-part="ListOrder"] .ti-arrows-sort').isVisible()).toBe(true);
-          expect(await tab.locator('[data-k2-part="ListOrder"] .ti-stack-2').isVisible()).toBe(true);
+          await tab.locator('[data-k2-part="ListOrder"] .ti-arrows-sort').waitFor({ state: "visible" });
+          await tab.locator('[data-k2-part="ListOrder"] .ti-stack-2').waitFor({ state: "visible" });
         }
         expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         if (view === phone) {
@@ -85,7 +85,7 @@ describe("Tabelle", () => {
         await expectClean(tab);
         expect(await axeViolations(tab)).toEqual([]);
         const newView = tab.getByRole("button", { name: "Neue Ansicht", exact: true });
-        expect(await newView.isVisible()).toBe(true);
+        await newView.waitFor({ state: "visible" });
         await settled(tab);
         expect(
           await newView.evaluate((button) => {
@@ -93,7 +93,7 @@ describe("Tabelle", () => {
             return box.left >= 0 && box.right <= innerWidth;
           }),
         ).toBe(true);
-        if (view === phone) expect(await tab.locator("[data-k2-more]").isVisible()).toBe(true);
+        if (view === phone) await tab.locator("[data-k2-more]").waitFor({ state: "visible" });
         expect(errors).toEqual([]);
       } finally {
         await context.close();
