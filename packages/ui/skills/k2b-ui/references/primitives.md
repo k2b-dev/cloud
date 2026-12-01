@@ -647,6 +647,14 @@ lines instead of cutting a thing. In a table cell its `Text` gives way to
 the marks beside it (a symbol, an `Avatar`, a `Chip` keep their size): the
 name wraps in a small table and ends with "…" in one with column widths.
 
+### Tools
+
+The small place of deeds where no bar stands: the corner of a card, the
+head of a board's column, ported markup. Its `Button icon`s and `Menu`s
+stand at the bar's small size, 28 px, with 44 px to touch on a touch
+screen; `Tools` has no height, padding or line of its own, so it takes
+none of the card's room. `Button` has no size prop: the place sets it.
+
 ### Icon, Avatar, Chip, Progress, Ticks, RangeBar, Heat
 
 `Ticks` states: `ok`, `warn` (slow or waiting, amber), `bad` (failed, red,
@@ -1257,7 +1265,10 @@ For a button whose only deed is its menu, use `Menu` with words or an
 - `useToast()`: call it in the component, then
   `toast("In „Lieferanten“ verschoben", { undo: moveBack, status: "ok" })`.
   One sentence at the bottom in the middle, five seconds, "Rückgängig" with
-  `undo`, or "Erneut versuchen" with `retry` for a deed that failed; `status` `ok` or `bad` adds a sign
+  `undo`, or "Erneut versuchen" with `retry` for a deed that failed; `action`
+  offers a deed of its own words (`{ label, onClick }`) or a link to what the
+  deed made (`{ label, href }`, such as "Zum Ziel" after a move); one button
+  per toast. `status` `ok` or `bad` adds a sign
   (`bad` is announced at once).
   A toast reports a deed; it never replaces `Failed` or a `Notice` at the
   place of a problem.

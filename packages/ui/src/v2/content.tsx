@@ -161,6 +161,22 @@ export const Inline = (props: InlineProps) => (
   </div>
 );
 
+export type ToolsProps = {
+  /** Icon buttons and menus (`Button icon`, `Menu`), such as the deeds at the corner of a card. */
+  children: JSX.Element;
+};
+
+/**
+ * The small place of a card's or a ported markup's deeds: its buttons stand at the small control size (28 px, 44 px to
+ * touch on a touch screen), as in a bar, without a bar's height, padding or line, so they fit a card's corner or a
+ * column's head.
+ */
+export const Tools = (props: ToolsProps) => (
+  <span class="k2-tools" data-k2-part="Tools">
+    {props.children}
+  </span>
+);
+
 // ── Facts ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export type Fact = {
