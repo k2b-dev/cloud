@@ -3,13 +3,122 @@ import "./test-kit.engine.test";
 import "./jobs.engine.test";
 import "./chat-job.engine.test";
 import { test as bunTest, expect } from "bun:test";
-import { CODE_OUTPUT_OPERATION } from "@k2b/cloud/code";
+import { CODE_OUTPUT_OPERATION, generateCodeSdk } from "@k2b/cloud/code";
 import { WorkerdEngine } from "../src/engine";
 import { config, lease, source } from "./fixtures";
 
 // UID changes require the production capability envelope. CI runs this entire file in
 // the runner image; the ordinary unprivileged unit suite must not weaken isolation.
 const test = bunTest.skipIf(process.getuid?.() !== 0);
+
+test("workerd file generation stops within the socket buffer budget while its reader is paused", async () => {
+  const engine = new WorkerdEngine();
+  const sdk = generateCodeSdk([], { mode: "personal" });
+  const source =
+    sdk.runtime +
+    String.raw`
+export async function main(input, cloud) {
+  __codeSdk.bind(cloud);
+  app.get("/", c => c.file((async function* () {
+    const chunk = new Uint8Array(65536).fill(65);
+    for (let i = 1; i <= 2000; i++) {
+      await cloud.call("produced", i);
+      yield chunk;
+    }
+  })(), { name: "large.csv", type: "text/csv" }));
+  return __codeSdk.run("route:GET:/", input);
+}`;
+  const run = lease({
+    kind: "request",
+    input: { method: "GET", path: "/", query: "", contentType: "text/plain", body: "", params: {}, user: null },
+  });
+  const stop = new AbortController();
+  let produced = 0;
+  try {
+    await engine.load(
+      run,
+      source,
+      { ...config, bundleBytes: 1024 * 1024 },
+      async (operation, input) => {
+        if (operation === "produced") produced = Number(input);
+        return null;
+      },
+      stop.signal,
+    );
+    const result = await engine.run(run, stop.signal);
+    if (typeof result === "string" || !result.file) throw new Error("Expected a streamed file");
+    const reader = result.file.getReader();
+    expect((await reader.read()).done).toBe(false);
+    // Let the bounded Unix socket/HTTP buffers fill, then observe a second paused interval.
+    await Bun.sleep(200);
+    const paused = produced;
+    await Bun.sleep(200);
+    expect(produced).toBe(paused);
+    // At most 2 MiB of 64-KiB chunks may be generated ahead of the stopped consumer.
+    expect(produced).toBeLessThanOrEqual(32);
+    expect(produced).toBeGreaterThan(0);
+    await reader.cancel();
+  } finally {
+    stop.abort();
+    await engine.close();
+  }
+}, 10_000);
+
+test("c.file streams 100,000 CSV rows through the production workerd loader before generation finishes", async () => {
+  const engine = new WorkerdEngine();
+  let finished = false;
+  const sdk = generateCodeSdk([], { mode: "personal" });
+  const source =
+    sdk.runtime +
+    String.raw`
+export async function main(input, cloud) {
+  __codeSdk.bind(cloud);
+  app.get("/", c => c.file((async function* () {
+    yield "id;name\r\n";
+    for (let i = 0; i < 100000; i++) yield i + ";Inventory " + i + "\r\n";
+    await cloud.call("finished", null);
+  })(), { name: "inventory.csv", type: "text/csv" }));
+  return __codeSdk.run("route:GET:/", input);
+}`;
+  const run = lease({
+    kind: "request",
+    input: { method: "GET", path: "/", query: "", contentType: "text/plain", body: "", params: {}, user: null },
+  });
+  const controller = new AbortController();
+  try {
+    await engine.load(
+      run,
+      source,
+      { ...config, bundleBytes: 1024 * 1024 },
+      async (operation) => {
+        if (operation === "finished") finished = true;
+        return null;
+      },
+      controller.signal,
+    );
+    const result = await engine.run(run, controller.signal);
+    if (typeof result === "string" || !result.file) throw new Error("Expected a streamed file");
+    expect(result.response).toMatchObject({ kind: "file", name: "inventory.csv", body: "" });
+    const reader = result.file.getReader();
+    const first = await reader.read();
+    expect(first.done).toBe(false);
+    expect(finished).toBe(false);
+    let size = first.value!.byteLength,
+      largest = size;
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      size += part.value.byteLength;
+      largest = Math.max(largest, part.value.byteLength);
+    }
+    expect(size).toBeGreaterThan(2 * 1024 * 1024);
+    expect(largest).toBeLessThanOrEqual(128 * 1024);
+    expect(finished).toBe(true);
+  } finally {
+    controller.abort();
+    await engine.close();
+  }
+}, 20_000);
 
 test("killing an attempt during process startup never executes its bundle", async () => {
   const engine = new WorkerdEngine();
@@ -448,3 +557,42 @@ export async function main(input, cloud) {
     await engine.close();
   }
 }, 10_000);
+
+test("cancelling a file while its async source is idle stops the native stream", async () => {
+  const engine = new WorkerdEngine();
+  const sdk = generateCodeSdk([], { mode: "personal" });
+  const bundle =
+    sdk.runtime +
+    `
+export async function main(input, cloud) {
+  __codeSdk.bind(cloud);
+  app.get("/", c => c.file((async function* () {
+    yield "x".repeat(65536);
+    await new Promise(() => {});
+  })(), {name: "idle.csv"}));
+  return __codeSdk.run("route:GET:/", input);
+}`;
+  const run = lease({
+    kind: "request",
+    input: { method: "GET", path: "/", query: "", contentType: "text/plain", body: "", params: {}, user: null },
+  });
+  const controller = new AbortController();
+  try {
+    await engine.load(run, bundle, { ...config, bundleBytes: 1024 * 1024 }, async () => null, controller.signal);
+    const result = await engine.run(run, controller.signal);
+    if (typeof result === "string" || !result.file) throw new Error("Expected a streamed file");
+    const reader = result.file.getReader();
+    let bytes = 0;
+    while (bytes < 65536) {
+      const part = await reader.read();
+      if (part.done) throw new Error("File ended before its prefix");
+      bytes += part.value.byteLength;
+    }
+    const pending = reader.read();
+    controller.abort();
+    await expect(pending).rejects.toThrow();
+  } finally {
+    controller.abort();
+    await engine.close();
+  }
+}, 20_000);
