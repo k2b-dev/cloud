@@ -151,7 +151,7 @@ export default function ListEditor(props: ListEditorProps) {
                 onClick={() => props.onOpenRow(row)}
               >
                 <span class="gv-pr-top">
-                  <span>{props.phone(row).name || props.t.rowNumber({ row: row + 1 })}</span>
+                  <span title={props.phone(row).name}>{props.phone(row).name || props.t.rowNumber({ row: row + 1 })}</span>
                   <b>{props.phone(row).amount}</b>
                 </span>
                 <span class="gv-pm">{props.phone(row).meta}</span>

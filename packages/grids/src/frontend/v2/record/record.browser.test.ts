@@ -47,6 +47,13 @@ describe("Datensatz", () => {
               return (label.nextElementSibling?.getBoundingClientRect().left ?? 0) - text.getBoundingClientRect().right;
             });
           expect(gap).toBeGreaterThanOrEqual(4);
+          const visible = await tab.evaluate(() =>
+            [...document.querySelectorAll<HTMLElement>(".gv-pr-top b, .gv-pp")].every((item) => {
+              const box = item.getBoundingClientRect();
+              return box.right <= innerWidth - 16 && item.scrollWidth <= item.clientWidth;
+            }),
+          );
+          expect(visible).toBe(true);
         }
         expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         await shoot(tab, `record-worst-light-${view.name}`);

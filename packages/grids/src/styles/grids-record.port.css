@@ -439,6 +439,15 @@
   .gv-plst {
     display: block;
   }
+  .gv-pp {
+    max-width: 100%;
+    margin-right: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .gv-pp > :first-child {
+    flex-shrink: 0;
+  }
   .gv-pr,
   .gv-padd {
     all: unset;
@@ -454,9 +463,14 @@
     color: var(--k2-bad);
   }
   .gv-pr-top {
-    display: flex;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
     gap: 8px;
+  }
+  .gv-pr-top > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .gv-pr-top b {
     font-weight: 500;
