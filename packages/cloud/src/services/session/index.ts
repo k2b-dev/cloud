@@ -28,6 +28,7 @@ import {
   type SignInMethod,
   setBrowserCookie,
 } from "../known-browsers";
+import { legalDocuments } from "../legal-documents";
 import { logger } from "../logging";
 import * as settings from "../settings";
 import { nextGeneration } from "./generation";
@@ -229,6 +230,9 @@ const insertFamily = async (
   const sid = options.sid ?? crypto.randomUUID();
   const requestId = c.req.header("x-request-id")?.slice(0, 64) ?? null;
   const userAgent = c.req.header("user-agent")?.slice(0, 256) ?? null;
+  // A browser sign-in waits until the person agreed to the current terms and privacy policy. An app device's
+  // renewal cannot show them; the device was paired after a first acceptance and keeps working.
+  const legalVersion = options.pwaDeviceId ? null : (await legalDocuments()).version;
   const [user] = await tx<
     Array<{ given_name: string | null; auth_epoch: string | number | bigint; provider: "local" | "ipa"; profile: "guest" | "user" }>
   >`
@@ -267,10 +271,12 @@ const insertFamily = async (
   if (!activeKey) throw new Error(SIGNER_INACTIVE);
   await tx`
     INSERT INTO auth.session_families (
-      sid, user_id, auth_epoch, signing_kid, issued_at, expires_at, created_request_id, created_user_agent, legal_pending, pwa_device_id, app_device_id,
-      last_input_at
+      sid, user_id, auth_epoch, signing_kid, issued_at, expires_at, created_request_id, created_user_agent, legal_pending, legal_version,
+      pwa_device_id, app_device_id, last_input_at
     ) VALUES (${sid}, ${userId}, ${epoch}, ${signer.kid}, ${issuedAt}, ${expiresAt}, ${requestId}, ${userAgent},
-      NOT EXISTS (SELECT 1 FROM auth.legal_acceptances WHERE user_id = ${userId}::uuid), ${options.pwaDeviceId ?? null}, ${options.appDeviceId ?? null},
+      NOT EXISTS (SELECT 1 FROM auth.legal_acceptances WHERE user_id = ${userId}::uuid
+        AND (${legalVersion}::text IS NULL OR document_version = ${legalVersion})), ${legalVersion},
+      ${options.pwaDeviceId ?? null}, ${options.appDeviceId ?? null},
       ${options.sharedWorkstation && !options.pwaDeviceId ? issuedAt : null})
   `;
   if (options.sharedWorkstation && !options.pwaDeviceId)
@@ -405,10 +411,10 @@ const copyFamily = async (tx: SQL, from: string, to: { sid: string; authEpoch: n
   const [copied] = await tx<{ last_input_at: Date | null }[]>`
     INSERT INTO auth.session_families (
       sid, user_id, auth_epoch, signing_kid, issued_at, expires_at, created_request_id, created_user_agent, legal_pending,
-      pwa_device_id, app_device_id, last_input_at
+      legal_version, pwa_device_id, app_device_id, last_input_at
     )
     SELECT ${to.sid}::uuid, user_id, ${to.authEpoch}, ${to.kid}, issued_at, expires_at,
-      created_request_id, created_user_agent, legal_pending, pwa_device_id, app_device_id, last_input_at
+      created_request_id, created_user_agent, legal_pending, legal_version, pwa_device_id, app_device_id, last_input_at
     FROM auth.session_families WHERE sid = ${from}::uuid
     RETURNING last_input_at
   `;
