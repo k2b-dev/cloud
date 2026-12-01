@@ -10,7 +10,7 @@ import {
   query,
 } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Avatar, announce, Button, Chip, Menu, useToast } from "@k2b/ui/v2";
+import { Avatar, announce, Button, Chip, Menu, Tools, useToast } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { apiClient } from "@/api/client";
 import {
@@ -1581,47 +1581,48 @@ export default function KanbanBoard(props: Props) {
                           "+" stands here, not under its cards, so an empty column says one sentence and the head's
                           New task stays the screen's one visible create action. */}
                       <span class="sp-end">
-                        {/* Folding waits until the column is hovered or focused; at rest the head shows "+" and "⋯" (mockup v6). */}
-                        {/* k2b-ui gap: a v2 Button has no `aria-expanded` for a disclosure; the folded strip, a button of
-                            the port, says "collapsed". k2b-ui gap: port markup has no small control place, so the head's
-                            buttons stand at the v2 control height where the mockup draws 24 px symbols; the head keeps
-                            its 30 px. */}
-                        <span class="k2b-progressive-action sp-ib" data-spaces-kanban-fold={key}>
-                          <Button
-                            variant="ghost"
-                            icon="viewport-narrow"
-                            label={t.foldColumn({ column: bucket().label })}
-                            onClick={() => toggleFolded(key)}
-                          />
-                        </span>
-                        <Show when={props.canWrite && bucket().columnId}>{(columnId) => <ColumnCreate columnId={columnId()} />}</Show>
-                        <Show when={props.canWrite}>
-                          <span class="sp-ib" data-spaces-kanban-column-menu={key}>
-                            <Menu
-                              label={t.columnActions({ column: bucket().label })}
-                              items={[
-                                {
-                                  label: t.moveColumnLeft,
-                                  icon: "arrow-left",
-                                  disabled: bucketIndex() === 0 || reorderColumnsMutation.loading(),
-                                  onClick: () => {
-                                    moveColumn(key, bucketIndex() - 1);
-                                    focusColumnMenu(key);
-                                  },
-                                },
-                                {
-                                  label: t.moveColumnRight,
-                                  icon: "arrow-right",
-                                  disabled: bucketIndex() === buckets().length - 1 || reorderColumnsMutation.loading(),
-                                  onClick: () => {
-                                    moveColumn(key, bucketIndex() + 2);
-                                    focusColumnMenu(key);
-                                  },
-                                },
-                              ]}
+                        {/* The head's deeds stand in v2's small place (`Tools`, 28 px, 44 px to touch), as the mockup draws
+                            them at the column's head. Folding waits until the column is hovered or focused; at rest the head
+                            shows "+" and "⋯" (mockup v6). k2b-ui gap: a v2 Button has no `aria-expanded` for a disclosure;
+                            the folded strip, a button of the port, says "collapsed". */}
+                        <Tools>
+                          <span class="k2b-progressive-action sp-ib" data-spaces-kanban-fold={key}>
+                            <Button
+                              variant="ghost"
+                              icon="viewport-narrow"
+                              label={t.foldColumn({ column: bucket().label })}
+                              onClick={() => toggleFolded(key)}
                             />
                           </span>
-                        </Show>
+                          <Show when={props.canWrite && bucket().columnId}>{(columnId) => <ColumnCreate columnId={columnId()} />}</Show>
+                          <Show when={props.canWrite}>
+                            <span class="sp-ib" data-spaces-kanban-column-menu={key}>
+                              <Menu
+                                label={t.columnActions({ column: bucket().label })}
+                                items={[
+                                  {
+                                    label: t.moveColumnLeft,
+                                    icon: "arrow-left",
+                                    disabled: bucketIndex() === 0 || reorderColumnsMutation.loading(),
+                                    onClick: () => {
+                                      moveColumn(key, bucketIndex() - 1);
+                                      focusColumnMenu(key);
+                                    },
+                                  },
+                                  {
+                                    label: t.moveColumnRight,
+                                    icon: "arrow-right",
+                                    disabled: bucketIndex() === buckets().length - 1 || reorderColumnsMutation.loading(),
+                                    onClick: () => {
+                                      moveColumn(key, bucketIndex() + 2);
+                                      focusColumnMenu(key);
+                                    },
+                                  },
+                                ]}
+                              />
+                            </span>
+                          </Show>
+                        </Tools>
                       </span>
                     </header>
 
@@ -1775,18 +1776,21 @@ export default function KanbanBoard(props: Props) {
                                         classList={{ "k2b-progressive-action": !item().claim }}
                                         data-spaces-claim-action={item().claim ? "release" : "claim"}
                                       >
-                                        <Button
-                                          variant="ghost"
-                                          icon={item().claim ? "hand-stop" : "player-play"}
-                                          label={item().claim ? t.releaseClaim : t.imOnIt}
-                                          busy={claimingItemId() === id}
-                                          // busy keeps its focus; only the other cards' buttons wait
-                                          disabled={
-                                            (claimCardMutation.loading() && claimingItemId() !== id) ||
-                                            (!item().claim && item().activeBlockerCount > 0)
-                                          }
-                                          onClick={() => void claimCardMutation.mutate(item())}
-                                        />
+                                        {/* the card's corner is v2's small place (`Tools`): 28 px, 44 px to touch */}
+                                        <Tools>
+                                          <Button
+                                            variant="ghost"
+                                            icon={item().claim ? "hand-stop" : "player-play"}
+                                            label={item().claim ? t.releaseClaim : t.imOnIt}
+                                            busy={claimingItemId() === id}
+                                            // busy keeps its focus; only the other cards' buttons wait
+                                            disabled={
+                                              (claimCardMutation.loading() && claimingItemId() !== id) ||
+                                              (!item().claim && item().activeBlockerCount > 0)
+                                            }
+                                            onClick={() => void claimCardMutation.mutate(item())}
+                                          />
+                                        </Tools>
                                       </span>
                                     </Show>
                                     <a

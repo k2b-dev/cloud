@@ -104,15 +104,9 @@
   display: flex;
   align-items: center;
 }
-/* The places of the head's v2 buttons (fold, "+", "⋯"): a v2 button is 36 px, the mockup's symbols stand 24 px apart.
-   Each place takes 24 px of the row and lets its button reach 6 px past both sides, so the symbols keep the mockup's
-   rhythm and the name keeps its room. Between two buttons the later one takes the press, so each answers on its own
-   24 px as before; a hovered round never covers its neighbour's symbol (10 px inside its box). The head keeps 30 px. */
+/* the places of the head's deeds inside v2's `Tools`: the data attributes the board finds them by, nothing of size */
 .sp-colh .sp-ib {
-  display: flex;
-  align-items: center;
-  height: 30px;
-  margin-inline: -6px;
+  display: inline-flex;
 }
 /* a data colour (board-colour.port.tsx) takes no room */
 .sp-tint {
@@ -229,11 +223,11 @@ body.k2b-ui > .sp-kc[aria-hidden="true"] {
     inset: -12px;
   }
 }
-/* "I'm on it" / "Release": a v2 button in the card's bottom-right corner, centred where the line of facts ends */
+/* "I'm on it" / "Release": a v2 button in `Tools` at the card's bottom-right corner, centred where the line of facts ends */
 .sp-kc .sp-claim {
   position: absolute;
-  right: 0;
-  bottom: 0;
+  right: 4px;
+  bottom: 4px;
   z-index: 2;
   display: flex;
 }

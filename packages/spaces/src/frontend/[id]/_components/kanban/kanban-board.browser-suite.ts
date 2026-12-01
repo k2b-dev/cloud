@@ -600,10 +600,10 @@ const expectHitArea = (control: Awaited<ReturnType<typeof cardControls>>["grip"]
   expect(control.bottomEdgeHit).toBe(true);
 };
 
-/** The claim is a v2 button at the v2 control height (36 px) in the card's bottom-right corner, pressable to its edges. */
+/** The claim is a v2 button in v2's small place (`Tools`, 28 px) at the card's bottom-right corner, 4 px in. */
 const expectClaimBox = (state: Awaited<ReturnType<typeof cardControls>>) => {
-  expect([state.claim.box.width, state.claim.box.height]).toEqual([36, 36]);
-  expect(Math.round(state.article.right - state.claim.box.right)).toBe(0);
+  expect([state.claim.box.width, state.claim.box.height]).toEqual([28, 28]);
+  expect(Math.round(state.article.right - state.claim.box.right)).toBe(4);
   expect(state.claim.bottomEdgeHit).toBe(true);
 };
 
@@ -636,6 +636,8 @@ describePart("board", "Spaces Kanban board in a browser", () => {
         expectGripBox(state);
         expectHitArea(state.grip);
         expectClaimBox(state);
+        // a finger gets 44 px around the small button
+        expectHitArea(state.claim);
         expect(state.textEndHit).toBe(true);
         // A finger that lands just below the grip, as for a long-press, must not claim the task for everyone.
         const claims: string[] = [];
@@ -730,6 +732,7 @@ describePart("board", "Spaces Kanban board in a browser", () => {
       expectGripBox(focused);
       expectHitArea(focused.grip);
       expectClaimBox(focused);
+      expectHitArea(focused.claim);
     } finally {
       await page.context().close();
     }
