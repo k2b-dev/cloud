@@ -90,6 +90,8 @@ export {
   type ColorInputProps,
   DateInput,
   type DateInputProps,
+  DateTimeInput,
+  type DateTimeInputProps,
   Field,
   type FieldProps,
   ImageInput,

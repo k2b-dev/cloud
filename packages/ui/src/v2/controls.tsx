@@ -1584,6 +1584,61 @@ export const TimeInput = (props: TimeInputProps) => {
   );
 };
 
+export type DateTimeInputProps = {
+  /** The moment as a wall time "YYYY-MM-DDTHH:MM" ("2026-12-01T09:30"); "" or left out while there is none. */
+  value?: string;
+  /** The day and the time as "YYYY-MM-DDTHH:MM" once both are there, "" while one of them is missing. */
+  onInput?: (value: string) => void;
+  /** The zone that says which day "heute" is in the day's field; "UTC" by default, as for `DateInput`. */
+  timeZone?: string;
+  /** The name a form sends the "YYYY-MM-DDTHH:MM" value under; the field's name by default. */
+  name?: string;
+  /** A name when it stands without a Field. */
+  label?: string;
+};
+
+/**
+ * A moment as a day and a time side by side under one label, such as "Von" of a span: a `DateInput` and a `TimeInput`
+ * that the field's label names as one group ("Tag" and "Uhrzeit" name each part), also side by side on the phone.
+ */
+export const DateTimeInput = (props: DateTimeInputProps) => {
+  const field = useField();
+  field?.group();
+  const t = useDateMessages();
+  const split = (value: string | undefined) => {
+    const [date = "", time = ""] = (value ?? "").split("T");
+    return { date, time: time.slice(0, 5) };
+  };
+  const [parts, setParts] = createSignal(split(props.value));
+  // a value from outside replaces the parts, but not the "" that only says one part is still missing
+  createRenderEffect(() => {
+    const value = props.value ?? "";
+    if (value !== untrack(joined)) setParts(split(value));
+  });
+  const joined = () => (parts().date && parts().time ? `${parts().date}T${parts().time}` : "");
+  const set = (next: { date?: string; time?: string }) => {
+    setParts({ ...parts(), ...next });
+    props.onInput?.(joined());
+  };
+  return (
+    <span
+      class="k2-dtinput"
+      data-k2-part="DateTimeInput"
+      role="group"
+      aria-labelledby={field?.label}
+      aria-label={field ? undefined : props.label}
+      aria-describedby={field?.described}
+    >
+      {/* each part is named by its own word; the field's label names the pair */}
+      <FieldContext.Provider value={undefined}>
+        <DateInput value={parts().date} onInput={(date) => set({ date })} timeZone={props.timeZone} label={t().day} />
+        <TimeInput value={parts().time} onInput={(time) => set({ time })} label={t().time} />
+      </FieldContext.Provider>
+      <Show when={props.name ?? field?.name}>{(name) => <input type="hidden" name={name()} value={joined()} />}</Show>
+    </span>
+  );
+};
+
 export type CheckProps = {
   /** The words beside the box; they say what is turned on. */
   label: JSX.Element;

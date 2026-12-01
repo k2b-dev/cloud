@@ -188,3 +188,34 @@ test("the days are checkboxes named by their whole words: Tab reaches each, Spac
       { width },
     );
 });
+
+test("a moment is a day and a time side by side under one label, also on the phone; a missing part sends nothing", async () => {
+  for (const width of [1440, 390])
+    await withPage(
+      async (page) => {
+        const group = page.getByRole("group", { name: "Von" });
+        const day = group.getByRole("textbox", { name: "Tag" });
+        const clock = group.getByRole("textbox", { name: "Uhrzeit" });
+        expect([await day.inputValue(), await clock.inputValue()]).toEqual(["01.12.2026", "09:30"]);
+        // side by side: one line, the day wider than the time, both as high as a field
+        const [dayBox, clockBox] = [await day.locator("..").boundingBox(), await clock.locator("..").boundingBox()];
+        expect(dayBox?.y).toBe(clockBox?.y);
+        expect(dayBox?.height).toBe(36);
+        expect(clockBox?.height).toBe(36);
+        expect((dayBox?.width ?? 0) > (clockBox?.width ?? 0)).toBe(true);
+        expect(await page.locator('input[type="hidden"][name="from"]').inputValue()).toBe("2026-12-01T09:30");
+
+        await clock.fill("1415");
+        await page.keyboard.press("Tab");
+        await clock.fill("");
+        await page.keyboard.press("Tab");
+        // the half-typed moment keeps its day; the form gets nothing until both parts are there
+        expect(await day.inputValue()).toBe("01.12.2026");
+        expect(await page.locator('input[type="hidden"][name="from"]').inputValue()).toBe("");
+        await clock.fill("8");
+        await page.keyboard.press("Tab");
+        expect(await deeds(page)).toEqual(["from:2026-12-01T14:15", "from:", "from:2026-12-01T08:00"]);
+      },
+      { width },
+    );
+});
