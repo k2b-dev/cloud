@@ -902,6 +902,7 @@ height and line. Only the shown words are there for assistive technology.
   month's short name, keys move the weeks, the arrows by six. Use it inside a
   popover or sheet; a form field is `DateInput`.
 - `Check`: `label`, `checked` (`true`, `false`, `"mixed"`), `switch`,
+  `labelHidden` (words for assistive technology only, no gap, as wide as the mark),
   `onChange`, `disabled` (dimmed), `description` (a quiet line under the
   words, such as what turning it on does; it describes the box and is no
   part of its name).
@@ -1257,6 +1258,7 @@ For a button whose only deed is its menu, use `Menu` with words or an
   (`UnsavedBar`).
 - `useToast()`: call it in the component, then
   `toast("In „Lieferanten“ verschoben", { undo: moveBack, status: "ok" })`.
+  The returned id goes to `toast.dismiss(id)` to close only that toast without running its action, even before the Workspace loads; gone or unknown ids do nothing.
   One sentence at the bottom in the middle, five seconds, "Rückgängig" with
   `undo`, or "Erneut versuchen" with `retry` for a deed that failed; `action`
   offers a deed of its own words (`{ label, onClick }`) or a link to what the

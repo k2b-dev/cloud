@@ -59,6 +59,8 @@ News that no element shows as it happens, such as a run that changed its state, 
 
 <Props of="ToastOptions" />
 
+The call returns an id; `toast.dismiss(id)` closes just that toast without running its action, also before the Workspace's live parts load; gone or unknown ids do nothing.
+
 ### Popover
 
 A panel or a hint behind a button; its parts and props are in [Actions and menus](/en/ui/v2/actions-and-menus).
