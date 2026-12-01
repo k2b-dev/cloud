@@ -1875,7 +1875,7 @@ export const Table = <T,>(props: TableProps<T>) => {
                             onKeyDown={(event) => treeKey(event, moreKey)}
                             onFocusIn={() => setFocused(moreKey)}
                           >
-                            <td colSpan={span()} style={{ height: `${moreHeight(item.more)}px` }}>
+                            <td colSpan={span()} style={{ height: `${windowed.size(itemPositions().get(item) ?? 0)}px` }}>
                               <Show when={moreFailed(item.more)} fallback={<Loading rows={3} lines={lines() === "2" ? 2 : 1} />}>
                                 <Failed text={virtualWords().failed} onRetry={() => loadMore(item.more, true)} />
                               </Show>
@@ -1980,7 +1980,7 @@ export const Table = <T,>(props: TableProps<T>) => {
             </Show>
             <Show when={!treeConfig() && continuation()?.hasMore()}>
               <tr data-more="" data-virtual-index={items().length} aria-busy={continuation()?.loadingMore() ? "true" : undefined}>
-                <td colSpan={span()} style={{ height: `${virtualTailHeight(rowHeight(), paging.failed())}px` }}>
+                <td colSpan={span()} style={{ height: `${windowed.size(items().length)}px` }}>
                   <Show when={paging.failed()} fallback={<Loading rows={3} lines={virtual()?.lines ?? 1} />}>
                     <Failed text={virtualWords().failed} onRetry={() => void paging.retry()} />
                   </Show>
@@ -2044,7 +2044,7 @@ export const Table = <T,>(props: TableProps<T>) => {
                               class="k2-virtual-end"
                               role="presentation"
                               data-virtual-index={phonePositions().get(item)}
-                              style={{ height: `${moreHeight(item.more, true)}px` }}
+                              style={{ height: `${phoneWindow.size(phonePositions().get(item) ?? 0)}px` }}
                             >
                               <Show when={moreFailed(item.more)} fallback={<Loading rows={3} lines={2} />}>
                                 <Failed text={virtualWords().failed} onRetry={() => loadMore(item.more, true)} />
@@ -2116,7 +2116,7 @@ export const Table = <T,>(props: TableProps<T>) => {
                       class="k2-virtual-end"
                       role="presentation"
                       data-virtual-index={phoneItems().length}
-                      style={{ height: `${virtualTailHeight(56, paging.failed())}px` }}
+                      style={{ height: `${phoneWindow.size(phoneItems().length)}px` }}
                     >
                       <Show when={paging.failed()} fallback={<Loading rows={3} lines={2} />}>
                         <Failed text={virtualWords().failed} onRetry={() => void paging.retry()} />

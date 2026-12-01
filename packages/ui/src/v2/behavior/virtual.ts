@@ -428,6 +428,10 @@ export const useVirtualRows = (options: {
     startsAt: () => view().top,
     approaching: () => view().top + view().height + VIRTUAL_PREFETCH_PX,
     gap: (index: number) => gaps().get(index) ?? 0,
+    // In-flow tails use the very size the SDK used, with the same estimate before mounting or outside its window.
+    size: (index: number) =>
+      snapshot().find((item) => item.index === index)?.size ??
+      (index === options.count() ? (options.endHeight?.() ?? 0) : options.height(index)),
     scrollToIndex: (index: number) => {
       core?.scrollToIndex(index);
       read();

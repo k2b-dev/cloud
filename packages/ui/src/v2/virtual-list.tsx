@@ -160,7 +160,7 @@ export const VirtualList = <T,>(props: VirtualListProps<T>) => {
           class="k2-virtual-end"
           role="presentation"
           data-virtual-index={entries().length}
-          style={{ height: `${virtualTailHeight(height(), paging.failed())}px` }}
+          style={{ height: `${windowed.size(entries().length)}px` }}
           aria-busy={continuation()?.loadingMore() ? "true" : undefined}
         >
           <Show when={paging.failed()} fallback={<Loading rows={3} lines={props.lines ?? 1} />}>

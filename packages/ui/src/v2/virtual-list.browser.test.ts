@@ -195,11 +195,14 @@ for (const mode of ["list", "table", "tree"] as const)
               totalHeight: (slot.closest("tbody, .k2-list") ?? slot.parentElement!).getBoundingClientRect().height,
               border: getComputedStyle(state).borderBottomWidth,
               hitHeight: button.getBoundingClientRect().height - (Number.parseFloat(hit.top) || 0) - (Number.parseFloat(hit.bottom) || 0),
+              // The slot renders its inline height from the SDK snapshot (including tree itemHeight), not the data-row estimate.
+              size: Number.parseFloat((slot.matches("tr") ? slot.querySelector("td")! : slot).style.height),
               index: slot.dataset.virtualIndex,
               top: row.top,
             };
           });
           expect(geometry.row.height).toBe(heights.status);
+          expect(geometry.row.height).toBe(geometry.size);
           expect(geometry.state.height).toBe(geometry.row.height);
           expect(geometry.index).toBe("50");
           expect(geometry.previous.bottom).toBe(geometry.row.top);
