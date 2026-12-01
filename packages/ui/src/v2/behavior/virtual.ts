@@ -17,25 +17,50 @@ export const useVirtualPaging = <T>(options: {
   const [waiting, setWaiting] = createSignal(false);
   const [stopped, setStopped] = createSignal(false);
   let pending = false;
-  let before = new Set<string>();
+  let anchor: string | undefined;
   let count = 0;
   let silent = false;
   let empty = 0;
   let frame = 0;
+  let previousPaging: VirtualPaging | undefined;
+  let previousRows: readonly T[] | undefined;
+  let first: string | undefined;
+  let recordedCount = 0;
+  let replaced = false;
+  const cancelFrame = () => {
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+    setWaiting(false);
+  };
   createComputed(() => {
     const paging = options.paging();
+    const rows = options.rows();
+    const nextFirst = rows.length ? options.key(rows[0]!, 0) : undefined;
     const loading = paging?.loadingMore() ?? false;
+    // An idle replacement also distinguishes two empty first pages when the query object stays the same.
+    const idleReplacement = previousRows !== undefined && rows !== previousRows && !pending && !loading;
+    if (paging !== previousPaging || nextFirst !== first || rows.length < recordedCount || idleReplacement) {
+      empty = 0;
+      setStopped(false);
+      cancelFrame();
+      if (pending) replaced = true;
+    }
+    previousPaging = paging;
+    previousRows = rows;
+    first = nextFirst;
+    recordedCount = rows.length;
     if (loading && !pending) {
-      const rows = untrack(options.rows);
-      before = new Set(rows.map(options.key));
       count = rows.length;
+      anchor = count ? options.key(rows[count - 1]!, count - 1) : undefined;
       silent = untrack(options.restoring);
+      replaced = false;
     } else if (pending && !loading && !paging?.error()) {
-      const rows = untrack(options.rows);
+      // Only scan the appended suffix. A missing anchor belongs to a replaced range, not a loaded page.
       let added = 0;
-      for (let index = rows.length - 1; index >= 0 && !before.has(options.key(rows[index]!, index)); index--) added++;
+      while (added < rows.length && options.key(rows[rows.length - 1 - added]!, rows.length - 1 - added) !== anchor) added++;
+      if (anchor !== undefined && added === rows.length) added = 0;
       if (added && !silent && !untrack(options.restoring)) announce(options.loaded(added));
-      if (rows.length <= count) {
+      if (!replaced && rows.length <= count) {
         empty++;
         // Cached empty pages must yield to painting/input, even while the sentinel stays in range.
         setWaiting(true);
@@ -45,7 +70,6 @@ export const useVirtualPaging = <T>(options: {
           setWaiting(false);
         });
       } else empty = 0;
-      before.clear();
     }
     pending = loading;
   });
@@ -64,6 +88,7 @@ export const useVirtualPaging = <T>(options: {
     load,
     retry: () =>
       batch(() => {
+        cancelFrame();
         empty = 0;
         setStopped(false);
         return options.paging()?.loadMore();

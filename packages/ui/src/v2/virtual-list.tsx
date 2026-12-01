@@ -27,6 +27,7 @@ export type VirtualListProps<T> = VirtualOptions & {
 /** A List for unbounded data. The ordinary List loads none of this component or its behaviour. */
 export const VirtualList = <T,>(props: VirtualListProps<T>) => {
   const t = useVirtualMessages();
+  const continuation = createMemo(() => props.paging);
   type Entry = { row: T; position: number; key: string } | { group: ListGroupProps & { key: string } };
   let previousEntries = new Map<string, Entry>();
   const entries = createMemo(() => {
@@ -62,9 +63,9 @@ export const VirtualList = <T,>(props: VirtualListProps<T>) => {
     root: () => root,
     sticky: (index) => "group" in entries()[index]!,
     restoreKey: () => props.restoreKey,
-    more: () => props.paging?.hasMore() ?? false,
+    more: () => continuation()?.hasMore() ?? false,
     failed: () => paging.failed(),
-    loading: () => paging.waiting() || (props.paging?.loadingMore() ?? false),
+    loading: () => paging.waiting() || (continuation()?.loadingMore() ?? false),
     load: () => void paging.load(),
     measure: () => {
       const sample = root?.querySelector<HTMLElement>(".k2-virtual-item:not([data-group])");
@@ -73,8 +74,8 @@ export const VirtualList = <T,>(props: VirtualListProps<T>) => {
   });
   const paging = useVirtualPaging({
     rows: () => props.items,
-    key: props.rowKey,
-    paging: () => props.paging,
+    key: (row) => props.rowKey(row),
+    paging: continuation,
     restoring: () => windowed.restoring(),
     loaded: (count) => t().loaded({ count }),
   });
@@ -138,7 +139,7 @@ export const VirtualList = <T,>(props: VirtualListProps<T>) => {
                 data-virtual-key={row()?.key}
                 data-group={group() ? "" : undefined}
                 aria-posinset={row() ? row()!.position + 1 : undefined}
-                aria-setsize={row() ? (props.paging?.hasMore() ? -1 : props.items.length) : undefined}
+                aria-setsize={row() ? (continuation()?.hasMore() ? -1 : props.items.length) : undefined}
                 tabindex={-1}
               >
                 <Show when={group()}>{(head) => <ListGroup label={head().label} count={head().count} />}</Show>
@@ -153,8 +154,8 @@ export const VirtualList = <T,>(props: VirtualListProps<T>) => {
       <Show when={windowed.tail() > 0}>
         <div class="k2-virtual-gap" role="presentation" aria-hidden="true" style={{ height: `${windowed.tail()}px` }} />
       </Show>
-      <Show when={props.paging?.hasMore()}>
-        <div class="k2-virtual-end" role="presentation" aria-busy={props.paging?.loadingMore() ? "true" : undefined}>
+      <Show when={continuation()?.hasMore()}>
+        <div class="k2-virtual-end" role="presentation" aria-busy={continuation()?.loadingMore() ? "true" : undefined}>
           <Show when={paging.failed()} fallback={<Loading rows={3} lines={props.lines ?? 1} />}>
             <Failed text={t().failed} onRetry={() => void paging.retry()} />
           </Show>

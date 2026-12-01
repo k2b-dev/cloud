@@ -12,6 +12,7 @@ export type VirtualScene = {
   selectable?: boolean;
   layout?: "section" | "dialog" | "document" | "split";
   cachedEmpty?: boolean;
+  cachedRetry?: boolean;
   pastTree?: boolean;
   nonVirtual?: boolean;
 };
@@ -28,8 +29,13 @@ declare global {
       fail: boolean;
       invalid: boolean;
       emptyPage: boolean;
+      cache: boolean;
+      emptySource: boolean;
       renderedCells: number;
       cursors: string[];
+      keyReads: Record<string, number>;
+      setKeyPrefix: (prefix: string) => void;
+      swapPaging: () => void;
       cacheFrames: number[];
       cacheWork: number[];
       prune: (count: number) => void;
@@ -49,6 +55,8 @@ declare global {
 type Page = { items: readonly Entry[]; nextCursor: string | null };
 
 const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
+  const [keyPrefix, setKeyPrefix] = createSignal("");
+  const [pagingVersion, setPagingVersion] = createSignal(0);
   const [pruned, setPruned] = createSignal(0);
   const [source, setSource] = createSignal(0);
   const [override, setOverride] = createSignal<readonly Entry[]>();
@@ -64,8 +72,13 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
     fail: false,
     invalid: false,
     emptyPage: false,
+    cache: props.cachedEmpty ?? false,
+    emptySource: false,
     renderedCells: 0,
     cursors,
+    keyReads: {} as Record<string, number>,
+    setKeyPrefix,
+    swapPaging: () => setPagingVersion((before) => before + 1),
     cacheFrames: [] as number[],
     cacheWork: [] as number[],
     prune: setPruned,
@@ -80,16 +93,23 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
     update: (index: number, name: string) => setPatches((before) => new Map([...before, [index, name]])),
     remove: props.remove,
   };
+  const rowKey = createMemo(() => {
+    const prefix = keyPrefix();
+    return (row: Entry) => {
+      state.keyReads[prefix] = (state.keyReads[prefix] ?? 0) + 1;
+      return `${prefix}${row.id}`;
+    };
+  });
   const initial = props.pastTree ? [entry(0), ...range(6000, 6200)] : range(0, props.initial);
   const q = query.createInfinite<number, Page, string>({
     source,
     initial: { source: 0, pages: [{ items: initial, nextCursor: props.paging ? String(props.initial) : null }] },
     getNextCursor: (page) => page.nextCursor,
     loadPage: async (start, { cursor, abortSignal: signal }) => {
-      if (cursor === undefined) return { items: range(start, start + 50), nextCursor: String(start + 50) };
+      if (cursor === undefined) return { items: state.emptySource ? [] : range(start, start + 50), nextCursor: String(start + 50) };
       state.calls++;
       state.cursors.push(cursor);
-      if (props.cachedEmpty) {
+      if (state.cache) {
         state.cacheFrames.push(Number(Reflect.get(window, "__virtualFrame")));
         return { items: [], nextCursor: String(Number(cursor) + 1) };
       }
@@ -125,26 +145,29 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
       }),
   );
   // A query-owned error (including a cursor-progress failure) must show recovery without a UI retry loop.
-  const paging = props.paging
-    ? {
-        hasMore: q.hasMore,
-        loadingMore: q.loadingMore,
-        error: () => fakeError() ?? q.error(),
-        loadMore: () => {
-          if (state.invalid) {
-            state.invalid = false;
-            state.calls++;
-            setFakeError(new Error("cursor did not advance"));
-            return Promise.resolve();
-          }
-          setFakeError(null);
-          const started = performance.now();
-          const pending = q.loadMore();
-          if (props.cachedEmpty) void pending.then(() => state.cacheWork.push(performance.now() - started));
-          return pending;
-        },
-      }
-    : undefined;
+  const paging = createMemo(() => {
+    pagingVersion();
+    return props.paging
+      ? {
+          hasMore: q.hasMore,
+          loadingMore: q.loadingMore,
+          error: () => fakeError() ?? q.error(),
+          loadMore: () => {
+            if (state.invalid) {
+              state.invalid = false;
+              state.calls++;
+              setFakeError(new Error("cursor did not advance"));
+              return Promise.resolve();
+            }
+            setFakeError(null);
+            const started = performance.now();
+            const pending = q.loadMore();
+            if (state.cache) void pending.then(() => state.cacheWork.push(performance.now() - started));
+            return pending;
+          },
+        }
+      : undefined;
+  });
   onMount(() => {
     window.__virtual = state;
   });
@@ -155,12 +178,12 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
         fallback={
           <VirtualList
             items={rows()}
-            rowKey={(row) => row.id}
+            rowKey={rowKey()}
             label="Entries"
             restoreKey="entries"
             lines={props.lines}
             marked={props.selectable}
-            paging={paging}
+            paging={paging()}
             group={
               props.mode === "group"
                 ? (row) => ({ key: String(Math.floor(row.index / 10)), label: `Group ${Math.floor(row.index / 10)}` })
@@ -186,7 +209,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
       >
         <Table
           rows={rows()}
-          rowKey={(row) => row.id}
+          rowKey={rowKey()}
           columns={[
             {
               title: "Name",
@@ -200,7 +223,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
           empty={{ icon: "list", text: "No entries" }}
           label="Entries"
           virtual={props.nonVirtual ? undefined : { restoreKey: "entries", lines: props.lines }}
-          paging={props.pastTree ? undefined : paging}
+          paging={props.pastTree ? undefined : paging()}
           group={
             props.grouped
               ? (row) => ({ key: String(Math.floor(row.index / 10)), head: () => `Group ${Math.floor(row.index / 10)}` })

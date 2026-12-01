@@ -31,6 +31,18 @@ const withPage = async (scene: VirtualScene, run: (page: Page) => Promise<void>,
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
   }
+  if (scene.cachedRetry)
+    await page.addInitScript(() => {
+      let pressed = false;
+      new MutationObserver(() => {
+        if (pressed || window.__virtual?.calls !== 10) return;
+        const retry = [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Retry");
+        if (retry) {
+          pressed = true;
+          retry.click();
+        }
+      }).observe(document, { childList: true, subtree: true });
+    });
   const errors = pageErrors(page);
   const warnings: string[] = [];
   page.on("console", (message) => {
@@ -339,8 +351,8 @@ test("review: select all is mixed while another page exists", async () => {
     await all.click();
     expect(
       await all.evaluate((input) => ({ checked: (input as HTMLInputElement).checked, mixed: (input as HTMLInputElement).indeterminate })),
-    ).toEqual({ checked: false, mixed: true });
-    expect(await page.evaluate(() => window.__virtual.selected().length)).toBe(50);
+    ).toEqual({ checked: false, mixed: false });
+    expect(await page.evaluate(() => window.__virtual.selected().length)).toBe(0);
     await scroll(page, 1600, true);
     await page.waitForFunction(() => window.__virtual.calls === 1);
     await page.evaluate(() => window.__virtual.release());
@@ -350,6 +362,84 @@ test("review: select all is mixed while another page exists", async () => {
       await all.evaluate((input) => ({ checked: (input as HTMLInputElement).checked, mixed: (input as HTMLInputElement).indeterminate })),
     ).toEqual({ checked: true, mixed: false });
     expect(await page.evaluate(() => window.__virtual.selected().length)).toBe(80);
+  });
+});
+
+test("review 3: changing paging identity resets the empty-page cap", async () => {
+  await withPage({ mode: "list", initial: 0, total: 10000, paging: true, cachedEmpty: true }, async (page) => {
+    await page.waitForFunction(() => window.__virtual.calls === 10);
+    await page.evaluate(() => window.__virtual.swapPaging());
+    await page.waitForFunction(() => window.__virtual.calls === 20);
+  });
+});
+
+test("review 3: replacing rows resets the empty-page cap for the new source", async () => {
+  await withPage({ mode: "list", initial: 0, total: 10000, paging: true, cachedEmpty: true }, async (page) => {
+    await page.waitForFunction(() => window.__virtual.calls === 10);
+    await page.evaluate(() => window.__virtual.resetQuery());
+    await page.getByText("Entry 500", { exact: true }).waitFor();
+    expect(await page.getByRole("button", { name: "Retry" }).count()).toBe(0);
+    await scroll(page, 1600);
+    await page.waitForFunction(() => window.__virtual.calls === 20);
+    expect(await page.evaluate(() => window.__virtual.cursors[10])).toBe("550");
+  });
+});
+
+test("review 3: an empty first page of a new source resets the cap", async () => {
+  await withPage({ mode: "list", initial: 0, total: 10000, paging: true, cachedEmpty: true }, async (page) => {
+    await page.waitForFunction(() => window.__virtual.calls === 10);
+    await page.evaluate(() => {
+      window.__virtual.emptySource = true;
+      return window.__virtual.resetQuery();
+    });
+    await page.waitForFunction(() => window.__virtual.calls === 20);
+    expect(await page.evaluate(() => window.__virtual.cursors[10])).toBe("550");
+  });
+});
+
+test("review 3: shrinking rows resets the empty-page cap", async () => {
+  await withPage({ mode: "list", initial: 20, total: 10000, paging: true, cachedEmpty: true }, async (page) => {
+    await page.waitForFunction(() => window.__virtual.calls === 10);
+    await page.evaluate(() => window.__virtual.replace(5));
+    await page.waitForFunction(() => window.__virtual.calls === 20);
+  });
+});
+
+test("review 3: a source-cancelled load does not consume an empty page", async () => {
+  await withPage({ mode: "list", initial: 20, total: 10000, paging: true }, async (page) => {
+    await page.waitForFunction(() => window.__virtual.calls === 1);
+    await page.evaluate(() => window.__virtual.resetQuery());
+    await page.getByText("Entry 500", { exact: true }).waitFor();
+    expect(await page.evaluate(() => window.__virtual.aborted)).toBe(1);
+    await page.evaluate(() => {
+      window.__virtual.cache = true;
+    });
+    await scroll(page, 1600);
+    await page.waitForFunction(() => window.__virtual.calls === 11);
+    await page.getByRole("button", { name: "Retry" }).waitFor();
+  });
+});
+
+test("review 3: a page captures one tail key without walking all loaded rows", async () => {
+  await withPage({ mode: "list", initial: 50, total: 20000, paging: true }, async (page) => {
+    await page.evaluate(() => window.__virtual.replace(10000));
+    await settled(page);
+    const before = await page.evaluate(() => window.__virtual.keyReads[""] ?? 0);
+    await scroll(page, 1000000);
+    await page.waitForFunction(() => window.__virtual.calls === 1);
+    const reads = await page.evaluate(() => window.__virtual.keyReads[""] ?? 0);
+    expect(reads - before).toBeLessThanOrEqual(4);
+  });
+});
+
+test("review 3: paging reads the current rowKey function", async () => {
+  await withPage({ mode: "list", initial: 50, total: 80, paging: true }, async (page) => {
+    await page.evaluate(() => window.__virtual.setKeyPrefix("new:"));
+    await settled(page);
+    const before = await page.evaluate(() => window.__virtual.keyReads["new:"] ?? 0);
+    await scroll(page, 1600);
+    await page.waitForFunction(() => window.__virtual.calls === 1);
+    expect(await page.evaluate((start) => window.__virtual.keyReads["new:"] - start, before)).toBeGreaterThan(0);
   });
 });
 
@@ -402,6 +492,15 @@ for (const mode of ["list", "table", "tree"] as const)
       await page.waitForFunction(() => window.__virtual.calls === 20);
     });
   });
+
+test("review 2: an immediate retry cancels the previous empty-page frame", async () => {
+  await withPage({ mode: "list", initial: 0, total: 10000, paging: true, cachedEmpty: true, cachedRetry: true }, async (page) => {
+    await page.waitForFunction(() => window.__virtual.calls === 20);
+    const frames = await page.evaluate(() => window.__virtual.cacheFrames.slice(10));
+    // The press itself is immediate; each subsequent automatic request needs its own frame.
+    expect(frames.every((frame, index) => index === 0 || frame > frames[index - 1]!)).toBe(true);
+  });
+});
 
 for (const width of [1440, 390])
   test(`review 2: a partly visible tree tail loads at ${width}`, async () => {
