@@ -3082,23 +3082,30 @@
 .k2-ui .k2-table tr:last-child td {
   border-bottom: 0;
 }
-/* A group inside one list (ListGroup): a small quiet label with its count over its rows, a quiet line under it; the line
-   of the row before it is not in sight, so no two lines meet. */
+/* A group inside one list (ListGroup), the rhythm's second step: the clear line above it, 16 px of air against a row's
+   9, the row's type in 600 with its count quiet beside it, and no line under it (its first row follows directly). The
+   first group of a list draws no line and less air: the list's head already parts it. */
 .k2-ui .k2-list-group {
   display: flex;
   align-items: baseline;
-  gap: 4px;
-  padding: 12px var(--k2-edge) 6px;
-  border-bottom: var(--k2-hairline-subtle);
-  font: var(--k2-t-meta);
+  gap: 8px;
+  padding: 16px var(--k2-edge) 6px;
+  border-top: var(--k2-hairline);
+  font: var(--k2-t-row);
   font-weight: 600;
+}
+.k2-ui .k2-list-group-count {
+  font: var(--k2-t-meta);
+  font-variant-numeric: tabular-nums;
   color: var(--k2-subtle);
 }
-.k2-ui .k2-list-group-count::before {
-  content: "· ";
+.k2-ui .k2-list > .k2-list-group:first-child {
+  padding-top: 12px;
+  border-top: 0;
 }
-/* The label stands one pixel up, over the line of the row before it, on its own surface: a selector from the label
-   back to that row (`:has(+ …)`) would cost every page that redraws many nodes its time in WebKit (island-css cost). */
+/* The head stands one pixel up, over the quiet line of the row before it, on its own surface, so only its clear line
+   shows: a selector from the head back to that row (`:has(+ …)`) would cost every page that redraws many nodes its
+   time in WebKit (island-css cost). */
 .k2-ui .k2-list > .k2-list-group:not(:first-child) {
   margin-top: -1px;
   background: var(--k2-surface);

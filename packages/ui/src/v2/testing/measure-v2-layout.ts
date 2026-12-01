@@ -5,7 +5,8 @@
  * - **edge:** a horizontal hairline or a tinted band reaches both edges of its column (within 1.5 px). A column edge
  *   is a vertical hairline, an element matched by `columns`, or the edge of `root`. One line may start further in: a
  *   row's own line that starts at the row's text (after its symbol or face, as in a nav's list) and reaches the end.
- * - **double:** no two parallel lines lie at most 1 px apart over more than 1 px of length, also across components.
+ * - **double:** no two parallel lines lie at most 1 px apart over more than 1 px of length, also across components. A
+ *   line on the same pixels as another is covered by it and seen as one.
  * - **near:** no two horizontal dividers lie less than 16 px apart over the same width (at least 60 px, and 90 % of the
  *   shorter one): they read as one doubled line, such as a Bar's line at the end of a Section above the Section's own.
  *   Frames and rounded boxes are no dividers.
@@ -525,13 +526,16 @@ function measureInPage(options: InPage): DomResult {
       const table = a.closest("table");
       return !!table && table === b.closest("table") && getComputedStyle(table).borderCollapse === "collapse";
     };
+    // Two lines on the same pixels are seen as one: the one painted last covers the other (a group head pulled one
+    // pixel up over the line of the row before it). Lines side by side, even touching, read as a doubled line.
+    const samePixels = (a: Line, b: Line) => Math.abs(a.across0 - b.across0) < 0.25 && Math.abs(a.across1 - b.across1) < 0.25;
     const double: string[] = [];
     for (const list of [hairlines(horizontal), hairlines(vertical)]) {
       list.sort((a, b) => a.across0 - b.across0);
       for (const [index, a] of list.entries())
         for (const b of list.slice(index + 1)) {
           if (b.across0 - a.across1 > 1) break;
-          if (a.element === b.element || a.round || b.round || collapsedPair(a.element, b.element)) continue;
+          if (a.element === b.element || a.round || b.round || collapsedPair(a.element, b.element) || samePixels(a, b)) continue;
           const shared = Math.min(a.along1, b.along1) - Math.max(a.along0, b.along0);
           if (shared > 1)
             double.push(
