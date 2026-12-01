@@ -123,13 +123,14 @@ for (const width of [1440, 390])
           expect(await nav.locator(".k2-hidden-text").count()).toBe(0);
           expect(await nav.locator('.k2-icon[data-tone="muted"]').count()).toBe(0);
         } else {
+          const decorative = nav.getByRole("link", { name: "Bestellungen", exact: true });
+          expect(await decorative.locator('.ti-star[aria-hidden="true"]').count()).toBe(1);
+          expect(await decorative.locator(".k2-hidden-text").count()).toBe(0);
           let leaving = nav.getByRole("link", { name: /Rechnungen.*öffnet eine andere Seite/ });
-          let decorative = nav.getByRole("link", { name: "Bestellungen", exact: true });
           if (width === 390) {
             expect(await nav.locator('.k2-tab[href="/invoices"]').getAttribute("data-overflow")).toBe("");
             await nav.getByRole("button", { name: /Mehr/ }).click();
             leaving = page.getByRole("menuitem", { name: /Rechnungen.*öffnet eine andere Seite/ });
-            decorative = page.getByRole("menuitem", { name: "Bestellungen", exact: true });
             await leaving.waitFor();
             await settled(page);
           }
@@ -137,8 +138,6 @@ for (const width of [1440, 390])
           await leaving.waitFor({ state: "visible" });
           const arrow = leaving.locator('.ti-arrow-up-right[data-tone="muted"][aria-hidden="true"]');
           expect(await arrow.count()).toBe(1);
-          expect(await decorative.locator('.ti-star[aria-hidden="true"]').count()).toBe(1);
-          expect(await decorative.locator(".k2-hidden-text").count()).toBe(0);
           expect(await leaving.evaluate((entry) => entry.textContent)).toMatch(/Rechnungen\s*12, öffnet eine andere Seite/);
           expect(
             await arrow.evaluate((icon) => {
