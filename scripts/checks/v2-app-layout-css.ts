@@ -40,7 +40,8 @@ import type { Finding, Rule } from "./rule";
  * Canvas and every link is a port (an island in that chain is named `*.port.island.tsx`). The check reads file names
  * only, so it stays static. A component of the file that the file itself places only in a Canvas passes that Canvas on
  * to its ports; a port at the root of a component the file exports is placed where that component is used, as a
- * `Canvas` is (a frame such as `<MinimalLayout reception>` places such a page).
+ * `Canvas` is (a frame such as `<MinimalLayout reception>` places such a page). What a placed port holds, as its
+ * children or in its slot props, stands in that port's drawing.
  *
  * Limits: the rule reads one file and the local modules it imports directly. Layout written in a file without a v2
  * import, imperative styling outside a `ref` callback, and CSS that a v1 component brings along are not seen.
@@ -477,7 +478,9 @@ export const layoutInV2Source = (file: string, source: string, readModule: (path
         : ts.isPropertyAccessExpression(tag) && ts.isIdentifier(tag.expression)
           ? ports.members.get(tag.expression.text)
           : undefined;
-      if (fromPort && !inCanvas && !port && !(context === "root" && placedByUsers(node)))
+      // a port stands in its drawing surface, or at the root of an exported component, whose users place it
+      const placedPort = fromPort !== undefined && (inCanvas || port || (context === "root" && placedByUsers(node)));
+      if (fromPort && !placedPort)
         hits.push({
           line: lineOf(tag),
           message: `<${tagText(tag)}> comes from the port ${fromPort} and stands outside a Canvas; a port draws its own markup, so its screen places it in one: <Pane><Canvas label="…"><${tagText(tag)} /></Canvas></Pane>`,
@@ -491,9 +494,10 @@ export const layoutInV2Source = (file: string, source: string, readModule: (path
           });
       }
       const own: Context = transparent ? context : name ? "v2" : "other";
-      // Slot props such as head={<Bar … />} stand where the element stands: in it, for placement.
-      ts.forEachChild(opening.attributes, (child) => visit(child, own, inCanvas));
-      if (ts.isJsxElement(node)) for (const child of node.children) visit(child, own, inCanvas || canvas);
+      // Slot props such as head={<Bar … />} stand where the element stands: in it, for placement. What a placed port
+      // holds, as its children or in its slots, stands in the port's drawing: ports nest.
+      ts.forEachChild(opening.attributes, (child) => visit(child, own, inCanvas || placedPort));
+      if (ts.isJsxElement(node)) for (const child of node.children) visit(child, own, inCanvas || canvas || placedPort);
       return;
     }
     // A fragment is transparent; any other node passes its context on.
