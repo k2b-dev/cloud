@@ -515,7 +515,7 @@ const withRefreshedCalendar = async (page: Page, change: () => Promise<void>) =>
 };
 
 describe(`Spaces day and week views in ${browserName}`, () => {
-  test(`[${calendarDaysGroups.dayCreation}] quick create with no templates offers creation without an empty heading`, async () => {
+  test(`[${calendarDaysGroups.quickCreate}] quick create with no templates offers creation without an empty heading`, async () => {
     for (const view of [desktop, phone]) {
       const page = await open(view);
       try {
@@ -533,7 +533,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
   }, 60_000);
 
   test.each([desktop, phone])(
-    `[${calendarDaysGroups.dayCreation}] quick create uses v2 controls, stays in the viewport, and returns focus on Escape at %j`,
+    `[${calendarDaysGroups.quickCreate}] quick create uses v2 controls, stays in the viewport, and returns focus on Escape at %j`,
     async (view) => {
       mkdirSync(shots, { recursive: true });
       const page = await open(view, { href: `${hrefOf(TODAY)}&tpl=1` });
