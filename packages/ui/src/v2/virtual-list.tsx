@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
-import { useVirtualPaging, useVirtualRows, type VirtualOptions, type VirtualPaging } from "./behavior/virtual";
+import { useVirtualPaging, useVirtualRows, type VirtualOptions, type VirtualPaging, virtualTailHeight } from "./behavior/virtual";
 import { chooseInRange } from "./content";
 import { Failed } from "./failed";
 import { ListGroup, type ListGroupProps } from "./list-group";
@@ -60,6 +60,7 @@ export const VirtualList = <T,>(props: VirtualListProps<T>) => {
   const windowed = useVirtualRows({
     count: () => entries().length,
     height: (index) => ("group" in entries()[index]! ? 44 : height()),
+    endHeight: () => (continuation()?.hasMore() ? virtualTailHeight(height(), paging.failed()) : 0),
     root: () => root,
     sticky: (index) => "group" in entries()[index]!,
     restoreKey: () => props.restoreKey,
@@ -155,7 +156,13 @@ export const VirtualList = <T,>(props: VirtualListProps<T>) => {
         <div class="k2-virtual-gap" role="presentation" aria-hidden="true" style={{ height: `${windowed.tail()}px` }} />
       </Show>
       <Show when={continuation()?.hasMore()}>
-        <div class="k2-virtual-end" role="presentation" aria-busy={continuation()?.loadingMore() ? "true" : undefined}>
+        <div
+          class="k2-virtual-end"
+          role="presentation"
+          data-virtual-index={entries().length}
+          style={{ height: `${virtualTailHeight(height(), paging.failed())}px` }}
+          aria-busy={continuation()?.loadingMore() ? "true" : undefined}
+        >
           <Show when={paging.failed()} fallback={<Loading rows={3} lines={props.lines ?? 1} />}>
             <Failed text={t().failed} onRetry={() => void paging.retry()} />
           </Show>

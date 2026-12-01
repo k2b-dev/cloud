@@ -2,6 +2,7 @@ import type { InfiniteQueryResult } from "@k2b/stdlib/solid";
 import { createVirtualizer, type VirtualItem } from "@ui-sdk/core";
 import { batch, createComputed, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import { announce } from "../announce";
+import { heights } from "../tokens";
 
 /** The app owns query pages and rows; UI consumes only its continuation state. */
 export type VirtualPaging = Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore">;
@@ -101,6 +102,9 @@ export const VIRTUAL_OVERSCAN = 4;
 // Fetch one phone screen ahead, independent of page size or the speed of the connection.
 export const VIRTUAL_PREFETCH_PX = 600;
 
+// The status-height failure owns its compact control and touch target; loading reserves three real rows.
+export const virtualTailHeight = (rowHeight: number, failed: boolean) => (failed ? heights.status : 3 * rowHeight);
+
 export type VirtualOptions = {
   /** Stable within the URL; stores offset and loaded count, never domain data, for reload/back. */
   restoreKey: string;
@@ -110,6 +114,8 @@ export type VirtualOptions = {
 export const useVirtualRows = (options: {
   count: () => number;
   height: (index: number) => number;
+  /** A persistent continuation row follows the recycled data, with its own estimate in the same engine. */
+  endHeight?: () => number;
   root: () => HTMLElement | undefined;
   enabled?: () => boolean;
   /** Observe the viewport for endless trees that keep all their loaded rows mounted. */
@@ -187,7 +193,8 @@ export const useVirtualRows = (options: {
   };
   const total = () => {
     snapshot();
-    return core?.size() ?? 0;
+    // The continuation stays in flow after the data spacer, but its estimate belongs to this same engine.
+    return Math.max(0, (core?.size() ?? 0) - (options.endHeight?.() ?? 0));
   };
   const indices = createMemo(() => {
     if (!enabled() || !mounted()) return Array.from({ length: options.count() }, (_, index) => index);
@@ -211,7 +218,7 @@ export const useVirtualRows = (options: {
   });
   const tail = () => {
     if (!enabled() || !mounted() || !visible()) return 0;
-    const last = snapshot().at(-1);
+    const last = snapshot().findLast((item) => item.index < options.count());
     const reserve = restore() ? restore()!.offset + view().height : 0;
     return Math.max(total(), reserve) - (last ? last.start + last.size : 0);
   };
@@ -264,8 +271,8 @@ export const useVirtualRows = (options: {
       };
       core = enabled()
         ? createVirtualizer({
-            count: options.count,
-            estimate: options.height,
+            count: () => options.count() + (options.endHeight?.() ? 1 : 0),
+            estimate: (index) => (index === options.count() ? (options.endHeight?.() ?? 0) : options.height(index)),
             overscan: VIRTUAL_OVERSCAN,
             get scrollMargin() {
               return origin;
@@ -372,6 +379,7 @@ export const useVirtualRows = (options: {
     if (!mounted() || !enabled()) return;
     // Data/row shape changes invalidate the core geometry; scroll/focus changes do not.
     for (let index = 0; index < options.count(); index++) options.height(index);
+    options.endHeight?.();
     untrack(() => {
       core?.refresh();
       sync();

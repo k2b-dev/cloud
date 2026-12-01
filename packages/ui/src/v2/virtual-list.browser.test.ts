@@ -6,6 +6,7 @@ import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type { VirtualScene } from "../../test/v2-virtual.fixture";
+import { heights } from "./tokens";
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss = "html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}.ti{display:inline-block;width:1em;height:1em}";
@@ -24,8 +25,8 @@ afterAll(async () => {
   unlinkSync(serverFile);
 });
 
-const withPage = async (scene: VirtualScene, run: (page: Page) => Promise<void>, width = 1440, probe = false) => {
-  const page = await browser.newPage({ viewport: { width, height: 800 } });
+const withPage = async (scene: VirtualScene, run: (page: Page) => Promise<void>, width = 1440, probe = false, touch = false) => {
+  const page = await browser.newPage({ viewport: { width, height: 800 }, hasTouch: touch });
   page.setDefaultTimeout(5000);
   if (scene.cachedEmpty && browserName === "chromium") {
     const cdp = await page.context().newCDPSession(page);
@@ -137,6 +138,95 @@ test("near the end loads one page; placeholders, failure/retry, announcement and
     );
   });
 });
+
+// The published phone failure had a separator through its text and a Retry outside its slot.
+for (const mode of ["list", "table", "tree"] as const)
+  for (const [width, touch] of [
+    [1440, false],
+    [390, false],
+    [390, true],
+  ] as const)
+    test(`failure geometry: ${mode} at ${width}, ${touch ? "touch" : "pointer"}`, async () => {
+      await withPage(
+        { mode, initial: 50, total: 80, paging: true },
+        async (page) => {
+          await page.route("https://virtual.test/assets/**", (route) => {
+            const asset = new URL(route.request().url()).pathname.slice("/assets/".length);
+            return route.fulfill({ path: resolve(import.meta.dir, "../../dist", asset) });
+          });
+          await page.addStyleTag({ url: "https://virtual.test/assets/plex.css" });
+          await page.addStyleTag({ url: "https://virtual.test/assets/tabler.css" });
+          await page.evaluate(() => document.fonts.ready);
+          await scroll(page, 1800, mode !== "list" && width === 1440);
+          await page.waitForFunction(() => window.__virtual.calls === 1);
+          await scroll(page, 100000, mode !== "list" && width === 1440);
+          const root = page.locator(mode === "list" ? ".k2-virtual" : width === 390 ? ".k2-table-phone" : "tbody");
+          const placeholders = root.locator(".k2-loading .k2-row");
+          expect(await placeholders.count()).toBe(3);
+          const loading = await placeholders.evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+          expect(loading).toEqual(Array(3).fill(mode !== "list" && width === 390 ? heights.head : heights.row));
+          await page.evaluate(() => {
+            window.__virtual.fail = true;
+            window.__virtual.release();
+          });
+          const failed = root.locator("[data-k2-part=Failed]");
+          await failed.waitFor();
+          await scroll(page, 100000, mode !== "list" && width === 1440);
+          const geometry = await failed.evaluate((state) => {
+            const slot = state.closest<HTMLElement>(".k2-virtual-end, tr[data-more]")!;
+            const row = slot.getBoundingClientRect();
+            const previous = slot.parentElement!.querySelector<HTMLElement>('[data-virtual-index="49"]')!;
+            const box = (element: Element) => {
+              const rect = element.getBoundingClientRect();
+              return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right, height: rect.height };
+            };
+            const button = state.querySelector<HTMLButtonElement>("button")!;
+            const hit = getComputedStyle(button, "::after");
+            return {
+              row: box(slot),
+              state: box(state),
+              text: box(state.querySelector(".k2-state-text")!),
+              button: box(button),
+              sign: box(state.querySelector(".k2-sign")!),
+              hitTop: button.getBoundingClientRect().top + (Number.parseFloat(hit.top) || 0),
+              hitBottom: button.getBoundingClientRect().bottom - (Number.parseFloat(hit.bottom) || 0),
+              previous: box(previous),
+              previousContent: box(previous.querySelector(".k2-row") ?? previous),
+              totalHeight: (slot.closest("tbody, .k2-list") ?? slot.parentElement!).getBoundingClientRect().height,
+              border: getComputedStyle(state).borderBottomWidth,
+              hitHeight: button.getBoundingClientRect().height - (Number.parseFloat(hit.top) || 0) - (Number.parseFloat(hit.bottom) || 0),
+              index: slot.dataset.virtualIndex,
+              top: row.top,
+            };
+          });
+          expect(geometry.row.height).toBe(heights.status);
+          expect(geometry.state.height).toBe(geometry.row.height);
+          expect(geometry.index).toBe("50");
+          expect(geometry.previous.bottom).toBe(geometry.row.top);
+          expect(geometry.previousContent.bottom).toBeLessThanOrEqual(geometry.row.top);
+          expect(geometry.totalHeight).toBe(50 * (mode !== "list" && width === 390 ? heights.head : heights.row) + heights.status);
+          for (const box of [geometry.text, geometry.button]) {
+            expect(box.top).toBeGreaterThanOrEqual(geometry.row.top);
+            expect(box.bottom).toBeLessThanOrEqual(geometry.row.bottom - 1);
+            expect(box.left).toBeGreaterThanOrEqual(geometry.row.left);
+            expect(box.right).toBeLessThanOrEqual(geometry.row.right);
+          }
+          expect(geometry.border).toBe("1px");
+          expect(geometry.button.height).toBe(heights.controlSmall);
+          expect(
+            Math.abs((geometry.sign.top + geometry.sign.bottom) / 2 - (geometry.row.top + geometry.row.bottom - 1) / 2),
+          ).toBeLessThanOrEqual(0.5);
+          if (touch) {
+            expect(geometry.hitHeight).toBeGreaterThanOrEqual(44);
+            expect(geometry.hitTop).toBeGreaterThanOrEqual(geometry.row.top);
+            expect(geometry.hitBottom).toBeLessThanOrEqual(geometry.row.bottom - 1);
+          }
+        },
+        width,
+        false,
+        touch,
+      );
+    });
 
 test("unmount aborts a pending page", async () => {
   await withPage({ mode: "list", initial: 20, total: 80, paging: true }, async (page) => {

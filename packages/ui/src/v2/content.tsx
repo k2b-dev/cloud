@@ -25,7 +25,7 @@ import { announce } from "./announce";
 import { useBehaviorMessages } from "./behavior/messages";
 import { useGrip } from "./behavior/resize";
 import { announceBranch, announceText, type TreegridRow, treegridStep } from "./behavior/treegrid";
-import { useVirtualPaging, useVirtualRows, type VirtualOptions, type VirtualPaging } from "./behavior/virtual";
+import { useVirtualPaging, useVirtualRows, type VirtualOptions, type VirtualPaging, virtualTailHeight } from "./behavior/virtual";
 import { ActionButton, CopyButton } from "./button";
 import { MarkCheck } from "./controls";
 import { Failed } from "./failed";
@@ -1215,11 +1215,25 @@ export const Table = <T,>(props: TableProps<T>) => {
     return out;
   });
   const [desktopRoot, setDesktopRoot] = createSignal<HTMLElement>();
+  const [phoneRoot, setPhoneRoot] = createSignal<HTMLElement>();
+  const [loadingMore, setLoadingMore] = createSignal<readonly string[]>([]);
+  const [failedMore, setFailedMore] = createSignal<readonly string[]>([]);
+  const paging = useVirtualPaging({
+    rows: () => props.rows,
+    key: (row, index) => key(row, index),
+    restoring: () => Boolean((desktopRoot() && windowed.restoring()) || (phoneRoot() && phoneWindow.restoring())),
+    paging: continuation,
+    loaded: (count) => virtualWords().loaded({ count }),
+  });
+  const moreFailed = (more: { parent: string | null }) =>
+    more.parent === null ? paging.failed() : failedMore().includes(`${MORE_ROW}${more.parent}`);
   const rowHeight = createMemo(() => (lines() === "2" ? 52 : props.columns.some((column) => column.mark) ? 44 : 40));
-  const itemHeight = (item: TableItem<T>) => ("more" in item ? 3 * rowHeight() : "group" in item ? 36 : rowHeight());
+  const moreHeight = (more: MoreRow, phone = false) => virtualTailHeight(phone ? 56 : rowHeight(), moreFailed(more));
+  const itemHeight = (item: TableItem<T>) => ("more" in item ? moreHeight(item.more) : "group" in item ? 36 : rowHeight());
   const windowed = useVirtualRows({
     count: () => items().length,
     height: (index) => itemHeight(items()[index]!),
+    endHeight: () => (!treeConfig() && continuation()?.hasMore() ? virtualTailHeight(rowHeight(), paging.failed()) : 0),
     root: desktopRoot,
     enabled: virtualized,
     observe: () => treeConfig() !== undefined && (treeConfig()?.loadMore !== undefined || continuation() !== undefined),
@@ -1228,7 +1242,7 @@ export const Table = <T,>(props: TableProps<T>) => {
     more: () =>
       treeConfig()
         ? morePositions().some(
-            (item) => item.start + 3 * rowHeight() > windowed.startsAt() && item.start <= windowed.approaching() && !moreFailed(item.more),
+            (item) => item.start + item.height > windowed.startsAt() && item.start <= windowed.approaching() && !moreFailed(item.more),
           )
         : (continuation()?.hasMore() ?? false),
     failed: () => paging.failed() || (treeConfig() ? failedMore().length > 0 : false),
@@ -1236,7 +1250,7 @@ export const Table = <T,>(props: TableProps<T>) => {
     load: () => {
       if (treeConfig()) {
         const next = morePositions().find(
-          (item) => item.start + 3 * rowHeight() > windowed.startsAt() && item.start <= windowed.approaching() && !moreFailed(item.more),
+          (item) => item.start + item.height > windowed.startsAt() && item.start <= windowed.approaching() && !moreFailed(item.more),
         );
         if (next) loadMore(next.more);
       } else void paging.load();
@@ -1245,9 +1259,9 @@ export const Table = <T,>(props: TableProps<T>) => {
   const itemPositions = createMemo(() => new Map(items().map((item, index) => [item, index])));
   const morePositions = createMemo(() => {
     let start = 0;
-    const out: { more: MoreRow; start: number }[] = [];
+    const out: { more: MoreRow; start: number; height: number }[] = [];
     for (const item of items()) {
-      if ("more" in item) out.push({ more: item.more, start });
+      if ("more" in item) out.push({ more: item.more, start, height: itemHeight(item) });
       start += itemHeight(item);
     }
     return out;
@@ -1270,10 +1284,13 @@ export const Table = <T,>(props: TableProps<T>) => {
   });
   const phonePositions = createMemo(() => new Map(phoneItems().map((item, index) => [item, index])));
   let phoneBody: HTMLDivElement | undefined;
-  const [phoneRoot, setPhoneRoot] = createSignal<HTMLElement>();
   const phoneWindow = useVirtualRows({
     count: () => phoneItems().length,
-    height: (index) => ("more" in phoneItems()[index]! ? 168 : "group" in phoneItems()[index]! ? 36 : 56),
+    height: (index) => {
+      const item = phoneItems()[index]!;
+      return "more" in item ? moreHeight(item.more, true) : "group" in item ? 36 : 56;
+    },
+    endHeight: () => (!treeConfig() && continuation()?.hasMore() ? virtualTailHeight(56, paging.failed()) : 0),
     root: phoneRoot,
     enabled: virtualized,
     observe: () => treeConfig() !== undefined && (treeConfig()?.loadMore !== undefined || continuation() !== undefined),
@@ -1287,7 +1304,7 @@ export const Table = <T,>(props: TableProps<T>) => {
         ? morePositions().some(
             (item) =>
               item.more.parent === null &&
-              phoneMoreStart() + 168 > phoneWindow.startsAt() &&
+              phoneMoreStart() + moreHeight(item.more, true) > phoneWindow.startsAt() &&
               phoneMoreStart() <= phoneWindow.approaching() &&
               !paging.failed(),
           )
@@ -1299,20 +1316,13 @@ export const Table = <T,>(props: TableProps<T>) => {
         const next = morePositions().find(
           (item) =>
             item.more.parent === null &&
-            phoneMoreStart() + 168 > phoneWindow.startsAt() &&
+            phoneMoreStart() + moreHeight(item.more, true) > phoneWindow.startsAt() &&
             phoneMoreStart() <= phoneWindow.approaching() &&
             !moreFailed(item.more),
         );
         if (next) loadMore(next.more);
       } else void paging.load();
     },
-  });
-  const paging = useVirtualPaging({
-    rows: () => props.rows,
-    key: (row, index) => key(row, index),
-    restoring: () => windowed.restoring() || phoneWindow.restoring(),
-    paging: continuation,
-    loaded: (count) => virtualWords().loaded({ count }),
   });
   const treeRows = createMemo((): TreegridRow[] =>
     flat().flatMap((item): TreegridRow[] => {
@@ -1420,10 +1430,6 @@ export const Table = <T,>(props: TableProps<T>) => {
   };
   const toggleOpen = (rowKey: string, label: string) =>
     expanded().includes(rowKey) || busy().includes(rowKey) ? collapse(rowKey) : expand(rowKey, label);
-  const [loadingMore, setLoadingMore] = createSignal<readonly string[]>([]);
-  const [failedMore, setFailedMore] = createSignal<readonly string[]>([]);
-  const moreFailed = (more: { parent: string | null }) =>
-    more.parent === null ? paging.failed() : failedMore().includes(`${MORE_ROW}${more.parent}`);
   const loadMore = (more: { parent: string | null }, retry = false) => {
     const tree = treeConfig();
     const parentKey = more.parent;
@@ -1491,10 +1497,10 @@ export const Table = <T,>(props: TableProps<T>) => {
     const next = morePositions().find(
       (item) =>
         !moreFailed(item.more) &&
-        ((windowed.ready() && item.start + 3 * rowHeight() > windowed.startsAt() && item.start <= windowed.approaching()) ||
+        ((windowed.ready() && item.start + item.height > windowed.startsAt() && item.start <= windowed.approaching()) ||
           (phoneWindow.ready() &&
             item.more.parent === null &&
-            phoneMoreStart() + 168 > phoneWindow.startsAt() &&
+            phoneMoreStart() + moreHeight(item.more, true) > phoneWindow.startsAt() &&
             phoneMoreStart() <= phoneWindow.approaching())),
     );
     if (next) untrack(() => loadMore(next.more));
@@ -1860,7 +1866,7 @@ export const Table = <T,>(props: TableProps<T>) => {
                             onKeyDown={(event) => treeKey(event, moreKey)}
                             onFocusIn={() => setFocused(moreKey)}
                           >
-                            <td colSpan={span()} style={{ height: `${3 * rowHeight()}px` }}>
+                            <td colSpan={span()} style={{ height: `${moreHeight(item.more)}px` }}>
                               <Show when={moreFailed(item.more)} fallback={<Loading rows={3} lines={lines() === "2" ? 2 : 1} />}>
                                 <Failed text={virtualWords().failed} onRetry={() => loadMore(item.more, true)} />
                               </Show>
@@ -1964,8 +1970,8 @@ export const Table = <T,>(props: TableProps<T>) => {
               </tr>
             </Show>
             <Show when={!treeConfig() && continuation()?.hasMore()}>
-              <tr data-more="" aria-busy={continuation()?.loadingMore() ? "true" : undefined}>
-                <td colSpan={span()} style={{ height: `${3 * rowHeight()}px` }}>
+              <tr data-more="" data-virtual-index={items().length} aria-busy={continuation()?.loadingMore() ? "true" : undefined}>
+                <td colSpan={span()} style={{ height: `${virtualTailHeight(rowHeight(), paging.failed())}px` }}>
                   <Show when={paging.failed()} fallback={<Loading rows={3} lines={virtual()?.lines ?? 1} />}>
                     <Failed text={virtualWords().failed} onRetry={() => void paging.retry()} />
                   </Show>
@@ -2025,9 +2031,16 @@ export const Table = <T,>(props: TableProps<T>) => {
                               </div>
                             </div>
                           ) : "more" in item ? (
-                            <Show when={moreFailed(item.more)} fallback={<Loading rows={3} lines={2} />}>
-                              <Failed text={virtualWords().failed} onRetry={() => loadMore(item.more, true)} />
-                            </Show>
+                            <div
+                              class="k2-virtual-end"
+                              role="presentation"
+                              data-virtual-index={phonePositions().get(item)}
+                              style={{ height: `${moreHeight(item.more, true)}px` }}
+                            >
+                              <Show when={moreFailed(item.more)} fallback={<Loading rows={3} lines={2} />}>
+                                <Failed text={virtualWords().failed} onRetry={() => loadMore(item.more, true)} />
+                              </Show>
+                            </div>
                           ) : (
                             (() => {
                               // read again when the row's object changes (a refetch hands a new one for the same key)
@@ -2090,9 +2103,16 @@ export const Table = <T,>(props: TableProps<T>) => {
                     <div class="k2-virtual-gap" aria-hidden="true" style={{ height: `${phoneWindow.tail()}px` }} />
                   </Show>
                   <Show when={!treeConfig() && continuation()?.hasMore()}>
-                    <Show when={paging.failed()} fallback={<Loading rows={3} lines={2} />}>
-                      <Failed text={virtualWords().failed} onRetry={() => void paging.retry()} />
-                    </Show>
+                    <div
+                      class="k2-virtual-end"
+                      role="presentation"
+                      data-virtual-index={phoneItems().length}
+                      style={{ height: `${virtualTailHeight(56, paging.failed())}px` }}
+                    >
+                      <Show when={paging.failed()} fallback={<Loading rows={3} lines={2} />}>
+                        <Failed text={virtualWords().failed} onRetry={() => void paging.retry()} />
+                      </Show>
+                    </div>
                   </Show>
                 </List>
               </Show>

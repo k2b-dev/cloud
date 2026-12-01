@@ -3141,6 +3141,7 @@
 }
 .k2-ui .k2-virtual-item > .k2-row {
   height: 100%;
+  min-height: 0;
 }
 .k2-ui .k2-virtual-item[data-group] {
   height: 44px;
@@ -3163,17 +3164,21 @@
   display: block;
 }
 .k2-ui .k2-virtual-end {
-  min-height: calc(3 * var(--k2-virtual-row));
+  flex: none;
 }
 .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state {
-  flex-direction: row;
-  align-items: center;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: first baseline;
+  align-content: center;
   gap: 8px;
+  height: var(--k2-h-status);
   max-width: none;
-  padding: 8px var(--k2-edge);
+  padding: 0 var(--k2-edge);
+  border-bottom: var(--k2-hairline-subtle);
 }
 .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state > .k2-sign {
-  flex-shrink: 0;
+  align-self: center;
   width: 24px;
   height: 24px;
 }
@@ -3181,10 +3186,25 @@
   font-size: 16px;
 }
 .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state-text {
-  flex: 1;
+  min-width: 0;
 }
+/* Retry is a small control in a row; its touch target fits inside the status-height slot. */
 .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state > .k2-btn {
-  flex-shrink: 0;
+  height: var(--k2-h-control-small);
+  padding: 0 8px;
+  gap: 4px;
+  font: var(--k2-t-meta);
+  font-weight: 500;
+}
+@media (any-pointer: coarse) {
+  .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state > .k2-btn {
+    position: relative;
+  }
+  .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state > .k2-btn::after {
+    content: "";
+    position: absolute;
+    inset: calc((var(--k2-h-control-small) - 44px) / 2);
+  }
 }
 .k2-ui .k2-virtual-end .k2-row {
   height: var(--k2-virtual-row);
