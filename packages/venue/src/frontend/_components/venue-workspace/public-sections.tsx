@@ -1,5 +1,5 @@
-import { Button, DateRangePicker, ImageInput, SegmentedControl, Switch, TextInput, useLocale } from "@k2b/ui";
-import { createSignal, For, Show } from "solid-js";
+import { Button, DateRangePicker, ImageInput, InlineGuidance, PanelDialog, SegmentedControl, Switch, TextInput, useLocale } from "@k2b/ui";
+import { createSignal, For, type JSX, Show } from "solid-js";
 import { createStore } from "solid-js/store";
 import {
   isExternalMenuImage,
@@ -9,7 +9,104 @@ import {
   publicLinkHref,
 } from "../../../contracts";
 import { type VenueMessages, venueMessages } from "../../../messages";
-import { createDialogSave, DialogFrame, type SubmittingDialogProps } from "./schedule";
+
+/** The panel of a section dialog, which the page editor opens over the overview. */
+function DialogFrame(props: {
+  title: string;
+  subtitle?: string;
+  icon: string;
+  submitLabel: string;
+  onSubmit: () => void;
+  onCancel: () => void;
+  /** While the dialog saves: the submit button shows progress and the dialog cannot be closed. */
+  pending?: boolean;
+  /** Why the last save failed, when no single field is to blame. */
+  error?: string | null;
+  children: JSX.Element;
+}) {
+  const locale = useLocale();
+  const t = () => venueMessages.resolve([locale()]).t;
+  const cancel = () => {
+    if (!props.pending) props.onCancel();
+  };
+  return (
+    <PanelDialog>
+      <form
+        class="flex min-h-0 flex-1 flex-col overflow-hidden"
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          // A field that refused its text, such as a time that is no time, keeps its last value and says why. Saving
+          // now would store that old value while the field shows something else, so the field gets the focus instead.
+          const refused = [...event.currentTarget.querySelectorAll("input")].find((input) => input.validity.customError);
+          if (refused) return refused.focus();
+          if (!props.pending) props.onSubmit();
+        }}
+      >
+        <PanelDialog.Header title={props.title} subtitle={props.subtitle} icon={props.icon} close={cancel} />
+        <PanelDialog.Body>
+          <div class="grid gap-3">
+            {props.children}
+            <Show when={props.error}>
+              {(error) => (
+                <InlineGuidance tone="danger" icon="ti ti-alert-circle">
+                  {error()}
+                </InlineGuidance>
+              )}
+            </Show>
+          </div>
+        </PanelDialog.Body>
+        <PanelDialog.Footer>
+          <div />
+          <div class="flex justify-end gap-2">
+            <Button type="button" variant="secondary" size="sm" disabled={props.pending} onClick={cancel}>
+              {t().cancel}
+            </Button>
+            <Button type="submit" size="sm" loading={props.pending} loadingLabel={props.submitLabel}>
+              {props.submitLabel}
+            </Button>
+          </div>
+        </PanelDialog.Footer>
+      </form>
+    </PanelDialog>
+  );
+}
+
+/**
+ * Saves a dialog's value and answers `null` once the server confirmed it, or why it did not. The dialog stays
+ * open with its input until the save succeeds.
+ */
+type DialogSubmit<T> = (value: T) => Promise<string | null>;
+
+/** A dialog that saves through {@link DialogSubmit}: it closes with `true` after a confirmed save. */
+export type SubmittingDialogProps<T> = {
+  submit: DialogSubmit<T>;
+  close: (saved: boolean) => void;
+  /** Receives the dialog's Escape and backdrop handler, which does nothing while a save runs. */
+  guardDismiss?: (handler: () => void) => void;
+};
+
+/** Runs `submit` once at a time and keeps its outcome for the dialog. */
+const createDialogSave = <T,>(props: SubmittingDialogProps<T>) => {
+  const [pending, setPending] = createSignal(false);
+  const [error, setError] = createSignal<string | null>(null);
+  props.guardDismiss?.(() => {
+    if (!pending()) props.close(false);
+  });
+  const save = async (value: T) => {
+    if (pending()) return;
+    setPending(true);
+    setError(null);
+    try {
+      const failure = await props.submit(value);
+      if (failure === null) props.close(true);
+      else setError(failure);
+    } finally {
+      setPending(false);
+    }
+  };
+  return { pending, error, save };
+};
 
 type MenuItemDraft = {
   id: string;

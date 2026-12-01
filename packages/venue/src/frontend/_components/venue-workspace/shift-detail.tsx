@@ -1,23 +1,5 @@
-import {
-  BottomSheet,
-  Button,
-  Checkbox,
-  DescriptionList,
-  DetailPanel,
-  IconButton,
-  type IntentTone,
-  Section,
-  StatusBadge,
-  type StatusTone,
-  useLocale,
-} from "@k2b/ui";
-import { createEffect, createSignal, For, type JSX, on, Show } from "solid-js";
 import type { ShiftAssignment, UpcomingSlot, Venue, VenueDashboard } from "../../../contracts";
-import { venueMessages } from "../../../messages";
-import { formatVenueSpan } from "../../../time-format";
 import { assignmentSelectionId, slotSelectionId } from "../../schedule-url";
-import { ProgressBar, slotState, slotTarget } from "./schedule";
-import { VenueTimeZoneNote } from "./time-zone-note";
 import { canAdmin, canWrite } from "./utils";
 
 /** Taking a shift from the detail can add this many following weeks as well. */
