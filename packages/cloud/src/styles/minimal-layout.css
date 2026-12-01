@@ -222,7 +222,7 @@
   min-width: 0;
 }
 
-.minimal-reception-who > :is(h1, p) {
+.minimal-reception-who > p {
   margin: 0;
 }
 

@@ -141,7 +141,7 @@ export default function MinimalLayout(props: MinimalLayoutProps) {
             <img class="minimal-reception-logo" src="/branding/logo" alt="" width="44" height="44" />
           )}
           <div class="minimal-reception-who">
-            <h1 class="minimal-reception-house">{plate?.name ?? operator}</h1>
+            <p class="minimal-reception-house">{plate?.name ?? operator}</p>
             {plate?.meta ? <p class="minimal-reception-meta">{plate.meta}</p> : null}
           </div>
           {plate?.action ? (

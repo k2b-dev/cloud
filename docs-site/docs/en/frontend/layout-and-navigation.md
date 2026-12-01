@@ -612,8 +612,8 @@ markup, so nothing moves while the page loads. Beside a Core from before
 
 Every page a visitor sees before or outside the Cloud, such as the sign-in, a
 consent, a shared file, a place's guest page or a public Code page, stands in
-one frame: set `reception`. The plate names who runs this door in the page's
-`h1`. Under it stands one calm column on a wash of the house color, and the quiet footer with
+one frame: set `reception`. On top stands the plate of who runs this door,
+then one calm column on a wash of the house color, and the quiet footer with
 the legal links, the language and the theme. The opaque wash stays fixed
 behind the whole page, including its footer, while long content scrolls over
 it. Both themes use the privacy screen's gradient, tinted with the primary
@@ -647,7 +647,7 @@ color and fading into the surface.
 
 The column comes with the server's markup and keeps its place in every state
 and in both themes, so nothing moves while the page loads. The content inside
-the column is the application's: task headings (`h2`), its fields and its
+the column is the application's: a page title (`h1`), its fields and its
 actions, without a frame or a footer of its own.
 The plate and task are 40 px apart (28 px on phones). Field labels inside
 the reception frame show every line of a visitor's question; the optional
