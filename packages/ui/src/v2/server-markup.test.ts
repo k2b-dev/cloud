@@ -122,6 +122,27 @@ test("persisted widths are validated and clamped before the server renders panes
   expect(retainedWidth(persist, 0, { fixed: 300 })).toBeUndefined();
 });
 
+test("NavFold opens every ancestor of a current descendant on the server and leaves unrelated folds closed", () => {
+  const markup = renderToString(() =>
+    createComponent(Nav, {
+      title: "Invoices",
+      icon: "receipt",
+      groups: [
+        {
+          items: [
+            { label: "More", items: [{ label: "Invoices", items: [{ label: "Open", icon: "receipt", href: "/open", current: true }] }] },
+            { label: "Archive", items: [{ label: "2025", icon: "archive", href: "/archive" }] },
+          ],
+        },
+      ],
+    }),
+  );
+  expect(markup.match(/aria-expanded="true"/g)).toHaveLength(2);
+  expect(markup.match(/aria-expanded="false"/g)).toHaveLength(1);
+  expect(markup).toContain('aria-current="page"');
+  expect(markup.match(/data-holds-current/g)).toHaveLength(2);
+});
+
 test("Reactions sends its chips, counts, pressed state and add button, without an open picker", () => {
   expect(checkReactionMessages()).toEqual([]);
   const markup = renderToString(() =>

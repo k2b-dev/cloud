@@ -292,7 +292,8 @@ The primitives draw two lines. Do not add your own.
 
 An OK state is a small dot and the plain word in normal ink, without a
 ground ("● Liefert"). A warning is an amber dot with its word in amber,
-weight 500; a failure a red dot with its word in red; a paused or empty
+in the row's weight; a failure a red dot with its word in red, also in the
+row's weight. Colour and mark carry the state; a paused or empty
 state a grey dot with a muted word. No green chips, no tinted pills for
 OK, no chip in every row.
 
@@ -372,17 +373,16 @@ accessible name and tooltip.
 One short hint line under a **nav entry** is allowed where its domain
 needs it, such as "Dokumente, die wir schreiben"; never a description
 paragraph. In the mockup it is a quiet 12px/16px second line of that entry.
-Port with `NavItem hint` from the release after #5059; the current type
-has no `hint` prop. Group-level description lines and worded group actions
-stay forbidden.
+Port with `NavItem hint`, also on a folding entry. Group-level description
+lines and worded group actions stay forbidden.
 
-A fold must stay open while one of its entries is active. Show that in a
-mockup with the active child visible and `aria-expanded="true"`; its toggle
-must not hide that child. Current primitive gap: `NavFold` starts open for
-a direct `current` child and reopens when it becomes current, but still
-allows manual closing and does not search nested descendants. Do not claim
-it locks open. The requested scroll-end fade is also a gap in this version:
-the nav groups scroll, but only pane content has the vertical fade.
+A fold starts open while one of its descendants is current, at any depth,
+including in server markup. Show that in a mockup with the active child
+visible and `aria-expanded="true"`. A person can close it; that choice lasts
+through model refreshes until navigation makes another descendant current.
+Unrelated folds keep their visit state, with no persisted state between
+visits. The requested scroll-end fade remains a gap in this version: the
+nav groups scroll, but only pane content has the vertical fade.
 
 ### Steps: a thing's way
 
