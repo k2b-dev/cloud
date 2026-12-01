@@ -179,7 +179,7 @@ export type MailReplyBoxHost = {
   detach: (draftId: string, options?: { large?: boolean; selection?: DraftTextSelection }) => void;
   /** The text typed while `holdCreate` is true, for the box to keep per conversation. */
   buffer: (text: string) => void;
-  /** Another presentation of the open draft (the Mail v2 pilot), with the box's mode menu; without it the box draws v1. */
+  /** Another presentation of the open draft (the Mail v2), with the box's mode menu; without it the box draws v1. */
   frame?: MailReplyFrame & { mode: MailReplyFrameParts["mode"] };
 };
 

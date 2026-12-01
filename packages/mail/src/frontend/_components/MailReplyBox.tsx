@@ -134,7 +134,7 @@ export default function MailReplyBox(props: {
   onReconcile: () => Promise<void>;
   onExplainSenderUnavailable: () => void;
   register: (api: MailReplyBoxApi) => void;
-  /** Another presentation of the open draft and its loading place (the Mail v2 pilot); every rule of the box stays. */
+  /** Another presentation of the open draft and its loading place (the Mail v2); every rule of the box stays. */
   frame?: MailReplyFrame;
 }) {
   const locale = useLocale();
