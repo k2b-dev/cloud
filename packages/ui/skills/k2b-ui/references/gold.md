@@ -79,11 +79,15 @@ decides.
 6. **Rhythm, clean and flat.** 1 px lines in two weights: the clear line
    (`--k2-line`) between regions, sections and groups, the quiet line
    (`--k2-line-subtle`, n100) between rows, none under the last row and none
-   inside one thing. A group or section head has clearly more air above it
-   than a row (16 px against 8) and its own weight; see "Rhythm" below.
+   inside one thing. Text-edge gaps before a group head are ≥ 1.5 × the
+   median row-to-row text gap, after it ≤ 0.75 ×; see look rule 6 for
+   padded `Row` and centred 44 px table examples. Group heads stay 43 px
+   high; actions are quiet text links, no buttons or hint lines inside.
+   Detail sub-heads have 16/4 spacing. Hero padding is 16/12; section
+   heads follow the explicit primitive differences in look rule 9.
    `shoot.mjs` warns when a list's group heads (`data-v2="ListGroup"`) do
-   not part with a visibly stronger line or clearly more air than its rows
-   (`data-v2="Row"`). No box in a
+   not part with a visibly stronger line, miss either text-gap ratio, or
+   differ in height by more than 1 px (rows marked `data-v2="Row"`). No box in a
    box, no shadow except on what floats, no coloured stripe at a box's
    edge, no gradient. The state colours (green, amber, red) only for
    state, the filled blue only for the one primary action, the app colour
@@ -132,7 +136,7 @@ state) and next to the gold references at the same width. Answer honestly:
 
 The same list, flat and with rhythm. Left: every line the same quiet grey
 and group heads with no more air than a row, in small quiet type, so groups
-and rows run together. Right: the group head carries the clear line, 16 px of air
+and rows run together. Right: the group head carries the clear line, the text-edge ratios of look rule 6
 and its own weight; the rows part with the quiet line; the list's head
 block (statement, exceptions, toolbar) has one clear line under it.
 
