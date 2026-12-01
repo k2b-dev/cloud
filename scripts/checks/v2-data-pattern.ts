@@ -132,7 +132,8 @@ const readBaseline = (path: string): Map<string, number> => {
 
 export const rule: Rule = {
   name: "v2-data-pattern",
-  description: "v2 islands load through queries that start from server data and change through mutations, not hand-made busy signals beside raw transports",
+  description:
+    "v2 islands load through queries that start from server data and change through mutations, not hand-made busy signals beside raw transports",
   run: async ({ workspaceRoot, fix }) => {
     const baselinePath = join(workspaceRoot, BASELINE);
     const baseline = readBaseline(baselinePath);
