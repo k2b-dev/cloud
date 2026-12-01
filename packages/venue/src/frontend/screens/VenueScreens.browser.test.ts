@@ -414,13 +414,17 @@ describe("Venue on v2", () => {
         await schedulePage.tab.getByRole("button", { name: "Eintragen" }).first().click();
         const dialog = schedulePage.tab.getByRole("dialog");
         await dialog.getByText("Freier Zeitraum", { exact: true }).click();
-        await dialog.getByRole("textbox", { name: "Beginn" }).waitFor({ state: "visible" });
+        const from = dialog.getByRole("group", { name: "Von" });
+        const until = dialog.getByRole("group", { name: "Bis" });
+        await from.getByRole("textbox", { name: "Uhrzeit" }).waitFor({ state: "visible" });
         await settled(schedulePage.tab);
         await shoot(schedulePage.tab, `signup-free-${width}`);
-        const start = await dialog.getByRole("textbox", { name: "Beginn" }).inputValue();
-        await dialog.getByRole("button", { name: "4h", exact: true }).click();
+        const start = await from.getByRole("textbox", { name: "Uhrzeit" }).inputValue();
+        // one label per row: "Von", "Dauer", "Bis"; a length sets the end and shows as chosen
+        await dialog.getByRole("radio", { name: "4 Std." }).click();
+        expect(await dialog.getByRole("radio", { name: "4 Std." }).getAttribute("aria-checked")).toBe("true");
         const hours = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
-        expect((hours(await dialog.getByRole("textbox", { name: "Ende" }).inputValue()) - hours(start) + 1440) % 1440).toBe(240);
+        expect((hours(await until.getByRole("textbox", { name: "Uhrzeit" }).inputValue()) - hours(start) + 1440) % 1440).toBe(240);
         expect(await dialog.locator('[data-k2-part="TimeInput"]').count()).toBe(2);
         expect(schedulePage.errors).toEqual([]);
       } finally {
