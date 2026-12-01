@@ -102,6 +102,15 @@ const listbox = '[data-slot="select-content"]';
 /** Whether the behaviour took the trigger's place: core gives its trigger an id, the page's trigger has none. */
 const live = (page: Page, name: string) => trigger(page, name).evaluate((element) => element.id !== "");
 const focusedOn = (page: Page, name: string) => trigger(page, name).evaluate((element) => element === document.activeElement);
+/** The option the open list highlights, without its check. */
+const highlighted = (page: Page) =>
+  page.evaluate(
+    (selector) => document.querySelector(`${selector} [data-highlighted]`)?.textContent?.replace("✓", "").trim() ?? null,
+    listbox,
+  );
+/** A mouse press that, as in WebKit, leaves the focus where it was (Chromium focuses a pressed button otherwise). */
+const pressWithoutFocus = (page: Page) =>
+  page.evaluate(() => document.addEventListener("mousedown", (event) => event.preventDefault(), true));
 const sent = (page: Page, name: string) =>
   page.locator("#form").evaluate((form: HTMLFormElement, field) => new FormData(form).get(field), name);
 
@@ -178,6 +187,8 @@ test("keys pressed while the behaviour loads do nothing; the waiting opening ope
     chunk.release();
     await page.locator(listbox).waitFor();
     expect(await live(page, "Kunde")).toBe(true);
+    // the arrows pressed while it loaded moved nothing: the list opens as a press opens it, on no later option
+    expect([null, "Anna Berg"]).toContain(await highlighted(page));
     expect(await sent(page, "kunde")).toBe("");
     await page.keyboard.press("Escape");
     await page.locator(listbox).waitFor({ state: "hidden" });
@@ -196,8 +207,39 @@ test("a key of a composition neither opens nor waits", async () => {
     );
     expect(await trigger(page, "Kunde").getAttribute("aria-busy")).toBeNull();
     chunk.release();
+    await page.waitForResponse((response) => response.url().endsWith(liveChunk));
+    await settled(page);
+    // the behaviour arrived and took nothing over
+    expect(await live(page, "Kunde")).toBe(false);
+    expect(await page.locator(listbox).count()).toBe(0);
   }, chunk.route);
 });
+
+// (1b) A press that left the focus elsewhere waits too, and Escape or the focus moving on lets it go.
+for (const [how, letGo] of [
+  ["Escape", (page: Page) => page.keyboard.press("Escape")],
+  ["the focus moving to another field", (page: Page) => trigger(page, "Farbe").focus()],
+] as const)
+  test(`a press without the focus waits, and ${how} lets it go: the late behaviour neither opens nor takes the focus`, async () => {
+    const chunk = held();
+    await withPage(async (page) => {
+      await pressWithoutFocus(page);
+      await trigger(page, "Kunde").click();
+      expect(await focusedOn(page, "Kunde")).toBe(false);
+      expect(await trigger(page, "Kunde").getAttribute("aria-busy")).toBe("true");
+      await letGo(page);
+      expect(await trigger(page, "Kunde").getAttribute("aria-busy")).toBeNull();
+      const focused = await page.evaluate(() => document.activeElement?.getAttribute("aria-labelledby") ?? document.activeElement?.tagName);
+      chunk.release();
+      await page.waitForResponse((response) => response.url().endsWith(liveChunk));
+      await settled(page);
+      expect(await live(page, "Kunde")).toBe(false);
+      expect(await page.locator(listbox).count()).toBe(0);
+      expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-labelledby") ?? document.activeElement?.tagName)).toBe(
+        focused,
+      );
+    }, chunk.route);
+  });
 
 // (4) A form that finds the required select empty focuses its trigger, and typing writes into nothing hidden.
 test("an invalid form focuses the visible trigger, and typed letters reach no hidden input", async () => {

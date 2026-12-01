@@ -649,14 +649,24 @@ export const Select = (props: SelectProps) => {
     if (input) input.defaultValue = value;
   });
   onMount(() => whenIdle(() => void loadSelectLive().catch(() => undefined)));
-  // a press elsewhere lets a waiting opening go, as leaving the trigger does
-  const elsewhere = (event: PointerEvent) => {
+  // A waiting opening goes with Escape anywhere, a press elsewhere or the focus moving elsewhere, also when the trigger
+  // never had the focus (a mouse press does not focus a button in WebKit).
+  const elsewhere = (event: Event) => {
     if (!(event.target instanceof Node && trigger?.contains(event.target))) setPending(false);
+  };
+  const escape = (event: KeyboardEvent) => {
+    if (event.key === "Escape") setPending(false);
   };
   createEffect(() => {
     if (!pending()) return;
     document.addEventListener("pointerdown", elsewhere, true);
-    onCleanup(() => document.removeEventListener("pointerdown", elsewhere, true));
+    document.addEventListener("focusin", elsewhere, true);
+    document.addEventListener("keydown", escape, true);
+    onCleanup(() => {
+      document.removeEventListener("pointerdown", elsewhere, true);
+      document.removeEventListener("focusin", elsewhere, true);
+      document.removeEventListener("keydown", escape, true);
+    });
   });
   const open = () => {
     if (props.disabled || pending()) return;
@@ -713,10 +723,7 @@ export const Select = (props: SelectProps) => {
             onKeyDown={(event) => {
               // a composition belongs to an input method, not to the list
               if (event.isComposing || event.keyCode === 229) return;
-              if (event.key === "Escape" && pending()) {
-                event.preventDefault();
-                setPending(false);
-              } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                 // Enter and Space press the button, which its click carries
                 event.preventDefault();
                 open();
