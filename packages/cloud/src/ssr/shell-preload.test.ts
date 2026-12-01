@@ -18,7 +18,6 @@ const { default: Layout } = await import("./Layout");
 const railSnapshot = await import("../services/rail-snapshot");
 const screen = await import("../services/screen-preferences");
 const settings = await import("../server/middleware/settings");
-const help = await import("./help");
 const panelConsent = await import("./panel-consent");
 const adminStatus = await import("./admin-status");
 const { defaultRailPreferences } = await import("../contracts/rail-preferences");
@@ -27,7 +26,6 @@ const reads = {
   rail: spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue({ ...defaultRailPreferences(), managedShortcuts: [] } as never),
   screen: spyOn(screen.screenPreferences, "get").mockResolvedValue({ privacyTimerSeconds: 120 } as never),
   announcements: spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-  help: spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
   panel: spyOn(panelConsent, "preloadPanelConsent").mockResolvedValue(undefined),
   approvals: spyOn(adminStatus, "preloadAdminCodeApprovals").mockResolvedValue(undefined),
 };
@@ -105,7 +103,7 @@ test("a signed-in visit to a page without the shell reads none of the shell's da
   const response = await server.request("/visitor");
   expect(response.status).toBe(200);
   expect(await response.text()).toContain("Ein Besuch");
-  expect(calls()).toEqual({ rail: 0, screen: 0, announcements: 0, help: 0, panel: 0, approvals: 0 });
+  expect(calls()).toEqual({ rail: 0, screen: 0, announcements: 0, panel: 0, approvals: 0 });
 });
 
 test("a page in the shell reads each part of its data once and shows the page", async () => {
@@ -113,7 +111,7 @@ test("a page in the shell reads each part of its data once and shows the page", 
   const response = await server.request("/app/test/page");
   expect(response.status).toBe(200);
   expect(await response.text()).toContain("Eine Seite");
-  expect(calls()).toEqual({ rail: 1, screen: 1, announcements: 1, help: 1, panel: 1, approvals: 1 });
+  expect(calls()).toEqual({ rail: 1, screen: 1, announcements: 1, panel: 1, approvals: 1 });
 });
 
 test("the stopped first render leaves no trace: one timing per phase, no cookie twice, no log line, the page once", async () => {

@@ -1,11 +1,10 @@
-import { createIndexes } from "@k2b/cloud/services/migration-ddl";
+import { addColumns, createIndexes } from "@k2b/cloud/services/migration-ddl";
 import type { SQL } from "bun";
 
 /**
  * The base directory of Grids v2. The base itself (tables, rules, records) lives in its own rsql namespace, which
- * the platform places by the base id (`connectRsql(...).database(id)`); Postgres keeps only the name, its icon and
- * colour, the stamps
- * and who may do what (`grids.v2_base_access` links platform grants in `auth.access`).
+ * the platform places by the base id and its generation; Postgres keeps only the name, its icon and colour, the
+ * stamps, the generation and who may do what (`grids.v2_base_access` links platform grants in `auth.access`).
  */
 export const defineV2Schema = async (sql: SQL): Promise<void> => {
   await sql`
@@ -17,6 +16,8 @@ export const defineV2Schema = async (sql: SQL): Promise<void> => {
       created_by uuid,
       created_at timestamp with time zone DEFAULT now() NOT NULL,
       updated_at timestamp with time zone DEFAULT now() NOT NULL,
+      generation integer DEFAULT 0 NOT NULL,
+      object text,
       CONSTRAINT v2_bases_pkey PRIMARY KEY (id),
       CONSTRAINT v2_bases_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id) ON DELETE SET NULL,
       CONSTRAINT v2_bases_name_chk CHECK (char_length(btrim(name)) BETWEEN 1 AND 200),
@@ -33,6 +34,8 @@ export const defineV2Schema = async (sql: SQL): Promise<void> => {
       CONSTRAINT v2_base_access_access_fkey FOREIGN KEY (access_id) REFERENCES auth.access(id) ON DELETE CASCADE
     )
   `.simple();
+  // Where the base lives: its generation, and the rsql object its last restore built (the base id while none did).
+  await addColumns(sql, "grids.v2_bases", { generation: "integer DEFAULT 0 NOT NULL", object: "text" });
   // Only a missing index takes the table lock, not every start.
   await createIndexes(sql, "grids.v2_base_access", [{ name: "idx_grids_v2_base_access_access", definition: "(access_id)" }]);
 };

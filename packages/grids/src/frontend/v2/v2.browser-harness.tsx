@@ -7,6 +7,7 @@ import BaseHome from "./bases/BaseHome";
 import BaseSettings from "./bases/BaseSettings";
 import FirstStart from "./bases/FirstStart";
 import FieldsScreen from "./config/FieldsScreen";
+import { apiFieldsStore } from "./config/fields-store";
 import { v2Messages } from "./messages";
 import { BASE_SETTINGS_TABS, GRIDS_V2_BASE } from "./paths";
 
@@ -31,6 +32,7 @@ render(
         <FirstStart />
       ) : base && !tableId ? (
         <BaseHome
+          liveCursor={params.has("live") ? "0" : undefined}
           base={base}
           bases={SWITCHER}
           members={4}
@@ -39,18 +41,34 @@ render(
           create={params.get("new") === "table"}
         />
       ) : base && settingsTab ? (
-        <BaseSettings base={base} bases={SWITCHER} tab={settingsTab} entries={WERKSTATT_ACCESS} />
+        <BaseSettings
+          liveCursor={params.has("live") ? "0" : undefined}
+          base={base}
+          bases={SWITCHER}
+          tab={settingsTab}
+          entries={WERKSTATT_ACCESS}
+        />
       ) : area === "konfiguration" && config ? (
         <FieldsScreen
+          liveCursor={params.has("live") ? "0" : undefined}
           base={WERKSTATT}
           config={config}
           field={params.get("field") ?? undefined}
-          store={fixtureFieldsStore(
-            config,
-            { ...PEOPLE.anna },
-            () => v2Messages.resolve(["de"]).t,
-            () => "de",
-          )}
+          store={
+            params.has("live")
+              ? apiFieldsStore(
+                  WERKSTATT.id,
+                  config.id,
+                  () => v2Messages.resolve(["de"]).t,
+                  () => "de",
+                )
+              : fixtureFieldsStore(
+                  config,
+                  { ...PEOPLE.anna },
+                  () => v2Messages.resolve(["de"]).t,
+                  () => "de",
+                )
+          }
           examples={FORMULA_EXAMPLES}
         />
       ) : (

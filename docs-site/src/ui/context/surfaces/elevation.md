@@ -157,7 +157,7 @@ layer 3 with `--k2b-shadow-float` outside and no inner shade.
   `background: var(--k2b-island-surface)`. It then follows every layer and
   theme like a `Paper`.
 - **In Cloud**, the `paper` utility class reads the same hook, and the side
-  panel (help, Assistant, chat) is flat inside.
+  panel (Assistant, chat) is flat inside.
 - **A justified exception** names its reason in a comment on the line above:
   `/* shadow-tokens: allow <reason> */` (or `{/* … */}` in JSX). An example
   is a resize handle on a photo, which needs a halo on any picture.

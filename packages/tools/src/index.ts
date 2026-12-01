@@ -9,7 +9,6 @@ import speedtestRoutes from "./api/speedtest";
 import webhookRoutes from "./api/webhooks";
 import { app, ssr } from "./config";
 import pageRoutes from "./frontend";
-import { toolsHelp } from "./help";
 import { migrate } from "./migrate";
 
 const apiRoutes = createToolsApiRouter();
@@ -32,7 +31,6 @@ router.get("/tools/*", auth.requireRole("*"), (c) => ssr.error(c, 404));
 
 export default await app.start({
   fetch: router.fetch,
-  help: toolsHelp,
   openapi: apiRoutes,
   lifecycle: {
     setup: async () => {

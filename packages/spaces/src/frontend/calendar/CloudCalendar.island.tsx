@@ -42,6 +42,7 @@ import {
   splitCalendarKey,
   toCalendarEvent,
 } from "./calendar-model";
+import { type CalendarSnapshotItem, restoreItem } from "./calendar-snapshot";
 import EventDetail from "./EventDetail";
 import { useCalendarViewMessages } from "./messages";
 
@@ -51,7 +52,7 @@ export type CloudCalendarProps = {
   /** `null` when Cloud could not ask the apps which calendars they offer. */
   sources: CalendarSourceView[] | null;
   range: CalendarRange;
-  items: ShownCalendarItem[];
+  snapshot: CalendarSnapshotItem[];
   reads: CalendarSourceRead[];
   /** Today in the person's date settings, as the server saw it. */
   today: string;
@@ -70,7 +71,7 @@ export default function CloudCalendar(props: CloudCalendarProps) {
   const [sources, setSources] = createSignal(props.sources ?? []);
   const [catalogFailed, setCatalogFailed] = createSignal(props.sources === null);
   const [selection, setSelection] = createSignal<string[]>(props.route.selection ?? defaultSelection(props.sources ?? []));
-  const [items, setItems] = createSignal(props.items);
+  const [items, setItems] = createSignal<ShownCalendarItem[]>(props.snapshot.map(restoreItem));
   const [range, setRange] = createSignal(props.range);
   /** The state of each chosen calendar's last read, by calendar key; the server reports it per app. */
   const [reads, setReads] = createSignal(
@@ -103,10 +104,13 @@ export default function CloudCalendar(props: CloudCalendarProps) {
   // ---------------------------------------------------------------- reading
   const controller = new AbortController();
   onCleanup(() => controller.abort());
-  const setStates = (states: ReadonlyMap<string, CalendarSourceRead>) =>
+  const setStates = (states: ReadonlyMap<string, CalendarSourceRead>, onlyWorsen = false) =>
     setReads((current) => {
       const next = new Map(current);
-      for (const [key, read] of states) next.set(key, read);
+      for (const [key, read] of states) {
+        const previous = current.get(key);
+        if (!onlyWorsen || !previous || SEVERITY[read.state] > SEVERITY[previous.state]) next.set(key, read);
+      }
       return next;
     });
   /**
@@ -126,7 +130,7 @@ export default function CloudCalendar(props: CloudCalendarProps) {
    * Reads calendars for the given days in requests the route accepts. A source that answers replaces what it showed
    * there; one that fails keeps what it showed, and its calendars are marked.
    */
-  const runRead = async (ranges: readonly CalendarRange[], wanted: readonly string[]) => {
+  const runRead = async (ranges: readonly CalendarRange[], wanted: readonly string[], onlyWorsen = false) => {
     // Only calendars a source still offers; a stale key in the URL asks nobody.
     const keys = known(wanted);
     if (keys.length === 0 || ranges.length === 0) return;
@@ -154,14 +158,17 @@ export default function CloudCalendar(props: CloudCalendarProps) {
     // A source still pending after the browser's own budget has failed for now; the person can try again.
     for (const [key, value] of outcome)
       if (value.state === "pending") outcome.set(key, { ...value, state: "failed", error: { code: "TIMEOUT", retryable: true } });
-    setStates(outcome);
+    setStates(outcome, onlyWorsen);
   };
   /** Queues a read; `mark` shows the calendars as loading at once, for a choice or a retry the person waits for. */
-  const read = (plan: () => { ranges: CalendarRange[]; keys: string[] }, options: { mark: boolean; keys?: string[] }) => {
+  const read = (
+    plan: () => { ranges: CalendarRange[]; keys: string[] },
+    options: { mark: boolean; keys?: string[]; onlyWorsen?: boolean },
+  ) => {
     if (options.mark && options.keys) markPending(known(options.keys));
     return enqueue(async () => {
       const { ranges, keys } = plan();
-      await runRead(ranges, keys);
+      await runRead(ranges, keys, options.onlyWorsen);
     });
   };
   const readAll = (keys: () => string[], mark: boolean) =>
@@ -282,6 +289,8 @@ export default function CloudCalendar(props: CloudCalendarProps) {
     // The first picture carries only what the calendar draws; the entry's own time, read again, brings the rest.
     void read(() => ({ ranges: [itemRange(item, props.dateConfig)], keys: [calendarKey(item.appId, item.calendarId)] }), {
       mark: false,
+      // Reading one entry cannot establish completeness of the whole calendar; failures still need a warning.
+      onlyWorsen: true,
     }).then(() => setDetailRead(key));
   };
   /** The dialog opens once the entry is whole, so it never grows under the reader; the entry is selected meanwhile. */
