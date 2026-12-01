@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, setSystemTime, spyOn, test } from "bun:test";
+import { scheduler } from "node:timers/promises";
 import { CursorMismatchError, RetentionGapError, type TopicEvent } from "@k2b/sync";
 import { z } from "zod";
 import {
@@ -1038,22 +1039,33 @@ test("subscription admission cannot livelock when its authorizer keeps changing 
 test("collection refresh defers sustained domain bursts without closing sockets", async () => {
   engine.stop();
   LIVE_LIMITS.sweepMs = 50;
+  jest.useFakeTimers({ now: new Date("2026-12-01T12:00:00Z") });
+  const deferred = Promise.withResolvers<void>();
+  const ready = Promise.withResolvers<void>();
+  const stable = Promise.withResolvers<void>();
+  const delivered = Promise.withResolvers<void>();
+  const followed = new Map<number, () => void>();
+  const follow = topic.follow;
+  topic.follow = (options) =>
+    (async function* () {
+      for await (const entry of follow(options)) {
+        yield entry;
+        // The engine has consumed the entry and advanced its domain version before asking for the next one.
+        followed.get(entry.sequence)?.();
+        followed.delete(entry.sequence);
+      }
+    })();
   const setTimer = globalThis.setTimeout;
-  let resume: (() => void) | undefined;
   const schedule = new Proxy(setTimer, {
     apply(target, _receiver, args: Parameters<typeof setTimeout>) {
       const timer = target(...args);
-      const [callback, delay, ...values] = args;
-      if (delay === LIVE_LIMITS.sweepMs && typeof callback === "function") {
-        // Hold the deferred sweep until the first bounded refresh is observed.
-        clearTimeout(timer);
-        resume = () => callback(...values);
-      }
+      if (args[1] === LIVE_LIMITS.sweepMs) deferred.resolve();
       return timer;
     },
   });
   const timers = spyOn(globalThis, "setTimeout").mockImplementation(schedule);
   let changing = false;
+  let recovering = false;
   let refreshes = 0,
     listings = 0;
   try {
@@ -1069,9 +1081,11 @@ test("collection refresh defers sustained domain bursts without closing sockets"
             listings++;
             if (changing) {
               refreshes++;
+              const consumed = Promise.withResolvers<void>();
+              followed.set(topic.last() + 1, consumed.resolve);
               topic.publish({ v: 1, k: "a", a: true });
-              await Bun.sleep(0);
-            }
+              await consumed.promise;
+            } else if (recovering) stable.resolve();
             return ["a"];
           },
           authorize,
@@ -1079,20 +1093,40 @@ test("collection refresh defers sustained domain bursts without closing sockets"
       },
     });
     const ada = connect();
+    const send = ada.socket.send;
+    ada.socket.send = (data) => {
+      send(data);
+      if (ada.framesOf("s").some((frame) => frame.t === "ready")) ready.resolve();
+      if (ada.framesOf("s").some((frame) => frame.t === "event")) delivered.resolve();
+    };
     ada.send({ t: "sub", id: "s", channel: "list", scope: {} });
-    await until(() => ada.framesOf("s").length === 1);
+    await ready.promise;
     changing = true;
     topic.publish({ v: 1, k: "a", a: true });
-    await until(() => resume !== undefined || ada.socket.closes.length > 0);
+    await deferred.promise;
+    // All fixture I/O is promise-driven. Drain its microtasks at a turn boundary before advancing timers.
+    await scheduler.yield();
     expect(ada.socket.closes).toEqual([]);
+    expect(refreshes).toBeGreaterThan(0);
     expect(refreshes).toBeLessThanOrEqual(4);
+    const burstReads = listings;
+    jest.advanceTimersByTime(LIVE_LIMITS.sweepMs - 1);
+    await scheduler.yield();
+    expect(listings).toBe(burstReads);
     changing = false;
-    resume?.();
-    await until(() => listings > refreshes + 1);
+    recovering = true;
+    jest.advanceTimersByTime(1);
+    await stable.promise;
+    await scheduler.yield();
+    expect(listings).toBeGreaterThan(refreshes + 1);
     topic.publish(event("a", 1));
-    await until(() => ada.framesOf("s").some((frame) => frame.t === "event"));
+    await delivered.promise;
+    expect(ada.socket.closes).toEqual([]);
   } finally {
+    for (const resolve of followed.values()) resolve();
+    engine.stop();
     timers.mockRestore();
+    jest.useRealTimers();
   }
 });
 
