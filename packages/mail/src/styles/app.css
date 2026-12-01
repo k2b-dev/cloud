@@ -1677,8 +1677,11 @@
 .k2b-ui .mail-compose-window-slot > div {
   display: contents;
 }
+/* The save state stays whole ("Gespeichert", "Offline …"): where the head is short, the sender gives way and ends
+   with "…" (390 px, #4947). */
 .k2b-ui .mail-compose-window-status {
   display: inline-flex;
+  flex-shrink: 0;
   min-width: 0;
   align-items: center;
   gap: 0.3125rem;
