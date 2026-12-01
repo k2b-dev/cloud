@@ -90,6 +90,24 @@ A mockup ports mechanically when it already speaks the library's language.
   on stacked head `Bar`s or two full-width 44 px rows before the content
   panes. These are `console.warn` diagnostics, like rhythm and row type;
   they do not stop screenshots. Missing marks can hide a finding.
+- **Content link marks.** References are quiet underlined value links;
+  overview numbers have a quiet “›” only to a target elsewhere. No link
+  inside a linked row, and each thing linked once per screen (see
+  [content links](look.md#content-links)). Mark rows `data-v2="Row"` and
+  their whole-row opener `data-v2="Row.Link"` (also for a stretched link
+  drawn with CSS). An `a` ancestor, `k2-row-open`, a link covering the row
+  or a generated absolute inset-zero link surface also identifies it;
+  `data-v2="Row href=/records/42"` explicitly names a linked row.
+  A navigation button inside it carries `data-v2="Button href=/people/7"`
+  or `data-href="/people/7"`; a plain button for an in-place deed stays
+  unmarked. Mark overview number links `data-v2="Figure.Link"` or put
+  them inside `data-v2="Figures"`. `shoot.mjs` warns on extra `a[href]`,
+  `[role="link"]` or marked navigation buttons in linked rows, and on a
+  marked overview link containing “›” (or any link ending in “›”) whose
+  fragment resolves to an existing page ID. Hidden links are ignored;
+  missing marks or opaque script navigation can hide findings. These
+  non-fatal `console.warn` checks do not infer missing targets or repeated
+  destinations; review those in the screen itself.
 - **Thread and overlay marks.** Mark the history's scroll container
   `data-v2="Thread"` and its chronological entries `"Thread.Entry"`
   (oldest first, newest last). If the scroller is nested, mark it

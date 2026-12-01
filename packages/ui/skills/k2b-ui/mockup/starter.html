@@ -55,6 +55,10 @@
     :where(h1, h2, h3, p, dl, dd, ul) { margin: 0; padding: 0; }
     ul, ol { list-style: none; margin: 0; padding: 0; }
     a { color: inherit; text-decoration: none; }
+    /* Text href: quiet ink and an underline; these references keep their original type and room. */
+    a[data-v2="Text href"] { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--app) 60%, var(--k2-surface)); text-underline-offset: 3px; }
+    .row { position: relative; }
+    .row [data-v2="Row.Link"]::after { content: ""; position: absolute; inset: 0; }
     .ti { font-size: 16px; line-height: 1; }
 
     /* ── frame: sidebar, list, detail (Workspace, Nav, Pane) ── */
@@ -311,6 +315,7 @@
 
     <section class="list" aria-label="Offene Anfragen" data-v2="Pane">
       <div class="sum">
+        <!-- Its rows stand below: this overview number stays plain, without a same-page chevron. -->
         <span class="hero" id="hero"></span>
         <div><b id="hero-what"></b><small id="hero-meta"></small></div>
         <span class="spark" role="img" aria-label="Neue Anfragen je Tag, 14 Tage"><span id="spark"></span><small>neu · 14 Tage</small></span>
@@ -339,7 +344,7 @@
       </header>
       <div class="dcols" data-v2-anchor="detail-body">
         <div class="dmain">
-          <section class="sec"><h2>Daten</h2><dl class="kv" data-v2="Facts"><dt>Standort</dt><dd>Lager 3, Halle Nord</dd><dt>Gerät</dt><dd class="mono">HZ-3-NORD-02</dd></dl><h3>Rückfragen</h3><dl class="kv" data-v2="Facts"><dt>Kontakt</dt><dd class="addr" id="open-contact"></dd></dl></section>
+          <section class="sec"><h2>Daten</h2><dl class="kv" data-v2="Facts"><dt>Standort</dt><dd><a data-v2="Text href" href="/locations/north">Lager 3, Halle Nord</a></dd><dt>Gerät</dt><dd class="mono"><a data-v2="Text href" href="/devices/hz-3-nord-02">HZ-3-NORD-02</a></dd></dl><h3>Rückfragen</h3><dl class="kv" data-v2="Facts"><dt>Kontakt</dt><dd class="addr" id="open-contact"></dd></dl></section>
           <section class="sec"><h2>Weg der Anfrage</h2>
             <ol class="steps" data-v2="Steps" aria-label="Weg der Anfrage">
               <li class="step" data-step="done"><span class="step-mark"><i class="ti ti-check"></i></span><span class="step-label">Eingegangen</span><span class="step-meta">Mi. 07:10</span></li>
@@ -352,8 +357,8 @@
             <table class="positions" data-v2="Table" aria-label="Material">
               <thead><tr><th>Teil</th><th>Menge</th><th class="code-column">Lagerplatz</th><th aria-label="Aktionen"></th></tr></thead>
               <tbody>
-                <tr data-v2="Row"><td><i class="ti ti-tool" aria-hidden="true"></i> <span class="part">Dichtung</span></td><td><span class="num">12</span> <span class="unit">Stück</span></td><td class="code code-column">B-05-1</td><td><button class="ibtn" aria-label="Aktionen für Dichtung"><i class="ti ti-dots" aria-hidden="true"></i></button></td></tr>
-                <tr data-v2="Row"><td><i class="ti ti-tool" aria-hidden="true"></i> <span class="part">Filter</span></td><td><span class="num">2</span> <span class="unit">Stück</span> <span class="st bad">1 fehlt</span></td><td class="code code-column">EP-2023</td><td><button class="ibtn" aria-label="Aktionen für Filter"><i class="ti ti-dots" aria-hidden="true"></i></button></td></tr>
+                <tr data-v2="Row"><td><i class="ti ti-tool" aria-hidden="true"></i> <a class="part" data-v2="Text href" href="/materials/seal">Dichtung</a></td><td><span class="num">12</span> <span class="unit">Stück</span></td><td class="code code-column"><a data-v2="Text href" href="/storage/b-05-1">B-05-1</a></td><td><button class="ibtn" aria-label="Aktionen für Dichtung"><i class="ti ti-dots" aria-hidden="true"></i></button></td></tr>
+                <tr data-v2="Row"><td><i class="ti ti-tool" aria-hidden="true"></i> <a class="part" data-v2="Text href" href="/materials/filter">Filter</a></td><td><span class="num">2</span> <span class="unit">Stück</span> <span class="st bad">1 fehlt</span></td><td class="code code-column"><a data-v2="Text href" href="/storage/ep-2023">EP-2023</a></td><td><button class="ibtn" aria-label="Aktionen für Filter"><i class="ti ti-dots" aria-hidden="true"></i></button></td></tr>
               </tbody>
             </table>
           </section>
@@ -361,9 +366,9 @@
         <aside class="ctx" aria-label="Verlauf">
           <section class="sec"><h2>Verlauf <em>3</em></h2>
             <ol class="log">
-              <li><span class="av" style="--c:#be185d">HB</span><p><b>Henrik Brandt</b> meldet den Ausfall per Mail<br /><span class="q">„Seit Mittwoch schaltet die Anlage zwischen 02:00 und 04:30 ab, Fehlercode E-0417.“</span></p><time>Mi. 07:10</time></li>
+              <li><span class="av" style="--c:#be185d">HB</span><p><b><a data-v2="Text href" href="/people/henrik">Henrik Brandt</a></b> meldet den Ausfall per Mail<br /><span class="q">„Seit Mittwoch schaltet die Anlage zwischen 02:00 und 04:30 ab, Fehlercode E-0417.“</span></p><time>Mi. 07:10</time></li>
               <li><span class="av" style="--c:#0f766e">MS</span><p><b>Mira Solberg</b> übernimmt und bittet um das Wartungsprotokoll</p><time>Mi. 09:30</time></li>
-              <li><span class="av" style="--c:#2563eb">TK</span><p><b>Tom Keller</b> plant einen Termin vor Ort ein: <b>Mo. 08:00</b></p><time>Fr. 14:05</time></li>
+              <li><span class="av" style="--c:#2563eb">TK</span><p><b><a data-v2="Text href" href="/people/tom">Tom Keller</a></b> plant einen Termin vor Ort ein: <b><a data-v2="Text href" href="/appointments/monday">Mo. 08:00</a></b></p><time>Fr. 14:05</time></li>
             </ol>
           </section>
         </aside>
@@ -372,9 +377,9 @@
       <div class="state failed-detail"><i class="ti ti-clock-pause"></i><p>Die offene Anfrage erscheint hier, sobald die Liste geladen ist.</p></div>
       <section class="sec next empty-detail" aria-label="Als Nächstes"><h2>Als Nächstes <em>morgen, Di. 02.12.</em></h2>
         <ol>
-          <li><time>08:00</time><span class="mk" style="--c:#2563eb"><i class="ti ti-tool"></i></span><b>Wartung Heizung Lager 3</b><span>Tom Keller · vor Ort</span></li>
-          <li><time>10:30</time><span class="mk" style="--c:#7c3aed"><i class="ti ti-truck"></i></span><b>Abholung Altpaletten</b><span>Bauhof Nordtal · Rampe 2</span></li>
-          <li><time>14:00</time><span class="mk" style="--c:#c2410c"><i class="ti ti-receipt"></i></span><b>Gutschrift KW 47 fällig</b><span>Oswald Verpackung</span></li>
+          <li><time>08:00</time><span class="mk" style="--c:#2563eb"><i class="ti ti-tool"></i></span><b><a data-v2="Text href" href="/appointments/maintenance">Wartung Heizung Lager 3</a></b><span><a data-v2="Text href" href="/people/tom">Tom Keller</a> · vor Ort</span></li>
+          <li><time>10:30</time><span class="mk" style="--c:#7c3aed"><i class="ti ti-truck"></i></span><b><a data-v2="Text href" href="/appointments/collection">Abholung Altpaletten</a></b><span><a data-v2="Text href" href="/customers/yard">Bauhof Nordtal</a> · Rampe 2</span></li>
+          <li><time>14:00</time><span class="mk" style="--c:#c2410c"><i class="ti ti-receipt"></i></span><b><a data-v2="Text href" href="/credits/week-47">Gutschrift KW 47 fällig</a></b><span><a data-v2="Text href" href="/customers/packaging">Oswald Verpackung</a></span></li>
         </ol>
       </section>
     </article>
@@ -476,13 +481,13 @@
       for (const [title, holds] of groups) {
         const rows = data.rows.filter(holds);
         if (!rows.length) continue;
-        $("rows").append(el("li", { className: "ghead", dataset: { v2: "ListGroup" } }, title, el("em", {}, n(rows.length)), title === "Heute antworten" ? el("a", { href: "#detail" }, "Ansehen") : null));
+        $("rows").append(el("li", { className: "ghead", dataset: { v2: "ListGroup" } }, title, el("em", {}, n(rows.length))));
         rows.forEach((x) => {
         const s = stateOf(x);
         $("rows").append(
           el("li", { className: "row", dataset: { v2: "Row" }, ...(x === data.rows[0] ? { ariaCurrent: "true" } : {}) },
             mark(x.team),
-            el("span", { className: "l" }, el("span", { className: "t" }, x.title), el("span", { className: "when" }, x.when)),
+            el("span", { className: "l" }, el("a", { className: "t", href: `/requests/${data.rows.indexOf(x) + 1}`, dataset: { v2: "Row.Link" } }, x.title), el("span", { className: "when" }, x.when)),
             el("span", { className: "l" }, el("span", { className: "m" }, `${x.customer ?? "ohne Kunde"} · ${x.team}`), el("span", { className: `st ${s.tone}` }, s.word))),
         );
         });
@@ -493,12 +498,12 @@
     if (open) {
       $("open-mark").replaceWith(mark(open.team, true));
       $("open-title").textContent = open.title;
-      $("open-meta").textContent = `A-2026-0412 · ${open.customer ?? "ohne Kunde"} · seit ${n(open.ageDays)} Tagen`;
+      $("open-meta").append("A-2026-0412 · ", open.customer ? el("a", { href: "/customers/current", dataset: { v2: "Text href" } }, open.customer) : "ohne Kunde", ` · seit ${n(open.ageDays)} Tagen`);
       const s = stateOf(open);
       $("open-state").append(el("span", { className: `st ${s.tone}` }, open.ageDays > 3 ? `seit ${n(open.ageDays)} Tagen offen` : s.word));
-      $("open-owner").textContent = open.mine ? "Mira Solberg (du)" : "niemand";
-      $("open-contract").textContent = open.contractEnds ? `endet ${open.contractEnds}` : "Wartung Gold";
-      $("open-contact").textContent = open.contact ?? "—";
+      $("open-owner").append(open.mine ? el("a", { href: "/people/mira", dataset: { v2: "Text href" } }, "Mira Solberg (du)") : "niemand");
+      $("open-contract").append(el("a", { href: "/contracts/maintenance", dataset: { v2: "Text href" } }, open.contractEnds ? `endet ${open.contractEnds}` : "Wartung Gold"));
+      $("open-contact").append(open.contact ? el("a", { href: `mailto:${open.contact}`, dataset: { v2: "Text href" } }, open.contact) : "—");
     }
     if (states.includes("worst")) {
       document.querySelector(".positions .part").textContent = "Dichtung für die Heizungsanlage im Außenlager Halle Nord, Rampe 2–4";
@@ -541,16 +546,18 @@
       if (!node.checkVisibility()) return;
       node.dataset.full ??= node.textContent;
       const full = node.dataset.full;
-      node.textContent = full;
+      // Fit the words without replacing a reference link inside the measured box.
+      const wordsNode = node.querySelector("a") ?? node;
+      wordsNode.textContent = full;
       node.title = full;
       delete node.dataset.oneWord;
       const words = full.split(/\s+/);
       while (words.length > 1 && node.scrollWidth > node.clientWidth) {
         words.pop();
-        node.textContent = words.join(" ") + "…";
+        wordsNode.textContent = words.join(" ") + "…";
       }
       if (node.scrollWidth > node.clientWidth) {
-        node.textContent = full;
+        wordsNode.textContent = full;
         node.dataset.oneWord = "";
       }
     });

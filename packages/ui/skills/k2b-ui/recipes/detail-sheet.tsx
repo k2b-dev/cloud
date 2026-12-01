@@ -75,9 +75,33 @@ export default function NoteScreen(props: Props) {
               </List>
             </Section>
             <Section title="Verbindungen">
-              <Row lines={["Verlinkt von"]} icon="arrow-back-up" time="250" />
-              <Row lines={["Verweist auf"]} icon="arrow-forward-up" time="6" />
-              <Row lines={["Anhänge"]} icon="paperclip" time="3" />
+              <Row
+                lines={["Verlinkt von"]}
+                icon="arrow-back-up"
+                time={
+                  <Text href="/lager/wareneingang/backlinks">
+                    250 <Text muted>›</Text>
+                  </Text>
+                }
+              />
+              <Row
+                lines={["Verweist auf"]}
+                icon="arrow-forward-up"
+                time={
+                  <Text href="/lager/wareneingang/links">
+                    6 <Text muted>›</Text>
+                  </Text>
+                }
+              />
+              <Row
+                lines={["Anhänge"]}
+                icon="paperclip"
+                time={
+                  <Text href="/lager/wareneingang/files">
+                    3 <Text muted>›</Text>
+                  </Text>
+                }
+              />
             </Section>
           </Pane>
         </Show>

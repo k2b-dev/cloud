@@ -112,6 +112,37 @@ and one short word, such as "offen" or "unbekannt". The sentence and the
 one way out belong to `Empty` or `Failed` in the data's place; never repeat
 the state's explanation in the hero or its meta line.
 
+### Content links
+
+Every value that points to something (a person, contract, place, document
+or address) is a quiet underlined link: `Text href` keeps the text's ink
+and draws the underline. Link the value, not its label; do not turn it blue
+or give it a button frame. A value with no destination stays text.
+
+Every overview number, in a hero or a strip of figures, leads to what it
+counts with a quiet “›” after it. Three limits apply to both rules:
+
+- No “›” when its target is already visible on this page, such as a count
+  whose list stands right below it. Keep that number plain.
+- No inner link in a row with its own `href`: the row is the link. Keep
+  references inside it plain, including navigation buttons. Ordinary deeds
+  such as a menu, selection or editing in place may remain.
+- Link each thing only once per screen. Choose the most useful place;
+  later mentions stay text. A summary and its `Section more` must not both
+  link to the same list. Controls that close/cancel or offer a deed are
+  not extra content references.
+
+Use the real APIs: `Cells.Cell href` stretches its label's link across
+the cell and draws a quiet chevron at the end; put no reference links
+inside it. A secondary `Figure.link` (`label`, `href`, `onNavigate?`)
+draws quiet words followed by “›” beside the value; the value itself is
+plain. `Figures`' main value has no `href`, and `StatusRow` has no link
+prop for its lead or numeric facts. Name those gaps where a target is needed;
+do not invent props. In a mockup or an approved `Canvas` port, draw the
+number link and its quiet “›” without changing its type or reserved room.
+`Section more` is the one way to a fuller list elsewhere, with its `href`;
+omit it when all of the target is already shown here.
+
 ### 2. The app's colour says whose thing it is
 
 The shell's tint (page background, rail) says where you are. The app's
@@ -422,12 +453,12 @@ wider list, never an empty half.
 **A list of sign-in clients.** The head holds the views and "Neuer
 Client". Under it the hero: "178 aktive Verbindungen", "97 Personen · 23
 neu in 7 Tagen", beside it 30 days of new connections as bars, today in
-the app colour; below, two exceptions: "2 selbst registriert · Claude Code
-neu seit Mo." and "● 1 ungenutzt seit 30 Tagen · MCP Inspector". The table
+the app colour; below, two exceptions: "2 selbst registriert · Terminal
+neu seit Mo." and "● 1 ungenutzt seit 30 Tagen · Testzugang". The table
 shows each client with its letter mark, its kind as a quiet badge, who may
 use it, a stack of the people connected, the count and the last use. The
-open client, Paperless, has its row in the tint and a tinted head: its
-sign, "Paperless", "Belegablage der Buchhaltung · vertraulich" and three
+open client, Belegablage, has its row in the tint and a tinted head: its
+sign, "Belegablage", "Belege der Buchhaltung · vertraulich" and three
 facts: "Verbunden 6 von 6", "Zuletzt vor 1 Std", "Angelegt 02.10.2026". On
 a large screen the detail shows people per day, access and technical facts
 on the left, the connected people and the history on the right.

@@ -181,11 +181,16 @@ export default function WorkshopOrders(props: Props) {
                 items={[
                   { label: "Nummer", value: open.number, copy: open.number },
                   { label: "Arbeit", value: open.work },
-                  { label: "Monteur", value: "Jonas Wehrle" },
+                  { label: "Monteur", value: <Text href="/people/jonas">Jonas Wehrle</Text> },
                 ]}
               />
             </Section>
-            <Section icon="history" title="Verlauf" count={2} more={{ label: "Ganzer Verlauf", forward: true }}>
+            <Section
+              icon="history"
+              title="Verlauf"
+              count={2}
+              more={{ label: "Ganzer Verlauf", href: `/orders/${open.id}/history`, forward: true }}
+            >
               <Row icon="package" lines={["Ersatzteil bestellt", "Lieferung am 27. Nov."]} time="gestern" />
               <Row icon="message" lines={["Kunde informiert", "per Telefon"]} time="Mo." />
             </Section>

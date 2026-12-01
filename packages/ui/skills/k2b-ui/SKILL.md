@@ -193,7 +193,7 @@ place: [primitives](references/primitives.md).
    waiting, wrong, AI, yours. Size comes from the place.
 5. **Wrong fails at once.** Types reject a missing label; the rule and
    `describeV2` name the fix.
-6. **Recipes for whole screens.** Copy one instead of composing from scratch.
+6. **Link once per screen.** References use quiet underlined `Text href`; overview numbers lead to their target with quiet “›”. No “›” to content already here, no inner link in a linked row ([rules and API gaps](references/look.md#content-links)). Copy whole-screen recipes.
 7. **Rows share one baseline and at most two type styles** (font, size,
    weight). An accent is colour OR weight, never both; codes use the row
    font, numbers tabular, units the same size, only quiet; icons centre on
