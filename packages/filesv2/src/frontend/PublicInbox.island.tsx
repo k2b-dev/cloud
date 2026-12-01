@@ -1,5 +1,5 @@
-import { Button, List, Notice, Row, useToast } from "@k2b/ui/v2";
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { Button, Notice, useToast } from "@k2b/ui/v2";
+import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { PublicShare, UploadSession } from "../contracts";
 import {
   transferUpload,
@@ -11,9 +11,8 @@ import {
 import { useBrowserMessages } from "./browser-messages";
 import { apiFailure } from "./file-preview";
 import { PublicUploads } from "./PublicUploads";
-import { PublicDrop, PublicFacts, PublicHead, PublicHint, PublicNames } from "./public.port";
+import { PublicDrop, PublicHead, PublicHint, PublicNames, PublicNote, PublicTask } from "./public.port";
 import { publicClient } from "./public-client";
-import type { PublicFact } from "./public-facts";
 import { usePublicMessages } from "./public-messages";
 import { browserUploadKey } from "./upload-key";
 import { uploadFailureReason, useUploadMessages } from "./upload-messages";
@@ -28,7 +27,7 @@ const carriesFiles = (event: DragEvent) => [...(event.dataTransfer?.types ?? [])
  * title and sentence, its limits, one place to choose files (or drop them anywhere on the page), and the uploads.
  * Cloud opens a session per file, the browser streams to Filegate, Cloud commits.
  */
-export default function PublicInbox(props: { token: string; share: PublicShare; facts: PublicFact[] }) {
+export default function PublicInbox(props: { token: string; share: PublicShare; meta: string }) {
   const b = useBrowserMessages();
   const u = useUploadMessages();
   const p = usePublicMessages();
@@ -186,9 +185,12 @@ export default function PublicInbox(props: { token: string; share: PublicShare; 
   let input: HTMLInputElement | undefined;
 
   return (
-    <>
-      <PublicHead icon="inbox" title={props.share.title} sentence={props.share.note ?? p().inboxSentence} />
-      <PublicFacts facts={props.facts} />
+    <PublicTask>
+      <PublicHead sign={{ icon: "inbox", color: "#2563eb" }} title={props.share.title} meta={props.meta} />
+      <PublicNote
+        who={props.share.note ? (props.share.sharedBy ? p().noteFrom({ name: props.share.sharedBy }) : p().note) : ""}
+        text={props.share.note ?? p().inboxSentence}
+      />
       <PublicDrop
         dropping={dropping()}
         choose={
@@ -223,23 +225,13 @@ export default function PublicInbox(props: { token: string; share: PublicShare; 
         <PublicUploads queue={uploads} Button={Button} />
       </Show>
       <Show when={uploaded().length}>
-        <PublicNames
-          title={p().yourUploads}
-          list={
-            <List label={p().yourUploads}>
-              <For each={uploaded()}>{(name) => <Row lines={[name]} icon="circle-check" iconColor="var(--k2-ok)" />}</For>
-            </List>
-          }
-        />
+        <PublicNames title={p().yourUploads} names={uploaded()} icon="circle-check" />
       </Show>
       <Show when={props.share.showUploadNames}>
         <PublicNames
           title={b().publicUploadNames}
-          list={
-            <List label={b().publicUploadNames}>
-              <For each={names()}>{(name) => <Row lines={[name]} icon="file" />}</For>
-            </List>
-          }
+          names={names()}
+          icon="file"
           hasMore={!!next()}
           more={
             <Button busy={namesLoading()} onClick={() => void loadNames(true)}>
@@ -248,6 +240,6 @@ export default function PublicInbox(props: { token: string; share: PublicShare; 
           }
         />
       </Show>
-    </>
+    </PublicTask>
   );
 }

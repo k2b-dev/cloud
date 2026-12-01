@@ -6,6 +6,7 @@ import { canRepairAppAccess } from "@k2b/cloud/services";
 import { connectRsql } from "@k2b/cloud/services/rsql";
 import type { SQL } from "bun";
 import { type CodeContext, codePerson } from "./access";
+import { codeAllowsTrigger } from "./admission";
 import { authorizeCodeCall } from "./bridge";
 import { CodeIdSchema } from "./contracts";
 import { codeDatabaseOwnerCapacity, reserveCodeDatabaseCapacity } from "./database-budget";
@@ -90,8 +91,10 @@ export async function dispatchCodeDatabase(
       await lockNamespaceChange(tx);
       // The committed intent and namespace lifecycle lock fence deletion. Do not lock the Code:
       // request admission takes that row while holding the global dispatch lock.
-      const [code] = await tx<{ state: string }[]>`SELECT state FROM code.codes WHERE id=${input.claims.codeId}`;
-      if (code?.state !== "active") throw new CodeBridgeRefusal("code_not_active");
+      const [code] = await tx<{ state: string; pauseReason: string | null; trigger: string }[]>`
+        SELECT c.state,c.pause_reason AS "pauseReason",r.trigger FROM code.codes c
+        JOIN code.runs r ON r.code_id=c.id AND r.id=${input.claims.runId}::uuid WHERE c.id=${input.claims.codeId}`;
+      if (!code || !codeAllowsTrigger(code, code.trigger)) throw new CodeBridgeRefusal("code_not_active");
       const [mapping] = await tx<
         Mapping[]
       >`SELECT namespace,connected,server_url FROM code.databases WHERE code_id=${input.claims.codeId} FOR UPDATE`;

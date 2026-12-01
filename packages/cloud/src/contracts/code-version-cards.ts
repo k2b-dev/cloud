@@ -75,6 +75,7 @@ export const CodeVersionCardSnapshotSchema = z.strictObject({
   code: z.strictObject({
     state: z.enum(["draft", "active", "paused", "deleting"]),
     activeVersionId: z.string().nullable(),
+    pauseReason: z.string().nullable().optional(),
     pausedAt: z.iso.datetime().nullable(),
     pausedBy: z.strictObject({ name: z.string() }).nullable(),
   }),

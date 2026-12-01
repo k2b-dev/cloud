@@ -2952,6 +2952,26 @@ export function createFilesService(
         throw error;
       }
     },
+    /**
+     * The picture of one file of a download link for its visitor, from Files' preview pipeline (queued, bounded by its
+     * deadline, kept once drawn): `large` for a single file (a document's first page, an image as itself), `small` for an
+     * image's row. It checks the link as its download does on every request. A file without a picture, outside the link,
+     * no longer readable, or beyond the preview's limits answers like a missing one.
+     */
+    async publicSharePreview(token: string, path: string, size: "small" | "large", access: string | undefined, signal: AbortSignal) {
+      try {
+        const current = await sharing.publicShareFile(token, path, access);
+        const source = filePreviewSource(current.inspection.summary, current.relative, current.node);
+        if (!entryPictureKind(source.name)) throw new FilesError("not_found", 404);
+        if (size === "small" && entryPictureKind(source.name) !== "image") throw new FilesError("not_found", 404);
+        return { result: await previews.read(source, size, { signal }), immutable: false };
+      } catch (error) {
+        // the content limits (too large, a format Filegate refuses) read like a missing picture too
+        if ((error instanceof FilesError || error instanceof FilegateError) && [400, 403, 404, 413, 415, 422].includes(error.status))
+          throw new FilesError("not_found", 404);
+        throw error;
+      }
+    },
     async retryPreview(call: UserFilesCall, input: { baseId: string; path: string }) {
       const current = await authorized(call.actor, input.baseId, input.path, false);
       await previews.retry(filePreviewSource(current.inspection.summary, current.relative, current.node));

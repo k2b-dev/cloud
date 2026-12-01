@@ -69,8 +69,8 @@ export const v2Messages = i18n.define({
       required: "Required",
       // Konfiguration
       configTitle: ({ table }: { table: string }) => `Configure ${table}`,
-      configMeta: ({ base, version, at, by }: { base: string; version: number; at: string; by: string }) =>
-        `${base} · Schema version ${version} · changed on ${at} by ${by}`,
+      configMeta: ({ base, version, at, by }: { base: string; version: number; at?: string; by?: string }) =>
+        `${base} · Schema version ${version}${at && by ? ` · changed on ${at} by ${by}` : ""}`,
       records: "Records",
       finalised: "Finalised",
       size: "Size",
@@ -78,7 +78,6 @@ export const v2Messages = i18n.define({
       tabFields: "Fields",
       tabRules: "Rules",
       tabDisplay: "Display",
-      tabForm: "Form",
       pendingTab: "This area is still being built.",
       versions: "Versions",
       field: "Field",
@@ -181,8 +180,8 @@ export const v2Messages = i18n.define({
       options: ({ count }: { count: number }) => (count === 1 ? "1 Option" : `${count} Optionen`),
       required: "Pflicht",
       configTitle: ({ table }: { table: string }) => `Konfiguration ${table}`,
-      configMeta: ({ base, version, at, by }: { base: string; version: number; at: string; by: string }) =>
-        `${base} · Schema-Version ${version} · geändert am ${at} von ${by}`,
+      configMeta: ({ base, version, at, by }: { base: string; version: number; at?: string; by?: string }) =>
+        `${base} · Schema-Version ${version}${at && by ? ` · geändert am ${at} von ${by}` : ""}`,
       records: "Datensätze",
       finalised: "Finalisiert",
       size: "Größe",
@@ -190,7 +189,6 @@ export const v2Messages = i18n.define({
       tabFields: "Felder",
       tabRules: "Regeln",
       tabDisplay: "Darstellung",
-      tabForm: "Formular",
       pendingTab: "Dieser Bereich entsteht noch.",
       versions: "Versionen",
       field: "Feld",
