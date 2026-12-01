@@ -11,7 +11,6 @@ import {
   type CalendarSourceRead,
   type CalendarSourceView,
   defaultSelection,
-  drawnItem,
   drawnSource,
   itemInView,
   itemKey,
@@ -24,6 +23,7 @@ import {
   splitCalendarKey,
   viewWindow,
 } from "./calendar-model";
+import { snapshotItem } from "./calendar-snapshot";
 import { calendarViewMessages } from "./messages";
 
 const log = logger("spaces:calendar");
@@ -99,7 +99,7 @@ export default ssr<AuthContext>(async (c) => {
         // The first picture carries what it draws; an opened entry reads its detail (#4637).
         sources={sources?.map(drawnSource) ?? null}
         range={range}
-        items={items.map(drawnItem)}
+        snapshot={items.map(snapshotItem)}
         reads={reads}
         today={dates.formatDateKey(dates.today(dateConfig), dateConfig)}
         now={new Date(started).toISOString()}

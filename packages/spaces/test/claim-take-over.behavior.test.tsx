@@ -116,38 +116,42 @@ describe("Spaces claim take-over", () => {
     Object.assign(globalThis, { HTMLInputElement: dom.window.HTMLInputElement });
     dom.root.className = "k2b-ui";
     Object.assign(globalThis, { HTMLInputElement: dom.window.HTMLInputElement, HTMLSlotElement: dom.window.HTMLSlotElement });
-    const { DetailPaneFixture } = await import("./detail-pane");
-    const dispose = render(
-      () => createComponent(DetailPaneFixture, { detail: () => detailOf(item), canWrite: true, currentUserId: writerId }),
-      dom.root,
-    );
-    const takeOver = () =>
-      [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Take over")!;
-    const dialog = () => dom.document.querySelector<HTMLElement>('[role="alertdialog"]');
-    const dialogButton = (label: string) =>
-      [...(dialog()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((button) => button.textContent?.trim() === label);
+    let dispose = () => {};
+    try {
+      const { DetailPaneFixture } = await import("./detail-pane");
+      dispose = render(
+        () => createComponent(DetailPaneFixture, { detail: () => detailOf(item), canWrite: true, currentUserId: writerId }),
+        dom.root,
+      );
+      const takeOver = () =>
+        [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Take over")!;
+      const dialog = () => dom.document.querySelector<HTMLElement>('[role="alertdialog"]');
+      const dialogButton = (label: string) =>
+        [...(dialog()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((button) => button.textContent?.trim() === label);
 
-    expect(dom.root.textContent).not.toContain("Take over moves the task");
+      expect(dom.root.textContent).not.toContain("Take over moves the task");
 
-    expect(clickCreatedComputations(takeOver())).toBe(0);
-    await waitFor(() => dialog() !== null);
-    expect(dialog()!.textContent).toContain(
-      "Take over moves the task from Mira Beck to you: you become responsible and are marked as working on it.",
-    );
-    dialogButton("Cancel")!.click();
-    await waitFor(() => takeOver().getAttribute("aria-busy") !== "true");
-    expect(calls).toEqual([]);
+      expect(clickCreatedComputations(takeOver())).toBe(0);
+      await waitFor(() => dialog() !== null);
+      expect(dialog()!.textContent).toContain(
+        "Take over moves the task from Mira Beck to you: you become responsible and are marked as working on it.",
+      );
+      dialogButton("Cancel")!.click();
+      await waitFor(() => takeOver().getAttribute("aria-busy") !== "true");
+      expect(calls).toEqual([]);
 
-    expect(clickCreatedComputations(takeOver())).toBe(0);
-    await waitFor(() => dialogButton("Take over") !== undefined);
-    dialogButton("Take over")!.click();
-    await waitFor(() => calls.length === 2);
-    expect(calls).toEqual(["release", "claim"]);
-    expect(release.mock.calls[0]![0].json).toEqual({ claimId: claim.id, force: true });
-    await waitFor(() => dom.document.body.textContent?.includes("Took over from Mira Beck") === true);
-
-    dispose();
-    dom.cleanup();
+      expect(clickCreatedComputations(takeOver())).toBe(0);
+      await waitFor(() => dialogButton("Take over") !== undefined);
+      dialogButton("Take over")!.click();
+      await waitFor(() => calls.length === 2);
+      expect(calls).toEqual(["release", "claim"]);
+      expect(release.mock.calls[0]![0].json).toEqual({ claimId: claim.id, force: true });
+      await waitFor(() => dom.document.body.textContent?.includes("Took over from Mira Beck") === true);
+    } finally {
+      dispose();
+      await dom.settlePopupTimers();
+      await dom.cleanup();
+    }
   });
 
   test("completing somebody else's claimed task asks once, and takes the claim over in the same request", async () => {
@@ -155,39 +159,43 @@ describe("Spaces claim take-over", () => {
     const dom = createDomTestHarness();
     dom.root.className = "k2b-ui";
     Object.assign(globalThis, { HTMLInputElement: dom.window.HTMLInputElement, HTMLSlotElement: dom.window.HTMLSlotElement });
-    const { DetailPaneFixture } = await import("./detail-pane");
-    const dispose = render(
-      () => createComponent(DetailPaneFixture, { detail: () => detailOf(item), canWrite: true, currentUserId: writerId }),
-      dom.root,
-    );
-    const completeButton = () =>
-      [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Mark complete")!;
-    const dialog = () => dom.document.querySelector<HTMLElement>('[role="alertdialog"]');
-    const dialogButton = (label: string) =>
-      [...(dialog()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((button) => button.textContent?.trim() === label);
+    let dispose = () => {};
+    try {
+      const { DetailPaneFixture } = await import("./detail-pane");
+      dispose = render(
+        () => createComponent(DetailPaneFixture, { detail: () => detailOf(item), canWrite: true, currentUserId: writerId }),
+        dom.root,
+      );
+      const completeButton = () =>
+        [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Mark complete")!;
+      const dialog = () => dom.document.querySelector<HTMLElement>('[role="alertdialog"]');
+      const dialogButton = (label: string) =>
+        [...(dialog()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((button) => button.textContent?.trim() === label);
 
-    completeButton().click();
-    await waitFor(() => dialog() !== null);
-    expect(dialog()!.textContent).toContain("Claimed by Mira Beck – take over and complete?");
-    dialogButton("Cancel")!.click();
-    await waitFor(() => dialog() === null);
-    expect(calls).toEqual([]);
+      completeButton().click();
+      await waitFor(() => dialog() !== null);
+      expect(dialog()!.textContent).toContain("Claimed by Mira Beck – take over and complete?");
+      dialogButton("Cancel")!.click();
+      await waitFor(() => dialog() === null);
+      expect(calls).toEqual([]);
 
-    // The panel reloads the Space data once the completion is saved; the test ends after that, not before.
-    const { SPACES_DATA_INVALIDATED_EVENT } = await import("../src/frontend/[id]/_components/workspace/workspace-events");
-    let reloaded = false;
-    dom.window.addEventListener(SPACES_DATA_INVALIDATED_EVENT, () => {
-      reloaded = true;
-    });
-    completeButton().click();
-    await waitFor(() => dialogButton("Take over and complete") !== undefined);
-    dialogButton("Take over and complete")!.click();
-    await waitFor(() => reloaded);
-    expect(calls).toEqual(["complete"]);
-    expect(complete.mock.calls[0]![0].json).toEqual({ completed: true, claimId: claim.id, force: true });
-
-    dispose();
-    dom.cleanup();
+      // The panel reloads the Space data once the completion is saved; the test ends after that, not before.
+      const { SPACES_DATA_INVALIDATED_EVENT } = await import("../src/frontend/[id]/_components/workspace/workspace-events");
+      let reloaded = false;
+      dom.window.addEventListener(SPACES_DATA_INVALIDATED_EVENT, () => {
+        reloaded = true;
+      });
+      completeButton().click();
+      await waitFor(() => dialogButton("Take over and complete") !== undefined);
+      dialogButton("Take over and complete")!.click();
+      await waitFor(() => reloaded);
+      expect(calls).toEqual(["complete"]);
+      expect(complete.mock.calls[0]![0].json).toEqual({ completed: true, claimId: claim.id, force: true });
+    } finally {
+      dispose();
+      await dom.settlePopupTimers();
+      await dom.cleanup();
+    }
   });
 
   test("a take-over answered after the panel switched to another item sends nothing", async () => {
@@ -195,67 +203,75 @@ describe("Spaces claim take-over", () => {
     const dom = createDomTestHarness();
     dom.root.className = "k2b-ui";
     Object.assign(globalThis, { HTMLInputElement: dom.window.HTMLInputElement, HTMLSlotElement: dom.window.HTMLSlotElement });
-    const { DetailPaneFixture } = await import("./detail-pane");
-    const other: SpaceItem = { ...item, id: "Item02", title: "Venue", claim: null };
-    const [shown, show] = createSignal(item);
-    const dispose = render(
-      () => createComponent(DetailPaneFixture, { detail: () => detailOf(shown()), canWrite: true, currentUserId: writerId }),
-      dom.root,
-    );
-    const completeButton = () =>
-      [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Mark complete")!;
-    const dialog = () => dom.document.querySelector<HTMLElement>('[role="alertdialog"]');
-    const dialogButton = (label: string) =>
-      [...(dialog()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((button) => button.textContent?.trim() === label);
+    let dispose = () => {};
+    try {
+      const { DetailPaneFixture } = await import("./detail-pane");
+      const other: SpaceItem = { ...item, id: "Item02", title: "Venue", claim: null };
+      const [shown, show] = createSignal(item);
+      dispose = render(
+        () => createComponent(DetailPaneFixture, { detail: () => detailOf(shown()), canWrite: true, currentUserId: writerId }),
+        dom.root,
+      );
+      const completeButton = () =>
+        [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Mark complete")!;
+      const dialog = () => dom.document.querySelector<HTMLElement>('[role="alertdialog"]');
+      const dialogButton = (label: string) =>
+        [...(dialog()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((button) => button.textContent?.trim() === label);
 
-    completeButton().click();
-    await waitFor(() => dialogButton("Take over and complete") !== undefined);
-    // The question named Planning; by the answer the panel shows Venue, which nobody claimed.
-    show(other);
-    dialogButton("Take over and complete")!.click();
-    await waitFor(() => dialog() === null);
-    for (let turn = 0; turn < 50; turn++) await Promise.resolve();
-    expect(calls).toEqual([]);
-
-    dispose();
-    dom.cleanup();
+      completeButton().click();
+      await waitFor(() => dialogButton("Take over and complete") !== undefined);
+      // The question named Planning; by the answer the panel shows Venue, which nobody claimed.
+      show(other);
+      dialogButton("Take over and complete")!.click();
+      await waitFor(() => dialog() === null);
+      for (let turn = 0; turn < 50; turn++) await Promise.resolve();
+      expect(calls).toEqual([]);
+    } finally {
+      dispose();
+      await dom.settlePopupTimers();
+      await dom.cleanup();
+    }
   });
 
   test("runs the shown claim action on click without reading the caller's prop expressions", async () => {
     const dom = createDomTestHarness();
     dom.root.className = "k2b-ui";
     Object.assign(globalThis, { HTMLInputElement: dom.window.HTMLInputElement, HTMLSlotElement: dom.window.HTMLSlotElement });
-    const { default: ClaimButton } = await import("../src/frontend/[id]/_components/shared/claim/ClaimButton");
-    const handled: string[] = [];
-    // Shaped like the getters Solid compiles for `canTakeOver={a && b}` or `claim={x ? y : null}`: every read creates a memo.
-    const dispose = render(
-      () =>
-        [false, true].map((compact) =>
-          createComponent(ClaimButton, {
-            get claim() {
-              return createMemo(() => true)() ? claim : null;
-            },
-            get currentUserId() {
-              return createMemo(() => writerId)();
-            },
-            get canTakeOver() {
-              return createMemo(() => true)() && true;
-            },
-            compact,
-            onClaim: () => handled.push("claim"),
-            onRelease: () => handled.push("release"),
-            onTakeOver: () => handled.push(compact ? "compact take-over" : "take-over"),
-          }),
-        ),
-      dom.root,
-    );
+    let dispose = () => {};
+    try {
+      const { default: ClaimButton } = await import("../src/frontend/[id]/_components/shared/claim/ClaimButton");
+      const handled: string[] = [];
+      // Shaped like the getters Solid compiles for `canTakeOver={a && b}` or `claim={x ? y : null}`: every read creates a memo.
+      dispose = render(
+        () =>
+          [false, true].map((compact) =>
+            createComponent(ClaimButton, {
+              get claim() {
+                return createMemo(() => true)() ? claim : null;
+              },
+              get currentUserId() {
+                return createMemo(() => writerId)();
+              },
+              get canTakeOver() {
+                return createMemo(() => true)() && true;
+              },
+              compact,
+              onClaim: () => handled.push("claim"),
+              onRelease: () => handled.push("release"),
+              onTakeOver: () => handled.push(compact ? "compact take-over" : "take-over"),
+            }),
+          ),
+        dom.root,
+      );
 
-    const buttons = [...dom.root.querySelectorAll<HTMLButtonElement>('[data-spaces-claim-action="take-over"]')];
-    expect(buttons).toHaveLength(2);
-    expect(buttons.map(clickCreatedComputations)).toEqual([0, 0]);
-    expect(handled).toEqual(["take-over", "compact take-over"]);
-
-    dispose();
-    dom.cleanup();
+      const buttons = [...dom.root.querySelectorAll<HTMLButtonElement>('[data-spaces-claim-action="take-over"]')];
+      expect(buttons).toHaveLength(2);
+      expect(buttons.map(clickCreatedComputations)).toEqual([0, 0]);
+      expect(handled).toEqual(["take-over", "compact take-over"]);
+    } finally {
+      dispose();
+      await dom.settlePopupTimers();
+      await dom.cleanup();
+    }
   });
 });

@@ -109,6 +109,31 @@ suite("Spaces Cloud calendar source", () => {
       const havanaSecond = await readSourceEvents({ ...havanaInput, cursor: havanaFirst.next! }, havanaContext);
       expect([...havanaFirst.items, ...havanaSecond.items].map((item) => item.id)).toEqual([midnightEvent.short_id, timedEvent.short_id]);
       expect(havanaSecond.next).toBeNull();
+      // Midnight does not exist when Havana enters DST: compatible shifts it to 01:00 (05:00Z).
+      // A timed entry before the gap, the all-day entry at the gap and a timed entry after it must each appear once.
+      const springBefore = await createItem(own, "Havana before spring forward", {
+        start: "2025-03-09T04:30:00Z",
+        end: "2025-03-09T04:45:00Z",
+      });
+      const springAllDay = await createItem(own, "Havana spring all day", {
+        start: "2025-03-09T05:00:00Z",
+        end: "2025-03-10T04:00:00Z",
+        allDay: true,
+      });
+      const springAfter = await createItem(own, "Havana after spring forward", {
+        start: "2025-03-09T05:30:00Z",
+        end: "2025-03-09T05:45:00Z",
+      });
+      const springInput = { calendarIds: [own.short_id], from: "2025-03-09T04:00:00Z", to: "2025-03-10T04:00:00Z", limit: 1 };
+      const springFirst = await readSourceEvents(springInput, havanaContext);
+      expect(springFirst.items.map((item) => item.id)).toEqual([springBefore.short_id]);
+      expect(springFirst.next).not.toBeNull();
+      const springSecond = await readSourceEvents({ ...springInput, cursor: springFirst.next! }, havanaContext);
+      expect(springSecond.items.map((item) => item.id)).toEqual([springAllDay.short_id]);
+      expect(springSecond.next).not.toBeNull();
+      const springThird = await readSourceEvents({ ...springInput, cursor: springSecond.next! }, havanaContext);
+      expect(springThird.items.map((item) => item.id)).toEqual([springAfter.short_id]);
+      expect(springThird.next).toBeNull();
       const listed = CalendarListDataSchema.parse(await listSourceCalendars({}, context));
       expect(listed.items.find((entry) => entry.id === own.short_id)).toMatchObject({
         suggested: true,

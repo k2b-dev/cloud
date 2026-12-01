@@ -58,7 +58,7 @@ export type FilterState = {
   assignedTo: AssignedToFilter;
   deadlineFilter: DeadlineFilter;
   search: string;
-  sort: ItemSort;
+  sort: ListSort;
   sortDesc: boolean;
   groupBy: ItemGroupBy;
   page: number;
@@ -120,7 +120,10 @@ const listParam = <T extends string>(value: string | null, accepts: (entry: stri
 const isPriority = (entry: string): entry is Priority => PrioritySchema.safeParse(entry).success;
 const isResourceId = (entry: string): entry is string => ResourceShortIdSchema.safeParse(entry).success;
 
-const isSort = (value: string): value is ItemSort => ItemSortSchema.safeParse(value).success;
+/** The orders a list or table offers. `urgency` orders only the board's Overdue column (`kanbanBucketFilter`). */
+export type ListSort = Exclude<ItemSort, "urgency">;
+/** An address names a list's order; one it cannot name, `urgency` included, reads and shows the default order. */
+const isSort = (value: string): value is ListSort => value !== "urgency" && ItemSortSchema.safeParse(value).success;
 
 /** The sort of an address: `sort=deadline.desc` (v2), or `sort=deadline&sortDesc=true` from before. */
 const parseSort = (params: URLSearchParams): Pick<FilterState, "sort" | "sortDesc"> => {

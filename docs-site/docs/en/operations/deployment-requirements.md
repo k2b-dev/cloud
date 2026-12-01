@@ -1391,6 +1391,8 @@ after migration. Startup and calendar reads continue while they build;
 reads can take longer until the indexes are ready. Verify a busy week's
 entries on every day after upgrading. The first HTML carries the days in
 view and their display fields; opening an entry loads its details.
+An incomplete-calendar warning remains after a successful detail read;
+use **Try again** to reload the calendar.
 
 ### Enable Code access to Spaces
 

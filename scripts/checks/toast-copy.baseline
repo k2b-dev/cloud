@@ -252,13 +252,6 @@ packages/spaces/src/frontend/[id]/_components/calendar/index.tsx | untitled | er
 packages/spaces/src/frontend/[id]/_components/calendar/index.tsx | untitled | error instanceof Error ? error.message : t.updateFailed
 packages/spaces/src/frontend/[id]/_components/calendar/index.tsx | untitled | error.message
 packages/spaces/src/frontend/[id]/_components/calendar/index.tsx | untitled | t.taskScheduled({ title: item.title, when: `${day}, ${time(slot.start)}–${time(slot.end)}` })
-packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.tsx | untitled | ctx.gatheredBy === "blocked" ? t.movedStaysBlocked({ status: ctx.targetLabel }) : t.movedStaysOverdue({ status: ctx.targetLabel })
-packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.tsx | untitled | error.message
-packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.tsx | untitled | error.message
-packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.tsx | untitled | error.message
-packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.tsx | untitled | error.message
-packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.tsx | untitled | message
-packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.tsx | untitled | t.alreadyAssignedToYou
 packages/spaces/src/frontend/[id]/_components/shared/completion.ts | untitled | error.message
 packages/spaces/src/frontend/[id]/_components/shared/completion.ts | untitled | t.listRefreshFailed
 packages/spaces/src/frontend/[id]/_components/shared/reactions/ItemReactions.tsx | untitled | t.reactionLimitReached({ count: MAX_ITEM_REACTION_EMOJI })
