@@ -1153,18 +1153,9 @@ describe("Notebook on the shared text editor", () => {
                 { cause },
               );
             }
-            if (deviceName === "desktop") {
-              await settled(page);
-              const box = await suggestion.boundingBox();
-              if (!box) throw new Error("The slash suggestion has no pointer target");
-              await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-              await page.mouse.down();
-              // Accepting on mousedown removes the trigger. Opening another
-              // popover must wait for release, or WebKit dismisses it at once.
-              expect(await text(page)).toBe("Intro\n");
-              expect(await page.locator(".k2b-ste-size-popover:popover-open").count()).toBe(0);
-              await page.mouse.up();
-            } else await suggestion.click();
+            // Locator clicks wait for the filtered option to be visible, stable, and the actual pointer target.
+            // Release the press before waiting for the picker; the slash action runs after mouseup.
+            await suggestion.filter({ visible: true }).click();
           } else {
             await toolbarButton(page, "More").click();
             await page.getByRole("menuitem", { name: "Table", exact: true }).click();
@@ -1174,7 +1165,7 @@ describe("Notebook on the shared text editor", () => {
               ? page.locator(".k2b-ste-size-popover:popover-open")
               : page.getByRole("dialog", { name: "Insert table", exact: true });
           try {
-            await picker.waitFor({ timeout: 1_000 });
+            await picker.filter({ visible: true }).waitFor({ timeout: 1_000 });
           } catch (cause) {
             throw new Error(
               `Picker ${entry} did not open; doc=${JSON.stringify(await text(page))}; errors=${JSON.stringify(errors)}; options=${JSON.stringify(await page.locator(".cm-tooltip-autocomplete").allTextContents())}`,
