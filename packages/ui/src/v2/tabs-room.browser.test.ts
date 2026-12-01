@@ -144,6 +144,7 @@ for (const width of [1440, 390])
           await settled(page);
           await expectEndColour(decorative);
           await decorative.focus();
+          await settled(page);
           await expectEndColour(decorative);
           let leaving = nav.getByRole("link", { name: /Rechnungen.*öffnet eine andere Seite/ });
           if (width === 390) {
