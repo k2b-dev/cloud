@@ -74,7 +74,7 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 The label accepts inline content, such as a coloured required mark when the form's design calls for one. Pass its plain text as `labelText` for the title hint, available in server markup too. The native label or `aria-labelledby` names the control from the rendered content. Keep it readable as one accessible question; `required` still declares whether the control needs a value.
 
-Names one control with a label, a hint or an error, and "optional" or a unit, or one deed at the end of its label line (`action`, such as "Auf Standard zurücksetzen"); `Field.Row` puts fields side by side. An `action` with `href` leads elsewhere, such as "Passwort vergessen?", and reads as a link in the link colour. An error carries the alert sign before its words.
+Names one control with a label, a hint or an error, and "optional" or a unit, or one deed at the end of its label line (`action`, such as "Auf Standard zurücksetzen"); `Field.Row` puts fields side by side with label bottoms and control tops aligned even when a label wraps or only one field has a hint or error, and stacks independent fields on the phone. An `action` with `href` leads elsewhere, such as "Passwort vergessen?", and reads as a link in the link colour. An error carries the alert sign before its words.
 
 <Props of="Field Field.Row" />
 

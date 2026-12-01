@@ -90,7 +90,7 @@ export type FieldProps = {
  * String labels supply their title hint; pass `labelText` for inline content.
  */
 export const Field = /* @__PURE__ */ Object.assign((props: FieldProps) => <FieldFrame field={props} />, {
-  /** Fields side by side on one grid; one column on the phone. */
+  /** Fields share label bottoms and control starts, with hints below; independent stacked fields on the phone. */
   Row: (props: {
     /** The `Field`s side by side. */
     children: JSX.Element;
