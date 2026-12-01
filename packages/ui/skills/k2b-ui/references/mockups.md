@@ -97,15 +97,23 @@ Before you show it, clear [the 12/10 bar](gold.md) and run its self-review.
 
 ## 3. Port it
 
+The port needs the first `@k2b/ui` release after 0.66.0 (`Mark`, `Menu`,
+`Dialog`, `attachWorkspaces`, `Chip quiet`, `@k2b/ui/v2/list-query`). Run
+`node <skill>/port/check.mjs` in the app's folder first: it says "Ready to
+port" or names what the installed version lacks, instead of compile errors
+later. Until then the mockup is the work.
+
 The approved version is the specification. Take its structure, density and
 values as they are; reinterpret nothing and improve nothing on the way. A
 change you think is better goes back into the mockup and through review.
 
 - **Frame from primitives:** `Workspace`, `Nav`, `Pane`, the head `Bar` or
   `Tabs`, `Pane status`. One rule wins over a mockup: a head that only says
-  where you are (a path, a search, the main action) is left out; the active
-  sidebar entry shows the place, and the main action stands at the top of
-  the sidebar (`Nav primary`, with `Workspace primary` for the phone).
+  where you are (a path, a search) is left out; the active sidebar entry
+  shows the place. Where the main actions stand is one rule in SKILL.md
+  ("The main actions"): creating is the `Nav primary`, the open object's
+  deed the filled button in its head, and `Workspace primary` floats on the
+  phone.
 - **The body is a `Canvas`** with the mockup's markup as JSX, in
   `<screen>.port.tsx` (or the screen's file), and its CSS in
   `<screen>.port.css`. The CSS starts with a comment that names the mockup

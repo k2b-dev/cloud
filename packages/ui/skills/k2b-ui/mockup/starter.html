@@ -1,10 +1,13 @@
 <!doctype html>
 <!--
-  Mockup starter for @k2b/ui v2 (works outside any repository).
+  Mockup starter for @k2b/ui v2 (works outside any repository, with every published @k2b/ui: it needs only v2.css,
+  plex.css and tabler.css, no component).
   Copy this file, keep its frame and its numbers, replace the content with your screen.
   - Pin the @k2b/ui version your app uses in the three <link>s (or point them at node_modules/@k2b/ui/dist/).
   - States: open the file with #empty, #loading, #failed, #worst or #detail (the open detail on the phone);
-    `shoot.mjs` loads each state fresh and takes every width. A state sets every number that depends on it.
+    `shoot.mjs` loads each state fresh and takes every width. Each state is one fixture in the script at the end,
+    and every number on the screen is derived from it. #worst holds huge counts, a missing field, an address
+    without a place to break, a very long title and a long page.
   - Numbers follow references/look.md. Values without a v2 token stay numbers and are listed here: detail facts
     label 116 px, context column 400 px from 1680 px, object sign 40 px with radius 10 px.
   - A newer token is read with its value as fallback, so the file also works with an older published package.
@@ -64,15 +67,21 @@
     .hero { font: var(--figure); color: var(--k2-app-text); font-variant-numeric: tabular-nums; letter-spacing: -0.015em; }
     .sum b { display: block; font: var(--k2-t-body); font-weight: 600; }
     .spark { margin-left: auto; display: grid; justify-items: end; gap: 2px; }
-    .spark span { display: flex; align-items: flex-end; gap: 3px; height: 32px; }
-    .spark i { width: 4px; border-radius: 1px; background: var(--app-soft); }
+    .spark span { display: flex; align-items: flex-end; gap: 2px; height: 32px; }
+    .spark i { width: 3px; border-radius: 1px; background: var(--app-soft); }
     .spark i:last-child { background: var(--k2-app-text); }
-    .spark small { font: var(--k2-t-meta); color: var(--k2-subtle); }
+    .spark small { font: var(--k2-t-meta); color: var(--k2-subtle); white-space: nowrap; }
+    .sum > div { flex: 1; min-width: 0; }
     /* the exceptions: one line each, "● N word · who", under the statement */
     .exc { padding: 0 var(--k2-edge) 10px; border-bottom: 1px solid var(--k2-line); display: grid; gap: 4px; font: var(--k2-t-row); }
     .exc .st { font: var(--k2-t-row); font-weight: 500; }
     .exc span:last-child { color: var(--k2-subtle); }
-    .new { margin: 4px 2px 10px; justify-content: center; }
+    /* an icon button: 32 px, quiet, the deed in its label for assistive technology */
+    .ibtn { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--k2-r-control); background: none; color: var(--k2-text-2); cursor: pointer; }
+    .ibtn:hover { background: var(--k2-n100); }
+    .brand .acts { margin-left: auto; display: flex; gap: 2px; }
+    .drawer { display: none; margin-left: -8px; }
+    .addr { overflow-wrap: anywhere; }
     .sum small { font: var(--k2-t-meta); color: var(--k2-subtle); }
     .tools { display: flex; align-items: center; gap: 8px; height: var(--k2-h-bar, 40px); padding: 0 var(--k2-edge); border-bottom: 1px solid var(--line-soft); font: var(--k2-t-meta); color: var(--k2-subtle); }
     .tools .end { margin-left: auto; color: var(--k2-text-2); }
@@ -125,11 +134,11 @@
     .mono { font-family: var(--mono); font-size: 12px; }
 
     /* the phone's bar: where you are, the menu for the sidebar, search (only below 768 px) */
-    .phonebar { display: none; align-items: center; gap: 12px; height: 44px; padding: 0 16px; border-bottom: 1px solid var(--k2-line); font: var(--k2-t-body); font-weight: 600; }
-    .phonebar .end { margin-left: auto; display: flex; gap: 16px; color: var(--k2-text-2); }
+    .phonebar { display: none; align-items: center; gap: 4px; height: 44px; padding: 0 8px; border-bottom: 1px solid var(--k2-line); font: var(--k2-t-body); font-weight: 600; }
+    .phonebar .end { margin-left: auto; display: flex; gap: 4px; color: var(--k2-text-2); }
     .detail-only, .fab { display: none; }
     body[data-state="detail"] .phonebar .list-only { display: none; }
-    body[data-state="detail"] .phonebar .detail-only { display: inline; }
+    body[data-state="detail"] .phonebar .detail-only { display: inline-grid; }
     /* on the phone the open object's main deed floats; its other deeds sit behind the bar's "…" */
     .fab { position: fixed; right: 16px; bottom: 16px; height: 48px; padding: 0 20px; border-radius: var(--k2-r-round); box-shadow: 0 4px 14px rgb(0 0 0 / 0.16); }
 
@@ -162,10 +171,12 @@
     body[data-state="loading"] :is(.ohead .acts, .log .av) { visibility: hidden; }
 
     /* ── widths: 1024 drops the sidebar to a drawer, 390 shows one pane at a time ── */
-    @media (max-width: 1279px) { .app { grid-template-columns: 360px minmax(0, 1fr); } .side { display: none; } }
+    /* the sidebar becomes a drawer: its trigger stands at the start of the list's first row */
+    @media (max-width: 1279px) { .app { grid-template-columns: 360px minmax(0, 1fr); } .side { display: none; } .drawer { display: inline-grid; } }
     @media (max-width: 767px) {
       .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
       .phonebar { display: flex; }
+      .drawer { display: none; }
       .detail { display: none; }
       body[data-state="detail"] .list { display: none; }
       body[data-state="detail"] .detail { display: flex; }
@@ -193,76 +204,56 @@
 </head>
 <body class="k2-ui">
   <div class="app">
-    <div class="phonebar"><i class="ti ti-menu-2 list-only"></i><i class="ti ti-arrow-left detail-only"></i><span class="list-only">Offen</span><span class="detail-only">Offen</span><span class="end"><i class="ti ti-search list-only"></i><i class="ti ti-dots detail-only"></i></span></div>
+    <div class="phonebar"><button class="ibtn list-only" aria-label="Menü"><i class="ti ti-menu-2"></i></button><button class="ibtn detail-only" aria-label="Zurück zu Offen"><i class="ti ti-arrow-left"></i></button><span class="list-only">Offen</span><span class="detail-only">Offen</span><span class="end"><button class="ibtn list-only" aria-label="Suchen"><i class="ti ti-search"></i></button><button class="ibtn detail-only" aria-label="Weitere Aktionen"><i class="ti ti-dots"></i></button></span></div>
+    <!-- Nav: the app's name with its two primaries beside it (search, create); places with their counts -->
     <nav class="side" aria-label="Anfragen" data-v2="Nav">
-      <div class="brand"><span class="mk"><i class="ti ti-inbox"></i></span>Anfragen</div>
-      <a class="btn new" href="#" data-v2="Button"><i class="ti ti-plus"></i>Neue Anfrage</a>
-      <div class="nav">
-        <a href="#" aria-current="page"><i class="ti ti-inbox"></i>Offen<b>38</b></a>
-        <a href="#"><i class="ti ti-user"></i>Mir zugewiesen<b>7</b></a>
-        <a href="#"><i class="ti ti-clock"></i>Wartet auf Kunde<b>12</b></a>
-        <a href="#"><i class="ti ti-check"></i>Erledigt</a>
-      </div>
+      <div class="brand"><span class="mk"><i class="ti ti-inbox"></i></span>Anfragen<span class="acts"><button class="ibtn" aria-label="Anfragen durchsuchen" data-v2="Button"><i class="ti ti-search"></i></button><button class="ibtn" aria-label="Neue Anfrage" data-v2="Button primary"><i class="ti ti-plus"></i></button></span></div>
+      <div class="nav" id="places"></div>
       <div class="nav-label">Teams</div>
-      <div class="nav">
-        <a href="#"><span class="mk" style="--c:#2563eb;width:20px;height:20px"><i class="ti ti-tool"></i></span>Technik<b>21</b></a>
-        <a href="#"><span class="mk" style="--c:#c2410c;width:20px;height:20px"><i class="ti ti-receipt"></i></span>Abrechnung<b>17</b></a>
-      </div>
+      <div class="nav" id="teams"></div>
     </nav>
 
     <section class="list" aria-label="Offene Anfragen">
       <div class="sum">
-        <span class="hero">6</span>
-        <div><b>brauchen heute eine Antwort</b><small>von 38 offen</small></div>
-        <span class="spark" role="img" aria-label="Neue Anfragen je Tag, 14 Tage: zuletzt 9"><span><i style="height:30%"></i><i style="height:45%"></i><i style="height:35%"></i><i style="height:60%"></i><i style="height:20%"></i><i style="height:15%"></i><i style="height:50%"></i><i style="height:40%"></i><i style="height:55%"></i><i style="height:70%"></i><i style="height:35%"></i><i style="height:25%"></i><i style="height:65%"></i><i style="height:90%"></i></span><small>neu je Tag · 14 Tage</small></span>
+        <span class="hero" id="hero"></span>
+        <div><b id="hero-what"></b><small id="hero-meta"></small></div>
+        <span class="spark" role="img" aria-label="Neue Anfragen je Tag, 14 Tage"><span id="spark"></span><small>neu · 14 Tage</small></span>
       </div>
-      <div class="exc">
-        <p><span class="st bad">2 seit über 3 Tagen</span> <span>· Nordhaus Logistik, Auental Werke</span></p>
-        <p><span class="st warn">1 Vertrag läuft ab</span> <span>· Lindqvist Metall, Ende Dezember</span></p>
-      </div>
-      <div class="tools"><span>38 offen · älteste zuerst</span><span class="end">+ Filter</span></div>
-      <ul class="rows">
-        <li class="row" aria-current="true"><span class="mk" style="--c:#2563eb"><i class="ti ti-tool"></i></span><span class="l"><span class="t">Heizung im Lager 3 fällt nachts aus</span><span class="when">09:42</span></span><span class="l"><span class="m">Nordhaus Logistik · Technik</span><span class="st bad">seit 4 T.</span></span></li>
-        <li class="row"><span class="mk" style="--c:#c2410c"><i class="ti ti-receipt"></i></span><span class="l"><span class="t">Rechnung 2026-1184 doppelt gebucht</span><span class="when">09:15</span></span><span class="l"><span class="m">Auental Werke · Abrechnung</span><span class="st warn">wartet 2 T.</span></span></li>
-        <li class="row"><span class="mk" style="--c:#2563eb"><i class="ti ti-tool"></i></span><span class="l"><span class="t">Torantrieb Rampe 2 quietscht</span><span class="when">gestern</span></span><span class="l"><span class="m">Lindqvist Metall · Technik</span><span class="st">neu</span></span></li>
-        <li class="row"><span class="mk" style="--c:#c2410c"><i class="ti ti-receipt"></i></span><span class="l"><span class="t">Gutschrift für Lieferung KW 47</span><span class="when">Mo.</span></span><span class="l"><span class="m">Oswald Verpackung · Abrechnung</span><span class="st">in Arbeit</span></span></li>
-        <li class="row"><span class="mk" style="--c:#7c3aed"><i class="ti ti-truck"></i></span><span class="l"><span class="t">Abholung Altpaletten verschieben</span><span class="when">Mo.</span></span><span class="l"><span class="m">Bauhof Nordtal · Logistik</span><span class="st">wartet auf Kunde</span></span></li>
-        <li class="row"><span class="mk" style="--c:#2563eb"><i class="ti ti-tool"></i></span><span class="l"><span class="t">Scanner an Packplatz 4 liest keine Codes</span><span class="when">So.</span></span><span class="l"><span class="m">Holzwerk Brandt · Technik</span><span class="st warn">wartet 1 T.</span></span></li>
-        <li class="row"><span class="mk" style="--c:#c2410c"><i class="ti ti-receipt"></i></span><span class="l"><span class="t">Skonto auf Rechnung 2026-1121 fehlt</span><span class="when">Fr.</span></span><span class="l"><span class="m">Lackfabrik Weiß · Abrechnung</span><span class="st">in Arbeit</span></span></li>
-        <li class="row"><span class="mk" style="--c:#7c3aed"><i class="ti ti-truck"></i></span><span class="l"><span class="t">Zeitfenster Anlieferung Donnerstag</span><span class="when">Fr.</span></span><span class="l"><span class="m">Oswald Verpackung · Logistik</span><span class="st">neu</span></span></li>
-        <li class="row"><span class="mk" style="--c:#2563eb"><i class="ti ti-tool"></i></span><span class="l"><span class="t">Wartung Gabelstapler 7 nachholen</span><span class="when">Do.</span></span><span class="l"><span class="m">Lager & Technik · Technik</span><span class="st">in Arbeit</span></span></li>
-      </ul>
-      <a class="btn primary fab list-only" href="#" data-v2="Button"><i class="ti ti-plus"></i>Neue Anfrage</a>
+      <div class="exc" id="exceptions"></div>
+      <div class="tools"><button class="ibtn drawer" aria-label="Seitenleiste öffnen"><i class="ti ti-layout-sidebar"></i></button><span id="count"></span><span class="end">+ Filter</span></div>
+      <ul class="rows" id="rows"></ul>
+      <a class="btn primary fab list-only" href="#" data-v2="Button">
+        <i class="ti ti-plus"></i>Neue Anfrage</a>
       <div class="state empty"><i class="ti ti-mood-smile"></i><p>Keine offenen Anfragen. Neue erscheinen hier, sobald sie eingehen.</p></div>
       <div class="state failed"><i class="ti ti-alert-triangle"></i><p>Die Anfragen ließen sich nicht laden.</p><p><a class="btn" href="#">Erneut versuchen</a></p></div>
     </section>
 
-    <article class="detail" aria-label="Heizung im Lager 3 fällt nachts aus">
+    <article class="detail" aria-label="Offene Anfrage">
       <header class="ohead" data-v2="RecordHead">
         <div class="ohead-top">
-          <span class="mk big" style="--c:#2563eb"><i class="ti ti-tool"></i></span>
-          <h1>Heizung im Lager 3 fällt nachts aus</h1>
+          <span class="mk big" id="open-mark"><i class="ti"></i></span>
+          <h1 id="open-title"></h1>
           <span class="acts"><a class="btn" href="#" data-v2="Button"><i class="ti ti-user-plus"></i>Zuweisen</a><a class="btn primary" href="#" data-v2="Button">Antworten</a></span>
         </div>
-        <p class="meta">A-2026-0412 · Nordhaus Logistik · seit Mi. 07:10</p>
+        <p class="meta" id="open-meta"></p>
         <dl class="facts">
-          <div><dt>Stand</dt><dd><span class="st bad">seit 4 Tagen offen</span></dd></div>
-          <div><dt>Zuständig</dt><dd>Mira Solberg</dd></div>
-          <div><dt>Vertrag</dt><dd>Wartung Gold</dd></div>
+          <div><dt>Stand</dt><dd id="open-state"></dd></div>
+          <div><dt>Zuständig</dt><dd id="open-owner"></dd></div>
+          <div><dt>Vertrag</dt><dd id="open-contract"></dd></div>
         </dl>
       </header>
       <div class="dcols">
         <div class="dmain">
-        <section class="sec"><h2>Daten</h2><dl class="kv" data-v2="Facts"><dt>Standort</dt><dd>Lager 3, Halle Nord</dd><dt>Gerät</dt><dd class="mono">HZ-3-NORD-02</dd><dt>Eingang</dt><dd>Mi. 26.11., 07:10 per Mail</dd></dl></section>
+          <section class="sec"><h2>Daten</h2><dl class="kv" data-v2="Facts"><dt>Standort</dt><dd>Lager 3, Halle Nord</dd><dt>Gerät</dt><dd class="mono">HZ-3-NORD-02</dd><dt>Kontakt</dt><dd class="addr" id="open-contact"></dd></dl></section>
         </div>
         <aside class="ctx" aria-label="Verlauf">
-      <section class="sec"><h2>Verlauf <em>3</em></h2>
-        <ol class="log">
-          <li><span class="av" style="--c:#be185d">HB</span><p><b>Henrik Brandt</b> meldet den Ausfall per Mail<br /><span class="q">„Seit Mittwoch schaltet die Anlage zwischen 02:00 und 04:30 ab, Fehlercode <span class="mono">E-0417</span>.“</span></p><time>Mi. 07:10</time></li>
-          <li><span class="av" style="--c:#0f766e">MS</span><p><b>Mira Solberg</b> übernimmt und bittet um das Wartungsprotokoll</p><time>Mi. 09:30</time></li>
-          <li><span class="av" style="--c:#2563eb">TK</span><p><b>Tom Keller</b> plant einen Termin vor Ort ein: <b>Mo. 08:00</b></p><time>Fr. 14:05</time></li>
-        </ol>
-      </section>
+          <section class="sec"><h2>Verlauf <em>3</em></h2>
+            <ol class="log">
+              <li><span class="av" style="--c:#be185d">HB</span><p><b>Henrik Brandt</b> meldet den Ausfall per Mail<br /><span class="q">„Seit Mittwoch schaltet die Anlage zwischen 02:00 und 04:30 ab, Fehlercode <span class="mono">E-0417</span>.“</span></p><time>Mi. 07:10</time></li>
+              <li><span class="av" style="--c:#0f766e">MS</span><p><b>Mira Solberg</b> übernimmt und bittet um das Wartungsprotokoll</p><time>Mi. 09:30</time></li>
+              <li><span class="av" style="--c:#2563eb">TK</span><p><b>Tom Keller</b> plant einen Termin vor Ort ein: <b>Mo. 08:00</b></p><time>Fr. 14:05</time></li>
+            </ol>
+          </section>
         </aside>
       </div>
       <a class="btn primary fab detail-only" href="#" data-v2="Button"><i class="ti ti-send"></i>Antworten</a>
@@ -277,28 +268,111 @@
     </article>
   </div>
   <script>
-    // one state per #hash (#empty, #loading, #failed, #worst, #detail for the open detail on the phone); shoot.mjs
-    // loads each state fresh, so a state only sets what it changes
-    const set = () => {
-      const state = location.hash.slice(1) || "default";
-      document.body.dataset.state = state;
-      // a state changes every number that depends on it: an empty list has no hero of 6
-      if (state === "empty") {
-        document.querySelector(".hero").textContent = "0";
-        document.querySelector(".sum b").textContent = "Alles beantwortet";
-        document.querySelector(".sum small").textContent = "die letzte Anfrage kam vor 2 Stunden";
-        document.querySelector(".tools span").textContent = "0 offen";
-      }
-      if (state === "failed") {
-        document.querySelector(".hero").textContent = "–";
-        document.querySelector(".sum b").textContent = "Stand unbekannt";
-        document.querySelector(".sum small").textContent = "die Anfragen ließen sich nicht laden";
-        document.querySelector(".tools span").textContent = "nicht geladen";
-      }
-      if (state === "worst") document.querySelector(".row .t").textContent = "Heizungsanlage im Außenlager 3 (Halle Nord, Rampe 2–4) fällt seit Mittwoch jede Nacht zwischen 02:00 und 04:30 Uhr aus";
+    // One fixture per state; every number on the screen is derived from it, so no state shows a number that
+    // contradicts another (an empty list has no hero of 6 and no sidebar count of 38). Real lists are paged: `total`
+    // and the counts come from the server, `rows` is the page that is drawn.
+    const teams = { Technik: { color: "#2563eb", icon: "tool" }, Abrechnung: { color: "#c2410c", icon: "receipt" }, Logistik: { color: "#7c3aed", icon: "truck" } };
+    const r = (title, customer, team, when, ageDays, extra = {}) => ({ title, customer, team, when, ageDays, ...extra });
+    const base = [
+      r("Heizung im Lager 3 fällt nachts aus", "Nordhaus Logistik", "Technik", "09:42", 4, { today: true, mine: true, contact: "h.brandt@nordhaus.example" }),
+      r("Rechnung 2026-1184 doppelt gebucht", "Auental Werke", "Abrechnung", "09:15", 5, { today: true }),
+      r("Torantrieb Rampe 2 quietscht", "Lindqvist Metall", "Technik", "gestern", 1, { today: true, contractEnds: "Ende Dezember" }),
+      r("Gutschrift für Lieferung KW 47", "Oswald Verpackung", "Abrechnung", "Mo.", 2, { mine: true }),
+      r("Abholung Altpaletten verschieben", "Bauhof Nordtal", "Logistik", "Mo.", 2, { waiting: true }),
+      r("Scanner an Packplatz 4 liest keine Codes", "Holzwerk Brandt", "Technik", "So.", 3, { today: true, mine: true }),
+      r("Skonto auf Rechnung 2026-1121 fehlt", "Lackfabrik Weiß", "Abrechnung", "Fr.", 3, { today: true }),
+      r("Zeitfenster Anlieferung Donnerstag", "Oswald Verpackung", "Logistik", "Fr.", 0, { today: true, waiting: true }),
+      r("Wartung Gabelstapler 7 nachholen", "Lager & Technik", "Technik", "Do.", 1),
+    ];
+    const counted = (rows) => ({
+      rows,
+      total: rows.length,
+      mine: rows.filter((x) => x.mine).length,
+      waiting: rows.filter((x) => x.waiting).length,
+      today: rows.filter((x) => x.today).length,
+      teams: Object.fromEntries(Object.keys(teams).map((t) => [t, rows.filter((x) => x.team === t).length])),
+    });
+    // the worst case: huge totals, a long title, a missing customer, an address without a place to break, a long page
+    const worst = () => {
+      const first = [
+        r("Heizungsanlage im Außenlager 3 (Halle Nord, Rampe 2–4) fällt seit Mittwoch jede Nacht zwischen 02:00 und 04:30 Uhr aus", "Nordhaus Logistik und Lagerbetriebsgesellschaft mbH & Co. KG", "Technik", "09:42", 412, { today: true, mine: true, contact: "einkauf.zentrallager-nord.abteilung-rechnungspruefung@nordhaus-logistik-und-lagerbetrieb.example" }),
+        r("Rechnung ohne Kunde", null, "Abrechnung", "09:15", 2, { today: true }),
+      ];
+      const page = [...first, ...Array.from({ length: 48 }, (_, i) => r(`Anfrage ${i + 3} aus dem Altbestand`, "Kunde " + (i + 3), Object.keys(teams)[i % 3], "Okt.", 40 + i))];
+      return { rows: page, total: 12480, mine: 1931, waiting: 3407, today: 8764, teams: { Technik: 6120, Abrechnung: 4310, Logistik: 2050 } };
     };
+    const fixtures = { default: counted(base), loading: counted(base), detail: counted(base), empty: counted([]), failed: null, worst: worst() };
+
+    const n = (value) => new Intl.NumberFormat("de-DE").format(value);
+    const el = (tag, props = {}, ...kids) => {
+      const node = Object.assign(document.createElement(tag), props);
+      node.append(...kids.filter((k) => k !== null && k !== undefined && k !== false));
+      return node;
+    };
+    const mark = (team, big) => {
+      const m = el("span", { className: big ? "mk big" : "mk" }, el("i", { className: `ti ti-${teams[team].icon}` }));
+      m.style.setProperty("--c", teams[team].color);
+      return m;
+    };
+    const stateOf = (x) =>
+      x.ageDays > 3 ? { word: `seit ${n(x.ageDays)} T.`, tone: "bad" } : x.waiting ? { word: "wartet auf Kunde", tone: "" } : x.today ? { word: "heute antworten", tone: "warn" } : { word: "in Arbeit", tone: "" };
+    const navItem = (icon, label, count, current) =>
+      el("a", { href: "#", ...(current ? { ariaCurrent: "page" } : {}) }, icon, label, !count ? null : el("b", {}, n(count)));
+
+    const state = location.hash.slice(1) || "default";
+    document.body.dataset.state = state;
+    const data = fixtures[state] ?? fixtures.default;
+    const ready = data !== null;
+    const $ = (id) => document.getElementById(id);
+
+    // sidebar: places and teams count what the fixture holds; a failed load shows no counts rather than old ones
+    $("places").append(
+      navItem(el("i", { className: "ti ti-inbox" }), "Offen", ready ? data.total : undefined, true),
+      navItem(el("i", { className: "ti ti-user" }), "Mir zugewiesen", ready ? data.mine : undefined),
+      navItem(el("i", { className: "ti ti-clock" }), "Wartet auf Kunde", ready ? data.waiting : undefined),
+      navItem(el("i", { className: "ti ti-check" }), "Erledigt"),
+    );
+    for (const t of Object.keys(teams)) $("teams").append(navItem(mark(t), t, ready ? data.teams[t] : undefined));
+
+    // the statement: the one number that answers the screen's question, and the exceptions under it
+    $("hero").textContent = !ready ? "–" : n(data.today);
+    $("hero-what").textContent = !ready ? "Stand unbekannt" : data.total === 0 ? "Alles beantwortet" : "brauchen heute eine Antwort";
+    $("hero-meta").textContent = !ready ? "die Anfragen ließen sich nicht laden" : data.total === 0 ? "die letzte Anfrage kam vor 2 Stunden" : `von ${n(data.total)} offen`;
+    [3, 5, 4, 6, 2, 1, 5, 4, 6, 7, 3, 2, 6, 9].forEach((v) => $("spark").append(el("i", { style: `height:${v * 10}%` })));
+    if (ready && data.total > 0) {
+      const late = data.rows.filter((x) => x.ageDays > 3);
+      const ending = data.rows.filter((x) => x.contractEnds);
+      const who = (rows) => [...new Set(rows.slice(0, 2).map((x) => x.customer ?? "ohne Kunde"))].join(", ") + (rows.length > 2 ? ` +${n(rows.length - 2)}` : "");
+      if (late.length) $("exceptions").append(el("p", {}, el("span", { className: "st bad" }, `${n(late.length)} seit über 3 Tagen`), el("span", {}, ` · ${who(late)}`)));
+      if (ending.length) $("exceptions").append(el("p", {}, el("span", { className: "st warn" }, `${n(ending.length)} Vertrag läuft ab`), el("span", {}, ` · ${ending[0].customer}, ${ending[0].contractEnds}`)));
+    }
+    $("count").textContent = !ready ? "nicht geladen" : `${n(data.total)} offen · älteste zuerst`;
+
+    // rows: each line keeps its own end, so the second line never squeezes the name; a missing field says so
+    if (ready)
+      data.rows.forEach((x, i) => {
+        const s = stateOf(x);
+        $("rows").append(
+          el("li", { className: "row", ...(i === 0 ? { ariaCurrent: "true" } : {}) },
+            mark(x.team),
+            el("span", { className: "l" }, el("span", { className: "t" }, x.title), el("span", { className: "when" }, x.when)),
+            el("span", { className: "l" }, el("span", { className: "m" }, `${x.customer ?? "ohne Kunde"} · ${x.team}`), el("span", { className: `st ${s.tone}` }, s.word))),
+        );
+      });
+
+    // the open entry is the first row; its head says what the row says
+    const open = ready ? data.rows[0] : undefined;
+    if (open) {
+      $("open-mark").replaceWith(mark(open.team, true));
+      $("open-title").textContent = open.title;
+      $("open-meta").textContent = `A-2026-0412 · ${open.customer ?? "ohne Kunde"} · seit ${n(open.ageDays)} Tagen`;
+      const s = stateOf(open);
+      $("open-state").append(el("span", { className: `st ${s.tone}` }, open.ageDays > 3 ? `seit ${n(open.ageDays)} Tagen offen` : s.word));
+      $("open-owner").textContent = open.mine ? "Mira Solberg (du)" : "niemand";
+      $("open-contract").textContent = open.contractEnds ? `endet ${open.contractEnds}` : "Wartung Gold";
+      $("open-contact").textContent = open.contact ?? "—";
+    }
     addEventListener("hashchange", () => location.reload());
-    set();
   </script>
 </body>
 </html>

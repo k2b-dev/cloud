@@ -21,7 +21,11 @@ props may change in any release; check the types of the installed version.
 Our mockup becomes the product. A new or rebuilt screen is designed once,
 as an HTML mockup, approved, and then ported without reinterpretation.
 Details: [mockups](references/mockups.md). An agent for an app outside
-Cloud starts with [the handoff](HANDOFF.md).
+Cloud starts with [the handoff](HANDOFF.md). Two phases: the **mockup**
+(steps 1–2) needs only the package's `v2.css` and fonts and works with
+every published version; the **port** (steps 3–6) needs the first
+`@k2b/ui` release after 0.66.0. Run `node <skill>/port/check.mjs` in the
+app before porting: it names what the installed version lacks.
 
 1. **Brief.** Write the screen brief: who uses it for what, the three most
    important things ranked, the hero, what 390, 1024, 1440 and 1920 px show
@@ -49,11 +53,12 @@ Cloud starts with [the handoff](HANDOFF.md).
    default in `@k2b/ui/v2`; the ports move onto it with screenshots before
    and after that are equal or explained.
 
-One rule wins over a mockup: a head that only says where you are (a path,
-a search, the main action) is left out. The active sidebar entry shows the
-place; creating something new stands at the top of the sidebar. The one
-filled primary is the open object's main deed, in its head (floating on
-the phone).
+The main actions, one rule: **creating** something new is the `Nav
+primary`, an icon button beside the app's name (on the phone it floats
+while the list shows). The **open object's** main deed is the one filled
+button in its head (on the phone it floats instead while the detail is
+open); `Workspace primary` carries what floats. A head that only says where
+you are (a path, a search) is left out, even when a mockup draws it.
 
 ## The 12/10 bar
 
@@ -235,8 +240,8 @@ Cheapest first; stop at the first step that finds something, fix, repeat.
 
 1. **Types** reject wrong props (a `Button` with only an icon and no
    `label`, a `Chip` with two kinds).
-2. **The rule `v2-app-layout-css`** (`bun run check` in the Cloud monorepo)
-   reports `class`, `style`, spreads and stylesheets outside `Canvas`.
+2. **The layout rule:** no `class`, `style`, spread or stylesheet outside
+   `Canvas` (Cloud's repository checks it; elsewhere review the diff).
 3. **The outline** from `describeV2` lists every part with its text and
    count, and ends with `Problems` when something is off. About 30 lines,
    no picture.
@@ -247,12 +252,6 @@ Cheapest first; stop at the first step that finds something, fix, repeat.
    the measurement skips the inside of a `Canvas`, so axe and the
    side-by-side judge the port.
 
-In the Cloud monorepo one command runs all five on a screen file:
-
-```bash
-bun packages/ui/scripts/v2-preview.ts path/to/screen.tsx --text   # 1-3, no browser
-bun packages/ui/scripts/v2-preview.ts path/to/screen.tsx --png out # 1-5
-```
-
-Details and use outside the monorepo: [seeing](references/seeing.md). A
+In the app's Playwright tests, `describeV2Page` and `measureV2Layout` from
+`@k2b/ui/v2/testing` run steps 3 and 4: [seeing](references/seeing.md). A
 check names a finding; [mistakes](references/mistakes.md) gives its fix.

@@ -8,7 +8,10 @@ is as dense as the references below without being busy.
 ## The bar, point by point
 
 Check each point against your own images before you show anything. One
-miss means it is not ready.
+miss means it is not ready. Points 1, 5, 6, 7, 8 and 9 are checks with a
+yes or a no (look at the image, count, measure). Points 2, 3 and 4 and the
+self-review are judgement: your rating prepares the review, the reviewer
+decides.
 
 1. **Brief.** A written screen brief: who uses it for what, the three most
    important things ranked, the eye path, and what 390, 1024, 1440 and
@@ -24,9 +27,11 @@ miss means it is not ready.
 3. **Identity.** The app's colour where it means something (hero, the
    open object's tinted head, the selected row, the active nav entry);
    every thing has its sign (a mark in its kind's colour, a person's
-   avatar). Grey only where nothing needs a look. Pick the app colour away
-   from the state colours (green, amber, red) and from the primary blue; the
-   starter's teal is an example to replace. Each list shows the shape
+   avatar). Grey only where nothing needs a look. A new app picks its
+   colour away from the state colours (green, amber, red) and from the
+   primary blue, so a sign never reads as a state; apps that already have
+   their colour keep it (Mail's blue, Notebooks' amber in the references).
+   The starter's teal is an example to replace. Each list shows the shape
    of its data in one column: over time (bars, ticks per day) or as a part
    of a whole (ticks per item, a meter), never two pictures in a row; in a
    list row the picture is at most 72 px wide and gives way before the name.
@@ -71,9 +76,9 @@ state) and next to the gold references at the same width. Answer honestly:
 - Is it **visibly clearer** than today's version? Can a person see in three
   seconds what the screen is for and what needs them? If not, it is an MVP:
   rework it, do not show it.
-- Would a reviewer prefer it to the gold references, or not be able to
-  tell which one was approved first? If they would prefer the reference,
-  name the difference and close it.
+- (Taste) Next to the gold references at the same width, which one would
+  you rather use? Where the reference wins, name the difference and close
+  it.
 - Rate it: 12 only when every point above holds; clean but ordinary is 9;
   anything with a broken point is below 9.
 

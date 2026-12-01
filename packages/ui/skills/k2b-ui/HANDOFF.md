@@ -24,6 +24,19 @@ page first, then the skill.
   something else about its domain (names, workflows, data), the app wins;
   for look and layout, the skill wins.
 
+## Two phases
+
+- **Mockup (works today with any published `@k2b/ui`, also 0.66.0):**
+  `mockup/starter.html` needs only `v2.css`, `plex.css` and `tabler.css`;
+  `mockup/shoot.mjs` needs Playwright. This is where the work starts.
+- **Port (needs the first `@k2b/ui` release after 0.66.0):** the frame and
+  marked blocks become `@k2b/ui/v2` components (`Workspace`, `Nav`, `Mark`,
+  `Menu`, `Dialog`, `Chip quiet`, `attachWorkspaces`, `@k2b/ui/v2/list-query`).
+  Check first, in the app's folder:
+  `node node_modules/@k2b/ui/skills/k2b-ui/port/check.mjs`. It prints "Ready to
+  port" or names what the installed version lacks and exits 1; then keep to
+  the mockup until the app can upgrade.
+
 ## How to start a screen
 
 1. Write the screen brief (`references/look.md`, section 1).
@@ -50,7 +63,7 @@ page first, then the skill.
 - **Mockup done:** it clears every point of the 12/10 bar in
   `references/gold.md` at every width and state. The self-review says it is
   visibly clearer than today's version.
-- **Screen done:** the approved mockup is ported 1:1 with `@k2b/ui/v2` (the
+- **Screen done** (port phase, after `port/check.mjs` says ready): the approved mockup is ported 1:1 with `@k2b/ui/v2` (the
   frame from primitives, the body as the mockup's markup in a `Canvas`).
   There is a side-by-side at 390, 1024 and 1440 px with no visible
   difference, the server renders the first view, axe reports no

@@ -26,6 +26,7 @@ const name = option("--name") ?? basename(file, ".html");
 const widths = (option("--widths") ?? "390,1024,1440,1920").split(",").map(Number);
 mkdirSync(out, { recursive: true });
 
+let failed = false;
 const browser = await chromium.launch();
 try {
   for (const theme of themes)
@@ -40,13 +41,25 @@ try {
           if (dark) document.body.dataset.theme = "dark";
           await document.fonts.ready;
         }, theme === "dark");
-        // a frame that still uses a fallback font measures differently: say so instead of shooting it
+        // a frame in a fallback font measures differently: a family must have a face that really loaded (checking
+        // `document.fonts.check` alone passes for a family nobody declared)
         const missing = await page.evaluate(async () => {
-          const fonts = ['13px "IBM Plex Sans"', '12px "IBM Plex Mono"', "16px tabler-icons"];
-          await Promise.all(fonts.map((font) => document.fonts.load(font)));
-          return fonts.filter((font) => !document.fonts.check(font));
+          const needed = [
+            ['13px "IBM Plex Sans"', "IBM Plex Sans"],
+            ['12px "IBM Plex Mono"', "IBM Plex Mono"],
+            ["16px tabler-icons", "tabler-icons"],
+          ];
+          await Promise.all(needed.map(([font]) => document.fonts.load(font).catch(() => [])));
+          const loaded = new Set(
+            [...document.fonts].filter((face) => face.status === "loaded").map((face) => face.family.replace(/["']/g, "")),
+          );
+          return needed.map(([, family]) => family).filter((family) => !loaded.has(family));
         });
-        if (missing.length) console.warn(`${label} ${width}: not loaded: ${missing.join(", ")}; check the font links`);
+        if (missing.length) {
+          console.error(`${label} ${width}: not loaded: ${missing.join(", ")}; check the font links. No image taken.`);
+          failed = true;
+          continue;
+        }
         await page.screenshot({ path: `${out}/${label}-${theme}-${width}.png` });
       }
       await page.close();
@@ -54,3 +67,4 @@ try {
 } finally {
   await browser.close();
 }
+if (failed) process.exit(1);
