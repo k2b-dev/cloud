@@ -270,7 +270,9 @@ The primitives draw two lines. Do not add your own.
   selected, current and tinted rows. The last list or plain table row draws
   no bottom line; a grid table keeps its existing clear end line.
 - No lines between the columns of a table, and never two lines at one
-  edge.
+  edge. When a table follows a head block or `StatusRow` directly, its
+  column labels belong to that block: no line above them, one below.
+  A phone list without column labels keeps the toolbar's closing line.
 - Air carries the same hierarchy, measured **text edge to text edge**:
   last row text bottom → head text top is at least **1.5 ×** the median
   row text bottom → next row text top; head text bottom → first row text
