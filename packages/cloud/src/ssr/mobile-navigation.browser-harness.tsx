@@ -1,10 +1,40 @@
 import { createNavigation } from "@k2b/ui";
 import { render } from "solid-js/web";
 import { openCloudMobileMenu } from "./MobileNavigation";
+import V2WorkspaceNavigation from "./V2WorkspaceNavigation";
 import { provideWorkspaceNavigation } from "./workspace-navigation";
 
 const owner = document.getElementById("workspace")!;
 render(() => {
+  if (document.documentElement.dataset.hints !== undefined)
+    return (
+      <>
+        <V2WorkspaceNavigation
+          label="Mail"
+          groups={[
+            {
+              items: [
+                {
+                  label: "Posteingang",
+                  icon: "inbox",
+                  href: "#inbox",
+                  current: true,
+                  count: 3,
+                  hint: "Neue Nachrichten aller verbundenen Postfächer, die noch auf eine Antwort warten.",
+                },
+                { label: "Gesendet", icon: "send", href: "#sent" },
+                {
+                  label: "Mehr",
+                  hint: "Archiv, Papierkorb und Spam dieses Postfachs anzeigen und verwalten.",
+                  items: [{ label: "Spam", icon: "alert-octagon", href: "#spam" }],
+                },
+              ],
+            },
+          ]}
+        />
+        <button onClick={() => void openCloudMobileMenu({ apps: [], legalLinks: [] })}>Open menu</button>
+      </>
+    );
   const navigation = createNavigation({
     // `<html data-folds>`: a mailbox with its folders, among them a fold without a symbol ("Mehr")
     items: () =>

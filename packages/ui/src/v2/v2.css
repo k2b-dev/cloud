@@ -6296,6 +6296,34 @@
   color: var(--k2-subtle);
   font-variant-numeric: tabular-nums;
 }
+.k2-ui .k2-ni[data-hint] {
+  align-items: flex-start;
+  height: auto;
+  min-height: var(--k2-h-dense);
+  padding-block: 6px;
+}
+/* Accessories keep the label's first line as their centre while its hint continues below. */
+.k2-ui .k2-ni[data-hint] > :is(.k2-icon, .k2-ni-count) {
+  line-height: 20px;
+  height: 20px;
+}
+.k2-ui .k2-ni[data-hint] > :is(.k2-dot, .k2-ni-running) {
+  margin-top: 6px;
+}
+.k2-ui .k2-ni-text {
+  flex: 1;
+  min-width: 0;
+}
+.k2-ui .k2-ni-text > .k2-ni-name {
+  display: block;
+}
+.k2-ui .k2-ni-hint {
+  display: block;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 /* a closed fold that holds the open entry carries its tint, so the open place never hides */
 .k2-ui .k2-ni[aria-current],
 .k2-ui .k2-ni[data-holds-current][aria-expanded="false"] {

@@ -32,14 +32,24 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (run: (page: Page) => Promise<void>) => {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const withPage = async (run: (page: Page) => Promise<void>, width = 1440) => {
+  const page = await browser.newPage({ viewport: { width, height: 900 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
-    await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
-    );
+    await page.route("http://k2-nav.test/**", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/")
+        return route.fulfill({
+          contentType: "text/html",
+          body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
+        });
+      return route.fulfill({ path: resolve(import.meta.dir, "../../dist", `.${path}`) });
+    });
+    await page.goto("http://k2-nav.test/");
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
     await page.addScriptTag({ content: bundle });
     await page.waitForFunction(() => window.__mounted === true);
     await settled(page);
@@ -55,7 +65,7 @@ const names = (page: Page) =>
   page.evaluate(() =>
     [...document.querySelectorAll(".k2-nav [data-k2-part='Nav.Item']")]
       .filter((item) => item.getClientRects().length > 0)
-      .map((item) => item.textContent?.trim()),
+      .map((item) => `${item.querySelector(".k2-ni-name")?.textContent ?? ""}${item.querySelector(".k2-ni-count")?.textContent ?? ""}`),
   );
 
 // The entries of a closed fold come hidden, so a Nav the server renders without an island folds open in place.
@@ -65,6 +75,92 @@ test("server markup: a closed fold sends its entries hidden; the fold that holds
   expect(markup).toMatch(/aria-expanded="true"[^>]*>(?:(?!<\/button>).)*Rechnungen/);
   expect(markup).toContain("Bezahlt");
 });
+
+const hintsFit = (page: Page) =>
+  page.evaluate(() => {
+    const nav = document.querySelector(".k2-nav")!;
+    return [...nav.querySelectorAll<HTMLElement>(".k2-ni-hint")].map((hint) => {
+      const item = hint.closest(".k2-ni")!;
+      const label = item.querySelector(".k2-ni-name")!;
+      const box = hint.getBoundingClientRect();
+      const navBox = nav.getBoundingClientRect();
+      const style = getComputedStyle(hint);
+      return {
+        description: document.getElementById(item.getAttribute("aria-describedby") ?? "")?.textContent,
+        text: hint.textContent,
+        wraps: box.height > Number.parseFloat(style.lineHeight),
+        fits: hint.scrollWidth <= hint.clientWidth + 1 && hint.scrollHeight <= hint.clientHeight + 1 && box.right <= navBox.right,
+        aligned: box.left === label.getBoundingClientRect().left,
+        overflow: style.textOverflow,
+        visible: hint.getClientRects().length > 0,
+      };
+    });
+  });
+
+test("hints describe an entry and a closed fold, wrap without clipping, and leave plain entries at their usual height", async () => {
+  await withPage(async (page) => {
+    expect(await fold(page, "Mehr").getAttribute("aria-expanded")).toBe("false");
+    expect(await page.getByRole("button", { name: /^Posteingang\s*3$/ }).count()).toBe(1);
+    const hints = await hintsFit(page);
+    expect(hints).toHaveLength(2);
+    for (const hint of hints) {
+      expect(hint.description).toBe(hint.text);
+      expect(hint.wraps && hint.fits && hint.aligned && hint.visible).toBe(true);
+      expect(hint.overflow).not.toBe("ellipsis");
+    }
+    const plain = page.getByRole("button", { name: "Gesendet", exact: true });
+    expect(await plain.evaluate((item) => item.getBoundingClientRect().height)).toBe(32);
+    expect(await plain.getAttribute("aria-describedby")).toBeNull();
+    await fold(page, "Mehr").click();
+    await page.getByRole("button", { name: "Papierkorb" }).waitFor();
+    await fold(page, "Mehr").click();
+    await page.getByRole("button", { name: "Papierkorb" }).waitFor({ state: "hidden" });
+    expect((await hintsFit(page)).every((hint) => hint.visible)).toBe(true);
+  });
+});
+
+test("collapsing the sidebar hides hints with its labels, and restoring it shows them", async () => {
+  await withPage(async (page) => {
+    await page.getByRole("button", { name: "Seitenleiste ausblenden" }).click();
+    await page.locator(".k2-ni-hint").first().waitFor({ state: "hidden" });
+    await page.locator(".k2-ni-name").first().waitFor({ state: "hidden" });
+    await page.getByRole("button", { name: "Seitenleiste zeigen" }).click();
+    await page.locator(".k2-ni-hint").first().waitFor();
+  });
+});
+
+test("hinted entries keep symbols, counts, status and fold chevrons centred on the label line", async () => {
+  await withPage(async (page) => {
+    const offsets = await page.locator(".k2-ni[data-hint]").evaluateAll((items) =>
+      items.flatMap((item) => {
+        const label = item.querySelector(".k2-ni-name")!.getBoundingClientRect();
+        return [...item.querySelectorAll(":scope > .k2-icon, :scope > .k2-ni-count, :scope > .k2-dot")].map((accessory) => {
+          const box = accessory.getBoundingClientRect();
+          return Math.abs(box.y + box.height / 2 - label.y - label.height / 2);
+        });
+      }),
+    );
+    expect(offsets).toHaveLength(4);
+    for (const offset of offsets) expect(offset).toBeLessThanOrEqual(1);
+  });
+});
+
+for (const width of [800, 390])
+  test(`${width} px: hints wrap inside the narrow drawer, also while a fold is closed`, async () => {
+    await withPage(async (page) => {
+      // A narrow app area on a tablet needs the drawer even though its viewport is wider than the phone breakpoint.
+      if (width === 800) await page.addStyleTag({ content: "#root { right: 300px; }" });
+      // The phone's shell owns the menu trigger. Keep the fixture's trigger visible to exercise its drawer at 390.
+      if (width === 390) await page.addStyleTag({ content: ".k2-ui .k2-btn.k2-ws-toggle { display: inline-flex; }" });
+      await page.getByRole("button", { name: "Seitenleiste zeigen" }).click();
+      await page.locator('[data-k2-part="Drawer"] .k2-ni-hint').first().waitFor();
+      await settled(page);
+      expect(await fold(page, "Mehr").getAttribute("aria-expanded")).toBe("false");
+      const hints = await hintsFit(page);
+      expect(hints).toHaveLength(2);
+      for (const hint of hints) expect(hint.visible && hint.wraps && hint.fits && hint.aligned).toBe(true);
+    }, width);
+  });
 
 test("a fold opens and closes by the pointer and by Enter and Space; its entries stand one level further in", async () => {
   await withPage(async (page) => {
@@ -78,7 +174,7 @@ test("a fold opens and closes by the pointer and by Enter and Space; its entries
     expect(await group.getAttribute("id")).toBe(await more.getAttribute("aria-controls"));
     expect(await names(page)).toEqual([
       "Kontakt7",
-      "Posteingang",
+      "Posteingang3",
       "Gesendet",
       "Mehr",
       "Archiv",
@@ -107,7 +203,7 @@ test("a fold opens and closes by the pointer and by Enter and Space; its entries
     expect(await more.getAttribute("aria-expanded")).toBe("false");
     await page.keyboard.press("Space");
     await page.getByRole("button", { name: "Papierkorb" }).waitFor();
-    expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe("Mehr");
+    expect(await page.evaluate(() => document.activeElement?.querySelector(".k2-ni-name")?.textContent)).toBe("Mehr");
   });
 });
 

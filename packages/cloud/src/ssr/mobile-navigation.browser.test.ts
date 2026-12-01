@@ -46,6 +46,69 @@ afterAll(async () => {
   await browser?.close();
 });
 
+test("390 px: v2 hints wrap in the real phone menu and describe the entry and closed fold", async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    await page.route("http://localhost/**", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path !== "/mobile-navigation") return route.fulfill({ path: resolve(ui, "dist", `.${path}`) });
+      return route.fulfill({
+        contentType: "text/html",
+        body:
+          `<!doctype html><html lang="de" data-hints><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head>` +
+          '<body class="k2b-ui"><div id="workspace"></div></body></html>',
+      });
+    });
+    await page.goto("http://localhost/mobile-navigation");
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
+    await page.addScriptTag({ content: harness });
+    await page.getByRole("button", { name: "Open menu", exact: true }).tap();
+    await page.locator("dialog .k2b-navigation").waitFor({ state: "visible" });
+    await settled(page);
+    expect(await page.getByRole("link", { name: "Posteingang 3", exact: true }).count()).toBe(1);
+    const more = page.getByRole("button", { name: "Mehr", exact: true });
+    expect(await more.getAttribute("aria-expanded")).toBe("false");
+    const hints = await page.locator("dialog .k2b-navigation__copy small").evaluateAll((elements) =>
+      elements.map((hint) => {
+        const control = hint.closest(".k2b-navigation__control")!;
+        const label = control.querySelector(".k2b-navigation__copy > span")!.getBoundingClientRect();
+        const box = hint.getBoundingClientRect();
+        const style = getComputedStyle(hint);
+        const nav = control.closest(".k2b-navigation")!.getBoundingClientRect();
+        return {
+          text: hint.textContent,
+          description: document.getElementById(control.getAttribute("aria-describedby") ?? "")?.textContent,
+          visible: hint.getClientRects().length > 0,
+          wraps: box.height > Number.parseFloat(style.lineHeight),
+          fits: hint.scrollWidth <= hint.clientWidth + 1 && hint.scrollHeight <= hint.clientHeight + 1 && box.right <= nav.right,
+          aligned: box.left === label.left,
+          overflow: style.textOverflow,
+          offsets: [...control.querySelectorAll(":scope > i, :scope > .k2b-navigation__badge")].map((accessory) => {
+            const rect = accessory.getBoundingClientRect();
+            return Math.abs(rect.y + rect.height / 2 - label.y - label.height / 2);
+          }),
+        };
+      }),
+    );
+    expect(hints).toHaveLength(2);
+    for (const hint of hints) {
+      expect(hint.description).toBe(hint.text);
+      expect(hint.visible && hint.wraps && hint.fits && hint.aligned).toBe(true);
+      expect(hint.overflow).not.toBe("ellipsis");
+      for (const offset of hint.offsets) expect(offset).toBeLessThanOrEqual(1);
+    }
+    await more.tap();
+    await page.getByRole("link", { name: "Spam", exact: true }).waitFor();
+    await more.tap();
+    await page.getByRole("link", { name: "Spam", exact: true }).waitFor({ state: "hidden" });
+    await more.locator("small").waitFor({ state: "visible" });
+  } finally {
+    await page.close();
+  }
+}, 20_000);
+
 test("the phone menu uses each app's accent for its active row, switcher icon and current check", async () => {
   const colors: string[] = [];
   for (const accent of ["#eab308", "#008f4c"]) {

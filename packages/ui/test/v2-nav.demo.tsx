@@ -28,6 +28,7 @@ export function Demo() {
   }
   const place = (label: string, icon: string) => ({
     label,
+    hint: label === "Posteingang" ? "Neue Nachrichten aller verbundenen Postfächer, die noch auf eine Antwort warten." : undefined,
     icon,
     nested: true,
     current: current() === label,
@@ -35,6 +36,7 @@ export function Demo() {
   });
   return (
     <Workspace
+      collapsible
       sidebar={
         <Nav
           title="Mail"
@@ -60,10 +62,11 @@ export function Demo() {
                     { label: "Ausblenden", icon: "eye-off", onClick: did("hide:kontakt") },
                   ],
                 },
-                place("Posteingang", "inbox"),
+                { ...place("Posteingang", "inbox"), count: 3, dot: "ok" },
                 place("Gesendet", "send"),
                 {
                   label: "Mehr",
+                  hint: "Archiv, Papierkorb und Spam dieses Postfachs anzeigen und verwalten.",
                   nested: true,
                   items: [place("Archiv", "archive"), place("Papierkorb", "trash"), place("Spam", "alert-octagon")],
                 },
