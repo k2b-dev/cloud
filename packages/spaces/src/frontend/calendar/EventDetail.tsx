@@ -1,15 +1,21 @@
-import type { CalendarDescriptor } from "@k2b/cloud/contracts";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { Button, Dialog, Facts, Notice } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import { summarizeRecurrence } from "@/presentation/recurrence";
-import { type CalendarSourceView, itemTitle, nextDateKey, type SourcedCalendarItem, shiftDateKey } from "./calendar-model";
+import {
+  type CalendarChoice,
+  type CalendarSourceView,
+  itemTitle,
+  nextDateKey,
+  type ShownCalendarItem,
+  shiftDateKey,
+} from "./calendar-model";
 import { useCalendarViewMessages } from "./messages";
 
 type Props = {
-  item: SourcedCalendarItem;
+  item: ShownCalendarItem;
   source: CalendarSourceView | undefined;
-  calendar: CalendarDescriptor | undefined;
+  calendar: CalendarChoice | undefined;
   dateConfig?: DateContext;
   onClose: () => void;
 };

@@ -1,13 +1,16 @@
 import { afterAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
+import { settleBackgroundIndexBuilds } from "@k2b/cloud/services/concurrent-index";
 import { SQL } from "bun";
 import { meterSql } from "../../../scripts/fixtures/sql-meter";
 import { databaseSuite, testInfra, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
 import { migrate } from "./migrate";
+import { readCalendarSourcePage } from "./service/items";
 
 const database = testInfra.database ? await useMigratedDatabase("spaces_migrate") : undefined;
 afterAll(async () => {
   if (!database) return;
+  await settleBackgroundIndexBuilds();
   await sql.close();
   await database.drop();
 });
@@ -40,6 +43,40 @@ const BLOCKING_MODES = ["ShareUpdateExclusiveLock", "ShareLock", "ShareRowExclus
 const LOCKING_DDL = /^(?:ALTER\b|CREATE (?:UNIQUE )?INDEX\b|LOCK\b|COMMENT ON\b)/i;
 
 databaseSuite()("Spaces startup migration", () => {
+  test("missing calendar indexes build beside writers without holding startup", async () => {
+    await settleBackgroundIndexBuilds();
+    await sql`DROP INDEX spaces.idx_items_space_due_timed, spaces.idx_items_space_due_date`.simple();
+    const writer = new SQL({ url: database!.url, max: 1 });
+    await writer`BEGIN`.simple();
+    await writer`LOCK TABLE spaces.items IN ROW EXCLUSIVE MODE`.simple();
+    const migration = migrate();
+    try {
+      const settled = await Promise.race([migration.then(() => true), Bun.sleep(15_000).then(() => false)]);
+      expect(settled).toBe(true);
+      // The held writer prevents a concurrent index becoming ready, while ordinary reads still run.
+      expect(
+        await readCalendarSourcePage({
+          subject: { type: "user", userId: "00000000-0000-4000-8000-000000000001" },
+          dateConfig: { timeZone: "UTC" },
+          spaceIds: ["None01"],
+          from: "2026-03-02T00:00:00Z",
+          to: "2026-03-03T00:00:00Z",
+          limit: 1,
+        }),
+      ).toEqual({ singles: [], more: false, series: [] });
+    } finally {
+      await writer`ROLLBACK`.simple();
+      await writer.close();
+      await migration;
+      expect(await settleBackgroundIndexBuilds()).toBe(true);
+    }
+    const indexes = await sql<{ name: string; valid: boolean }[]>`
+      SELECT c.relname AS name, i.indisvalid AS valid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+      WHERE c.relnamespace = 'spaces'::regnamespace AND c.relname IN ('idx_items_space_due_timed', 'idx_items_space_due_date')`;
+    expect(indexes).toHaveLength(2);
+    expect(indexes.every((index) => index.valid)).toBe(true);
+  }, 120_000);
+
   test("a start that changes nothing runs no ALTER or CREATE INDEX", async () => {
     const before = await catalog();
     const meter = await meterSql();

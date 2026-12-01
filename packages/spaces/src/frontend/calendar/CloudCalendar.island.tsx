@@ -26,15 +26,18 @@ import {
   cloudCalendarHref,
   defaultSelection,
   extendRange,
+  hasDetail,
   itemInRange,
   itemKey,
+  itemRange,
   mergeItems,
   nextBlock,
   normalizeSelection,
+  readWindow,
   requestBatches,
   requestRanges,
   SEVERITY,
-  type SourcedCalendarItem,
+  type ShownCalendarItem,
   shiftDateKey,
   splitCalendarKey,
   toCalendarEvent,
@@ -48,7 +51,7 @@ export type CloudCalendarProps = {
   /** `null` when Cloud could not ask the apps which calendars they offer. */
   sources: CalendarSourceView[] | null;
   range: CalendarRange;
-  items: SourcedCalendarItem[];
+  items: ShownCalendarItem[];
   reads: CalendarSourceRead[];
   /** Today in the person's date settings, as the server saw it. */
   today: string;
@@ -162,7 +165,7 @@ export default function CloudCalendar(props: CloudCalendarProps) {
     });
   };
   const readAll = (keys: () => string[], mark: boolean) =>
-    read(() => ({ ranges: [range()], keys: keys() }), { mark, keys: mark ? keys() : undefined });
+    read(() => ({ ranges: [readWindow(range(), view(), props.dateConfig)], keys: keys() }), { mark, keys: mark ? keys() : undefined });
   /** Calendars whose last read failed or stopped, and chosen ones never read. */
   const unread = () => selection().filter((key) => !["ok", "pending"].includes(reads().get(key)?.state ?? "none"));
   /** New sources: without a choice of their own the person sees what the sources now suggest. */
@@ -196,7 +199,7 @@ export default function CloudCalendar(props: CloudCalendarProps) {
     enqueue(async () => {
       const block = nextBlock(range(), edge, view(), props.dateConfig);
       if (!block) return;
-      await runRead([block], selection());
+      await runRead([readWindow(block, view(), props.dateConfig)], selection());
       setRange((current) => extendRange(current, block));
     });
   onMount(() => {
@@ -270,10 +273,22 @@ export default function CloudCalendar(props: CloudCalendarProps) {
   // ---------------------------------------------------------------- detail
   /** The open entry, in a dialog (a sheet on the phone); closing it hands the focus back to the entry. */
   const [detail, setDetail] = createSignal<string | null>(null);
-  const openDetail = (item: SourcedCalendarItem) => setDetail(itemKey(item));
+  /** The entry whose detail was read on opening, also when that read failed; the status line then names the source. */
+  const [detailRead, setDetailRead] = createSignal<string | null>(null);
+  const openDetail = (item: ShownCalendarItem) => {
+    const key = itemKey(item);
+    setDetail(key);
+    if (hasDetail(item)) return;
+    // The first picture carries only what the calendar draws; the entry's own time, read again, brings the rest.
+    void read(() => ({ ranges: [itemRange(item, props.dateConfig)], keys: [calendarKey(item.appId, item.calendarId)] }), {
+      mark: false,
+    }).then(() => setDetailRead(key));
+  };
+  /** The dialog opens once the entry is whole, so it never grows under the reader; the entry is selected meanwhile. */
   const detailItem = () => {
     const open = detail();
-    return open ? itemsByKey().get(open) : undefined;
+    const item = open ? itemsByKey().get(open) : undefined;
+    return item && (hasDetail(item) || detailRead() === open) ? item : undefined;
   };
 
   // ---------------------------------------------------------------- what is in view
