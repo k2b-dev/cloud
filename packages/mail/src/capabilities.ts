@@ -1144,7 +1144,7 @@ const hitViews = async (t: ReturnType<typeof mailCapabilityMessages>, hits: read
 
 /**
  * The search rows of known mails, such as the ones a person opened recently: the same search, limited to those
- * mails, in the mailboxes the person reads, with its per-message visibility. A mail that is gone, or one the person
+ * mails, in each of their mailboxes the person reads, with its per-message visibility. A mail that is gone, or one the person
  * no longer sees, is simply not in the answer. The statements grow with the mailboxes involved, never with the mails.
  */
 const lookupMessages = async (
@@ -1154,27 +1154,23 @@ const lookupMessages = async (
   const asked = refs.filter((ref) => ref.type === "mail.message").map((ref) => ref.id);
   if (asked.length === 0) return ok({ data: [] });
   const context = requestContext(capabilityContext);
-  const [readable, found] = await Promise.all([
-    mailboxes.listMailboxes(context, MAILBOX_LIST_LIMIT),
-    publicResources.resolveMessagesWithMailbox(asked),
-  ]);
-  if (!readable.ok) return readable;
-  const byMailbox = Map.groupBy(found, (message) => message.mailboxId);
-  const searched = await searchMailboxes(
-    readable.data.filter((mailbox) => byMailbox.has(mailbox.id)),
-    capabilityContext.signal,
-    (mailbox, timeoutMs) => {
-      const messageIds = (byMailbox.get(mailbox.id) ?? []).map((message) => message.id);
-      return search.searchMessages({
-        context,
-        mailboxId: mailbox.id,
-        request: { expression: { type: "all" }, sort: "newest", limit: messageIds.length },
-        groupByConversation: false,
-        messageIds,
-        timeoutMs,
-      });
-    },
+  const byMailbox = Map.groupBy(await publicResources.resolveMessagesWithMailbox(asked), (message) => message.mailboxId);
+  // Each mailbox of the asked mails is read as the person, the way opening it is: never through the discovery list,
+  // which stops at the most recently active mailboxes. At most one per asked mail, so at most UNIVERSAL_SEARCH_LOOKUP_MAX.
+  const readable = (await Promise.all([...byMailbox.keys()].map((mailboxId) => mailboxes.getMailbox(context, mailboxId)))).flatMap(
+    (mailbox) => (mailbox.ok ? [mailbox.data] : []),
   );
+  const searched = await searchMailboxes(readable, capabilityContext.signal, (mailbox, timeoutMs) => {
+    const messageIds = (byMailbox.get(mailbox.id) ?? []).map((message) => message.id);
+    return search.searchMessages({
+      context,
+      mailboxId: mailbox.id,
+      request: { expression: { type: "all" }, sort: "newest", limit: messageIds.length },
+      groupByConversation: false,
+      messageIds,
+      timeoutMs,
+    });
+  });
   const hits = searched.flatMap(({ mailbox, page }) => (page.ok ? page.data.items.map((message) => ({ mailbox, message })) : []));
   return ok({ data: await hitViews(mailCapabilityMessages(capabilityContext.locale), hits) });
 };

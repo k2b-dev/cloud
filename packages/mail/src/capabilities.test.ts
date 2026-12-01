@@ -3553,10 +3553,16 @@ describe("mail capabilities", () => {
     test("a lookup answers known mails as the search row they get, folder included, and only in mailboxes the person reads", async () => {
       expect(mailCapabilities.queries.search.universalSearch.lookup).toBe(true);
       const filed = { ...hit, folderPath: "Projects / Moves", attachmentCount: 2 };
-      spyOn(mailboxes, "listMailboxes").mockResolvedValue({
+      const discovery = spyOn(mailboxes, "listMailboxes").mockResolvedValue({
         ok: true,
         data: [mailboxRow(internalMailboxId, "Support")],
       } as never);
+      // the lookup reads each mailbox as the person; the other one is not theirs
+      const read = spyOn(mailboxes, "getMailbox").mockImplementation(async (_context, id) =>
+        id === internalMailboxId
+          ? ({ ok: true, data: mailboxRow(internalMailboxId, "Support") } as never)
+          : { ok: false, error: { code: "FORBIDDEN", message: "Access denied", status: 403 } },
+      );
       // one mail in a readable mailbox, one in a mailbox the person does not read; "gone" does not exist
       const resolve = spyOn(publicResources, "resolveMessagesWithMailbox").mockResolvedValue([
         { id: internalMessageId, mailboxId: internalMailboxId },
@@ -3584,6 +3590,26 @@ describe("mail capabilities", () => {
         groupByConversation: false,
       });
       expect(query.mock.calls.filter(([params]) => params.mailboxId === otherMailboxId)).toEqual([]);
+      expect(read.mock.calls.map(([, id]) => id).sort()).toEqual([internalMailboxId, otherMailboxId].sort());
+      // the search found its mailbox through discovery; the lookup did not
+      expect(discovery).toHaveBeenCalledTimes(1);
+    });
+
+    test("a lookup finds a mail in a readable mailbox beyond the 200 that discovery lists", async () => {
+      const page = Array.from({ length: 200 }, (_, index) =>
+        mailboxRow(`${String(index).padStart(8, "0")}-0000-4000-8000-000000000000`, `Box ${index}`),
+      );
+      const discovery = spyOn(mailboxes, "listMailboxes").mockResolvedValue({ ok: true, data: page } as never);
+      spyOn(mailboxes, "getMailbox").mockResolvedValue({ ok: true, data: mailboxRow(otherMailboxId, "Archiv 2019") } as never);
+      spyOn(publicResources, "resolveMessagesWithMailbox").mockResolvedValue([{ id: internalMessageId, mailboxId: otherMailboxId }]);
+      spyOn(search, "searchMessages").mockResolvedValue({ ok: true, data: { items: [hit], nextCursor: null, backend: "native" } } as never);
+      spyOn(publicResources, "publicIds").mockImplementation(async (_kind, ids) => new Map(ids.map((id) => [id, id])) as never);
+      const looked = await mailCapabilities.queries.search.run(
+        { query: "", tags: [], limit: 1, refs: [{ type: "mail.message", id: "MsH890" }] },
+        { ...context, locale: "en" },
+      );
+      expect(looked).toMatchObject({ ok: true, data: { data: [{ location: "Archiv 2019" }] } });
+      expect(discovery).not.toHaveBeenCalled();
     });
 
     test("keeps the results of answering mailboxes and names the mailbox that failed", async () => {
