@@ -57,7 +57,10 @@ decides.
    centred on the text. Table names get free width first, then lose a
    secondary column, then wrap at word boundaries to at most two lines
    (look rule 4 and its primitive gap); never cut mid-word. Table amounts
-   are plain tabular numbers; `Chip amount` is for one head/headline amount.
+   default to plain tabular numbers; `Chip amount` normally marks one
+   head/headline amount. An approved money-direction language may use
+   row-weight amount chips, never larger; direction tokens and out
+   `variant="mark"` remain a port gap ([look rule 4](look.md#4-rows-keep-one-height)).
    `shoot.mjs` warns on baseline drift over 0.5 px
    or more than two styles; mono is for a `Facts` value read/copied sign by
    sign. A red 500 state beside a 600 name and a 12 px mono code fails this

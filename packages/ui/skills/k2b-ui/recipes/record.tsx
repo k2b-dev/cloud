@@ -98,7 +98,13 @@ export default function CustomerOverview(props: Props) {
             meta={props.empty ? undefined : "Abrechnung am 15. Dez."}
             href="#einlieferungen"
           />
-          <Cells.Cell icon="file-text" label="Vertrag" value={<Text href="/contracts/customer">Gültig</Text>} meta="bis 31. Dez. 2027" />
+          <Cells.Cell
+            icon="file-text"
+            label="Vertrag"
+            value={<Chip status="ok">Gültig</Chip>}
+            meta="bis 31. Dez. 2027"
+            href="/contracts/customer"
+          />
         </Cells>
         <Pane.Split>
           <Pane label="Überblick">

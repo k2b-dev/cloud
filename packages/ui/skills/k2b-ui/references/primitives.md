@@ -258,6 +258,8 @@ after the number. That placement is a gap for a mockup needing “›” right
 after its value. Keep the cell plain if its target is already shown here;
 never add a `Text href` inside a linked cell. Link each target once per
 screen ([content links](look.md#content-links)).
+State values keep their `Chip` or dot and word in their tone; they are
+never links. Put the destination on `Cells.Cell href`, not on its state.
 
 ### Figures
 
@@ -657,6 +659,8 @@ suppresses the underline until hover/focus: keep a value link to words
 when it must stay underlined. No `Text href` inside a linked `Row` or
 `Cells.Cell`; each thing is linked once per screen. Overview numbers use
 a quiet “›” only for a target elsewhere ([content links](look.md#content-links)).
+A state word, `Chip` or count with a state tone is not a reference: keep
+its dot and word in their tone, without `Text href`; the tile/head links.
 Without `type`, text takes the role of its place.
 `title` gives text its full words as a tooltip where its place may cut it:
 the title of an open entry in its detail's head takes two lines, then "…".
@@ -721,10 +725,14 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
   the state and its word, on the chip's height. A state that asks for
   nothing keeps its word in the ink of the text ("● Aktiv"); `warn` and
   `bad` colour their word too, in 500 ("● Dringend"). Use it for a column of states in a dense table or list, where a
-  chip on every line is too loud. `amount="in"` / `"out"` is for one
-  amount in a head or headline, never per table row: use a plain tabular
-  number there. Both directions currently share AI plum, with different
-  arrows; there is no direction colour prop.
+  chip on every line is too loud. `amount="in"` / `"out"` normally marks
+  one amount in a head or headline; table amounts default to plain tabular
+  numbers. An app with an approved money-direction language may use amount
+  chips in rows, in the row's type and weight, never larger. It sets
+  `--k2-amount-in` / `--k2-amount-out` and uses `variant="mark"` for out.
+  Port gap until #5059 item 20 lands: neither those tokens nor that variant
+  exists here yet; both directions currently share AI plum and differ by
+  their arrows. A mockup uses the `direction-language` opt-in mark.
 - `Progress`: `value`, `of`, `label` ("Arbeitstag 5 von 22"), `status`
   (`warn` almost full, `bad` full: the bar says it in colour too, beside the
   chip or words that say why).

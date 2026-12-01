@@ -137,3 +137,16 @@ test("shoot warns on overview chevrons to an existing same-page target", async (
   expect(output.match(/links: overview chevron points to a same-page target/g)).toHaveLength(8);
   expect(await shoot("same-page-reference", '<a href="#rows">Anfragen</a><a href="/records">6 ›</a>')).not.toContain("links:");
 }, 120_000);
+
+test("shoot allows amount chips in table rows only with an approved direction language", async () => {
+  const plain = await shoot("table-amount", '<table><tr><td><span data-v2="Chip amount=out">−42,00 €</span></td></tr></table>');
+  expect(plain.match(/amount chip in a table row/g)).toHaveLength(4);
+  const approved = await shoot(
+    "table-amount-approved",
+    `<table><tr><td><span data-v2="Chip amount=out direction-language">−42,00 €</span></td></tr></table>
+     <table data-v2="Table direction-language"><tr><td><span data-v2="Chip amount=in">42,00 €</span></td></tr></table>
+     <div data-v2="Table direction-language"><div data-v2="Row"><span data-v2="Chip amount=out">−42,00 €</span></div></div>`,
+  );
+  expect(approved).not.toContain("amount chip in a table row");
+  expect(plain).toContain("direction-language");
+}, 120_000);

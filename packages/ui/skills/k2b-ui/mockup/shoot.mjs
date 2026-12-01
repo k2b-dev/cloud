@@ -427,8 +427,12 @@ try {
           for (const chip of document.querySelectorAll('[data-v2^="Chip"]')) {
             if (!/(?:^|\s)amount(?:[=\s]|$)/.test(chip.dataset.v2) && chip.dataset.kind !== "amount") continue;
             const row = chip.closest('tr, [data-v2^="Row"]');
-            if (row?.closest('table, [data-v2^="Table"]'))
-              findings.push("amount chip in a table row; use a plain tabular number in the row font, with sign and colour OR weight");
+            const table = row?.closest('table, [data-v2^="Table"]');
+            const directionLanguage = [chip, table].some((element) => /(?:^|\s)direction-language(?:\s|$)/.test(element?.dataset.v2 ?? ""));
+            if (table && !directionLanguage)
+              findings.push(
+                'amount chip in a table row; default to a plain tabular number with sign, in the row font; approved money-direction language uses row type/weight and data-v2="Chip amount=out direction-language" or "Table direction-language"',
+              );
           }
           if (innerWidth < 768)
             for (const workspace of document.querySelectorAll('[data-v2="Workspace"], [data-v2^="Workspace "]')) {

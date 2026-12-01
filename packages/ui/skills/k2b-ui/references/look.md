@@ -120,8 +120,11 @@ and draws the underline. Link the value, not its label; do not turn it blue
 or give it a button frame. A value with no destination stays text.
 
 Every overview number, in a hero or a strip of figures, leads to what it
-counts with a quiet “›” after it. Three limits apply to both rules:
+counts with a quiet “›” after it. These limits apply to both rules:
 
+- A state is not a reference: keep its dot and word in its tone, including
+  a state count or `Chip`. Never turn it into a link. The enclosing tile
+  or its head carries the target and quiet “›”.
 - No “›” when its target is already visible on this page, such as a count
   whose list stands right below it. Keep that number plain.
 - No inner link in a row with its own `href`: the row is the link. Keep
@@ -205,11 +208,16 @@ Codes such as `B-05-1` and `EP-2023` use the row's font and size, with
 tabular figures. Monospace is for reading or copying sign by sign, such as
 a `Facts` value with `mono` and `copy`, not for another voice in a row.
 
-An amount in a table is a plain right-aligned number in the row font, with
-tabular figures and its sign. If direction needs colour, use colour OR
-weight, never both; no pill per row. `Chip amount="in"` or `"out"` is only
-for a single amount in a head or headline. Today both directions use AI
-plum and differ by their arrow; do not imply direction colours exist.
+An amount in a table defaults to a plain right-aligned number in the row
+font, with tabular figures and its sign. If direction needs colour, use
+colour OR weight, never both. `Chip amount="in"` or `"out"` normally marks
+a single amount in a head or headline. One exception: an app with an
+approved money-direction language may use amount chips in rows, in the
+row's type and weight, never larger. It sets direction colours through
+`--k2-amount-in` / `--k2-amount-out` and uses `variant="mark"` for out.
+Port gap until #5059 item 20 lands: these tokens and variant do not exist
+in the current API; both directions use AI plum and differ by their arrow.
+Mockups opt in with the [direction-language mark](mockups.md).
 
 Codes and names stay whole: never `EP-20…`. For a long table name, use
 free width first (`Table` column `rest`), then drop a secondary column,
