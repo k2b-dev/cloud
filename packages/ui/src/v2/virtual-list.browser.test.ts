@@ -439,7 +439,7 @@ test("review 3: paging reads the current rowKey function", async () => {
     const before = await page.evaluate(() => window.__virtual.keyReads["new:"] ?? 0);
     await scroll(page, 1600);
     await page.waitForFunction(() => window.__virtual.calls === 1);
-    expect(await page.evaluate((start) => window.__virtual.keyReads["new:"] - start, before)).toBeGreaterThan(0);
+    expect(await page.evaluate((start) => (window.__virtual.keyReads["new:"] ?? 0) - start, before)).toBeGreaterThan(0);
   });
 });
 
