@@ -321,7 +321,7 @@ for (const width of [1440, 390])
             };
           });
       const trigger = field(page, "Absender").locator(".k2-input-value");
-      const value = await shown(".k2-field:has(.k2-field-label:text-is('Absender')) .k2-input-value");
+      const value = await shown(".k2-field:has(.k2-field-name:text-is('Absender')) .k2-input-value");
       expect(value).toMatchObject({
         text: full,
         title: full,

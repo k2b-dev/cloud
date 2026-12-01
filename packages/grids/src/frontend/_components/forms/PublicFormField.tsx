@@ -65,7 +65,15 @@ export function PublicFormField(props: Props): JSX.Element {
 
   // the control is made inside its Field, so it takes the Field's ids (label, hint, error) from its context
   const field = (control: () => JSX.Element, extra: { optional?: string; name?: string } = {}) => (
-    <Field label={markedQuestion()} name={extra.name} hint={hint()} error={props.error} required={required()} optional={extra.optional}>
+    <Field
+      label={markedQuestion()}
+      labelText={label()}
+      name={extra.name}
+      hint={hint()}
+      error={props.error}
+      required={required()}
+      optional={extra.optional}
+    >
       {control()}
     </Field>
   );
@@ -255,7 +263,11 @@ function RelationField(props: Props & { question: string; label: string; hint?: 
     <Show
       when={typeof target() === "string" && (target() as string)}
       fallback={
-        <Field label={<PublicQuestion label={props.label} required={props.required} />} hint={t().relationMissingTarget}>
+        <Field
+          label={<PublicQuestion label={props.label} required={props.required} />}
+          labelText={props.label}
+          hint={t().relationMissingTarget}
+        >
           <Input value="" disabled />
         </Field>
       }
@@ -265,6 +277,7 @@ function RelationField(props: Props & { question: string; label: string; hint?: 
           <Show when={showLookup()}>
             <Field
               label={<PublicQuestion label={props.label} required={props.required} />}
+              labelText={props.label}
               hint={props.hint}
               error={props.error}
               required={props.required}

@@ -78,7 +78,7 @@ levels; the open file is `current`, so its folder starts open).
 - On the phone the sidebar is a drawer with the same tree, and the table
   shows its top level; a folder opens as its own page.
 
-## conversations.tsx: conversations in the sidebar
+## conversations.tsx: conversations in the sidebar and a chat thread
 
 ![conversations in the sidebar at 1440 px](../images/conversations-1440.png)
 ![an open conversation at 390 px](../images/conversations-390.png)
@@ -91,11 +91,42 @@ two-line `Row`s; the open one is `current`) with `phone: "page"`, and
 "Archiv" at the foot; the open conversation is the `Pane detail` beside
 it, with its way back. Two columns: no list pane of its own, no head bar.
 
+Screen brief: people coordinating a delivery read the latest message,
+distinguish team notes from replies, then answer. The eye follows the open
+person → newest entry → composer; no invented count or trend. At 390 px
+only the open thread shows, at 1024 the list becomes the sidebar page/drawer,
+at 1440 the sidebar and thread stand beside each other; 1920 keeps bubbles
+at their reading measure. The open conversation carries identity in its
+head; outgoing bubbles use the app tint, notes their own note tone.
+
+The thread is a bounded `Canvas height="fill"` drawing: `Avatar` and `Text`
+in incoming/outgoing bubbles, quiet event rows ("Mira hat übernommen"), a
+day divider, and a `Notice tone="note"` in chronological place, explicitly
+labelled internal with who and when. A composer slot stays below the
+scrolling history; the demo uses a full-width `Input multiline rows={1}`
+with an accessible label/placeholder and a bottom-aligned `Button` in its
+`end`. One line separates it from history; no visible field label or separate
+action bar adds height. Sending is the open thread's deed.
+
+- Gap: v2 has no `Thread`, `Message`/bubble, `VirtualFeed` or `Composer`.
+  This recipe draws those shapes only inside `Canvas`; it does not invent
+  library props. It renders a bounded history, not an unbounded feed.
+- The history's reverse scroll container starts at the bottom in server
+  markup too, while the DOM stays oldest first. A `ResizeObserver` keeps
+  it pinned as entries arrive or resize, unless the reader scrolled up;
+  then it preserves that text's position. Returning to the bottom resumes
+  following. The observer and scroll listener are cleaned up on unmount.
+- Replies are an in-memory demo with fixed example times. An application
+  supplies its authorized entries and composer, commits through its service,
+  and keeps a failed send visible with its draft and a retry path.
+
 - The list scrolls on its own between the filters and the foot; it is
   made once, so a new count or a new group keeps its rows and its scroll.
 - On the phone the list with its search is the page and "Neuer Chat"
   floats (`Workspace` `primary`); a conversation that opens is the page in
-  its place, and its way back returns to the list.
+  its place, and its way back returns to the list. The open thread hides the
+  create FAB. Its Canvas-owned head puts back and avatar/name (and any thread
+  deeds in the `Bar end`) in one 44 px phone bar, without `Pane back` above it.
 
 ## list-detail.tsx: a list beside the open entry
 
@@ -366,6 +397,9 @@ answers with a toast with `status` `ok` or `bad`.
   the menu closes while the question asks.
 - The open state of the dialog lives in the screen (`open`,
   `onOpenChange`).
+- One primary path. Form-changing alternatives go into a `Choice` at the
+  top; alternatives using the same fields go into a quiet footer `Menu`.
+  Never tabs inside a dialog ([Dialog details](primitives.md#overlays-dialog-menu-popover-toast)).
 
 ## start.tsx: the first start of an app without data
 

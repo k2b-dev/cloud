@@ -372,9 +372,8 @@ accessible name and tooltip.
 One short hint line under a **nav entry** is allowed where its domain
 needs it, such as "Dokumente, die wir schreiben"; never a description
 paragraph. In the mockup it is a quiet 12px/16px second line of that entry.
-Port with `NavItem hint` from the release after #5059; the current type
-has no `hint` prop. Group-level description lines and worded group actions
-stay forbidden.
+Port with `NavItem hint`, also on a folding entry. Group-level description
+lines and worded group actions stay forbidden.
 
 A fold starts open while one of its descendants is current, at any depth,
 including in server markup. Show that in a mockup with the active child
