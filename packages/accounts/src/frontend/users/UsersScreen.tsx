@@ -150,8 +150,10 @@ export default function UsersScreen(props: UsersScreenProps) {
       return { source: params, entries: body.accounts, total: body.pagination.total, now: new Date().toISOString() };
     },
   });
-  // the old rows stay, with the status row's loading mark, until the new ones come; a failed load shows Failed
+  // the server's rows are the first picture; a later load (filter, page, refetch) shows placeholders in the shape of the
+  // rows it replaces, so nothing moves when they come (#5101); a failed load shows Failed
   const entries = () => (accounts.error() ? null : (accounts.data()?.entries ?? null));
+  const placeholders = () => (accounts.refreshing() ? { rows: Math.max(entries()?.length ?? 0, 1), lines: 2 as const } : undefined);
   const total = () => accounts.data()?.total ?? props.total;
   const now = () => new Date(accounts.data()?.now ?? props.now);
   const refreshing = () => accounts.refreshing() || accounts.loading();
@@ -405,6 +407,7 @@ export default function UsersScreen(props: UsersScreenProps) {
           <Table
             label={t().accounts}
             rows={rows()}
+            loading={placeholders()}
             rowKey={(row) => row.key}
             sticky
             group={grouped() ? groupOf : undefined}
