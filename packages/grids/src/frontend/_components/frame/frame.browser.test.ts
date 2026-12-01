@@ -1097,7 +1097,9 @@ describe("the home of a base with 1,000 tables stays bounded", () => {
       await shoot(tab, "grids-home-huge-middle-light-1440");
       // page by page to the end: the last page shows the 88 that are left, and the row of "N weitere" goes
       for (let rest = 888; rest > 0; rest -= 100) {
-        await more(tab).filter({ hasText: `${rest} weitere` }).click();
+        await more(tab)
+          .filter({ hasText: `${rest} weitere` })
+          .click();
         if (rest <= 100) await more(tab).waitFor({ state: "detached" });
       }
       expect(await tab.locator("[data-k2-canvas] tbody[data-group=table] tr:not(.gp-grp)").count()).toBe(1000);
