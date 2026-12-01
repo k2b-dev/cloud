@@ -637,7 +637,8 @@ describe(`Spaces task tray in ${browserName}`, () => {
         route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Try again" }) }),
       );
       const box = page.getByRole("checkbox", { name: "Als erledigt markieren: Vertrag Stadtwerke gegenzeichnen" });
-      await box.check();
+      // The immediate refusal can restore the box before check() verifies its post-click checked state.
+      await box.click();
       const failure = page.locator('[data-k2-part="Toast"] [data-type="error"]');
       await failure.waitFor();
       expect(await box.isChecked()).toBe(false);
