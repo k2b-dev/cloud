@@ -41,6 +41,7 @@ const setup = () => {
     memoryLearningEnabled: true,
     suggestNextMessage: true,
     selection: { class: "thorough" },
+    about: { name: "", role: "", answerStyle: null },
     updatedAt: at,
   });
   spyOn(aiModelAccess, "assertAllowed").mockResolvedValue();
@@ -113,6 +114,7 @@ test.each([
       memoryLearningEnabled: true,
       suggestNextMessage: true,
       selection: personal,
+      about: { name: "", role: "", answerStyle: null },
       updatedAt: at,
     });
     const prepared = await prepareAiChatTurn({

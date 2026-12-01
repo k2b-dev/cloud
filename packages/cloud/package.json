@@ -151,6 +151,7 @@
     "./ai/testing": "./src/ai/testing.ts",
     "./ai/tools": "./src/ai/runtime-tools.ts",
     "./ai/ui": "./src/ai/ui.tsx",
+    "./ai/v2": "./src/ai/v2.ts",
     "./account/ui": "./src/account/ui.ts",
     "./access/members": "./src/access/access-members.ts",
     "./access/ui": "./src/access/ui.ts",
