@@ -212,6 +212,7 @@ test("dragged narrow, the sidebar snaps shut; dragged out again, it opens at lea
     await drag(page, -160);
     await side.waitFor({ state: "hidden" });
     expect(await workspace.getAttribute("data-collapsed")).toBe("");
+    await settled(page);
     // shut, the seam stays at the start of the workspace, inside its card, says so, and draws no second line there
     const seen = await page.evaluate((selector) => {
       const grip = document.querySelector(selector)!;
