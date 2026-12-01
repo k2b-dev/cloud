@@ -5,7 +5,7 @@ section: Platform services
 order: 537
 description: Use the installation's shared RSQL connection for app-owned SQLite databases.
 tags: [storage, sqlite, rsql, services]
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 # Application databases
@@ -58,6 +58,23 @@ Quotas must be positive safe integers. Query timeouts must fit the connection's
 statement deadline. Namespaces use WAL, foreign keys and a busy timeout of at
 most five seconds. Removing an absent database returns RSQL's 404 result and
 also clears its placement; other failures retain placement for recovery.
+
+`connection.objects(prefix, { after, limit })` lists this application's object
+keys that start with `prefix`, one page at a time. The listing reads placement,
+not RSQL, so it costs one Postgres statement and contacts no RSQL server.
+
+- The prefix is literal text: `%`, `_` and other characters have no wildcard
+  meaning. An empty prefix throws a `TypeError`.
+- Keys come in byte order of their UTF-8 text, the same under every database
+  collation. Pass the last key of a page as `after` to read the next page; an
+  empty page ends the listing.
+- `limit` defaults to 100 and is clamped to 1 through 1000.
+- Placement exists from the start of `create()`, or of `duplicate()` for its
+  target, until a successful `remove()`.
+  The listing therefore also names an object whose creation was interrupted or
+  whose removal failed, so a cleanup that removes every listed object leaves no
+  database behind.
+- A failed placement read throws `RsqlTransportError` with `rsql_unavailable`.
 
 The returned database exposes the RSQL namespace's `query`, `tables`, `table`,
 `changelog` and `overview` APIs. Methods return `RsqlResult<T>`; check
