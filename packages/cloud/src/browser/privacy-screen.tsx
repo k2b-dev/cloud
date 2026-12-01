@@ -298,7 +298,14 @@ export const installPrivacyScreen = (options: PrivacyScreenOptions): (() => void
     const holes: string[] = [];
     for (const island of sharpIslands()) {
       const box = island.getBoundingClientRect();
-      if (box.width > 0 && box.height > 0) holes.push(`M${box.left} ${box.top}h${box.width}v${box.height}h${-box.width}Z`);
+      if (box.width === 0 || box.height === 0) continue;
+      // the hole follows the island's rounded corners, so a card's corners never show the page behind them
+      const r = Math.min(Number.parseFloat(getComputedStyle(island).borderTopLeftRadius) || 0, box.width / 2, box.height / 2);
+      holes.push(
+        r > 0
+          ? `M${box.left + r} ${box.top}h${box.width - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${box.height - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${2 * r - box.width}a${r} ${r} 0 0 1 ${-r} ${-r}v${2 * r - box.height}a${r} ${r} 0 0 1 ${r} ${-r}Z`
+          : `M${box.left} ${box.top}h${box.width}v${box.height}h${-box.width}Z`,
+      );
     }
     if (holes.length === 0) veil.style.removeProperty("clip-path");
     // The outer edge lies far beyond any screen, so a growing window never shows past it; only the holes follow.

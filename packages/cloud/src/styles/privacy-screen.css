@@ -61,7 +61,10 @@
   padding: 24px 24px 20px;
   border-radius: var(--k2-r-overlay);
   background: var(--k2-surface);
-  box-shadow: var(--k2-float-large);
+  /* the edge of a v2 card: in dark the float alone would melt into the dark wash */
+  box-shadow:
+    0 0 0 1px var(--k2-card-edge),
+    var(--k2-float-large);
   color: var(--k2-text-2);
   text-align: center;
   transform: translate(-50%, -50%);
@@ -76,6 +79,7 @@
 /* A mouse movement, a scroll, or a right click lights the hint up: the way back is a click or a key. */
 .cloud-privacy-hint[data-wake] {
   box-shadow:
+    0 0 0 1px var(--k2-card-edge),
     var(--k2-float-large),
     0 0 0 3px var(--k2-blue-ring);
 }
