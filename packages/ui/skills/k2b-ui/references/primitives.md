@@ -415,8 +415,12 @@ clear line (`--k2-hairline`) only separates two things: a head and its
 content, a list and its detail, one section and the next. `ListGroup`
 (`label`, `count`) stands between rows of one long list in parts of one
 kind ("Heute 20", "Personen 14"): a head in the row's type with its count
-quiet beside it, the clear line and 16 px of air above it, no line under it
-(rule 9). Parts read on their own are `Section`s. A `Row`:
+quiet beside it, the clear line and no line under it. The current CSS has
+16/6 padding around its 20 px line plus a 1 px border (43 px); the first
+head is 38 px, with 12 px top padding and no border. It has no fixed-height
+or action prop. Mockups keep heads at 43 px with quiet text-link actions
+only and measure text-edge ratios (look rule 6); name these port gaps.
+Parts read on their own are `Section`s. A `Row`:
 
 - `lines`: 1–3 texts. 1 line 40 px, 2 lines 52 px (second quiet), 3 lines
   72 px (mail: sender, subject, preview).

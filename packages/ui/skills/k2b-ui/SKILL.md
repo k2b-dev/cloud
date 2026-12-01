@@ -121,7 +121,7 @@ place: [primitives](references/primitives.md).
 | You want to show | Use | Recipe |
 | --- | --- | --- |
 | an app's frame: sidebar, head, columns | `Workspace` with `sidebar`, `head`, `primary` | all |
-| the app's sections in the sidebar | `Nav`; fold rare entries per group with `items`, unique entry names; no group description, `action` icon + tooltip only ([long nav](references/look.md#long-navigation)) | `list-detail.tsx` |
+| the app's sections in the sidebar | `Nav`; fold rare entries with `items`, unique names; one short entry hint allowed from the release after #5059; no group description, `action` icon + tooltip only ([long nav](references/look.md#long-navigation)) | `list-detail.tsx` |
 | folders or pages in levels: in the sidebar; as rows (a folder's content) | a `Nav` group with `tree` (`load`, `loadMore` for what opens); `Table` with `rowKey` and `tree` | `tree.tsx` |
 | the app's own rows in the sidebar (conversations), the phone's page | `Nav` `list` with `phone: "page"`, `search` and `primary` | `conversations.tsx` |
 | views of the page, or areas of a record | `Tabs` in the head `Bar` or `Pane head`; link tabs use `href` + `endIcon` (normally `arrow-up-right`, choose another if that means something else). Group/divider pattern and gap: [primitives](references/primitives.md) | `mail.tsx`, `record.tsx` |
@@ -204,9 +204,10 @@ place: [primitives](references/primitives.md).
 9. **Lines and air give the rhythm, in two steps.** The clear line
    (`--k2-line`) parts regions, sections and groups; the quiet line
    (`--k2-line-subtle`) parts rows; nothing inside one thing (under a section
-   head, inside a group). A group or section head also gets clearly more air
-   above it (16 px against a row's 8) and its own weight. A list's head and
-   its status row are one block with one line under it.
+   head, inside a group). Measure text bottom to next text top: before a group head ≥ 1.5 × the row-to-row gap,
+   after it ≤ 0.75 × (8 px-padded `Row`s and centred 44 px table rows alike; [examples](references/look.md#6-two-line-weights)).
+   Group heads stay 43 px high (the normal one-line `ListGroup` box); only quiet text-link actions, no button or hint inside.
+   Detail sub-heads: 16 px above, 4 below. Hero: 16/12 padding; section sizes follow the [primitive differences](references/look.md#9-dense-not-busy). A list's head and its status row are one block with one line under it.
 
 One primary action per page: the filled `Button variant="primary"` in the
 head, mirrored as `Workspace primary` so the phone shows it. Settings that change stored values save with
