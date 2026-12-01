@@ -440,6 +440,10 @@ export type Tab = {
   icon?: string;
   /** A quiet count after the name: a number in the page's language and in full (12.345, never cut to "9.999+"); words such as "99+" stay as given. */
   count?: number | string;
+  /** A quiet decorative Tabler icon after the name and count, also under More. */
+  endIcon?: string;
+  /** Extra words for assistive technology when `endIcon` carries meaning; appended to the tab's name. */
+  iconLabel?: string;
   /** The tab leads to this page … */
   href?: string;
   /** … opens it in place on a plain click, while the link still opens in a new tab (see `OnNavigate`) … */
@@ -473,6 +477,16 @@ const TabFace = (props: { tab: Tab }) => {
       <Show when={props.tab.count !== undefined}>
         <span class="k2-tab-count">{countIn(props.tab.count ?? "", locale())}</span>
       </Show>
+      <Show when={props.tab.endIcon}>
+        {(name) => (
+          <>
+            <Show when={props.tab.iconLabel}>{(label) => <span class="k2-hidden-text">{`, ${label()}`}</span>}</Show>
+            <span data-end="">
+              <Icon name={name()} />
+            </span>
+          </>
+        )}
+      </Show>
     </>
   );
 };
@@ -483,6 +497,8 @@ const asEntry = (tab: Tab, locale: string): MenuEntry => ({
   icon: tab.icon,
   meta: tab.count === undefined ? undefined : countIn(tab.count, locale),
   href: tab.href,
+  endIcon: tab.endIcon,
+  iconLabel: tab.iconLabel,
   onNavigate: tab.href !== undefined ? tab.onNavigate : undefined,
   onClick: tab.onClick,
   checked: tab.current ? true : undefined,

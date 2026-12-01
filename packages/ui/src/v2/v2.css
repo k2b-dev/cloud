@@ -6696,6 +6696,12 @@
 .k2-ui .k2-tab[aria-current] > .k2-icon {
   color: var(--k2-app-text);
 }
+/* End symbols inherit the label's colour; direct leading icons keep their own colour. */
+.k2-ui :is(.k2-tab, .k2-mi) > [data-end] {
+  display: inline-flex;
+  flex: none;
+  color: inherit;
+}
 .k2-ui .k2-tab:focus-visible {
   outline: none;
   box-shadow: inset 0 -2px 0 var(--k2-blue);
