@@ -5,7 +5,6 @@
 @import "./pwa.css";
 @import "./chat.port.css";
 @import "./project.port.css";
-@import "./apps.port.css";
 @import "./all-chats.port.css";
 @import "./prefs.port.css";
 @source "../**/*.{ts,tsx}";

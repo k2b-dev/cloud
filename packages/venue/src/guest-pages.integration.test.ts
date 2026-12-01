@@ -166,8 +166,8 @@ suite("Venue guest pages load their first view in one bounded read", () => {
         html = await expectStatus(await visit(page), 200, "feedback page");
       });
       expect(tables(statements)).toEqual(GUEST_READS);
-      expect(html.match(/<solid-island[^>]*data-file="GuestFeedback\.island\.tsx"/g)?.length).toBe(1);
-      const props = html.match(/data-file="GuestFeedback\.island\.tsx"><!--ssr-props:(.*?)-->/)?.[1] ?? "";
+      expect(html.match(/<solid-island[^>]*data-file="GuestFeedback\.port\.island\.tsx"/g)?.length).toBe(1);
+      const props = html.match(/data-file="GuestFeedback\.port\.island\.tsx"><!--ssr-props:(.*?)-->/)?.[1] ?? "";
       expect(props.length).toBeGreaterThan(0);
       expect(props.length).toBeLessThan(600);
       expect(html).toMatch(/data-k2-accent=""[^>]*--k2-app:#2563eb/);
@@ -187,7 +187,7 @@ suite("Venue guest pages load their first view in one bounded read", () => {
     await expectStatus(await send("POST", `/api/venue/public/${venue.id}/feedback`, "", { rating: 4, comment: null }), 400, "closed");
     const html = await expectStatus(await send("GET", `/app/venue/public/${venue.id}/feedback`, ""), 200, "closed page");
     expect(html).toContain("Feedback ist gerade geschlossen");
-    expect(html).not.toContain('data-file="GuestFeedback.island.tsx"');
+    expect(html).not.toContain('data-file="GuestFeedback.port.island.tsx"');
     const guest = await expectStatus(await visit(`/app/venue/public/${venue.id}`), 200, "guest page");
     expect(guest).not.toContain(">Bewerten<");
   });

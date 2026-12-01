@@ -60,6 +60,7 @@ const codeVersionSubmissionInput = {
   "manifest.entrypoints[].route.public": "Ob die Route anonyme Besucher ohne Benutzer annimmt.",
   "manifest.entrypoints[].route.page":
     "Ob der Checker einen erreichbaren ctx.page-Aufruf für diese Route gefunden hat; bei älteren Versionen fehlt die Angabe.",
+  "manifest.entrypoints[].route.scripts": "Ob diese Route JavaScript in ihrer isolierten HTML-Seite ausführen darf.",
   "manifest.entrypoints[].route.layout": "Seiten dieser Route erscheinen ohne das Cloud-Layout; ohne Angabe erscheinen sie darin.",
   "manifest.entrypoints[].route.audience": "Überspringt die Leseprüfung für Besucher.",
   "manifest.entrypoints[].event": "Geprüfte Ereignisregistrierung für den Ort, dem dieser Code gehört.",
@@ -375,6 +376,15 @@ export const coreCapabilityPresentation: CapabilityPresentationCatalog = {
           description:
             "Listet die Automationen der laufenden Version mit Zeitplan, nächstem und letztem Lauf und nennt, welchen entfernten Zugriff eine Automation braucht.",
           input: { codeId: "Code-ID." },
+        },
+        "code.run.days": {
+          title: "Code-Läufe je Tag zählen",
+          description: "Zählt erfolgreiche und fehlgeschlagene Läufe eines lesbaren Codes je Tag, höchstens 30 Tage bis heute.",
+          input: {
+            codeId: "Code-ID.",
+            days: "Anzahl der Tage bis einschließlich heute, höchstens 30.",
+            timeZone: "IANA-Zeitzone, in der die Tage gezählt werden, etwa Europe/Berlin.",
+          },
         },
         "code.run.count": {
           title: "Eigene Code-Läufe zählen",

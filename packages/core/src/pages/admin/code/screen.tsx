@@ -14,6 +14,7 @@ export const codeLimitSections = (locale: string, keys: readonly string[]): Regi
   const t = codeAdminMessages.resolve([locale]).t;
   const run = [
     "core.code.wall_clock_ms",
+    "core.code.file_bytes",
     "core.code.calls_per_run",
     "core.code.calls_per_second",
     "core.code.concurrency_per_code",
