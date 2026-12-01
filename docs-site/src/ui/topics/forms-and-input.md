@@ -4,7 +4,7 @@ thumbnail: form
 
 # Forms and input
 
-Fields people fill in and send. Every control stands in a `Field` that names it; an error stands at its field, a conflict blocks saving, and each page has one primary button.
+Fields people fill in and send. Every control has a name; a `Field` holds its question and feedback, an error stands at its field, a conflict blocks saving, and each page has one primary button.
 
 Long `Field` and `Setting` labels wrap to at most two lines, including a name without spaces. Longer names end in an ellipsis; the complete label still names the control. String labels supply their own title hint; for inline JSX, pass the plain text as `labelText`. Short labels keep their single 20 px line. In a form bar, `Text` beside a mark in `Inline` ends in an ellipsis on one line; pass the complete name as its `title`.
 
@@ -74,6 +74,8 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 The label accepts inline content, such as a coloured required mark when the form's design calls for one. Pass its plain text as `labelText` for the title hint, available in server markup too. The native label or `aria-labelledby` names the control from the rendered content. Keep it readable as one accessible question; `required` still declares whether the control needs a value.
 
+Omit `label` (or pass `null`) for a control that names itself, such as a consent `Check`: the Field adds only its hint or error below the control, with no empty label line or unnamed group, and keeps the control aligned in a `Field.Row`.
+
 Names one control with a label, a hint or an error, and "optional" or a unit, or one deed at the end of its label line (`action`, such as "Auf Standard zurücksetzen"); `Field.Row` puts fields side by side with label bottoms and control tops aligned even when a label wraps or only one field has a hint or error, and stacks independent fields on the phone. An `action` with `href` leads elsewhere, such as "Passwort vergessen?", and reads as a link in the link colour. An error carries the alert sign before its words.
 
 <Props of="Field Field.Row" />
@@ -93,6 +95,8 @@ Compact buttons keep their 28 px size. Text-entry fields in bars and filter edit
 ### Input
 
 A text field of one line or several (`multiline`), a number, an address or a search. A field of several lines shows `rows` lines at least (3 by default) and grows with its words up to ten lines, then it scrolls. `autofocus` gives the focus to the one field a page is for, such as the code on a page of its own: the server's markup carries it, and a field rendered anew in the browser takes the focus itself without scrolling, unless the person already put it elsewhere. Never in a dialog or beside other content.
+
+Use `align="end"` for an amount with tabular figures at the end of the field, and `end="€"` for a quiet unit beside it; ordinary inputs keep their usual alignment.
 
 <Props of="Input" />
 
@@ -160,6 +164,8 @@ One month of days to pick from, inside a popover or a sheet: the arrows by day a
 
 One thing on or off; `switch` when it acts at once. A `description` says under its words what turning it on does.
 
+A Field's `error` describes the Check, marks its input invalid, and turns the box's border red until the error clears.
+
 <Props of="Check" />
 
 `labelHidden` keeps the label as the accessible name while hiding its words and gap; the Check is as wide as its box, with the same input hit area.
@@ -167,6 +173,8 @@ One thing on or off; `switch` when it acts at once. A `description` says under i
 ### Choice
 
 One choice from a few options, all visible.
+
+A Field's `error` describes each option, marks its input invalid, and turns checkbox and radio borders red until the error clears.
 
 <Props of="Choice" />
 
@@ -200,7 +208,7 @@ Until they ship, use the nearest part and write `// k2b-ui gap: …` at that pla
 
 ### Do
 
-- Put every control in a `Field` with a `label`; side by side in `Field.Row`, which stacks on the phone.
+- Put every control in a `Field`; give it a `label` unless the control names itself, and use `Field.Row` for fields side by side, which stack on the phone.
 - Put an error at its field, and a conflict in a `Notice` that names the deed.
 - End the form with a `Bar` right after the fields: "Abbrechen", then the save.
 - Show `busy` while saving, and `disabled` while saving cannot work.
