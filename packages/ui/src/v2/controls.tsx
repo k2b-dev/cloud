@@ -1620,7 +1620,6 @@ export const DateTimeInput = (props: DateTimeInputProps) => {
     props.onInput?.(joined());
   };
   return (
-    // biome-ignore lint/a11y/useSemanticElements: a fieldset would bring its own frame and legend; the field's label names the group
     <span
       class="k2-dtinput"
       data-k2-part="DateTimeInput"
