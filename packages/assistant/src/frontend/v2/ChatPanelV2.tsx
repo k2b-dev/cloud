@@ -228,7 +228,8 @@ export function ChatPanelContent(props: {
   };
 
   // The unfolded file under its row: its preview, then "Open large" (the tab beside the chat, as a click did before)
-  // and "Download".
+  // and "Download". A mail under Now is a file Gustav wrote (`.eml`), so it opens large too: a draft Gustav made in Mail
+  // is not a result of the chat's snapshot (only a source), so "In Mail öffnen" and "Senden" wait for #4809.
   const Unfolded = (unfolded: { row: ChatPanelRow; file: ChatPanelUnfold }) => (
     <li class="gv-inline" id={unfoldId(unfolded.row.key)} aria-label={t().preview({ name: unfolded.row.title })}>
       <Show when={props.panel.source()}>

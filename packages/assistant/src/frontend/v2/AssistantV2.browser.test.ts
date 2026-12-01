@@ -179,8 +179,19 @@ const WORKING = [
  * `alarms` gives a chat that holds only alarms, one of them missed.
  */
 /** The mail draft Gustav delivered in the fixture's chat, as its file reads. */
-const FIXTURE_DRAFT_TEXT =
-  "To: einkauf@berger-kuechen.example\nSubject: Rückfrage zu Rechnung 2026-118\nContent-Type: text/plain; charset=utf-8\n\nGuten Tag, die Montage ist mit 6 Stunden statt 5 berechnet.\n";
+const FIXTURE_DRAFT_TEXT = [
+  "To: einkauf@berger-kuechen.example",
+  "Subject: Rückfrage zu Rechnung 2026-118",
+  "Content-Type: text/plain; charset=utf-8",
+  "",
+  "Guten Tag Frau Berger,",
+  "",
+  "vielen Dank für Ihre Rechnung 2026-118. Im Angebot vom 3. November waren 5 Montagestunden und keine Anfahrt vorgesehen. Können Sie uns die Abweichung von 123,00 € kurz erläutern?",
+  "",
+  "Viele Grüße",
+  "Mira Solberg",
+  "",
+].join("\n");
 
 const contextOf = (chatId: string, results = false, alarms = false) => ({
   ...(alarms || results ? { wakeups: { limit: 20, paused: false, items: alarms ? [ALARM_NEXT, ALARM_MISSED] : [ALARM_NEXT] } } : {}),
@@ -982,7 +993,7 @@ describe("Assistant on v2", () => {
           await draft.click();
           await sheet
             .getByRole("listitem", { name: "Vorschau von Rückfrage an Berger Küchen" })
-            .getByText("Montage ist mit 6 Stunden")
+            .getByText("Abweichung von 123,00 €", { exact: false })
             .waitFor();
           await shoot(page, `${view.name}-chat-panel-sheet-unfold`);
           await draft.click();
@@ -1079,7 +1090,9 @@ describe("Assistant on v2", () => {
       const unfolded = panel.getByRole("listitem", { name: "Vorschau von Rückfrage an Berger Küchen" });
       expect(await row.getAttribute("aria-controls")).toBe(await unfolded.getAttribute("id"));
       // The preview is the file itself, loaded once the row unfolds: a mail draft reads as a mail.
-      await unfolded.getByText("Montage ist mit 6 Stunden").waitFor();
+      await unfolded.getByText("Abweichung von 123,00 €", { exact: false }).waitFor();
+      // The whole draft stands there, greeting and closing included: what would go out, without opening it large.
+      expect(await unfolded.locator(".gv-mailv__bd").textContent()).toBe(FIXTURE_DRAFT_TEXT.split("\n\n").slice(1).join("\n\n").trim());
       expect(await unfolded.locator(".gv-mailv__f").allTextContents()).toEqual([
         "Aneinkauf@berger-kuechen.example",
         "BetreffRückfrage zu Rechnung 2026-118",
