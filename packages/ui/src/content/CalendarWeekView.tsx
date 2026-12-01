@@ -26,6 +26,7 @@ import {
   dayMinuteAt,
   dayY,
   dayYTerms,
+  isoWeek,
   markerLanes,
   termsCss,
 } from "./calendar-days";
@@ -127,7 +128,7 @@ export const CalendarWeekView = (props: TimeViewProps) => {
   let glideTarget: number | null = null;
   let glideTimer = 0;
   const glideTo = (left: number, top?: number) => {
-    if (!scroller) return;
+    if (!scroller?.clientWidth) return;
     const target = Math.max(0, Math.min(left, scroller.scrollWidth - scroller.clientWidth));
     glideTarget = target;
     window.clearTimeout(glideTimer);
@@ -358,7 +359,7 @@ export const CalendarWeekView = (props: TimeViewProps) => {
     on(
       keys,
       () => {
-        if (!untrack(mounted) || !scroller) return;
+        if (!untrack(mounted) || !scroller?.clientWidth) return;
         if (pendingTarget && loaded(pendingTarget)) {
           positionAt(pendingTarget);
           pendingTarget = null;
@@ -405,10 +406,14 @@ export const CalendarWeekView = (props: TimeViewProps) => {
             measuredWidth = width;
             if (revealed && glideTarget === null) {
               const date = view.anchorKey();
-              // A new date chosen while hidden opens at that week. Otherwise revealing restores the reader's
-              // day and hour, even when a phone's first day is mid-week.
-              if (!reported || (anchor?.date !== date && date !== untrack(visibleKeys).first)) positionAt(date);
-              else if (anchor) {
+              // A command accepted while hidden opens its target. Otherwise keep a loaded day and hour, unless
+              // the host chose a new date, even when a phone's first day is mid-week.
+              if (pendingTarget && loaded(pendingTarget)) {
+                positionAt(pendingTarget);
+                pendingTarget = null;
+              } else if (!reported || !anchor || !loaded(anchor.key) || (anchor.date !== date && date !== untrack(visibleKeys).first)) {
+                positionAt(date);
+              } else {
                 scroller.scrollLeft = leftOf(indexOf(anchor.key)) + anchor.offset;
                 scroller.scrollTop = anchor.top;
                 lastLeft = scroller.scrollLeft;
@@ -453,6 +458,16 @@ export const CalendarWeekView = (props: TimeViewProps) => {
   );
 
   const loaded = (key: string) => key >= view.range().first && key <= view.range().last;
+  const navigateTo = (key: string, top?: number) => {
+    // Accept a loaded navigation while hidden, but defer its placement until the strip can measure its days.
+    if (!scroller?.clientWidth) {
+      glideTarget = null;
+      window.clearTimeout(glideTimer);
+      pendingTarget = key;
+      return;
+    }
+    glideTo(leftOf(columnFor(key, key)), top);
+  };
   const handle: TimeViewHandle = {
     visibleKeys,
     step: (direction) => {
@@ -463,14 +478,14 @@ export const CalendarWeekView = (props: TimeViewProps) => {
       const last = addDayKeys(target, Math.min(6, visibleCount() - 1));
       if (!loaded(target) || !loaded(last)) return false;
       setNightWeek(target);
-      glideTo(leftOf(indexOf(target)));
+      navigateTo(target);
       return true;
     },
     goTo: (key) => {
       if (!loaded(key)) return false;
       setNightWeek(key);
       view.setSelection({ key });
-      glideTo(leftOf(columnFor(key, key)));
+      navigateTo(key);
       return true;
     },
     today: () => {
@@ -478,7 +493,7 @@ export const CalendarWeekView = (props: TimeViewProps) => {
       const week = weekKeysOf(view, today);
       if (!loaded(week[0]!) || !loaded(week[6]!)) return false;
       setNightWeek(today);
-      queueMicrotask(() => glideTo(leftOf(columnFor(today, today)), weekTop(today)));
+      queueMicrotask(() => navigateTo(today, weekTop(today)));
       return true;
     },
     todayDirection: () => {
@@ -1299,15 +1314,6 @@ const WeekColumn = (props: {
       </Show>
     </div>
   );
-};
-
-/** ISO week number of a day key. */
-const isoWeek = (key: string) => {
-  const date = new Date(`${key}T00:00:00Z`);
-  const day = date.getUTCDay() || 7;
-  date.setUTCDate(date.getUTCDate() + 4 - day);
-  const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
-  return Math.ceil(((date.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7);
 };
 
 /** The day at a torn end of a bar, with its month when it lies in another month than the shown week. */

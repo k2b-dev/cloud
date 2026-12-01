@@ -42,6 +42,7 @@ A head stands above the columns only when it adds something: the views of a list
 - They stand in the head `Bar start` beside the actions, or as the `head` of a `Pane`.
 - A tab without room hides whole and joins the menu tab ("Weitere"); its focus moves to the menu tab, never to the page.
 - The open tab stays on the line; it moves up beside the tabs that leave it room. Only where not even it has room does the menu tab stand for it.
+- The 2 px line uses the app's readable ink in each theme, including on the menu tab that stands for the open tab; without an app colour it keeps the default blue.
 
 ### Path
 

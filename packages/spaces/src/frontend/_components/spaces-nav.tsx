@@ -2,7 +2,7 @@ import { openCommand } from "@k2b/cloud/browser/commands";
 import { openGlobalSearch } from "@k2b/cloud/browser/search";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
 import { useLocale } from "@k2b/ui";
-import { type Action, Nav, type NavGroup, type NavItem, useToast } from "@k2b/ui/v2";
+import { type Action, type MenuEntry, Nav, type NavGroup, type NavItem, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, lazy, Show } from "solid-js";
 import { spaceCommandMessages } from "../../commands";
 import { setPinnedSpaceIds } from "../[id]/_components/settings/SpaceSettingsStore";
@@ -128,11 +128,16 @@ const CreateSpaceDialog = lazy(() => import("./CreateSpaceDialog"));
  * The sidebar of every Spaces page, the same entries in the shell's phone menu, and the "New space" dialog. Its main
  * action stands beside its name: the page's own (`primary`, such as a Space's New event), else New task; `null` for none.
  */
-export default function SpacesNav(props: { nav: ReturnType<typeof useSpacesNav>; label?: string; primary?: Action | null }) {
+export default function SpacesNav(props: {
+  nav: ReturnType<typeof useSpacesNav>;
+  label?: string;
+  primary?: Action | null;
+  menu?: { label: string; items: readonly MenuEntry[] };
+}) {
   return (
     <>
       {/* The phone bar names the open place, such as the Space, and opens the same entries as the sidebar. */}
-      <V2WorkspaceNavigation label={props.label ?? "Spaces"} groups={props.nav.menuGroups()} />
+      <V2WorkspaceNavigation label={props.label ?? "Spaces"} groups={props.nav.menuGroups()} menu={props.menu} />
       <Nav
         title="Spaces"
         icon="layout-kanban"

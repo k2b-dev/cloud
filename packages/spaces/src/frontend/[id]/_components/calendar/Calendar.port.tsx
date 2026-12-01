@@ -811,7 +811,11 @@ export default function Calendar(props: CalendarProps) {
           onEventCheck={props.canWrite ? (event, checked) => checkItem(event, checked) : undefined}
           commands={spacesCommands()}
           onCommandsChange={setCommands}
-          controller={setController}
+          controller={(next) => {
+            setController(next);
+            props.controller?.(next);
+          }}
+          shortcutsButton={false}
           withWeekNumbers
           // The page names the view in its own menu ("Month ▾") beside the filters, as the approved mockup v7 draws it.
           viewSwitcher={false}

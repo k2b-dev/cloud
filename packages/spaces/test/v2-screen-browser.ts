@@ -76,17 +76,17 @@ export const createScreenBrowser = (entry: string) => {
   const stop = async () => {
     await browser?.close();
   };
-  const document = (locale: string, state: string) =>
+  const document = (locale: string, state: string, pageMenu: boolean) =>
     `<!doctype html><html lang="${locale}" class="light" data-state="${state}"><head><meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${ORIGIN}/tabler-icons.css">` +
     `<style>${css}</style><style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
-    `<body class="k2b-ui k2-ui"><div id="root"></div><script type="module" src="/harness.js"></script></body></html>`;
+    `<body class="k2b-ui k2-ui"${pageMenu ? " data-k2-host-menu" : ""}><div id="root"></div><script type="module" src="/harness.js"></script></body></html>`;
 
   /** Opens an address; `pages` are the paths the harness answers as a page, `api` answers everything under `/api/`. */
   const open = async (
     view: View,
     address: string,
-    options: { pages: string[]; api?: Api; locale?: string; state?: string; now?: string },
+    options: { pages: string[]; api?: Api; locale?: string; state?: string; now?: string; pageMenu?: boolean },
   ) => {
     const context: BrowserContext = await browser.newContext({
       viewport: { width: view.width, height: view.height },
@@ -114,7 +114,10 @@ export const createScreenBrowser = (entry: string) => {
       const url = new URL(route.request().url());
       if (options.pages.includes(url.pathname)) {
         visited.push(`${url.pathname}${url.search}`);
-        return route.fulfill({ contentType: "text/html; charset=utf-8", body: document(options.locale ?? "en", options.state ?? "") });
+        return route.fulfill({
+          contentType: "text/html; charset=utf-8",
+          body: document(options.locale ?? "en", options.state ?? "", options.pageMenu ?? false),
+        });
       }
       if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
       if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
