@@ -35,6 +35,14 @@ export function Demo() {
             <Check label="Benachrichtigen" />
             <span>Weitere Angaben</span>
           </Field.Row>
+          <Field.Row>
+            <Input label="Kontaktverlauf" />
+          </Field.Row>
+          <Field.Row>
+            <Check label="Benachrichtigen" />
+            <span>Weitere Angaben</span>
+          </Field.Row>
+          <Field.Row>{null}</Field.Row>
         </Section>
       </Pane>
     </Workspace>

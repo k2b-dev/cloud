@@ -92,7 +92,8 @@ for (const width of [1024, 390]) {
           content: `.k2-ui .k2-frow { grid-template-rows: none; gap: 12px; }
             .k2-ui .k2-frow > * { grid-row: auto; }
             .k2-ui .k2-frow > .k2-field { grid-template-rows: minmax(20px, auto) auto auto; }
-            .k2-ui .k2-frow > .k2-field > .k2-field-label { align-self: center; }`,
+            .k2-ui .k2-frow > .k2-field > .k2-field-label { align-self: center; }
+            .k2-ui .k2-frow > .k2-field > .k2-field-action { align-self: auto; }`,
         });
         const before = await read(page);
         await legacy.evaluate((element) => element.parentNode?.removeChild(element));

@@ -5404,11 +5404,14 @@
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(20px, auto) auto auto;
-  column-gap: 12px;
-  row-gap: 4px;
+  gap: 12px;
   padding: 0 var(--k2-edge);
   min-width: 0;
+}
+/* Empty rows and rows of standalone controls keep their own height. */
+.k2-ui .k2-frow:where(:has(> .k2-field)) {
+  grid-template-rows: minmax(20px, auto) auto auto;
+  row-gap: 4px;
 }
 /* Every child keeps one column and the full height; only Fields share the inner tracks. */
 .k2-ui .k2-frow > * {
