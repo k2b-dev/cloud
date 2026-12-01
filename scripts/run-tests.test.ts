@@ -558,8 +558,15 @@ test("a suite well above its weight is named, so the weights are refreshed befor
   expect(suiteTimeNotice("@k2b/ui rest", 1000.2, 692.6)).toBe(
     "::warning title=Test suite above its weight::@k2b/ui rest took 1000.2 s, 1.44x its 692.6 s in scripts/test-weights.json; refresh it with `bun scripts/test-weights.ts --run <id>` or split it",
   );
-  // a suite without its own measurement counts as the median; that is no drift of a weight
-  expect(suiteTimeNotice("new suite", 1000, undefined)).toBeUndefined();
+});
+
+test("an unmeasured heavy suite is named against the median estimate used to plan its shard", () => {
+  const table = { small: 8, median: 11.6, large: 30 };
+  const estimate = suiteWeight("new flow", table);
+  expect(suiteTimeNotice("new flow", 13, estimate, false)).toBeUndefined();
+  expect(suiteTimeNotice("new flow", 352.8, estimate, false)).toBe(
+    "::warning title=Test suite above its weight::new flow took 352.8 s, 30.41x the 11.6 s median estimate for this unmeasured suite; refresh it with `bun scripts/test-weights.ts --run <id>` or split it",
+  );
 });
 
 test("a shard's time asks for fresh weights before it fails", () => {
