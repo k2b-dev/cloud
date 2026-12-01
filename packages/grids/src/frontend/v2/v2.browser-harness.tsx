@@ -28,6 +28,20 @@ const stored = [WERKSTATT_BASE, EMPTY_BASE].find((base) => base.id === baseId);
 const base = stored && params.get("as") === "read" ? { ...stored, permission: "read" as const } : stored;
 const settingsTab = tableId === "einstellungen" ? BASE_SETTINGS_TABS.find((tab) => tab === (area ?? "allgemein")) : undefined;
 const config = baseId === WERKSTATT.id ? TABLE_CONFIGS[tableId ?? ""] : undefined;
+// Worst-case values enter through the screens' data boundary, only in this test harness.
+const worst = params.get("variant") === "worst";
+const names = ["Aleksandra Wiśniewska-Kowalczyk", "ZweiradwerkstattBodenseeErsatzteilversorgung", "李明 🚲", "J"];
+const detail = area ? invoiceDetail(area) : undefined;
+const record =
+  detail && worst
+    ? {
+        ...detail,
+        invoice: { ...detail.invoice, customer: { ...detail.invoice.customer, name: names[0]! } },
+        zustaendig: [{ kind: "account" as const }, { kind: "group" as const, name: "Ersatzteilversorgung und Werkstattkoordination" }],
+        lines: detail.lines.map((line, index) => ({ ...line, bezeichnung: names[index % names.length]! })),
+        history: detail.history.map((entry) => ({ ...entry, who: { ...entry.who, name: names[0]! } })),
+      }
+    : detail;
 
 render(
   () => (
@@ -35,10 +49,13 @@ render(
       {area === undefined && config && tableId === "rechnungen" ? (
         (() => {
           const state = invoiceQuery("de").parse(params).state;
-          return <TableScreen base={WERKSTATT} config={config} views={INVOICE_VIEWS} state={state} page={invoicePage(state)} />;
+          const page = invoicePage(state);
+          if (worst)
+            page.rows = page.rows.map((row, index) => ({ ...row, customer: { ...row.customer, name: names[index % names.length]! } }));
+          return <TableScreen base={WERKSTATT} config={config} views={INVOICE_VIEWS} state={state} page={page} />;
         })()
-      ) : area !== undefined && area !== "konfiguration" && config && invoiceDetail(area) ? (
-        <RecordScreen base={WERKSTATT} config={config} detail={invoiceDetail(area)!} neighbours={neighboursOf(area)} />
+      ) : area !== undefined && area !== "konfiguration" && config && record ? (
+        <RecordScreen base={WERKSTATT} config={config} detail={record} neighbours={neighboursOf(area)} />
       ) : !baseId ? (
         <FirstStart />
       ) : base && !tableId ? (

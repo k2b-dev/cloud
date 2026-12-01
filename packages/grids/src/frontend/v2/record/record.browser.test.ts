@@ -1,7 +1,18 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { launchHookMs, settled } from "../../../../../ui/test/browser";
-import { axeViolations, buildV2Browser, expectClean, openV2, phone, shoot, startV2Browser, stopV2Browser, v2BuildMs, wide } from "../v2.browser-fixture";
+import {
+  axeViolations,
+  buildV2Browser,
+  expectClean,
+  openV2,
+  phone,
+  shoot,
+  startV2Browser,
+  stopV2Browser,
+  v2BuildMs,
+  wide,
+} from "../v2.browser-fixture";
 
 // A record of Grids v2 (mockup cloud-dev/grids-v2-neu v19, part 5, approved), in a real browser inside the Cloud
 // shell: the flat field list with the compact list editor, computed sums that follow the rows, a missing value as a
@@ -20,6 +31,21 @@ const bar = (tab: Page) => tab.getByRole("region", { name: "Ungespeicherte Ände
 const cell = (tab: Page, column: string, row: number) => tab.getByRole("textbox", { name: `${column}, Zeile ${row}`, exact: true });
 
 describe("Datensatz", () => {
+  test("long names, missing people and mixed scripts keep the record and its rows inside the screen", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await openV2(view, `${MIA}?variant=worst`);
+      try {
+        await expectClean(tab);
+        expect(await axeViolations(tab)).toEqual([]);
+        expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await shoot(tab, `record-worst-light-${view.name}`);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 120_000);
+
   test("keeps the v2 rules and axe at 1440 and 390 px", async () => {
     for (const view of [wide, phone]) {
       const { context, tab, errors } = await openV2(view, MIA);

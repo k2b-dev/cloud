@@ -1,7 +1,18 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { launchHookMs, settled } from "../../../../../ui/test/browser";
-import { axeViolations, buildV2Browser, expectClean, openV2, phone, shoot, startV2Browser, stopV2Browser, v2BuildMs, wide } from "../v2.browser-fixture";
+import {
+  axeViolations,
+  buildV2Browser,
+  expectClean,
+  openV2,
+  phone,
+  shoot,
+  startV2Browser,
+  stopV2Browser,
+  v2BuildMs,
+  wide,
+} from "../v2.browser-fixture";
 
 // A table's view on Grids v2 (mockup cloud-dev/grids-v2-neu v19, part 1), in a real browser inside the Cloud shell:
 // the records in their groups with the groups' sums, the order and the filters in the address, a box to select,
@@ -17,6 +28,22 @@ const words = async (locator: { innerText: () => Promise<string> }) => (await lo
 const table = (tab: Page) => tab.locator("table.gv-tbl");
 
 describe("Tabelle", () => {
+  test("long, unbreakable, non-Latin and one-letter names keep the table inside the screen", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await openV2(view, `${ALLE}&variant=worst`);
+      try {
+        await expectClean(tab);
+        expect(await axeViolations(tab)).toEqual([]);
+        expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        expect(await table(tab).locator("tbody tr:not(.gv-grp, .gv-more)").count()).toBe(100);
+        await shoot(tab, `table-worst-light-${view.name}`);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 120_000);
+
   test("keeps the v2 rules and axe at 1440 and 390 px", async () => {
     for (const view of [wide, phone]) {
       const { context, tab, errors } = await openV2(view, ALLE);
