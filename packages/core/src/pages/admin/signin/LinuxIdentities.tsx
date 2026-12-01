@@ -408,7 +408,8 @@ export function LinuxContent(props: { linux: Linux }) {
                     row: (row) => `${t().select}: ${row.uid}`,
                   }
             }
-            loading={linux.loading() ? { rows: rows().length, lines: 1 } : false}
+            // The Linux overview endpoint pages 50 accounts (POSIX_PAGE_SIZE); an empty filter still reserves its next result.
+            loading={linux.loading() ? { rows: rows().length || 50, lines: 2 } : false}
             empty={{
               icon: "users",
               text: scope() === "ready" ? t().emptyReady : t().empty,

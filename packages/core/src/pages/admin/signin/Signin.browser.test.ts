@@ -95,3 +95,26 @@ test("the filter bar keeps the list in the address and loads it in place", async
   expect(fixture.linuxRequests.some((request) => request.startsWith("GET") && request.includes("scope=all"))).toBe(true);
   expect(errors).toEqual([]);
 }, 30_000);
+
+test("changing an empty Linux inventory filter reserves result rows while its read is pending", async () => {
+  await goto("/admin/signin/linux?state=empty");
+  expect(fixture.linuxRequests).toEqual([]);
+  let release = async () => {};
+  await page.route("**/api/admin/core/linux-identities?*", (route) => {
+    release = () => route.continue();
+  });
+  try {
+    await page
+      .getByRole("button", { name: /Show accounts/ })
+      .first()
+      .click();
+    await page.getByRole("option", { name: "Show all accounts" }).click();
+    const table = page.locator('table[aria-busy="true"]');
+    await table.waitFor();
+    expect(await table.locator("tbody tr[data-loading]").count()).toBeGreaterThan(0);
+  } finally {
+    await release();
+  }
+  await page.waitForFunction(() => document.querySelector('table[aria-busy="true"]') === null);
+  expect(errors).toEqual([]);
+}, 30_000);
