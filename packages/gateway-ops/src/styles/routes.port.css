@@ -1,0 +1,481 @@
+/* MOCKUP PORT: cloud-dev/v2-gwops-rest v7, screen 06-routes (source: the mockup's v3 HTML, which the v7 images show
+   unchanged). The mockup's CSS (taste.css and the routes' parts) ported nearly 1:1. Values map to @k2b/ui v2 tokens
+   where one exists; numbers without a token keep the mockup's value. It reads tokens only and never names a v2 class.
+   Scope: `.gw-ro`, inside the routes' Canvas.
+
+   Token map: n950/n900 → --k2-text, n800 → --k2-n800, n700 → --k2-muted, n600 → --k2-n600, n500 → --k2-n500,
+   n400 → --k2-n400, n100 → --k2-n100, hair → --k2-line-subtle, line → --k2-line, bad → --k2-bad-dot,
+   bad-ink → --k2-bad, warn → --k2-warn-dot, warn-ink → --k2-warn-ink, ink → --k2-app-text, #fff → --k2-surface,
+   mono → --k2-font-mono. */
+
+.gw-ro {
+  container: gw-ro / inline-size;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.gw-ro :where(h2, p, ul, dl, dd) {
+  margin: 0;
+  padding: 0;
+}
+.gw-ro :where(ul) {
+  list-style: none;
+}
+.gw-ro :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.gw-ro :where(a):focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+  border-radius: var(--k2-r-mark);
+}
+.gw-ro .gw-mono {
+  font-family: var(--k2-font-mono);
+  font-size: 12px;
+}
+.gw-ro .gw-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--k2-n400);
+  display: inline-block;
+  flex: none;
+}
+.gw-ro .gw-dot[data-tone="bad"] {
+  background: var(--k2-bad-dot);
+}
+.gw-ro .gw-dot[data-tone="warn"] {
+  background: var(--k2-warn-dot);
+}
+.gw-ro .gw-mark {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 13px;
+  flex: none;
+  color: color-mix(in srgb, var(--gw-c, var(--k2-n500)) 88%, var(--k2-ink-mix));
+  background: color-mix(in srgb, var(--gw-c, var(--k2-n500)) 13%, var(--k2-surface));
+}
+.gw-ro .gw-mark[data-size="28"] {
+  width: 28px;
+  height: 28px;
+  font-size: 16px;
+  border-radius: 8px;
+}
+
+/* ── hero band (look rule 1) ── */
+.gw-ro-band {
+  position: relative;
+  padding: 18px 24px 14px;
+  border-bottom: 1px solid var(--k2-line);
+}
+/* the new read at the end of the first content line */
+.gw-ro-refresh {
+  position: absolute;
+  top: 12px;
+  right: 24px;
+}
+.gw-ro-band .gw-ro-kfig {
+  margin-right: 48px;
+}
+.gw-ro-hrow {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+}
+.gw-ro-hfig {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: none;
+}
+.gw-ro-hero {
+  font-size: 30px;
+  line-height: 34px;
+  font-weight: 600;
+  color: var(--k2-app-text);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+.gw-ro-what {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--k2-text);
+  margin-top: 2px;
+}
+.gw-ro-hmeta {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--k2-n500);
+}
+.gw-ro-trend {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 160px;
+  max-width: 420px;
+}
+.gw-ro-bars {
+  display: block;
+  width: 100%;
+  height: 56px;
+}
+.gw-ro-bars rect {
+  fill: color-mix(in srgb, var(--k2-n500) 32%, var(--k2-surface));
+}
+.gw-ro-bars rect[data-now] {
+  fill: var(--k2-n600);
+}
+.gw-ro-bars rect[data-errors] {
+  fill: var(--k2-bad-dot);
+}
+.gw-ro-tcap {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--k2-n500);
+  font-variant-numeric: tabular-nums;
+}
+.gw-ro-tcap em {
+  font-style: normal;
+  color: var(--k2-bad);
+}
+.gw-ro-kfig {
+  margin-left: auto;
+}
+.gw-ro-exc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--k2-line-subtle);
+  font-size: 13px;
+}
+.gw-ro-exc > li {
+  min-width: 0;
+  max-width: 100%;
+}
+.gw-ro-exc > li > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--k2-n800);
+  max-width: 100%;
+  min-width: 0;
+}
+.gw-ro-exc b {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.gw-ro-exc [data-tone="bad"] b {
+  color: var(--k2-bad);
+}
+.gw-ro-exc [data-tone="warn"] b {
+  color: var(--k2-warn-ink);
+}
+.gw-ro-who {
+  color: var(--k2-n500);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── the table beside the requests by app ── */
+.gw-ro-cols {
+  display: flex;
+}
+.gw-ro-main {
+  flex: 1;
+  min-width: 0;
+}
+.gw-ro-side {
+  width: 360px;
+  flex: none;
+  border-left: 1px solid var(--k2-line);
+  padding: 16px 20px 12px;
+}
+/* the list's own filter above the table: its count, and a search over prefix and app */
+.gw-ro-listhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 24px;
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+.gw-ro-search {
+  width: 280px;
+  max-width: 60%;
+}
+.gw-ro-tbl {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+.gw-ro-tbl th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--k2-n50);
+  text-align: left;
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--k2-n500);
+  height: 34px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--k2-line);
+  white-space: nowrap;
+}
+.gw-ro-tbl td {
+  height: 44px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--k2-n800);
+}
+.gw-ro-tbl td + td,
+.gw-ro-tbl th + th {
+  box-shadow: inset 1px 0 0 var(--k2-line-subtle);
+}
+.gw-ro-tbl tbody tr:last-child td {
+  border-bottom: 0;
+}
+.gw-ro-tbl td:first-child,
+.gw-ro-tbl th:first-child {
+  padding-left: 24px;
+}
+.gw-ro-tbl td:last-child,
+.gw-ro-tbl th:last-child {
+  padding-right: 24px;
+}
+.gw-ro-tbl tbody tr:hover td {
+  background: var(--k2-n50);
+}
+.gw-ro-tbl .gw-ro-col-app {
+  width: 32%;
+}
+.gw-ro-tbl .gw-ro-col-num {
+  width: 112px;
+}
+.gw-ro-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.gw-ro-prefix {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gw-ro-prefix:hover {
+  text-decoration: underline;
+}
+.gw-ro-cellnm {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.gw-ro-cellnm > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gw-ro-bad {
+  color: var(--k2-bad);
+  font-weight: 500;
+}
+.gw-ro-none {
+  color: var(--k2-n500);
+}
+.gw-ro-source {
+  padding: 12px 24px 16px;
+  font-size: 12px;
+  color: var(--k2-n500);
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.gw-ro-rows {
+  display: none;
+  flex-direction: column;
+  padding: 0 16px;
+}
+.gw-ro-r {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  border-top: 1px solid var(--k2-line-subtle);
+  padding: 8px 0;
+}
+.gw-ro-rows > li:first-child > .gw-ro-r {
+  border-top: 0;
+}
+.gw-ro-r-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.gw-ro-r-main .gw-mono {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--k2-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gw-ro-r-meta {
+  color: var(--k2-n500);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gw-ro-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--k2-bad);
+  font-weight: 500;
+  flex: none;
+}
+
+/* the requests by app: a share bar each, in the app's colour */
+.gw-ro-cshead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  height: 28px;
+  margin-bottom: 8px;
+}
+.gw-ro-cshead h2 {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.gw-ro-cshead em {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+.gw-ro-shares {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.gw-ro-share {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+}
+.gw-ro-nm2 {
+  width: 132px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  white-space: nowrap;
+  overflow: hidden;
+  color: var(--k2-n800);
+  flex: none;
+}
+.gw-ro-nm2 > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gw-ro-share:hover .gw-ro-nm2 > span:last-child {
+  text-decoration: underline;
+}
+.gw-ro-track {
+  flex: 1;
+  height: 6px;
+  min-width: 0;
+}
+.gw-ro-track rect {
+  fill: var(--k2-n100);
+}
+.gw-ro-track rect[data-fill] {
+  fill: color-mix(in srgb, var(--gw-c, var(--k2-n500)) 45%, var(--k2-surface));
+}
+.gw-ro-n {
+  width: 56px;
+  text-align: right;
+  color: var(--k2-n600);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+
+/* ── widths ── */
+@container gw-ro (max-width: 1180px) {
+  .gw-ro-cols {
+    flex-direction: column;
+  }
+  .gw-ro-side {
+    width: auto;
+    border-left: 0;
+    border-top: 1px solid var(--k2-line);
+    padding: 16px 24px 12px;
+  }
+}
+@container gw-ro (max-width: 600px) {
+  .gw-ro-band {
+    padding: 14px 16px 12px;
+  }
+  .gw-ro-hrow {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+  .gw-ro-trend {
+    max-width: none;
+  }
+  .gw-ro-bars {
+    height: 44px;
+  }
+  .gw-ro-kfig {
+    margin-left: 0;
+    border-top: 1px solid var(--k2-line-subtle);
+    padding-top: 10px;
+  }
+  .gw-ro-exc {
+    flex-direction: column;
+    gap: 8px;
+  }
+  .gw-ro-hide-p {
+    display: none !important;
+  }
+  .gw-ro-rows {
+    display: flex;
+  }
+  .gw-ro-source {
+    padding: 12px 16px 16px;
+  }
+  .gw-ro-refresh {
+    top: 8px;
+    right: 16px;
+  }
+  .gw-ro-band .gw-ro-kfig {
+    margin-right: 0;
+  }
+  .gw-ro-listhead {
+    padding: 8px 16px;
+  }
+  .gw-ro-search {
+    max-width: 70%;
+  }
+}

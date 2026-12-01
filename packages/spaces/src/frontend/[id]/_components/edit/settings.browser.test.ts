@@ -1,0 +1,218 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { resolve } from "node:path";
+import { visibleCount } from "@k2b/ui/v2/testing";
+import { launchHookMs } from "../../../../../../ui/test/browser";
+import { type Api, createScreenBrowser, layoutProblems, phone, type View, wide } from "../../../../../test/v2-screen-browser";
+
+// A Space's settings on v2 in a real browser: one head row with its four tabs, on the phone too.
+const screen = createScreenBrowser(resolve(import.meta.dir, "settings.browser-harness.tsx"));
+beforeAll(screen.start, launchHookMs);
+afterAll(screen.stop);
+
+const TABS = ["General", "Workflow", "Integrations", "Access"];
+const open = (view: View, state = "", address = "/app/spaces/Space1/settings", api?: Api) =>
+  screen.open(view, address, {
+    pages: ["/app/spaces/Space1/settings"],
+    state,
+    api: async (url, route) => (await api?.(url, route)) ?? (url.pathname.endsWith("/wormholes") ? [] : undefined),
+  });
+
+describe("a Space's settings on v2", () => {
+  for (const view of [wide, phone])
+    for (const state of ["", "worst"])
+      test(`${view.name}${state ? " worst case" : ""}: the four tabs stand whole in the one head row and the v2 rules hold`, async () => {
+        const { context, tab } = await open(view, state);
+        try {
+          // The mockup's head row (spaces-v2-mockup v6, frame "settings"): the Space's mark and the page's name, then the
+          // four tabs as links; the phone keeps the tabs and leaves the name to the shell's bar.
+          const head = tab.locator('[data-slot="head"] .sp-shead1').first();
+          const links = head.getByRole("navigation", { name: "Space settings" }).getByRole("link");
+          expect(await links.evaluateAll((all) => all.map((link) => link.textContent?.trim()))).toEqual(TABS);
+          expect(await head.locator('a[aria-current="page"]').textContent()).toBe("General");
+          // the port's two roots carry data-port, so the v2 measurement and rows treat them as ported markup (#4721, #4731)
+          expect(await tab.locator(".sp-set[data-port]").count()).toBe(2);
+          await head.getByRole("heading", { name: "Space settings" }).waitFor({ state: view === phone ? "hidden" : "visible" });
+          // Every tab stands whole on the screen, in the head's one row.
+          const box = await head.boundingBox();
+          for (const name of TABS) {
+            const link = await head.getByRole("link", { name }).boundingBox();
+            expect(link && box && link.width > 0 && link.x >= 0 && link.x + link.width <= view.width && link.y >= box.y).toBe(true);
+          }
+          // The pane carries no head of its own: the tabs are not a second row.
+          expect(await tab.locator('[data-k2-part="Pane"] nav').count()).toBe(0);
+          // On the phone the tabs lead the head, on its text edge.
+          const first = await links.first().boundingBox();
+          if (view === phone) expect(first && box && first.x - box.x <= 24).toBe(true);
+          expect(await layoutProblems(tab)).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+
+  // The Space's colour is one of the Space colours (#4678 `custom={false}`): the row of swatches alone, named by its
+  // field, whole on the screen; no code field and no picker of an own colour. The harness Space keeps an own colour from
+  // before (#22c55e, none of the swatches): no swatch is chosen, nothing is a draft, and a key press picks one as a draft.
+  for (const view of [wide, phone])
+    test(`${view.name}: the Space's colour is the row of its swatches alone, picked by keys as a draft`, async () => {
+      const { context, tab } = await open(view, "", "/app/spaces/Space1/settings?tab=general");
+      try {
+        const list = tab.getByRole("listbox", { name: "Color" });
+        // the field says what the colour marks, as the mockup's hint does
+        expect(await tab.getByText("Marks the Space, its board and its calendar entries.").count()).toBe(1);
+        expect(await visibleCount(list.getByRole("option"))).toBe(10);
+        expect(await tab.getByRole("textbox", { name: "Colour code" }).count()).toBe(0);
+        expect(await tab.getByRole("button", { name: "Pick a colour" }).count()).toBe(0);
+        for (const box of await list.getByRole("option").evaluateAll((all) => all.map((one) => one.getBoundingClientRect().toJSON())))
+          expect(box.left >= 0 && box.right <= view.width).toBe(true);
+        // square swatches with a 7 px radius (#4687, spaces-v2-mockup v7), and the Space's mark in the colour before them
+        // (#4687 `preview`), centred on their row
+        expect(
+          await list
+            .getByRole("option")
+            .first()
+            .evaluate((option) => getComputedStyle(option).borderRadius),
+        ).toBe("7px");
+        const mark = tab.locator('[data-k2-part="ColorInput"] [data-k2-part="Mark"]');
+        const [markBox, firstBox] = [await mark.boundingBox(), await list.getByRole("option").first().boundingBox()];
+        expect(markBox && firstBox && markBox.x + markBox.width <= firstBox.x).toBe(true);
+        expect(markBox && firstBox && Math.abs(markBox.y + markBox.height / 2 - (firstBox.y + firstBox.height / 2)) <= 1).toBe(true);
+        const chosen = list.locator('[role="option"][aria-selected="true"]');
+        expect(await chosen.count()).toBe(0);
+        // nothing to save yet: no unsaved bar (#4654); a picked colour is one change in it
+        const bar = tab.locator('[data-k2-part="UnsavedBar"]');
+        expect(await bar.count()).toBe(0);
+        await list.getByRole("option").first().focus();
+        await tab.keyboard.press("ArrowRight");
+        await tab.keyboard.press("Enter");
+        await bar.getByText("1 change", { exact: true }).waitFor();
+        expect(await bar.getByRole("button", { name: "Save" }).isEnabled()).toBe(true);
+        expect(await chosen.getAttribute("aria-label")).toBe("Colour #6366f1");
+        expect(await layoutProblems(tab)).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  // Unsaved changes of General float in the settings' one UnsavedBar (#4654, the frame's "1 change not saved"): it
+  // comes with the first change, Discard brings the stored values back, Save stores them and the bar goes. Leaving the
+  // page asks once; a tab change asks the settings' own question once, never a second one on top.
+  for (const view of [wide, phone])
+    test(`${view.name}: the unsaved bar counts General's changes, discards and saves them, and asks once before they go`, async () => {
+      const sent: unknown[] = [];
+      const { context, tab } = await open(view, "", "/app/spaces/Space1/settings?tab=general", (url, route) => {
+        if (url.pathname !== "/api/spaces/Space1" || route.request().method() !== "PATCH") return undefined;
+        const body = route.request().postDataJSON() as { name: string; description: string | null; color: string };
+        sent.push(body);
+        return { id: "Space1", icalToken: null, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-11-29T10:00:00.000Z", ...body };
+      });
+      try {
+        const bar = tab.locator('[data-k2-part="UnsavedBar"]');
+        const name = tab.getByRole("textbox", { name: "Name" });
+        expect(await bar.count()).toBe(0);
+        await name.fill("Planning 2027");
+        await bar.getByText("1 change", { exact: true }).waitFor();
+        expect(await layoutProblems(tab)).toEqual([]);
+        // leaving the page with the change asks the browser's question
+        const leaving = () =>
+          tab.evaluate(() => {
+            const event = new Event("beforeunload", { cancelable: true });
+            window.dispatchEvent(event);
+            return event.defaultPrevented;
+          });
+        expect(await leaving()).toBe(true);
+        // another tab asks the settings' question, once
+        await tab.getByRole("link", { name: "Workflow" }).click();
+        const questions = tab.locator('[role="dialog"], [role="alertdialog"]');
+        await questions.first().waitFor();
+        expect(await questions.count()).toBe(1);
+        await questions.getByRole("button", { name: "Cancel" }).click();
+        await questions.first().waitFor({ state: "detached" });
+        // Discard: the stored name again, no bar, nothing to protect
+        await bar.getByRole("button", { name: "Discard" }).click();
+        await bar.waitFor({ state: "detached" });
+        expect(await name.inputValue()).toBe("Planning");
+        expect(await leaving()).toBe(false);
+        // Save: stored, the bar goes
+        await name.fill("Planning 2027");
+        await bar.getByRole("button", { name: "Save" }).click();
+        await bar.waitFor({ state: "detached" });
+        expect(sent).toEqual([{ name: "Planning 2027", description: "Team work", color: "#22c55e" }]);
+        expect(await name.inputValue()).toBe("Planning 2027");
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  // The deeds that cannot be undone stand inside one danger zone (#4679 `DangerZone`) at the end of General, its section
+  // still the address `#danger`: a row with its title, its sentence and its button; the button still asks first.
+  for (const view of [wide, phone])
+    test(`${view.name}: deleting the Space stands inside the danger zone and asks first`, async () => {
+      const { context, tab } = await open(view, "", "/app/spaces/Space1/settings?tab=general#danger");
+      try {
+        const zone = tab.locator("#danger").getByRole("group", { name: "Danger zone" });
+        expect(await zone.getAttribute("data-k2-part")).toBe("DangerZone");
+        // the row names what deleting takes away, as the mockup does
+        const line = "Deletes 41 open and 318 done items, 12 tags, 2 templates, and every comment. This cannot be undone.";
+        expect(await zone.getByText(line).count()).toBe(1);
+        const remove = zone.getByRole("button", { name: "Delete Space" });
+        expect(await remove.count()).toBe(1);
+        expect(await tab.getByRole("button", { name: "Delete Space" }).count()).toBe(1);
+        const [frame, button] = [await zone.boundingBox(), await remove.boundingBox()];
+        expect(frame && button && button.x >= frame.x && button.x + button.width <= frame.x + frame.width).toBe(true);
+        expect(await layoutProblems(tab)).toEqual([]);
+        await remove.click();
+        const question = tab.getByRole("alertdialog").or(tab.getByRole("dialog"));
+        await question
+          .getByText(/Planning/)
+          .first()
+          .waitFor();
+        await question.getByRole("button", { name: "Cancel" }).click();
+        await question.waitFor({ state: "detached" });
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  // Every tab, with a draft where a tab has a form, so its save bar shows: the v2 rules hold, and no two lines stand
+  // close together at one edge (the line under Save stood 8 px under the section's own end line in v5). Until #4642
+  // lets the layout measurement find lines close together, this test finds them itself.
+  for (const view of [wide, phone])
+    for (const id of ["general", "workflow", "integrations", "access"])
+      test(`${view.name} ?tab=${id}: one line at each edge, also with a draft, and the v2 rules hold`, async () => {
+        const { context, tab } = await open(view, "", `/app/spaces/Space1/settings?tab=${id}`);
+        try {
+          if (id === "general") {
+            await tab.getByRole("textbox", { name: "Name" }).fill("Planning 2027");
+            await tab.getByRole("button", { name: "Save" }).waitFor();
+          }
+          const lines = await tab.locator('[data-k2-part="Pane"]').evaluate((pane) => {
+            const found: { y: number; left: number; right: number; what: string }[] = [];
+            for (const element of pane.querySelectorAll<HTMLElement>("*")) {
+              const style = getComputedStyle(element);
+              if (style.display === "none" || style.borderBottomStyle === "none" || Number.parseFloat(style.borderBottomWidth) === 0)
+                continue;
+              const box = element.getBoundingClientRect();
+              if (box.width < 200 || box.height === 0) continue;
+              found.push({
+                y: Math.round(box.bottom),
+                left: box.left,
+                right: box.right,
+                what: `${element.tagName.toLowerCase()}.${element.className}`,
+              });
+            }
+            return found;
+          });
+          const close = lines.flatMap((one, index) =>
+            lines
+              .slice(index + 1)
+              .filter((other) => Math.abs(other.y - one.y) > 0 && Math.abs(other.y - one.y) < 16)
+              .filter((other) => Math.min(one.right, other.right) - Math.max(one.left, other.left) > 100)
+              .map((other) => `${one.what} at ${one.y} and ${other.what} at ${other.y}`),
+          );
+          expect(close).toEqual([]);
+          expect(await layoutProblems(tab)).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+});

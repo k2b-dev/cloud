@@ -1,9 +1,10 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import type { DateContext } from "@k2b/stdlib";
 import { prompts, toast, useLocale } from "@k2b/ui";
-import { Avatar, Band, Bar, Button, Canvas, Chip, Inline, Menu, Notice, Pane, Row, Text, Tiles } from "@k2b/ui/v2";
+import { Avatar, Button, Canvas, Chip, Dialog, Input, Menu, Notice, Pane, Text } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, on, Show } from "solid-js";
 import type { DraftDerivationKind, SenderIdentity } from "../../../contracts";
+import type { ConversationComment } from "../../../service/collaboration";
 import type { MailWorkspaceMessage } from "../../../service/workspace";
 import type { MailboxController } from "../../mail-workspace";
 import MailMessageBody from "../MailMessageBody";
@@ -12,6 +13,7 @@ import { useMailCloudUrl } from "../mail-cloud-id";
 import { deriveReplyRecipients } from "../mail-compose-derivation";
 import { isOutgoingMessage } from "../mail-conversation-history";
 import { type MailRespondIntent, mailConversationMenuItems } from "../mail-conversation-menu";
+import { createMailConversationNotes } from "../mail-conversation-notes";
 import { buildMailConversationTimeline } from "../mail-conversation-timeline";
 import { mailConversationUiMessages } from "../mail-conversation-ui-messages";
 import { createMailMessageDerive } from "../mail-derive-message";
@@ -22,9 +24,12 @@ import { mailReaderMessages } from "../mail-reader-messages";
 import { mailSecurityFindingPresentation } from "../mail-security-finding";
 import { mailSenderIdentityStatusMessages, senderUnavailableDetail } from "../mail-sender-identity-status";
 import { showsConversationSummary } from "../mail-summary-presentation";
+import { type ReaderFact, ReaderFoot, ReaderHead, ReaderMessage, ReaderNote } from "./MailboxPort";
 import { MailDeliveryNoticeV2 } from "./MailDeliveryNoticeV2";
 import { createMailV2Reply, type MailV2Session } from "./MailReplyV2";
 import MailSummaryV2 from "./MailSummaryV2";
+import { copyMailAsText } from "./mail-copy-text-action";
+import { mailV2FileIcon, mailV2FileSize } from "./mail-v2-files";
 import { mailV2MenuEntries } from "./mail-v2-menu";
 import type { MailV2Text } from "./mail-v2-messages";
 import { createMailV2ReaderMenus } from "./mail-v2-reader-menus";
@@ -40,18 +45,6 @@ import { mailV2MessageTime } from "./mail-v2-time";
 const MAIL_V2_FRAME_STYLE =
   'body { font-family: "IBM Plex Sans", system-ui, sans-serif; font-size: 14px; line-height: 22px; color: #27272a; } ' +
   "p { margin: 0 0 8px; } p:last-child { margin-bottom: 0; }";
-
-const attachmentIcon = (contentType: string, name: string): string => {
-  if (contentType === "application/pdf" || name.toLowerCase().endsWith(".pdf")) return "file-type-pdf";
-  if (contentType.startsWith("image/")) return "photo";
-  if (contentType.startsWith("text/")) return "file-text";
-  return "file";
-};
-
-const formatSize = (bytes: number, locale: string): string =>
-  bytes < 1024 * 1024
-    ? `${new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(Math.max(1, Math.round(bytes / 1024)))} KB`
-    : `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(bytes / (1024 * 1024))} MB`;
 
 /** One message of the open conversation: who wrote it, its text in its own sandboxed frame, its attachments. */
 function MessageV2(props: {
@@ -134,6 +127,15 @@ function MessageV2(props: {
       return props.onDerive;
     },
     onSplitMessage: (messageId) => c().splitMessage(messageId),
+    get otherActions() {
+      return [
+        {
+          label: props.text.copyAsText,
+          icon: "ti ti-clipboard-text",
+          action: () => copyMailAsText({ messages: async () => [props.message], text: props.text, dateConfig: props.dateConfig }),
+        },
+      ];
+    },
     // Reply, Reply all and Forward lead, as in v1's message menu (MailMessageCard's response actions).
     get primaryActions() {
       const respond = props.onRespond;
@@ -176,89 +178,93 @@ function MessageV2(props: {
       toast.error(props.text.retry);
     }
   };
+  // what its delivery or the security check says about it, above its text
+  const notices = () =>
+    props.message.delivery || flagged() ? (
+      <>
+        {/* a message the person sent whose delivery needs them: undo, its planned time, or what went wrong */}
+        <Show when={props.message.delivery}>
+          {(delivery) => (
+            <MailDeliveryNoticeV2
+              mailboxId={props.mailboxId}
+              requestUrl={c().requestPath()}
+              delivery={delivery()}
+              canWrite={c().canWrite()}
+              dateConfig={props.dateConfig}
+              text={props.text}
+              onReconcile={() => c().reconcileWorkspace()}
+              onOpenDraft={props.onOpenDraft}
+            />
+          )}
+        </Show>
+        <Show when={flagged()}>
+          {(security) => (
+            <Notice
+              tone={security().risk === "danger" ? "bad" : "warn"}
+              icon={security().risk === "danger" ? "shield-x" : "shield-exclamation"}
+              title={security().verdict === "quarantined" ? t().blockedInReader : t().checkCarefully}
+              actions={[{ label: t().securityHelp, href: "/app/mail/help/mail-security" }]}
+            >
+              {[
+                ...security().findings.map((finding) => mailSecurityFindingPresentation(finding, t()).title),
+                ...(security().linksDisabled ? [t().linksDisabled] : []),
+              ].join(" · ")}
+            </Notice>
+          )}
+        </Show>
+      </>
+    ) : undefined;
   return (
-    <Band label={`${senderName()} · ${when()}`}>
-      <Row
-        avatar={{ name: senderName() }}
-        strong
-        lines={[senderName(), `${route()} · ${when()}`]}
-        meta={outgoing() ? undefined : sender()?.address}
-        end={
-          <>
-            <Show when={props.onReply}>
-              {(reply) => <Button variant="ghost" icon="arrow-back-up" label={props.text.reply} onClick={() => reply()()} />}
-            </Show>
-            <Menu label={menu.label()} items={mailV2MenuEntries(menu.items())} />
-          </>
-        }
-      />
-      {/* a message the person sent whose delivery needs them: undo, its planned time, or what went wrong */}
-      <Show when={props.message.delivery}>
-        {(delivery) => (
-          <MailDeliveryNoticeV2
-            mailboxId={props.mailboxId}
-            requestUrl={c().requestPath()}
-            delivery={delivery()}
-            canWrite={c().canWrite()}
-            dateConfig={props.dateConfig}
-            text={props.text}
-            onReconcile={() => c().reconcileWorkspace()}
-            onOpenDraft={props.onOpenDraft}
-          />
-        )}
-      </Show>
-      <Show when={flagged()}>
-        {(security) => (
-          <Notice
-            tone={security().risk === "danger" ? "bad" : "warn"}
-            icon={security().risk === "danger" ? "shield-x" : "shield-exclamation"}
-            title={security().verdict === "quarantined" ? t().blockedInReader : t().checkCarefully}
-            actions={[{ label: t().securityHelp, href: "/app/mail/help/mail-security" }]}
-          >
-            {[
-              ...security().findings.map((finding) => mailSecurityFindingPresentation(finding, t()).title),
-              ...(security().linksDisabled ? [t().linksDisabled] : []),
-            ].join(" · ")}
-          </Notice>
-        )}
-      </Show>
-      <Show when={format()} fallback={<Text muted>{props.text.bodyLoading}</Text>}>
-        {(bodyFormat) => (
-          <Canvas label={props.text.messageText}>
-            {/* The message's own document draws in its sandboxed frame; it stands on the text edge of the band. */}
-            <div style={{ "padding-inline": "var(--k2-edge)" }}>
-              <MailMessageBody
-                mailboxId={props.mailboxId}
-                messageId={props.message.id}
-                format={bodyFormat()}
-                theme={props.controller.theme()}
-                colors={resolveMessageColors(props.controller.userPreferences().readingFormat, null)}
-                html={props.message.sanitizedHtml}
-                plainText={props.message.plainText}
-                attachments={props.message.attachments}
-                remoteContent={props.message.remoteContent}
-                linksDisabled={linksDisabled()}
-                frameStyle={MAIL_V2_FRAME_STYLE}
-                sharedFontsOrigin={cloudUrl ?? undefined}
-                onSelectionChange={() => undefined}
-              />
-            </div>
-          </Canvas>
-        )}
-      </Show>
-      <Show when={attachments().length > 0 && !linksDisabled()}>
-        <Tiles
-          label={props.text.attachments}
-          items={attachments().map((attachment) => ({
-            icon: attachmentIcon(attachment.contentType, attachment.filename ?? ""),
-            title: attachment.filename?.trim() || props.text.attachments,
-            meta: formatSize(attachment.sizeBytes, locale()),
-            href: attachmentHref(attachment.id),
-          }))}
-          more={attachments().length > 1 ? { label: props.text.downloadAll, onClick: () => void downloadAll() } : undefined}
-        />
-      </Show>
-    </Band>
+    <ReaderMessage
+      label={`${senderName()} · ${when()}`}
+      name={senderName()}
+      face={<Avatar name={senderName()} />}
+      address={outgoing() ? route() : `${sender()?.address ?? ""} · ${route()}`}
+      time={when()}
+      end={
+        <>
+          <Show when={props.onReply}>
+            {(reply) => <Button variant="ghost" icon="arrow-back-up" label={props.text.reply} onClick={() => reply()()} />}
+          </Show>
+          <Menu label={menu.label()} items={mailV2MenuEntries(menu.items())} />
+        </>
+      }
+      notices={notices()}
+      body={
+        <Show when={format()} fallback={<Text muted>{props.text.bodyLoading}</Text>}>
+          {(bodyFormat) => (
+            // the message's own document draws in its sandboxed frame
+            <MailMessageBody
+              mailboxId={props.mailboxId}
+              messageId={props.message.id}
+              format={bodyFormat()}
+              theme={props.controller.theme()}
+              colors={resolveMessageColors(props.controller.userPreferences().readingFormat, null)}
+              html={props.message.sanitizedHtml}
+              plainText={props.message.plainText}
+              attachments={props.message.attachments}
+              remoteContent={props.message.remoteContent}
+              linksDisabled={linksDisabled()}
+              frameStyle={MAIL_V2_FRAME_STYLE}
+              sharedFontsOrigin={cloudUrl ?? undefined}
+              onSelectionChange={() => undefined}
+            />
+          )}
+        </Show>
+      }
+      attachments={
+        linksDisabled()
+          ? []
+          : attachments().map((attachment) => ({
+              icon: mailV2FileIcon(attachment.contentType, attachment.filename ?? ""),
+              name: attachment.filename?.trim() || props.text.attachments,
+              size: mailV2FileSize(attachment.sizeBytes, locale()),
+              href: attachmentHref(attachment.id),
+            }))
+      }
+      attachmentsLabel={props.text.attachments}
+      more={attachments().length > 1 && !linksDisabled() ? { label: props.text.downloadAll, onClick: () => void downloadAll() } : undefined}
+    />
   );
 }
 
@@ -279,6 +285,12 @@ export default function MailReaderV2(props: {
   const item = () => c().selectedListItem();
   const listHref = () => buildMailListHref(mailRouteUrl(c().requestPath()));
   const [replyRequest, setReplyRequest] = createSignal(0);
+  // the reply's place in the thread: on the phone the foot's "Antworten" opens it and brings it into view
+  let replyPlace: HTMLDivElement | undefined;
+  const answer = () => {
+    setReplyRequest((count) => count + 1);
+    requestAnimationFrame(() => replyPlace?.scrollIntoView({ block: "start" }));
+  };
   /** Names why no verified sender can send, and lets a mailbox admin open the setting that fixes it (v1's reader). */
   const explainSenderUnavailable = async () => {
     const mailboxId = data().mailbox.id;
@@ -313,7 +325,34 @@ export default function MailReaderV2(props: {
     ),
   );
   // Newest first, each internal note at the time it was written, as v1's reader with the reply on top.
-  const timeline = createMemo(() => buildMailConversationTimeline(data().detailMessages, data().comments).reverse());
+  // The internal notes as v1's reader keeps them: live updates merged, earlier pages on request, edit and delete.
+  const notes = createMailConversationNotes({
+    mailboxId: () => data().mailbox.id,
+    conversationId: () => data().selectedConversationId,
+    comments: () => data().comments,
+    cursor: () => data().commentsCursor,
+  });
+  const timeline = createMemo(() => buildMailConversationTimeline(data().detailMessages, notes.notes()).reverse());
+  // A note is edited in a dialog over the reader; the save runs after it closes, a failure offers Retry (v1's).
+  const [editing, setEditing] = createSignal<ConversationComment | null>(null);
+  const [noteDraft, setNoteDraft] = createSignal("");
+  const editNote = (note: ConversationComment) => {
+    setNoteDraft(note.body ?? "");
+    setEditing(note);
+  };
+  const saveNote = () => {
+    const note = editing();
+    const body = noteDraft().trim();
+    if (!note || !body) return;
+    setEditing(null);
+    if (body !== (note.body ?? "").trim()) void notes.save(note, body);
+  };
+  const noteActions = (note: ConversationComment): { label: string; onClick: () => void }[] | undefined => {
+    const edit = note.canEdit ? [{ label: readerText().editNote, onClick: () => editNote(note) }] : [];
+    const remove = note.canDelete ? [{ label: readerText().deleteNote, onClick: () => notes.remove(note) }] : [];
+    const actions = [...edit, ...remove];
+    return actions.length === 0 ? undefined : actions;
+  };
   const tags = () => data().conversationLocalTags?.tags ?? item()?.localTags ?? [];
   const assignees = () => data().collaborationState?.assignees ?? [];
   const readers = () => c().presence().participants;
@@ -331,11 +370,129 @@ export default function MailReaderV2(props: {
     const target = open ? c().actionTargetForItem(open, actionId) : null;
     if (target) void c().runAction(actionId, { targets: [target] });
   };
-  const statusChip = () => {
+  // what the head's line says: how many messages, with whom, since when (the mockup's .ometa)
+  const meta = () => {
+    const messages = data().detailMessages;
+    const first = messages[0];
+    const other = messages.find((message) => !isOutgoingMessage(message, data().identities))?.from[0];
+    return [
+      props.text.messages({ count: item()?.messageCount ?? messages.length }),
+      ...(other ? [other.name || other.address] : []),
+      ...(first ? [props.text.since({ value: mailV2MessageTime(first.sentAt ?? first.internalDate, props.dateConfig) })] : []),
+    ].join(" · ");
+  };
+  // the head's facts, as the mockup's: where it stands, who has it, what is linked, its tags, who reads along
+  const facts = (): ReaderFact[] => {
     const status = workStatus();
-    if (status === "waiting") return <Chip status="warn">{c().sidebarText().waitingForReply}</Chip>;
-    if (status === "done") return <Chip status="ok">{props.text.done_}</Chip>;
-    return null;
+    const linked = menus.linked();
+    const open = item();
+    return [
+      ...(status === "waiting" || status === "done"
+        ? [
+            {
+              label: props.text.factState,
+              dot: status === "done" ? ("ok" as const) : ("warn" as const),
+              value: status === "done" ? props.text.done_ : c().sidebarText().waitingForReply,
+            },
+          ]
+        : []),
+      ...(c().assignment() || assignees().length > 0
+        ? [
+            {
+              label: props.text.factAssignee,
+              value: (
+                <Show
+                  when={assignees()[0]}
+                  fallback={
+                    <Button variant="text" icon="user-plus" onClick={() => void c().assignOpenConversation()}>
+                      {props.text.assign}
+                    </Button>
+                  }
+                >
+                  {(first) => (
+                    <Button
+                      variant="text"
+                      avatar={<Avatar name={first().displayName} decorative />}
+                      disabled={!c().assignment()}
+                      onClick={() => void c().assignOpenConversation()}
+                    >
+                      {assignees().length > 1 ? `${first().displayName} +${assignees().length - 1}` : first().displayName}
+                    </Button>
+                  )}
+                </Show>
+              ),
+            },
+          ]
+        : []),
+      ...(linked.length > 0
+        ? [
+            {
+              label: props.text.factLinked,
+              wide: true,
+              value: (
+                // what other apps linked to the conversation: one item opens directly, several in a menu (v1's chip)
+                <Show
+                  when={linked.length === 1 ? linked[0] : null}
+                  fallback={
+                    <Menu
+                      variant="text"
+                      icon="link"
+                      items={linked.map((entry) => ({ label: entry.title, icon: entry.icon.replace(/^ti\s+ti-/, ""), href: entry.href }))}
+                    >
+                      {readerText().linkedCount({ count: linked.length })}
+                    </Menu>
+                  }
+                >
+                  {(only) => (
+                    <Button variant="text" icon={only().icon.replace(/^ti\s+ti-/, "")} href={only().href}>
+                      {only().title}
+                    </Button>
+                  )}
+                </Show>
+              ),
+            },
+          ]
+        : []),
+      ...(tags().length > 0 || (c().canWrite() && open)
+        ? [
+            {
+              label: props.text.factTags,
+              value: (
+                <>
+                  <For each={tags()}>
+                    {(tag) => (
+                      <Chip tag color={tag.color}>
+                        {tag.name}
+                      </Chip>
+                    )}
+                  </For>
+                  <Show when={c().canWrite() && open}>
+                    {(row) => (
+                      <Button variant="ghost" icon="plus" label={props.text.tag} onClick={() => void c().manageConversationTags(row())} />
+                    )}
+                  </Show>
+                </>
+              ),
+            },
+          ]
+        : []),
+      ...(readers().length > 0
+        ? [
+            {
+              label: props.text.factReading,
+              wide: true,
+              value: (
+                <>
+                  <For each={readers().slice(0, 3)}>{(reader) => <Avatar name={reader.displayName} />}</For>
+                  {readers()
+                    .map((reader) => reader.displayName)
+                    .join(", ")}
+                </>
+              ),
+            },
+          ]
+        : []),
+    ];
   };
 
   return (
@@ -344,42 +501,46 @@ export default function MailReaderV2(props: {
       label={props.text.messageText}
       back={{ label: data().listTitle, href: listHref(), onNavigate: (nav) => c().closeConversation(nav) }}
       head={
-        <Bar
-          start={<Text type="lead">{data().selectedSubject || c().t().noSubject}</Text>}
-          end={
-            <>
-              <Show when={c().canWrite() && workStatus()}>
-                <Button
-                  icon={workStatus() === "done" ? "arrow-back-up" : "check"}
-                  onClick={() => c().setOpenConversationCompletion(workStatus() === "done" ? "open" : "done")}
-                  disabled={c().completion.loading()}
-                >
-                  {workStatus() === "done" ? props.text.reopen : props.text.done_}
-                </Button>
-              </Show>
-              <Show when={c().canWrite()}>
-                <Button variant="ghost" icon="archive" label={props.text.archive} onClick={() => run("archive")} />
-                <Button variant="ghost" icon="trash" label={props.text.delete} onClick={() => run("trash")} />
-              </Show>
-              <Menu icon="clock" label={props.text.later} items={menus.later()} />
-              <Show when={c().assignment()}>
-                <Show
-                  when={assignees()[0]}
-                  fallback={
-                    <Button variant="ghost" icon="user-plus" label={props.text.assign} onClick={() => void c().assignOpenConversation()} />
-                  }
-                >
-                  {(first) => (
-                    <Button
-                      variant="ghost"
-                      avatar={{ name: first().displayName }}
-                      label={props.text.assignedTo({ name: first().displayName })}
-                      onClick={() => void c().assignOpenConversation()}
-                    />
-                  )}
+        <Canvas label={data().selectedSubject || c().t().noSubject}>
+          <ReaderHead
+            title={data().selectedSubject || c().t().noSubject}
+            meta={meta()}
+            facts={facts()}
+            actions={
+              <>
+                <Show when={c().canWrite() && workStatus()}>
+                  <Button
+                    icon={workStatus() === "done" ? "arrow-back-up" : "check"}
+                    onClick={() => c().setOpenConversationCompletion(workStatus() === "done" ? "open" : "done")}
+                    disabled={c().completion.loading()}
+                  >
+                    {workStatus() === "done" ? props.text.reopen : props.text.done_}
+                  </Button>
                 </Show>
-              </Show>
-              <Menu items={menus.more()} />
+                <Show when={c().canWrite()}>
+                  <Button variant="ghost" icon="archive" label={props.text.archive} onClick={() => run("archive")} />
+                  <Button variant="ghost" icon="trash" label={props.text.delete} onClick={() => run("trash")} />
+                </Show>
+                <Menu icon="clock" label={props.text.later} items={menus.later()} />
+                <Menu items={menus.more()} />
+              </>
+            }
+            // the phone's one head row: Erledigt as its sign, and "…", which holds archive, delete and Later there
+            phoneActions={
+              <>
+                <Show when={c().canWrite() && workStatus()}>
+                  <Button
+                    variant="ghost"
+                    icon={workStatus() === "done" ? "arrow-back-up" : "check"}
+                    label={workStatus() === "done" ? props.text.reopen : props.text.done_}
+                    onClick={() => c().setOpenConversationCompletion(workStatus() === "done" ? "open" : "done")}
+                    disabled={c().completion.loading()}
+                  />
+                </Show>
+                <Menu items={menus.more()} />
+              </>
+            }
+            close={
               <Button
                 variant="ghost"
                 icon="x"
@@ -388,123 +549,125 @@ export default function MailReaderV2(props: {
                 onNavigate={(nav) => c().closeConversation(nav)}
                 closes
               />
-            </>
-          }
-        />
-      }
-      // The conversation's state stays under the head while the reader scrolls (Pane status).
-      status={
-        <Bar
-          start={
-            <Inline>
-              <Text type="meta">{props.text.messages({ count: item()?.messageCount ?? data().detailMessages.length })}</Text>
-              {statusChip()}
-              <For each={tags()}>
-                {(tag) => (
-                  <Chip tag color={tag.color}>
-                    {tag.name}
-                  </Chip>
-                )}
-              </For>
-              {/* What other apps linked to the conversation: one item opens directly, several in a menu (v1's chip). */}
-              <Show when={menus.linked().length > 0}>
-                <Show
-                  when={menus.linked().length === 1 ? menus.linked()[0] : null}
-                  fallback={
-                    <Menu
-                      icon="link"
-                      items={menus
-                        .linked()
-                        .map((linked) => ({ label: linked.title, icon: linked.icon.replace(/^ti\s+ti-/, ""), href: linked.href }))}
-                    >
-                      {readerText().linkedCount({ count: menus.linked().length })}
-                    </Menu>
-                  }
-                >
-                  {(only) => (
-                    <Chip icon="link" href={only().href}>
-                      {readerText().linkedCount({ count: 1 })}
-                    </Chip>
-                  )}
-                </Show>
-              </Show>
-              <Show when={c().canWrite() && item()}>
-                {(open) => (
-                  <Chip icon="plus" onClick={() => void c().manageConversationTags(open())}>
-                    {props.text.tag}
-                  </Chip>
-                )}
-              </Show>
-            </Inline>
-          }
-          end={
-            <Show when={readers().length > 0}>
-              <For each={readers().slice(0, 3)}>{(reader) => <Avatar name={reader.displayName} />}</For>
-              <Text type="meta">
-                {props.text.reading({
-                  names: readers()
-                    .map((reader) => reader.displayName)
-                    .join(", "),
-                })}
-              </Text>
-            </Show>
-          }
-        />
+            }
+          />
+        </Canvas>
       }
     >
-      {/* the summary in v1's states: its text, being written, failed or limited, with v1's deeds */}
-      <Show when={showsConversationSummary(data().conversationSummary) ? data().conversationSummary : null}>
-        {(summary) => (
-          <MailSummaryV2
-            state={summary()}
-            title={props.text.shortly}
-            editLabel={props.text.edit}
-            canEdit={c().canWrite()}
-            editing={menus.summary.saving()}
-            generating={menus.summaryGenerate.generating()}
-            onEdit={() => void menus.summary.edit()}
-            onGenerate={menus.summaryGenerate.generate}
-            onRemind={c().canWrite() ? menus.remind : undefined}
-          />
-        )}
-      </Show>
-      <Show when={data().detailError}>{(error) => <Notice tone="bad">{error()}</Notice>}</Show>
-      <Show when={reply()?.shown() ? reply() : null}>
-        {(open) => (
-          <Show when={open().writing()} fallback={open().rest()}>
-            <Canvas label={open().label()}>
-              {/* Mail's own reply box, framed by itself, keeps the place of the resting composer: 12 px above and below, 8 px from the column's edges. */}
-              <div style={{ padding: "12px 8px" }}>{open().box()}</div>
-            </Canvas>
+      {/* the thread as the mockup draws it: the summary, the reply, then messages and notes, newest first */}
+      <Canvas label={props.text.messageText}>
+        <div class={c().canWrite() && reply()?.shown() ? "mail-rp thread with-foot" : "mail-rp thread"}>
+          {/* the summary in v1's states: its text, being written, failed or limited, with v1's deeds */}
+          <Show when={showsConversationSummary(data().conversationSummary) ? data().conversationSummary : null}>
+            {(summary) => (
+              <MailSummaryV2
+                state={summary()}
+                title={props.text.shortly}
+                editLabel={props.text.edit}
+                canEdit={c().canWrite()}
+                editing={menus.summary.saving()}
+                generating={menus.summaryGenerate.generating()}
+                onEdit={() => void menus.summary.edit()}
+                onGenerate={menus.summaryGenerate.generate}
+                onRemind={c().canWrite() ? menus.remind : undefined}
+              />
+            )}
           </Show>
-        )}
-      </Show>
-      <For each={timeline()}>
-        {(entry) =>
-          entry.kind === "message" ? (
-            <MessageV2
-              message={entry.message}
-              mailboxId={data().mailbox.id}
-              identities={data().identities}
-              controller={c()}
-              dateConfig={props.dateConfig}
-              text={props.text}
-              onReply={c().canWrite() ? () => setReplyRequest((count) => count + 1) : undefined}
-              onRespond={reply()?.shown() ? (intent, message) => reply()?.respond(intent, message) : undefined}
-              onDerive={c().canWrite() && !c().assignedOnly() ? derive.derive : undefined}
-              onOpenDraft={reply()?.shown() ? (draftId) => reply()?.openDraft(draftId) : undefined}
-            />
-          ) : (
-            <Notice
-              tone="note"
-              title={entry.note.body === null ? props.text.noteDeleted : props.text.noteBy({ name: entry.note.author.displayName })}
-              meta={mailV2MessageTime(entry.note.createdAt, props.dateConfig)}
-            >
-              {entry.note.body ?? ""}
-            </Notice>
-          )
+          <Show when={data().detailError}>{(error) => <Notice tone="bad">{error()}</Notice>}</Show>
+          <Show when={reply()?.shown() ? reply() : null}>
+            {(open) => (
+              // on the phone the resting composer gives way to the foot's "Antworten"; the open reply stands here
+              <div ref={replyPlace} class={open().writing() ? "reply" : "reply resting"} role="group" aria-label={open().label()}>
+                {/* Mail's own reply box keeps the place of the resting composer */}
+                <Show when={open().writing()} fallback={open().rest()}>
+                  <div class="open">{open().box()}</div>
+                </Show>
+              </div>
+            )}
+          </Show>
+          <For each={timeline()}>
+            {(entry) =>
+              entry.kind === "message" ? (
+                <MessageV2
+                  message={entry.message}
+                  mailboxId={data().mailbox.id}
+                  identities={data().identities}
+                  controller={c()}
+                  dateConfig={props.dateConfig}
+                  text={props.text}
+                  onReply={c().canWrite() ? () => setReplyRequest((count) => count + 1) : undefined}
+                  onRespond={reply()?.shown() ? (intent, message) => reply()?.respond(intent, message) : undefined}
+                  onDerive={c().canWrite() && !c().assignedOnly() ? derive.derive : undefined}
+                  onOpenDraft={reply()?.shown() ? (draftId) => reply()?.openDraft(draftId) : undefined}
+                />
+              ) : (
+                <Show
+                  when={!entry.note.deletedAt && entry.note.body !== null}
+                  fallback={
+                    <ReaderNote
+                      gone
+                      title={`${readerText().noteDeletedBy({ name: entry.note.author.displayName })} · ${mailV2MessageTime(entry.note.deletedAt ?? entry.note.createdAt, props.dateConfig)}`}
+                    />
+                  }
+                >
+                  <ReaderNote
+                    title={`${props.text.noteBy({ name: entry.note.author.displayName })} · ${mailV2MessageTime(entry.note.createdAt, props.dateConfig)}`}
+                    deeds={noteActions(entry.note)}
+                  >
+                    {entry.note.body ?? ""}
+                  </ReaderNote>
+                </Show>
+              )
+            }
+          </For>
+          {/* earlier notes come on request, after the oldest message (the timeline is newest first) */}
+          <Show when={notes.earlierError()}>
+            {(error) => (
+              <Notice tone="bad" actions={[{ label: props.text.retry, onClick: () => void notes.loadEarlier() }]}>
+                {error()}
+              </Notice>
+            )}
+          </Show>
+          <Show when={notes.hasEarlier() && !notes.earlierError()}>
+            <button type="button" class="earlier" disabled={notes.loadingEarlier()} onClick={() => void notes.loadEarlier()}>
+              {readerText().earlierNotes}
+            </button>
+          </Show>
+          {/* the phone's foot: the reply opens from here, Later and Archive beside it */}
+          <Show when={c().canWrite() && reply()?.shown()}>
+            <ReaderFoot label={props.text.reply}>
+              <Button icon="arrow-back-up" onClick={answer}>
+                {props.text.reply}
+              </Button>
+              <Menu icon="clock" label={props.text.later} items={menus.later()} />
+              <Button variant="ghost" icon="archive" label={props.text.archive} onClick={() => run("archive")} />
+            </ReaderFoot>
+          </Show>
+        </div>
+      </Canvas>
+      <Dialog
+        title={props.text.editNoteTitle}
+        open={editing() !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditing(null);
+        }}
+        foot={
+          <>
+            <Button onClick={() => setEditing(null)}>{readerText().cancel}</Button>
+            <Button variant="primary" disabled={!noteDraft().trim()} busy={notes.saving()} onClick={saveNote}>
+              {readerText().saveNote}
+            </Button>
+          </>
         }
-      </For>
+      >
+        <Input
+          multiline
+          rows={6}
+          label={editing() ? props.text.noteBy({ name: editing()!.author.displayName }) : readerText().editNote}
+          value={noteDraft()}
+          onInput={setNoteDraft}
+        />
+      </Dialog>
     </Pane>
   );
 }

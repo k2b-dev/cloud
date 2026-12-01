@@ -937,6 +937,22 @@ export const renderComposeContent = (params: {
   }
 };
 
+/**
+ * A Markdown draft's text as its message will show it: the send path's own Markdown renderer and blank-line handling,
+ * sanitized, without the mailbox design, signature or template filling. A draft's page reads with it, so it never
+ * shows other lines than the ones that go out. Null when the text cannot be rendered within the send path's bounds.
+ */
+export const renderDraftBodyHtml = (source: string): string | null => {
+  if (!draftEditableContentInputSchema.shape.body.safeParse(source).success) return null;
+  if (!validateMarkdownSourceComplexity(source).ok) return null;
+  try {
+    const fragment = mailBodyHtmlFragment(source, `MAILBLANKLINE${crypto.randomUUID().replaceAll("-", "").toUpperCase()}`);
+    return fragment.ok ? fragment.data : null;
+  } catch {
+    return null;
+  }
+};
+
 type HtmlElement = { tag: string; attribs: Record<string, string> };
 
 /**

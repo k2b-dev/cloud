@@ -19,6 +19,10 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
           title: "Grids-Tabelle",
           description: "Eine lesbare gespeicherte oder kombinierte Tabelle in einer Base.",
         },
+        v2_base: {
+          title: "Grids-Base (v2)",
+          description: "Eine Grids-v2-Base mit ihren Tabellen, solange v2 neben dem alten Grids entsteht.",
+        },
         view: {
           title: "Grids-Ansicht",
           description: "Eine gespeicherte GQL-Datenansicht mit Berechtigungsbereich.",
@@ -127,6 +131,21 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
             principals: "Konkrete Konten, deren Leserecht geprüft wird; höchstens 500.",
           },
         },
+        "v2.base.read": {
+          title: "Grids-v2-Base lesen",
+          description: "Einen grids.v2_base ref lesen: Name und eigene Berechtigung.",
+          input: { id: "ID der Base." },
+        },
+        "v2_base.managers": {
+          title: "Verwaltende ermitteln",
+          description: "Eine begrenzte Seite von Personen mit aktuellen Verwaltungsrechten ermitteln.",
+          input: {
+            id: "ID der Base.",
+            afterId: "Letzte Personen-UUID der vorherigen Seite; sortiert nach UUID.",
+            userId: "Nur diese Person unmittelbar vor der Zustellung erneut prüfen.",
+            limit: "Höchstzahl verwaltender Personen auf dieser Seite.",
+          },
+        },
         "base.read": {
           title: "Die Grids-Base lesen",
           description: "Lesen Sie einen von base.list oder base.search zurückgegebenen grids.base ref.",
@@ -144,6 +163,9 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
             "scope.id": "Stabile Ressourcen-ID des Suchkontexts.",
             query: "Vom Benutzer eingegebener Suchtext. Leerer Text ist zulässig, wenn eine Facette die Abfrage einschränkt.",
             tags: "Von dieser Abfrage unterstützte kanonische Suchfacetten.",
+            refs: "Nur bei einer Abfrage mit lookup: bis zu 20 Ressourcen dieser App, die statt einer Suche beschrieben werden; gelöschte oder nicht lesbare fallen weg.",
+            "refs[].type": "Qualifizierter Ressourcentyp.",
+            "refs[].id": "Stabile Ressourcen-ID.",
             limit: "Maximale Anzahl der zurückzugebenden Ergebnisse.",
           },
           searchTags: {

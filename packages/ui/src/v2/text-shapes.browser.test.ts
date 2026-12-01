@@ -9,7 +9,8 @@ import { measureV2Layout } from "./testing";
 import { heights } from "./tokens";
 
 // Texts of free length keep their words whole (test/v2-text-shapes.client.tsx, gaps of the FAQ lane in #4172): a long
-// section title wraps and its head grows, a check carries a line under its words, a multi-line field grows with them.
+// section title wraps and its head grows, a note wraps beside its sign (Mail's draft page), a check carries a line under
+// its words, a multi-line field grows with them.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
@@ -61,7 +62,7 @@ for (const width of [1440, 390])
     await withPage(width, async (page) => {
       const heads = await page.evaluate(() =>
         [...document.querySelectorAll(".k2-sh")].map((head) => {
-          const title = head.querySelector("h3")!;
+          const title = head.querySelector("h2")!;
           const box = title.getBoundingClientRect();
           return {
             height: Math.round(head.getBoundingClientRect().height),
@@ -79,8 +80,29 @@ for (const width of [1440, 390])
         expect(heads[1]!.height).toBeGreaterThan(heights.status);
       }
       // still the section's heading, named by its words
-      expect(await page.getByRole("heading", { level: 3, name: /^Wie lange dauert es/ }).count()).toBe(1);
+      expect(await page.getByRole("heading", { level: 2, name: /^Wie lange dauert es/ }).count()).toBe(1);
       expect((await measureV2Layout(page)).problems).toEqual([]);
+    });
+  });
+
+for (const width of [1440, 390])
+  test(`at ${width}: a note longer than its line wraps its words beside its sign, never past the column`, async () => {
+    await withPage(width, async (page) => {
+      const note = await page.evaluate(() => {
+        const line = document.querySelector('[data-k2-part="Band"] > [data-k2-part="Inline"]')!;
+        const sign = line.querySelector('[data-k2-part="Icon"]')!.getBoundingClientRect();
+        const text = line.querySelector<HTMLElement>(".k2-text")!;
+        const box = text.getBoundingClientRect();
+        const column = line.getBoundingClientRect();
+        const edge = Number.parseFloat(getComputedStyle(line).paddingRight);
+        return {
+          besideSign: box.left > sign.right && box.top < sign.bottom,
+          insideColumn: box.right <= column.right - edge + 0.5,
+          wraps: Math.round(box.height / Number.parseFloat(getComputedStyle(text).lineHeight)) > 1,
+          cut: text.scrollWidth > text.clientWidth + 1,
+        };
+      });
+      expect(note).toEqual({ besideSign: true, insideColumn: true, wraps: width < 768, cut: false });
     });
   });
 

@@ -137,7 +137,7 @@ test("text and source stand in one line: the text carries the full wording, the 
   expect(text.title).toBe(ENTRIES[1]!.text);
   expect(text.textContent).toBe(ENTRIES[1]!.text);
   expect(text.nextElementSibling!.matches(".assistant-queue__origin")).toBe(true);
-  expect(automation.querySelector(".assistant-queue__origin")!.textContent).toContain("Automation „Morgen-Briefing“");
+  expect(automation.querySelector(".assistant-queue__origin")!.textContent).toContain("Code „Morgen-Briefing“");
   expect(rows()[2]!.querySelector(".assistant-queue__origin")!.textContent).toContain("Chat „Messe Köln“");
   expect(rows()[0]!.querySelector(".assistant-queue__origin")).toBeNull();
 });

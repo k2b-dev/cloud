@@ -27,6 +27,15 @@ import { ServiceAccountSection } from "./ServiceAccountSection";
 
 export type { FoundServiceAccount };
 
+/** Access a resource inherits from one container: where it comes from, the link to change it there, and its entries. */
+export type AccessInheritance = {
+  /** The container's name, such as "Base Einkauf". */
+  from: string;
+  /** Its access, such as its settings page; without it the section names the container only. */
+  href?: string;
+  entries: readonly AccessEntry[];
+};
+
 export type AccessDialogProps = {
   /** The resource's name, shown in the title and in the confirmation. */
   resourceName: string;
@@ -66,6 +75,12 @@ export type AccessDialogProps = {
   findServiceAccount?: (handle: string, signal: AbortSignal) => Promise<FoundServiceAccount | null>;
   /** A further section, such as the resource's object API keys. */
   extraSections?: JSX.Element;
+  /**
+   * Access that applies here because it is given on a container, such as the base of an app: shown read-only under
+   * "Inherited from …" with a link to where it is changed. The server stays the authority; this only shows it.
+   * The v2 dialog shows it; v1 does not.
+   */
+  inherited?: readonly AccessInheritance[];
   /**
    * Closes the dialog without asking, for example when the settings that opened it close. Nothing pending is sent
    * afterwards; changes already saved stay saved.

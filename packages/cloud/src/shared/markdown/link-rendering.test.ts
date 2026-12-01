@@ -7,7 +7,7 @@ describe("markdown links", () => {
 
     expect(html.match(/<a\b/g)).toHaveLength(1);
     expect(html).toContain(
-      '<a href="https://example.com" class="k2b-text-link" data-link="web" target="_blank" rel="noopener noreferrer">Cloud<i class="k2b-text-link__external ti ti-arrow-up-right" aria-hidden="true"></i></a>',
+      '<a href="https://example.com" class="k2b-text-link" data-link="web" aria-label="Cloud (example.com)" target="_blank" rel="noopener noreferrer">Cloud<span class="k2b-text-link__host" aria-hidden="true">example.com</span><i class="k2b-text-link__external ti ti-arrow-up-right" aria-hidden="true"></i></a>',
     );
     expect(html).not.toContain("[Cloud]");
   });
@@ -18,7 +18,8 @@ describe("markdown links", () => {
     expect(html).toContain(
       '<a href="mailto:ada@example.test" class="k2b-text-link" data-link="mail" target="_blank" rel="noopener noreferrer">ada@example.test</a>',
     );
-    expect(html).toContain(">the <strong>offer</strong><i ");
+    expect(html).toContain('aria-label="the offer (example.com)"');
+    expect(html).toContain('>the <strong>offer</strong><span class="k2b-text-link__host" aria-hidden="true">example.com</span><i ');
   });
 
   test("a relative link is a reference pill named with its type in the reader's language", () => {
@@ -61,7 +62,7 @@ describe("markdown links", () => {
 
     expect(html.match(/<a\b/g)).toHaveLength(1);
     expect(html).toContain(
-      'outer &lt;a href="https://attacker.test"&gt;click&lt;/a&gt; <strong>&lt;a href="https://b.test"&gt;x&lt;/a&gt;</strong><i ',
+      'outer &lt;a href="https://attacker.test"&gt;click&lt;/a&gt; <strong>&lt;a href="https://b.test"&gt;x&lt;/a&gt;</strong><span class="k2b-text-link__host" aria-hidden="true">trusted.test</span><i ',
     );
   });
 

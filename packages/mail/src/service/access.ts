@@ -416,7 +416,14 @@ export const requireVisibleConversation = async (
   return row?.visible === true ? ok() : fail(err.notFound("Conversation"));
 };
 
-/** Draft operations always authorize the conversation before content, leases or attachments. */
+/**
+ * Draft operations always authorize the conversation before content, leases or attachments.
+ *
+ * With mailbox-wide access this checks the mailbox only, not that `draftId` lies in it: that costs no statement on
+ * autosave, heartbeat and upload paths. Every caller therefore reads or changes the draft with
+ * `id = draftId AND mailbox_id = mailboxId` (or got the id from a lookup within that mailbox). An id read back later
+ * (an idempotent retry) may have moved since: authorize against the draft's own mailbox, never the one asked for.
+ */
 export const requireDraftAccess = async (
   context: MailRequestContext,
   mailboxId: string,

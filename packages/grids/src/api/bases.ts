@@ -128,7 +128,13 @@ export const createBasesApi = (deps: { requireAuthenticated?: MiddlewareHandler<
         // admin through the access entry created by the service.
         const body = c.req.valid("json");
         const result = await gridsService.base.create(
-          { name: body.name, description: body.description ?? null, documentDefaults: body.documentDefaults },
+          {
+            name: body.name,
+            description: body.description ?? null,
+            icon: body.icon ?? null,
+            color: body.color ?? null,
+            documentDefaults: body.documentDefaults,
+          },
           user.id,
           getLocale(c),
         );

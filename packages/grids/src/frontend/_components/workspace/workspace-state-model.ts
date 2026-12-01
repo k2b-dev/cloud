@@ -62,6 +62,10 @@ export type WorkspaceCatalog = {
   tableShortIds: Record<string, string>;
   sidebarForms: Array<{ form: Form; table: Table }>;
   sidebarDocumentTemplates: Array<{ template: DocumentTemplateSummary; table: Table }>;
+  /** Live records per table, counted up to one past `RECORD_COUNT_CAP`. */
+  recordCounts: Record<string, number>;
+  /** The base's documents, counted up to one past `RECORD_COUNT_CAP`. */
+  documentCount: number;
 };
 
 export type RuntimeView = View & {

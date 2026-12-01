@@ -16,7 +16,7 @@ export const app = defineApp({
   }),
   cli: { venue: { module: "src/cli.ts", references: "src/cli-references" } },
   name: "Venues",
-  icon: "ti ti-building-carousel",
+  icon: "ti ti-coffee",
   description: "Venues, opening hours, staffing shifts, public status pages, and anonymous feedback.",
   presentation: {
     baseLocale: "en",

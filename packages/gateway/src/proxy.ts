@@ -228,15 +228,20 @@ export const proxyRequest = async (
       if (waitingForHeaders) timeout(req, CLIENT_WAIT_SECONDS);
     };
     const body = req.body?.pipeThrough(new TransformStream({ flush: raiseTimeout }));
+    const codeRoute = match.appId === "core" && url.pathname.startsWith("/code/");
+    const headersAbort = new AbortController();
+    // runtime-timer: preserve the existing header budget while Code's operator deadline owns its response stream.
+    const headersTimer = codeRoute ? setTimeout(() => headersAbort.abort(), REQUEST_IDLE_TIMEOUT_MAX_SECONDS * 1000) : undefined;
     let proxyRes: Response;
     try {
       const init: BunFetchRequestInit & { duplex?: "half" } = {
         method: req.method,
         headers: fwdHeaders,
         body,
-        timeout: REQUEST_IDLE_TIMEOUT_MAX_SECONDS * 1000,
+        // Code headers use headersAbort; its response stream uses the operator deadline below.
+        timeout: codeRoute ? false : REQUEST_IDLE_TIMEOUT_MAX_SECONDS * 1000,
         // A client disconnect cancels the upstream request, so the app's request signal aborts too.
-        signal: req.signal,
+        signal: codeRoute ? AbortSignal.any([req.signal, headersAbort.signal]) : req.signal,
         // Bun fetch decompresses upstream responses by default while preserving
         // Content-Encoding headers. A reverse proxy must forward the wire body
         // unchanged so precompressed static assets stay valid and small.
@@ -247,6 +252,7 @@ export const proxyRequest = async (
       if (!req.body) raiseTimeout();
       proxyRes = await fetch(targetUrl.href, init);
     } finally {
+      clearTimeout(headersTimer);
       waitingForHeaders = false;
       timeout(req, REQUEST_IDLE_TIMEOUT_SECONDS);
     }
@@ -271,6 +277,8 @@ export const proxyRequest = async (
     const headers = new Headers(proxyRes.headers);
     // Internal telemetry channel — never surface it to the client.
     headers.delete(ROUTE_TEMPLATE_HEADER);
+    const fileDeadline = Number(headers.get("X-Code-File-Deadline"));
+    headers.delete("X-Code-File-Deadline");
     // Only Core may widen a service worker's scope (its root push worker). A
     // worker from any other app stays inside its script's directory, so no app
     // outside /pwa can register a worker for the mobile app's scope.
@@ -282,14 +290,75 @@ export const proxyRequest = async (
       headers.set("X-Gateway-Ms", ms.toFixed(1));
     }
 
-    return new Response(
-      compressBody(req, proxyRes, headers, !!publicTarget && !fwdHeaders.has("Cookie") && !fwdHeaders.has("Authorization"), !!publicTarget),
-      {
-        status: proxyRes.status,
-        statusText: proxyRes.statusText,
-        headers,
-      },
+    let responseBody = compressBody(
+      req,
+      proxyRes,
+      headers,
+      !!publicTarget && !fwdHeaders.has("Cookie") && !fwdHeaders.has("Authorization"),
+      !!publicTarget,
     );
+    if (
+      codeRoute &&
+      responseBody &&
+      Number.isSafeInteger(fileDeadline) &&
+      fileDeadline > 0 &&
+      /^attachment(?:;|$)/i.test(headers.get("Content-Disposition") ?? "")
+    ) {
+      // Core bounds this transfer with the admitted run deadline. A quiet CSV source must not hit the normal idle timer.
+      timeout(req, 0);
+      const reader = responseBody.getReader();
+      let finished = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const finish = () => {
+        if (!finished) {
+          finished = true;
+          clearTimeout(timer);
+          timeout(req, REQUEST_IDLE_TIMEOUT_SECONDS);
+        }
+      };
+      responseBody = new ReadableStream(
+        {
+          start(controller) {
+            // runtime-timer: Core supplied this admitted file attempt's operator deadline; enforce it even under client backpressure.
+            timer = setTimeout(
+              () => {
+                if (finished) return;
+                finish();
+                controller.error(new Error("code_file_deadline"));
+                void reader.cancel().catch(() => undefined);
+              },
+              Math.max(1, fileDeadline - Date.now()),
+            );
+          },
+          async pull(controller) {
+            try {
+              const part = await reader.read();
+              if (finished) return;
+              if (part.done) {
+                finish();
+                controller.close();
+              } else controller.enqueue(part.value);
+            } catch (error) {
+              finish();
+              controller.error(error);
+            }
+          },
+          async cancel(reason) {
+            try {
+              await reader.cancel(reason);
+            } finally {
+              finish();
+            }
+          },
+        },
+        { highWaterMark: 0 },
+      );
+    }
+    return new Response(responseBody, {
+      status: proxyRes.status,
+      statusText: proxyRes.statusText,
+      headers,
+    });
   } catch (err) {
     const ms = performance.now() - start;
     appStats.totalMs += ms;

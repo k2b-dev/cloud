@@ -25,6 +25,7 @@ render(
           name="Jonas Beispiel"
           appOrigin="https://login.example.test"
           returnTo="/me/security/pair?userId=00000000-0000-4000-8000-000000000042"
+          leaveTo="/app/accounts/users/00000000-0000-4000-8000-000000000042"
           install={false}
           onClose={() => undefined}
         />

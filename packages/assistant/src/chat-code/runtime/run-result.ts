@@ -20,7 +20,7 @@ export function inspectCodeRun(
   return {
     userVisible: false,
     delivery:
-      "Show views from cloud.view.* with present({path}); never retype their values. Return key figures, or use code_export then present for files.",
+      "Show views from cloud.view with present({path}); never retype their values. Return key figures, or use code_export then present for files.",
     runId,
     status: invalidOutput ? "error" : state.status,
     work: state.work,

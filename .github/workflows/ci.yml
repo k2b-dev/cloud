@@ -69,6 +69,11 @@ jobs:
       releasebody: ${{ steps.filter.outputs.releasebody }}
       webkit: ${{ steps.filter.outputs.webkit }}
       bundles: ${{ steps.filter.outputs.bundles }}
+      # The test selection from scripts/affected-workspaces.ts: `all` or workspace directories, and shard numbers.
+      workspaces: ${{ steps.filter.outputs.workspaces }}
+      unitshards: ${{ steps.filter.outputs.unitshards }}
+      webkitshards: ${{ steps.filter.outputs.webkitshards }}
+      integrationshards: ${{ steps.filter.outputs.integrationshards }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -90,12 +95,14 @@ jobs:
             for key in cloud grids stdlib ui docs images runner packed webkit releasebody; do echo "$key=true" >> "$GITHUB_OUTPUT"; done
             echo "bundles=$apps" >> "$GITHUB_OUTPUT"
             echo "release=$(git diff --quiet HEAD^1 HEAD -- .release-please-manifest.json 2>/dev/null && echo false || echo true)" | tee -a "$GITHUB_OUTPUT"
+            bun scripts/affected-workspaces.ts --all | tee -a "$GITHUB_OUTPUT"
           }
           if [[ "$EVENT" == "workflow_dispatch" || -z "$BASE" || "$BASE" == "0000000000000000000000000000000000000000" ]]; then
             all; exit 0
           fi
           git fetch --quiet --depth=1 origin "$BASE" || { all; exit 0; }
-          changed=$(git diff --name-only "$BASE" HEAD)
+          # A moved file counts at its old and its new path: whatever used the old one may break.
+          changed=$(git diff --name-only --no-renames "$BASE" HEAD)
           printf '%s\n' "$changed"
           match() { grep -qE "$1" <<<"$changed" && echo true || echo false; }
           shared='^(packages/cloud/|packages/core/|packages/gateway/|packages/ssr/|packages/editor/|packages/stdlib/|scripts/|patches/|package\.json|bun\.lock|bunfig\.toml|tsconfig|styles\.css|Dockerfile|\.dockerignore|\.github/(workflows/|actions/|nats-ci\.conf|pull-images\.sh|retry\.sh|start-playwright\.sh|process-crashes\.sh|poppler\.sh|mirror-images\.(txt|sh)))'
@@ -120,9 +127,17 @@ jobs:
             echo "packed=$(match '^(packages/cloud/|packages/gateway/src/config\.ts|packages/ui/|packages/ssr/|packages/editor/|packages/stdlib/|packages/core/src/|scripts/check-cloud-packed-consumer\.ts|scripts/fixtures/packed-consumer-)')"
             echo "releasebody=$(match '^(scripts/(check-)?release-pr-body(\.test)?\.ts|scripts/fixtures/release-pr-body/[^/]+|\.github/workflows/main\.yml)$')"
             echo "release=$(match '^\.release-please-manifest\.json$')"
-            echo "webkit=$(match "$shared|^tests/fixtures/|^($browser)/")"
             echo "bundles=${bundles[*]}"
           } | tee -a "$GITHUB_OUTPUT"
+          # Unit, WebKit, and integration test only the affected workspaces and their consumers. Only a pull
+          # request selects partially: the merge queue and every other event test the full set, like nightly.yml;
+          # so does every change to a shared path.
+          selection=$(printf '%s\n' "$changed" | bun scripts/affected-workspaces.ts --event "$EVENT")
+          printf '%s\n' "$selection" | tee -a "$GITHUB_OUTPUT"
+          # WebKit also runs when the selection holds a workspace with browser tests, a consumer of the change.
+          webkit=$(match "$shared|^tests/fixtures/|^($browser)/")
+          if grep -qx 'browsertests=true' <<<"$selection"; then webkit=true; fi
+          echo "webkit=$webkit" | tee -a "$GITHUB_OUTPUT"
 
   # Copies listed images that the mirror lacks; every job that pulls a Docker Hub image needs it.
   # Drafts run only changes, setup, check, and gate. Keep the full-CI condition
@@ -188,7 +203,7 @@ jobs:
 
   unit:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
-    needs: [setup, mirror]
+    needs: [changes, setup, mirror]
     runs-on: ${{ vars.CI_HEAVY_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     strategy:
@@ -197,22 +212,20 @@ jobs:
       # longest first; unknown suites use the median. Choose the smallest count
       # with a predicted slowest shard <= 15 min for unit/integration;
       # WebKit reserves more headroom as described below.
-      # Unit timings are maxima from the merge-group runs 45984038239 (stopped
-      # in @k2b/ui rest) and 45984035848 and from this split's own run
-      # 45955041359 (#4386, #4404). Split by file times: @k2b/ui v2 out of
-      # @k2b/ui rest, @k2b/ui layout and content out of layout-content,
-      # @k2b/cloud access-browser-approvals out of @k2b/cloud rest, and
-      # @k2b/cloud-app-notebooks frontend-lib out of the package. The two rests
-      # keep the larger of their measured time (531.7 s, 450.3 s) and their file
-      # times (632.1 s, 566.0 s); the main runs measured them before the split.
-      # Fourteen shards need at most 13.90 min; thirteen need 14.96 min and
-      # leave no room under the 15-min target.
+      # Unit timings are maxima from the twelve runs 46211307791 to 46214033922
+      # of 29 November 2026 (#4684). Split by file times from those runs and from
+      # 46 runs of unit shard 1: @k2b/cloud-app-mail shell (mail-shell-*) and
+      # code-v2 (MailboxCode, mail-v2*) out of Mail rest, which alone took up to
+      # 959 s, and @k2b/ui v2-islands-recipes out of @k2b/ui v2 (up to 879 s).
+      # Their weights are the maxima of their file times. Fifteen shards need at
+      # most 14.63 min; fourteen need 15.78 min, above the 15-min target.
       # --max-minutes 20 fails above 2/3 of the job limit. The last third covers
       # setup and GitHub finalization, which counts against timeout-minutes and
       # took up to about 5 min during the Actions incident of 19 October 2026.
       # strategy.job-total keeps the --shard divisor in sync with the matrix.
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        # At least 15 full-set shards (#4689); measured weight adds shards automatically.
+        shard: ${{ fromJSON(needs.changes.outputs.unitshards) }}
     # API-level unit tests go through the rate limiter, whose Bun redis client
     # waits for a server; a throwaway Valkey keeps them honest and fast.
     services:
@@ -242,7 +255,7 @@ jobs:
         # the test then reuses Bun's cached target runtime.
         timeout-minutes: 7
         run: CLD_TARGETS=linux_x64 CLD_OUTPUT_DIR="$RUNNER_TEMP/cld-runtime" .github/retry.sh timeout 120s bun run packages/cloud-cli/scripts/build.ts
-      - run: bun run test --shard ${{ matrix.shard }}/${{ strategy.job-total }} --max-minutes 20
+      - run: bun run test --shard ${{ matrix.shard }}/${{ strategy.job-total }} --workspaces "${{ needs.changes.outputs.workspaces }}" --max-minutes 20
         env:
           # Unit tests of encrypted settings and grants derive keys from the application secret.
           APP_SECRET: ${{ env.TEST_SECRET }}
@@ -250,13 +263,15 @@ jobs:
   # The browser tests again in WebKit, the engine of Safari and of every
   # browser on iOS. The Playwright image of the catalog's version serves it
   # through `playwright run-server`; contributing/testing.md runs the same
-  # locally. Refreshed from the merge-group runs 46029392449, 46029216532,
-  # 46028824752, 46028520019, 46028016333, 46026406738, 46026059471,
-  # 46025915797, 46019629749 and 46013063442 (failed groups included), the
-  # maximum of each file. The table covers all 577 files. Twenty-six shards
-  # need 625.7 s (10.43 min), 34.3 s below the 11-min target, room for the WebKit
-  # tests the next pull requests add; twenty-five need 650.9 s (9.1 s of room),
-  # twenty-four 677.9 s and miss the target, twenty-two (before) 739.5 s.
+  # locally. Refreshed on 29 November 2026 from the twelve runs 46296097855 to
+  # 46302543765 (PR and merge-group runs, failed ones included), the maximum of
+  # each file; the table covers all 654 files. Their 312 shards took 10.4 min at
+  # the median, 12.6 at p95 and 14.2 at most, none cut by the budget. Thirty
+  # shards need 614.6 s (10.24 min), 45.4 s below the 11-min target, room for about
+  # 120 more files at the median weight (11.5 s): 77 files arrived in the two days
+  # before. Twenty-nine need 635.5 s (about 60 files of room), twenty-eight 658.2 s,
+  # full with the five files of the pull requests queued then (660.0 s), and
+  # twenty-six (before) 709.0 s on the refreshed table.
   # The 11-min target reserves the full 2-min warm-up plus the measured p95
   # 1.61x slowdown:
   # 11 * 1.61 + 2 < 20. The runner tests enforce this 55%-of-budget guard.
@@ -270,7 +285,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+        # At least 30 full-set shards (#4776); measured weight adds shards automatically.
+        shard: ${{ fromJSON(needs.changes.outputs.webkitshards) }}
     env:
       TEST_BROWSER: webkit
       TEST_BROWSER_ENDPOINT: ws://127.0.0.1:3333/
@@ -289,7 +305,7 @@ jobs:
         with:
           name: ui-dist
           path: packages/ui/dist
-      - run: bun run test --browser --shard ${{ matrix.shard }}/${{ strategy.job-total }} --max-minutes 20
+      - run: bun run test --browser --shard ${{ matrix.shard }}/${{ strategy.job-total }} --workspaces "${{ needs.changes.outputs.workspaces }}" --max-minutes 20
       - if: always()
         run: |
           "$GITHUB_WORKSPACE/.github/process-crashes.sh" report
@@ -298,7 +314,7 @@ jobs:
 
   integration:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
-    needs: [setup, mirror]
+    needs: [changes, setup, mirror]
     runs-on: ${{ vars.CI_HEAVY_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     strategy:
@@ -308,7 +324,8 @@ jobs:
       # 43926823665, 43925976959 and 43925118899 total 70.9 min: 5 shards
       # need 14.2 min, 6 need 11.8 min and leave room for growth.
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        # The full set's 6 shards are fullShards.integration in scripts/affected-workspaces.ts.
+        shard: ${{ fromJSON(needs.changes.outputs.integrationshards) }}
     services:
       clickhouse:
         image: ghcr.io/k2b-dev/mirror/clickhouse/clickhouse-server:26.9.19.9@sha256:bdb5c911a23d92fd364e246ab20b5a0a485f00112f3663fa626b083fb46c146b
@@ -355,7 +372,7 @@ jobs:
           --health-cmd "valkey-cli ping"
           --health-interval 5s --health-timeout 5s --health-retries 10
       rsql:
-        image: ghcr.io/k2b-dev/rsql:1.1.0
+        image: &rsql-image ghcr.io/k2b-dev/rsql:1.2.1
         env:
           RSQL_LISTEN: 0.0.0.0:8080
           RSQL_API_TOKEN: cloud-code-test-token
@@ -390,7 +407,7 @@ jobs:
         run: |
           set -euo pipefail
           # The Files Filegate suites, the Notebooks shared-log suite and the Assistant artifact suite start their own containers from these images.
-          "$GITHUB_WORKSPACE/.github/pull-images.sh" nats:2.14.3-alpine ghcr.io/k2b-dev/filegate:7.1.0 debian:13-slim postgres:17-alpine ghcr.io/k2b-dev/rsql:1.1.0 dxflrs/garage:v2.3.0 stalwartlabs/stalwart:v1.0.0
+          "$GITHUB_WORKSPACE/.github/pull-images.sh" nats:2.14.3-alpine ghcr.io/k2b-dev/filegate:7.1.0 debian:13-slim postgres:17-alpine ghcr.io/k2b-dev/rsql:1.2.1 dxflrs/garage:v2.3.0 stalwartlabs/stalwart:v1.0.0
           docker run --detach --name ci-nats --publish 127.0.0.1:4222:4222 --volume "$GITHUB_WORKSPACE/.github/nats-ci.conf:/etc/nats.conf:ro" nats:2.14.3-alpine --config /etc/nats.conf
           docker run --detach --name ci-stalwart --publish 127.0.0.1:8080:8080 --env STALWART_RECOVERY_ADMIN=admin:cloud_jmap_test stalwartlabs/stalwart:v1.0.0
           docker compose -f compose.test-s3.yml up -d --wait
@@ -457,7 +474,7 @@ jobs:
           echo "Stalwart JMAP session did not return 200 within 90 s (last HTTP status: $status)" >&2
           docker logs ci-stalwart || true
           exit 1
-      - run: bun run test --integration --exclude grids --shard ${{ matrix.shard }}/${{ strategy.job-total }} --max-minutes 20
+      - run: bun run test --integration --exclude grids --shard ${{ matrix.shard }}/${{ strategy.job-total }} --workspaces "${{ needs.changes.outputs.workspaces }}" --max-minutes 20
       - name: Stop Postgres storage and host pressure sampler and print samples
         if: always()
         env:
@@ -499,6 +516,15 @@ jobs:
         options: >-
           --health-cmd "valkey-cli ping"
           --health-interval 5s --health-timeout 5s --health-retries 10
+      rsql:
+        image: *rsql-image
+        env:
+          RSQL_LISTEN: 0.0.0.0:8080
+          RSQL_API_TOKEN: cloud-code-test-token
+        ports: ["8081:8080"]
+        options: >-
+          --health-cmd "wget -q -O - http://127.0.0.1:8080/healthz"
+          --health-interval 2s --health-timeout 2s --health-retries 30
       gotenberg:
         image: *gotenberg-image
         ports: ["3001:3000"]
@@ -513,6 +539,9 @@ jobs:
       CLOUD_TEST_NATS_SERVERS: nats://127.0.0.1:4222
       CLOUD_TEST_VALKEY_URL: redis://127.0.0.1:6379
       CLOUD_TEST_GOTENBERG_URL: http://127.0.0.1:3001
+      # The Grids engine's integration suites run against rsql.
+      CLOUD_TEST_RSQL_URL: http://127.0.0.1:8081
+      RSQL_API_TOKEN: cloud-code-test-token
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -1067,6 +1096,34 @@ jobs:
         if: always()
         run: |
           docker ps -aq --filter 'name=^/code-c14-' | xargs -r docker rm --force
+
+  # A failed merge group cannot merge. check and docs fail early, while the test shards still run or
+  # wait for runners, so their failure cancels the rest of the run. These jobs alone may write actions;
+  # they check out nothing and run one command. Pull requests run every job. The gate does not need
+  # them (ci-gate: stoppedJobs). A job that runs into its timeout-minutes ends cancelled and stops nothing.
+  stop-after-check:
+    needs: check
+    if: failure() && github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
+
+  stop-after-docs:
+    needs: docs
+    if: failure() && github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
 
   gate:
     needs: [changes, mirror, setup, check, unit, webkit, integration, grids, stdlib, ui, docs, packed, release-body, bundles, images, runner-attacks]

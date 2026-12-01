@@ -218,9 +218,11 @@ const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
     attribute("data-dragging", () => handle["data-dragging"]);
     grip.addEventListener("pointerdown", handle.onPointerDown);
     grip.addEventListener("keydown", handle.onKeyDown);
+    grip.addEventListener("dblclick", handle.onDblClick);
     onCleanup(() => {
       grip.removeEventListener("pointerdown", handle.onPointerDown);
       grip.removeEventListener("keydown", handle.onKeyDown);
+      grip.removeEventListener("dblclick", handle.onDblClick);
     });
     return { press: handle.onPointerDown, key: handle.onKeyDown, stop: dispose };
   });

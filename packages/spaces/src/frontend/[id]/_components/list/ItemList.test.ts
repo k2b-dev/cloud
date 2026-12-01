@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { dates } from "@k2b/stdlib";
 import type { SpaceItem } from "@/contracts";
 import { getEffectiveSchedule, groupItems } from "./item-list-groups";
@@ -74,6 +74,34 @@ describe("Spaces overview schedule", () => {
       "none",
     ]);
     expect(grouped.groups.map((group) => group.label)).toEqual(["Overdue", "Past events", "Today", "Tomorrow", "No date"]);
+  });
+});
+
+// Approved mockup v6 (frame "list"): "Today" with "Mon, Nov 30" after its count, "Tomorrow" with "Tue, Dec 1", "Wednesday"
+// with "Dec 2"; the days after the next seven stand in "Later", which names no one date. Monday 30 November 2026 in UTC.
+describe("schedule group heads", () => {
+  afterEach(() => setSystemTime());
+  test("name the day once, in the reader's locale; the days after the next seven are Later", () => {
+    setSystemTime(new Date("2026-11-30T10:40:00.000Z"));
+    const dateConfig = { timeZone: "UTC", locale: "en" };
+    const grouped = groupItems(
+      [
+        item({ deadline: "2026-11-30T12:00:00.000Z" }),
+        item({ deadline: "2026-12-01", deadlineAllDay: true }),
+        item({ startsAt: "2026-12-02T10:00:00.000Z", endsAt: "2026-12-02T11:00:00.000Z" }),
+        item({ deadline: "2027-01-04", deadlineAllDay: true }),
+      ],
+      "deadline",
+      [],
+      [],
+      dateConfig,
+    );
+    expect(grouped.groups.map((group) => [group.label, group.meta])).toEqual([
+      ["Today", "Mon, Nov 30"],
+      ["Tomorrow", "Tue, Dec 1"],
+      ["Wednesday", "Dec 2"],
+      ["Later", undefined],
+    ]);
   });
 });
 

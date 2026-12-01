@@ -75,6 +75,8 @@ const open = async (width = 1440, options: { clock?: boolean } = {}) => {
 };
 
 const head = (page: Page) => page.locator('[data-k2-part="Pane"][data-detail] > [data-slot="head"]');
+/** On the phone the head keeps ✓ and "…"; "Später" stands in the reader's foot, beside Antworten and Archivieren. */
+const foot = (page: Page) => page.getByRole("toolbar", { name: "Antworten" });
 /** The open menus, outermost first (a submenu is a menu of its own). */
 const menus = (page: Page) => page.locator('[role="menu"]');
 /** The calendar panel: a dialog beside its entry, not a menu. */
@@ -375,7 +377,7 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
   test("on the phone the calendar's sheet names its step and leads back to the times", async () => {
     const { page, errors } = await open(390);
     try {
-      await head(page).getByRole("button", { name: "Später" }).tap();
+      await foot(page).getByRole("button", { name: "Später" }).tap();
       await sheetAtRest(page);
       await page.getByRole("menuitem", { name: "Erinnere mich" }).tap();
       await page.getByRole("menuitem", { name: /^Montag, 8:00/ }).waitFor();
@@ -442,7 +444,7 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
   test("on the phone the times are the sheet's next step, and one sets the reminder", async () => {
     const { page, errors, sent } = await open(390);
     try {
-      await head(page).getByRole("button", { name: "Später" }).tap();
+      await foot(page).getByRole("button", { name: "Später" }).tap();
       const sheet = page.locator('[role="menu"]:not([data-nested])');
       await sheet.waitFor();
       expect(await sheet.getAttribute("data-presentation")).toBe("sheet");
@@ -480,7 +482,7 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
       await calls(sent, 1);
       expect(sent[0]).toMatchObject({ method: "PUT", body: { dueAt: "2026-11-30T08:00:00.000Z", expectedRevision: null } });
       // the reminder is set: the menu offers to change and remove it
-      await head(page).getByRole("button", { name: "Später" }).tap();
+      await foot(page).getByRole("button", { name: "Später" }).tap();
       await page.getByRole("menuitem", { name: "Erinnerung ändern" }).waitFor();
       await sheetAtRest(page);
       await page.getByRole("menuitem", { name: "Erinnerung entfernen" }).waitFor();

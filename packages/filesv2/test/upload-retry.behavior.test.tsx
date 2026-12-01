@@ -23,6 +23,7 @@ const base = {
   versioningEnabled: false,
 };
 const share: PublicShare = {
+  sharedBy: "Jonas Kern",
   kind: "inbox",
   title: "Inbox",
   expiresAt: null,
@@ -108,7 +109,7 @@ const loadDom = createDomTestHarness();
 const { apiError } = await import("../src/api/api-error");
 const { createFilesUploads } = await import("../src/frontend/files-uploads");
 const { UploadSurface } = await import("../src/frontend/UploadPanel");
-const { default: PublicInbox } = await import("../src/frontend/PublicInbox.island");
+const { default: PublicInbox } = await import("../src/frontend/PublicInbox.port.island");
 const { createUploadQueue } = await import("../src/frontend/upload-queue");
 loadDom.cleanup();
 
@@ -137,7 +138,7 @@ function mount(inbox = false, adapter?: UploadAdapter<FilesUploadGroup>) {
   let queue!: FilesUploads;
   const said: UploadAnnouncement[] = [];
   const dispose = render(() => {
-    if (inbox) return <PublicInbox token="public-secret" share={share} />;
+    if (inbox) return <PublicInbox token="public-secret" share={share} facts={[]} />;
     queue = adapter ? createUploadQueue(adapter) : createFilesUploads();
     queue.listen((event) => said.push(event));
     return <UploadSurface queue={queue} />;
@@ -158,9 +159,12 @@ function mount(inbox = false, adapter?: UploadAdapter<FilesUploadGroup>) {
         files.map((file) => ({ file, path: file.name })),
       );
   };
-  const panel = () => dom.document.querySelector<HTMLElement>(".filesv2-upload")!;
-  const title = () => panel()?.querySelector(".filesv2-upload__title")?.textContent;
-  const reason = () => panel()?.querySelector('[data-status="working"] .filesv2-upload-row__reason')?.textContent;
+  // The inbox shows the queue in its page (PublicUploads), the workspace in its toast panel (UploadPanel).
+  const panel = () => dom.document.querySelector<HTMLElement>(inbox ? ".fp-up" : ".filesv2-upload")!;
+  const title = () => panel()?.querySelector(inbox ? ".fp-up-head h2" : ".filesv2-upload__title")?.textContent;
+  const reason = () =>
+    panel()?.querySelector(inbox ? '[data-status="working"] .fp-up-reason' : '[data-status="working"] .filesv2-upload-row__reason')
+      ?.textContent;
   return { dom, queue: () => queue, add, panel, title, reason, said, dispose };
 }
 

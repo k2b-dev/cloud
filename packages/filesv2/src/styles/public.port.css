@@ -1,0 +1,398 @@
+/* PORT of cloud-dev/core-besucherseiten-v2 (Empfang, direction A), motifs 20 datei, 21 ordner, 22 freigabe-passwort
+   and 23 freigabe-abgelaufen: the task of a share's visitor page under the frame's plate, the mockup's CSS nearly 1:1
+   (`.task`, `.head-row`, `.mark`, `.row`, `.row-name`, `.row-meta`, `.owner-note`, `.preview`, `.lede`, `.gap`,
+   `.btn.wide`). Every value maps to an @k2b/ui v2 token (the mockup's tokens are v2's: --t-lead, --t-body, --t-row,
+   --t-meta, --text-2, --muted, --subtle, --line, --line-subtle, --n100, --r-mark); the rest keep the mockup's number.
+   It reads tokens only and names no v2 class. Scope: `.fp-task`, which `public.port.tsx` draws in the Empfang frame. */
+
+/* ── the task under the plate of the Empfang frame, which keeps the gap to it and sets the column ── */
+.fp-task {
+  font: var(--k2-t-body);
+  color: var(--k2-text);
+}
+.fp-task :where(h1, h2, p, ul) {
+  margin: 0;
+}
+.fp-task h1 {
+  font: var(--k2-t-lead);
+  color: var(--k2-text);
+  overflow-wrap: anywhere;
+}
+
+/* ── the head: the sign of the share, its title and one quiet line, the one action at its end ── */
+.fp-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.fp-grow {
+  flex: 1;
+  min-width: 0;
+}
+.fp-meta {
+  margin-top: 2px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  overflow-wrap: anywhere;
+}
+.fp-end {
+  flex: none;
+}
+
+/* ── the sign of a thing: 32 px in a row, 44 px in a head, in the colour of its kind; a picture lies over it ── */
+.fp-mark {
+  --fp-c: var(--k2-n500);
+  position: relative;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--k2-r-mark);
+  font-size: 18px;
+  color: var(--fp-c);
+  background: color-mix(in srgb, var(--fp-c) 10%, var(--k2-surface));
+}
+.fp-mark[data-size="l"] {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  font-size: 24px;
+}
+.fp-mark[data-tone="quiet"] {
+  color: var(--k2-text-2);
+  background: var(--k2-n100);
+}
+/* a picture that does not come (alt="") leaves the sign beneath it in view */
+.fp-mark > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  color: transparent;
+}
+
+/* ── the note of the person who shared it, the picture of a single file ── */
+.fp-note {
+  margin-top: 12px;
+  font: var(--k2-t-row);
+  color: var(--k2-text-2);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.fp-note > span {
+  display: block;
+  margin-bottom: 2px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.fp-preview {
+  margin-top: 20px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--k2-n100);
+  aspect-ratio: 4 / 3;
+  display: grid;
+  place-items: center;
+}
+.fp-preview {
+  position: relative;
+}
+/* the page stands whole in the stage, as the mockup's poster does */
+.fp-preview > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  color: transparent;
+}
+
+/* ── the entries of a list: rows under a line, the last without one ── */
+.fp-entries {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+.fp-path {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.fp-path > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--k2-t-meta);
+  color: var(--k2-muted);
+}
+.fp-rows {
+  display: grid;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--k2-line);
+}
+.fp-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+.fp-row:last-child {
+  border-bottom: 0;
+}
+.fp-row-face {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+button.fp-row-face {
+  cursor: pointer;
+}
+button.fp-row-face:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+.fp-row-text {
+  display: grid;
+  min-width: 0;
+}
+.fp-row-name {
+  font: var(--k2-t-row);
+  font-weight: 500;
+  color: var(--k2-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fp-row-meta {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.fp-row > :last-child:not(.fp-row-face) {
+  color: var(--k2-subtle);
+}
+.fp-empty,
+.fp-hint {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.fp-more {
+  display: flex;
+  justify-content: center;
+}
+
+/* ── the password, a dead link: the sentence, the field, the one action across the column ── */
+.fp-lede {
+  margin-top: 4px;
+  font: var(--k2-t-body);
+  color: var(--k2-muted);
+}
+.fp-form {
+  margin-top: 20px;
+}
+.fp-wide {
+  display: grid;
+  margin-top: 20px;
+}
+.fp-stop-title {
+  margin-top: 16px;
+}
+
+/* ── an upload inbox: one place to choose files, which also shows when files are dragged over the page ── */
+.fp-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: 20px;
+  padding: 24px 16px;
+  border: 1px dashed var(--k2-line-control);
+  border-radius: var(--k2-r-control);
+  text-align: center;
+}
+.fp-drop > .ti {
+  font-size: 24px;
+  color: var(--k2-subtle);
+}
+.fp-drop > span {
+  font: var(--k2-t-meta);
+  color: var(--k2-muted);
+}
+.fp-drop[data-dropping] {
+  border-color: var(--k2-blue);
+  background: var(--k2-blue-tint);
+}
+.fp-hint {
+  margin-top: 8px;
+}
+.fp-names {
+  margin-top: 20px;
+}
+.fp-names > h2,
+.fp-up-head h2 {
+  margin-bottom: 8px;
+  font: var(--k2-t-row);
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.fp-task > .fp-up {
+  margin-top: 20px;
+}
+
+/* ── the uploads of this visit: where they stand, the bar, and the files (only the visible rows exist) ── */
+.fp-up {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.fp-up-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.fp-up-head > div {
+  min-width: 0;
+  flex: 1;
+}
+.fp-up-count {
+  font: var(--k2-t-meta);
+  color: var(--k2-muted);
+}
+.fp-up-bar {
+  position: relative;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--k2-n100);
+}
+.fp-up-bar > span {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: calc(var(--fp-up-done) * 100%);
+  background: var(--k2-app-text);
+}
+.fp-up-bar > [data-failed] {
+  left: calc(var(--fp-up-done) * 100%);
+  width: calc(var(--fp-up-failed) * 100%);
+  background: var(--k2-bad);
+}
+.fp-up-scroll {
+  max-height: calc(var(--fp-up-visible) * 52px);
+  overflow-y: auto;
+  border-radius: var(--k2-r-mark);
+}
+.fp-up-scroll:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.fp-up-list {
+  position: relative;
+  height: calc(var(--fp-up-rows) * 52px);
+  padding: 0;
+  list-style: none;
+}
+.fp-up-row {
+  position: absolute;
+  inset-inline: 0;
+  top: calc(var(--fp-up-index) * 52px);
+  height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0;
+  box-sizing: border-box;
+}
+.fp-up-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.fp-up-name {
+  display: flex;
+  min-width: 0;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+  white-space: nowrap;
+}
+.fp-up-folder {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--k2-muted);
+}
+.fp-up-base {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fp-up-meta,
+.fp-up-reason {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fp-up-row[data-status="failed"] .fp-up-reason {
+  color: var(--k2-bad);
+}
+.fp-up-status {
+  flex: none;
+  display: flex;
+  align-items: center;
+  font: var(--k2-t-meta);
+  color: var(--k2-muted);
+  font-variant-numeric: tabular-nums;
+}
+/* a retry stands with its symbol on the column's end like the others */
+.fp-up-retry {
+  display: flex;
+  margin-right: -8px;
+}
+.fp-up-status > .ti {
+  font-size: 16px;
+}
+.fp-up-row[data-status="success"] .fp-up-status > .ti {
+  color: var(--k2-ok);
+}
+.fp-up-hidden,
+.fp-up-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+
+/* ── the phone (the mockup's 390 frame): the head's action wraps under it, across the column ── */
+@media not all and (min-width: 768px) {
+  .fp-head {
+    flex-wrap: wrap;
+  }
+  .fp-end {
+    flex-basis: 100%;
+    display: grid;
+  }
+}

@@ -4,7 +4,6 @@ import type { AuthContext } from "@k2b/cloud/server";
 import { expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { loadWidgetsWithin } from "@k2b/cloud/server/widgets-within";
 import { getDisplayRuntimeContext, getLocalizedRuntimeContext, Layout } from "@k2b/cloud/ssr";
-import { ScrollArea } from "@k2b/ui";
 import { ssr } from "../config";
 import { dashboardSettingsService } from "../service";
 import {
@@ -60,16 +59,21 @@ const appIsAvailable = (app: RuntimeAppMeta, user: User) => {
 
 export default ssr<AuthContext>(async (c) => {
   const user = expectUserBackedActor(c);
-  const greeting = user?.displayName || user?.uid || "there";
+  const name = user?.displayName || user?.uid || "";
   const locale = getLocale(c);
   const { t } = dashboardMessages.resolve([locale]);
   const dateConfig = getDateConfig(c);
+  const now = new Date();
   const today = new Intl.DateTimeFormat(locale, {
     weekday: "long",
     day: "numeric",
     month: "long",
     timeZone: dateConfig.timeZone,
-  }).format(new Date());
+  }).format(now);
+  // the greeting follows the hour in the person's time zone, as the date does
+  const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: dateConfig.timeZone }).format(now));
+  const greeting =
+    hour >= 4 && hour < 11 ? t.greetingMorning({ name }) : hour >= 18 || hour < 4 ? t.greetingEvening({ name }) : t.greetingDay({ name });
 
   const [stored, widgets, legalLinks] = await Promise.all([
     dashboardSettingsService.get(user.id),
@@ -89,6 +93,7 @@ export default ssr<AuthContext>(async (c) => {
         href: entry.nav?.href ?? entry.routes[0] ?? "#",
         description: entry.description,
         badge: entry.nav?.badge,
+        accent: entry.appearance?.accent,
       })),
     ...(hasRole(user, "admin")
       ? [{ id: "admin", name: t.adminName, icon: "ti ti-settings", href: "/admin", description: t.adminDescription }]
@@ -146,21 +151,19 @@ export default ssr<AuthContext>(async (c) => {
       : { answered: {} };
 
   return () => (
-    <Layout c={c} title={t.title} fullPage>
-      <ScrollArea class="flex-1">
-        <DashboardHome
-          greeting={`${t.greetingPrefix} ${greeting}`}
-          today={today}
-          apps={availableApps}
-          legalLinks={legalLinks}
-          shortcuts={shortcuts}
-          catalog={catalog}
-          board={shown}
-          kept={kept}
-          followsDefault={board === null}
-          answered={answered}
-        />
-      </ScrollArea>
+    <Layout c={c} title={t.title} fullWidth ui="v2" surface={false}>
+      <DashboardHome
+        greeting={greeting}
+        today={today}
+        apps={availableApps}
+        legalLinks={legalLinks}
+        shortcuts={shortcuts}
+        catalog={catalog}
+        board={shown}
+        kept={kept}
+        followsDefault={board === null}
+        answered={answered}
+      />
     </Layout>
   );
 });

@@ -11,6 +11,8 @@ export type {
   CodeHandle,
   CodeHttp,
   CodeHttpResult,
+  CodeJsonValue,
+  CodeKv,
   CodeLogger,
   CodeLogStep,
   CodeLogStepOptions,
@@ -43,7 +45,13 @@ export {
   CodePermissionSchema,
   CodeVersionManifestSchema,
 } from "./checker-contract";
-export { CODE_DATABASE_LIMITS, CODE_DATABASE_MESSAGES, type CodeDatabaseRequest, CodeDatabaseRequestSchema } from "./database-contract";
+export {
+  CODE_DATABASE_LIMITS,
+  CODE_DATABASE_MESSAGES,
+  CODE_KV_LIMITS,
+  type CodeDatabaseRequest,
+  CodeDatabaseRequestSchema,
+} from "./database-contract";
 export * from "./event-tools";
 export { CODE_FILE_LIMITS } from "./file-generation-contract";
 export { type CodeAiToolBinding, CodeAiToolBindingSchema, CodeFileRefSchema } from "./file-ref";
@@ -77,18 +85,20 @@ export {
 } from "./output";
 export { appendCodeOutput, applyCodeOutputEvent, emptyCodeOutput, isCodeOutputLogEntry, isCodeOutputStepEntry } from "./output-window";
 export {
-  assertCodePageData,
-  CODE_PAGE_LIMITS,
+  CODE_FRAME_CLIENT_HASH,
+  CODE_FRAME_POLICY,
+  CODE_FRAME_SANDBOX,
+  CODE_FRAME_WRAPPER_POLICY,
+  CODE_PAGE_HTML_BYTES,
   type CodeChartDescription,
   CodeChartDescriptionSchema,
-  type CodePageField,
-  CodePageFieldSchema,
-  type CodePageNode,
-  CodePageNodeSchema,
-  type CodePageTree,
-  CodePageTreeSchema,
-  validateCodePage,
+  type CodeFrameKit,
+  codeFrameDocument,
+  codeFramePolicy,
+  codeFrameWrapper,
+  codePageTitle,
 } from "./page-contract";
+export { CODE_PAGE_GATE_RUN_LIMITS, checkCodePage } from "./page-gate";
 export { nameCodeGrantTargets } from "./read-model-targets";
 export {
   CODE_REQUEST_LIMITS,
@@ -109,6 +119,7 @@ export { codeSdkHash } from "./sdk-hash";
 export { codeSdkExportName } from "./sdk-names";
 export { createCodeTestBridge } from "./test-bridge";
 export type {
+  CodePageFinding,
   CodeTestCall,
   CodeTestCase,
   CodeTestExecution,
@@ -122,6 +133,7 @@ export type {
 } from "./test-contract";
 export {
   CODE_TEST_RESULT_JSON_SCHEMA,
+  CodePageFindingSchema,
   CodeTestCallSchema,
   CodeTestCaseSchema,
   CodeTestDifferenceSchema,
