@@ -43,10 +43,12 @@ import { useWorkspaceMessages } from "./workspace-messages";
 type NavEntryBase = {
   /** The words of the entry. */
   label: string;
+  /** A quiet second line under the label: wraps in full and describes the entry, also while its fold is closed. */
+  hint?: string;
   /**
    * The entry's whole name for a screen reader where its words alone do not say what it shows, such as "988 weitere
    * Tabellen" for an entry "988 weitere" at the end of a long group. It starts with the entry's words (the name holds
-   * what is seen) and takes the place of the words and the count as the entry's name.
+   * what is seen) and takes the place of the words and the count as the entry's name. The hint stays its description.
    */
   spokenLabel?: string;
   /** A count at the end, such as unread mails: a number in the page's language and in full (12.345, never cut to "9.999+"); words such as "99+" stay as given. */
@@ -65,7 +67,7 @@ type NavEntryBase = {
 /**
  * An entry of the sidebar: a place to go (`icon`, `href` or `onClick`), or, with `items`, entries tucked away under
  * one entry that folds open, such as "Mehr" with the archive, the bin and spam. A folding entry has a chevron in the
- * place of the symbol, starts open while one of its entries is the open one, and remembers nothing.
+ * place of the symbol and starts open for a current descendant. A manual close lasts until another entry becomes current.
  */
 export type NavItem = NavEntryBase &
   (
@@ -227,7 +229,7 @@ const countIn = (count: number | string, locale: string) => (typeof count === "n
 /** The level of an entry: a top entry 1, `nested` 2; the entries of a folding entry one further in. */
 const levelOf = (item: NavItem, within?: number) => within ?? (item.nested ? 2 : 1);
 
-const NavEnd = (props: { item: NavItem }) => {
+const NavEnd = (props: { item: NavItem; hintId?: string }) => {
   const t = useUiMessages();
   const locale = useLocale();
   const status = (): Status | undefined => (props.item.dot === "running" ? undefined : props.item.dot);
@@ -242,6 +244,14 @@ const NavEnd = (props: { item: NavItem }) => {
       </Show>
       <Show when={props.item.count !== undefined}>
         <span class="k2-ni-count">{countIn(props.item.count ?? "", locale())}</span>
+      </Show>
+      <Show when={props.item.hint}>
+        {(hint) => (
+          /* Read once through aria-describedby, outside the entry's accessible name. */
+          <span class="k2-ni-hint" id={props.hintId} aria-hidden="true">
+            {hint()}
+          </span>
+        )}
       </Show>
     </>
   );
@@ -277,42 +287,64 @@ const NavWithMenu = (props: { item: NavItem; level: number; menu: readonly MenuE
   );
 };
 
-const NavLink = (props: { item: NavItem; level: number }) => (
-  <Dynamic
-    component={linkOr(props.item.href, "button")}
-    type={props.item.href !== undefined ? undefined : "button"}
-    href={props.item.href}
-    onNavigate={props.item.href !== undefined ? props.item.onNavigate : undefined}
-    onClick={() => props.item.onClick?.()}
-    ref={(element: HTMLElement) => props.item.drop?.bind(element)}
-    class="k2-ni"
-    data-k2-part="Nav.Item"
-    aria-label={props.item.spokenLabel}
-    aria-current={props.item.current ? "page" : undefined}
-    data-level={props.level > 1 ? String(props.level) : undefined}
-  >
-    <Show
-      when={props.item.face}
-      fallback={
-        <Show when={props.item.color} fallback={<Icon name={props.item.icon ?? "point"} />}>
-          {(color) => <Mark icon={props.item.icon ?? "point"} color={color()} />}
-        </Show>
-      }
+const NavLink = (props: { item: NavItem; level: number }) => {
+  // Plain entries need no SSR context; allocate the description id only when a hint first appears.
+  let hintId: string | undefined;
+  const describedBy = createMemo(() => {
+    if (!props.item.hint) return undefined;
+    hintId ??= `${createUniqueId()}-hint`;
+    return hintId;
+  });
+  return (
+    <Dynamic
+      component={linkOr(props.item.href, "button")}
+      type={props.item.href !== undefined ? undefined : "button"}
+      href={props.item.href}
+      onNavigate={props.item.href !== undefined ? props.item.onNavigate : undefined}
+      onClick={() => props.item.onClick?.()}
+      ref={(element: HTMLElement) => props.item.drop?.bind(element)}
+      class="k2-ni"
+      data-k2-part="Nav.Item"
+      aria-label={props.item.spokenLabel}
+      aria-describedby={describedBy()}
+      data-hint={props.item.hint ? "" : undefined}
+      aria-current={props.item.current ? "page" : undefined}
+      data-level={props.level > 1 ? String(props.level) : undefined}
     >
-      {(face) => face().render()}
-    </Show>
-    <NavEnd item={props.item} />
-  </Dynamic>
-);
+      <Show
+        when={props.item.face}
+        fallback={
+          <Show when={props.item.color} fallback={<Icon name={props.item.icon ?? "point"} />}>
+            {(color) => <Mark icon={props.item.icon ?? "point"} color={color()} />}
+          </Show>
+        }
+      >
+        {(face) => face().render()}
+      </Show>
+      <NavEnd item={props.item} hintId={describedBy()} />
+    </Dynamic>
+  );
+};
+
+// A stable path survives a rebuilt navigation model, including count updates, but changes for another current page.
+const currentNavPath = (items: readonly NavItem[]): string[] | undefined => {
+  for (const item of items) {
+    const key = item.href ?? item.label;
+    if (item.current) return [key];
+    const child = item.items && currentNavPath(item.items);
+    if (child) return [key, ...child];
+  }
+};
 
 /** A folding entry: a button that shows or hides its entries below it, one level further in. */
 const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: number }) => {
   const id = createUniqueId();
-  const holdsCurrent = () => props.items.some((item) => item.current);
+  const current = createMemo(() => JSON.stringify(currentNavPath(props.items)));
+  const holdsCurrent = () => current() !== undefined;
   const [open, setOpen] = createSignal(untrack(holdsCurrent));
-  // an entry inside that becomes the open one shows itself
+  // Only navigation reopens a manually closed fold; fresh objects for the same page do not.
   createComputed(() => {
-    if (holdsCurrent()) setOpen(true);
+    if (current() !== undefined) setOpen(true);
   });
   return (
     <>
@@ -323,6 +355,8 @@ const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: numbe
         data-k2-part="Nav.Item"
         data-fold=""
         aria-label={props.item.spokenLabel}
+        aria-describedby={props.item.hint ? `${id}-hint` : undefined}
+        data-hint={props.item.hint ? "" : undefined}
         aria-expanded={open() ? "true" : "false"}
         aria-controls={id}
         data-holds-current={holdsCurrent() ? "" : undefined}
@@ -330,7 +364,7 @@ const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: numbe
         onClick={() => setOpen(!open())}
       >
         <Icon name={open() ? "chevron-down" : "chevron-right"} />
-        <NavEnd item={props.item} />
+        <NavEnd item={props.item} hintId={`${id}-hint`} />
       </button>
       {/* always there and hidden while closed: `attachWorkspace` folds the server's Nav */}
       <div class="k2-nav-fold" id={id} role="group" aria-labelledby={`${id}-fold`} hidden={!open()}>

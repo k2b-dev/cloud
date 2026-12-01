@@ -400,7 +400,7 @@ export type ChipProps = {
         /**
          * The state as its dot and its word only, without the tinted round: for a column of states in a dense table or
          * list, where a chip on every line is too loud. A state that asks for nothing keeps its word in the ink of the
-         * text; `warn` and `bad` colour their word too, in 500, as an urgency reads ("● Dringend").
+         * text; `warn` and `bad` colour their word too. Each keeps the row's weight; colour and mark carry the state.
          */
         quiet?: boolean;
         yours?: never;
@@ -435,6 +435,8 @@ export type ChipProps = {
         tag?: never;
         /** An amount of money that goes out (we pay) or comes in. */
         amount: "out" | "in";
+        /** The arrow in a circle and the number, without the badge ground. Keeps the surrounding type. */
+        variant?: "mark";
         ai?: never;
       }
     | { status?: never; quiet?: never; yours?: never; tag?: never; amount?: never /** Something Gustav proposes, in plum. */; ai: true }
@@ -472,6 +474,7 @@ export const Chip = (props: ChipProps) => {
       data-quiet={props.status && "quiet" in props && props.quiet ? "" : undefined}
       data-kind={kind()}
       data-direction={props.amount}
+      data-variant={props.amount && "variant" in props ? props.variant : undefined}
       aria-pressed={props.onClick && props.pressed !== undefined ? (props.pressed ? "true" : "false") : undefined}
       data-pressed={props.pressed ? "" : undefined}
       style={custom({ "--k2-c": "color" in props ? props.color : undefined })}
@@ -480,7 +483,14 @@ export const Chip = (props: ChipProps) => {
       <Show when={"dot" in props && props.dot}>
         <span class="k2-dot" data-status="app" />
       </Show>
-      <Show when={props.amount}>{(amount) => <Icon name={amount() === "out" ? "arrow-up-right" : "arrow-down-left"} />}</Show>
+      <Show when={props.amount}>
+        {(amount) => (
+          <Icon
+            name={amount() === "out" ? "arrow-up-right" : "arrow-down-left"}
+            label={amount() === "out" ? t().amountOutgoing : t().amountIncoming}
+          />
+        )}
+      </Show>
       <Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>
       {/* the words in a box of their own, so a chip longer than its line ends them with "…" */}
       <span class="k2-chip-text">{props.children}</span>

@@ -26,7 +26,7 @@ for (const theme of ["light", "dark"])
         const label = direction === "in" ? "+ 1.250,00 €" : "− 532,30 €";
         const markup = renderToString(() => createComponent(Chip, { amount: direction, children: label }));
         await page.setContent(
-          `<!doctype html><html data-theme="${theme}"><head><style>${css}</style></head><body class="k2-ui">${markup}</body></html>`,
+          `<!doctype html><html data-theme="${theme}"><head><style>${css}</style></head><body class="k2-ui" data-theme="${theme}">${markup}</body></html>`,
         );
         await settled(page);
         const chip = page.locator('[data-k2-part="Chip"]');
@@ -35,6 +35,15 @@ for (const theme of ["light", "dark"])
         expect(await chip.locator(direction === "in" ? ".ti-arrow-down-left" : ".ti-arrow-up-right").count()).toBe(1);
         const look = await chip.evaluate((element, direction) => {
           const style = getComputedStyle(element);
+          const canvas = document.createElement("canvas");
+          canvas.width = canvas.height = 1;
+          const context = canvas.getContext("2d");
+          if (!context) throw new Error("Missing canvas context");
+          const channels = (color: string) => {
+            context.fillStyle = color;
+            context.fillRect(0, 0, 1, 1);
+            return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
+          };
           const token = (name: string) => {
             const probe = document.createElement("span");
             probe.style.color = `var(${name})`;
@@ -44,8 +53,8 @@ for (const theme of ["light", "dark"])
             return value;
           };
           const luminance = (color: string) => {
-            const [r, g, b] = (color.match(/[\d.]+/g) ?? []).slice(0, 3).map((value) => {
-              const c = Number(value) / 255;
+            const [r, g, b] = channels(color).map((value) => {
+              const c = value / 255;
               return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
             });
             return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
@@ -58,23 +67,23 @@ for (const theme of ["light", "dark"])
           const arrow = getComputedStyle(element.querySelector(".k2-icon")!);
           return {
             ink: style.color,
-            fill: style.backgroundColor,
+            fill: channels(style.backgroundColor),
             border: style.borderTopColor,
             expectedInk: token(direction === "in" ? "--k2-text" : "--k2-text-2"),
-            expectedFill: token(direction === "in" ? "--k2-surface" : "--k2-n100"),
+            expectedFill: channels(token(direction === "in" ? "--k2-surface" : "--k2-n100")),
             expectedBorder: token("--k2-line-control"),
             ai: token("--k2-ai"),
-            aiFill: token("--k2-ai-tint"),
+            aiFill: channels(token("--k2-ai-tint")),
             contrast: contrast(style.backgroundColor),
             arrowInk: arrow.color,
             arrowContrast: contrast(arrow.backgroundColor),
           };
         }, direction);
         expect(look.ink).toBe(look.expectedInk);
-        expect(look.fill).toBe(look.expectedFill);
+        expect(look.fill).toEqual(look.expectedFill);
         expect(look.border).toBe(look.expectedBorder);
         expect(look.ink).not.toBe(look.ai);
-        expect(look.fill).not.toBe(look.aiFill);
+        expect(look.fill).not.toEqual(look.aiFill);
         expect(look.contrast).toBeGreaterThanOrEqual(4.5);
         expect(look.arrowInk).toBe(look.ink);
         expect(look.arrowContrast).toBeGreaterThanOrEqual(4.5);

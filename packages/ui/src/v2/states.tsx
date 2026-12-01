@@ -52,6 +52,8 @@ export type LoadingProps = {
   rows?: number;
   /** The lines of the rows that will come, so each placeholder is exactly as high as its row (40, 52 or 72). */
   lines?: 1 | 2 | 3;
+  /** Reserve the same lead mark or avatar as the rows that will arrive. Its place sets its size. */
+  lead?: "mark" | "avatar";
 };
 
 /**
@@ -64,7 +66,7 @@ export type LoadingProps = {
 export const Loading = (props: LoadingProps) => (
   <div class="k2-list k2-loading" data-k2-part="Loading">
     <LoadingStatus />
-    <PlaceholderRows rows={props.rows ?? 3} lines={props.lines ?? 1} />
+    <PlaceholderRows rows={props.rows ?? 3} lines={props.lines ?? 1} lead={props.lead} />
   </div>
 );
 
@@ -111,11 +113,23 @@ export const PlaceholderValue = (props: {
 };
 
 /** Rows of placeholders in the shape of `Row` (internal: `Loading` and the phone list of a loading `Table`). */
-export const PlaceholderRows = (props: { rows: number; lines: 1 | 2 | 3 }) => (
+export const PlaceholderRows = (props: { rows: number; lines: 1 | 2 | 3; lead?: LoadingProps["lead"] }) => (
   <Index each={Array.from({ length: Math.max(0, props.rows) })}>
     {() => (
-      <div class="k2-row" data-lines={String(props.lines)} aria-hidden="true">
-        <span class="k2-row-lead" />
+      <div
+        class="k2-row"
+        data-lines={String(props.lines)}
+        data-mark={props.lead === "mark" ? "" : undefined}
+        data-avatar={props.lead === "avatar" ? "" : undefined}
+        aria-hidden="true"
+      >
+        <span class="k2-row-lead">
+          <Show when={props.lead}>
+            <span class={props.lead === "mark" ? "k2-mk" : "k2-av"}>
+              <span class="k2-skel" />
+            </span>
+          </Show>
+        </span>
         <For each={(["k2-row-l1", "k2-row-l2", "k2-row-l3"] as const).slice(0, props.lines)}>
           {(line) => (
             <span class={line}>

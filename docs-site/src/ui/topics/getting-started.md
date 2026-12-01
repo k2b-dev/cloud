@@ -16,6 +16,19 @@ The layout puts the scope class `k2-ui` on the page's main area and loads `@k2b/
 import { Bar, List, Pane, Row, Workspace } from "@k2b/ui/v2";
 ```
 
+## App tokens
+
+The host sets app colours on its `k2-ui` scope, with a readable value for each theme. Components inherit them; a screen needs no per-chip styling.
+
+| Token | Meaning | Without a host value |
+| --- | --- | --- |
+| `--k2-app` | The app's identity colour | Default blue |
+| `--k2-app-ink` | Readable app ink for the current theme | The library derives the app ink |
+| `--k2-amount-in` | Incoming amount text and arrow ink; a badge derives a 10% tint | `--k2-text` on `--k2-surface` |
+| `--k2-amount-out` | Outgoing amount text and arrow ink; a badge derives a 10% tint | `--k2-text-2` on `--k2-n100` |
+
+Amount inks must keep 4.5:1 on their tint and the surface in each theme. A mark keeps the same ink without a badge ground. See [Lists and tables](/en/ui/v2/lists-and-tables) for examples and tested teal and violet inks.
+
 ## How a screen comes about
 
 The mockup becomes the product. A new or rebuilt screen is designed once as an HTML mockup and then ported without reinterpretation:

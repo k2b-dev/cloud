@@ -164,6 +164,8 @@ const foreignVariables = new Set([
   "--keyboard-inset",
   "--k2-app",
   "--k2-app-ink",
+  "--k2-amount-in",
+  "--k2-amount-out",
   "--color-picker-color",
   "--color-area-background",
   "--color-slider-background",
