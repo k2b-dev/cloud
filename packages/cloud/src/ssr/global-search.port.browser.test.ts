@@ -206,7 +206,8 @@ const shoot = async (page: Page, name: string) => {
   mkdirSync(shots, { recursive: true });
   await page.evaluate(() => document.fonts.ready);
   await settled(page);
-  await page.screenshot({ path: resolve(shots, `${name}.png`) });
+  // a toast from an earlier step of the same test is not part of the state the image shows
+  await page.screenshot({ path: resolve(shots, `${name}.png`), style: "[data-k2b-toast] { visibility: hidden; }" });
 };
 const axe = async (page: Page) => {
   await page.addScriptTag({ content: axeSource });
