@@ -201,7 +201,7 @@ describe("Grids v2 base directory", () => {
     const second = await apply(lostReply, removeNote);
     expect(await notes(second.backup!)).toEqual([null]);
     await host.cleanBackups(id);
-    expect(await host.copies(id)).toEqual([second.backup]);
+    expect(await host.copies(id)).toEqual([second.backup!]);
 
     // Deleting the base goes through every copy the platform knows, also more than a page of them.
     for (let n = 0; n < 205; n++)
