@@ -26,7 +26,7 @@ import { isWeekendColumn, isWeekendKey } from "../intl/weekend";
 import { prefersReducedMotion } from "../motion";
 import { CalendarDayView } from "./CalendarDayView";
 import { CalendarWeekView } from "./CalendarWeekView";
-import { addDayKeys } from "./calendar-days";
+import { addDayKeys, isoWeek } from "./calendar-days";
 import { openCalendarGoTo, openCalendarShortcuts } from "./calendar-dialogs";
 import { type CalendarDetailState, CalendarEventDetail } from "./calendar-event-detail";
 import { layoutCalendarIntervals } from "./calendar-event-layout";
@@ -333,7 +333,11 @@ export type CalendarProps<V extends string = never> = {
   renderQuickCreate?: (range: CalendarEventTimeChange, controls: CalendarQuickCreateControls) => JSX.Element;
   toolbarActions?: JSX.Element;
   /** Application controls, such as filters, right after the period title. */
-  toolbarContent?: JSX.Element;
+  toolbarContent?: JSX.Element | ((state: { weekLabel: string | null }) => JSX.Element);
+  /** `false` leaves shortcuts to the host's menu; `onShortcutsReady` supplies the same dialog. */
+  shortcutsButton?: boolean;
+  /** The existing shortcuts dialog, ready for a host menu or its keyboard command. */
+  onShortcutsReady?: (open: () => Promise<void>) => void;
   /** The application's own commands, such as New event, listed after the calendar's in its shortcuts dialog. */
   commands?: readonly CalendarCommand[];
   /**
@@ -878,6 +882,7 @@ type CalendarHeaderNav = {
   /** The commands of the shortcuts dialog; without them the header shows no shortcuts button. */
   commands: () => readonly CalendarCommand[];
   openShortcuts: () => void;
+  weekLabel: () => string | null;
 };
 
 const weekTitleOptions: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" };
@@ -1151,7 +1156,15 @@ const CalendarHeader = <V extends string>(props: {
         </div>
       </div>
       <Show when={props.owner.toolbarContent}>
-        <div class="k2b-calendar-header__content">{props.owner.toolbarContent}</div>
+        <div class="k2b-calendar-header__content">
+          {typeof props.owner.toolbarContent === "function"
+            ? props.owner.toolbarContent({
+                get weekLabel() {
+                  return props.nav.weekLabel();
+                },
+              })
+            : props.owner.toolbarContent}
+        </div>
       </Show>
       <div class="k2b-calendar-header__actions">
         <Show when={props.owner.viewSwitcher !== false}>
@@ -1172,7 +1185,7 @@ const CalendarHeader = <V extends string>(props: {
           <CalendarViewMenu owner={props.owner} view={props.view} options={viewOptions()} focusDay={props.focusDay} onView={goView} />
         </Show>
         {props.owner.toolbarActions}
-        <Show when={props.nav.commands().length > 0}>
+        <Show when={props.owner.shortcutsButton !== false && props.nav.commands().length > 0}>
           <button
             type="button"
             class="k2b-calendar-header__shortcuts"
@@ -3893,13 +3906,22 @@ const CalendarRoot = <V extends string = never>(props: CalendarProps<V>): JSX.El
     monthView,
     commands: () => (props.onCommandsChange ? allCommands() : []),
     // The arrow keys page like J and K, so the list names them beside those keys.
-    openShortcuts: () =>
-      void openCalendarShortcuts(
-        allCommands(),
-        calendarMessages(),
-        custom() ? {} : { "calendar.next": "arrowright", "calendar.previous": "arrowleft" },
-      ),
+    openShortcuts: () => void openShortcuts(),
+    weekLabel: () =>
+      view() === "week"
+        ? calendarMessages().calendarWeekNumber({
+            week: isoWeek(
+              timeView()?.visibleKeys().first ?? calendar.formatDateKey(calendar.startOfWeek(date(), dateConfig()), dateConfig()),
+            ),
+          })
+        : null,
   };
+  const openShortcuts = () =>
+    openCalendarShortcuts(
+      allCommands(),
+      calendarMessages(),
+      custom() ? {} : { "calendar.next": "arrowright", "calendar.previous": "arrowleft" },
+    );
   const controller: CalendarController = {
     quickCreate: (create) => {
       const active = timeView();
@@ -3914,7 +3936,10 @@ const CalendarRoot = <V extends string = never>(props: CalendarProps<V>): JSX.El
     },
     dragIn: (event, item, onDrop) => timeView()?.controller.dragIn(event, item, onDrop),
   };
-  onMount(() => props.controller?.(controller));
+  onMount(() => {
+    props.controller?.(controller);
+    props.onShortcutsReady?.(openShortcuts);
+  });
   const timeProps = (timeViewName: "day" | "week") => ({
     owner,
     view: timeViewName,

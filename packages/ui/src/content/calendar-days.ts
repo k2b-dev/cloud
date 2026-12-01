@@ -14,6 +14,13 @@ import { layoutCalendarIntervals } from "./calendar-event-layout";
 export type CalendarDayHours = readonly [start: number, end: number];
 
 export const DAY_MINUTES = 1440;
+/** ISO week number of a day key. */
+export const isoWeek = (key: string) => {
+  const date = new Date(`${key}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + 4 - (date.getUTCDay() || 7));
+  const yearStart = Date.UTC(date.getUTCFullYear(), 0, 1);
+  return Math.ceil(((date.getTime() - yearStart) / 86_400_000 + 1) / 7);
+};
 /** Free time from this length on is labelled, such as "1 hr free"; shorter gaps show only while dragging into them. */
 export const GAP_LABEL_MINUTES = 60;
 /** Free time from this length on stands out. */

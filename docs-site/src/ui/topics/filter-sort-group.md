@@ -70,6 +70,13 @@ The one declaration of fields, search, sorts and groups, shared by the server (`
 
 The active filters as statements, in `Pane status` above the `StatusRow`; it writes the address and calls `onChange`.
 
+Inside an existing toolbar, use `variant="toolbar"`. The bar leaves the outer
+frame and edge padding to its host. `quick` stands before the filters, `results`
+uses the native shortening count, and `end` holds the host's view controls. On a
+phone, those controls precede the named filter icon in DOM and visual order;
+active filters mark the icon with a dot. The filter sheet and URL state are the
+same as in the full bar.
+
 <Props of="FilterBar" />
 
 ### ListOrder
