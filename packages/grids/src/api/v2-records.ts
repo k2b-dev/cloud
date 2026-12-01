@@ -1,5 +1,5 @@
 import { ErrorResponseSchema } from "@k2b/cloud/contracts";
-import { type AuthContext, jsonResponse, respond } from "@k2b/cloud/server";
+import { type AuthContext, auth, jsonResponse, respond } from "@k2b/cloud/server";
 import type { Result } from "@k2b/stdlib";
 import type { Context } from "hono";
 import { Hono } from "hono";
@@ -79,6 +79,8 @@ const caller = (c: Context<AuthContext>) => ({ actor: c.get("actor"), accessSubj
 const v2RecordsApi = new Hono<AuthContext>()
   .post(
     "/query",
+    // A query reads: a read-only credential may send it like a GET.
+    auth.readOnly,
     describeRoute({
       tags: ["Grids v2:Record"],
       summary: "A page of records: filtered, ordered, grouped, with each group's count and sums",
