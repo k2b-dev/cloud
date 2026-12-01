@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, setSystemTime, test } from "bun:test";
 import { createComponent, createSignal, Show } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import type { SpaceColumn, SpaceItem } from "@/contracts";
@@ -9,7 +9,9 @@ import type { KanbanBucketInitial } from "../src/frontend/[id]/_components/kanba
 // column reads that follow leave it out, and a task reopened into Overdue takes the place the server's order gives it.
 const USER_ID = "77777777-7777-4777-8777-777777777777";
 const DAY = 24 * 60 * 60 * 1000;
-const ago = (days: number) => new Date(Date.now() - days * DAY).toISOString();
+/** The board's clock in every case: "late" and "overdue" are counted from it. */
+const NOW = new Date("2026-10-01T12:00:00.000Z");
+const ago = (days: number) => new Date(NOW.getTime() - days * DAY).toISOString();
 const item = (id: string, columnId: string, extra: Partial<SpaceItem> = {}): SpaceItem => ({
   id,
   spaceId: "Space1",
@@ -167,6 +169,8 @@ describe("Spaces Kanban writes", () => {
     test.skip("runs in the dedicated browser-conditions test process", () => {});
     return;
   }
+  beforeAll(() => setSystemTime(NOW));
+  afterAll(() => setSystemTime());
 
   const twoColumns: SpaceColumn[] = [
     { id: "Col001", spaceId: "Space1", name: "Open", color: null, rank: "1024", isDone: false },
