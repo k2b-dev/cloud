@@ -820,7 +820,7 @@ export const spaceMessages = i18n.define({
       calendarNow: "Now",
       calendarPrevious: "Previous",
       calendarNext: "Next",
-      calendarColorPurpose: "color by",
+      calendarColorPurpose: "Colour by",
       calendarTick: ({ title }: { title: string }) => `Done: ${title}`,
       calendarRepeats: "repeats",
       template: "Template",

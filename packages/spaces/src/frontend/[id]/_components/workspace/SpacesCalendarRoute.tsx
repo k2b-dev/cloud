@@ -1,17 +1,17 @@
 import type { DateContext } from "@k2b/stdlib";
 import { dates as calendar } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Canvas, Failed, FilterBar, Menu, Pane, pageAccent } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import { Canvas, Failed, Pane, pageAccent } from "@k2b/ui/v2";
+import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import type { CalendarItem, SpaceColumn, SpaceItemTemplate, SpaceTag } from "@/contracts";
 import { subscribeToDetailSelection } from "../../../lib/detail";
 import { createRetryToasts } from "../../../lib/feedback";
 import { useSpaceMessages } from "../../messages";
 import Calendar, { countOfRoute } from "../calendar";
-import { type CalendarColorBy, type CalendarFilter, parseCalendarRoute } from "../calendar/filter";
+import CalendarToolbar from "../calendar/CalendarToolbar.port";
+import { type CalendarFilter, parseCalendarRoute } from "../calendar/filter";
 import { buildCalendarHref, calendarCheckable } from "../calendar/links";
-import PhoneAgenda, { PhoneNav } from "../calendar/PhoneAgenda.port";
-import { calendarFilterOf, calendarStateOf, type SpaceCalendarState, spaceCalendarQuery } from "../calendar/query";
+import PhoneAgenda from "../calendar/PhoneAgenda.port";
 import {
   CALENDAR_MAX_DAYS,
   type CalendarRange,
@@ -30,8 +30,6 @@ import { requestSpacesDetailNavigation } from "./workspace-events";
 import type { CalendarOverdue, CalendarTray } from "./workspace-types";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const COLOR_CHOICES = ["tag", "status", "priority", "person"] as const;
-const CALENDAR_VIEWS = ["day", "week", "month", "year"] as const;
 
 type CalendarState = {
   view: CalendarView;
@@ -226,7 +224,6 @@ export default function SpacesCalendarRoute(props: Props) {
     onCleanup(unsubscribe);
   });
 
-  const query = createMemo(() => spaceCalendarQuery(locale(), { columns: props.columns, tags: props.tags }));
   const [controls, setControls] = createSignal<Parameters<NonNullable<CalendarProps["onControls"]>>[0]>();
   // The first picture counts what the calendar counts before it lays out its days, on the server as in the browser;
   // then the calendar reports the days in view.
@@ -241,11 +238,6 @@ export default function SpacesCalendarRoute(props: Props) {
       dateConfig: props.dateConfig,
     }),
   );
-  const barState = () => calendarStateOf(state().filter, "calendar");
-  const base = (): SpaceCalendarState => ({ ...query().reset(), view: "calendar" });
-  const colorLabel = (colorBy: CalendarColorBy) => ({ tag: t.tag, status: t.status, priority: t.priority, person: t.person })[colorBy];
-  const viewLabel = (view: CalendarView) =>
-    ({ day: t.calendarDayView, week: t.calendarWeekView, month: t.calendarMonthView, year: t.calendarYearView })[view];
   // The Space's colour on the calendar only: today, the now line and the chosen day; the primary stays the app's blue.
   const accent = createMemo(() => {
     const vars = pageAccent(props.spaceColor)?.vars;
@@ -266,16 +258,6 @@ export default function SpacesCalendarRoute(props: Props) {
       item?.recurrenceId ?? undefined,
       props.dateConfig,
     );
-  const viewIcon = (view: CalendarView) => (view === "day" ? "calendar-event" : view === "week" ? "calendar-week" : "calendar-month");
-  const viewSection = () => ({
-    title: t.calendarView,
-    choice: state().view,
-    onChoose: (value: string) => {
-      const view = (["day", "week", "month", "year"] as const).find((entry) => entry === value);
-      if (view) controls()?.setView(view);
-    },
-    items: (["day", "week", "month", "year"] as const).map((view) => ({ label: viewLabel(view), value: view, icon: viewIcon(view) })),
-  });
   const phoneView = (): "month" | "week" | null => {
     const view = state().view;
     return view === "month" || view === "week" ? view : null;
@@ -316,105 +298,21 @@ export default function SpacesCalendarRoute(props: Props) {
               props.onCreateReady?.(next.choose);
             }}
             onShownCount={setShownCount}
-            // Row 2 under the head is the calendar's own, as the mockup v7 draws it: "Today ‹ › period", then the overdue
-            // line, the filters, the count and the two menus "Month ▾" and "Tags ▾", so the page head has two rows.
-            // k2b-ui gap: the calendar's header puts Today after the period; the port CSS moves it first (visual order only).
             toolbarContent={
-              // The bar takes the header's free width, so a count of other digits never moves the menus.
-              <>
-                <Show when={phoneView()}>
-                  {(view) => (
-                    <PhoneNav
-                      view={view()}
-                      date={new Date(state().date)}
-                      dateConfig={props.dateConfig}
-                      dayHref={(day) => href(view(), day)}
-                      onOpen={(target) => void navigation.open(target)}
-                    />
-                  )}
-                </Show>
-                <div class="sp-cal-tools">
-                  <FilterBar
-                    query={query()}
-                    state={barState()}
-                    base={base()}
-                    onChange={(next) => controls()?.setFilter(calendarFilterOf(next, state().filter.colorBy))}
-                    icons={{ ctype: "category", cassigned: "user", cpriority: "flag", ccolumns: "layout-kanban", ctags: "tag" }}
-                    quick={
-                      <Show when={state().overdue && state().overdue!.total > 0 ? state().overdue : null}>
-                        {(overdue) => (
-                          <a class="sp-cal-exc" href={overdueHref()} title={t.calendarOverdueOpen}>
-                            <span class="sp-cal-bad-dot" />
-                            {t.calendarOverdue({ count: overdue().total })}
-                            <i class="ti ti-chevron-right" aria-hidden="true" />
-                          </a>
-                        )}
-                      </Show>
-                    }
-                    // The count is quiet words beside the filters, gone on the phone as in the mockup's toolbar; no entry in the days
-                    // shown says so, and picking a time or New event plans one.
-                    note={shownCount() > 0 ? `${shownCount()} ${t.calendarEntries({ count: shownCount() })}` : t.emptyCalendarHint}
-                    end={
-                      // The colour choice in words, as the mockup v7 draws it ("Tags ▾"). Its place keeps the width of the
-                      // widest choice (hidden copies of every word under it), so another colour never moves the row.
-                      <span class="sp-cal-color sp-cal-sized">
-                        <Menu
-                          variant="ghost"
-                          icon="palette"
-                          label={`${t.colorBy}: ${colorLabel(state().filter.colorBy)}`}
-                          items={[
-                            {
-                              title: t.colorBy,
-                              choice: state().filter.colorBy,
-                              onChoose: (value) => {
-                                const colorBy = COLOR_CHOICES.find((entry) => entry === value);
-                                if (colorBy) controls()?.setColorBy(colorBy);
-                              },
-                              items: COLOR_CHOICES.map((colorBy) => ({ label: colorLabel(colorBy), value: colorBy })),
-                            },
-                          ]}
-                        >
-                          {colorLabel(state().filter.colorBy)}
-                          {/* the name starts with the word it shows and says what it chooses: "Tag (color by)"; the browser puts a
-                            space before the hidden part, so it is a bracket, not a comma */}
-                          <span class="sr-only">{` (${t.calendarColorPurpose})`}</span>
-                        </Menu>
-                        <For each={COLOR_CHOICES}>
-                          {(colorBy) => (
-                            <span class="sp-cal-size" aria-hidden="true">
-                              {colorLabel(colorBy)}
-                            </span>
-                          )}
-                        </For>
-                      </span>
-                    }
-                  />
-                </div>
-                {/* The view (mockup v7: "Monat ▾"): in words on wider screens, a named symbol on the phone, where the whole
-                  period title needs the row's room. */}
-                <span class="sp-cal-view sp-cal-wide">
-                  <span class="sp-cal-sized">
-                    <Menu variant="ghost" icon={viewIcon(state().view)} label={t.calendarView} items={[viewSection()]}>
-                      {viewLabel(state().view)}
-                    </Menu>
-                    <For each={CALENDAR_VIEWS}>
-                      {(view) => (
-                        <span class="sp-cal-size" aria-hidden="true">
-                          {viewLabel(view)}
-                        </span>
-                      )}
-                    </For>
-                  </span>
-                </span>
-                <span class="sp-cal-view sp-cal-narrow">
-                  <Menu
-                    variant="ghost"
-                    icon={viewIcon(state().view)}
-                    label={`${t.calendarView}: ${viewLabel(state().view)}`}
-                    items={[viewSection()]}
-                  />
-                </span>
-              </>
+              <CalendarToolbar
+                view={state().view}
+                date={new Date(state().date)}
+                filter={state().filter}
+                columns={props.columns}
+                tags={props.tags}
+                dateConfig={props.dateConfig}
+                count={shownCount()}
+                overdue={state().overdue}
+                overdueHref={overdueHref()}
+                controls={controls()}
+                dayHref={(view, day) => href(view, day)}
+                onOpen={(target) => void navigation.open(target)}
+              />
             }
           />
           <Show when={phoneView()}>

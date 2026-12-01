@@ -316,7 +316,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
               </span>
             </Canvas>
           </Show>
-          <Menu label={t.headSpaceMenu} items={spaceMenu()} />
+          <Menu hosted label={t.headSpaceMenu} items={spaceMenu()} />
         </>
       }
     />
@@ -324,7 +324,14 @@ export default function SpaceScreen(props: SpaceScreenProps) {
 
   return (
     <Workspace
-      sidebar={<SpacesNav nav={nav} label={state.space.name} primary={state.canWrite ? createAction() : null} />}
+      sidebar={
+        <SpacesNav
+          nav={nav}
+          label={state.space.name}
+          primary={state.canWrite ? createAction() : null}
+          menu={{ label: t.headSpaceMenu, items: spaceMenu() }}
+        />
+      }
       // Design pass (25.11.): a detail is useful or absent; nothing stands in its place while no item is open.
       head={view === "calendar" ? head() : undefined}
       primary={

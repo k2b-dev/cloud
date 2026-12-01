@@ -97,6 +97,7 @@ export default function CalendarFixture(props: Props) {
           calendarRange: props.initialState.range,
           calendarItems: props.initialState.items,
           calendarTray: props.initialState.tray,
+          calendarOverdue: props.initialState.overdue,
           selectedItemDetail: selected ? calendarItemDetail(selected) : null,
           wormholes: [],
         }}

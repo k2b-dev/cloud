@@ -93,24 +93,49 @@
   min-width: 0;
   flex-wrap: nowrap;
 }
-.sp-cal-tools {
+.sp-cal-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
   min-width: 0;
   flex: 1;
+}
+.sp-cal-tools {
+  min-width: 0;
+  flex: none;
+}
+.sp-cal-count {
+  display: inline-grid;
+  flex: none;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  white-space: nowrap;
+}
+.sp-cal-count > span {
+  grid-area: 1 / 1;
+}
+.sp-cal-count-probe {
+  visibility: hidden;
+}
+.sp-cal-toolbar .sp-cal-view-purpose {
+  display: none;
 }
 /* k2b-ui gap: FilterBar has no form for a host's toolbar row (no edge, no 240 px room kept for statements, quiet
    display menus); inside the calendar's header it keeps its own, so a narrow pane gives it a second line. */
 /* a value menu keeps the width of its widest value (the colour, the view): the menu and hidden copies of every value
    share one cell; the copies carry the button's symbol, chevron and padding as room (76 px, more than the button takes).
    k2b-ui gap: a value-named Menu takes the width of its longest option only with #4743. */
-.sp-cal-sized {
+.sp-cal-toolbar .sp-cal-sized {
   display: inline-grid;
+  flex: none;
   justify-items: start;
   align-items: center;
 }
 .sp-cal-sized > * {
   grid-area: 1 / 1;
 }
-.sp-cal-size {
+.sp-cal-toolbar .sp-cal-size {
   height: 0;
   padding-inline-end: 76px;
   overflow: hidden;
@@ -407,6 +432,19 @@
 }
 /* the mockup hides times below a 1200 px window, a pane of about 900 px */
 @container sp-cal (max-width: 900px) {
+  .sp-cal-toolbar .sp-cal-color-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .sp-cal-toolbar .sp-cal-color > .sp-cal-size {
+    display: none;
+  }
+  .sp-cal-toolbar .sp-cal-count {
+    display: none;
+  }
   .sp-cal[data-view] .sp-cal-wide {
     display: none;
   }
@@ -550,14 +588,35 @@
      its wrapper takes the padding back and ends after the button (k2b-ui gap: FilterBar has no form for a toolbar row) */
   .sp-cal[data-view] .sp-cal-tools {
     flex: none;
-    max-width: 6rem;
+    width: 96px;
+    order: 2;
     margin-inline-start: calc(-1 * var(--k2-edge));
-    overflow: clip;
-    overflow-clip-margin: 4px;
+  }
+  .sp-cal-toolbar {
+    gap: 0;
+  }
+  .sp-cal-toolbar .sp-cal-view {
+    order: 1;
   }
   /* the bar lets its end go on the phone but keeps its room; the colour choice leaves the phone's row entirely */
   .sp-cal[data-view] .sp-cal-color {
     display: none;
+  }
+  .sp-cal-toolbar .sp-cal-view-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .sp-cal-toolbar .sp-cal-view-purpose {
+    display: inline;
+  }
+  .sp-cal-toolbar .sp-cal-view > .sp-cal-size {
+    display: none;
+  }
+  .sp-cal-ptitle {
+    margin-left: 2px;
   }
   .sp-cal-pnav {
     display: flex;

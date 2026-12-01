@@ -147,6 +147,7 @@ const serverBody = (url: URL, locale: "en" | "de") => {
         range: calendarWindow(view === "year" ? "month" : view, new Date(route.date), dateConfig),
         items,
         tray: null,
+        overdue: { total: 3, firstTitle: "Order banners" },
       },
       selectedItemId: url.searchParams.get("item") ?? "",
       dateConfig,
@@ -228,7 +229,7 @@ const pageHtml = (url: URL, locale: "en" | "de", theme: "light" | "dark") =>
   `<link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/ui/tabler.css"><style>${css}</style>` +
   "<style>solid-client,solid-island{display:contents}</style></head>" +
   // The workspace main area: a padded flex column the route fills.
-  `<body class="k2b-ui" style="margin:0"><main class="k2-ui" style="display:flex;flex-direction:column;height:100dvh;box-sizing:border-box">${serverBody(url, locale)}</main>` +
+  `<body class="k2b-ui" style="margin:0"><main class="k2-ui" data-k2-host-menu style="display:flex;flex-direction:column;height:100dvh;box-sizing:border-box">${serverBody(url, locale)}</main>` +
   `<script type="module">document.querySelectorAll('solid-island').forEach((e)=>import('/_ssr/'+e.dataset.id+'.js'))</script></body></html>`;
 
 type View = { width: number; height: number; touch: boolean };
@@ -329,7 +330,7 @@ const openMenu = (page: Page) =>
     };
   });
 /** The colour choice at the end of the page's filter bar, in words ("Tag ▾", mockup v7). */
-const colorMenu = (page: Page) => page.locator('[data-k2-part="FilterBar"] .sp-cal-color').getByRole("button");
+const colorMenu = (page: Page) => page.locator(".sp-cal-color").getByRole("button");
 /** Opens the colour choice and picks a colour by its visible label; choosing closes the menu. */
 const chooseColor = async (page: Page, label: string) => {
   await colorMenu(page).click();
@@ -346,6 +347,79 @@ const shoot = async (page: Page, name: string) => {
 };
 
 describe(`Spaces calendar colors in ${browserName}`, () => {
+  for (const locale of ["en", "de"] as const)
+    test(`${locale} day: the day view and colouring by tags have distinct names`, async () => {
+      const page = await open(
+        { ...desktop, width: 1440 },
+        {
+          locale,
+          view: "week",
+          search: "?view=calendar&cv=day&cd=2026-10-12",
+        },
+      );
+      try {
+        const head = page.locator(".k2b-calendar-header");
+        expect(await head.getByRole("button", { name: locale === "de" ? "Tag" : "Day", exact: true }).count()).toBe(1);
+        const colour = head.getByRole("button", { name: locale === "de" ? "Farbe nach: Tags" : "Colour by: Tags", exact: true });
+        await colour.focus();
+        await page.keyboard.press("Enter");
+        await page.getByRole("menuitemradio", { name: "Tags", exact: true }).waitFor();
+        await page.keyboard.press("Escape");
+        expect(await colour.evaluate((button) => button === document.activeElement)).toBe(true);
+      } finally {
+        await page.context().close();
+      }
+    }, 60_000);
+
+  for (const width of [1440, 390])
+    for (const view of ["week", "month"] as const)
+      for (const locale of ["en", "de"] as const)
+        test(`${width} ${locale} ${view}: the calendar head has one view choice, distinct colour choice and overdue link`, async () => {
+          const page = await open({ width, height: width === 390 ? 844 : 900, touch: width === 390 }, { locale, view });
+          try {
+            await settle(page);
+            const head = page.locator(".k2b-calendar-header");
+            const label = locale === "de" ? (view === "week" ? "Woche" : "Monat") : view === "week" ? "Week" : "Month";
+            const views = head.locator(".sp-cal-view").getByRole("button");
+            expect(await head.locator(".sp-cal-view button").count()).toBe(1);
+            expect(await views.count()).toBe(1);
+            expect(await views.textContent()).toContain(label);
+            expect(await head.getByRole("button", { name: locale === "de" ? "Tag" : "Day", exact: true }).count()).toBe(0);
+            const overdue = page.locator(width === 390 ? ".sp-cal-excl" : ".sp-cal-exc");
+            await overdue.waitFor({ state: "visible" });
+            expect(await overdue.textContent()).toContain(locale === "de" ? "3 überfällig" : "3 overdue");
+            const target = new URL((await overdue.getAttribute("href"))!, page.url());
+            expect(target.searchParams.get("view")).toBe("list");
+            expect(target.searchParams.get("deadline")).toBe("overdue");
+            if (width === 1440) {
+              const colour = head.getByRole("button", { name: locale === "de" ? "Farbe nach: Tags" : "Colour by: Tags", exact: true });
+              await colour.waitFor({ state: "visible" });
+              const count = head.locator(".sp-cal-count");
+              await count.waitFor({ state: "visible" });
+              expect(await count.textContent()).toMatch(locale === "de" ? /\d+ Einträge/ : /\d+ entries/);
+              const boxes = await head.locator(".sp-cal-exc, .sp-cal-count, .sp-cal-view, .sp-cal-color").evaluateAll((all) =>
+                all.map((element) => {
+                  const r = element.getBoundingClientRect();
+                  return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+                }),
+              );
+              expect(boxes.length).toBe(4);
+              expect(boxes.every((box) => box.right <= width && box.right > box.left)).toBe(true);
+              expect(Math.max(...boxes.map((box) => box.top)) < Math.min(...boxes.map((box) => box.bottom))).toBe(true);
+              expect(boxes.map((box) => box.left)).toEqual(boxes.map((box) => box.left).toSorted((a, b) => a - b));
+            } else {
+              const tabs = page.getByRole("navigation", { name: locale === "de" ? "Ansichten" : "Views", exact: true });
+              const labels = await tabs.getByRole("link").allTextContents();
+              expect(labels.map((label) => label.trim())).toEqual(
+                locale === "de" ? ["Liste", "Tabelle", "Kanban", "Kalender"] : ["List", "Table", "Kanban", "Calendar"],
+              );
+              expect(await tabs.getByRole("button").count()).toBe(0);
+            }
+          } finally {
+            await page.context().close();
+          }
+        }, 60_000);
+
   test("desktop month: tag colors, task markers, flags, and dots; another color moves nothing and survives a reload", async () => {
     const page = await open(desktop, { locale: "en", view: "month" });
     try {
@@ -353,7 +427,7 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
       const before = await layout(page);
       // The colour choice shows its colour in words (mockup v7: "Tags ▾"), at the width of its widest word; its name
       // starts with that word and says what it chooses, so a screen reader does not read it as a tag.
-      expect(await page.locator('[data-k2-part="FilterBar"]').getByRole("button", { name: "Tag (color by)", exact: true }).count()).toBe(1);
+      expect(await colorMenu(page).filter({ hasText: "Colour by: Tags" }).count()).toBe(1);
       const tagged = await looks(page);
       // Events and tasks take their first tag's color; untagged items their status color, then neutral gray.
       expect(tagged.Item03).toMatchObject({ accent: "#0ea5e9", marker: false, dots: 1 });
@@ -371,7 +445,7 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
 
       // The choice is one menu at the end of the filter bar, so the bar keeps its row.
       await colorMenu(page).click();
-      expect(await page.getByRole("menuitemradio", { name: "Tag" }).getAttribute("aria-checked")).toBe("true");
+      expect(await page.getByRole("menuitemradio", { name: "Tags" }).getAttribute("aria-checked")).toBe("true");
       expect(await openMenu(page)).toEqual({ scrolls: false, choices: 4, wrapped: 0, resets: 0 });
       await shoot(page, "07-color-menu");
       await page.keyboard.press("Escape");
@@ -413,7 +487,7 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
       expect((await looks(page)).Item04!.accent).toBe("#ef4444");
       await shoot(page, "04-month-by-priority");
       // Picking Tag again returns to the default URL.
-      await chooseColor(page, "Tag");
+      await chooseColor(page, "Tags");
       await page.waitForURL((url) => !url.searchParams.has("ccolor"));
       expect(await looks(page)).toEqual(tagged);
       expect(viewRequests).toEqual([]);
