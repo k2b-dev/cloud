@@ -44,6 +44,8 @@ export function SaveDialog(props: {
   title: string;
   icon: string;
   submitLabel: string;
+  /** One quiet line under the title, such as the kind of an edited section. */
+  meta?: string;
   open?: boolean;
   onSubmit: () => void;
   onCancel: () => void;
@@ -61,6 +63,7 @@ export function SaveDialog(props: {
     <Dialog
       title={props.title}
       mark={{ icon: props.icon }}
+      meta={props.meta}
       open={props.open ?? true}
       dismissible={!props.pending}
       onOpenChange={(open) => {

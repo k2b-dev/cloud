@@ -5,6 +5,7 @@
 @source "../**/*.{ts,tsx}";
 @import "./code-policy.port.css";
 @import "./code-approvals.port.css";
+@import "./code-page-reception.port.css";
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* The sign-in footer's language switch reads like the legal links next to it:
@@ -618,6 +619,33 @@ main > .code-page-host {
     animation: none;
   }
 }
+/* A plain page alone in the window (`layout: "plain"`): the page fills the window, and only the pill floats over it,
+   centred above the bottom edge, on its own surface with an edge, so it reads on any page colour and covers nothing
+   beside itself. No strip and no fade: the page's own colour runs to the window's edge. */
+.code-page-host[data-frame="plain"] {
+  padding-bottom: 0;
+}
+.code-page-host[data-frame="plain"] > .code-page-provenance {
+  position: fixed;
+  inset-inline: 0;
+  bottom: max(0.75rem, env(safe-area-inset-bottom));
+  height: auto;
+  padding: 0 0.625rem;
+  justify-content: center;
+  background: none;
+  pointer-events: none;
+}
+.code-page-host[data-frame="plain"] > .code-page-provenance::before {
+  display: none;
+}
+.code-page-host[data-frame="plain"] .k2b-hover-card-trigger.code-page-provenance__pill {
+  pointer-events: auto;
+  background: var(--k2b-surface);
+  box-shadow: 0 0 0 1px var(--k2b-border);
+}
+.code-page-host[data-frame="plain"] .k2b-hover-card-trigger.code-page-provenance__pill:is(:hover, [data-open]) {
+  background: var(--k2b-hover);
+}
 /* Printing keeps the label after the page. */
 @media print {
   .code-page-provenance {
@@ -631,6 +659,9 @@ main > .code-page-host {
   }
   main > .code-page-host {
     min-height: 0;
+  }
+  .code-page-host[data-frame="plain"] > .code-page-provenance {
+    position: static;
   }
   .code-page-host {
     padding-bottom: 0;

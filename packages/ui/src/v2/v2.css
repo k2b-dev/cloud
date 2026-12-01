@@ -692,6 +692,13 @@
   align-self: stretch;
   background: var(--k2-line);
 }
+/* Seam: the root of a public seam in a row a layout of its own places (a grid): one 1 px column that the seam fills */
+.k2-ui .k2-seam-host {
+  display: flex;
+  width: 1px;
+  min-height: 0;
+  align-self: stretch;
+}
 .k2-ui .k2-grip {
   --k2-pill: var(--k2-n100);
   --k2-pill-edge: var(--k2-line-control);
@@ -7703,6 +7710,45 @@
 .k2-ui .k2-dialog .k2-notice:not([data-inset]) {
   border-bottom: 0;
 }
+/* SearchDialog: the frame of a search over everything (approved mockup cloud-dev/v2-global-search v9): 1160 x 740 px,
+   40 px below the top of the window and 24 px from its sides at most, the card's radius, edge and the large shadow;
+   no head or foot of its own, the content lays itself out in it. On the phone it fills the screen, without radius,
+   edge or shadow. */
+.k2-ui .k2-search-dialog {
+  position: fixed;
+  z-index: 70;
+  top: 40px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(1160px, calc(100vw - 48px));
+  height: min(740px, calc(100dvh - 72px));
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--k2-surface);
+  color: var(--k2-text);
+  border: 1px solid var(--k2-line);
+  border-radius: var(--k2-r-card);
+  box-shadow: var(--k2-float-large);
+}
+.k2-ui .k2-search-dialog > * {
+  flex: 1;
+  min-height: 0;
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-search-dialog {
+    inset: 0;
+    transform: none;
+    width: 100vw;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
 .k2-ui .k2-backdrop {
   position: fixed;
   inset: 0;
@@ -8297,6 +8343,98 @@
     position: sticky;
     left: auto;
     right: auto;
+  }
+}
+
+/* ActionBar: the actions on one thing as a floating pill (approved mockup cloud-dev/v2-global-search v9): the surface
+   of the UnsavedBar (look rule 12), round, 4 px inside, its buttons in the small control height; the main one filled,
+   the others without a frame, each with its keys. It stands last in a scrolling flex column, sticks 16 px above its
+   bottom in the middle and keeps the room of its own height at the end (auto margin), so it covers no last line. On
+   the phone it spans the column above the safe area in the full control height, without keys; actions that fold go
+   into its "…". */
+.k2-ui .k2-actionbar {
+  position: sticky;
+  bottom: 16px;
+  z-index: 3;
+  align-self: center;
+  flex: none;
+  max-width: 100%;
+  margin: auto 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: var(--k2-surface);
+  color: var(--k2-text);
+  border-radius: var(--k2-r-round);
+  box-shadow: 0 0 0 1px var(--k2-card-edge), var(--k2-float);
+}
+.k2-ui .k2-actionbar-item {
+  display: flex;
+  min-width: 0;
+}
+.k2-ui .k2-actionbar .k2-btn {
+  height: var(--k2-h-control-small);
+  padding: 0 10px;
+  gap: 6px;
+  border-radius: var(--k2-r-round);
+}
+.k2-ui .k2-actionbar-item[data-primary] > .k2-btn {
+  padding: 0 8px 0 12px;
+}
+/* words and keys side by side in the button's label */
+.k2-ui .k2-actionbar .k2-btn-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.k2-ui .k2-actionbar-short,
+.k2-ui .k2-actionbar-more {
+  display: none;
+}
+.k2-ui .k2-actionbar-keys {
+  font: 500 10.5px/1 var(--k2-font-mono);
+  padding: 1px 4px;
+  border: 1px solid var(--k2-line);
+  border-radius: 5px;
+  color: var(--k2-subtle);
+  background: var(--k2-surface);
+  white-space: nowrap;
+}
+.k2-ui .k2-actionbar-item[data-primary] .k2-actionbar-keys {
+  color: var(--k2-white);
+  background: transparent;
+  border-color: rgb(255 255 255 / 0.45);
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-actionbar {
+    align-self: stretch;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    margin: auto 0 calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+  .k2-ui .k2-actionbar .k2-btn {
+    height: var(--k2-h-control);
+  }
+  .k2-ui .k2-actionbar-item[data-primary] {
+    flex: 1;
+  }
+  .k2-ui .k2-actionbar-item[data-primary] > .k2-btn {
+    flex: 1;
+    justify-content: center;
+  }
+  .k2-ui .k2-actionbar-item[data-folds],
+  .k2-ui .k2-actionbar-keys,
+  .k2-ui .k2-actionbar-item:has(.k2-actionbar-short) .k2-actionbar-words {
+    display: none;
+  }
+  .k2-ui .k2-actionbar-short,
+  .k2-ui .k2-actionbar-more {
+    display: inline-flex;
+  }
+  .k2-ui .k2-actionbar-more .k2-btn {
+    width: var(--k2-h-control);
+    padding: 0;
   }
 }
 

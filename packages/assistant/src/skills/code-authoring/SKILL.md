@@ -156,7 +156,8 @@ and start with the [remembered-state template](references/template-database.md).
 | Remember small state between runs | `kv.get`, `kv.set`, `kv.delete`, bounded `kv.list`; `db` for SQL | [Data](references/data.md) |
 | Call an external HTTPS service, with a secret | `http.fetch` with `secrets.NAME` | [Access and secrets](references/access.md) |
 | Decide who sees a page | `c.user` (`id`, `username`, `groupIds`, `groupNames`, `kind`, `name`), `{ public: true }` | [Access and secrets](references/access.md) |
-| A page without the Cloud layout, such as a public survey | `{ public: true, layout: "plain" }` | [Pages](references/pages.md), [survey](references/template-survey.md) |
+| A public page people open from a link, such as a survey | `{ public: true }`: a card in the frame of the Cloud's visitor pages | [Pages](references/pages.md), [survey](references/template-survey.md) |
+| A page alone in the window, such as an information screen | `{ layout: "plain" }` | [Pages](references/pages.md#where-a-page-appears) |
 | Generate a PDF, CSV, ODS, chart or DATEV/SEPA file | `pdf`, `sheet`, `chart`, `finance` from `@sdk` | [FileRef](references/file-ref.md), [generated file](references/template-generated-file.md) |
 | Pass a file from Mail or Files to another app | `FileRef` from a read stream into an Action's `file` input | [FileRef](references/file-ref.md), [mail invoices](references/template-mail-invoices.md) |
 | Check something before an app sends it, such as a customer message | The app's submitted event, rules from a note, `core.ai.generate`, then the app's approve or reject Action | [Review before sending](references/review-before-send.md) |

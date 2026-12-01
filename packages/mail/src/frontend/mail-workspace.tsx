@@ -143,6 +143,7 @@ import {
   requireMailWorkspaceRefresh,
 } from "./_components/mail-workspace-refresh";
 import { createMailboxSearch } from "./_components/mailbox-search";
+import type { MailDraftReaderData } from "./_components/v2/MailDraftReaderV2";
 import { automationLogHref } from "./automation-log-href";
 import { mailWorkspaceMessages } from "./mail-workspace-messages";
 import { assertCursorProgress } from "./pagination";
@@ -204,6 +205,8 @@ export type MailWorkspaceProps = {
   };
   /** UI v2: New message's dialog over the mailbox, which `?compose=1` asks for, with what it starts from. */
   compose?: MailComposeIntentProps;
+  /** UI v2: the draft the address's `draftView` reads in the reader place, read on the server. */
+  openDraft?: MailDraftReaderData;
 };
 
 export type MailboxSession = Pick<MailWorkspaceProps, "data" | "requestPath" | "initialPreferences" | "initialUserPreferences">;

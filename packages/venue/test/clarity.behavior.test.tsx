@@ -169,7 +169,7 @@ describe("Venue clarity behavior", () => {
       dom.root,
     );
     try {
-      const visibility = [...dom.root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((input) =>
+      const visibility = [...dom.document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((input) =>
         input.closest("label")?.textContent?.includes("Show on the public page"),
       );
       expect(visibility?.checked).toBe(false);
@@ -177,7 +177,7 @@ describe("Venue clarity behavior", () => {
       const note = () => descriptionOf(visibility!);
       expect(note()).toContain("Draft: only staff and admins see this section.");
 
-      buttonNamed(dom.root, "Save section").click();
+      buttonNamed(dom.document, "Save section").click();
       await flush();
       expect(saved.at(-1)).toMatchObject({ title: "Winter hours", enabled: false, position: 4 });
 
@@ -185,11 +185,13 @@ describe("Venue clarity behavior", () => {
       await flush();
       expect(note()).toContain("Visitors see this section on the public page.");
       expect(note()).not.toContain("Draft");
-      buttonNamed(dom.root, "Save section").click();
+      buttonNamed(dom.document, "Save section").click();
       await flush();
       expect(saved.at(-1)).toMatchObject({ enabled: true, position: 4 });
     } finally {
       dispose();
+      // the dialog hands the focus back in a microtask after it unmounted; it runs before the document goes
+      await flush();
       dom.cleanup();
     }
   });
@@ -227,11 +229,11 @@ describe("Venue clarity behavior", () => {
       dom.root,
     );
     try {
-      const address = dom.root.querySelector<HTMLInputElement>('input[placeholder="https://example.com"]')!;
+      const address = dom.document.querySelector<HTMLInputElement>('input[placeholder="https://example.com"]')!;
       expect(address.value).toBe("www.cafe.example.org");
       expect(address.getAttribute("aria-invalid")).not.toBe("true");
 
-      buttonNamed(dom.root, "Save").click();
+      buttonNamed(dom.document, "Save").click();
       await flush();
       expect(saved).toEqual([]);
       expect(address.getAttribute("aria-invalid")).toBe("true");
@@ -241,7 +243,7 @@ describe("Venue clarity behavior", () => {
       address.dispatchEvent(new Event("input", { bubbles: true }));
       await flush();
       expect(address.getAttribute("aria-invalid")).not.toBe("true");
-      buttonNamed(dom.root, "Save").click();
+      buttonNamed(dom.document, "Save").click();
       await flush();
       expect(closed).toEqual([true]);
       expect(saved).toEqual([
@@ -255,6 +257,8 @@ describe("Venue clarity behavior", () => {
       ]);
     } finally {
       dispose();
+      // the dialog hands the focus back in a microtask after it unmounted; it runs before the document goes
+      await flush();
       dom.cleanup();
     }
   });
@@ -267,11 +271,13 @@ describe("Venue clarity behavior", () => {
       dom.root,
     );
     try {
-      const visibility = dom.root.querySelector<HTMLInputElement>('input[role="switch"]')!;
+      const visibility = dom.document.querySelector<HTMLInputElement>('input[role="switch"]')!;
       expect(visibility.checked).toBe(true);
       expect(descriptionOf(visibility)).toBe("Visitors see this section once the venue's public page is switched on.");
     } finally {
       dispose();
+      // the dialog hands the focus back in a microtask after it unmounted; it runs before the document goes
+      await flush();
       dom.cleanup();
     }
   });

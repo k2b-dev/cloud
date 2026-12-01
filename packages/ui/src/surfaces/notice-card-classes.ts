@@ -10,6 +10,7 @@ export const NOTICE_CARD_CLASSES = {
   icon: "k2b-notice-card__icon",
   content: "k2b-notice-card__content",
   head: "k2b-notice-card__head",
+  eyebrow: "k2b-notice-card__eyebrow",
   title: "k2b-notice-card__title",
   meta: "k2b-notice-card__meta",
   description: "k2b-notice-card__description",
