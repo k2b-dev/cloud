@@ -251,7 +251,8 @@ const STATEMENTS = {
  * and each Space's colour once, for the port of the mockup, #4711), a Space's settings what deleting it takes away, and
  * the board each column's first page of KANBAN_PAGE_SIZE cards (the approved frame, part of #4690's cut). My work
  * carries its Activity's first page of MY_WORK_ACTIVITY_PAGE entries (the frame's seven); the seed has more of them. A Space view
- * carries no weather any more (the calendar shows none): 60 to 62 B less on each.
+ * carries no weather any more (the calendar shows none): 60 to 62 B less on each. The worst Cloud calendar carries every
+ * entry of its busy week, read page by page (#4637; 143,769 B before, when the stand-in read only the first 100).
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
   usual: {
@@ -287,7 +288,7 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     day: 674_539,
     "list with item": 137_265,
     settings: 31_571,
-    calendar: 143_769,
+    calendar: 835_238,
     admin: 73_787,
   },
 };
