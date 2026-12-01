@@ -34,7 +34,7 @@ import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./mark
 import { BarFold, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
 import { Empty, PlaceholderValue } from "./states";
-import { StatusToolbarContext } from "./status-toolbar";
+import { type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
 import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, type Person, type Status, type Width } from "./types";
 import { useWorkspaceMessages } from "./workspace-messages";
 
@@ -219,6 +219,8 @@ type HeadBlock = () =>
   | {
       /** The pane's toolbar, while its status is one. */
       toolbar: () => JSX.Element | undefined;
+      /** Whether the toolbar holds nothing set (a FilterBar without a filter): it then stands in the head's own row. */
+      quiet: () => boolean;
       tell: (block: string | undefined) => void;
     }
   | undefined;
@@ -626,7 +628,7 @@ export const Pane = (props: PaneProps) => {
     },
   });
   // whether the status is a toolbar of the list (StatusRow, FilterBar): only a toolbar joins the head as one block
-  const [toolbars, setToolbars] = createSignal(0);
+  const [toolbars, setToolbars] = createSignal<readonly StatusToolbar[]>([]);
   const status = resolveChildren(() => <StatusToolbarContext.Provider value={setToolbars}>{props.status}</StatusToolbarContext.Provider>);
   // the head's bar takes the toolbar between its start and its end, and says what it made of it
   const [block, setBlock] = createSignal<string>();
@@ -639,7 +641,11 @@ export const Pane = (props: PaneProps) => {
         taken = false;
         setBlock();
       });
-      return { toolbar: () => (toolbars() > 0 ? status() : undefined), tell: setBlock };
+      return {
+        toolbar: () => (toolbars().length > 0 ? status() : undefined),
+        quiet: () => toolbars().length > 0 && toolbars().every((toolbar) => toolbar.quiet()),
+        tell: setBlock,
+      };
     };
     return <HeadBlockContext.Provider value={claim}>{props.head}</HeadBlockContext.Provider>;
   });
@@ -972,7 +978,11 @@ export const Bar = (props: BarProps) => {
   const start = resolveChildren(() => <InBarStart.Provider value={true}>{props.start}</InBarStart.Provider>);
   // the pane's toolbar, which this head bar stands between its start and its end (one block, one box, one Tab order)
   const toolbar = () => headBlock?.toolbar();
-  createRenderEffect(() => headBlock?.tell(toolbar() === undefined ? undefined : start() === undefined ? "row" : ""));
+  // `"line"`: a quiet toolbar (no filter set) stands in the head's own row between the start and the end, on every
+  // width, so the head takes one row until a filter is set; then the toolbar takes its row under them (`""`)
+  createRenderEffect(() =>
+    headBlock?.tell(toolbar() === undefined ? undefined : start() === undefined ? "row" : headBlock.quiet() ? "line" : ""),
+  );
   // the end is made inside the fold's context, so a menu "…" in it can offer itself to take the folded buttons
   const end = resolveChildren(() => <BarFold.Provider value={{ offer, host, entries: folded }}>{props.end}</BarFold.Provider>);
   const hasEnd = createMemo(() => end() !== undefined);

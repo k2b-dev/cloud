@@ -1328,9 +1328,13 @@ export const Table = <T,>(props: TableProps<T>) => {
     return sizes()[index] ?? (width ? columnPx(width) : undefined);
   };
   const sizeOf = (px: number | undefined) => (px === undefined ? undefined : { width: `${px}px` });
-  // with a column that takes the rest: every width together (the rest's own as its least) is the table's least
+  // with a column that takes the rest (the one marked `rest`, else the last one of a small table): every width together,
+  // the rest's own as its least, is the table's least, so a place narrower than that scrolls sideways instead of
+  // squeezing the rest to nothing (Pulse's targets at 1024: a menu of 56 px at 0)
   const least = () =>
-    restIndex() < 0 ? undefined : `${props.columns.reduce((sum, _, index) => sum + (columnWidth(index) ?? 0), props.select ? 44 : 0)}px`;
+    restIndex() < 0 && (grid() || !sized())
+      ? undefined
+      : `${props.columns.reduce((sum, _, index) => sum + (columnWidth(index) ?? 0), props.select ? 44 : 0)}px`;
   // The sticky first data column stands after the box column (44 px).
   const stickyLeft = () => (props.select ? "44px" : "0px");
   const firstSticky = (index: number) => (props.sticky && index === 0 ? "last" : undefined);
