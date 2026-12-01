@@ -230,6 +230,7 @@ describe("the public pages of Grids on v2", () => {
             house: document.querySelector(".minimal-reception-house")?.textContent,
             wash: getComputedStyle(document.querySelector("main[data-reception='document']")!).backgroundImage,
             footer: document.querySelectorAll("footer[data-reception] nav a").length,
+            previewRowBackground: getComputedStyle(document.querySelector('.gp-pub-a4 [data-line="row"]')!).backgroundColor,
           };
         });
         expect(found.column).toBe(Math.min(640, view.width - 32));
@@ -238,6 +239,8 @@ describe("the public pages of Grids on v2", () => {
         expect(found.house).toBe("Werkstatt Kern");
         expect(found.wash).toContain("linear-gradient");
         expect(found.footer).toBe(3);
+        // The illustration has two separated columns; a row background must not paint over their gap.
+        expect(found.previewRowBackground).toBe("rgba(0, 0, 0, 0)");
         // one page title: the file's name (the plate names the house, not a heading)
         expect(await tab.locator("h1").allTextContents()).toEqual(["RE-2026-0182.pdf"]);
         expect(errors).toEqual([]);
