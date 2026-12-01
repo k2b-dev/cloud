@@ -94,10 +94,11 @@ export type MonthWeekFit<T> = {
 
 /**
  * Fits a week row into cells that have room for `capacity` rows each. A cell whose entries all fit draws them all;
- * otherwise it gives its last row to "+N", which counts every entry of the day that is not drawn, hidden bars included.
+ * otherwise it gives its last row to "+N", which counts every entry of the day that is not drawn, hidden bars and
+ * host-omitted entries included. `omitted` holds one count per column; only positive integers count.
  * A bar is drawn only when it fits on every day it covers, so it is never cut off by a count.
  */
-export const fitMonthWeek = <T>(layout: MonthWeekLayout<T>, capacity: number): MonthWeekFit<T> => {
+export const fitMonthWeek = <T>(layout: MonthWeekLayout<T>, capacity: number, omitted: readonly number[] = []): MonthWeekFit<T> => {
   const room = Math.max(0, Math.floor(capacity));
   const limits = layout.singles.map(() => room);
   let bars = layout.bars;
@@ -114,7 +115,8 @@ export const fitMonthWeek = <T>(layout: MonthWeekLayout<T>, capacity: number): M
       const top = bars.reduce((rows, bar) => (covers(bar) ? Math.max(rows, bar.lane + 1) : rows), 0);
       const shown = singles.slice(0, Math.max(0, (limits[day] ?? 0) - top));
       const hiddenBars = layout.bars.filter((bar) => covers(bar) && !bars.includes(bar)).length;
-      const hidden = singles.length - shown.length + hiddenBars;
+      const count = omitted[day] ?? 0;
+      const hidden = singles.length - shown.length + hiddenBars + (Number.isInteger(count) && count > 0 ? count : 0);
       if (hidden > 0 && limits[day] === room && room > 0) {
         limits[day] = room - 1;
         changed = true;
@@ -158,13 +160,16 @@ export type MonthWeekPlan<T> = {
  * `--k2b-month-d{n}` (its display) and `--k2b-month-r{n}` (its row) where that differs from drawing every entry.
  * "+N" is hidden unless such a count needs it, and its text for row count n carries `--k2b-month-n{n}`.
  */
-export const planMonthWeek = <T>(layout: MonthWeekLayout<T>): MonthWeekPlan<T> => {
+export const planMonthWeek = <T>(layout: MonthWeekLayout<T>, omitted: readonly number[] = []): MonthWeekPlan<T> => {
   const top = layout.singles.map((_, day) =>
     layout.bars.reduce((rows, bar) => (bar.startColumn <= day && day <= bar.endColumn ? Math.max(rows, bar.lane + 1) : rows), 0),
   );
   const needed = Math.max(0, ...layout.singles.map((singles, day) => top[day]! + singles.length));
-  // From `needed` rows on every entry fits in its place; the last query holds for every taller cell.
-  const fits = Array.from({ length: Math.min(needed, MONTH_MAX_LANES + 1) }, (_, rows) => fitMonthWeek(layout, rows));
+  // Host-omitted entries need "+N" even in the tallest cells; otherwise every entry fits from `needed` rows on.
+  const hasOmitted = layout.singles.some((_, day) => Number.isInteger(omitted[day]) && omitted[day]! > 0);
+  const fits = Array.from({ length: hasOmitted ? MONTH_MAX_LANES + 1 : Math.min(needed, MONTH_MAX_LANES + 1) }, (_, rows) =>
+    fitMonthWeek(layout, rows, omitted),
+  );
   const bars = layout.bars.map((bar) => {
     const style: MonthStyle = { "--k2b-month-row": String(bar.lane) };
     fits.forEach((fit, rows) => {
