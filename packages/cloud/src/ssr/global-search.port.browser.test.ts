@@ -224,8 +224,14 @@ const waitUncovered = async (page: Page, target: Locator) => {
     throw new Error(`the bar covers ${JSON.stringify(at)}`, { cause });
   }
 };
+/** Waits until the person sees exactly `count` rows. */
 const waitForRows = (page: Page, count: number) =>
-  page.waitForFunction((expected) => document.querySelectorAll('[data-port="global-search"] [role="option"]').length === expected, count);
+  page.waitForFunction(
+    (expected) =>
+      [...document.querySelectorAll('[data-port="global-search"] [role="option"]')].filter((row) => row.checkVisibility()).length ===
+      expected,
+    count,
+  );
 const shoot = async (page: Page, name: string) => {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
