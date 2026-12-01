@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { type ServiceAccount, ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
+import type { LiveViewer } from "@k2b/cloud/events";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { gridsLiveChannels } from "../api/live-channels";
 import { GridsBase } from "../engine/base";
 import { anna as engineAnna, frozenClock } from "../engine/engine.test-fixture";
 import type { BaseSchema, Field } from "../engine/model";
@@ -12,14 +14,18 @@ import { applySchema, currentBackup } from "../engine/schema-change";
 import { GridsDbError } from "../engine/store";
 import { TABLE_CONFIGS } from "../frontend/v2/_fixtures/werkstatt";
 import { testUuid } from "../integration-test-utils";
+import { gridsLive, gridsLiveKey } from "../service/live";
+import { startGridsTestSync } from "../sync-test-utils";
 import { type BaseCaller, grantBaseAccess, listBaseAccess, listV2BaseManagers, revokeBaseAccess, updateBaseAccess } from "./access";
 import { cleanBaseBackups, createBase, deleteBase, getBase, listBases, updateBase } from "./bases";
+import { CHANGE_BATCH, deliverChanges } from "./changes";
 import { people } from "./people";
 import { PlatformHost } from "./platform-store";
 import { createRecord, deleteRecord, getRecord, recordPage, updateRecord } from "./records";
 import { addTable, changeFields, previewFields, removeTable, renameTable, setGroups, tableConfig } from "./tables";
 
 const baseTest = testFor("database", "valkey", "rsql");
+const liveTest = testFor("database", "valkey", "rsql", "nats");
 
 const person = (id: string, name: string): { user: User; caller: BaseCaller } => {
   const user: User = {
@@ -624,6 +630,97 @@ describe("Grids v2 base directory", () => {
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
     expect(await host.copies(id)).toEqual([]);
   });
+
+  liveTest(
+    "record changes: open screens follow with no SQL per update, app events come from the audit log after the commit",
+    async () => {
+      const created = await createBase({ name: "Mitlesen" }, anna.caller);
+      if (!created.ok) throw new Error(created.error.message);
+      const id = created.data.id;
+      const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
+        if (!result.ok) throw new Error(result.error.message);
+        return result.data;
+      };
+      const version = must(await addTable(id, { version: created.data.schemaVersion, name: "Kunden" }, anna.caller)).schemaVersion;
+      must(await changeFields(id, "kunden", { version, fields: [{ id: "name", name: "Name", type: "text" }] }, anna.caller));
+      const key = gridsLiveKey.v2Base(id);
+      const viewer = (caller: BaseCaller, name: string): LiveViewer => ({ id: name, ...caller, scopes: [] });
+      const viewers = [viewer(anna.caller, "anna"), viewer(ben.caller, "ben")];
+      await writeKey("grids.v2_preview", true);
+      await invalidateSettingsCache(["grids.v2_preview"]);
+      const stopSync = await startGridsTestSync();
+      await gridsLive.cursor();
+      // The switch is read once and kept in the settings cache, like on every other request.
+      await gridsLiveChannels.v2.authorize(key, viewers);
+      const meter = await meterSql();
+      try {
+        // Who may follow the base is decided for all viewers in one statement, once per subscription.
+        let allowed: ReadonlySet<string> = new Set();
+        expect(
+          await meter.during(async () => {
+            allowed = await gridsLiveChannels.v2.authorize(key, viewers);
+          }),
+        ).toHaveLength(1);
+        expect([...allowed]).toEqual(["anna"]);
+        const grant = must(
+          await grantBaseAccess({ baseId: id, principal: { type: "user", userId: ben.user.id }, permission: "read", caller: anna.caller }),
+        );
+        expect([...(await gridsLiveChannels.v2.authorize(key, viewers))].sort()).toEqual(["anna", "ben"]);
+        // Taking the grant back tells open screens in the same transaction, so they check their viewers again.
+        const accessEvents = async () =>
+          (await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM events.outbox WHERE app_id = 'grids' AND ordering_key = ${key}`)[0]!.n;
+        const before = await accessEvents();
+        must(await revokeBaseAccess({ baseId: id, accessId: grant.id, caller: anna.caller }));
+        expect(await accessEvents()).toBe(before + 1);
+
+        // An update reaches open screens straight through NATS, after the commit: no SQL.
+        const mia = must(await createRecord(id, "kunden", { name: "Mia" }, anna.caller)).record;
+        expect(
+          await meter.during(() =>
+            gridsLive.publishTransient({
+              key,
+              data: { type: "v2.record.saved", table: "kunden", record: Number(mia.id), revision: Number(mia.revision) },
+            }),
+          ),
+        ).toEqual([]);
+      } finally {
+        await meter.close();
+        await stopSync();
+      }
+
+      // App events: the writes' own audit rows, sent after the commit, in order, each change once.
+      const tom = must(await createRecord(id, "kunden", { name: "Tom" }, anna.caller)).record;
+      const mia = must(await recordPage(id, "kunden", { filters: [{ field: "name", contains: "Mia" }] }, anna.caller)).rows[0]!;
+      must(await updateRecord(id, "kunden", String(mia.id), { revision: Number(mia.revision), values: { name: "Mia K." } }, anna.caller));
+      must(await deleteRecord(id, "kunden", String(tom.id), { revision: Number(tom.revision) }, anna.caller));
+      const events = async () =>
+        (
+          await sql<{ payload: { type: string; data: Record<string, unknown> } }[]>`
+          SELECT payload FROM events.outbox WHERE app_id = 'grids' AND kind = 'event' AND payload->'place'->>'id' = ${id} ORDER BY seq`
+        ).map((row) => [row.payload.type, row.payload.data]);
+      expect(await deliverChanges(id)).toBe(4);
+      const sent = [
+        ["grids.v2_record.saved", { table: "kunden", record: Number(mia.id), revision: 0, created: true, change: 1 }],
+        ["grids.v2_record.saved", { table: "kunden", record: Number(tom.id), revision: 0, created: true, change: 2 }],
+        ["grids.v2_record.saved", { table: "kunden", record: Number(mia.id), revision: 1, created: false, change: 3 }],
+        ["grids.v2_record.deleted", { table: "kunden", record: Number(tom.id), change: 4 }],
+      ];
+      expect(await events()).toEqual(sent);
+      expect(await deliverChanges(id)).toBe(0);
+      // A delivery cut off before it moved the cursor sends the same changes again, with the same numbers.
+      const store = await new PlatformHost(async () => 1_048_576).open(id);
+      await store.transaction([{ sql: "UPDATE grids_meta SET value = '2' WHERE key = 'events_sent'" }]);
+      expect(await deliverChanges(id)).toBe(2);
+      expect(await events()).toEqual([...sent, ...sent.slice(2)]);
+      // A long backlog goes out a bounded batch at a time.
+      for (let n = 0; n < CHANGE_BATCH + 1; n++) must(await createRecord(id, "kunden", { name: `R${n}` }, anna.caller));
+      expect(await deliverChanges(id)).toBe(CHANGE_BATCH);
+      expect(await deliverChanges(id)).toBe(1);
+      await sql`DELETE FROM events.outbox WHERE app_id = 'grids' AND payload->'place'->>'id' = ${id}`;
+      expect((await deleteBase(id, anna.caller)).ok).toBe(true);
+    },
+    60_000,
+  );
 
   baseTest("a change waits for a cleanup that already chose which backup to keep, so its own backup survives", async () => {
     const created = await createBase({ name: "Gleichzeitig" }, anna.caller);

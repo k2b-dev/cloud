@@ -131,6 +131,17 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
             principals: "Konkrete Konten, deren Leserecht geprüft wird; höchstens 500.",
           },
         },
+        "v2_base.readable": {
+          title: "Leser für Grids-v2-Base prüfen",
+          description: "Prüfen, welche aktuellen Konten diese Ressource lesen dürfen; ohne Inhaltszugriff.",
+          input: {
+            id: "Öffentliche ID der Ressource.",
+            container: "Erwarteter aktueller Ort; nur bei Typen mit Ort.",
+            "container.type": "Typ des erwarteten Orts.",
+            "container.id": "Öffentliche ID des erwarteten Orts.",
+            principals: "Konkrete Konten, deren Leserecht geprüft wird; höchstens 500.",
+          },
+        },
         "v2.base.read": {
           title: "Grids-v2-Base lesen",
           description: "Einen grids.v2_base ref lesen: Name und eigene Berechtigung.",

@@ -16,6 +16,7 @@ import { app } from "../config";
 import { GridsBase } from "../engine/base";
 import type { Table } from "../engine/model";
 import { GridsDbError } from "../engine/store";
+import { gridsLive, gridsLiveKey } from "../service/live";
 import { type BaseCaller, basePermission, basePrincipalCondition, boundToOneBase, listBaseAccess, scopeCap } from "./access";
 import { people, type V2Person } from "./people";
 import { PlatformHost } from "./platform-store";
@@ -84,6 +85,9 @@ const PAGE_MAX = 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const host = new PlatformHost(async () => Number(await app.settings.get("grids.v2_base_bytes")));
+
+/** A base's store, for a caller already checked or for the platform's own work on it. */
+export const baseStore = (id: string) => host.open(id);
 const clock = () => new Date().toISOString();
 
 const cleanName = (name: string): Result<string> => {
@@ -308,6 +312,7 @@ export const deleteBase = async (id: string, caller: BaseCaller): Promise<Result
     throw error;
   }
   await removeDirectoryEntry(id, caller);
+  gridsLive.wake();
   return ok();
 };
 
@@ -353,6 +358,8 @@ const removeDirectoryEntry = (id: string, caller?: BaseCaller) =>
   sql.begin(async (tx) => {
     for (const entry of await listBaseAccess(id, tx)) await deleteAccess({ id: entry.id }, tx);
     await tx`DELETE FROM grids.v2_bases WHERE id = ${id}::uuid`;
+    // Open live screens of the base lose it with its grants.
+    await gridsLive.publish(tx, { key: gridsLiveKey.v2Base(id), access: true });
     if (caller)
       await audit.record(
         {

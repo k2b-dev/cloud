@@ -8,6 +8,7 @@ import { GridsDbError } from "../engine/store";
 import type { Field as UiField } from "../frontend/v2/model";
 import { type BaseCaller, basePermission } from "./access";
 import { cleanBaseBackups, openBase, openEngine } from "./bases";
+import { announce } from "./changes";
 import { actorIdOf, people, type V2Person } from "./people";
 import { baseBytes } from "./platform-store";
 import { fieldsOfTable, identifierOf, type MapIssue, withTableFields } from "./schema-map";
@@ -152,7 +153,7 @@ async function change(
 ) {
   let attempted = false;
   try {
-    return await sql.begin(async (tx): Promise<Result<GridsBase>> => {
+    const changed = await sql.begin(async (tx): Promise<Result<GridsBase>> => {
       // As for every grant: the caller's standing is locked first, then the base; Manage is checked under both, so a
       // grant revoked while this change waited for the base counts. One change of a base at a time.
       if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
@@ -174,6 +175,9 @@ async function change(
       });
       return ok(base);
     });
+    // Committed: open screens read the new fields; values a change cleared are changes of their records too.
+    if (changed.ok) announce(baseId, { type: "v2.schema.changed", version: changed.data.schema.version });
+    return changed;
   } catch (error) {
     return refused(error);
   } finally {

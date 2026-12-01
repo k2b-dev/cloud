@@ -88,6 +88,36 @@ export const gridsEvents = {
     place: "base",
     schema: z.strictObject({}),
   },
+
+  "v2_record.saved": {
+    version: 1,
+    title: "Record saved (Grids v2)",
+    description:
+      "A record of a Grids v2 base was created or changed. `change` numbers the base's changes in order; a repeat of the same change has the same number.",
+    subject: "v2_base",
+    place: "v2_base",
+    schema: z.strictObject({
+      table: z.string().min(1).max(128),
+      record: z.number().int().positive(),
+      revision: z.number().int().nonnegative(),
+      created: z.boolean(),
+      change: z.number().int().positive(),
+    }),
+  },
+
+  "v2_record.deleted": {
+    version: 1,
+    title: "Record deleted (Grids v2)",
+    description:
+      "A record of a Grids v2 base was deleted. `change` numbers the base's changes in order; a repeat of the same change has the same number.",
+    subject: "v2_base",
+    place: "v2_base",
+    schema: z.strictObject({
+      table: z.string().min(1).max(128),
+      record: z.number().int().positive(),
+      change: z.number().int().positive(),
+    }),
+  },
 } as const;
 
 // Budget one maximum-size public GQL result; overflow becomes one summary per table.
