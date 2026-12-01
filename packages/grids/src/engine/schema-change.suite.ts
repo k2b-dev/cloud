@@ -202,7 +202,10 @@ export function schemaChangeSuite(host: Host) {
 
     test("audit changes continue above a restore floor when the direct conversion writes first", async () => {
       const base = await empty();
-      await apply(base, withTables(base.schema.version, { name: "meter", fields: [{ name: "value", type: "text" }], rules: {} }));
+      await apply(
+        base,
+        withTables(base.schema.version, { name: "meter", label: "Meter", fields: [{ name: "value", type: "text" }], rules: {} }),
+      );
       await base.insert(anna, "meter", { value: "12" });
       await base.insert(anna, "meter", { value: "34" });
       await continueAuditAfter(base.store, 50);
