@@ -9,6 +9,7 @@ declare global {
   interface Window {
     __k2Mounted?: boolean;
     __k2Relations?: boolean;
+    __k2TabSymbols?: "marked" | "plain";
   }
 }
 
@@ -21,6 +22,8 @@ const tabs = [
 ];
 const current = relations ? "Relations" : "Members";
 const show = [{ label: "Show agents", onClick: () => {} }];
+const symbols = window.__k2TabSymbols;
+const marked = symbols === "marked";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("tabs-room: #root is missing");
@@ -33,12 +36,28 @@ render(
           <Bar
             start={
               <Tabs
-                label="Sections of the group"
-                items={tabs.map((tab) => ({ ...tab, href: `#${tab.label.toLowerCase()}`, current: tab.label === current }))}
+                label={symbols ? "Kundenansichten" : "Sections of the group"}
+                items={
+                  symbols
+                    ? [
+                        { label: "Übersicht", current: true, onClick: () => {} },
+                        { label: "Bestellungen", href: "?view=orders", endIcon: marked ? "star" : undefined },
+                        {
+                          label: "Rechnungen",
+                          count: 12,
+                          href: "/invoices",
+                          endIcon: marked ? "arrow-up-right" : undefined,
+                          iconLabel: marked ? "öffnet eine andere Seite" : undefined,
+                        },
+                      ]
+                    : tabs.map((tab) => ({ ...tab, href: `#${tab.label.toLowerCase()}`, current: tab.label === current }))
+                }
               />
             }
             end={
-              relations ? (
+              symbols ? (
+                <Button variant="ghost" icon="search" label="Suchen" />
+              ) : relations ? (
                 <>
                   <Button variant="ghost" icon="search" label="Search" />
                   <Text type="meta">Table</Text>

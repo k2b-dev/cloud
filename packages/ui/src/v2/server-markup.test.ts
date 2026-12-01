@@ -14,7 +14,7 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { Pane, Tiles, Workspace } = await import("./layout");
 const { Check, Field, Input, Select } = await import("./controls");
 const { List, Row, Table, Text } = await import("./content");
-const { CodeFigure } = await import("./components");
+const { CodeFigure, Tabs } = await import("./components");
 const { Button } = await import("./button");
 const { Empty } = await import("./states");
 const { Heat } = await import("./heat");
@@ -30,6 +30,27 @@ const split = (more: JSX.Element) =>
     }),
   );
 const seams = (markup: string) => markup.match(/class="k2-seam"/g)?.length ?? 0;
+
+test("tabs send trailing symbols and application-owned accessible words on the server", () => {
+  const markup = renderToString(() =>
+    createComponent(Tabs, {
+      label: "Kundenansichten",
+      items: [
+        { label: "Übersicht", onClick: () => {} },
+        { label: "Bestellungen", href: "?view=orders", endIcon: "star" },
+        { label: "Rechnungen", count: 12, href: "/invoices", endIcon: "arrow-up-right", iconLabel: "öffnet eine andere Seite" },
+      ],
+    }),
+  );
+  expect(markup).toContain('class="ti ti-star k2-icon"');
+  expect(markup).toMatch(/ti-star[^>]*aria-hidden="true"/);
+  expect(markup).toMatch(/ti-arrow-up-right[^>]*data-tone="muted"[^>]*aria-hidden="true"/);
+  expect(markup).toContain('class="k2-hidden-text">, öffnet eine andere Seite</span>');
+  expect(markup.indexOf('class="k2-tab-count"')).toBeLessThan(markup.indexOf("ti-arrow-up-right"));
+  const plain = renderToString(() => createComponent(Tabs, { label: "Views", items: [{ label: "Invoices", href: "/invoices" }] }));
+  expect(plain).not.toContain("arrow-up-right");
+  expect(plain).not.toContain("k2-hidden-text");
+});
 
 test("a Check can hide its label visually while sending its accessible name in server markup", () => {
   const markup = renderToString(() => createComponent(Check, { label: "Karte auswählen", labelHidden: true }));

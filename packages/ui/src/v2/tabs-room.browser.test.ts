@@ -84,3 +84,77 @@ for (const width of [390, 430, 1440])
         await page.close();
       }
     });
+
+for (const width of [1440, 390])
+  test(`${width} px: trailing tab symbols are quiet, named only by the app, and follow folded tabs into More without changing height`, async () => {
+    const pages = [];
+    const heights: number[] = [];
+    try {
+      for (const marked of [false, true]) {
+        const page = await browser.newPage({ viewport: { width, height: 700 } });
+        pages.push(page);
+        page.setDefaultTimeout(2000);
+        const errors = pageErrors(page);
+        const dist = resolve(import.meta.dir, "../../dist");
+        await page.route("http://k2-tabs.test/**", async (route) => {
+          const path = new URL(route.request().url()).pathname;
+          if (path !== "/") return route.fulfill({ path: resolve(dist, `.${path}`) });
+          return route.fulfill({
+            contentType: "text/html",
+            body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+          });
+        });
+        await page.goto("http://k2-tabs.test/");
+        await page.evaluate((value) => {
+          window.__k2TabSymbols = value ? "marked" : "plain";
+        }, marked);
+        await page.addScriptTag({ content: client });
+        await page.waitForFunction(() => window.__k2Mounted === true);
+        await page.evaluate(async () => {
+          await Promise.all(["400 12px", "500 14px"].map((font) => document.fonts.load(`${font} 'IBM Plex Sans'`)));
+          await document.fonts.load('16px "tabler-icons"');
+        });
+        await settled(page);
+        heights.push(await page.locator('[data-slot="head"]').evaluate((head) => head.getBoundingClientRect().height));
+        const nav = page.getByRole("navigation", { name: "Kundenansichten" });
+        expect(await nav.locator('.k2-tab[href="?view=orders"] .k2-hidden-text').count()).toBe(0);
+        expect(await nav.getByRole("button", { name: "Übersicht", exact: true }).count()).toBe(1);
+        if (!marked) {
+          expect(await nav.locator(".k2-hidden-text").count()).toBe(0);
+          expect(await nav.locator('.k2-icon[data-tone="muted"]').count()).toBe(0);
+        } else {
+          let leaving = nav.getByRole("link", { name: /Rechnungen.*öffnet eine andere Seite/ });
+          let decorative = nav.getByRole("link", { name: "Bestellungen", exact: true });
+          if (width === 390) {
+            expect(await nav.locator('.k2-tab[href="/invoices"]').getAttribute("data-overflow")).toBe("");
+            await nav.getByRole("button", { name: /Mehr/ }).click();
+            leaving = page.getByRole("menuitem", { name: /Rechnungen.*öffnet eine andere Seite/ });
+            decorative = page.getByRole("menuitem", { name: "Bestellungen", exact: true });
+            await leaving.waitFor();
+            await settled(page);
+          }
+          expect(await leaving.count()).toBe(1);
+          await leaving.waitFor({ state: "visible" });
+          const arrow = leaving.locator('.ti-arrow-up-right[data-tone="muted"][aria-hidden="true"]');
+          expect(await arrow.count()).toBe(1);
+          expect(await decorative.locator('.ti-star[aria-hidden="true"]').count()).toBe(1);
+          expect(await decorative.locator(".k2-hidden-text").count()).toBe(0);
+          expect(await leaving.evaluate((entry) => entry.textContent)).toMatch(/Rechnungen\s*12, öffnet eine andere Seite/);
+          expect(
+            await arrow.evaluate((icon) => {
+              const box = icon.getBoundingClientRect();
+              const parent = icon.parentElement!.getBoundingClientRect();
+              return box.width === 16 && box.height === 16 && box.right <= parent.right && box.bottom <= parent.bottom;
+            }),
+          ).toBe(true);
+          expect(
+            (await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems.filter((problem) => problem.includes("k2-tab")),
+          ).toEqual([]);
+        }
+        expect(errors).toEqual([]);
+      }
+      expect(heights[1]).toBe(heights[0]);
+    } finally {
+      for (const page of pages) await page.close();
+    }
+  });

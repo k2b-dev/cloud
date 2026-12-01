@@ -6693,7 +6693,7 @@
   color: var(--k2-text);
   border-bottom-color: var(--k2-app, var(--k2-blue));
 }
-.k2-ui .k2-tab[aria-current] > .k2-icon {
+.k2-ui .k2-tab[aria-current] > .k2-icon:not([data-tone]) {
   color: var(--k2-app-text);
 }
 .k2-ui .k2-tab:focus-visible {
@@ -7954,7 +7954,7 @@
   width: 16px;
   color: var(--k2-blue);
 }
-.k2-ui .k2-mi > .k2-icon:last-child {
+.k2-ui .k2-mi > .k2-icon:last-child:not([data-tone]) {
   flex: none;
   color: var(--k2-subtle);
 }
