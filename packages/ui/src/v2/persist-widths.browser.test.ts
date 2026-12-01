@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-persist-widths.client";
 import type { WidthsSnapshot } from "../../test/v2-persist-widths.fixture";
@@ -37,6 +37,7 @@ const open = async (attached: boolean) => {
     const path = new URL(route.request().url()).pathname;
     if (path !== "/") return route.fulfill({ path: resolve(dist, `.${path}`) });
     // WebKit's intercepted request omits Cookie. Use the actual browser jar to supply the server loader's header.
+    // cookie-store: This is the server request header; client writes have been awaited with storedCookie before reload.
     const cookie = (await page.context().cookies(route.request().url())).map(({ name, value }) => `${name}=${value}`).join("; ");
     const sent = render(cookie);
     await route.fulfill({
@@ -78,7 +79,8 @@ for (const attached of [false, true])
       const dragged = await geometry(page);
       expect(dragged[0]).toBeGreaterThan(before[0]!);
       expect(dragged[1]).toBeGreaterThan(before[1]!);
-      expect((await page.context().cookies()).map((cookie) => cookie.name).sort()).toEqual(["k2_widths_order-lines", "k2_widths_orders"]);
+      const cookies = await Promise.all(["k2_widths_order-lines", "k2_widths_orders"].map((name) => storedCookie(page, name)));
+      expect(cookies.map((cookie) => cookie?.name)).toEqual(["k2_widths_order-lines", "k2_widths_orders"]);
       expect(await load()).toEqual(dragged);
       expect(errors).toEqual([]);
     } finally {
