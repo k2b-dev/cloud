@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { Calendar } from "../src/content/Calendar";
+import Calendar from "../src/content/Calendar";
 import { LocaleProvider } from "../src/intl/locale";
 import { Button, FilterBar, Menu } from "../src/v2";
 import { defineListQuery, field } from "../src/v2/list-query";
@@ -15,15 +15,18 @@ const App = () => {
   const [state, setState] = createSignal(query.parse(location.search).state);
   const [count, setCount] = createSignal("14 entries");
   let open: (() => Promise<void>) | undefined;
-  const help = () => queueMicrotask(() => {
-    const trigger = document.querySelector<HTMLButtonElement>('[aria-label="Page menu"]');
-    trigger?.focus();
-    void open?.().then(() => trigger?.focus());
-  });
+  const help = () =>
+    queueMicrotask(() => {
+      const trigger = document.querySelector<HTMLButtonElement>('[aria-label="Page menu"]');
+      trigger?.focus();
+      void open?.().then(() => trigger?.focus());
+    });
   return (
     <LocaleProvider locale="en">
       <div class="k2-ui" style="display:flex;flex-direction:column;height:100dvh">
-        <div><Menu label="Page menu" items={[{ label: "Keyboard shortcuts", onClick: help }]} /></div>
+        <div>
+          <Menu label="Page menu" items={[{ label: "Keyboard shortcuts", onClick: help }]} />
+        </div>
         <Calendar
           date="2026-12-28"
           view="week"
@@ -32,11 +35,16 @@ const App = () => {
           events={[]}
           viewSwitcher={false}
           shortcutsButton={false}
-          onShortcutsReady={(ready) => { open = ready; }}
+          onShortcutsReady={(ready) => {
+            open = ready;
+          }}
           onCommandsChange={() => {}}
+          onDateChange={() => {}}
           toolbarContent={(calendar) => (
             <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1">
-              <span data-week style="white-space:nowrap;min-width:6ch;flex:none">{calendar.weekLabel}</span>
+              <span data-week style="white-space:nowrap;min-width:6ch;flex:none">
+                {calendar.weekLabel}
+              </span>
               <FilterBar
                 variant="toolbar"
                 query={query}
@@ -44,7 +52,13 @@ const App = () => {
                 onChange={setState}
                 quick={<a href="#overdue">3 overdue</a>}
                 results={count()}
-                end={<Button icon="calendar-week" label="Week" onClick={() => setCount(count() === "14 entries" ? "Nothing planned" : "14 entries")} />}
+                end={
+                  <Button
+                    icon="calendar-week"
+                    label="Week"
+                    onClick={() => setCount(count() === "14 entries" ? "Nothing planned" : "14 entries")}
+                  />
+                }
               />
             </div>
           )}

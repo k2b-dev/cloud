@@ -10062,7 +10062,7 @@
     mask-image: none;
   }
   .k2-ui .k2-fbar[data-variant="toolbar"] > .k2-fbar-flow,
-  .k2-ui .k2-fbar[data-variant="toolbar"] .k2-fbar-results {
+  .k2-ui .k2-fbar[data-variant="toolbar"] > .k2-fbar-tail > span.k2-fbar-results {
     display: none;
   }
   .k2-ui .k2-fbar[data-variant="toolbar"] > .k2-fbar-tail,
