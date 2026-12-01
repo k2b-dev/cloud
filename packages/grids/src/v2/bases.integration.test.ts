@@ -16,6 +16,7 @@ import { type BaseCaller, grantBaseAccess, listBaseAccess, listV2BaseManagers, r
 import { createBase, deleteBase, getBase, listBases, updateBase } from "./bases";
 import { people } from "./people";
 import { PlatformHost } from "./platform-store";
+import { createRecord, deleteRecord, getRecord, recordPage, updateRecord } from "./records";
 import { addTable, changeFields, previewFields, removeTable, renameTable, setGroups, tableConfig } from "./tables";
 
 const baseTest = testFor("database", "valkey", "rsql");
@@ -334,10 +335,10 @@ describe("Grids v2 base directory", () => {
     expect(home.activity).toEqual([
       { at: expect.any(String), by: annaPerson, table: "kunden", record: 1, op: "insert", title: "Küche Lindqvist" },
     ]);
-    // However many tables and writes: the base row, its grants, the effective permission and the names.
+    // However many tables and writes: the base row, the permission (with its grants) and the names.
     const meter = await meterSql();
     try {
-      expect(await meter.during(() => getBase(id, anna.caller, { since: "2026-11-29T00:00:00Z" }))).toHaveLength(4);
+      expect(await meter.during(() => getBase(id, anna.caller, { since: "2026-11-29T00:00:00Z" }))).toHaveLength(3);
     } finally {
       await meter.close();
     }
@@ -466,6 +467,84 @@ describe("Grids v2 base directory", () => {
     expect(renamed.ok ? 200 : renamed.error.status).toBe(403);
     const after = await getBase(id, anna.caller);
     expect(after.ok && after.data.tables.map((t) => t.label)).toEqual(["Kunden"]);
+    expect((await deleteBase(id, anna.caller)).ok).toBe(true);
+  });
+  baseTest("records: written with one permission check, read as pages with groups, never overwritten unseen", async () => {
+    const created = await createBase({ name: "Datensätze" }, anna.caller);
+    if (!created.ok) throw new Error(created.error.message);
+    const id = created.data.id;
+    const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
+      if (!result.ok) throw new Error(result.error.message);
+      return result.data;
+    };
+    let version = must(await addTable(id, { version: created.data.schemaVersion, name: "Kunden" }, anna.caller)).schemaVersion;
+    version = must(
+      await changeFields(
+        id,
+        "kunden",
+        {
+          version,
+          fields: [
+            { id: "name", name: "Name", type: "text", required: true },
+            { id: "stufe", name: "Stufe", type: "select", options: ["a", "b"] },
+            { id: "umsatz", name: "Umsatz", type: "money", currency: "EUR" },
+          ],
+        },
+        anna.caller,
+      ),
+    ).schemaVersion;
+    const mia = must(await createRecord(id, "kunden", { name: "Mia", stufe: "a", umsatz: 1000 }, anna.caller)).record;
+    must(await createRecord(id, "kunden", { name: "Tom", stufe: "b", umsatz: 250 }, anna.caller));
+    must(await createRecord(id, "kunden", { name: "Ida", stufe: "a", umsatz: 50 }, anna.caller));
+    const missing = await createRecord(id, "kunden", { stufe: "a" }, anna.caller);
+    expect(missing.ok ? "ok" : [missing.error.status, missing.error.code]).toEqual([400, "REQUIRED"]);
+
+    const page = must(await recordPage(id, "kunden", { group: "stufe", sort: { field: "name", direction: "asc" } }, anna.caller));
+    expect([page.total, page.matching, page.rows.map((r) => r.name)]).toEqual([3, 3, ["Ida", "Mia", "Tom"]]);
+    expect(page.groups).toEqual([
+      { key: "a", count: 2, sums: { umsatz: 1050 } },
+      { key: "b", count: 1, sums: { umsatz: 250 } },
+    ]);
+    expect(page.people[`account:${anna.user.id}`]?.name).toBe(anna.user.displayName);
+    const filtered = must(await recordPage(id, "kunden", { filters: [{ field: "name", contains: "i" }] }, anna.caller));
+    expect(filtered.matching).toBe(2);
+
+    // Reading needs Read, writing Write; a record changed since it was read comes back as it is now.
+    must(await grantBaseAccess({ baseId: id, principal: { type: "user", userId: ben.user.id }, permission: "read", caller: anna.caller }));
+    expect(must(await getRecord(id, "kunden", String(mia.id), ben.caller)).record.name).toBe("Mia");
+    const readerWrites = await updateRecord(
+      id,
+      "kunden",
+      String(mia.id),
+      { revision: Number(mia.revision), values: { stufe: "b" } },
+      ben.caller,
+    );
+    expect(readerWrites.ok ? 200 : readerWrites.error.status).toBe(403);
+    const changed = must(
+      await updateRecord(id, "kunden", String(mia.id), { revision: Number(mia.revision), values: { umsatz: 1200 } }, anna.caller),
+    );
+    const stale = await updateRecord(id, "kunden", String(mia.id), { revision: Number(mia.revision), values: { umsatz: 1 } }, anna.caller);
+    expect(stale.ok ? "ok" : [stale.error.status, stale.error.code, stale.error.current?.umsatz]).toEqual([409, "RECORD_CHANGED", 1200]);
+    const staleDelete = await deleteRecord(id, "kunden", String(mia.id), { revision: Number(mia.revision) }, anna.caller);
+    expect(staleDelete.ok ? 200 : staleDelete.error.status).toBe(409);
+
+    // Postgres per request: a write is its permission check alone; a read adds the names of the people it shows.
+    const meter = await meterSql();
+    try {
+      const count = async (work: () => Promise<unknown>) => (await meter.during(work)).length;
+      expect(await count(() => createRecord(id, "kunden", { name: "Ole" }, anna.caller))).toBe(1);
+      expect(
+        await count(() =>
+          updateRecord(id, "kunden", String(mia.id), { revision: Number(changed.record.revision), values: { stufe: "a" } }, anna.caller),
+        ),
+      ).toBe(1);
+      expect(await count(() => recordPage(id, "kunden", { group: "stufe" }, anna.caller))).toBe(2);
+      expect(await count(() => getRecord(id, "kunden", String(mia.id), anna.caller))).toBe(2);
+      const current = must(await getRecord(id, "kunden", String(mia.id), anna.caller)).record;
+      expect(await count(() => deleteRecord(id, "kunden", String(mia.id), { revision: Number(current.revision) }, anna.caller))).toBe(1);
+    } finally {
+      await meter.close();
+    }
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
   });
 });

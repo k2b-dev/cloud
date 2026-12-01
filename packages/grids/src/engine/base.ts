@@ -221,8 +221,19 @@ export class GridsBase {
     return r!.n as string;
   }
 
-  async delete(actor: Actor, table: string, id: number) {
-    await this.write(GRIDS, actor, [{ sql: `DELETE FROM ${q(table)} WHERE id = ?`, params: [id] }]);
+  /** Deletes a record; with `expectRevision`, only the version a screen showed, else "changed". */
+  async delete(actor: Actor, table: string, id: number, opts: { expectRevision?: number } = {}) {
+    const guarded = opts.expectRevision !== undefined;
+    const [r] = await this.write(GRIDS, actor, [
+      {
+        sql: `DELETE FROM ${q(table)} WHERE id = ?${guarded ? " AND revision = ?" : ""} RETURNING id`,
+        params: guarded ? [id, opts.expectRevision!] : [id],
+        mode: "query",
+      },
+    ]);
+    if (r!.data!.length) return;
+    const [now] = await this.store.query(`SELECT revision FROM ${q(table)} WHERE id = ?`, [id]);
+    throw now ? new GridsDbError("the record changed since it was read", "changed") : new GridsDbError("not found", "not_found");
   }
 
   /** Shorthand for update(…, { finalize: true }). */
