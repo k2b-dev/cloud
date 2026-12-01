@@ -27,10 +27,10 @@ import {
   dayY,
   dayYTerms,
   markerLanes,
-  readDayGeometry,
   termsCss,
 } from "./calendar-days";
 import { layoutMonthWeek } from "./calendar-month-layout";
+import { CalendarDayOverflow } from "./calendar-overflow";
 import { startCalendarPointerSession } from "./calendar-pointer";
 import { EventChip, eventHref, followCalendarHref, textWidth } from "./calendar-shared";
 import {
@@ -44,6 +44,7 @@ import {
   longDay,
   markerAbove,
   nightHours,
+  readDayGeometry,
   swallowNextClick,
   TimeBand,
   TimeCheck,
@@ -556,7 +557,7 @@ export const CalendarWeekView = (props: TimeViewProps) => {
   // An entry that leaves the days gives the grid's tab stop back to a heading after the page has updated.
   createEffect(
     on(
-      view.days,
+      [view.days, () => keys().map((key) => props.owner.omittedByDay?.[key])],
       () => {
         queueMicrotask(() => {
           if (!scroller || !roving()) return;
@@ -692,7 +693,7 @@ export const CalendarWeekView = (props: TimeViewProps) => {
                 };
                 const badge = () => props.owner.dayBadges?.[key];
                 const date = () => view.parseKey(key);
-                return (
+                const heading = () => (
                   <button
                     type="button"
                     class="k2b-calendar-week__head"
@@ -749,6 +750,29 @@ export const CalendarWeekView = (props: TimeViewProps) => {
                       <span class="k2b-calendar-week__cheer-short">{view.messages().calendarAllDoneShort}</span>
                     </span>
                   </button>
+                );
+                return (
+                  <Show
+                    when={Number.isInteger(props.owner.omittedByDay?.[key]) && (props.owner.omittedByDay?.[key] ?? 0) > 0}
+                    fallback={heading()}
+                  >
+                    <div class="k2b-calendar-week__day-head" data-overflow="true" style={{ "grid-column": String(indexOf(key) + 2) }}>
+                      {heading()}
+                      <CalendarDayOverflow
+                        owner={props.owner}
+                        dayKey={key}
+                        events={[
+                          ...new Set([
+                            ...view.dayOf(key).bands.map((band) => band.item),
+                            ...view.dayOf(key).markers.map((marker) => marker.item),
+                            ...view.dayOf(key).spans.map((span) => span.item),
+                          ]),
+                        ]}
+                        tabIndex={tabOf(`o:${key}`)}
+                        stop={{ id: `o:${key}`, column: indexOf(key), minute: -1.5 }}
+                      />
+                    </div>
+                  </Show>
                 );
               }}
             </For>

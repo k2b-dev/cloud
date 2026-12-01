@@ -31,6 +31,7 @@ const calendarMessages = i18n.define({
       calendarClearSelection: "Clear selection",
       calendarNewEvent: "New event",
       calendarNothingPlanned: "Nothing planned.",
+      calendarDayLoadFailed: "Could not load the day’s events.",
       calendarContinuesFrom: ({ day, month }: { day: number; month?: string }) => `from ${month ? `${month} ` : ""}${day}`,
       calendarContinuesUntil: ({ day, month }: { day: number; month?: string }) => `until ${month ? `${month} ` : ""}${day}`,
       calendarDuration: ({ minutes }: { minutes: number }) => {
@@ -136,6 +137,7 @@ const calendarMessages = i18n.define({
       calendarClearSelection: "Auswahl aufheben",
       calendarNewEvent: "Neuer Termin",
       calendarNothingPlanned: "Nichts geplant.",
+      calendarDayLoadFailed: "Die Termine des Tages konnten nicht geladen werden.",
       calendarContinuesFrom: ({ day, month }) => `seit ${day}.${month ? ` ${month}` : ""}`,
       calendarContinuesUntil: ({ day, month }) => `bis ${day}.${month ? ` ${month}` : ""}`,
       calendarDuration: ({ minutes }) => {

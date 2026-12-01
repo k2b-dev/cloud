@@ -1,0 +1,273 @@
+import { expect, test } from "bun:test";
+import type { Browser, Page } from "playwright";
+import type { CalendarEvent } from "./Calendar";
+
+/** Controllable requests let both existing calendar fixtures exercise the same public loader lifecycle. */
+export const overflowFixture = `
+const overflowOptions = window.overflowOptions ?? {};
+const requests = [];
+window.calendarOverflowFixture = {
+  limits: { month: MONTH_MAX_LANES, time: CALENDAR_TIME_MAX_LANES },
+  emptySnapshot: planCalendarSnapshot({ view: "month", date: "2026-11-05", events: [], timeZone: "UTC" }),
+  calls: () => requests.map(({ key, signal }) => ({ key, aborted: signal.aborted })),
+  resolve: (index, events) => requests[index].resolve(events),
+  reject: (index) => requests[index].reject(new Error("Offline")),
+  loadDay: (key, signal) => new Promise((resolve, reject) => requests.push({ key, signal, resolve, reject })),
+};
+`;
+
+declare global {
+  interface Window {
+    calendarOverflowFixture: {
+      limits: { month: number; time: number };
+      emptySnapshot: { shownIds: string[]; omittedByDay: Record<string, number> };
+      calls: () => { key: string; aborted: boolean }[];
+      resolve: (index: number, events: CalendarEvent[]) => void;
+      reject: (index: number) => void;
+    };
+  }
+}
+
+const loaded: CalendarEvent[] = [
+  {
+    id: "loaded",
+    title: "Loaded appointment",
+    start: "2026-11-05T10:00:00+01:00",
+    end: "2026-11-05T11:30:00+01:00",
+    href: "#loaded",
+    data: { overflowId: "loaded" },
+  },
+  { id: "loaded-all-day", title: "Loaded all day", start: "2026-11-05", end: "2026-11-06", allDay: true },
+];
+
+export const testCalendarOverflow = (options: { browser: () => Browser; css: string; script: string; view: "month" | "week" | "day" }) => {
+  const { view } = options;
+  const month = view === "month";
+  const trigger = (page: Page) =>
+    page
+      .locator(
+        month ? '[data-calendar-day-key="2026-11-05"] .k2b-calendar-month__more:visible' : ".k2b-calendar-more:not([data-day-overflow])",
+      )
+      .first();
+  const dialog = (page: Page) => page.locator(".k2b-calendar-popover:popover-open");
+  const open = async (load: boolean, omittedByDay?: Record<string, number>, continuous = false, legacy = false, width = 1440) => {
+    const page = await options
+      .browser()
+      .newPage({ viewport: { width, height: 900 }, timezoneId: "Europe/Berlin", reducedMotion: "reduce" });
+    page.setDefaultTimeout(4000);
+    await page.clock.install({ time: new Date("2026-11-05T07:50:00+01:00") });
+    await page.setContent(
+      `<!doctype html><html lang="en"><head><style>${options.css}</style><style>body{margin:0}#host{height:100vh;display:flex;flex-direction:column}#host>*{flex:1}</style></head><body class="k2b-ui"><div id="host"></div><script>window.fixtureOptions=${JSON.stringify({ view })};window.overflowOptions=${JSON.stringify({ load, omittedByDay, continuous, legacy })};</script><script>${options.script}</script></body></html>`,
+    );
+    await (legacy ? page.locator('[data-day-overflow="2026-11-05"]') : trigger(page)).waitFor();
+    return page;
+  };
+  const calls = (page: Page, count: number) =>
+    page.waitForFunction((count) => window.calendarOverflowFixture.calls().length === count, count);
+
+  test(`${view}: without a loader, +N keeps its supplied list and makes no requests`, async () => {
+    const page = await open(false);
+    try {
+      expect(await page.evaluate(() => window.calendarOverflowFixture.limits)).toEqual({ month: 16, time: 2 });
+      expect(await page.evaluate(() => window.calendarOverflowFixture.emptySnapshot)).toEqual({ shownIds: [], omittedByDay: {} });
+      const count = Number((await trigger(page).textContent())?.match(/\+(\d+)/)?.[1]);
+      await trigger(page).click();
+      await dialog(page).waitFor();
+      expect(await dialog(page).locator("[data-calendar-event]").count()).toBe(month ? 10 : count);
+      expect(await page.evaluate(() => window.calendarOverflowFixture.calls())).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  for (const continuous of month ? [false, true] : [false])
+    test(`${view}${continuous ? " continuous" : ""}: +N loads the full day once per opening`, async () => {
+      const page = await open(true, { "2026-11-05": 7 }, continuous);
+      try {
+        expect(await page.evaluate(() => window.calendarOverflowFixture.calls())).toEqual([]);
+        await trigger(page).click();
+        await calls(page, 1);
+        await dialog(page).getByRole("status").waitFor();
+        expect(await dialog(page).locator(".k2b-skeleton").count()).toBe(3);
+        expect(await dialog(page).locator("[data-calendar-event]").count()).toBe(0);
+        await page.evaluate((events) => window.calendarOverflowFixture.resolve(0, events), loaded);
+        await dialog(page).getByText("Loaded appointment", { exact: true }).waitFor();
+        expect(await dialog(page).locator("[data-calendar-event]").count()).toBe(2);
+        await dialog(page).getByText("Loaded all day", { exact: true }).waitFor();
+        expect(await dialog(page).locator('[data-overflow-id="loaded"]').getAttribute("href")).toBe("#loaded");
+        expect(await dialog(page).locator('[data-overflow-id="loaded"]').getAttribute("aria-label")).toContain("11:30");
+        await page.keyboard.press("Escape");
+        await dialog(page).waitFor({ state: "hidden" });
+        await trigger(page).click();
+        await calls(page, 2);
+        expect(await dialog(page).locator("[data-calendar-event]").count()).toBe(0);
+        expect(await page.evaluate(() => window.calendarOverflowFixture.calls().map(({ key }) => key))).toEqual([
+          "2026-11-05",
+          "2026-11-05",
+        ]);
+      } finally {
+        await page.close();
+      }
+    });
+
+  test(`${view}: a loaded full list stays inside a short viewport`, async () => {
+    const page = await open(true);
+    try {
+      await page.setViewportSize({ width: 1440, height: 390 });
+      await trigger(page).click();
+      await calls(page, 1);
+      await page.evaluate(() =>
+        window.calendarOverflowFixture.resolve(
+          0,
+          Array.from({ length: 40 }, (_, index) => ({
+            id: `full${index}`,
+            title: `Full list ${index}`,
+            start: "2026-11-05",
+            allDay: true,
+          })),
+        ),
+      );
+      await dialog(page).getByText("Full list 39", { exact: true }).waitFor();
+      await page.waitForFunction(() => {
+        const box = document.querySelector(".k2b-calendar-popover:popover-open")?.getBoundingClientRect();
+        return Boolean(box && box.top >= 7 && box.bottom <= innerHeight - 7);
+      });
+      expect(await dialog(page).locator("[data-calendar-event]").count()).toBe(40);
+    } finally {
+      await page.close();
+    }
+  });
+
+  test(`${view}: loading becomes an error with retry, then the loaded list`, async () => {
+    const page = await open(true);
+    try {
+      await trigger(page).click();
+      await calls(page, 1);
+      await dialog(page).getByRole("status").waitFor();
+      await page.evaluate(() => window.calendarOverflowFixture.reject(0));
+      await dialog(page).getByRole("alert").waitFor();
+      expect(await dialog(page).getByRole("alert").textContent()).toContain("Could not load");
+      await dialog(page).getByRole("button", { name: "Retry", exact: true }).click();
+      await calls(page, 2);
+      await dialog(page).getByRole("status").waitFor();
+      await page.evaluate((events) => window.calendarOverflowFixture.resolve(1, events), loaded);
+      await dialog(page).getByText("Loaded appointment", { exact: true }).waitFor();
+      expect(await dialog(page).getByRole("alert").count()).toBe(0);
+      expect(await dialog(page).getByRole("status").count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  });
+
+  test(`${view}: closing aborts, and a late answer cannot replace a reopened list`, async () => {
+    const page = await open(true);
+    try {
+      await trigger(page).click();
+      await calls(page, 1);
+      expect(
+        await page.evaluate(() => {
+          document.querySelector<HTMLElement>(".k2b-calendar-popover:popover-open")?.hidePopover();
+          return window.calendarOverflowFixture.calls()[0]?.aborted;
+        }),
+      ).toBe(true);
+      await dialog(page).waitFor({ state: "hidden" });
+      await trigger(page).click();
+      await calls(page, 2);
+      await page.evaluate((events) => window.calendarOverflowFixture.resolve(1, events), loaded);
+      await dialog(page).getByText("Loaded appointment", { exact: true }).waitFor();
+      await page.evaluate(() =>
+        window.calendarOverflowFixture.resolve(0, [{ id: "late", title: "Late answer", start: "2026-11-05", allDay: true }]),
+      );
+      // The resolution and its chained handlers must have run before checking the still-current list.
+      await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
+      expect(await dialog(page).getByText("Late answer", { exact: true }).count()).toBe(0);
+      await dialog(page).getByText("Loaded appointment", { exact: true }).waitFor();
+    } finally {
+      await page.close();
+    }
+  });
+
+  test(`${view}: an omitted-only day stays reachable and replaces another day's pending list`, async () => {
+    const page = await open(true, { "2026-11-05": 7, "2026-11-08": 3 });
+    try {
+      await trigger(page).click();
+      await calls(page, 1);
+      const other = page.locator(
+        month ? '[data-calendar-day-key="2026-11-08"] .k2b-calendar-month__more:visible' : '[data-day-overflow="2026-11-08"]',
+      );
+      expect((await other.innerText()).trim()).toMatch(/^\+3(?:\s|$)/);
+      await other.click();
+      await calls(page, 2);
+      expect(await page.evaluate(() => window.calendarOverflowFixture.calls())).toEqual([
+        { key: "2026-11-05", aborted: true },
+        { key: "2026-11-08", aborted: false },
+      ]);
+      await page.evaluate(() => {
+        window.calendarOverflowFixture.resolve(0, [{ id: "old-day", title: "Old day's answer", start: "2026-11-05", allDay: true }]);
+        window.calendarOverflowFixture.resolve(1, [
+          { id: "other-day", title: "Other day's appointment", start: "2026-11-08", allDay: true },
+        ]);
+      });
+      await dialog(page).getByText("Other day's appointment", { exact: true }).waitFor();
+      expect(await dialog(page).getByText("Old day's answer", { exact: true }).count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  });
+
+  if (!month) {
+    test(`${view}: the hour grid also counts omitted entries and loads its overflow list`, async () => {
+      const page = await open(true, { "2026-11-05": 7 }, false, true);
+      try {
+        const more = page.locator('[data-day-overflow="2026-11-05"]');
+        expect(await more.textContent()).toBe("+7");
+        await more.click();
+        await calls(page, 1);
+        await page.evaluate((events) => window.calendarOverflowFixture.resolve(0, events), loaded);
+        await dialog(page).getByText("Loaded appointment", { exact: true }).waitFor();
+        await page.keyboard.press("Escape");
+        await dialog(page).waitFor({ state: "hidden" });
+        if (view === "week") {
+          // The pre-existing timed-overlap list uses the same loader and still closes with its own button.
+          const timed = page.locator(".k2b-calendar-time-grid__overflow").first();
+          await timed.click();
+          await calls(page, 2);
+          const list = page.locator(".k2b-calendar-time-grid__overflow-menu");
+          await list.getByRole("status").waitFor();
+          await page.evaluate((events) => window.calendarOverflowFixture.resolve(1, events), loaded);
+          await list.getByText("Loaded appointment", { exact: true }).waitFor();
+          await timed.click();
+          await list.waitFor({ state: "hidden" });
+          expect(await page.evaluate(() => window.calendarOverflowFixture.calls()[1]?.aborted)).toBe(true);
+        }
+      } finally {
+        await page.close();
+      }
+    });
+
+    for (const width of [1440, 390])
+      test(`${view}, ${width}px: unknown-time omissions appear by the date and load the full day`, async () => {
+        const page = await open(true, { "2026-11-05": 7, "2026-11-06": -1, "2026-11-07": 1.5 }, false, false, width);
+        try {
+          const more = page.locator('[data-day-overflow="2026-11-05"]');
+          expect(await more.textContent()).toBe("+7");
+          expect(await more.getAttribute("aria-label")).toContain("November 5");
+          expect(await more.evaluate((button) => Boolean(button.closest("header, .k2b-calendar-week__day-head")))).toBe(true);
+          expect(await page.locator('[data-day-overflow="2026-11-06"], [data-day-overflow="2026-11-07"]').count()).toBe(0);
+          if (view === "week") {
+            await page.locator('[data-calendar-head="2026-11-05"]').focus();
+            await page.keyboard.press("ArrowDown");
+            expect(await more.evaluate((button) => document.activeElement === button)).toBe(true);
+            expect(await page.locator('[data-stop][tabindex="0"]').count()).toBe(1);
+          }
+          await more.click();
+          await calls(page, 1);
+          await page.evaluate((events) => window.calendarOverflowFixture.resolve(0, events), loaded);
+          await dialog(page).getByText("Loaded appointment", { exact: true }).waitFor();
+          expect(await dialog(page).locator("[data-calendar-event]").count()).toBe(2);
+        } finally {
+          await page.close();
+        }
+      });
+  }
+};

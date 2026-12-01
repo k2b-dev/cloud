@@ -132,6 +132,7 @@ export const fitMonthWeek = <T>(layout: MonthWeekLayout<T>, capacity: number, om
 export const MONTH_LANE_REM = 1.25;
 export const MONTH_LANE_GAP_REM = 0.125;
 /**
+ * Maximum lanes the first month picture can draw (including an overflow lane); shorter cells draw fewer.
  * The most rows a cell is planned for. The stylesheet holds one container query per count up to this one, at the
  * height `monthLanesHeight` gives; a taller cell draws as this many rows.
  */

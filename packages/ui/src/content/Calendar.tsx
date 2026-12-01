@@ -30,6 +30,7 @@ import { addDayKeys } from "./calendar-days";
 import { openCalendarGoTo, openCalendarShortcuts } from "./calendar-dialogs";
 import { type CalendarDetailState, CalendarEventDetail } from "./calendar-event-detail";
 import { layoutCalendarIntervals } from "./calendar-event-layout";
+import { type MonthItem, monthItems, normalizeEvents } from "./calendar-events";
 import { useCalendarMessages } from "./calendar-messages";
 import { layoutMonthWeek, MONTH_LANE_GAP_REM, MONTH_LANE_REM, planMonthWeek } from "./calendar-month-layout";
 import {
@@ -44,6 +45,7 @@ import {
   monthVisibleRows,
   monthWeekKeys,
 } from "./calendar-month-scroll";
+import { CalendarDayOverflow, CalendarOverflowList } from "./calendar-overflow";
 import { afterPointerRelease, calendarDayIndexAtPoint, calendarMinuteAtPoint, startCalendarPointerSession } from "./calendar-pointer";
 import {
   type CalendarOwner,
@@ -283,8 +285,10 @@ export type CalendarProps<V extends string = never> = {
   selectedDate?: Date | string;
   selectedEventId?: string;
   dayBadges?: Record<string, CalendarDayBadge>;
-  /** Entries the host did not send, keyed by `YYYY-MM-DD`; month overflow counts include positive integers only. */
+  /** Entries the host did not send, keyed by `YYYY-MM-DD`; overflow counts include positive integers only. */
   omittedByDay?: Record<string, number>;
+  /** Full day list for each overflow opening; closing aborts the request. Never called during SSR. */
+  loadDay?: (dayKey: string, signal: AbortSignal) => Promise<CalendarEvent[]>;
   // Methods, not function properties: props for custom views stay assignable to the plain props the overloads expose.
   getViewHref?(view: CalendarView | V): string;
   getDateHref?(date: Date, view: CalendarView | V): string;
@@ -421,8 +425,6 @@ const zonedMonthDate = (year: number, month: number, context?: DateContext): Dat
 };
 
 const startOfDay = (date: Date, context?: DateContext): Date => calendar.startOfDay(date, context);
-const endOfDay = (date: Date, context?: DateContext): Date => calendar.endOfDay(date, context);
-const isStartOfDay = (date: Date, context?: DateContext): boolean => date.getTime() === startOfDay(date, context).getTime();
 const addMinutes = (date: Date, minutes: number): Date => new Date(date.getTime() + minutes * 60 * 1000);
 const zonedHour = (date: Date, context?: DateContext): number => {
   if (!context?.timeZone) return date.getHours() + date.getMinutes() / 60;
@@ -440,50 +442,6 @@ const zonedMinuteSlot = (day: Date, minuteOfDay: number, context?: DateContext):
   if (!context?.timeZone) return parseDate(value);
   return new Date(calendar.zonedDateTimeToInstant(value, context.timeZone, { disambiguation: "compatible" }));
 };
-const normalizeEvents = (events: CalendarEvent[], context?: DateContext): NormalizedEvent[] =>
-  events.flatMap((event) => {
-    const startDate = parseDate(event.start, context);
-    if (!validDate(startDate)) return [];
-    const parsedEnd = event.end ? parseDate(event.end, context) : null;
-    const endDate = parsedEnd && validDate(parsedEnd) ? parsedEnd : new Date(startDate.getTime() + 60 * 60 * 1000);
-    const duration = Math.max(60 * 60 * 1000, endDate.getTime() - startDate.getTime());
-    const rangeEnd = endDate > startDate ? endDate : new Date(startDate.getTime() + duration);
-    const startKey = calendar.formatDateKey(startDate, context);
-    const endKey = calendar.formatDateKey(rangeEnd, context);
-    if (!event.allDay && startKey === endKey) {
-      const moment = parsedEnd !== null && validDate(parsedEnd) && parsedEnd.getTime() <= startDate.getTime();
-      return [
-        {
-          ...event,
-          startDate,
-          endDate: rangeEnd,
-          sourceStartDate: startDate,
-          sourceEndDate: rangeEnd,
-          dayKey: startKey,
-          ...(moment ? { moment: true as const } : {}),
-        },
-      ];
-    }
-    const lastDay =
-      event.allDay && isStartOfDay(rangeEnd, context)
-        ? calendar.addDays(startOfDay(rangeEnd, context), -1, context)
-        : startOfDay(rangeEnd, context);
-    const days: NormalizedEvent[] = [];
-    for (let day = startOfDay(startDate, context); day <= lastDay; day = calendar.addDays(day, 1, context)) {
-      const segmentStart = day.getTime() === startOfDay(startDate, context).getTime() ? startDate : startOfDay(day, context);
-      const segmentEnd = day.getTime() === startOfDay(rangeEnd, context).getTime() ? rangeEnd : endOfDay(day, context);
-      days.push({
-        ...event,
-        startDate: segmentStart,
-        endDate: segmentEnd,
-        sourceStartDate: startDate,
-        sourceEndDate: rangeEnd,
-        dayKey: calendar.formatDateKey(day, context),
-        allDay: event.allDay,
-      });
-    }
-    return days;
-  });
 
 const moveEventTo = (event: NormalizedEvent, target: Date, allDay = false, context?: DateContext): CalendarEventTimeChange => {
   const duration = Math.max(30 * 60 * 1000, event.sourceEndDate.getTime() - event.sourceStartDate.getTime());
@@ -1435,19 +1393,6 @@ const MonthPickerView = (props: {
   );
 };
 
-/** One entry of the month grid: its whole range, and the days it covers as `YYYY-MM-DD` keys. */
-type MonthItem = {
-  /** Identifies the entry across the week rows it spans. */
-  key: string;
-  event: NormalizedEvent;
-  firstKey: string;
-  lastKey: string;
-  /** All-day and multi-day entries are bars; the others stack in their day. */
-  bar: boolean;
-  /** Pieces of the entry per day, for the day list. */
-  days: Map<string, NormalizedEvent>;
-};
-
 type MonthSelection = { first: string; last: string };
 
 /** What the calendar's controller and header ask of the month view; the rest serves the month that scrolls. */
@@ -1481,38 +1426,6 @@ const dayKeyNumber = (key: string): number => {
 
 const orderedSelection = (anchor: string, focus: string): MonthSelection =>
   anchor <= focus ? { first: anchor, last: focus } : { first: focus, last: anchor };
-
-/** Groups the per-day pieces of the events back into one entry each: bars first, then the others by time. */
-const monthItems = (events: NormalizedEvent[]): MonthItem[] => {
-  const items = new Map<string, MonthItem>();
-  for (const piece of events) {
-    const key = `${piece.id}\u0000${piece.sourceStartDate.getTime()}`;
-    const item = items.get(key);
-    if (item) {
-      if (piece.dayKey < item.firstKey) item.firstKey = piece.dayKey;
-      if (piece.dayKey > item.lastKey) item.lastKey = piece.dayKey;
-      item.days.set(piece.dayKey, piece);
-      continue;
-    }
-    items.set(key, {
-      key,
-      // a moment (a deadline) ends where it starts, so its label names one time, as in the day and the week
-      event: { ...piece, startDate: piece.sourceStartDate, endDate: piece.moment ? piece.sourceStartDate : piece.sourceEndDate },
-      firstKey: piece.dayKey,
-      lastKey: piece.dayKey,
-      bar: false,
-      days: new Map([[piece.dayKey, piece]]),
-    });
-  }
-  for (const item of items.values())
-    item.bar = item.firstKey !== item.lastKey || Boolean(item.event.allDay && item.event.display !== "marker");
-  return [...items.values()].sort(
-    (left, right) =>
-      Number(right.bar) - Number(left.bar) ||
-      left.event.sourceStartDate.getTime() - right.event.sourceStartDate.getTime() ||
-      left.event.title.localeCompare(right.event.title),
-  );
-};
 
 const PRINTABLE_KEY = /^.$/u;
 
@@ -1568,6 +1481,7 @@ const MonthView = (props: {
   const [focusKey, setFocusKey] = createSignal<string | null>(null);
   const [focusedCellKey, setFocusedCellKey] = createSignal<string | null>(null);
   const [popover, setPopover] = createSignal<MonthPopover | null>(null);
+  const [popoverOpen, setPopoverOpen] = createSignal(false);
   /** Whether the quick create holds the focus; until then the grid keeps it. */
   const [createActive, setCreateActive] = createSignal(false);
   const [linkedItem, setLinkedItem] = createSignal("");
@@ -2579,6 +2493,14 @@ const MonthView = (props: {
       if (focus) popoverFocusable()?.focus();
     });
   });
+  createEffect(() => {
+    const current = popover();
+    const element = popoverElement;
+    if (!props.owner.loadDay || !popoverOpen() || !current || !element) return;
+    const observer = new ResizeObserver(() => placeCalendarPopover(current.anchor, element));
+    observer.observe(element);
+    onCleanup(() => observer.disconnect());
+  });
   onMount(() => {
     const reposition = () => {
       const current = popover();
@@ -2929,30 +2851,32 @@ const MonthView = (props: {
     return (
       <div class="k2b-calendar-day-list">
         <div class="k2b-calendar-day-list__title">{dayLabel(day)}</div>
-        <Show
-          when={entries().length > 0}
-          fallback={<p class="k2b-calendar-day-list__empty">{calendarMessages().calendarNothingPlanned}</p>}
-        >
-          <ul class="k2b-calendar-day-list__events">
-            <For each={entries()}>
-              {(item) => (
-                <li>
-                  <EventChip
-                    event={item.event}
-                    owner={props.owner}
-                    href={eventHref(props.owner, item.event)}
-                    label={itemLabel(item)}
-                    compact
-                    bar={item.bar}
-                    leadingTime={leadingTime(item)}
-                    faces={1}
-                    linkCount
-                  />
-                </li>
-              )}
-            </For>
-          </ul>
-        </Show>
+        <CalendarOverflowList owner={props.owner} dayKey={dayKey}>
+          <Show
+            when={entries().length > 0}
+            fallback={<p class="k2b-calendar-day-list__empty">{calendarMessages().calendarNothingPlanned}</p>}
+          >
+            <ul class="k2b-calendar-day-list__events">
+              <For each={entries()}>
+                {(item) => (
+                  <li>
+                    <EventChip
+                      event={item.event}
+                      owner={props.owner}
+                      href={eventHref(props.owner, item.event)}
+                      label={itemLabel(item)}
+                      compact
+                      bar={item.bar}
+                      leadingTime={leadingTime(item)}
+                      faces={1}
+                      linkCount
+                    />
+                  </li>
+                )}
+              </For>
+            </ul>
+          </Show>
+        </CalendarOverflowList>
         <div class="k2b-calendar-day-list__actions">
           <Show
             when={href}
@@ -3022,6 +2946,7 @@ const MonthView = (props: {
         data-kind={popover()?.kind}
         data-quiet={popover()?.kind === "create" && !createActive() ? "true" : undefined}
         onFocusIn={() => setCreateActive(true)}
+        onBeforeToggle={(event) => setPopoverOpen(event.newState === "open")}
         onToggle={(event) => {
           // A late close of the popover that another opening already replaced keeps the new one. Focus returns to the
           // grid only from inside the popover, never from what a click outside it chose.
@@ -3033,14 +2958,16 @@ const MonthView = (props: {
             as after a slow save, closes only the quick create that asked for it. */}
         <Show when={popover()} keyed>
           {(value) =>
-            value.kind === "create"
-              ? props.owner.renderQuickCreate?.(rangeOf(value.range), {
-                  create: value.create,
-                  close: () => {
-                    if (popover() === value) closePopover(focusInPopover());
-                  },
-                })
-              : dayList(value.dayKey)
+            value.kind === "create" ? (
+              props.owner.renderQuickCreate?.(rangeOf(value.range), {
+                create: value.create,
+                close: () => {
+                  if (popover() === value) closePopover(focusInPopover());
+                },
+              })
+            ) : (
+              <Show when={popoverOpen()}>{dayList(value.dayKey)}</Show>
+            )
           }
         </Show>
       </div>
@@ -3287,7 +3214,8 @@ const TimeGridView = (props: {
           {(day) => {
             const dayBadge = props.owner.dayBadges?.[calendar.formatDateKey(day, dateConfig())];
             const today = () => calendar.isToday(day, dateConfig());
-            return (
+            const dayKey = calendar.formatDateKey(day, dateConfig());
+            const heading = () => (
               <CalendarNavigationLink
                 owner={props.owner}
                 href={props.owner.getDateHref?.(day, "day") ?? "#"}
@@ -3308,6 +3236,17 @@ const TimeGridView = (props: {
                   )}
                 </Show>
               </CalendarNavigationLink>
+            );
+            return (
+              <Show
+                when={Number.isInteger(props.owner.omittedByDay?.[dayKey]) && (props.owner.omittedByDay?.[dayKey] ?? 0) > 0}
+                fallback={heading()}
+              >
+                <div class="k2b-calendar-time-grid__day-head" data-overflow="true">
+                  {heading()}
+                  <CalendarDayOverflow owner={props.owner} dayKey={dayKey} />
+                </div>
+              </Show>
             );
           }}
         </For>
@@ -3553,9 +3492,11 @@ const TimeGridView = (props: {
                               <div class="k2b-calendar-time-grid__overflow-title">
                                 {formatTime(overflow.groupStartDate, dateConfig())} - {formatTime(overflow.groupEndDate, dateConfig())}
                               </div>
-                              <For each={overflow.hiddenEvents}>
-                                {(event) => <EventChip event={event} owner={props.owner} href={eventHref(props.owner, event)} compact />}
-                              </For>
+                              <CalendarOverflowList owner={props.owner} dayKey={dayKey}>
+                                <For each={overflow.hiddenEvents}>
+                                  {(event) => <EventChip event={event} owner={props.owner} href={eventHref(props.owner, event)} compact />}
+                                </For>
+                              </CalendarOverflowList>
                             </div>
                           </Show>
                         </>

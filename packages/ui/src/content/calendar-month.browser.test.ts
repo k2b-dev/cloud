@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser, settled } from "../../test/browser";
 import { layoutProblems } from "../../test/layout-check";
+import { overflowFixture, testCalendarOverflow } from "./calendar-overflow.browser-suite";
 
 // Uniform weeks, sticky geometry, pinned focus, and edge autoscroll need a real engine and the shipped CSS.
 const packageRoot = resolve(import.meta.dir, "../..");
@@ -426,13 +427,16 @@ const crowdedBuild = await Bun.build({
     [crowdedEntry]: `
 import { createComponent } from "solid-js";
 import { render } from "solid-js/web";
-import { Calendar } from ${JSON.stringify(resolve(packageRoot, "dist/browser/index.js"))};
+import { Calendar, MONTH_MAX_LANES, CALENDAR_TIME_MAX_LANES, planCalendarSnapshot } from ${JSON.stringify(resolve(packageRoot, "dist/browser/index.js"))};
+${overflowFixture}
 const crowded = Array.from({ length: 9 }, (_, index) => ({
   id: "busy" + index, title: "Meeting " + (index + 1), start: "2026-11-05T" + String(8 + index).padStart(2, "0") + ":00:00",
   end: "2026-11-05T" + String(9 + index).padStart(2, "0") + ":00:00", color: index % 2 ? "amber" : "blue",
 }));
 render(() => createComponent(Calendar, {
   view: "month", date: "2026-11-05", timeZone: "Europe/Berlin",
+  range: overflowOptions.continuous ? { from: "2026-10-26", to: "2026-12-07" } : undefined,
+  omittedByDay: overflowOptions.omittedByDay, loadDay: overflowOptions.load ? window.calendarOverflowFixture.loadDay : undefined,
   events: [...crowded, { id: "fair", title: "Fair", start: "2026-11-03", end: "2026-11-07", allDay: true, color: "emerald" }],
 }), document.getElementById("host"));
 `,
@@ -568,3 +572,5 @@ describe(`first picture of a six-week month in ${browserName}`, () => {
     }
   }, 30_000);
 });
+
+testCalendarOverflow({ browser: () => browser, css, script: crowdedScript, view: "month" });

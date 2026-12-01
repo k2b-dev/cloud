@@ -9062,3 +9062,53 @@
   color: var(--k2b-text-muted);
   font-size: 13px;
 }
+
+.k2b-ui .k2b-calendar-day-list__skeleton {
+  width: 100%;
+  height: 100%;
+}
+
+.k2b-ui .k2b-calendar-more[data-day-overflow] {
+  position: relative;
+  inset: auto;
+  width: auto;
+  min-width: 1.75rem;
+  flex-shrink: 0;
+  padding-inline: 0.375rem;
+}
+
+.k2b-ui .k2b-calendar-week__day-head {
+  display: contents;
+}
+
+.k2b-ui .k2b-calendar-week__day-head[data-overflow="true"] {
+  display: flex;
+  grid-row: 1;
+  min-width: 0;
+  align-items: center;
+  padding-inline-end: 0.25rem;
+}
+
+.k2b-ui .k2b-calendar-week__day-head[data-overflow="true"] > .k2b-calendar-week__head {
+  flex: 1;
+  overflow: hidden;
+}
+
+.k2b-ui .k2b-calendar-time-grid__day-head {
+  display: contents;
+}
+
+.k2b-ui .k2b-calendar-time-grid__day-head[data-overflow="true"] {
+  display: flex;
+  min-width: 0;
+  align-items: stretch;
+}
+
+.k2b-ui .k2b-calendar-time-grid__day-head[data-overflow="true"] > .k2b-calendar-time-grid__day {
+  flex: 1;
+  min-width: 0;
+}
+
+.k2b-ui .k2b-calendar-time-grid__day-head > .k2b-calendar-more {
+  align-self: center;
+}
