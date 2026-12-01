@@ -1,5 +1,5 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { Button, Canvas, Failed, Icon, Menu, type NavProps, Pane, useLocale } from "@k2b/ui/v2";
+import { Button, Canvas, Failed, Figures, Icon, Menu, type NavProps, Pane, useLocale } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import { gatewayOpsMessages } from "../../messages";
 import { type OverviewSignal, type OverviewState, overviewHref, overviewQuery, overviewRanges } from "../overview";
@@ -190,21 +190,16 @@ export default function OverviewScreen(props: OverviewScreenProps) {
                     </div>
                   </div>
                 </Show>
-                <dl class="gw-ov-kfig">
-                  <For each={props.figures}>
-                    {(figure) => (
-                      <div class={figure.wide ? "gw-ov-hide-m" : undefined}>
-                        <dt>{figure.label}</dt>
-                        <dd>
-                          {figure.value}
-                          <Show when={figure.note}>
-                            <small>{figure.note}</small>
-                          </Show>
-                        </dd>
-                      </div>
-                    )}
-                  </For>
-                </dl>
+                <div class="gw-ov-kfig">
+                  <Figures.List
+                    figures={props.figures.map((figure) => ({
+                      label: figure.label,
+                      value: figure.value,
+                      unit: figure.note,
+                      wide: figure.wide,
+                    }))}
+                  />
+                </div>
               </div>
               {/* the exceptions: one flow line, each "● N word · who ›" leading to where it is looked at */}
               <Show when={props.signals.length > 0 || props.quiet}>

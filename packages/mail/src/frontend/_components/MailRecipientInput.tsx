@@ -373,7 +373,7 @@ export default function MailRecipientInput(props: {
             <Show
               when={editingIndex() === index()}
               fallback={
-                <span class="mail-recipient-pill-shell mr-1 inline-flex h-7 max-w-56 shrink-0 items-center gap-1.5 text-xs">
+                <span class="mail-recipient-pill-shell mr-1 inline-flex h-7 max-w-56 shrink-0 items-center gap-1.5">
                   <button
                     ref={(element) => {
                       pillButtons[index()] = element;
@@ -404,7 +404,7 @@ export default function MailRecipientInput(props: {
             >
               <input
                 ref={input}
-                class="mail-recipient-edit h-7 min-w-40 max-w-72 rounded-[var(--ui-radius-control)] px-2 text-xs outline-none"
+                class="mail-recipient-edit h-7 min-w-40 max-w-72 rounded-[var(--ui-radius-control)] px-2 outline-none"
                 value={query()}
                 disabled={props.disabled}
                 readOnly={props.readOnly}
@@ -447,7 +447,7 @@ export default function MailRecipientInput(props: {
         <Show when={editingIndex() === null}>
           <input
             ref={input}
-            class="h-7 min-w-32 flex-1 text-ellipsis bg-transparent px-1 text-xs outline-none placeholder:text-xs"
+            class="h-7 min-w-32 flex-1 text-ellipsis bg-transparent px-1 outline-none"
             value={query()}
             placeholder={missingShown() ?? (props.value().length === 0 ? props.placeholder : t().addAnotherRecipient)}
             disabled={props.disabled}
