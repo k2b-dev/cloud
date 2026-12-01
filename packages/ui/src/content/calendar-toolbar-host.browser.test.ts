@@ -40,8 +40,13 @@ for (const width of [390, 1024, 1440])
       await end.click();
       await settled(page);
       expect(await end.boundingBox()).toEqual(endBefore);
-      await page.getByRole("button", { name: "Next", exact: true }).click();
-      await page.waitForFunction(() => document.querySelector("[data-week]")?.textContent === "W 1");
+      // The phone pages three days, the desktop a week. Include the longest title across New Year in either form.
+      for (let step = 0; step < 3 && (await week.textContent()) !== "W 1"; step++) {
+        await page.getByRole("button", { name: "Next", exact: true }).click();
+        await settled(page);
+        expect(Math.abs((await week.boundingBox())!.x - before)).toBeLessThanOrEqual(1);
+      }
+      expect(await week.textContent()).toBe("W 1");
       expect(await week.textContent()).toBe(await page.locator(".k2b-calendar-week__corner").textContent());
       await settled(page);
       expect(Math.abs((await week.boundingBox())!.x - before)).toBeLessThanOrEqual(1);
