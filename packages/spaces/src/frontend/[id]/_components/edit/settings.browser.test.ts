@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
+import { visibleCount } from "@k2b/ui/v2/testing";
 import { launchHookMs } from "../../../../../../ui/test/browser";
 import { type Api, createScreenBrowser, layoutProblems, phone, type View, wide } from "../../../../../test/v2-screen-browser";
 
@@ -58,7 +59,7 @@ describe("a Space's settings on v2", () => {
         const list = tab.getByRole("listbox", { name: "Color" });
         // the field says what the colour marks, as the mockup's hint does
         expect(await tab.getByText("Marks the Space, its board and its calendar entries.").count()).toBe(1);
-        expect(await list.getByRole("option").count()).toBe(10);
+        expect(await visibleCount(list.getByRole("option"))).toBe(10);
         expect(await tab.getByRole("textbox", { name: "Colour code" }).count()).toBe(0);
         expect(await tab.getByRole("button", { name: "Pick a colour" }).count()).toBe(0);
         for (const box of await list.getByRole("option").evaluateAll((all) => all.map((one) => one.getBoundingClientRect().toJSON())))
