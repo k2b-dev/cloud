@@ -25,10 +25,10 @@ An all-day deadline becomes overdue on the following day in your timezone. It st
 
 ## Start from a template {icon="template"}
 
-Open the **Space menu** or **+** in a board column to choose a template. **Blank task** or **Blank event** comes first. Below it are the templates, each with its icon and a short line about what it proposes. **Create template…** comes last.
+Every **+** opens the same menu: the one in the head, the round button on a phone, **+ Task** below a column, **New task** in an empty list, and **New event** in the calendar. **Blank task** or **Blank event** comes first. Below it are the templates, each with its icon and a short line about what it proposes. **Create template…** comes last.
 
-- **New task** or **New event** in the sidebar and the round phone button open a blank item directly. The N key creates a blank task at once, and a blank event in the calendar.
-- A Space's menu lists templates without a search field. In the mobile app, the menu has search from eight templates on. When no template matches there, Enter creates a blank task with the typed text as its title.
+- Press Enter on **+**, then Enter again, to create a blank item. The N key creates a blank task at once, and a blank event in the calendar.
+- From eight templates on, the menu has a search field. When no template matches, Enter creates a blank item with the typed text as its title.
 - A template in the menu opens the dialog with that template. The **Template** row in the dialog changes it. A task from **+ Task** below a column goes to that column.
 - In the calendar, the quick create offers **Template**. The selected time stays, and the template fills in the rest. A day's menu shows the templates too.
 
