@@ -161,10 +161,10 @@ A mockup ports mechanically when it already speaks the library's language.
   Differences above 1 px or missing counterparts produce non-fatal
   `console.warn` diagnostics with the first differences, like the existing
   anchor check. Include both states in one run; missing marks can hide drift.
-  Use `Loading rows lines`, `Table loading={{ rows, lines }}`, `Facts loading`
+  Use `Loading rows lines lead`, `Table loading={{ rows, lines }}`, `Facts loading`
   and `Cells.Cell loading` where their shape fits. Query snapshots retain
-  previous values for refetch geometry; lead shapes, whole-pane blanking
-  and unknown result sizes are gaps to name, not invented props. See
+  previous values for refetch geometry; table lead shapes, whole-pane
+  blanking and unknown result sizes are gaps to name, not invented props. See
   [loading limits](look.md#loading-without-real-content).
 - **Behaviour is not designed anew.** Menus, dialogs, popovers, form
   fields, pickers, toasts, focus rings and long lists are drawn in their v2

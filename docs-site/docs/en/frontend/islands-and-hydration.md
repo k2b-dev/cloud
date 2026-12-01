@@ -268,9 +268,10 @@ For v2 screens, `Loading rows lines` supplies list placeholders and
 `Facts loading` and `Cells.Cell loading` keep existing values unseen under
 bars so wrapping and value height stay reserved. Keep those values supplied
 while refreshing. These primitives retain labels and heads; they do not
-blank an entire data area. `Loading` has no mark/avatar shape prop, and table
-placeholders have no per-cell lead shape prop. Compose reserved lead slots
-and bands where needed; do not invent props to hide those gaps.
+blank an entire data area. `Loading lead="mark"` or `"avatar"` reserves the
+lead of the rows that will arrive; table placeholders have no per-cell lead
+shape prop. Compose reserved bands where needed; do not invent props to hide
+those gaps.
 `StatusRow loading` only reserves a busy indicator in chrome; it does not
 replace placeholders in the result area.
 

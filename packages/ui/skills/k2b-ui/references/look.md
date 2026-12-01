@@ -275,9 +275,9 @@ blank measured placeholders over its reserved layout.
 `Loading rows lines` supplies blank rows; `Table loading` keeps its column
 head (`loading={{ rows, lines }}`), and `Facts loading` keeps its labels.
 `Facts loading` and `Cells.Cell loading` hold existing values unseen, retaining
-wrapping; keep the previous values supplied while refetching. `Loading` has
-no mark/avatar shape prop, and table placeholders have no per-cell lead
-shape prop. These primitives do not blank
+wrapping; keep the previous values supplied while refetching.
+`Loading lead="mark"` or `"avatar"` reserves the rows' lead; table
+placeholders have no per-cell lead shape prop. These primitives do not blank
 every label in a whole page. Name that gap if the entire data area must be
 a skeleton; never claim their `loading` prop hides all headings or labels.
 `StatusRow loading` is a reserved busy indicator in chrome, not a result
