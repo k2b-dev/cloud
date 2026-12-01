@@ -290,6 +290,8 @@ each step is a row with an 8 px gap, no label margin. The line runs down
 in n400, 1 px wide, at 9 px from the left, from 20 px down through the
 12 px gap.
 
+![Steps across a wide pane: done, done, now, future](../gold/steps.png)
+
 ### 12. Large screens use the room
 
 From about 1680 px the list keeps its width (`--k2-w-list`, 432 px; up
