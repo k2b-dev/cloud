@@ -106,6 +106,19 @@ Schreibe kurze Absätze. Behandle in jedem Abschnitt nur ein Thema.
 - Einen Abend freihalten
 ```
 
+## Einer Notiz ein Symbol und ein Titelbild geben {icon="mood-smile"}
+
+Mit einem Symbol und einem Titelbild findest du eine Notiz schnell wieder. Beides steht über dem Titel, außerhalb des Textes. Der Titel bleibt die erste Zeile der Notiz.
+
+Zeige mit dem Mauszeiger auf den Titel. Wähle **Symbol hinzufügen** oder **Titelbild hinzufügen**. Auf dem Telefon öffnest du das Menü der Notiz mit dem runden Knopf und wählst **Symbol** oder **Titelbild**.
+
+:::reference
+- **Symbol:** Wähle ein Emoji oder ein Zeichen. Beide Reiter haben eine Suche und zeigen zuerst, was du zuletzt gewählt hast. Das Symbol steht auch in der Seitenleiste, in der Notizenliste, im Buch und in den Details der Notiz.
+- **Titelbild:** Wähle eine Farbe, ein Bild der Notiz oder **Bild hochladen**. Ein hochgeladenes Bild wird ein Anhang der Notiz, bis 10 MB. Löschst du diesen Anhang, zeigt die Notiz kein Titelbild mehr.
+- **Ändern oder entfernen:** Wähle das Symbol, um es zu ändern. Zeige auf das Titelbild für **Titelbild ändern** und **Entfernen**.
+- **Wer:** Mit Zugriff **Bearbeiten** änderst du beides. Eine gesperrte Notiz behält Symbol und Titelbild. Wer nur liest, sieht beides in **Schreibgeschützt** und im **Buch**.
+:::
+
 ## Text formatieren {icon="typography"}
 
 Die Werkzeugleiste zeigt den aktuellen Textstil und aktive Formate. Schaltflächen und Tasten schalten ein Format ein und aus.

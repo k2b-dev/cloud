@@ -109,6 +109,21 @@ one `current`) and a `Pane detail` (head `Bar` with the name and actions,
 - An error of the open entry is a `Notice` at the top of the detail, not a
   red text somewhere.
 
+## detail-sheet.tsx: details beside, a sheet on the phone
+
+![details beside a note at 1440 px](../images/detail-sheet-1440.png)
+![details as a sheet at 390 px](../images/detail-sheet-390.png)
+
+`Workspace` with `Nav` and a head `Bar`; `Pane.Split` with the note and a
+`Pane detail phone="sheet"` (head `Bar` with the name and a × `closes`,
+`Section`s with `Row`s).
+
+- On the phone the details are a sheet over the note, which stays in sight;
+  every way to close it takes the pane's `back`, the note's address without
+  the details.
+- Use it for details that belong to what stays beside them. A list's open
+  entry stays a page of its own on the phone (`list-detail.tsx`).
+
 ## form.tsx: a form with server errors and a conflict
 
 ![form at 1440 px](../images/form-1440.png)
@@ -189,6 +204,8 @@ with a print button. A finished group is `folded`.
 
 - Never a `Group` inside a `Group`, never a line inside one.
 - "You are next" is `Chip yours`, not a red badge.
+- A group's state is a quiet dot and its word (`Chip status quiet`): amber
+  for what waits, grey for what is done ("Ausgezahlt"), never a green pill.
 - States: `empty`, `loading`, `failed`, in the place of the groups.
 
 ## mail.tsx: a list with a reader
@@ -282,9 +299,11 @@ The head says "1 Änderung" and saves the page as a whole.
 ![table at 1440 px](../images/table-1440.png)
 ![table at 390 px](../images/table-390.png)
 
-`StatusRow` with the lead ("3 offen"), facts (sum, overdue) and a filter
-button at the end; `Table` with widths, a status `Chip`, an amount column
-`align: "end"`, one text button per row, `drop` on the columns that matter
+`StatusRow` with the lead ("14 offen"), facts computed from the rows (sum,
+overdue) and a filter button at the end; `Table` with widths, a state column
+as a quiet dot and its word (`Chip status quiet`: grey for open, red only for
+overdue), an amount column `align: "end"`, the reminder only on the rows it
+applies to, `drop` on the columns that matter
 least, and `phone(row)` so the phone shows two-line rows instead of a cut
 table. `open(row)` gives each row the address of its invoice (on the phone
 too); `empty` says "Keine offenen Rechnungen." in place of the table, and

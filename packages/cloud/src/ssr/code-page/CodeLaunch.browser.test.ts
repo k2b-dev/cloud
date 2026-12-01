@@ -246,7 +246,7 @@ for (const theme of ["light", "dark"])
         if (state === "events" || state === "needs-you")
           expect(await head.getByRole("button", { name: "Mit Gustav ändern" }).getAttribute("data-variant")).toBe("primary");
         if (state === "waiting" || state === "reader-waiting") expect(await primary.count()).toBe(0);
-        if (state === "paused") expect(await head.getByRole("button", { name: "Fortsetzen" }).count()).toBe(1);
+        if (state === "paused") expect(await head.getByRole("button", { name: "Automationen fortsetzen" }).count()).toBe(1);
         if (state === "paused-reader") {
           const button = head.getByRole("button", { name: "Öffnen" });
           expect(await button.getAttribute("aria-disabled")).toBe("true");
@@ -673,7 +673,7 @@ for (const theme of ["light", "dark"])
                 data: {
                   code: {
                     ...data.state.code,
-                    pausedBy: { name: "Lena" },
+                    pausedBy: { name: "Lena", isYou: false },
                     pauseReason: "manual",
                     pausedAt: "2026-11-14T12:49:04.000Z",
                     owner: { kind: "person", userId: "fixture-user" },
@@ -686,9 +686,11 @@ for (const theme of ["light", "dark"])
         });
         await page.getByRole("button", { name: "Jetzt ausführen", exact: true }).first().click();
         if (refusal === "paused") {
-          await page.getByRole("button", { name: "Fortsetzen", exact: true }).waitFor();
+          await page.getByRole("button", { name: "Automationen fortsetzen", exact: true }).waitFor();
           await page.getByText("Nicht gestartet: Lena hat die Automation inzwischen pausiert.", { exact: true }).waitFor();
-          expect(await page.locator(".cloud-code__head-text > .cloud-code__meta").textContent()).toContain("seit eben von Lena");
+          expect(await page.locator(".cloud-code__head-text > .cloud-code__meta").textContent()).toContain(
+            "Lena hat die Automationen am 14. Nov. 2026 pausiert. Die Seiten bleiben erreichbar.",
+          );
         } else {
           await page.getByRole("link", { name: "Version ansehen", exact: true }).waitFor();
           expect(await page.locator(".cloud-code__head").getByRole("button", { name: "Jetzt ausführen", exact: true }).count()).toBe(1);
