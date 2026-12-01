@@ -42,6 +42,7 @@ import {
   splitCalendarKey,
   toCalendarEvent,
 } from "./calendar-model";
+import { type CalendarSnapshotItem, restoreItem } from "./calendar-snapshot";
 import EventDetail from "./EventDetail";
 import { useCalendarViewMessages } from "./messages";
 
@@ -51,7 +52,7 @@ export type CloudCalendarProps = {
   /** `null` when Cloud could not ask the apps which calendars they offer. */
   sources: CalendarSourceView[] | null;
   range: CalendarRange;
-  items: ShownCalendarItem[];
+  snapshot: CalendarSnapshotItem[];
   reads: CalendarSourceRead[];
   /** Today in the person's date settings, as the server saw it. */
   today: string;
@@ -70,7 +71,7 @@ export default function CloudCalendar(props: CloudCalendarProps) {
   const [sources, setSources] = createSignal(props.sources ?? []);
   const [catalogFailed, setCatalogFailed] = createSignal(props.sources === null);
   const [selection, setSelection] = createSignal<string[]>(props.route.selection ?? defaultSelection(props.sources ?? []));
-  const [items, setItems] = createSignal(props.items);
+  const [items, setItems] = createSignal<ShownCalendarItem[]>(props.snapshot.map(restoreItem));
   const [range, setRange] = createSignal(props.range);
   /** The state of each chosen calendar's last read, by calendar key; the server reports it per app. */
   const [reads, setReads] = createSignal(
