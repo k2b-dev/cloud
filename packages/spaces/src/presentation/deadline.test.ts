@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
-import { deadlineDayKey, formatDeadline, formatEntryTime, isDateOnlyDeadline } from "./deadline";
+import { deadlineDayKey, formatDeadline, formatDueDay, formatEntryTime, isDateOnlyDeadline } from "./deadline";
 
 beforeEach(() => setSystemTime(new Date("2025-10-24T12:00:00Z")));
 afterEach(() => setSystemTime());
@@ -26,6 +26,16 @@ test.each([
   expect(deadlineDayKey(deadline, { timeZone })).toBe(key);
   expect(formatDeadline(deadline, { timeZone, locale: "de" })).toBe(de);
   expect(formatDeadline(deadline, { timeZone, locale: "en" })).toBe(en);
+});
+
+// A board card names the day a task is due, never its time (design QA 01.12.: "Mon, Nov 30" / "Mo., 30. Nov.").
+test.each([
+  ["America/Los_Angeles", "Do., 23. Okt.", "Thu, Oct 23"],
+  ["Europe/Berlin", "Fr., 24. Okt.", "Fri, Oct 24"],
+])("names a timed deadline's day only in %s", (timeZone, de, en) => {
+  expect(formatDueDay("2025-10-24T00:00:00Z", { timeZone, locale: "de" })).toBe(de);
+  expect(formatDueDay("2025-10-24T00:00:00Z", { timeZone, locale: "en" })).toBe(en);
+  expect(formatDueDay("2025-10-24", { timeZone, locale: "en" })).toBe("Fri, Oct 24");
 });
 
 test("the current year is the application's year", () => {

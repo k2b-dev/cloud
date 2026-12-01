@@ -18,7 +18,6 @@ const { default: handler } = await import("./pair.page");
 const railSnapshot = await import("@k2b/cloud/services/rail-snapshot");
 const screen = await import("@k2b/cloud/services/screen-preferences");
 const settingsMiddleware = await import("@k2b/cloud/server/middleware/settings");
-const layoutHelp = await import("@k2b/cloud/ssr/help");
 const panelConsent = await import("@k2b/cloud/ssr/panel-consent");
 const adminStatus = await import("@k2b/cloud/ssr/admin-status");
 const { defaultRailPreferences } = await import("@k2b/cloud/contracts/rail-preferences");
@@ -62,7 +61,6 @@ beforeEach(() => {
     spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue(defaultRailPreferences() as never),
     spyOn(screen.screenPreferences, "get").mockRejectedValue(new Error("not read here")),
     spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-    spyOn(layoutHelp, "preloadLayoutHelp").mockResolvedValue(null),
     spyOn(panelConsent, "preloadPanelConsent").mockResolvedValue(undefined),
     spyOn(adminStatus, "preloadAdminCodeApprovals").mockResolvedValue(undefined),
   );

@@ -24,7 +24,6 @@ const { withCoreStylesheet } = await import("@k2b/cloud/ssr/testing");
 const { ssr } = await import("../config");
 const railSnapshot = await import("@k2b/cloud/services/rail-snapshot");
 const settingsMiddleware = await import("@k2b/cloud/server/middleware/settings");
-const layoutHelp = await import("@k2b/cloud/ssr/help");
 const panelConsent = await import("@k2b/cloud/ssr/panel-consent");
 const adminStatus = await import("@k2b/cloud/ssr/admin-status");
 const { defaultRailPreferences } = await import("@k2b/cloud/contracts/rail-preferences");
@@ -289,7 +288,6 @@ describe("Code pages in the Cloud layout", () => {
       spyOn(server, "getEffectiveGroups").mockResolvedValue([]),
       spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
       spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-      spyOn(layoutHelp, "preloadLayoutHelp").mockResolvedValue(null),
       spyOn(panelConsent, "preloadPanelConsent").mockResolvedValue(undefined),
       spyOn(adminStatus, "preloadAdminCodeApprovals").mockResolvedValue(undefined),
     ];

@@ -1,5 +1,16 @@
 import { type Actor, type GridsBase, textToScaled } from "./base";
-import { columnDef, rowRules, SEQUENCES_KEEP, searchDdl, searchExpr, tableDdl, tableIndexes, tableTriggers } from "./ddl";
+import {
+  AUDIT_ID,
+  columnDef,
+  retiredGuard,
+  rowRules,
+  SEQUENCES_KEEP,
+  searchDdl,
+  searchExpr,
+  tableDdl,
+  tableIndexes,
+  tableTriggers,
+} from "./ddl";
 import { formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, scaleOf, stored, type Table } from "./model";
 import { parseSchema } from "./schema";
@@ -14,7 +25,9 @@ const MAX_STATEMENTS = 97;
 /** What one schema change does, table by table. */
 export type SchemaStep =
   | { kind: "add_table" | "remove_table" | "edit_table"; table: string }
-  | { kind: "add_field" | "remove_field" | "change_type" | "edit_field"; table: string; field: string };
+  | { kind: "add_field" | "remove_field" | "change_type" | "edit_field"; table: string; field: string }
+  /** The whole base went back to its backup from before version `before`. */
+  | { kind: "restore"; before: number };
 
 /** What a schema change would do to the stored records, read before anything changes. */
 export type SchemaPreview = {
@@ -184,7 +197,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
             sql: `UPDATE ${T} SET ${tmp} = CASE WHEN ${conv.ok} THEN ${conv.value} END, revision = revision + 1 WHERE ${q(fname)} IS NOT NULL`,
           },
           {
-            sql: `INSERT INTO grids_audit (at, actor, table_name, row_id, op, before, after) SELECT ${NOW}, ${ACTOR}, ?, id, 'update', json_object(?, ${q(fname)}), json_object(?, ${tmp}) FROM ${T} WHERE ${q(fname)} IS NOT NULL`,
+            sql: `INSERT INTO grids_audit (id, at, actor, table_name, row_id, op, before, after) SELECT (${AUDIT_ID} - 1 + row_number() OVER (ORDER BY id)), ${NOW}, ${ACTOR}, ?, id, 'update', json_object(?, ${q(fname)}), json_object(?, ${tmp}) FROM ${T} WHERE ${q(fname)} IS NOT NULL`,
             params: [name, fname, fname],
           },
           { sql: `ALTER TABLE ${T} DROP COLUMN ${q(fname)}` },
@@ -459,6 +472,75 @@ export async function applySchema(
   }
   base.schema = plan.next;
   return { version: plan.next.version, preview, backup };
+}
+
+/**
+ * Retires the base for the restore `token`, right before the directory switches to the next generation: from now on
+ * every write to it is refused. False when another restore retired it already.
+ */
+export const retire = async (store: BaseStore, token: string): Promise<boolean> => {
+  await store.transaction([
+    { sql: retiredGuard("IF NOT EXISTS ") },
+    { sql: "INSERT INTO grids_meta (key, value) VALUES ('retired', ?) ON CONFLICT (key) DO NOTHING", params: [token] },
+  ]);
+  const [row] = await store.query("SELECT value FROM grids_meta WHERE key = 'retired'");
+  return row?.value === token;
+};
+
+/**
+ * Lets writes in again on a base whose restore did not switch: its own mark (`token`), or, for whoever holds the
+ * base's lock and finds the directory still naming it, any mark a stopped restore left.
+ */
+export const unretire = (store: BaseStore, token?: string) =>
+  store.transaction([
+    token === undefined
+      ? { sql: "DELETE FROM grids_meta WHERE key IN ('retired', 'restoring')" }
+      : { sql: "DELETE FROM grids_meta WHERE key = 'retired' AND value = ?", params: [token] },
+  ]);
+
+/**
+ * Records a restore in the next generation, before anyone can see it: `version` follows the one the base had before,
+ * so a stale screen cannot write over it, and the report names `backup`, the generation it replaces. A copy of a
+ * retired generation comes without its mark.
+ */
+export async function recordRestore(store: BaseStore, actor: Actor, opts: { version: number; before: number; backup: string }) {
+  const [stored] = await store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
+  if (!stored) throw new GridsDbError("not a Grids base", "not_found");
+  const next = { ...parseSchema(JSON.parse(String(stored.value))), version: opts.version };
+  const steps: SchemaStep[] = [{ kind: "restore", before: opts.before }];
+  await store.transaction([
+    { sql: "DELETE FROM grids_meta WHERE key IN ('retired', 'restoring')" },
+    { sql: retiredGuard("IF NOT EXISTS ") },
+    { sql: "UPDATE grids_context SET actor = ?, now = ? WHERE id = 1", params: [actor.id, new Date().toISOString()] },
+    {
+      sql: `INSERT INTO grids_migrations (version, at, actor, steps, report) VALUES (?, ${NOW}, ?, ?, ?)`,
+      params: [opts.version, actor.id, JSON.stringify(steps), JSON.stringify({ steps, backup: opts.backup, destructive: true })],
+    },
+    { sql: "UPDATE grids_meta SET value = ? WHERE key = 'schema'", params: [JSON.stringify(next)] },
+    { sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" },
+  ]);
+}
+
+/**
+ * The still-private restored copy skips historical delivery and allocates its next audit id above the retired
+ * generation. Reinstall its three audit triggers per table: an older backup may predate the floor-aware DDL.
+ */
+export async function continueAuditAfter(store: BaseStore, floor: number): Promise<void> {
+  const [row] = await store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
+  const schema = parseSchema(JSON.parse(String(row!.value)));
+  const statements: Statement[] = [
+    {
+      sql: "INSERT INTO grids_meta (key, value) VALUES ('audit_floor', ?), ('events_sent', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+      params: [String(floor), String(floor)],
+    },
+    ...schema.tables.flatMap((table) =>
+      tableTriggers(table, schema)
+        .filter((trigger) => trigger.sql.includes("INSERT INTO grids_audit"))
+        .flatMap((trigger) => [{ sql: `DROP TRIGGER IF EXISTS ${q(trigger.name)}` }, { sql: trigger.sql }]),
+    ),
+  ];
+  // The copy is not visible yet. Partial preparation is safe to discard, and each rsql transaction stays bounded.
+  for (let at = 0; at < statements.length; at += MAX_STATEMENTS) await store.transaction(statements.slice(at, at + MAX_STATEMENTS));
 }
 
 /** The backup the base's newest committed change names: the one copy a base keeps. */

@@ -6,7 +6,7 @@ import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { app } from "../config";
 import { baseMemberPermission, grantBaseAccess, listBaseAccess, revokeBaseAccess, updateBaseAccess } from "../v2/access";
-import { createBase, deleteBase, getBase, isBaseIcon, listBases, updateBase } from "../v2/bases";
+import { createBase, deleteBase, getBase, isBaseIcon, listBases, restoreBackup, updateBase } from "../v2/bases";
 import { setGroups } from "../v2/tables";
 import v2TablesApi from "./v2-tables";
 import { v } from "./validator";
@@ -162,6 +162,21 @@ const v2BasesApi = new Hono<AuthContext>()
       respond(
         c,
         await setGroups(c.req.valid("param").id, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
+      ),
+  )
+  .post(
+    "/:id/restore",
+    describeRoute({
+      tags: ["Grids v2:Base"],
+      summary: "Bring back the backup from before the newest change that removed data; the restore is a version (Manage)",
+      responses: { 200: jsonResponse(z.object({ schemaVersion: z.number() }), "The base's version after the restore"), ...errors },
+    }),
+    v("param", Id),
+    v("json", z.object({ version: z.number().int().min(0), before: z.number().int().min(1) }).strict()),
+    async (c) =>
+      respond(
+        c,
+        await restoreBackup(c.req.valid("param").id, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
       ),
   )
   .get(

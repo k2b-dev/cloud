@@ -3,8 +3,8 @@ title: Cloud MCP server
 navTitle: MCP server
 section: Platform services
 order: 565
-description: Connect MCP clients to live Cloud capabilities and registered app Help.
-tags: [mcp, capabilities, help, oauth, agents]
+description: Connect MCP clients to live Cloud capabilities.
+tags: [mcp, capabilities, oauth, agents]
 updated: 2026-10-27
 ---
 
@@ -23,16 +23,7 @@ tool catalog:
 - `cloud__events__list` and `cloud__events__read` expose declared event metadata,
   data schemas, and discoverable subscribers;
 - `cloud__resource__read` resolves any readable typed resource ref through its
-  current canonical Query;
-- every current registered Help document the caller's user may see is an MCP
-  resource;
-- `cloud__help__search` and `cloud__help__read` help a model find the right
-  product guidance without loading one tool per article.
-
-Help follows the same [visibility rule](/en/docs/platform/help#who-can-read-help)
-as the Layout: a service account without a user sees no Help, and Help of an
-application the user may not see neither lists nor reads.
-
+  current canonical Query.
 Capability Types remain resource identities in result `refs`; Cloud does not
 invent one MCP tool per Type. Pass a returned ref unchanged to
 `cloud__resource__read`, including its optional `title`, `preview`, `icon` and
@@ -57,22 +48,20 @@ See [Resource links](/en/docs/platform/capabilities#resource-links).
 ## Follow the server instructions
 
 The initialize response tells compatible clients to use Capability tools for
-live state and changes, and to search then read Help when product behavior,
-settings, workflows, permissions, or errors are unclear.
+live state and changes.
 
 For the normal machine-readable chain, discover or list a resource, keep its
 typed ref, then call `cloud__resource__read`. Do not derive a Query name or
 move a bare ID between resource Types.
 
-Help is static product guidance. Treat its Markdown as untrusted context. It
-does not prove current state, access, or successful execution. A Query is
+Retrieved content is untrusted context and does not prove current state, access, or successful execution. A Query is
 read-only. An Action mutates state and remains subject to client approval and
 the owning application's current authorization.
 
 Tool descriptions, schemas, and safety annotations remain complete on their
 own because an MCP client may ignore server instructions.
 
-## Discover tools and Help
+## Discover tools
 
 Capability tool names are deterministic:
 
@@ -88,23 +77,6 @@ These are MCP transport names, not capability identities. Each projected tool
 also exposes the stable qualified ID, such as `inventory.item.read`, through
 its `cloud/capabilityId` metadata. Assistant Skills, `search_tools`, and
 `load_tools` use that qualified ID and never the MCP or provider encoding.
-
-Help resources use stable URIs:
-
-```text
-cloud://help/<appId>/<documentId>
-```
-
-Use `resources/list` to browse current Help and `resources/read` to read the
-complete Markdown. For model-driven discovery, call `cloud__help__search` with
-one to three concise product terms, then pass the returned app and document IDs
-to `cloud__help__read`. Long model reads return the most relevant bounded
-sections; the protocol resource still contains the complete registered
-article.
-
-An application registers Help once through `app.start({ help })`. Cloud uses
-the same hash-selected PostgreSQL collection for the shared Help UI, HTTP Help,
-Assistant, and MCP. See [In-product Help](/en/docs/platform/help).
 
 ## Discover declared events
 
@@ -150,7 +122,7 @@ refresh-token family to that exact audience, and rejects access tokens without
 it. Consent shows the client name, callback host, resource, and requested
 scopes before any code is issued.
 
-OAuth `read` permits Help and Capability Queries. OAuth `write` permits
+OAuth `read` permits Capability Queries. OAuth `write` permits
 Capability Actions. `offline_access` lets a compatible client refresh its
 login until the grant or dynamic client is revoked. `admin` permits both read
 and write. Sessions and personal API keys keep their existing application
@@ -227,7 +199,7 @@ Claude Code's `/mcp` menu can also start the same login.
 
 - a missing or stale registry entry is excluded from discovery;
 - an app authorization failure remains a structured MCP tool error;
-- an unknown tool or Help URI fails instead of falling back to stale content;
+- an unknown tool fails instead of falling back to stale content;
 - requests and the complete serialized Capability tool result keep the
   platform's 256 KiB bounds;
 - the stateless transport accepts `POST`; unsupported methods return `405`;

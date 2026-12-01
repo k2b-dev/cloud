@@ -11,12 +11,26 @@ export const SEQUENCES_KEEP =
  * Grids reserves "grids_" and never lets a table or field start with it.
  */
 /**
+ * A restore puts a base's backup in place as a new generation and keeps the old one as the backup. Right before the
+ * directory switches to the new generation, the old one is retired: every write to it is refused in its own
+ * transaction from then on, so nothing lands in it after the backup it becomes. Restoring a retired copy clears the
+ * mark in the new generation.
+ */
+export function retiredGuard(ifNotExists = "") {
+  return `CREATE TRIGGER ${ifNotExists}grids_context_retired BEFORE UPDATE ON grids_context WHEN NEW.actor IS NOT NULL AND EXISTS (SELECT 1 FROM grids_meta WHERE key = 'retired') BEGIN SELECT RAISE(ABORT, 'grids:restoring'); END`;
+}
+
+/**
  * A write names the schema version it was computed against (`expect`); after a schema change it no longer fits. Bases
  * made before the guard existed get it when they are opened (`IF NOT EXISTS `).
  */
 export function schemaGuard(ifNotExists = "") {
   return `CREATE TRIGGER ${ifNotExists}grids_context_schema BEFORE UPDATE ON grids_context WHEN NEW.actor IS NOT NULL AND EXISTS (SELECT 1 FROM grids_meta WHERE key = 'expect') AND (SELECT value FROM grids_meta WHERE key = 'expect') IS NOT CAST(json_extract((SELECT value FROM grids_meta WHERE key = 'schema'), '$.version') AS TEXT) BEGIN SELECT RAISE(ABORT, 'grids:schema_changed'); END`;
 }
+
+/** Restores continue the audit identity above the retired generation, including when their backup has older rows. */
+export const AUDIT_ID = `(SELECT max(coalesce((SELECT max(id) FROM grids_audit), 0),
+  coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'audit_floor'), 0)) + 1)`;
 
 export const metaTables: string[] = [
   `CREATE TABLE grids_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT`,
@@ -40,6 +54,7 @@ export const metaTables: string[] = [
   `CREATE TRIGGER grids_audit_no_update BEFORE UPDATE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
   `CREATE TRIGGER grids_audit_no_delete BEFORE DELETE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
   schemaGuard(),
+  retiredGuard(),
 ];
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
@@ -371,7 +386,7 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
   const cols = storedColumns(t);
   const image = (row: "NEW" | "OLD") => `json_object(${cols.map((c) => `${lit(c)}, ${row}.${q(c)}`).join(", ")})`;
   const audit = (op: string, before: string, after: string, row: "NEW" | "OLD") =>
-    `INSERT INTO grids_audit (at, actor, table_name, row_id, op, before, after) VALUES (${now}, ${actor}, ${lit(t.name)}, ${row}.id, '${op}', ${before}, ${after});`;
+    `INSERT INTO grids_audit (id, at, actor, table_name, row_id, op, before, after) VALUES (${AUDIT_ID}, ${now}, ${actor}, ${lit(t.name)}, ${row}.id, '${op}', ${before}, ${after});`;
   add("audit_ins", `CREATE TRIGGER $N AFTER INSERT ON ${T} BEGIN ${audit("insert", "NULL", image("NEW"), "NEW")} END`);
   add("audit_upd", `CREATE TRIGGER $N AFTER UPDATE ON ${T} BEGIN ${audit("update", image("OLD"), image("NEW"), "NEW")} END`);
   add("audit_del", `CREATE TRIGGER $N AFTER DELETE ON ${T} BEGIN ${audit("delete", image("OLD"), "NULL", "OLD")} END`);

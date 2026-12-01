@@ -266,7 +266,6 @@ test("a representative authoring loop pins per-step context and releases SDK evi
     memory: "The Logistics team prefers Friday afternoons for weekly planning. Use Europe/Berlin for schedules.",
     toolDiscoveryEnabled: true,
     appToolsEnabled: true,
-    helpEnabled: true,
     turnInstructions: renderPlaceAssistantContext(
       { type: "spaces.space", id: "sp_0123456789ab" },
       { title: "Logistics", context: "Weekly planning for the Logistics team of 8 members.", tools: [], skills: [] },

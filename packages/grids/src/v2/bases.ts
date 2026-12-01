@@ -9,16 +9,21 @@ import {
   type Principal,
   userFromActor,
 } from "@k2b/cloud/server";
-import { audit } from "@k2b/cloud/services";
+import { audit, logger } from "@k2b/cloud/services";
+import { connectRsql } from "@k2b/cloud/services/rsql";
 import { icons } from "@k2b/cloud/shared";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
+import type { SQL } from "bun";
 import { app } from "../config";
 import { GridsBase } from "../engine/base";
 import type { Table } from "../engine/model";
-import { GridsDbError } from "../engine/store";
+import { continueAuditAfter, recordRestore, retire, schemaVersions, unretire } from "../engine/schema-change";
+import { type BaseStore, GridsDbError } from "../engine/store";
+import { gridsLive, gridsLiveKey } from "../service/live";
 import { type BaseCaller, basePermission, basePrincipalCondition, boundToOneBase, listBaseAccess, scopeCap } from "./access";
-import { people, type V2Person } from "./people";
-import { PlatformHost } from "./platform-store";
+import { acknowledgeChanges, type ChangeBatch, drainChanges, preDrainChanges, publishRestore, wakeChanges } from "./change-delivery";
+import { actorIdOf, people, type V2Person } from "./people";
+import { attemptObject, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 
 export type V2Base = {
   id: string;
@@ -84,7 +89,70 @@ const PAGE_MAX = 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const host = new PlatformHost(async () => Number(await app.settings.get("grids.v2_base_bytes")));
+
+/**
+ * The directory's current generation, for a caller already checked or internal delivery.
+ * A supplied transaction locks the directory row so delivery finishes before a restore can fence and switch.
+ */
+export const baseStore = async (id: string, tx?: SQL) => {
+  const [row] = await (tx ?? sql)<{ generation: number; object: string | null }[]>`
+    SELECT generation, object FROM grids.v2_bases WHERE id = ${id}::uuid ${tx ? sql`FOR UPDATE` : sql``}`;
+  if (!row) {
+    if (tx) return null;
+    throw new GridsDbError("no such base", "not_found");
+  }
+  return host.open(row.object ?? id);
+};
+const log = logger("grids:v2-restore");
 const clock = () => new Date().toISOString();
+
+/**
+ * Where a base lives: its generation (0 at first, one more after each restore) and its rsql object (the base id at
+ * first, then the one its restore built). The directory row holds both; this process keeps what it last read.
+ */
+type Placement = { generation: number; object: string };
+const placements = new Map<string, Placement>();
+const PLACEMENTS_KEPT = 1024;
+const remember = (id: string, placement: Placement) => {
+  placements.delete(id);
+  placements.set(id, placement);
+  if (placements.size > PLACEMENTS_KEPT) placements.delete(placements.keys().next().value!);
+};
+const placementOf = async (id: string, fresh: boolean): Promise<Placement> => {
+  const known = fresh ? undefined : placements.get(id);
+  if (known) return known;
+  const [row] = await sql<{ generation: number; object: string | null }[]>`
+    SELECT generation, object FROM grids.v2_bases WHERE id = ${id}::uuid`;
+  if (!row) throw new GridsDbError("no such base", "not_found");
+  const placement = { generation: row.generation, object: row.object ?? id };
+  remember(id, placement);
+  return placement;
+};
+
+/**
+ * The base's current generation as an engine. When the object this process knew does not open (retired, gone, or
+ * unreachable), it reads the directory again once: a base that moved on is followed. A generation the directory still
+ * names but that is retired is a restore that stopped before its switch; whoever gets the base's lock lets it take
+ * writes again. While a restore holds the base, the answer is "restoring".
+ */
+async function engineOf(id: string, given?: Placement): Promise<GridsBase> {
+  const known = given ?? (await placementOf(id, false));
+  try {
+    return await GridsBase.open(await host.open(known.object), clock);
+  } catch (error) {
+    if (!(error instanceof GridsDbError)) throw error;
+    const current = await placementOf(id, true);
+    if (current.object !== known.object) return GridsBase.open(await host.open(current.object), clock);
+    if (error.code !== "moved") throw error;
+  }
+  const free = await sql.begin(async (tx) => {
+    const [row] = await tx<{ object: string | null }[]>`SELECT object FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE SKIP LOCKED`;
+    if (row && (row.object ?? id) === known.object) await unretire(await host.open(known.object));
+    return row !== undefined;
+  });
+  if (!free) throw new GridsDbError("the base is being restored", "restoring");
+  return GridsBase.open(await host.open((await placementOf(id, true)).object), clock);
+}
 
 const cleanName = (name: string): Result<string> => {
   const trimmed = name.trim();
@@ -125,14 +193,26 @@ export const listBases = async (caller: BaseCaller, opts: { limit?: number; afte
 /** One base with the caller's permission and its tables; Read is required. */
 export const getBase = async (id: string, caller: BaseCaller, opts: { since?: string } = {}): Promise<Result<V2Base>> => {
   if (!UUID.test(id)) return fail(err.notFound("Base"));
-  const [row] = await sql<{ id: string; name: string; icon: string; color: BaseColor; created_at: Date; updated_at: Date }[]>`
-    SELECT id, name, icon, color, created_at, updated_at FROM grids.v2_bases WHERE id = ${id}::uuid`;
+  const [row] = await sql<
+    {
+      id: string;
+      name: string;
+      icon: string;
+      color: BaseColor;
+      created_at: Date;
+      updated_at: Date;
+      generation: number;
+      object: string | null;
+    }[]
+  >`SELECT id, name, icon, color, created_at, updated_at, generation, object FROM grids.v2_bases WHERE id = ${id}::uuid`;
   // Without read the base does not exist for the caller.
   const permission = row ? await basePermission(id, caller) : "none";
   if (!row || permission === "none") return fail(err.notFound("Base"));
   let home: Pick<V2Base, "schemaVersion" | "tables" | "groups" | "activity">;
   try {
-    home = await baseHome(await GridsBase.open(await host.open(id), clock), opts.since);
+    const placement = { generation: row.generation, object: row.object ?? id };
+    remember(id, placement);
+    home = await baseHome(await engineOf(id, placement), opts.since);
   } catch (error) {
     if (error instanceof GridsDbError) return fail(err.unavailable("The base cannot be read right now."));
     throw error;
@@ -294,21 +374,32 @@ export const updateBase = async (
   return changed.ok ? getBase(id, caller) : changed;
 };
 
-/** Delete a base and everything in it; Manage is required. The namespace goes first, then the directory row. */
+/**
+ * Delete a base and everything in it; Manage is required. As for every change, the caller's standing is locked first,
+ * then the base, so no restore or schema change runs meanwhile. Every object of the base goes first; only then the
+ * directory row and its grants, in the same transaction. A copy that cannot go keeps the base, ready for another try.
+ */
 export const deleteBase = async (id: string, caller: BaseCaller): Promise<Result<void>> => {
   if (!UUID.test(id)) return fail(err.notFound("Base"));
-  const permission = await basePermission(id, caller);
-  const [row] = await sql`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid`;
-  if (!row || permission === "none") return fail(err.notFound("Base"));
-  if (!hasPermission(permission, "admin")) return fail(err.forbidden("Deleting a base needs Manage."));
   try {
-    await host.remove(id);
+    const deleted = await sql.begin(async (tx): Promise<Result<void>> => {
+      if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx)))
+        return fail(err.forbidden("Deleting a base needs Manage."));
+      const [row] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE`;
+      const permission = row ? await basePermission(id, caller, tx) : "none";
+      if (!row || permission === "none") return fail(err.notFound("Base"));
+      if (!hasPermission(permission, "admin")) return fail(err.forbidden("Deleting a base needs Manage."));
+      await host.remove(id);
+      await removeDirectoryRows(id, caller, tx);
+      return ok();
+    });
+    placements.delete(id);
+    if (deleted.ok) gridsLive.wake();
+    return deleted;
   } catch (error) {
     if (error instanceof GridsDbError) return fail(err.unavailable("The base could not be deleted. Try again."));
     throw error;
   }
-  await removeDirectoryEntry(id, caller);
-  return ok();
 };
 
 /**
@@ -338,33 +429,202 @@ export const cleanBaseBackups = (id: string, paused?: () => Promise<void>) =>
   sql
     .begin(async (tx) => {
       const [row] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE SKIP LOCKED`;
-      if (row) await host.cleanBackups(id, { signal: AbortSignal.timeout(CLEANUP_MS), paused });
+      if (row) await host.cleanBackups(id, () => placementOf(id, true), { signal: AbortSignal.timeout(CLEANUP_MS), paused });
     })
     .catch(() => undefined);
 
 /** A base's engine, for a caller already checked (a change checks under its own locks). */
 export const openEngine = async (id: string): Promise<Result<GridsBase>> => {
   try {
-    return ok(await GridsBase.open(await host.open(id), clock));
+    return ok(await engineOf(id));
   } catch (error) {
+    if (error instanceof GridsDbError && error.code === "restoring")
+      return fail({ code: "BASE_RESTORING", message: "The base is being restored. Try again in a moment.", status: 409 });
     if (error instanceof GridsDbError) return fail(err.unavailable("The base cannot be read right now."));
     throw error;
   }
 };
 
-/** The directory row with its grants; a rerun after a partial failure finds nothing left to do. */
-const removeDirectoryEntry = (id: string, caller?: BaseCaller) =>
-  sql.begin(async (tx) => {
-    for (const entry of await listBaseAccess(id, tx)) await deleteAccess({ id: entry.id }, tx);
-    await tx`DELETE FROM grids.v2_bases WHERE id = ${id}::uuid`;
-    if (caller)
+/** Points of a restore a test can stop at: before it builds the next generation, after, and after the fence. */
+export type RestoreProbes = {
+  started?: () => Promise<void>;
+  built?: () => Promise<void>;
+  fenced?: () => Promise<void>;
+  /** After pre-drain, before the write fence; and while the fenced delivery is paused. */
+  drained?: () => Promise<void>;
+  delivering?: () => Promise<void>;
+  acknowledging?: () => Promise<void>;
+  /** After the switch committed: a failure here is a commit whose answer never arrived. */
+  switched?: () => Promise<void>;
+};
+
+/**
+ * Bring back the backup from before version `before`, the base's newest destructive change; Manage is required.
+ * `version` is the schema version the caller saw. As for every change, the caller's standing is locked first, then
+ * the base, and Manage is checked under both: schema changes, cleanups and other restores wait.
+ *
+ * The restore builds the base's next generation from the backup and records itself there, while the current one stays
+ * as it is. Then it retires the current generation (from now on it refuses every write, `BASE_RESTORING`), drains
+ * its pending record events, and switches the directory in the same transaction as the restore event and audit.
+ * A stalled or failed drain leaves the old generation current and retryable. Before that commit nothing has
+ * happened for anyone; after it, the generation it replaced is the backup of the restore's version, holding every
+ * write it ever acknowledged.
+ */
+export const restoreBackup = async (
+  id: string,
+  input: { version: number; before: number },
+  caller: BaseCaller,
+  probes: RestoreProbes = {},
+): Promise<Result<{ schemaVersion: number }>> => {
+  if (!UUID.test(id)) return fail(err.notFound("Base"));
+  /** This restore's mark on the generation it retires. */
+  const token = crypto.randomUUID();
+  let attempt: { from: Placement; next: string } | undefined;
+  let drained: { store: BaseStore; batch: ChangeBatch } | undefined;
+  try {
+    const restored = await sql.begin(async (tx): Promise<Result<{ schemaVersion: number }>> => {
+      if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
+      const [row] = await tx<{ generation: number; object: string | null }[]>`
+        SELECT generation, object FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE`;
+      const permission = row ? await basePermission(id, caller, tx) : "none";
+      if (!row || permission === "none") return fail(err.notFound("Base"));
+      if (!hasPermission(permission, "admin")) return fail(err.forbidden("This needs Manage."));
+      const generation = row.generation;
+      const current = await host.open(row.object ?? id);
+      // A restore that stopped before its switch left its mark; holding the lock, this one lets the base go again.
+      await unretire(current);
+      const base = await GridsBase.open(current, clock);
+      if (base.schema.version !== input.version) return fail(err.conflict("The base changed in the meantime. Reload and try again."));
+      const newest = (await schemaVersions(base, 200)).find((v) => v.backup);
+      if (newest?.version !== input.before) return fail(err.conflict("There is no backup from before this version."));
+      const version = input.version + 1;
+      attempt = { from: { generation, object: row.object ?? id }, next: attemptObject(id, generation + 1, token) };
+      await probes.started?.();
+      const next = await host.open(await host.nextGeneration(attempt.from.object, attempt.next));
+      await probes.built?.();
+      await recordRestore(next, { id: actorIdOf(caller.accessSubject) }, { version, before: input.before, backup: attempt.from.object });
+      await preDrainChanges(id, current);
+      await probes.drained?.();
+      if (!(await retire(current, token))) return fail(err.conflict("Another restore of this base is running."));
+      await probes.fenced?.();
+      await probes.delivering?.();
+      drained = { store: current, batch: await drainChanges(tx, id, current) };
+      const [head] = await current.query(`SELECT max(coalesce(max(id), 0),
+        coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'audit_floor'), 0)) AS id FROM grids_audit`);
+      await continueAuditAfter(next, Number(head!.id));
+      const switched = await tx`
+        UPDATE grids.v2_bases SET generation = ${generation + 1}, object = ${attempt.next}
+        WHERE id = ${id}::uuid AND generation = ${generation} RETURNING id`;
+      if (switched.length !== 1) throw new GridsDbError("the base moved to another generation meanwhile", "changed");
+      await publishRestore(tx, id, attempt.next, version);
       await audit.record(
         {
-          action: "grids.v2_base.delete",
+          action: "grids.v2_base.restore",
           outcome: "allowed",
           actor: { userId: userFromActor(caller.actor)?.id },
           target: { type: "grids_v2_base", id },
+          metadata: { before: input.before, version },
         },
         tx,
       );
-  });
+      return ok({ schemaVersion: version });
+    });
+    if (restored.ok) {
+      wakeChanges();
+      if (drained) {
+        try {
+          await probes.acknowledging?.();
+          await acknowledgeChanges(drained.store, drained.batch);
+        } catch (error) {
+          // Publication and the switch already committed; this acknowledgement cannot change that outcome.
+          log.warn("Restored base cursor acknowledgement failed; the committed drain remains authoritative", {
+            baseId: id,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+      await probes.switched?.();
+    }
+    if (restored.ok && attempt) remember(id, { generation: attempt.from.generation + 1, object: attempt.next });
+    else if (attempt) await letGo(id, attempt, token);
+    return restored;
+  } catch (error) {
+    if (attempt) await letGo(id, attempt, token);
+    if (error instanceof GridsDbError) return fail(err.unavailable("The backup could not be brought back. Try again."));
+    throw error;
+  } finally {
+    // The next generation a stopped restore built, and the backup a finished one replaced, go best effort.
+    if (attempt) await cleanBaseBackups(id);
+  }
+};
+
+/** A base id starts with one of these; the listing needs a prefix, so the sweep walks them one by one. */
+const ID_STARTS = "0123456789abcdef";
+const ORPHAN_PAGE = 200;
+let orphanStart = 0;
+let orphanAfter: string | undefined;
+
+/**
+ * One page of this app's objects, from where the last call stopped: an object whose base has no directory row is an
+ * orphan (built by a restore that lost its lock after the base was deleted, or left by a removal that failed), and
+ * goes, at most `limit` per call. A directory row commits before its base's first object, so a base being created is
+ * never one. Answers how many went.
+ */
+export async function sweepOrphanObjects(limit = 20): Promise<number> {
+  const page = await connectRsql(GRIDS_RSQL_BUDGETS).objects(ID_STARTS[orphanStart]!, { after: orphanAfter, limit: ORPHAN_PAGE });
+  if (page.length < ORPHAN_PAGE) {
+    orphanStart = (orphanStart + 1) % ID_STARTS.length;
+    orphanAfter = undefined;
+  } else orphanAfter = page.at(-1);
+  const baseOf = (name: string) => name.slice(0, 36);
+  const ids = [...new Set(page.map(baseOf).filter((id) => UUID.test(id)))];
+  if (ids.length === 0) return 0;
+  const known = new Set(
+    (await sql<{ id: string }[]>`SELECT id::text AS id FROM grids.v2_bases WHERE id IN ${sql(ids)}`).map((row) => row.id),
+  );
+  const orphans = page.filter((name) => UUID.test(baseOf(name)) && !known.has(baseOf(name))).slice(0, limit);
+  for (const name of orphans) await host.remove(name, { backup: false });
+  return orphans.length;
+}
+
+/**
+ * After a restore that did not switch: its generation takes writes again, never once the directory moved on, and the
+ * object it built goes unless the directory names it (a base deleted meanwhile names nothing).
+ */
+const letGo = async (id: string, attempt: { from: Placement; next: string }, token: string) => {
+  let now: Placement;
+  try {
+    now = await placementOf(id, true);
+  } catch {
+    // Not sure where the base is (its switch may have committed): nothing goes now; a cleanup with a sure read takes it.
+    return;
+  }
+  try {
+    if (now.object === attempt.from.object) {
+      // The directory still names the generation it came from, and this attempt's turn is over: it never switched and
+      // never will, so its copy is nobody's base or backup.
+      await unretire(await host.open(attempt.from.object), token);
+      await host.remove(attempt.next, { backup: false });
+    } else if (await (await host.removable(id, now))(attempt.next)) await host.remove(attempt.next, { backup: false });
+  } catch {
+    // What stays is let go by the next reader that gets the base's lock, and taken by a later cleanup.
+  }
+};
+
+/** The directory row with its grants; a rerun after a partial failure finds nothing left to do. */
+const removeDirectoryRows = async (id: string, caller: BaseCaller | undefined, tx: SQL) => {
+  for (const entry of await listBaseAccess(id, tx)) await deleteAccess({ id: entry.id }, tx);
+  await tx`DELETE FROM grids.v2_bases WHERE id = ${id}::uuid`;
+  await gridsLive.publish(tx, { key: gridsLiveKey.v2Base(id), access: true });
+  if (caller)
+    await audit.record(
+      {
+        action: "grids.v2_base.delete",
+        outcome: "allowed",
+        actor: { userId: userFromActor(caller.actor)?.id },
+        target: { type: "grids_v2_base", id },
+      },
+      tx,
+    );
+};
+const removeDirectoryEntry = (id: string) => sql.begin((tx) => removeDirectoryRows(id, undefined, tx));

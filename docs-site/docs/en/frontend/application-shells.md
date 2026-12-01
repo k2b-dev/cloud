@@ -91,7 +91,7 @@ detail after reload. See
 child, possibly through a Solid island wrapper.
 Keep geometry IDs stable. Do not add another grid or resize handle.
 
-From 768 px, signed-in layouts expose Help and Search through the app bar.
+From 768 px, signed-in layouts expose the panel and Search through the app bar.
 Their header controls exist only on phones.
 
 ## Offer a page beside other apps

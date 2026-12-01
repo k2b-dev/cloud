@@ -17,6 +17,7 @@ export type BaseSettingsProps = {
   tab: BaseSettingsTab;
   /** Who has access, as the server read it for the first picture. */
   entries: AccessEntry[];
+  liveCursor?: string;
 };
 
 /**
@@ -25,17 +26,18 @@ export type BaseSettingsProps = {
  * who has access and opens the shared access dialog. Only who manages the base changes either; the others read.
  */
 export default function BaseSettings(props: BaseSettingsProps) {
+  const [stored, setStored] = createSignal(props.base);
   const locale = useLocale();
   const toast = useToast();
   const t = () => basesMessages.resolve([locale()]).t;
   const words = () => ({ failed: t().accessFailed, needsManage: t().needsManage });
-  const manages = () => props.base.permission === "admin";
+  const manages = () => stored().permission === "admin";
   // what is stored of the base's identity: the head, the sidebar and the switcher follow a save
-  const [identity, setIdentity] = createSignal({ name: props.base.name, icon: props.base.icon, color: props.base.color });
+  const [identity, setIdentity] = createSignal({ name: stored().name, icon: stored().icon, color: stored().color });
   const name = () => identity().name;
   const [entries, setEntries] = createSignal(props.entries);
   const draft = createDraft(identity());
-  const base = () => ({ ...props.base, ...identity() });
+  const base = () => ({ ...stored(), ...identity() });
   /** Cloud's icon catalogue, the set the server accepts; it keeps the Tabler name without "ti ti-". */
   const icons = iconCatalogue.ICON_OPTIONS.map((option) => ({ value: option.id.replace(/^ti ti-/, ""), label: option.label }));
 
@@ -43,7 +45,7 @@ export default function BaseSettings(props: BaseSettingsProps) {
     const yes = await Dialog.confirm({ title: t().deleteQuestion({ base: name() }), description: t().deleteDetail, confirm: t().delete });
     if (!yes) return;
     try {
-      await basesApi.remove(props.base.id, { failed: t().deleteFailed, needsManage: t().needsManage });
+      await basesApi.remove(stored().id, { failed: t().deleteFailed, needsManage: t().needsManage });
       location.assign(GRIDS_V2_BASE);
     } catch (failure) {
       toast(failure instanceof Error ? failure.message : t().deleteFailed, { status: "bad" });
@@ -54,7 +56,7 @@ export default function BaseSettings(props: BaseSettingsProps) {
   let wrote = false;
   const editAccess = async () => {
     wrote = false;
-    const id = props.base.id;
+    const id = stored().id;
     const level = (permission: string): BaseLevel => (permission === "admin" || permission === "write" ? permission : "read");
     await openAccessDialog({
       // v2 bases declare no resource type of their own yet: until they do, Core's lookup of Code accounts finds none here
@@ -82,13 +84,31 @@ export default function BaseSettings(props: BaseSettingsProps) {
   };
 
   return (
-    <GridsV2Frame base={frameBase(base(), t().tables)} bases={props.bases}>
+    <GridsV2Frame
+      base={frameBase(base(), t().tables)}
+      bases={props.bases}
+      live={
+        props.liveCursor === undefined
+          ? undefined
+          : {
+              cursor: props.liveCursor,
+              schemaChanges: true,
+              refresh: async (signal) => {
+                const next = await basesApi.read(stored().id, words(), { signal });
+                const nextIdentity = { name: next.name, icon: next.icon, color: next.color };
+                draft.saved(nextIdentity, draft.stored());
+                setStored(next);
+                setIdentity(nextIdentity);
+              },
+            }
+      }
+    >
       <Pane label={t().settingsOf({ base: name() })}>
         <Canvas label={t().settingsOf({ base: name() })}>
           <div class="gv-cfg" data-kind="base">
             <BaseHead
               locale={locale()}
-              base={{ ...base(), color: baseColor(base().color), tables: props.base.tables.length }}
+              base={{ ...base(), color: baseColor(base().color), tables: stored().tables.length }}
               tab={props.tab}
               grants={entries().length}
             />
@@ -136,7 +156,7 @@ export default function BaseSettings(props: BaseSettingsProps) {
                 items={[
                   {
                     title: t().deleteBase,
-                    text: t().deleteText({ tables: props.base.tables.length }),
+                    text: t().deleteText({ tables: stored().tables.length }),
                     action: { label: t().deleteBase, icon: "trash", onClick: remove },
                   },
                 ]}
@@ -147,12 +167,12 @@ export default function BaseSettings(props: BaseSettingsProps) {
             draft={draft}
             onSave={async (value) => {
               if (!value.name.trim()) throw new Error(t().nameMissing);
-              const stored = await basesApi.change(
-                props.base.id,
+              const changed = await basesApi.change(
+                stored().id,
                 { ...value, name: value.name.trim() },
                 { failed: t().saveFailed, needsManage: t().needsManage },
               );
-              const saved = { name: stored.name, icon: stored.icon, color: stored.color };
+              const saved = { name: changed.name, icon: changed.icon, color: changed.color };
               setIdentity(saved);
               return saved;
             }}

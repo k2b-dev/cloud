@@ -193,13 +193,12 @@ place: [primitives](references/primitives.md).
    waiting, wrong, AI, yours. Size comes from the place.
 5. **Wrong fails at once.** Types reject a missing label; the rule and
    `describeV2` name the fix.
-6. **Recipes for whole screens.** Copy one instead of composing from
-   scratch.
-7. **Rows and columns stay dense.** In a table with column `width`s, long
-   text is cut with "…" and the row keeps its height; columns that matter
-   less `drop` on the phone, and a table wider than a phone gets
-   `phone(row)` (two-line rows). A small table without widths (a few rows
-   in a group) wraps its cells instead; keep its texts short.
+6. **Recipes for whole screens.** Copy one instead of composing from scratch.
+7. **Rows share one baseline and at most two type styles** (font, size,
+   weight). An accent is colour OR weight, never both; codes use the row
+   font, numbers tabular, units the same size, only quiet; icons centre on
+   the text. Never cut codes or names mid-word: give them room, wrap, or
+   `drop` a lesser column; wide tables get `phone(row)` ([row type](references/look.md#4-rows-keep-one-height)).
 8. **Round is what you press; square is what structures.** Buttons, chips,
    inputs and tiles are round; panes, bands, sections, groups are square.
 9. **Lines and air give the rhythm, in two steps.** The clear line

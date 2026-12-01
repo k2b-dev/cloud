@@ -13,7 +13,7 @@ updated: 2026-11-16
 Wrap a Cloud application page in `Layout`, `AdminLayout`, or `MinimalLayout`.
 
 The shared layout provides the app bar, the phone header, app navigation,
-mobile navigation, global search, help, profile preferences, and, on anonymous
+mobile navigation, global search, profile preferences, and, on anonymous
 pages, breadcrumbs and a footer.
 
 Layout owns Cloud chrome; an [application shell](/en/docs/frontend/application-shells)
@@ -43,7 +43,7 @@ when people navigate.
 
 | Width | Signed-in pages | Anonymous pages |
 | --- | --- | --- |
-| Below 768 px (phones) | App gradient with a title row, search, help, and the app menu; a soft content card down to the screen's bottom edge | Flat header with Home, the app name, help, search, the app grid on app pages, theme and language, and sign-in |
+| Below 768 px (phones) | App gradient with a title row, search, the Assistant panel control when available, and the app menu; a soft content card down to the screen's bottom edge | Flat header with Home, the app name, search, the app grid on app pages, theme and language, and sign-in |
 | 768 to 1023 px (tablets) | No header. A 60 px app bar in a rounded gradient container sits beside the app card. Both have 20 px corners, 8 px spacing to the window edges, and 8 px between them | The same header controls; header, content, and footer as cards on the app background |
 | From 1024 px | No header. The 56 px app bar sits on the app background. The app area is a card whose spacing grows from 4 px at 1024 px to 8 px at 1440 px and whose radius grows from 10 px to 14 px. Wider windows keep those dimensions | Header with breadcrumbs, theme and language, and sign-in; cards on the app background |
 | From 1680 px | As from 1024 px, but the app bar shows each entry's name beside its icon and is 208 px wide, unless the person turned names off | As from 1024 px |
@@ -59,7 +59,7 @@ takes its column and rounds its start corners with the card, so nothing in the
 workspace paints past the card's corners.
 
 From 768 px the app bar holds Home, the apps, the app grid, the panel button
-when more than one panel is offered, search, help, and the profile avatar. Its
+when a panel is offered, search, and the profile avatar. Its
 controls are 44 px targets. Each app's icon carries its app's color, held at
 3:1 on the app background (see
 [Set the application appearance](/en/docs/build/define-app#set-the-application-appearance));
@@ -73,7 +73,7 @@ notices above the app are cards with the same 8 px spacing.
 
 From 1680 px the app bar shows names: the installation's name beside the logo,
 each app, shortcut, and the app grid with its name, search with its shortcut,
-help, and the person's name beside the avatar. Rows take the measures of a
+the panel, and the person's name beside the avatar. Rows take the measures of a
 sidebar row: 32 px high, 15 px icons, and 13 px names in the regular weight,
 the open app's name semibold. They stay on the app background without a
 surface, edge, or shadow; icons keep their column, so turning names on moves
@@ -94,10 +94,10 @@ above the home indicator.
 
 Below 768 px, including narrow tablet split views, the signed-in canvas
 shows the app gradient. Its title row has no line or surface fill and holds
-the app's name, search, help, and the app menu in that order. There is no
-bottom bar and no panel button: the app menu's first tile is **Home** (**Start**
+the app's name, search, and the app menu in that order. There is no
+bottom bar. The Panel button opens an available provider; the app menu's first tile is **Home** (**Start**
 in German), followed by the person's app bar shortcuts and then every other
-app, and help opens the panel, whose tabs lead to the other panels.
+app.
 
 The phone's content is a soft card with 28 px top corners that reaches the
 screen's bottom edge. A regular signed-in page scrolls inside that card
@@ -135,7 +135,7 @@ From 768 px, **Hide sidebar**, the first entry of the profile menu, or `Cmd+\`
 (`Ctrl+\` on other systems) hides the app bar. From 1024 px, it also hides the outermost
 workspace's sidebar; from 768 to 1023 px that sidebar is an overlay behind the
 workspace head's button anyway. The shortcut is listed under keyboard
-shortcuts in Help. Only the avatar stays: it floats at the bottom
+shortcuts in the command palette. Only the avatar stays: it floats at the bottom
 start corner of the app area, and its menu starts with **Show sidebar**. That
 entry, the same shortcut, or a drag from the left edge on a touch screen shows
 them again. The browser remembers the choice in a cookie, so a
@@ -161,7 +161,7 @@ privacy screen.
 While it is on:
 
 - The whole screen blurs and becomes `inert`: the app bar with its icons,
-  counts, search, help and avatar, the navigation, the content, floating
+  counts, search and avatar, the navigation, the content, floating
   windows (normal and maximized), dialogs and toasts. Where the browser has
   the popover API, one tinted, blurring veil lies above every layer, so the
   whole screen hides evenly, also a part that cannot blur alone, such as a
@@ -243,19 +243,11 @@ print, presentation, or public pages that use `Layout`. Anonymous pages have
 no slot. `PanelLayout` renders the provider page itself, without shell chrome.
 See [Offer a panel](/en/docs/platform/panels).
 
-`help?: string[]` names two or three articles from the current app's Help that
-fit this page, for example `help={["inventory-start", "inventory-access"]}`.
-Help lists them first under **For this view**, in the declared order. Cloud
-removes duplicates, ignores IDs outside the reader's authorized Help manifest,
-and keeps at most three IDs of at most 180 characters each. Without a manifest, the section is absent. These
-articles stay in their usual task tiles or kind groups too. See
-[In-product Help](/en/docs/platform/help#use-the-automatically-derived-surfaces).
-
 `context?: { scope?: CloudResourceRef } | false` reports the current place to
 the visible panel, for example
 `context={{ scope: { type: "inventory.warehouse", id: warehouse.id } }}`.
 Use the public ID the owning app's resource reader accepts. Cloud adds the
-current app ID and the filtered `help` IDs above. An invalid scope is omitted;
+current app ID. An invalid scope is omitted;
 `context={false}` disables all context for the document. With no current app
 or no panel slot, there is no context.
 
@@ -300,7 +292,7 @@ reader keeps its card.
 
 On a signed-in phone, an open v2 detail's way back (`Pane back`, the part
 `Back`) takes the title's place in the phone bar, such as “‹ Posteingang”, with
-search, help and the app menu beside it. The content starts at the top, and the
+search, the Assistant panel control when available, and the app menu beside it. The content starts at the top, and the
 keyboard reaches the way back right after the bar's controls. The app changes
 nothing for this. A banner between the bar and the content keeps the bar whole,
 and the way back keeps its own row below. Like a v1 workspace, a v2 workspace
@@ -329,7 +321,7 @@ width are exactly as tall as the window and scroll their content inside it.
 Below 768 px, a regular anonymous page grows with its content. `vh` follows
 the larger viewport of a browser whose toolbar can collapse, such as Safari on
 iPad, so a page sized with it would scroll by that difference although its
-content fits. Full-page Help follows the same rule. A surface that renders
+content fits. A surface that renders
 without the shell, such as a pop-out window or an unattended display, takes its
 height from `dvh` too, with `h-dvh` or `min-h-dvh`.
 
@@ -450,7 +442,7 @@ parent. Put a list's filters into the parent's `href` when a page knows them,
 as Accounts does for its user list.
 
 **One level up** (`Alt+↑`, `⌥↑` on a Mac) goes to the parent the same way.
-It is a context command: help, the command palette, and the shortcut list show
+It is a context command: the command palette shows
 it, with the parent's name, only on a page with a level above. It does nothing
 while the focus is in a text field, and a focused widget that uses the keys
 itself keeps them, such as a tree item that moves up or an open list.
@@ -499,7 +491,7 @@ page with a level above.
 
 `Layout` uses the same application shell for authenticated and anonymous
 requests. Anonymous pages keep the header at every viewport width as the same
-floating card, with the same controls at every width: Home, help, the app grid
+floating card, with the same controls at every width: Home, the app grid
 on a page that belongs to an application, a language menu, an appearance
 button, and **Sign in**. Only the labels shorten: the language reads "English"
 from `md` and "EN" below. The language menu reloads the page in the chosen
@@ -729,7 +721,7 @@ The layout places the profile menu with CSS:
 - Below 768 px, the app menu in the header holds Home, the apps, and the
   profile actions; the title row has no avatar.
 - From 768 px, the avatar is the last control of the app bar, below search and
-  help. Its menu opens beside the app bar and grows upward from the avatar.
+  the panel. Its menu opens beside the app bar and grows upward from the avatar.
 
 With a mouse or trackpad, pointing at or focusing the avatar opens the menu.
 On touch screens and other coarse pointers, tapping the avatar opens the same
@@ -754,7 +746,7 @@ the current request identity.
 
 Cloud first filters declared applications by the caller's app access, including
 credential limits. Navigation roles may further narrow placement; they never
-grant entry. Help and app Skills use the declared access rule, while apps
+grant entry. App Skills use the declared access rule, while apps
 without a declaration retain their legacy audience. See
 [App access](/en/docs/identity/app-access).
 

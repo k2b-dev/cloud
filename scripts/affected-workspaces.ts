@@ -120,7 +120,7 @@ const checkClosure = (root: string, start: string): Set<string> => {
  * The other workspaces one workspace's source reaches without a declared dependency: a quoted
  * relative path that resolves into another workspace (an import or a file a test reads), a quoted
  * workspace directory, or an import of another workspace's package name. Source that walks every
- * workspace (a test over every app's help or declaration) references all of them. Also whether the
+ * workspace (a test over every app's declaration) references all of them. Also whether the
  * workspace has browser tests.
  */
 const sourceReferences = (root: string, dir: string, dirs: string[], dirByName: Map<string, string>) => {
