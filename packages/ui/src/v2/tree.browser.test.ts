@@ -282,7 +282,10 @@ test("table tree: branch failures retry and paged levels load automatically", as
 test("table tree on the phone: the top level as rows of the list, also while rows stand open on the desktop", async () => {
   await withPage(async (page) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await row(page, "Projekte").locator(".k2-tree-chev").click();
+    await page.evaluate(() => {
+      window.__holdMore = true;
+    });
+    await row(page, "Fotos").locator(".k2-tree-chev").click();
     await page.setViewportSize({ width: 390, height: 800 });
     // the phone form builds its rows when it shows, before that frame is painted: read them once the page settled
     await settled(page);
@@ -291,6 +294,8 @@ test("table tree on the phone: the top level as rows of the list, also while row
       .evaluateAll((rows) => rows.map((element) => element.textContent?.trim() ?? ""));
     expect(names.length).toBe(6);
     expect(names.some((name) => name.includes("Website"))).toBe(false);
+    // Hidden child levels must not start endless requests while the phone presents only the roots.
+    expect(await page.evaluate(() => window.__releaseMore !== undefined)).toBe(false);
   });
 });
 

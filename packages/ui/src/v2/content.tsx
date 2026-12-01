@@ -1258,10 +1258,12 @@ export const Table = <T,>(props: TableProps<T>) => {
     enabled: virtualized,
     sticky: (index) => "group" in phoneItems()[index]!,
     restoreKey: () => (props.virtual ? `${props.virtual.restoreKey}:phone` : undefined),
-    more: () => (props.tree ? morePositions().length > 0 : pages.more()),
+    more: () => (props.tree ? morePositions().some((item) => item.more.parent === null) : pages.more()),
     load: () => {
       if (props.tree) {
-        const next = morePositions().find((item) => !failedMore().includes(`${MORE_ROW}${item.more.parent ?? ""}`));
+        const next = morePositions().find(
+          (item) => item.more.parent === null && !failedMore().includes(`${MORE_ROW}${item.more.parent ?? ""}`),
+        );
         if (next) loadMore(next.more);
       } else void pages.load();
     },
