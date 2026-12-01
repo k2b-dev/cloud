@@ -147,7 +147,7 @@ export const CalendarWeekView = (props: TimeViewProps) => {
     return Math.max(0, offset + dayY(geometry, minute) - third);
   };
   /**
-   * Where a week starts on screen: the full hour of its earliest entry at the top, or 08:00 in a week without one, so
+   * Where a week starts on screen: the full hour of its earliest entry near the top, or 08:00 in a week without one, so
    * the working day fills the view and earlier hours are a scroll up. In the week of today, now stays in sight: when
    * it lies before that hour or below the view's upper two thirds, it stands in the upper third instead.
    */
@@ -160,13 +160,9 @@ export const CalendarWeekView = (props: TimeViewProps) => {
       for (const marker of model.markers) first = Math.min(first, marker.minute);
     }
     const hour = Number.isFinite(first) ? Math.floor(first / 60) * 60 : view.dayStartMinute(EMPTY_WEEK_HOUR);
-    // the hour's label stands whole below the day heads, not half under them
-    const label = scroller.querySelectorAll<HTMLElement>(".k2b-calendar-week__hour:not([data-night])")[hour / 60];
+    // half an hour of room above it, as mockup v7 draws it: its label stands whole below the day heads
+    const top = topFor(Math.max(0, hour - 30), "top");
     const head = scroller.querySelector<HTMLElement>(".k2b-calendar-week__top")?.offsetHeight ?? 0;
-    const labelTop = label
-      ? label.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - head
-      : Number.POSITIVE_INFINITY;
-    const top = Math.max(0, Math.min(topFor(hour, "top"), Math.floor(labelTop) - 1));
     if (!weekKeysOf(view, key).includes(view.nowKey())) return top;
     const now = topFor(view.nowMinute(), "top");
     return now >= top && now - top <= ((scroller.clientHeight - head) * 2) / 3 ? top : topFor(view.nowMinute());
