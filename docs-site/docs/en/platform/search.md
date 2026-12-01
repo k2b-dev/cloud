@@ -615,7 +615,9 @@ Use `openCloudResourcePicker` from
 stable `CloudResourceRef` selected from any searchable Cloud application. The
 picker groups the existing Universal Search results by their owning app,
 supports tag filters, and returns the resource view after the user selects
-a result and confirms with **Add**. Store the
+a result and confirms with **Add**. Its search code loads when the picker
+opens, so a page that only offers it stays small; if that code cannot load,
+Cloud shows the reload notice and the picker resolves `undefined`. Store the
 structured `ref`; treat its title, preview, and links as presentation data.
 Set `requireReader` when the consumer must resolve the selected resource later,
 as AI Project references do. Set `resourceType` to list only resources whose
