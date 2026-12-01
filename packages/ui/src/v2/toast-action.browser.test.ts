@@ -5,6 +5,7 @@ import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser, launchHookMs, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-toast-action.client";
+import type { ToastOptions } from "./toast";
 
 // A toast's own button (test/v2-toast-action.client.tsx): a link to what a deed made ("Zum Ziel" after a move to another
 // space, as Spaces' wormholes need) or a deed in words of its own; either closes the toast, and a toast keeps one button.
@@ -39,6 +40,19 @@ const box = async (locator: Locator) => {
   if (!found) throw new Error("no box");
   return found;
 };
+// An action is a deed or a link, never both: the one would be dropped without a word.
+test("an action with both an address and an onClick does not type-check", () => {
+  const both: ToastOptions = {
+    action: {
+      label: "Zum Ziel",
+      href: "#ziel",
+      // @ts-expect-error a link takes no onClick
+      onClick: () => {},
+    },
+  };
+  expect(both.action?.label).toBe("Zum Ziel");
+});
+
 const gone = (page: Page) => page.waitForFunction(() => !document.querySelector(".k2-toast"));
 const buttonsOf = (toast: Locator) =>
   toast.evaluate((element) => [...element.querySelectorAll(".k2-btn")].map((button) => `${button.localName} ${button.textContent}`));
@@ -73,7 +87,7 @@ for (const width of [1440, 390])
     }
   });
 
-test("a toast's link is reached by keys and followed with Enter, and a toast with undo keeps that one button", async () => {
+test("a toast's link is reached by keys and followed with Enter, and a toast with undo keeps that one button, and an empty address is a link", async () => {
   const page = await open(1440);
   try {
     await page.getByRole("button", { name: "Verschieben" }).click();
@@ -90,6 +104,12 @@ test("a toast's link is reached by keys and followed with Enter, and a toast wit
     await toast.getByRole("button", { name: "Rückgängig" }).click();
     await gone(page);
     expect(await page.evaluate(() => window.__k2Deeds)).toEqual(["undo"]);
+
+    // an empty address is this page, and still a link, not a button that only closes the toast
+    await page.getByRole("button", { name: "Prüfen" }).click();
+    await toast.waitFor();
+    expect(await buttonsOf(toast)).toEqual(["a Neu laden"]);
+    expect(await toast.getByRole("link", { name: "Neu laden" }).getAttribute("href")).toBe("");
   } finally {
     await page.close();
   }

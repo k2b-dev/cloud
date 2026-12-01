@@ -16,7 +16,7 @@ export type ToastOptions = {
    * that leads to what the deed made, such as "Zum Ziel" after a move to another space. Pressing either closes the
    * toast. A toast has one button: `retry` comes first, then `undo`, then this.
    */
-  action?: { label: string; onClick: () => unknown } | { label: string; href: string };
+  action?: { label: string; onClick: () => unknown; href?: never } | { label: string; href: string; onClick?: never };
 };
 
 /** Shows a toast; returns its id. */
@@ -56,6 +56,9 @@ const openWhileShowing = (region: HTMLElement) => {
   new MutationObserver(sync).observe(region, { childList: true, subtree: true, attributes: true, attributeFilter: ["popover"] });
 };
 
+/** An action's address as something `Show` holds: an empty address is one too (this page), so it never becomes a button. */
+const linkOf = (href: string | undefined) => (href === undefined ? undefined : { href });
+
 /** The toasts of one owner at the bottom in the middle, newest on top, at most three; nothing moves when one comes. */
 const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement) => void }) => {
   const { Region, Toast, Title, Action } = props.parts;
@@ -80,7 +83,7 @@ const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement)
           <Show when={view().actionLabel}>
             {(label) => (
               <Show
-                when={view().actionHref}
+                when={linkOf(view().actionHref)}
                 fallback={
                   <Action id={view().id} class="k2-btn" data-variant="text">
                     <span class="k2-btn-label">{label()}</span>
@@ -88,8 +91,8 @@ const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement)
                 }
               >
                 {/* a way somewhere is a link (opens in a new tab, shows its address); it closes the toast it leaves */}
-                {(href) => (
-                  <a class="k2-btn" data-variant="text" href={href()} onClick={() => props.parts.toaster.dismiss(view().id)}>
+                {(link) => (
+                  <a class="k2-btn" data-variant="text" href={link().href} onClick={() => props.parts.toaster.dismiss(view().id)}>
                     <span class="k2-btn-label">{label()}</span>
                   </a>
                 )}

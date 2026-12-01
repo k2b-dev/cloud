@@ -26,6 +26,7 @@ const Deeds = () => {
           <Button onClick={() => toast("Karte gelöscht", { undo: did("undo"), action: { label: "Anzeigen", onClick: did("show") } })}>
             Löschen
           </Button>
+          <Button onClick={() => toast("Liste veraltet", { action: { label: "Neu laden", href: "" } })}>Prüfen</Button>
         </>
       }
     />
