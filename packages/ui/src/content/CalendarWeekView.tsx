@@ -159,10 +159,16 @@ export const CalendarWeekView = (props: TimeViewProps) => {
       for (const band of model.bands) first = Math.min(first, band.start);
       for (const marker of model.markers) first = Math.min(first, marker.minute);
     }
-    const top = topFor(Number.isFinite(first) ? Math.floor(first / 60) * 60 : view.dayStartMinute(EMPTY_WEEK_HOUR), "top");
+    const hour = Number.isFinite(first) ? Math.floor(first / 60) * 60 : view.dayStartMinute(EMPTY_WEEK_HOUR);
+    // the hour's label stands whole below the day heads, not half under them
+    const label = scroller.querySelectorAll<HTMLElement>(".k2b-calendar-week__hour:not([data-night])")[hour / 60];
+    const head = scroller.querySelector<HTMLElement>(".k2b-calendar-week__top")?.offsetHeight ?? 0;
+    const labelTop = label
+      ? label.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - head
+      : Number.POSITIVE_INFINITY;
+    const top = Math.max(0, Math.min(topFor(hour, "top"), Math.floor(labelTop) - 1));
     if (!weekKeysOf(view, key).includes(view.nowKey())) return top;
     const now = topFor(view.nowMinute(), "top");
-    const head = scroller.querySelector<HTMLElement>(".k2b-calendar-week__top")?.offsetHeight ?? 0;
     return now >= top && now - top <= ((scroller.clientHeight - head) * 2) / 3 ? top : topFor(view.nowMinute());
   };
   /** The first column of a week: its first day, or on a phone a day of it kept inside the week. */
