@@ -65,7 +65,11 @@ export function ProjectSettingsBody(props: {
               maxLength={500}
               disabled={readOnly()}
               onInput={(event) => props.draft.set("description", event.currentTarget.value)}
-            />
+            >
+              {/* the saved words as content too: the server writes a textarea's `value` as an attribute, which browsers
+                  ignore, so without it the field stood empty until the page came alive */}
+              {props.draft.stored().description}
+            </textarea>
           </label>
         </div>
       </section>
@@ -84,7 +88,9 @@ export function ProjectSettingsBody(props: {
             maxLength={16_000}
             disabled={readOnly()}
             onInput={(event) => props.draft.set("instructions", event.currentTarget.value)}
-          />
+          >
+            {props.draft.stored().instructions}
+          </textarea>
           <small class="gs-hint">{t().settingsInstructionsNote}</small>
         </div>
       </section>

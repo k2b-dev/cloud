@@ -256,7 +256,12 @@ test("a Project's settings at ?project=…&settings=1 draw their models and acce
       conversations: [],
     }),
   );
-  const admin = { ...project, permission: "admin" as const };
+  const admin = {
+    ...project,
+    permission: "admin" as const,
+    description: "Belege und Rechnungen der Werkstatt",
+    instructions: "Prüfe jede Rechnung gegen ihr Angebot.",
+  };
   const models = {
     status: "ok" as const,
     selection: null,
@@ -284,6 +289,10 @@ test("a Project's settings at ?project=…&settings=1 draw their models and acce
   expect(islandProps(html).initialProjectSettingsSeed).toEqual({ models, access: [] });
   expect(html).toMatch(/data-k2-part="Pane"[^>]*aria-label="Project settings"/);
   expect(html).not.toMatch(/data-k2-part="Pane"[^>]*aria-label="Project settings"[\s\S]*?data-k2-part="Loading"/);
+  // The textareas carry the saved words as their content in the server's HTML, not only as a `value` attribute, which
+  // browsers ignore: no field stands empty until the page comes alive.
+  expect(html).toMatch(/<textarea[^>]*>Belege und Rechnungen der Werkstatt<\/textarea>/);
+  expect(html).toMatch(/<textarea[^>]*>Prüfe jede Rechnung gegen ihr Angebot.<\/textarea>/);
 });
 
 const chat = {
@@ -549,6 +558,38 @@ test("Gustav's settings at ?prefs=<tab> render as the page's own view, so a relo
   // An unknown tab is no settings view.
   const unknown = await (await request("https://cloud.example.test/app/assistant?prefs=nothing")).text();
   expect(islandProps(unknown).initialPrefsTab).toBeNull();
+});
+
+test('Personalization\'s "About you" comes filled from the server: name, role and style stand in the first picture', async () => {
+  spies.push(
+    spyOn(sidebar, "loadAssistantSidebarSnapshot").mockResolvedValue({
+      counts: { unread: 0, needsAttention: 0, places: { total: 0, unread: 0, needsAttention: 0 }, hasArchived: false },
+      projects: [],
+      doneCount: 0,
+      questions: { items: [], count: 0 },
+      conversations: [chat],
+    }),
+  );
+  spies.push(spyOn(ai.aiConversations, "getConversationByShortId").mockResolvedValue(null));
+  mockCodeQueries([]);
+  spies.push(
+    spyOn(ai.aiUserPrefs, "get").mockResolvedValue({
+      userId: user.id,
+      memoryEnabled: true,
+      suggestNextMessage: false,
+      memoryLearningEnabled: true,
+      selection: null,
+      about: { name: "Mira Solberg", role: "Führt die Buchhaltung der Werkstatt", answerStyle: "short" },
+      updatedAt: "2026-11-14T08:00:00.000Z",
+    }),
+  );
+  const html = await (await request("https://cloud.example.test/app/assistant?prefs=personalization")).text();
+  // The fields themselves carry the saved values in the server's HTML (not only the island's props), so nothing jumps
+  // when the page comes alive.
+  expect(html).toMatch(/<input[^>]*value="Mira Solberg"/);
+  expect(html).toMatch(/<textarea[^>]*>Führt die Buchhaltung der Werkstatt<\/textarea>/);
+  expect(html).toMatch(/<option[^>]*value="short"[^>]*selected/);
+  expect(html).not.toMatch(/<option[^>]*value=""[^>]*selected/);
 });
 
 test("an unknown Code answer keeps the entry, and the list shows its error with a way to retry", async () => {
