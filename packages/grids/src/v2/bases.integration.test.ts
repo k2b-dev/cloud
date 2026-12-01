@@ -552,78 +552,106 @@ describe("Grids v2 base directory", () => {
     expect(await host.copies(id)).toEqual([]);
   });
 
-  baseTest("a change waits for a cleanup that already chose which backup to keep, so its own backup survives", async () => {
-    const created = await createBase({ name: "Gleichzeitig" }, anna.caller);
-    if (!created.ok) throw new Error(created.error.message);
-    const id = created.data.id;
-    const host = new PlatformHost(async () => 1_048_576);
-    const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
-      if (!result.ok) throw new Error(result.error.message);
-      return result.data;
-    };
-    const name = { id: "name", name: "Name", type: "text" as const };
-    const note = { id: "notiz", name: "Notiz", type: "text" as const };
-    let version = must(await addTable(id, { version: created.data.schemaVersion, name: "Kunden" }, anna.caller)).schemaVersion;
-    version = must(await changeFields(id, "kunden", { version, fields: [name, note] }, anna.caller)).schemaVersion;
-    version = must(await changeFields(id, "kunden", { version, fields: [name] }, anna.caller)).schemaVersion;
-    version = must(await changeFields(id, "kunden", { version, fields: [name, note] }, anna.caller)).schemaVersion;
-    const older = await currentBackup(await host.open(id));
-    expect(await host.copies(id)).toEqual([older!]);
+  baseTest(
+    "a change waits for a cleanup that already chose which backup to keep, so its own backup survives",
+    async () => {
+      const created = await createBase({ name: "Gleichzeitig" }, anna.caller);
+      if (!created.ok) throw new Error(created.error.message);
+      const id = created.data.id;
+      const host = new PlatformHost(async () => 1_048_576);
+      const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
+        if (!result.ok) throw new Error(result.error.message);
+        return result.data;
+      };
+      const name = { id: "name", name: "Name", type: "text" as const };
+      const note = { id: "notiz", name: "Notiz", type: "text" as const };
+      let version = must(await addTable(id, { version: created.data.schemaVersion, name: "Kunden" }, anna.caller)).schemaVersion;
+      version = must(await changeFields(id, "kunden", { version, fields: [name, note] }, anna.caller)).schemaVersion;
+      version = must(await changeFields(id, "kunden", { version, fields: [name] }, anna.caller)).schemaVersion;
+      version = must(await changeFields(id, "kunden", { version, fields: [name, note] }, anna.caller)).schemaVersion;
+      const older = await currentBackup(await host.open(id));
+      expect(await host.copies(id)).toEqual([older!]);
 
-    // A cleanup has read which backup to keep and stops there; a change that removes data starts meanwhile.
-    let reached!: () => void;
-    let release!: () => void;
-    const atPause = new Promise<void>((resolve) => {
-      reached = resolve;
-    });
-    const cleaning = cleanBaseBackups(id, async () => {
-      reached();
-      await new Promise<void>((resolve) => {
-        release = resolve;
+      // A cleanup has read which backup to keep and stops there; a change that removes data starts meanwhile.
+      let reached!: () => void;
+      let release!: () => void;
+      const atPause = new Promise<void>((resolve) => {
+        reached = resolve;
       });
-    });
-    await atPause;
-    let changed = false;
-    const changing = changeFields(id, "kunden", { version, fields: [name] }, anna.caller).finally(() => {
-      changed = true;
-    });
-    const waiting = async () =>
-      (
-        await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity
+      const cleaning = cleanBaseBackups(id, async () => {
+        reached();
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      });
+      await atPause;
+      let changed = false;
+      const changing = changeFields(id, "kunden", { version, fields: [name] }, anna.caller).finally(() => {
+        changed = true;
+      });
+      const waiting = async () =>
+        (
+          await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity
           WHERE wait_event_type = 'Lock' AND query LIKE '%v2_bases%FOR UPDATE%'`
-      )[0]!.n;
-    while (!changed && (await waiting()) === 0) await Bun.sleep(20);
-    expect(changed).toBe(false);
-    release();
-    await cleaning;
-    must(await changing);
-    const newer = await currentBackup(await host.open(id));
-    expect(newer).not.toBe(older);
-    expect(await host.copies(id)).toEqual([newer!]);
+        )[0]!.n;
+      while (!changed && (await waiting()) === 0) await Bun.sleep(20);
+      expect(changed).toBe(false);
+      release();
+      await cleaning;
+      must(await changing);
+      const newer = await currentBackup(await host.open(id));
+      expect(newer).not.toBe(older);
+      expect(await host.copies(id)).toEqual([newer!]);
 
-    // A cleanup never waits for a base someone else holds: it leaves its copies for the next one.
-    await sql`INSERT INTO rsql.namespaces(app_id, object_id, namespace, server_url)
+      // A cleanup never waits for a base someone else holds: it leaves its copies for the next one.
+      await sql`INSERT INTO rsql.namespaces(app_id, object_id, namespace, server_url)
       SELECT 'grids', ${`${id}:backup:left`}, ${`left_${id.slice(0, 8)}`}, server_url
       FROM rsql.namespaces WHERE app_id = 'grids' AND object_id = ${id}`;
-    let free!: () => void;
-    let holding!: () => void;
-    const held = new Promise<void>((resolve) => {
-      holding = resolve;
-    });
-    const holder = sql.begin(async (tx) => {
-      await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE`;
-      holding();
-      await new Promise<void>((resolve) => {
-        free = resolve;
+      let free!: () => void;
+      let holding!: () => void;
+      const held = new Promise<void>((resolve) => {
+        holding = resolve;
       });
-    });
-    await held;
-    await cleanBaseBackups(id);
-    expect((await host.copies(id)).sort()).toEqual([`${id}:backup:left`, newer!].sort());
-    free();
-    await holder;
-    await cleanBaseBackups(id);
-    expect(await host.copies(id)).toEqual([newer!]);
-    expect((await deleteBase(id, anna.caller)).ok).toBe(true);
-  });
+      const holder = sql.begin(async (tx) => {
+        await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE`;
+        holding();
+        await new Promise<void>((resolve) => {
+          free = resolve;
+        });
+      });
+      await held;
+      await cleanBaseBackups(id);
+      expect((await host.copies(id)).sort()).toEqual([`${id}:backup:left`, newer!].sort());
+      free();
+      await holder;
+
+      // Nor longer than its deadline for a placement someone holds: it gives up, and the base is free again at once.
+      let freePlacement!: () => void;
+      let placementHeld!: () => void;
+      const placementLocked = new Promise<void>((resolve) => {
+        placementHeld = resolve;
+      });
+      const placementHolder = sql.begin(async (tx) => {
+        await tx`SELECT 1 FROM rsql.namespaces WHERE app_id = 'grids' AND object_id = ${`${id}:backup:left`} FOR UPDATE`;
+        placementHeld();
+        await new Promise<void>((resolve) => {
+          freePlacement = resolve;
+        });
+      });
+      await placementLocked;
+      const started = performance.now();
+      await cleanBaseBackups(id);
+      // It waited for the placement until its deadline, not longer.
+      expect(performance.now() - started).toBeGreaterThan(4_000);
+      expect(performance.now() - started).toBeLessThan(9_000);
+      const [unlocked] = await sql.begin((tx) => tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE NOWAIT`);
+      expect(unlocked).toBeDefined();
+      freePlacement();
+      await placementHolder;
+      await cleanBaseBackups(id);
+      expect(await host.copies(id)).toEqual([newer!]);
+      expect((await deleteBase(id, anna.caller)).ok).toBe(true);
+    },
+    30_000,
+  );
 });
