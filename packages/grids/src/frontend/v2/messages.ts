@@ -151,9 +151,11 @@ export const v2Messages = i18n.define({
       todayAt: ({ time }: { time: string }) => `today ${time}`,
       restoreBackup: "Restore backup",
       restoreQuestion: ({ version }: { version: number }) => `Restore the backup before version ${version}?`,
-      restoreDetail: "The table goes back to the fields and values it had before this version.",
+      restoreDetail:
+        "The whole base goes back to how it was before this version: every table, also records changed since then. What it holds now stays as a backup, so you can undo this.",
       restore: "Restore",
       versionsOf: ({ table }: { table: string }) => `Versions of ${table}`,
+      restoredWords: ({ version }: { version: number }) => `Backup from before version ${version} restored`,
       // values in the dry run
       // table view
       views: "Views",
@@ -216,6 +218,7 @@ export const v2Messages = i18n.define({
       percent: ({ value }: { value: string }) => `${value} %`,
       // refusals of a schema change, worded from the API's codes
       changeFailed: "The fields could not be changed. Try again.",
+      baseRestoring: "The base is being restored right now. Try again in a moment.",
       changedMeanwhile: "The fields were changed meanwhile. Reload the page to see them.",
       fieldsNeedManage: "Changing fields needs Manage on the base.",
       rowsBreak: ({ count }: { count: string }) => `${count} records do not fit the new rules.`,
@@ -334,9 +337,11 @@ export const v2Messages = i18n.define({
       todayAt: ({ time }: { time: string }) => `heute ${time}`,
       restoreBackup: "Sicherung zurückholen",
       restoreQuestion: ({ version }: { version: number }) => `Sicherung vor Version ${version} zurückholen?`,
-      restoreDetail: "Die Tabelle hat danach wieder die Felder und Werte von vor dieser Version.",
+      restoreDetail:
+        "Die ganze Base geht zurück auf den Stand vor dieser Version: alle Tabellen, auch seither geänderte Datensätze. Was sie jetzt enthält, bleibt als Sicherung, du kannst das also rückgängig machen.",
       restore: "Zurückholen",
       versionsOf: ({ table }: { table: string }) => `Versionen von ${table}`,
+      restoredWords: ({ version }: { version: number }) => `Sicherung von vor Version ${version} zurückgeholt`,
       views: "Ansichten",
       newView: "Neue Ansicht",
       fixturePreviewOnly: "In dieser Vorschau mit Beispieldaten lassen sich noch keine Datensätze oder Ansichten anlegen.",
@@ -396,6 +401,7 @@ export const v2Messages = i18n.define({
       finaliseLater: "Finalisieren kommt mit Schritt 7 von Grids v2.",
       percent: ({ value }: { value: string }) => `${value} %`,
       changeFailed: "Die Felder ließen sich nicht ändern. Versuche es noch einmal.",
+      baseRestoring: "Die Base wird gerade zurückgeholt. Versuche es gleich noch einmal.",
       changedMeanwhile: "Die Felder wurden inzwischen geändert. Lade die Seite neu, um sie zu sehen.",
       fieldsNeedManage: "Um Felder zu ändern, musst du die Base verwalten.",
       rowsBreak: ({ count }: { count: string }) => `${count} Datensätze passen nicht zu den neuen Regeln.`,
