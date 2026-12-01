@@ -71,6 +71,25 @@ const add = (page: Page, locale = "en") =>
   group(page).getByRole("button", { name: locale === "de" ? "Reaktion hinzufügen" : "Add reaction", exact: true });
 
 for (const view of [wide, phone]) {
+  for (const locale of ["en", "de"])
+    test(`${view.name} ${locale}: Properties follow v7 with Claimed last before reactions`, async () => {
+      const { context, tab, errors } = await open(view, locale);
+      try {
+        await chip(tab, "👍").waitFor();
+        expect(await tab.locator(".it-fl > dt").allTextContents()).toEqual(
+          locale === "de" ? ["Tags", "Priorität", "Schätzung", "Übernommen"] : ["Tags", "Priority", "Estimate", "Claimed"],
+        );
+        const claimed = await tab.locator(".it-fl > dd").last().boundingBox();
+        const reactions = await group(tab).boundingBox();
+        expect(claimed).not.toBeNull();
+        expect(reactions).not.toBeNull();
+        expect(claimed!.y + claimed!.height).toBeLessThanOrEqual(reactions!.y);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 30_000);
+
   test(`${view.name}: keyboard toggles, people names, picker and focus return keep the detail stable`, async () => {
     const { context, tab, errors, writes } = await open(view);
     try {

@@ -24,17 +24,24 @@ for (const [locale, label, since, earlier] of [
       if (state.kind !== "ok" || !state.selectedItemDetail) throw new Error("Expected detail fixture");
       const detail = state.selectedItemDetail;
       detail.item.claim!.claimedAt = claimedAt;
+      detail.item.priority = "high";
+      detail.item.estimatedDurationMinutes = 90;
       const html = renderToString(() =>
         createComponent(DetailPaneFixture, {
           detail: () => detail,
           canWrite: false,
           currentUserId: "reader",
+          tags: detail.item.tags,
           locale,
           now: SPACE_NOW,
           dateConfig: { timeZone: "Europe/Berlin", locale },
         }),
       );
-      const properties = html.slice(html.indexOf('class="it-fl"'), html.indexOf('class="it-reacts"'));
+      const start = html.indexOf('class="it-fl"');
+      const properties = html.slice(start, html.indexOf("</dl>", start));
+      expect([...properties.matchAll(/<dt>([^<]*)<\/dt>/g)].map((match) => match[1])).toEqual(
+        locale === "de" ? ["Tags", "Priorität", "Schätzung", "Übernommen"] : ["Tags", "Priority", "Estimate", "Claimed"],
+      );
       expect(properties).toContain(`<dt>${label}</dt>`);
       expect(properties).toContain('data-k2-part="Avatar"');
       expect(properties).toContain("Kim Example");

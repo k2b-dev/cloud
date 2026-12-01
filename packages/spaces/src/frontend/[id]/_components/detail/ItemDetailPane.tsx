@@ -925,26 +925,6 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
         ]
       : [];
     return [
-      ...(claim && !isEvent()
-        ? [
-            {
-              label: t.claimed,
-              value: (
-                <>
-                  <Avatar
-                    name={claim.displayName}
-                    image={cloudAvatarImage({ kind: claim.actor.kind, userId: claim.actor.id, avatarHash: claim.avatarHash })}
-                    decorative
-                  />
-                  <span>{claim.displayName}</span>
-                  <Text muted>
-                    {t.claimedSince} {claimedWhen}
-                  </Text>
-                </>
-              ),
-            },
-          ]
-        : []),
       ...schedule,
       // Editors see the empty rows as places to set them in place; readers see only what is set. A Space without tags
       // has nothing to add, so its empty Tags row stays away for editors too.
@@ -1035,6 +1015,26 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                   {estimateEdit.value() ? formatEstimate(estimateEdit.value()!) : t.noEstimate}
                 </Popover>
               )),
+            },
+          ]
+        : []),
+      ...(claim && !isEvent()
+        ? [
+            {
+              label: t.claimed,
+              value: (
+                <>
+                  <Avatar
+                    name={claim.displayName}
+                    image={cloudAvatarImage({ kind: claim.actor.kind, userId: claim.actor.id, avatarHash: claim.avatarHash })}
+                    decorative
+                  />
+                  <span>{claim.displayName}</span>
+                  <Text muted>
+                    {t.claimedSince} {claimedWhen}
+                  </Text>
+                </>
+              ),
             },
           ]
         : []),
