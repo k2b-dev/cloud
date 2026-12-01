@@ -8693,6 +8693,122 @@
   display: none;
 }
 
+/* Reactions: a chip per emoji with its count, closer than a word chip; the "+" is framed and round like them, one
+   height for all; they wrap in a narrow place. Emoji and count stand 4 px apart; digits use tabular figures. The quick
+   choices stand in a grid of six. */
+.k2-ui .k2-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+/* in a column the group carries the text edge itself, as a line of things does */
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > .k2-reactions {
+  padding: 0 var(--k2-edge);
+}
+.k2-ui .k2-reaction-emoji {
+  margin-inline-end: 4px;
+}
+.k2-ui .k2-reaction-count {
+  font-variant-numeric: tabular-nums;
+}
+.k2-ui .k2-reactions > .k2-chip[data-kind="control"] {
+  padding: 0 8px;
+}
+.k2-ui .k2-reactions > .k2-btn {
+  width: 36px;
+  height: var(--k2-h-control-small);
+  border: 1px solid var(--k2-line-control);
+  border-radius: var(--k2-r-round);
+  background: var(--k2-surface);
+}
+.k2-ui .k2-reaction-choices {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+}
+/* A picker's search stays above eight columns. The finite shared dataset scrolls inside eight rows, so a search
+   never moves its panel. A row outside the view need not lay out its cells until it comes into view. */
+.k2-ui .k2-emoji {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 var(--k2-edge);
+}
+.k2-ui .k2-emoji-grid,
+.k2-ui .k2-emoji-state {
+  height: 256px;
+  max-height: 40dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.k2-ui .k2-emoji-state {
+  padding-block: 16px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-emoji-row {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  content-visibility: auto;
+  contain-intrinsic-size: auto 32px;
+}
+.k2-ui .k2-emoji-cell {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--k2-r-round);
+  background: transparent;
+  color: var(--k2-text);
+  font: var(--k2-t-body);
+  font-size: 20px;
+  cursor: pointer;
+}
+.k2-ui .k2-emoji-cell:hover,
+.k2-ui .k2-emoji-cell:focus-visible {
+  background: var(--k2-n100);
+}
+.k2-ui .k2-emoji-cell:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+/* Reactions stay visibly 36 px on touch, with 8 px between them. The 1 px control border means an inset of -5 px
+   reaches 4 px past each edge: 44 px high, and no further than the middle of the gap on either side. */
+@media (any-pointer: coarse) {
+  .k2-ui .k2-reactions {
+    gap: 8px;
+  }
+  .k2-ui .k2-reactions > :is(.k2-btn, .k2-chip) {
+    height: var(--k2-h-control);
+  }
+  .k2-ui .k2-reactions > :is(.k2-btn, .k2-chip[data-kind="control"]) {
+    position: relative;
+  }
+  .k2-ui .k2-reactions > :is(.k2-btn, .k2-chip[data-kind="control"])::after {
+    content: "";
+    position: absolute;
+    inset: -5px;
+  }
+  .k2-ui .k2-pop:where([data-presentation="popover"]):has(> .k2-pop-body > .k2-emoji) {
+    width: 416px;
+  }
+  .k2-ui .k2-emoji-cell {
+    height: 44px;
+  }
+  .k2-ui .k2-emoji-row {
+    contain-intrinsic-size: auto 44px;
+  }
+  .k2-ui .k2-emoji-grid,
+  .k2-ui .k2-emoji-state {
+    height: 352px;
+  }
+}
+
 /* ── Phone: below 768 px. Columns become pages; rows ≥ 60; the main action floats ───────────────────────────── */
 /* The search of a head (`HeadSearch`, which marks its field `data-head-search`) is its symbol on every width (look
    rule 31, Valentin 27.11.: "die Suchleiste könnte auch einfach nur ein Icon sein"): 36 px like an icon button, the

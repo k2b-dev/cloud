@@ -127,6 +127,7 @@ export { DayBar, type DayBarProps, type DaySpan } from "./day-bar";
 export { type DescribeV2Options, describeV2 } from "./describe";
 // A settings form's values against what is stored, and the floating bar of its unsaved changes (look rule 12).
 export { createDraft, type Draft, sameValue } from "./draft";
+export { EmojiPicker, type EmojiPickerProps } from "./emoji-picker";
 // A page that could not open: the code large, title, sentence and the ways out.
 export { ErrorScreen, type ErrorScreenInviteProps, type ErrorScreenProps } from "./error-screen";
 // the error fallback of every island: a module of its own, which loads no other part
@@ -221,6 +222,9 @@ export {
 // The name of an open object in its pane's head, once its own head scrolled away.
 export { PaneName, type PaneNameProps } from "./pane-name";
 export { Popover, type PopoverPanelProps, type PopoverProps, type PopoverTipProps } from "./popover";
+// Reactions to a thing: a chip per emoji with its count, and "+".
+export { type Reaction, type ReactionChoices, type ReactionPicker, Reactions, type ReactionsProps } from "./reactions";
+
 // a few values side by side, one chosen (a format, a unit): a module of its own, so a page without it loads none of it
 export { SegmentedControl, type SegmentedControlProps, type SegmentOption } from "./segmented";
 // A main action with a menu of its other ways beside it.
