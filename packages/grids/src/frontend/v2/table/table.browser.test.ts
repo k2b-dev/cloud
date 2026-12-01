@@ -65,7 +65,10 @@ describe("Tabelle", () => {
       for (const width of [1280, 1080, 1024]) {
         await tab.setViewportSize({ width: 1440, height: 900 });
         await settled(tab);
-        await tab.getByRole("link", { name: /Nicht finalisiert/ }).first().click();
+        await tab
+          .getByRole("link", { name: /Nicht finalisiert/ })
+          .first()
+          .click();
         await Promise.all([
           tab.setViewportSize({ width, height: 900 }),
           tab.getByRole("checkbox", { name: "Mia Lindqvist · Mo., 30.11. auswählen" }).check(),
