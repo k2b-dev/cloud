@@ -90,9 +90,10 @@ function Ready(props: { data: CodePageData; state: CodePageReady; text: CodeProj
         live.feed.run({ id: event.runId, state: event.state, createdAt: event.at });
         // The open run ended: its calls and output are read again with the page.
         if (props.state.run?.run.id === event.runId && ["succeeded", "failed", "cancelled", "skipped"].includes(event.state))
-          refreshCurrentPath();
+          void refreshCurrentPath();
       },
-      () => refreshCurrentPath(),
+      // a gap in the live stream: the page loads its state again instead of guessing (as the Code page does)
+      () => void refreshCurrentPath(),
       state().liveCursor ?? null,
     );
     onCleanup(stop);
@@ -120,7 +121,7 @@ function Ready(props: { data: CodePageData; state: CodePageReady; text: CodeProj
       return;
     }
     toast(pause ? t().paused : t().resumed, { status: "ok" });
-    refreshCurrentPath();
+    void refreshCurrentPath();
   };
   const pullCommand = () => `cld code pull ${code().id}`;
   const menu = (): MenuEntry[] => {
@@ -310,7 +311,7 @@ function ChatMissing(props: { state: CodePageReady; binding: CodeChatBinding; te
       toast(t().chatRestoreFailedTitle, { status: "bad", retry: () => restore(id) });
       return;
     }
-    refreshCurrentPath();
+    void refreshCurrentPath();
   };
   return (
     <p class="cp-problem" data-tone="bad">
