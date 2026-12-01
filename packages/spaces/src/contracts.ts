@@ -1003,7 +1003,9 @@ export const ItemFilterSchema = z.object({
   search: z.string().optional().describe("Search in title and description"),
 
   // Sort options
-  sort: ItemSortSchema.default("deadline").describe("Sort field; urgency is priority, then due date (the board's Overdue column)"),
+  sort: ItemSortSchema.default("deadline").describe(
+    "Sort field. urgency orders by priority (urgent first), then due date, then the manual order, as the board's Overdue column; sortDesc reverses it",
+  ),
   sortDesc: z.boolean().default(false).describe("Sort descending"),
 
   // Grouping
