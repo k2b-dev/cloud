@@ -273,6 +273,16 @@ const FIXTURE_TODO_PLAN = {
     { id: "t5", content: "Tabelle ablegen", status: "pending" as const },
   ],
 };
+/** Gustav's answer that runs in the busy scene: it works through the plan, so the current task turns and the bar fills. */
+const FIXTURE_RUNNING_TURN = {
+  turnId: "turn9",
+  attempt: 1,
+  seq: 99,
+  status: "running" as const,
+  blocks: [],
+  modelId: null,
+  createdAt: FIXTURE_NOW,
+};
 /** The two messages that wait while Gustav works: the person's own, and one an alarm sent. */
 const FIXTURE_QUEUE = [
   {
@@ -452,13 +462,13 @@ const propsOf = (scene: Scene, url: URL) => {
     initialWorkspaceHref: `${url.pathname}${url.search}`,
     initialDetail: open
       ? {
-          conversation: scene.busy ? { ...open, todoPlan: FIXTURE_TODO_PLAN } : open,
+          conversation: scene.busy ? { ...open, runStatus: "running", todoPlan: FIXTURE_TODO_PLAN } : open,
           messages: (state === "worst" ? FIXTURE_WORST_MESSAGES : scene.results ? RESULT_MESSAGES : FIXTURE_MESSAGES).map((entry) => ({
             ...entry,
             conversationId: open.id,
           })),
           hasMoreMessages: false,
-          activeTurn: null,
+          activeTurn: scene.busy ? FIXTURE_RUNNING_TURN : null,
           timeline: [],
         }
       : null,
@@ -765,7 +775,7 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
           json: {
             conversation: {
               ...openChat,
-              ...(scene.busy ? { todoPlan: FIXTURE_TODO_PLAN } : {}),
+              ...(scene.busy ? { runStatus: "running", todoPlan: FIXTURE_TODO_PLAN } : {}),
               draft: { content: [], revision: answered ? 9 : 0, updatedAt: FIXTURE_NOW },
             },
             messages: [
@@ -792,7 +802,7 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
                 : []),
             ],
             hasMoreMessages: false,
-            activeTurn: null,
+            activeTurn: scene.busy && !answered ? FIXTURE_RUNNING_TURN : null,
             timeline: [],
           },
         });
@@ -1113,6 +1123,11 @@ describe("Assistant on v2", () => {
         expect(tops.every((top) => top >= 0)).toBe(true);
         expect(tops[0]! < tops[1]! && tops[1]! < tops[2]!).toBe(true);
         expect(await page.locator(".k2b-chat-tasks__count").textContent()).toBe("2 von 5");
+        // While Gustav works the current task turns and stands out, and the bar fills in Gustav's colour (mockup).
+        const current = page.locator('.k2b-chat-task[data-status="in_progress"]');
+        expect(await current.textContent()).toContain("Belege zählen");
+        expect(Number(await current.evaluate((element) => getComputedStyle(element).fontWeight))).toBeGreaterThanOrEqual(500);
+        expect(await page.locator(".k2b-chat-tasks").getAttribute("data-paused")).toBeNull();
         await settled(page);
         await shoot(page, `${view.name}-chat-busy`);
         // "Alle 2 zeigen" opens every waiting message with its ways out, in order.
