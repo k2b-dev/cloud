@@ -1821,8 +1821,8 @@ export default function KanbanBoard(props: Props) {
                                     {/* A sibling of the link: the line of facts describes it, and the claim beside it is a button. */}
                                     <div data-spaces-kanban-card-footer class="sp-km">
                                       {/* The metadata lies outside the link, so it describes the link: a focused card still says its status,
-                                          deadline, and people. It is one line
-                                          that never wraps: a long tag name gives way first, so every card of a column keeps one height. */}
+                                          deadline, and people. Labels wrap whole, with people on their own row so neither they
+                                          nor the overlay claim button take width from a label. */}
                                       <span id={cardMetaId(id)} class="spaces-kanban-card-facts">
                                         <Show when={urgency()}>
                                           {(word) => (
@@ -1875,8 +1875,7 @@ export default function KanbanBoard(props: Props) {
                                             {t.inactive}
                                           </span>
                                         </Show>
-                                        {/* What gives way stands in one box: the date whole or not at all, then the tag, whose name
-                                            may end in "…"; a part that does not fit whole leaves with its "·". */}
+                                        {/* Date and label wrap as needed; the entire label stays readable. */}
                                         <Show when={when() || firstTag()}>
                                           <span class="spaces-kanban-card-fit">
                                             <Show when={when()}>
@@ -1891,14 +1890,14 @@ export default function KanbanBoard(props: Props) {
                                                   <Show when={item().startsAt && item().endsAt}>
                                                     <i class="ti ti-calendar-event shrink-0 text-xs" aria-hidden="true" />
                                                   </Show>
-                                                  <span class="truncate">{label()}</span>
+                                                  <span>{label()}</span>
                                                 </span>
                                               )}
                                             </Show>
                                             <Show when={firstTag()}>
                                               {(tag) => (
                                                 // The dot carries the colour; the name stays in neutral text, so it reads at AA contrast for
-                                                // every tag colour in both themes. A long name gives way before the people do.
+                                                // every tag colour in both themes. A long name wraps above the people.
                                                 <span
                                                   data-spaces-kanban-card-tag
                                                   class="spaces-kanban-card-fact inline-flex min-w-0 items-center gap-1.5"
@@ -1906,7 +1905,7 @@ export default function KanbanBoard(props: Props) {
                                                   <Tinted color={hexColor(tag().color)}>
                                                     <span class="sp-tagdot" aria-hidden="true" />
                                                   </Tinted>
-                                                  <span class="spaces-kanban-card-meta min-w-0 truncate">{tag().name}</span>
+                                                  <span class="spaces-kanban-card-meta min-w-0">{tag().name}</span>
                                                   <Show when={(item().tags?.length ?? 0) > 1}>
                                                     <span class="spaces-kanban-card-meta shrink-0">+{item().tags!.length - 1}</span>
                                                   </Show>
@@ -1915,21 +1914,21 @@ export default function KanbanBoard(props: Props) {
                                             </Show>
                                           </span>
                                         </Show>
-                                        {/* The people stand at the line's end in their full colour, whoever works on it first (mockup v7,
+                                        {/* The people stand in their own row in full colour, whoever works on it first (mockup v7,
                                             design QA 01.12.); nobody assigned shows as an empty dashed face. The stack's name says who is
                                             on it (k2b-ui gap: a v2 avatar has no ring for the worker). */}
-                                        <Show
-                                          when={(item().assignees?.length ?? 0) > 0 || item().claim}
-                                          fallback={<span class="spaces-kanban-card-nobody" role="img" aria-label={t.nobodyAssigned} />}
-                                        >
-                                          <span class="spaces-kanban-card-people" data-spaces-kanban-card-people>
+                                        <span class="spaces-kanban-card-people" data-spaces-kanban-card-people>
+                                          <Show
+                                            when={(item().assignees?.length ?? 0) > 0 || item().claim}
+                                            fallback={<span class="spaces-kanban-card-nobody" role="img" aria-label={t.nobodyAssigned} />}
+                                          >
                                             <Avatar.Stack
                                               people={cardPeople(item())}
                                               label={itemPeople(item(), t.onIt).join(", ")}
                                               max={2}
                                             />
-                                          </span>
-                                        </Show>
+                                          </Show>
+                                        </span>
                                       </span>
                                     </div>
                                     {/* A card shows no reactions and offers none (mockup v7, design QA 01.12.): the item's detail

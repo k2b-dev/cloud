@@ -141,6 +141,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   gap: 8px;
   padding: 10px 12px 9px;
   border-radius: 10px;
@@ -223,7 +224,7 @@ body.k2b-ui > .sp-kc[aria-hidden="true"] {
     inset: -12px;
   }
 }
-/* "I'm on it" / "Release": a v2 button in `Tools` at the card's bottom-right corner, centred where the line of facts ends */
+/* "I'm on it" / "Release": v2 `Tools` over the bottom-right corner, clear of the people row. */
 .sp-kc .sp-claim {
   position: absolute;
   right: 4px;
@@ -250,7 +251,7 @@ body.k2b-ui > .sp-kc[aria-hidden="true"] {
 .sp-kc.sp-write .sp-klink {
   padding-right: 20px;
 }
-/* the title: two lines reserved, so every card of a board has one height */
+/* The title reserves two lines; metadata can grow below it. */
 .sp-kt {
   margin: 0;
   min-width: 0;
@@ -270,23 +271,19 @@ body.k2b-ui > .sp-kc[aria-hidden="true"] {
   color: var(--k2-n500, var(--k2b-text-muted));
   text-decoration: line-through;
 }
-/* the one quiet line of facts; the people stand at its right edge */
+/* Facts wrap at whole labels. People have their own row, clear of the overlay claim button. */
 .sp-km {
   position: relative;
   z-index: 1;
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 22px;
+  min-height: 22px;
   pointer-events: none;
   flex-wrap: nowrap;
 }
-.sp-kc.sp-write .sp-km {
-  padding-right: 24px;
-}
 @media (any-pointer: coarse) {
-  .sp-kc.sp-write .sp-klink,
-  .sp-kc.sp-write .sp-km {
+  .sp-kc.sp-write .sp-klink {
     padding-right: 32px;
   }
 }
@@ -298,47 +295,30 @@ body.k2b-ui > .sp-kc[aria-hidden="true"] {
   min-width: 0;
   max-width: 100%;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.25rem;
-  overflow: hidden;
-  white-space: nowrap;
+  white-space: normal;
   font-size: 12px;
   line-height: 16px;
   color: var(--k2-n500, var(--k2b-text-muted));
 }
-/* Each part carries the "·" before it in its own box, so a part that leaves takes its separator with it. The date
-   follows any earlier part ("~"): in an automatic column a hidden status name stands between them. */
+/* A date follows earlier facts with "·". The sibling selector skips an automatic column's hidden status name. */
 .spaces-kanban-card-facts > .spaces-kanban-card-fact + .spaces-kanban-card-fact::before,
-.spaces-kanban-card-fact ~ .spaces-kanban-card-fit > .spaces-kanban-card-fact:first-child::before,
-.spaces-kanban-card-fit > .spaces-kanban-card-fact + .spaces-kanban-card-fact::before {
+.spaces-kanban-card-fact ~ .spaces-kanban-card-fit > [data-spaces-kanban-card-when]::before {
   content: "·";
   margin-inline-end: 0.25rem;
 }
-.spaces-kanban-card-facts > :is(.spaces-kanban-card-fact, .spaces-kanban-card-fit) + :not(.spaces-kanban-card-fact, .spaces-kanban-card-fit) {
-  margin-inline-start: 0.25rem;
-}
-/* What gives way stands last before the people, in one row of one line: the date whole or not at all, then the tag,
-   whose name ends in "…" down to 4rem of room. A part that does not fit whole wraps to the row below, which the box
-   hides, and takes its "·" along. The empty first item keeps the row's height. The people never give way. */
+/* The date and tag take the available width. A long label wraps instead of being clipped or hidden. */
 .spaces-kanban-card-fit {
-  display: flex;
-  flex: 0 1 auto;
-  flex-wrap: wrap;
-  align-items: center;
-  min-width: 0;
-  height: 16px;
-  overflow: hidden;
-}
-.spaces-kanban-card-fit::before {
-  content: "";
-  height: 16px;
-}
-.spaces-kanban-card-fit > .spaces-kanban-card-fact + .spaces-kanban-card-fact {
-  margin-inline-start: 0.25rem;
+  display: contents;
 }
 .spaces-kanban-card-fit > [data-spaces-kanban-card-tag] {
-  flex: 1 1 4rem;
-  max-width: max-content;
-  overflow: hidden;
+  flex: 0 1 auto;
+  max-width: 100%;
+  align-items: baseline;
+}
+[data-spaces-kanban-card-tag] > .spaces-kanban-card-meta {
+  overflow-wrap: anywhere;
 }
 /* urgency is v2's quiet state chip (dot and word, Urgent red, High amber); its place keeps it whole */
 [data-spaces-kanban-card-urgency] {
@@ -361,11 +341,9 @@ body.k2b-ui > .sp-kc[aria-hidden="true"] {
 }
 .spaces-kanban-card-people {
   display: flex;
-  flex: none;
-}
-/* the people stand at the line's right edge; this outranks the separator's margin above */
-.sp-km .spaces-kanban-card-facts > :is(.spaces-kanban-card-people, .spaces-kanban-card-nobody) {
-  margin-inline-start: auto;
+  flex: 0 0 100%;
+  align-items: center;
+  min-height: 22px;
 }
 /* nobody assigned: an empty dashed face of the avatars' size */
 .spaces-kanban-card-nobody {

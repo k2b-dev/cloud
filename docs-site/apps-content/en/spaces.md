@@ -394,10 +394,11 @@ Task checklist entries are deliberately small: one completion state and one
 label, without separate assignees, dates, or detail pages. Checklist changes
 also count as task activity.
 
-A Kanban card shows its title and one line of facts: the urgency, the day a task
-is due (without its time; an event keeps its time), a tag, and the people, each
-in their full colour. The grip that drags a card shows under the pointer or while
-the card has the focus; on a touch screen, hold the card itself to drag it. The
+A Kanban card shows its title, urgency, the day a task is due (without its time;
+an event keeps its time), and a tag. Long labels wrap so you can read them in full.
+The people have their own row, each in their full colour. The grip that drags a
+card shows under the pointer or while the card has the focus; on a touch screen,
+hold the card itself to drag it. The
 automatic **Overdue** column lists the most urgent tasks first, then the earliest
 due; **Blocked** keeps the order of the statuses. API clients get the same order
 from `POST /api/spaces/:id/items/filter` with `sort: "urgency"`: priority from

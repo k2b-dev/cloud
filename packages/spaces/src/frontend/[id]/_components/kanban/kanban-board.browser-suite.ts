@@ -2159,7 +2159,7 @@ ${"Keep the stand calm and friendly. ".repeat(8)}`,
     }
   }, 30_000);
 
-  test("cards keep one height whatever their meta, urgency is a word on an untinted card, and an empty column says one sentence", async () => {
+  test("cards keep urgency and people whole, urgency is untinted, and an empty column says one sentence", async () => {
     const tent = { id: "Tag009", spaceId: "Space1", name: "Warehouse", color: "#f59e0b" };
     const mixed = [
       item("Mix01", "Col001", "Order the tents", { deadline: "2026-10-20", deadlineAllDay: true, tags: [tent], assignees: [me] }),
@@ -2196,9 +2196,6 @@ ${"Keep the stand calm and friendly. ".repeat(8)}`,
           const body = done.querySelector(":scope > header ~ div")! as HTMLElement;
           return {
             cards: cards.length,
-            heights: cards.map(
-              (card) => `${card.querySelector("[data-item-id]")!.getAttribute("data-item-id")} ${card.getBoundingClientRect().height}`,
-            ),
             urgentTinted: getComputedStyle(urgent).backgroundColor !== plain,
             urgentSays: urgent.querySelector('[id^="spaces-kanban-card-meta-"]')?.textContent?.includes("Urgent"),
             emptyColumn: { text: body.innerText.trim(), controls: body.querySelectorAll("button, a, [role='button']").length },
@@ -2221,7 +2218,6 @@ ${"Keep the stand calm and friendly. ".repeat(8)}`,
         });
         expect(board).toEqual({
           cards: 5,
-          heights: board.heights.map((entry) => `${entry.split(" ")[0]} ${board.heights[1]!.split(" ")[1]}`),
           urgentTinted: false,
           urgentSays: true,
           emptyColumn: { text: "No items", controls: 0 },
@@ -2235,9 +2231,8 @@ ${"Keep the stand calm and friendly. ".repeat(8)}`,
     }
   }, 30_000);
 
-  // A crowded meta line leaves out what does not fit, whole: no "·" before nothing, no date cut to "Th…". Only the tag
-  // name may end in "…", and then it keeps a few letters; the people always stand whole.
-  test("a crowded meta line drops whole parts and leaves no separator hanging", async () => {
+  // Crowded metadata wraps: dates, labels and people remain visible and whole.
+  test("crowded metadata wraps without clipping labels, dates or people", async () => {
     const escalation = { id: "Tag011", spaceId: "Space1", name: "Partner escalation for the northern region", color: "#6366f1" };
     const backlog = { id: "Tag012", spaceId: "Space1", name: "Backlog", color: "#64748b" };
     const people = [me, kim, { ...kim, id: "55555555-5555-4555-8555-555555555555", displayName: "Mia Example" }];
@@ -2282,9 +2277,7 @@ ${"Keep the stand calm and friendly. ".repeat(8)}`,
             const found: string[] = [];
             for (const fact of card.querySelectorAll<HTMLElement>(".spaces-kanban-card-fact")) {
               const box = fact.getBoundingClientRect();
-              // A part on the hidden row of the box of what gives way is not shown.
-              const fit = fact.closest(".spaces-kanban-card-fit")?.getBoundingClientRect();
-              if (!shown(box) || (fit && box.top >= fit.bottom - 0.5)) continue;
+              if (!shown(box)) found.push(`${id} fact hidden`);
               const what =
                 fact.dataset.spacesKanbanCardWhen !== undefined ? "date" : fact.dataset.spacesKanbanCardTag !== undefined ? "tag" : "fact";
               if (box.right > line.right + 0.5 || box.bottom > line.bottom + 0.5) found.push(`${id} ${what} cut by the line`);
@@ -2294,6 +2287,8 @@ ${"Keep the stand calm and friendly. ".repeat(8)}`,
                 ? fact.querySelector<HTMLElement>(".truncate, .spaces-kanban-card-meta")
                 : null;
               if (name && name.getBoundingClientRect().width < 24) found.push(`${id} tag shrunk to its separator`);
+              if (name && (name.scrollWidth > name.clientWidth || getComputedStyle(name).textOverflow === "ellipsis"))
+                found.push(`${id} tag clipped`);
             }
             for (const face of card.querySelectorAll('[id^="spaces-kanban-card-meta-"] [data-k2-part="Avatar"]'))
               if (face.getBoundingClientRect().right > line.right + 0.5) found.push(`${id} face cut`);
@@ -2611,9 +2606,9 @@ const reactionScenario = (canWrite = true): Scenario => ({
         deadline: "2026-10-16",
         deadlineAllDay: true,
         assignees: [me, kim],
-        // A tag fills the line now that the status of an automatic column is read out but not shown (mockup v6).
+        // The automatic column's status is read out but not shown beside the date and tag.
         tags: [{ id: "Tag020", spaceId: "Space1", name: "Main stage and sound", color: "#f59e0b" }],
-        // And a reaction: the count chip shares the one line with the long date, the tag and two people.
+        // Reactions remain in the item data, while the card shows none.
         reactions: cardReactions.slice(0, 2),
       }),
     ]),
@@ -2629,10 +2624,59 @@ const cardBoxes = (page: Page) =>
     }),
   );
 
-// The approved board (mockup v7, frame "kanban", and the design QA of 01.12.): a card is two title lines and ONE line of
-// facts that never wraps – urgency, the due day and a tag give way first, the people stand at its right edge. A card
-// shows no reactions: the item's detail shows and toggles them.
+// Two title lines, readable facts that may wrap, and people clear of the overlay claim. Reactions stay in the detail.
 describePart("cards", "Spaces Kanban cards", () => {
+  test("a crowded phone column keeps its people inside their cards", async () => {
+    const scenario = reactionScenario();
+    const column = scenario.buckets![1]!;
+    const full = column.items[0]!;
+    column.items = Array.from({ length: 8 }, (_, index) => ({ ...full, id: `Crowd${index}` }));
+    column.total = column.items.length;
+    const page = await open({ width: 390, height: 500, touch: true }, scenario);
+    try {
+      const outside = await page.locator("article").evaluateAll((cards) =>
+        cards.flatMap((card) => {
+          const box = card.getBoundingClientRect();
+          return [...card.querySelectorAll("[data-k2-part='Avatar'], .spaces-kanban-card-nobody")]
+            .filter((face) => face.getBoundingClientRect().bottom > box.bottom)
+            .map(() => card.querySelector("[data-item-id]")!.getAttribute("data-item-id"));
+        }),
+      );
+      expect(outside).toEqual([]);
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
+  for (const width of [1440, 390])
+    test(`${width}: long meta labels stay whole before and after the claim appears`, async () => {
+      const scenario = reactionScenario();
+      const name = "Warehouse purchasing and northern region logistics";
+      for (const column of scenario.buckets ?? [])
+        for (const task of column.items)
+          if (task.id === "ReactFull") task.tags = [{ id: "Tag020", spaceId: "Space1", name, color: "#f59e0b" }];
+      const page = await open({ width, height: 900, touch: width === 390 }, scenario);
+      try {
+        const card = reactionCard(page, "ReactFull");
+        const label = card.locator("[data-spaces-kanban-card-tag] .spaces-kanban-card-meta").first();
+        await settled(page);
+        const before = await cardBoxes(page);
+        const labelState = () =>
+          label.evaluate((element) => ({
+            text: element.textContent,
+            clipped: element.scrollWidth > element.clientWidth,
+            ellipsis: getComputedStyle(element).textOverflow === "ellipsis",
+          }));
+        expect(await labelState()).toEqual({ text: name, clipped: false, ellipsis: false });
+        await card.locator("a[data-spaces-kanban-card]").focus();
+        await settled(page);
+        expect(await labelState()).toEqual({ text: name, clipped: false, ellipsis: false });
+        expect(await cardBoxes(page)).toEqual(before);
+      } finally {
+        await page.context().close();
+      }
+    }, 30_000);
+
   test("a card shows no reactions, also when its item has some, and offers none", async () => {
     const page = await open(desktop, reactionScenario());
     try {
@@ -2664,16 +2708,15 @@ describePart("cards", "Spaces Kanban cards", () => {
       }
     }, 30_000);
 
-  test("one line of facts: a long date, a tag and two people keep the card one height", async () => {
+  test("a date and long label may grow the card while the people stay in their own row", async () => {
     const page = await open(desktop, reactionScenario());
     try {
       await settled(page);
       const full = reactionCard(page, "ReactFull");
       const plain = reactionCard(page, "React03");
-      // The footer is one line of 22 px (mockup v6): nothing wrapped to a second row.
       const footer = await full.locator("[data-spaces-kanban-card-footer]").evaluate((element) => element.getBoundingClientRect().height);
-      expect(footer).toBe(22);
-      expect((await full.boundingBox())!.height).toBe((await plain.boundingBox())!.height);
+      expect(footer).toBeGreaterThan(22);
+      expect((await full.boundingBox())!.height).toBeGreaterThan((await plain.boundingBox())!.height);
     } finally {
       await page.context().close();
     }
