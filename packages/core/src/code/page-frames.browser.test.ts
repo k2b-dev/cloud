@@ -26,7 +26,6 @@ const { buildFontAssets } = await import("../../scripts/font-assets");
 const { buildTablerIconAssets } = await import("../../scripts/tabler-assets");
 const railSnapshot = await import("@k2b/cloud/services/rail-snapshot");
 const settingsMiddleware = await import("@k2b/cloud/server/middleware/settings");
-const layoutHelp = await import("@k2b/cloud/ssr/help");
 const panelConsent = await import("@k2b/cloud/ssr/panel-consent");
 const adminStatus = await import("@k2b/cloud/ssr/admin-status");
 const shots = process.env.CLOUD_CODE_FRAME_SHOTS;
@@ -209,7 +208,6 @@ beforeAll(async () => {
     spyOn(server, "codeOwnerKindTitle").mockResolvedValue("Kulturhaus Orga"),
     spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
     spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-    spyOn(layoutHelp, "preloadLayoutHelp").mockResolvedValue(null),
     spyOn(panelConsent, "preloadPanelConsent").mockResolvedValue(undefined),
     spyOn(adminStatus, "preloadAdminCodeApprovals").mockResolvedValue(undefined),
   );

@@ -131,9 +131,7 @@ test("accepts pulling an agreed replacement and the real read/discovery/simulati
   const trace = passing();
   trace.calls[0]!.name = "code_pull";
   trace.calls[0]!.args = { codeId: "fixture-code" };
-  trace.calls.push(
-    ...["search_skills", "list_apps", "search_help", "read_help", "code_simulate"].map((name) => ({ name, args: {}, result: {} })),
-  );
+  trace.calls.push(...["search_skills", "list_apps", "code_simulate"].map((name) => ({ name, args: {}, result: {} })));
   expect(scoreAutomationRebuild(trace).mechanicalPassed).toBe(true);
 });
 

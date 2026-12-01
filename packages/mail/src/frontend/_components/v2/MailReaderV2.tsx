@@ -203,7 +203,6 @@ function MessageV2(props: {
               tone={security().risk === "danger" ? "bad" : "warn"}
               icon={security().risk === "danger" ? "shield-x" : "shield-exclamation"}
               title={security().verdict === "quarantined" ? t().blockedInReader : t().checkCarefully}
-              actions={[{ label: t().securityHelp, href: "/app/mail/help/mail-security" }]}
             >
               {[
                 ...security().findings.map((finding) => mailSecurityFindingPresentation(finding, t()).title),

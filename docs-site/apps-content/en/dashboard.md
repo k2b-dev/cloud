@@ -56,10 +56,9 @@ Dashboard is a summary surface, not a second editor for application data. Open
 the owning application to change the underlying resource or diagnose a failed
 card.
 
-## Find detailed product help
+## Related developer documentation
 
-Open **Help** inside Dashboard for customization, missing widgets, unavailable
-shortcuts, and settings that appear out of date. Developers can read
+Developers can read
 [Dashboard widgets](/en/docs/platform/dashboard-widgets) and
 [Resource authorization](/en/docs/identity/authorization) for the contracts
 applications use to contribute safe summaries.

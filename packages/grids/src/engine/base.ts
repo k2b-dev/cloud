@@ -1,8 +1,10 @@
 import { Database } from "bun:sqlite";
 import {
+  AUDIT_ID,
   bootstrap,
   importChecks,
   metaTables,
+  retiredGuard,
   scaled,
   schemaGuard,
   searchDdl,
@@ -67,11 +69,13 @@ export class GridsBase {
   /** Open an existing base: its schema is read from the file and checked like any schema from outside. */
   static async open(store: BaseStore, clock: () => string) {
     const [row] = await store.query(
-      "SELECT value, EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'grids_context_schema') AS guarded FROM grids_meta WHERE key = 'schema'",
+      "SELECT value, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name IN ('grids_context_schema', 'grids_context_retired')) = 2 AS guarded, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'retired') AS retired FROM grids_meta WHERE key = 'schema'",
     );
     if (!row) throw new GridsDbError("not a Grids base", "not_found");
-    // A base made before the schema guard existed gets it before its first write.
-    if (!row.guarded) await store.transaction([{ sql: schemaGuard("IF NOT EXISTS ") }]);
+    // A retired generation is a backup now, or a restore that stopped before the switch: the caller looks again.
+    if (row.retired) throw new GridsDbError("the base moved to another generation", "moved");
+    // A base made before the guards existed gets them before its first write.
+    if (!row.guarded) await store.transaction([{ sql: schemaGuard("IF NOT EXISTS ") }, { sql: retiredGuard("IF NOT EXISTS ") }]);
     return new GridsBase(store, parseSchema(JSON.parse(String(row.value))), clock);
   }
 
@@ -506,7 +510,7 @@ function changeStatements(base: GridsBase, step: ChangeType, nextSchema: BaseSch
     { sql: `ALTER TABLE ${T} ADD COLUMN ${tmp} INTEGER${min}` },
     { sql: `UPDATE ${T} SET ${tmp} = CASE WHEN ${conv.ok} THEN ${conv.value} END, revision = revision + 1 WHERE ${field} IS NOT NULL` },
     {
-      sql: `INSERT INTO grids_audit (at, actor, table_name, row_id, op, before, after) SELECT ${NOW}, ${ACTOR}, ?, id, 'update', json_object(?, ${field}), json_object(?, ${tmp}) FROM ${T} WHERE ${field} IS NOT NULL`,
+      sql: `INSERT INTO grids_audit (id, at, actor, table_name, row_id, op, before, after) SELECT (${AUDIT_ID} - 1 + row_number() OVER (ORDER BY id)), ${NOW}, ${ACTOR}, ?, id, 'update', json_object(?, ${field}), json_object(?, ${tmp}) FROM ${T} WHERE ${field} IS NOT NULL`,
       params: [step.table, step.field, step.field],
     },
     { sql: `ALTER TABLE ${T} DROP COLUMN ${field}` },

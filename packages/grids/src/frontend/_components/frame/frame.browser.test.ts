@@ -1022,3 +1022,136 @@ describe("the sidebar of a base with 1,000 tables stays bounded", () => {
     }
   }, 60_000);
 });
+
+describe("the home of a base with 1,000 tables stays bounded", () => {
+  const places = (tab: Page) => tab.locator(`${PLACE_ROWS}:not(.gp-more)`);
+  const more = (tab: Page) => tab.locator("[data-k2-canvas] .gp-more").getByRole("button");
+  /** The elements of the home's body and of the whole page, and when the page's document was ready. */
+  const size = (tab: Page) =>
+    tab.evaluate(() => ({
+      body: document.querySelector(".gp-home")?.querySelectorAll("*").length ?? 0,
+      page: document.querySelectorAll("*").length,
+      ready: Math.round((performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming).domContentLoadedEventEnd),
+    }));
+  /**
+   * Scrolls the home as the reader's wheel does: `to` is the part of its scroll range. The drawing of a Canvas that
+   * fills its pane scrolls itself; it returns how far the column heads stand below the top of the scroll area.
+   */
+  const scrollHome = (tab: Page, to: number) =>
+    tab.evaluate((to) => {
+      const home = document.querySelector<HTMLElement>(".gp-home");
+      if (!home || home.scrollHeight <= home.clientHeight) throw new Error("the home does not scroll");
+      home.scrollTop = (home.scrollHeight - home.clientHeight) * to;
+      return Math.round((home.querySelector("thead th")?.getBoundingClientRect().top ?? -1) - home.getBoundingClientRect().top);
+    }, to);
+  const focusedPlace = (tab: Page) =>
+    tab.evaluate(() => (document.activeElement?.closest("[data-k2-canvas]") ? document.activeElement.textContent?.trim() : null));
+
+  test("each group shows the sidebar's 12 places and a quiet “N weitere”; the body holds a few hundred elements", async () => {
+    for (const view of [wide, narrow, phone]) {
+      const { context, tab, errors } = await open(view, "/app/grids/Bas001", "huge");
+      try {
+        // the group's head still counts every place it holds
+        const tables = tab.locator("[data-k2-canvas] tbody[data-group=table]");
+        expect((await tables.locator("tr.gp-grp").textContent())?.trim()).toBe("Tabellen1.000");
+        expect(await tables.locator(`tr:not(.gp-grp, .gp-more)`).count()).toBe(12);
+        expect((await places(tab).nth(11).locator(".gp-open").textContent())?.trim()).toBe("Tabelle 12");
+        expect(await more(tab).textContent()).toBe("988 weitere");
+        expect(await tab.locator("[data-k2-canvas] .gp-more").textContent()).toBe("988 weitereDie nächsten 100 zeigen");
+        // the body held 14,498 elements with every table (1,000 tables, 29.11.); bounded it holds about 300
+        const numbers = await size(tab);
+        console.info(`grids home huge ${view.name}: ${JSON.stringify(numbers)}`);
+        expect(numbers.body).toBeGreaterThan(0);
+        expect(numbers.body).toBeLessThan(400);
+        expect(numbers.page).toBeLessThan(1_000);
+        if (view === wide) await shoot(tab, "grids-home-huge-light-1440");
+        if (view === phone) {
+          await shoot(tab, "grids-home-huge-light-390");
+          // the phone row of "N weitere", in the middle of the view as the reader scrolls to it
+          await more(tab).evaluate((element) => element.scrollIntoView({ block: "center" }));
+          await shoot(tab, "grids-home-huge-more-light-390");
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 90_000);
+
+  test("“N weitere” shows the next 100 in place, each step bounded; after the last page the end shows the last place", async () => {
+    const { context, tab, errors } = await open(wide, "/app/grids/Bas001", "huge");
+    try {
+      const address = tab.url();
+      const before = (await size(tab)).body;
+      await more(tab).click();
+      await more(tab).filter({ hasText: "888 weitere" }).waitFor();
+      expect(await tab.locator("[data-k2-canvas] tbody[data-group=table] tr:not(.gp-grp, .gp-more)").count()).toBe(112);
+      // one step adds 100 rows, never the whole group: 16 elements a row (1,600 on 29.11.)
+      const step = (await size(tab)).body - before;
+      expect(step).toBeGreaterThan(0);
+      expect(step).toBeLessThanOrEqual(100 * 18);
+      // no new address and no request: the catalog the page holds lists every table
+      expect(tab.url()).toBe(address);
+      // in the middle the head has scrolled away and the column heads stay at the top
+      expect(await scrollHome(tab, 0.5)).toBe(0);
+      await shoot(tab, "grids-home-huge-middle-light-1440");
+      // page by page to the end: the last page shows the 88 that are left, and the row of "N weitere" goes
+      for (let rest = 888; rest > 0; rest -= 100) {
+        await more(tab)
+          .filter({ hasText: `${rest} weitere` })
+          .click();
+        if (rest <= 100) await more(tab).waitFor({ state: "detached" });
+      }
+      expect(await tab.locator("[data-k2-canvas] tbody[data-group=table] tr:not(.gp-grp)").count()).toBe(1000);
+      await scrollHome(tab, 1);
+      const last = tab.locator("[data-k2-canvas] tbody[data-group=table] tr:not(.gp-grp)").last();
+      expect((await last.locator(".gp-open").textContent())?.trim()).toBe("Tabelle 1000");
+      // "Auswertung" follows the tables: the last table is in view above it, or the view ends with it
+      const [box, height] = [await last.boundingBox(), wide.height];
+      expect(box).not.toBeNull();
+      expect((box?.y ?? -1) >= 0 && (box?.y ?? height) + (box?.height ?? 0) <= height).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 90_000);
+
+  test("the keyboard walks the 12 places to “988 weitere”; Enter shows the next page and the walk goes on from Tabelle 13", async () => {
+    const { context, tab, errors } = await open(wide, "/app/grids/Bas001", "huge");
+    try {
+      await places(tab).first().locator(".gp-open").focus();
+      const order = [await focusedPlace(tab)];
+      for (let step = 0; step < 12; step++) {
+        await tab.keyboard.press("Tab");
+        order.push(await focusedPlace(tab));
+      }
+      expect(order).toEqual([...Array.from({ length: 12 }, (_, index) => `Tabelle ${index + 1}`), "988 weitere"]);
+      await tab.keyboard.press("Enter");
+      await more(tab).filter({ hasText: "888 weitere" }).waitFor();
+      expect(await focusedPlace(tab)).toBe("Tabelle 13");
+      await tab.keyboard.press("Tab");
+      expect(await focusedPlace(tab)).toBe("Tabelle 14");
+      // Enter opens the place the keyboard reached
+      await tab.keyboard.press("Enter");
+      await tab.waitForURL(/\/app\/grids\/Bas001\/table\/T00013$/);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("the bounded body passes axe at 1440, 1024 and 390 px, also with a page more", async () => {
+    for (const view of [wide, narrow, phone]) {
+      const { context, tab, errors } = await open(view, "/app/grids/Bas001", "huge");
+      try {
+        expect(await axeViolations(tab)).toEqual([]);
+        await more(tab).click();
+        await more(tab).filter({ hasText: "888 weitere" }).waitFor();
+        expect(await axeViolations(tab)).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 120_000);
+});

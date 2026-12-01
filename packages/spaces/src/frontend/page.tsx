@@ -7,7 +7,6 @@ import { spacesService } from "@/service";
 import { loadOverviewWork, loadSpacesSidebar } from "@/service/overview";
 import { listReachableSpaceIds } from "@/service/reach";
 import { ssr } from "../config";
-import { spacesPageHelp } from "../help";
 import { parseLastSpaceId } from "./[id]/_components/settings/SpaceSettingsStore";
 import { spaceMessages } from "./[id]/messages";
 import { overviewMessages } from "./overview-messages";
@@ -61,13 +60,7 @@ export default ssr<AuthContext>(async (c) => {
   }
 
   return () => (
-    <Layout
-      c={c}
-      fullWidth
-      ui="v2"
-      help={spacesPageHelp.overview}
-      title={[{ title: spaceMessages.resolve([getLocale(c)]).t.start, href: "/" }, { title: "Spaces" }]}
-    >
+    <Layout c={c} fullWidth ui="v2" title={[{ title: spaceMessages.resolve([getLocale(c)]).t.start, href: "/" }, { title: "Spaces" }]}>
       <SpacesOverview
         spaces={sidebar.spaces}
         initialView={view}

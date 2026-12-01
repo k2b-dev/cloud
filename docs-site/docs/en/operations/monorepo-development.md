@@ -461,7 +461,7 @@ see [What CI runs](/en/docs/contributing/testing#what-ci-runs).
 `bun run check` runs the repository rules under `scripts/checks/` (dependencies,
 import boundaries, package cycles, service API contracts, localization,
 capability presentation, CSS architecture, access editor mounting
-(`access-editor-mounts`), the application set, Help writing,
+(`access-editor-mounts`), the application set,
 formatting) and every package typecheck.
 A new rule is one module under `scripts/checks/`.
 

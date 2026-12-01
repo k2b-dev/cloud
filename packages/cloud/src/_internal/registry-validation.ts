@@ -192,17 +192,6 @@ export const validateAppRegistryEntry = (value: unknown): string | null => {
     (!isRecord(value.skills) || !isString(value.skills.manifestHash) || !/^[a-f0-9]{64}$/.test(value.skills.manifestHash))
   )
     return invalid("skills", "a valid app skill manifest hash");
-  if (
-    value.help !== undefined &&
-    (!isRecord(value.help) ||
-      !isString(value.help.manifestHash) ||
-      !isString(value.help.baseLocale) ||
-      !isString(value.help.pageBase) ||
-      !value.help.pageBase.startsWith("/"))
-  ) {
-    return invalid("help", "a valid Help reference");
-  }
-
   if (value.openapi !== undefined && !isString(value.openapi)) return invalid("openapi", "a string");
   return null;
 };

@@ -22,6 +22,11 @@ const failure = (response: { status: number }, words: FailureWords) =>
 
 /** The calls the pages of a base make in the browser; the server pages read the services directly. */
 export const basesApi = {
+  read: async (id: string, words: FailureWords, opts: { since?: string; signal?: AbortSignal } = {}) => {
+    const response = await client[":id"].$get({ param: { id }, query: { since: opts.since } }, { init: { signal: opts.signal } });
+    if (!response.ok) throw failure(response, words);
+    return response.json();
+  },
   create: async (name: string, words: FailureWords) => {
     const response = await client.index.$post({ json: { name } });
     if (!response.ok) throw failure(response, words);

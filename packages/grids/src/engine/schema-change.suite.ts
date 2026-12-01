@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { GridsBase } from "./base";
+import { applyChange, GridsBase } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import type { BaseSchema, Field, Table } from "./model";
-import { applySchema, previewSchema, schemaVersions } from "./schema-change";
+import { applySchema, continueAuditAfter, previewSchema, retire, schemaVersions, unretire } from "./schema-change";
 import { GridsDbError, type Host } from "./store";
 
 const code = async (p: Promise<unknown>) =>
@@ -185,6 +185,62 @@ export function schemaChangeSuite(host: Host) {
       expect(await code(base.insert(anna, "visit", { at: "2026-11-30" }))).toBe("check");
       expect(await code(base.insert(anna, "visit", { at: "2026-11-30T09:15:00+01:00" }))).toBe("check");
       expect((await base.get("visit", await base.insert(anna, "visit", { done: false })))!.done).toBe(false);
+    });
+
+    test("audit changes continue above a restore floor, including a multi-row type conversion", async () => {
+      const base = await empty();
+      const table: Table = { name: "meter", label: "Meter", fields: [{ name: "value", type: "text" }], rules: {} };
+      await apply(base, withTables(base.schema.version, table));
+      await base.insert(anna, "meter", { value: "12" });
+      await base.insert(anna, "meter", { value: "34" });
+      await continueAuditAfter(base.store, 50);
+      await base.insert(anna, "meter", { value: "56" });
+      await continueAuditAfter(base.store, 100);
+      await apply(base, withTables(base.schema.version, withFields(table, [{ name: "value", type: "integer" }])));
+      expect((await base.store.query("SELECT id FROM grids_audit ORDER BY id")).map((row) => row.id)).toEqual([1, 2, 51, 101, 102, 103]);
+    });
+
+    test("audit changes continue above a restore floor when the direct conversion writes first", async () => {
+      const base = await empty();
+      await apply(
+        base,
+        withTables(base.schema.version, { name: "meter", label: "Meter", fields: [{ name: "value", type: "text" }], rules: {} }),
+      );
+      await base.insert(anna, "meter", { value: "12" });
+      await base.insert(anna, "meter", { value: "34" });
+      await continueAuditAfter(base.store, 50);
+      await applyChange(
+        base,
+        anna,
+        { op: "change_type", table: "meter", field: "value", to: { name: "value", type: "integer" } },
+        {
+          backupName: "pre_floor",
+        },
+      );
+      expect((await base.store.query("SELECT id FROM grids_audit ORDER BY id")).map((row) => row.id)).toEqual([1, 2, 51, 52]);
+    });
+
+    test("a retired generation refuses every write and does not open; only its own restore or the lock holder lets it go", async () => {
+      const { base, mia } = await seeded();
+      expect(await retire(base.store, "r1")).toBe(true);
+      expect(await retire(base.store, "r2")).toBe(false);
+      expect(await code(base.insert(anna, "customer", { name: "Ida" }))).toBe("restoring");
+      expect(await code(base.update(anna, "customer", mia, { tier: "b" }))).toBe("restoring");
+      expect(
+        await code(
+          apply(base, withTables(base.schema.version, withFields(customers, [...customers.fields, { name: "x", type: "text" }]), orders)),
+        ),
+      ).toBe("restoring");
+      expect((await base.get("customer", mia))!.tier).toBe("a");
+      expect(await code(GridsBase.open(base.store, frozenClock()))).toBe("moved");
+      // Another restore's token lets nothing go; the own one, or no token (the lock holder's recovery), does.
+      await unretire(base.store, "r2");
+      expect(await code(base.insert(anna, "customer", { name: "Ida" }))).toBe("restoring");
+      await unretire(base.store, "r1");
+      expect(await code(base.insert(anna, "customer", { name: "Ida" }))).toBe("ok");
+      await retire(base.store, "r3");
+      await unretire(base.store);
+      expect(await code(base.insert(anna, "customer", { name: "Ole" }))).toBe("ok");
     });
 
     test("a number keeps its places: changing them would read every stored value wrongly, so it is refused", async () => {
