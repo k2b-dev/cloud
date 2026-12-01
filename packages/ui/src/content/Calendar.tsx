@@ -283,6 +283,8 @@ export type CalendarProps<V extends string = never> = {
   selectedDate?: Date | string;
   selectedEventId?: string;
   dayBadges?: Record<string, CalendarDayBadge>;
+  /** Entries the host did not send, keyed by `YYYY-MM-DD`; month overflow counts include positive integers only. */
+  omittedByDay?: Record<string, number>;
   // Methods, not function properties: props for custom views stay assignable to the plain props the overloads expose.
   getViewHref?(view: CalendarView | V): string;
   getDateHref?(date: Date, view: CalendarView | V): string;
@@ -1296,10 +1298,11 @@ const MonthPickerView = (props: {
                   const previewForDay = preview && calendar.formatDateKey(preview.start, dateConfig()) === dayKey ? preview : null;
                   const candidates = previewForDay ? events.filter((event) => event.id !== previewForDay.id) : events;
                   const visibleLimit = previewForDay ? 2 : 3;
+                  const omitted = props.owner.omittedByDay?.[dayKey] ?? 0;
                   return {
                     preview: previewForDay,
                     visibleEvents: candidates.slice(0, visibleLimit),
-                    hiddenCount: Math.max(0, candidates.length - visibleLimit),
+                    hiddenCount: Math.max(0, candidates.length - visibleLimit) + (Number.isInteger(omitted) && omitted > 0 ? omitted : 0),
                   };
                 });
                 return (
@@ -2611,7 +2614,12 @@ const MonthView = (props: {
         items().map((item) => ({ item, firstKey: item.firstKey, lastKey: item.lastKey, bar: item.bar })),
       ),
     );
-    const plan = createMemo(() => planMonthWeek(layout()));
+    const plan = createMemo(() =>
+      planMonthWeek(
+        layout(),
+        week().map(({ key }) => props.owner.omittedByDay?.[key] ?? 0),
+      ),
+    );
     const weekHref = () => viewHref(week()[0]!.key, "week");
     const weekNumber = () => zonedWeekNumber(week()[0]!.day, dateConfig());
     return (
