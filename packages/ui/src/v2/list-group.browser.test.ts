@@ -7,8 +7,9 @@ import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-list-group.client";
 import { measureV2Layout } from "./testing";
 
-// Groups inside one list (ListGroup, test/v2-list-group.client.tsx): a small quiet label with its count over its
-// rows, a quiet line under it; the line of the row before a group is not in sight, so no two lines meet.
+// Groups inside one list (ListGroup, test/v2-list-group.client.tsx), the rhythm's second step: a head in the row's
+// type with its count quiet beside it, the clear line and 16 px of air above it (a row's line is the quiet one), no
+// line under it; the quiet line of the row before a group is not in sight, so no two lines meet.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
@@ -42,7 +43,7 @@ const withPage = async (width: number, run: (page: Page) => Promise<void>) => {
 };
 
 for (const width of [1440, 1024, 390])
-  test(`${width} px: a quiet label with its count over each group, one line under it, none above`, async () => {
+  test(`${width} px: each group head stands under the clear line with more air than a row, none under it`, async () => {
     await withPage(width, async (page) => {
       const list = page.getByRole("list", { name: "Aktivität" });
       // the labels are entries of the list, with their count
@@ -63,14 +64,28 @@ for (const width of [1440, 1024, 390])
         // the row's own line is not in sight: it draws none, or the label stands on its last pixel
         const atLine = document.elementFromPoint(row.left + 40, row.bottom - 0.5);
         const noLine = getComputedStyle(before).borderBottomWidth === "0px";
+        const rowStyle = getComputedStyle(document.querySelector(".k2-row")!);
+        const second = getComputedStyle(groups[1]!);
         return {
           type: `${style.fontSize} ${style.fontWeight}`,
-          quiet: style.color !== getComputedStyle(document.querySelector(".k2-row")!).color,
+          countQuiet: getComputedStyle(groups[0]!.querySelector(".k2-list-group-count")!).color !== rowStyle.color,
+          above: groups.map((group) => getComputedStyle(group).borderTopWidth),
           under: groups.map((group) => getComputedStyle(group).borderBottomWidth),
+          // the clear line, not the row's quiet one, and more air than a row
+          clearer: second.borderTopColor !== rowStyle.borderBottomColor,
+          air: `${second.paddingTop} > ${rowStyle.paddingTop}`,
           rowLineHidden: noLine || atLine === groups[1] || groups[1]!.contains(atLine),
         };
       });
-      expect(found).toEqual({ type: "12px 600", quiet: true, under: ["1px", "1px"], rowLineHidden: true });
+      expect(found).toEqual({
+        type: "13px 600",
+        countQuiet: true,
+        above: ["0px", "1px"],
+        under: ["0px", "0px"],
+        clearer: true,
+        air: "16px > 8px",
+        rowLineHidden: true,
+      });
       expect((await measureV2Layout(page)).problems).toEqual([]);
     });
   }, 20_000);
