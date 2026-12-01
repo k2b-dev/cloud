@@ -223,17 +223,26 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
     const item = shown();
     return item && item.ref.type !== "cloud.command" ? item : undefined;
   };
-  /** A row's date as the mockup shows it: today's time, "gestern", a weekday, then "12.11." (with the year before this one). */
+  /** A day as "2026-11-12" in a time zone, to compare days. */
+  const dayIn = (at: Date, timeZone: string) =>
+    new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
+  /** A row's date as the mockup shows it: today's time, "Gestern", then "12.11." (with the year before this one). */
   const dateOf = (item: SearchItem) => {
     const entry = rowDate(item);
     if (!entry) return undefined;
-    const context = { locale: s.locale(), timeZone: entry.format === "date" ? zoneFor(entry) : localTimeZone() };
-    const relative = entry.format === "date" ? undefined : dates.formatDateRelative(entry.value, context);
-    if (relative && relative !== dates.formatDate(entry.value, context)) return relative;
-    const thisYear = (value: Date) => new Intl.DateTimeFormat("en", { year: "numeric", timeZone: context.timeZone }).format(value);
-    return thisYear(new Date(entry.value)) === thisYear(new Date())
-      ? new Intl.DateTimeFormat(s.locale(), { day: "2-digit", month: "2-digit", timeZone: context.timeZone }).format(new Date(entry.value))
-      : dates.formatDate(entry.value, { ...context, style: "numeric" });
+    const timeZone = entry.format === "date" ? zoneFor(entry) : localTimeZone();
+    const at = new Date(entry.value);
+    const now = new Date();
+    if (entry.format !== "date" && dayIn(at, timeZone) === dayIn(now, timeZone))
+      return new Intl.DateTimeFormat(s.locale(), { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at);
+    if (entry.format !== "date" && dayIn(at, timeZone) === dayIn(new Date(now.getTime() - 86_400_000), timeZone)) {
+      const yesterday = new Intl.RelativeTimeFormat(s.locale(), { numeric: "auto" }).format(-1, "day");
+      return `${yesterday.charAt(0).toLocaleUpperCase(s.locale())}${yesterday.slice(1)}`;
+    }
+    const year = (value: Date) => new Intl.DateTimeFormat("en", { year: "numeric", timeZone }).format(value);
+    return year(at) === year(now)
+      ? new Intl.DateTimeFormat(s.locale(), { day: "2-digit", month: "2-digit", timeZone }).format(at)
+      : dates.formatDate(entry.value, { locale: s.locale(), timeZone, style: "numeric" });
   };
 
   // ── the hit's Actions: run as the person through the normal Action pipeline; a policy that asks shows Cloud's

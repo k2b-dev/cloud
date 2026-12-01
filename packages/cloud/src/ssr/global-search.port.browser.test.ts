@@ -231,6 +231,8 @@ describe("global search v2 (mockup port)", () => {
         expect(await port(page).locator(".gs-gh").allTextContents()).toEqual(["Mail2", "Dateien2", "Grids1", "Gustav1"]);
         // the query's words are marked in titles and context
         expect(await rows(page).first().locator("mark").allTextContents()).toContain("2026-118");
+        // today's hits by their time, older ones by their date, never by a weekday (Sunday, 29.11.)
+        expect(await rows(page).locator(".gs-dt").allTextContents()).toEqual(["09:14", "12.11.", "12.11.", "09.11.", "12.11.", "27.11."]);
         // the type chips count the rows on screen; apps without a row are disabled
         const chips = port(page).locator(".gs-fl .gs-chip");
         expect(await chips.allTextContents()).toEqual(["Alle", "Mail 2", "Dateien 2", "Grids 1", "Chats 1", "Notizen 0", "Aufgaben 0"]);
@@ -414,7 +416,8 @@ describe("global search v2 (mockup port)", () => {
       const chips = port(page).locator(".gs-fl .gs-chip");
       expect(await chips.allTextContents()).toEqual(["Alle 4", "Buchhaltung 2", "Info 1", "Werkstatt 1"]);
       expect(await chips.first().getAttribute("aria-pressed")).toBe("true");
-      // the preview head says where the mail lives
+      // yesterday's mail says so, as the mockup does
+      expect(await rows(page).locator(".gs-dt").allTextContents()).toContain("Gestern");
       // the preview head says what and where the mail is and when it came, as the mockup does
       expect(await port(page).locator(".gs-pvh .gs-k").textContent()).toBe("Mail · Nachricht in Buchhaltung · Heute, 09:14");
       await shoot(page, "scenario-2-mailbox-1440");
