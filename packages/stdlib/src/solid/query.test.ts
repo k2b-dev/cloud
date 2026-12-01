@@ -693,6 +693,55 @@ const defineBrowserQueryTests = () => {
       dispose();
     });
 
+    it("fails a loaded page that repeats its cursor instead of loading it again", async () => {
+      const initialPage: Page = { items: ["first"], nextCursor: "cursor-2" };
+      const cursors: Array<string | undefined> = [];
+      const { result, dispose } = testRoot(() =>
+        query.createInfinite<string, Page, string>({
+          source: () => "/items",
+          initial: { source: "/items", pages: [initialPage] },
+          loadPage: async (_source, { cursor }) => {
+            cursors.push(cursor);
+            return { items: ["first again"], nextCursor: "cursor-2" };
+          },
+          getNextCursor: (page) => page.nextCursor,
+        }),
+      );
+
+      await result.loadMore();
+
+      expect(cursors).toEqual(["cursor-2"]);
+      expect(result.pages()).toEqual([initialPage]);
+      expect(result.error()?.message).toBe("Infinite query page did not advance its cursor");
+      expect(result.loadingMore()).toBe(false);
+      dispose();
+    });
+
+    it("keeps empty pages whose cursor advances", async () => {
+      let calls = 0;
+      const { result, dispose } = testRoot(() =>
+        query.createInfinite<string, Page, string>({
+          source: () => "/items",
+          initial: { source: "/items", pages: [{ items: [], nextCursor: "cursor-1" }] },
+          loadPage: async () => {
+            calls++;
+            return { items: [], nextCursor: calls < 2 ? `cursor-${calls + 1}` : null };
+          },
+          getNextCursor: (page) => page.nextCursor,
+        }),
+      );
+
+      await result.loadMore();
+      await result.loadMore();
+      await result.loadMore();
+
+      expect(calls).toBe(2);
+      expect(result.pages()).toHaveLength(3);
+      expect(result.hasMore()).toBe(false);
+      expect(result.error()).toBeNull();
+      dispose();
+    });
+
     it("rebuilds the loaded page count atomically on invalidation", async () => {
       const first = deferred<Page>();
       const second = deferred<Page>();
@@ -748,6 +797,34 @@ const defineBrowserQueryTests = () => {
 
       expect(result.pages()).toEqual([{ items: ["only"], nextCursor: null }]);
       expect(result.hasMore()).toBe(false);
+      dispose();
+    });
+
+    it("fails a rebuild whose page repeats its cursor and keeps the old chain", async () => {
+      const initialPages = [
+        { items: ["old-1"], nextCursor: "old-2" },
+        { items: ["old-2"], nextCursor: "old-3" },
+        { items: ["old-3"], nextCursor: "old-4" },
+      ];
+      const cursors: Array<string | undefined> = [];
+      const { result, dispose } = testRoot(() =>
+        query.createInfinite<string, Page, string, string>({
+          source: () => "/items",
+          initial: { source: "/items", pages: initialPages },
+          loadPage: async (_source, { cursor }) => {
+            cursors.push(cursor);
+            return { items: ["same"], nextCursor: "same" };
+          },
+          getNextCursor: (page) => page.nextCursor,
+        }),
+      );
+
+      await expect(result.invalidate("event")).rejects.toThrow("Infinite query page did not advance its cursor");
+
+      expect(cursors).toEqual([undefined, "same"]);
+      expect(result.pages()).toEqual(initialPages);
+      expect(result.error()?.message).toBe("Infinite query page did not advance its cursor");
+      expect(result.stale()).toBe(true);
       dispose();
     });
 

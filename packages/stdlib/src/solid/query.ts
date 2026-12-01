@@ -512,6 +512,22 @@ type InfiniteSnapshot<TPage, TCursor> = {
 
 const normalizedCursor = <TCursor>(cursor: TCursor | null | undefined): TCursor | undefined => (cursor == null ? undefined : cursor);
 
+/**
+ * The cursor after `page`. A page that returns the cursor it was loaded with would load itself again forever, so it
+ * fails instead: the query keeps its last-good pages and shows the error.
+ */
+const nextCursorAfter = <TPage, TCursor>(
+  getNextCursor: (page: TPage) => TCursor | null | undefined,
+  page: TPage,
+  requested: TCursor | undefined,
+): TCursor | undefined => {
+  const next = normalizedCursor(getNextCursor(page));
+  if (next !== undefined && Object.is(next, requested)) {
+    throw new Error("Infinite query page did not advance its cursor");
+  }
+  return next;
+};
+
 const createInfinite = <TSource, TPage, TCursor, TInvalidation = void>(
   options: InfiniteQueryOptions<TSource, TPage, TCursor, TInvalidation>,
 ): InfiniteQueryResult<TPage, TInvalidation> => {
@@ -549,8 +565,8 @@ const createInfinite = <TSource, TPage, TCursor, TInvalidation = void>(
           abortSignal: context.abortSignal,
           cause: context.cause,
         });
+        cursor = nextCursorAfter(options.getNextCursor, page, cursor);
         pages.push(page);
-        cursor = normalizedCursor(options.getNextCursor(page));
         if (cursor === undefined) break;
       }
 
@@ -620,7 +636,7 @@ const createInfinite = <TSource, TPage, TCursor, TInvalidation = void>(
           cause: { type: "load-more", invalidations: [] },
         });
         if (activeLoadMore !== request || controller.signal.aborted) return;
-        nextCursor = normalizedCursor(options.getNextCursor(page));
+        nextCursor = nextCursorAfter(options.getNextCursor, page, cursor);
       } catch (caught) {
         if (activeLoadMore !== request || controller.signal.aborted) return;
         settle(() => kernel.failExternal(sourceGeneration, caught));
