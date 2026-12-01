@@ -73,6 +73,7 @@ describe("k2b-ui skill recipes keep the v2 rules", () => {
           const drawnTexts = await page.locator('[data-k2-canvas] [data-k2-part="Text"]').locator("visible=true").count();
           expect(layout.measured.texts + drawnTexts).toBeGreaterThan(name.includes(" · ") ? 2 : 5);
           if (name === "conversations.tsx") {
+            // settled: the first paint is the subject, a thread opens at its newest entry without a later scroll
             const firstPaint = await page.locator('[data-v2="Thread"]').evaluate((element) => {
               const newest = element.querySelector('[data-v2="Thread.Entry"]:last-child')?.getBoundingClientRect();
               const frame = element.getBoundingClientRect();

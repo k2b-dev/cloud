@@ -140,7 +140,7 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
       if (width === 390) {
         const { page } = await open(width, { name: "conversations.tsx", state: "list" });
         try {
-          expect(await page.locator(".k2-fab").isVisible()).toBe(true);
+          await page.locator(".k2-fab").waitFor({ state: "visible" });
           expect(await page.locator(".k2-fab").textContent()).toContain("Neuer Chat");
         } finally {
           await page.close();
