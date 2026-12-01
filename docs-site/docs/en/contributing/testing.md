@@ -1605,6 +1605,12 @@ budget unchanged. Refresh after browser suites grow or timings drift, even
 when the jobs still pass. An outdated table can balance predicted times while
 leaving actual times far apart.
 
+Each completed green suite immediately reports when it exceeds its planning
+weight by more than 20%, including the median estimate used for a new or
+renamed suite. The annotation remains available if a later suite exhausts the
+shard budget. Refresh those measurements before queueing the change; a new
+suite's median estimate is not evidence that a long browser flow fits it.
+
 The runner tests check that every unit, WebKit, and integration suite is
 assigned exactly once and each predicted shard fits its target. WebKit must
 fit 55% of its 20-minute execution budget. They also cover deterministic

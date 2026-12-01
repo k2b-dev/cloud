@@ -90,6 +90,26 @@ A year of days as a picture, such as the mails of a mailbox: one column per week
 
 <Props of="Heat HeatDay" />
 
+### Reactions
+
+Reactions to a comment or a message: a chip per emoji with its count, pressed where the reader reacted, and a "+" for another. `onToggle(key)` asks the application to update the reader's reaction. Without it, chips only show. A reaction's `label` names who reacted in its hint. Emoji and count stand 4 px apart. With a coarse pointer, the chips and add button are visibly 36 px high with 8 px gaps; their hit areas reach 44 px high without overlapping.
+
+`add={{ onPick }}` opens the searchable emoji picker: a popover on wide screens, a sheet on phones. Its data downloads on first open. Search matches English and German names, keywords, and shortcodes. Enter in search picks the first match. Arrow Down from search enters the grid; arrows move between cells, Enter picks, typing returns to search, and Escape closes and returns focus to "+". Loading, no matches, and a failed download with retry have visible states. The add button and search use the inherited English or German locale; `add.label` can name the button differently.
+
+Supply `add={{ label, choices, onPick }}` for a short list instead, or `add={{ label, onOpen }}` to open an application-owned picker at the button. All picks call the application: it owns counts, limits on distinct emoji, and save errors. At a limit, keep the picker available so existing emoji can still be chosen, and check new emoji in `onPick`.
+
+```tsx
+<Reactions label="Reactions" reactions={reactions()} onToggle={toggle} add={{ onPick: pick }} />
+```
+
+<Props of="Reactions Reaction ReactionChoices ReactionPicker" />
+
+### EmojiPicker
+
+`EmojiPicker onPick` is the same labelled search and emoji grid for an application's own v2 `Popover` or `Dialog`. Mount it only while that surface is open; its emoji data loads when mounted. The containing surface owns dismissal and focus return. A pick calls `onPick(emoji)`; close the surface there if the pick completes the task.
+
+<Props of="EmojiPicker" />
+
 ### DayBar
 
 A day as a bar over its whole hours (`from` to `to`), such as the appointments of today above their list: each span at its time in its data colour, a red line at `now`, and the hours under it at the start, every third hour and the end. `now` comes from the server, as hours with a fraction, so the first paint is final. Spans outside the hours are cut at the bar's edges. It is one picture with one `label` for assistive technology; the list after it says the same in words.

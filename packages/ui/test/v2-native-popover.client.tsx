@@ -1,8 +1,10 @@
+import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { Canvas, Dialog, Menu, Pane, Popover, Text, useToast, Workspace } from "../src/v2";
+import { Canvas, Dialog, Menu, Pane, Popover, SegmentedControl, Text, useToast, Workspace } from "../src/v2";
 
 const Editor = () => {
   const toast = useToast();
+  const [kind, setKind] = createSignal("Termin");
   const ask = () => {
     delete document.body.dataset.answer;
     return Dialog.confirm({ title: "Titel ersetzen?", confirm: "Ersetzen" }).then((answer) => {
@@ -12,6 +14,15 @@ const Editor = () => {
   return (
     <>
       <input aria-label="Titel" />
+      <SegmentedControl
+        label="Art"
+        value={kind()}
+        onChange={setKind}
+        options={[
+          { value: "Aufgabe", label: "Aufgabe" },
+          { value: "Termin", label: "Termin" },
+        ]}
+      />
       <button id="template" type="button" onClick={() => void ask()}>
         Vorlage wählen
       </button>
@@ -19,12 +30,24 @@ const Editor = () => {
         label="Optionen"
         items={[
           {
-            label: "Übernehmen",
-            onClick: () => {
-              document.body.dataset.picked = "yes";
-            },
+            title: `${kind()}vorlagen`,
+            items: [
+              {
+                label: "Übernehmen",
+                onClick: () => {
+                  document.body.dataset.picked = "yes";
+                },
+              },
+              { label: "Titel aus Vorlage", onClick: () => void ask() },
+              { label: "Titel nach Bestätigung", onClick: ask },
+              { label: "Lieferantenbesuch", description: "Ein Termin mit Anfahrt und Besprechung." },
+              { label: "Anlieferung" },
+              { label: "Besprechung" },
+              { label: "Abholung" },
+            ],
           },
-          { label: "Titel aus Vorlage", onClick: () => void ask() },
+          "separator",
+          { label: "Vorlage erstellen" },
         ]}
       />
       <Popover title="Hinweis" content={<Text>Vorlagen behalten den Entwurf.</Text>}>
