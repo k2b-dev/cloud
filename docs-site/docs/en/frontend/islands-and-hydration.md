@@ -71,9 +71,10 @@ the folds of the `Nav`, `Dialog.confirm` and `useToast`. The drawer, the alert
 dialog and the toaster load on their first use; a grip loads its behavior when
 the pointer or the focus reaches it, and a press or a key before that takes
 effect once it has loaded. Only a Workspace wakes a server-rendered `Table`'s
-column grips: render a `Table` with column widths inside one. A Workspace with `collapsible` hides its sidebar by the button at
-the end of the first `Nav`'s title row and shows it by the head's button, and keeps a hidden sidebar in the app's
-workspace cookie, so the next page renders it hidden from the server. Make
+column grips: render a `Table` with column widths inside one. A Workspace's sidebar collapses by its seam (on by default;
+`collapsible={false}` keeps it open): dragged below half the sidebar's minimum it snaps shut, dragged out again it
+opens, and Enter on the seam does both. Cloud keeps a collapsed sidebar in the app's workspace cookie, so the next page
+renders it collapsed from the server. Make
 only the parts with browser behavior islands, such as a table whose rows open
 on a press or a sidebar entry with `onClick`; a Workspace inside an island
 still attaches itself, but its frame then loads with the island.

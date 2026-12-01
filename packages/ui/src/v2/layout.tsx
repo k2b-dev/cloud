@@ -78,7 +78,10 @@ const SeamGrip = (props: { grip: SeamGrip }) => {
     reset: () => props.grip.width.default,
     direction: () => props.grip.direction(),
     measure: (element) => props.grip.measure(element),
-    collapse: props.grip.collapse,
+    // read where it is used: a sidebar that becomes collapsible keeps its grip
+    get collapse() {
+      return props.grip.collapse;
+    },
     // the row of columns around the seam and every column in it
     observe: (element) => {
       const row = element.parentElement?.parentElement;

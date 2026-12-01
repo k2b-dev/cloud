@@ -12,6 +12,10 @@ Open orders of a workshop: the sidebar holds the app's places, the head holds th
 
 <Example recipe="frame" height="560" default="Open" />
 
+## Collapse the sidebar
+
+No button hides the sidebar. Drag its seam narrower than half the sidebar's minimum and it snaps shut; the seam then stays at the start of the workspace, and dragging it out again opens the sidebar at least at its minimum. The seam is a separator in the Tab order, named "Seitenleiste – ziehen oder Eingabe zum Einklappen": the arrows move it, the arrow past the minimum shuts the sidebar and the other arrow opens it, Enter shuts and opens it, and Mod+Alt+S does the same from anywhere. A sidebar that shuts while it holds the focus hands the focus to its seam. Cloud keeps the state in the app's workspace cookie, so the next page comes collapsed from the server. `collapsible={false}` keeps a sidebar open.
+
 ## Tablet and phone
 
 The workspace decides from its own width, on the server's page too, so nothing jumps when the page comes alive. Switch the example to 1024 and 390 px to see each.
@@ -91,7 +95,7 @@ A bar of fixed height with one line below and two places, `start` and `end`; its
 
 ### Nav
 
-The app's places in the sidebar: groups with a heading and a deed, counts, dots, folding entries and a foot. A `search` stands under the app's name, across the column. The `primary` action, such as "Neuer Chat", is an icon button at the end of the name's row, its label its name and tooltip; on the phone it floats as the `Workspace` `primary`. A `list` holds the app's own rows after the groups, such as Chat's conversations: they reach the column's edges, part with a line from their text on, and scroll on their own above the foot. With `phone: "page"` the list with its search is the phone's page.
+The app's places in the sidebar: groups with a heading and a deed, counts, dots, folding entries and a foot. It is compact on every app: entries 32 px high and 2 px apart, a 16 px symbol, each level 16 px further in, counts in the entry's own size (4 px apart where the pointer is coarse). A `search` stands under the app's name, across the column. A `switcher` holds the container the page works in, such as a base with its way to switch: it stands under the app's name, over the first group. The `primary` action, such as "Neuer Chat", is an icon button at the end of the name's row, its label its name and tooltip; on the phone it floats as the `Workspace` `primary`. A `list` holds the app's own rows after the groups, such as Chat's conversations: they reach the column's edges, part with a line from their text on, and scroll on their own above the foot. With `phone: "page"` the list with its search is the phone's page.
 
 <Props of="Nav NavGroup NavItem" />
 

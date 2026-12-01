@@ -340,6 +340,9 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
   // The collapse of the sidebar on a wide screen: its seam (`useGrip` `collapse`), Mod+Alt+S, and the state kept by the
   // caller. Shut, the sidebar is gone and its seam stays at the start of the workspace, the one way back.
   const seam = element.querySelector<HTMLElement>(":scope > .k2-ws-side + .k2-seam > .k2-grip");
+  // a seam of the server's markup comes alive with its first use; shut or opened by Mod+Alt+S or a command before that,
+  // it comes alive then, so its name and values follow the sidebar
+  let wakeSeam: (() => void) | undefined;
   if (element.hasAttribute("data-collapsible") && aside && seam) {
     const set = (collapsed: boolean) => {
       if (element.hasAttribute("data-collapsed") === collapsed) return;
@@ -347,6 +350,7 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
       const inside = collapsed && aside.contains(document.activeElement);
       element.toggleAttribute("data-collapsed", collapsed);
       if (inside) seam.focus();
+      wakeSeam?.();
       options.onSidebarCollapsedChange?.(collapsed);
     };
     Reflect.set(element, collapseKey, set);
@@ -384,6 +388,7 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
     let held: PointerEvent | undefined;
     const bind = (parts: Live) => (handle ??= parts.bindGrip(grip));
     const ahead = () => void load().then(bind, () => {});
+    if (grip === seam) wakeSeam = ahead;
     listen(grip, "pointerenter", ahead);
     listen(grip, "focus", ahead);
     listen(grip, "pointerdown", (event) => {

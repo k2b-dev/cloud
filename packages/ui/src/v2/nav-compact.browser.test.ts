@@ -31,7 +31,7 @@ const boxes = (page: Page) =>
   page.$$eval(".k2-ws-side *", (parts) =>
     parts.map((part) => {
       const box = part.getBoundingClientRect();
-      return `${part.tagName}.${part.className} ${[box.x, box.y, box.width, box.height].map((n) => Math.round(n * 10) / 10).join(",")}`;
+      return `${part.tagName}.${[...part.classList].join(" ")} ${[box.x, box.y, box.width, box.height].map((n) => Math.round(n * 10) / 10).join(",")}`;
     }),
   );
 

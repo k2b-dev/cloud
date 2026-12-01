@@ -84,15 +84,18 @@ The working surface of an app: one per screen.
   field from its bar (a head with a path opens it over the first row).
 - In the browser: the frame is server markup, and one frame entry per page
   brings what it needs. `attachWorkspaces()` binds the drawer of the sidebar,
-  its collapse (`collapsible`: the button at the end of the first `Nav`'s
-  title row hides the sidebar, the head's button at its start brings it
-  back, Mod+Alt+S does both), the grips of its seams and tables
+  its collapse (on by default, `collapsible={false}` keeps it open; no
+  button: the sidebar's seam, dragged below half the sidebar's minimum,
+  snaps it shut and stays at the workspace's start, dragged out again it
+  opens; on the seam Enter shuts and opens it, the arrow past the minimum
+  shuts it, the other arrow opens it; Mod+Alt+S does both from anywhere),
+  the grips of its seams and tables
   and the folds of the `Nav`, and answers `Dialog.confirm` and `useToast`; the
   drawer, the alert dialog and the toaster load on their first use, a grip
   when the pointer or the focus reaches it. A `Table` with column widths
   stands inside the Workspace, or its column grips do nothing. A command of
   the page, such as "Hide navigation" in a search, calls
-  `toggleWorkspaceSidebar()`: it does what the button and Mod+Alt+S do. What
+  `toggleWorkspaceSidebar()`: it does what the seam and Mod+Alt+S do. What
   takes a function (a `primary` or `Nav` entry with `onClick`, a group menu)
   works only inside an island; give it an `href` to keep it server markup. A
   Cloud page with `ui: "v2"` has the entry; a standalone app renders one
@@ -1001,16 +1004,23 @@ screens. Compact buttons keep 28 px.
   the code a sign-in by app shows on both devices: large, monospaced, in
   groups. Assistive technology reads it sign by sign after `label`. Not for
   secrets; a code that arrives later stands in a `role="status"` region.
-- `Nav`: `title`, `icon`, `search?`, `primary?`, `groups: { label?, action?, items }[]`, `list?`, `phone?`, `foot`.
+- `Nav`: `title`, `icon`, `search?`, `switcher?`, `primary?`, `groups: { label?, action?, items }[]`, `list?`, `phone?`, `foot`.
+  Compact on every app (an approved mockup, 01.12.): entries 32 px high and
+  2 px apart, 8 px from the column's edges, a 16 px symbol in the muted ink
+  10 px in and 10 px before the words, each level 16 px further in, counts
+  in the entry's size; a group's label has 14 px above its words and 6 px
+  below, the first 4 px under the head; the app's mark is 24 px. A coarse
+  pointer keeps 4 px between entries; the phone shows the platform's menu.
+  `switcher` holds the container the page works in (a base) with its way to
+  switch, a `Menu` with its words in a `Canvas`: under the name, 12 px under
+  the app's mark and 8 px over the first entry, as wide as the entries.
   `search` (`{ label, value, onInput, onKeyDown? }`) stands under the name,
   across the column; `primary` (an `Action`, such as "Neuer Chat") is an
   icon button at the end of the name's row, its label its name and tooltip;
   for several create kinds, use a contextual `label`, omit `items`, and
   change the kind inside the draft rather than before it.
   Pass the same action as `Workspace` `primary`, which floats on the
-  phone. In a `collapsible` Workspace the first `Nav` of the sidebar ends
-  that row with the button that hides the sidebar, after `primary`; it is
-  not there in the drawer. `list` holds the app's own rows after the groups (a `List` of
+  phone. No button hides the sidebar: its seam does (`Workspace`). `list` holds the app's own rows after the groups (a `List` of
   `Row`s, such as conversations): made once, like the other parts of a
   frame, they reach the column's edges and scroll on their own above the
   foot; virtualize a long list. Its rows part with a line from their text

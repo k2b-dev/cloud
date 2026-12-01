@@ -21,7 +21,12 @@ const root = document.getElementById("root");
 if (!root) throw new Error("grips: #root is missing");
 render(
   () => (
-    <Workspace sidebar={<Text>Ordner</Text>} sidebarWidth={{ min: 200, default: 248 }} sidebarLabel="Breite der Ordner">
+    <Workspace
+      sidebar={<Text>Ordner</Text>}
+      sidebarWidth={{ min: 200, default: 248 }}
+      sidebarLabel="Breite der Ordner"
+      collapsible={false}
+    >
       <Pane.Split>
         <Pane label="Liste" width={{ min: 280, default: 360 }}>
           <Text>Nachrichten</Text>

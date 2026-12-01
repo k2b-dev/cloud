@@ -310,7 +310,11 @@ test("a command of the page hides and shows the sidebar as its seam does, opens 
     const side = page.locator(".k2-ws-side");
     expect(await page.evaluate(() => window.__toggleSidebar())).toBe(true);
     await side.waitFor({ state: "hidden" });
-    expect(await page.locator(SEAM).getAttribute("aria-label")).toBe("Seitenleiste – ziehen oder Eingabe zum Ausklappen");
+    // the seam of the server's markup comes alive with the change and says it
+    await page.waitForFunction(
+      (selector) => document.querySelector(selector)?.getAttribute("aria-label") === "Seitenleiste – ziehen oder Eingabe zum Ausklappen",
+      SEAM,
+    );
     expect(await page.evaluate(() => window.__toggleSidebar())).toBe(true);
     await side.waitFor({ state: "visible" });
     expect(await page.evaluate(() => window.__collapsed)).toEqual([true, false]);
