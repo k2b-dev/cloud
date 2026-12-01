@@ -8,7 +8,7 @@ import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import type { CalendarItem, SpaceColumn, SpaceTag } from "@/contracts";
-import { browserName, launchBrowser } from "../../../../../../ui/test/browser";
+import { browserName, launchBrowser, settled } from "../../../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../../ui/test/ssr-test-plugin";
 import { parseCalendarRoute } from "./filter";
 import { calendarWindow } from "./range";
@@ -349,16 +349,27 @@ const cellBox = async (page: Page, key: string) => {
   return { left: cell.x, right: cell.x + cell.width, top: cell.y, bottom: cell.y + cell.height };
 };
 /** How many entries of a day the grid draws, and the count its "+N" shows. */
-const dayOverflow = (page: Page, key: string) =>
-  page.evaluate((dayKey) => {
-    const cell = document.querySelector<HTMLElement>(`[data-calendar-day-key="${dayKey}"]`)!;
-    const more = cell.querySelector<HTMLElement>(".k2b-calendar-month__more");
-    return {
-      drawn: cell.querySelectorAll(".k2b-calendar-month__segment").length,
-      more: more ? Number(/\d+/.exec(more.getAttribute("aria-label") ?? "")?.[0]) : 0,
-      label: more?.getAttribute("aria-label") ?? null,
-    };
-  }, key);
+/**
+ * What a day shows: the entries drawn, and "+N" with the name a screen reader hears. The month plans every row count
+ * on the server and the cell's height picks one, so a day holds pieces for other row counts that are not drawn.
+ */
+const dayOverflow = async (page: Page, key: string) => {
+  const cell = page.locator(`[data-calendar-day-key="${key}"]`);
+  const drawn = await cell.locator(".k2b-calendar-month__segment:visible").count();
+  const more = cell.locator(".k2b-calendar-month__more:visible");
+  if ((await more.count()) === 0) return { drawn, more: 0, label: null };
+  const label = /button "([^"]*)"/.exec(await more.ariaSnapshot())?.[1] ?? null;
+  return { drawn, more: label ? Number(/\d+/.exec(label)?.[0]) : 0, label };
+};
+/** Whether a day draws "+N" at its row count, and whether it draws none. */
+const drawsMore = (dayKey: string) =>
+  Array.from(document.querySelectorAll(`[data-calendar-day-key="${dayKey}"] .k2b-calendar-month__more`)).some(
+    (more) => more.getClientRects().length > 0,
+  );
+const drawsNoMore = (dayKey: string) =>
+  Array.from(document.querySelectorAll(`[data-calendar-day-key="${dayKey}"] .k2b-calendar-month__more`)).every(
+    (more) => more.getClientRects().length === 0,
+  );
 /** The week heights, day widths, misplaced week keys, and the continuous track's height against its declared weeks. */
 const gridShape = (page: Page) =>
   page.evaluate(() => {
@@ -1074,7 +1085,10 @@ describe(`Spaces month view in ${browserName}`, () => {
       await page.setViewportSize({ width: 1440, height: 560 });
       await page.waitForFunction((drawn) => {
         const cell = document.querySelector('[data-calendar-day-key="2026-10-15"]')!;
-        return cell.querySelectorAll(".k2b-calendar-month__segment").length < drawn;
+        return (
+          Array.from(cell.querySelectorAll(".k2b-calendar-month__segment")).filter((segment) => segment.getClientRects().length > 0)
+            .length < drawn
+        );
       }, counts.drawn);
       const small = await dayOverflow(page, "2026-10-15");
       expect(small.drawn).toBeLessThan(counts.drawn);
@@ -1086,12 +1100,14 @@ describe(`Spaces month view in ${browserName}`, () => {
       expect(smallShape.columns).toEqual(shape.columns);
 
       await page.setViewportSize({ width: 1440, height: 1300 });
-      await page.waitForFunction(() => !document.querySelector('[data-calendar-day-key="2026-10-15"] .k2b-calendar-month__more'));
+      await page.waitForFunction(drawsNoMore, "2026-10-15");
       expect(await dayOverflow(page, "2026-10-15")).toEqual({ drawn: 6, more: 0, label: null });
 
       await page.setViewportSize({ width: 1440, height: 900 });
-      await page.waitForFunction(() => Boolean(document.querySelector('[data-calendar-day-key="2026-10-15"] .k2b-calendar-month__more')));
-      await page.locator(`${day("2026-10-15")} .k2b-calendar-month__more`).click();
+      await page.waitForFunction(drawsMore, "2026-10-15");
+      // the stylesheet shows "+N" at once; the month finishes its own work after the resize before a click opens the list
+      await settled(page);
+      await page.locator(`${day("2026-10-15")} .k2b-calendar-month__more:visible`).click();
       await page.locator(openPopover).waitFor();
       expect(await popoverState(page)).toEqual({ kind: "day", quiet: false });
       const listed = await page
@@ -1190,7 +1206,10 @@ describe(`Spaces month view in ${browserName}`, () => {
       const crowded = await dayOverflow(page, "2026-10-15");
       expect(crowded.drawn + crowded.more).toBe(6);
       expect(crowded.more).toBeGreaterThan(0);
-      expect(await page.locator(`${day("2026-10-15")} .k2b-calendar-month__more`).innerText()).toBe(`+${crowded.more}`);
+      // the phone shows the count alone; the name a screen reader hears names the day too
+      expect(
+        await page.locator(`${day("2026-10-15")} .k2b-calendar-month__more:visible .k2b-calendar-month__more-short:visible`).innerText(),
+      ).toBe(`+${crowded.more}`);
     } finally {
       await page.context().close();
     }

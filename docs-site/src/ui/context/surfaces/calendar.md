@@ -302,14 +302,16 @@ of an event highlights its bars in the other rows. One-day events stack below
 the bars of their day in start-time order and show the start time before the
 title, which `renderEvent` receives as `context.leadingTime`.
 
-Each cell draws as many rows as fit its measured height. A day with more
+Each cell draws as many rows as fit its height. A day with more
 entries gives its last row to “+N more”, which counts every entry of the day
 that is not drawn, hidden bars included; days that fit keep all their rows.
 A bar is drawn only when it fits on every day it covers, so a count never
 cuts it. “+N more” and Space open the day list: every entry of the day, “Open
 day”, and, with `renderQuickCreate`, “New event”. The cells' size depends
 only on the grid, never on their content, so resizing changes the counts and
-moves nothing. The server renders three rows until the browser has measured.
+moves nothing. The stylesheet picks the row count from the cell's height
+with container queries, so the server's picture is already the final one and
+hydrating changes no entry and no count.
 On a narrow screen the entries keep their titles at a tighter padding, and
 the count shows only “+N”. Dragging a bar with `onEventDrop` moves the event
 by as many days as the pointer moved and highlights the days it would cover.
