@@ -2626,6 +2626,31 @@ const cardBoxes = (page: Page) =>
 
 // Two title lines, readable facts that may wrap, and people clear of the overlay claim. Reactions stay in the detail.
 describePart("cards", "Spaces Kanban cards", () => {
+  test("single-line and wrapped titles reserve two title lines without moving on focus", async () => {
+    for (const width of [1440, 390]) {
+      const scenario = reactionScenario();
+      scenario.buckets![0]!.items[2]!.title = "Confirm the warehouse delivery schedule with the transport team before Friday";
+      const page = await open({ width, height: 900, touch: width === 390 }, scenario);
+      try {
+        const oneLine = reactionCard(page, "ReactFull");
+        const wrapped = reactionCard(page, "React03");
+        for (const card of [oneLine, wrapped]) {
+          const title = await card.locator(".sp-kt").evaluate((element) => ({
+            height: element.getBoundingClientRect().height,
+            lineHeight: Number.parseFloat(getComputedStyle(element).lineHeight),
+          }));
+          expect(title.height).toBe(title.lineHeight * 2);
+        }
+        const before = await cardBoxes(page);
+        await oneLine.locator("a[data-spaces-kanban-card]").focus();
+        await settled(page);
+        expect(await cardBoxes(page)).toEqual(before);
+      } finally {
+        await page.context().close();
+      }
+    }
+  }, 30_000);
+
   test("a crowded phone column keeps its people inside their cards", async () => {
     const scenario = reactionScenario();
     const column = scenario.buckets![1]!;
