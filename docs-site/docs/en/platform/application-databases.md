@@ -52,7 +52,9 @@ connection settings stay the same. Known placements are cached per process in a
 URL reloads placement from Postgres; `remove()` clears that process's cached
 placement. Repeated access to a cached placement performs no Postgres statements.
 
-`database()` resolves placement without creating a database. `create()` commits
+`database()` resolves placement without creating a database. Its `signal` also
+cancels the Postgres statements behind placement: the lookup and the removal of
+a placement after `remove()`. `create()` commits
 placement before contacting RSQL, so retry after a lost response addresses the
 same database. For namespace lifecycle operations (create, duplicate, import
 and delete), use `rsqlFailure(result)` to distinguish an existing database
@@ -82,6 +84,7 @@ not RSQL, so it costs one Postgres statement and contacts no RSQL server.
   collation. Pass the last key of a page as `after` to read the next page; an
   empty page ends the listing.
 - `limit` defaults to 100 and is clamped to 1 through 1000.
+- `signal` cancels the listing, also while it waits for a connection or a lock.
 - Placement exists from the start of `create()`, or of `duplicate()` for its
   target, until a successful `remove()`.
   The listing therefore also names an object whose creation was interrupted or

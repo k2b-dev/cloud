@@ -54,6 +54,7 @@ export function columnDef(f: Field, table: Table): string | null {
     case "integer":
     case "decimal":
     case "money":
+    case "boolean":
       return `${c} INTEGER`;
     case "sum":
       return `${c} INTEGER NOT NULL DEFAULT 0`;
@@ -96,7 +97,15 @@ export function rowRules(t: Table, row: string): { code: string; bad: string }[]
         if (f.min !== undefined) out.push({ code: "check", bad: `${c} < ${scaled(f.min, f.scale)}` });
         break;
       case "date":
-        out.push({ code: "check", bad: `${c} IS NOT NULL AND ${c} IS NOT date(${c})` });
+        out.push({
+          code: "check",
+          bad: f.time
+            ? `${c} IS NOT NULL AND ${c} IS NOT strftime('%Y-%m-%dT%H:%M:%SZ', ${c})`
+            : `${c} IS NOT NULL AND ${c} IS NOT date(${c})`,
+        });
+        break;
+      case "boolean":
+        out.push({ code: "check", bad: `${c} NOT IN (0, 1)` });
         break;
       case "select":
         out.push({ code: "check", bad: `${c} IS NOT NULL AND ${c} NOT IN (${f.options.map(lit).join(", ")})` });
@@ -397,9 +406,13 @@ export function storedColumns(t: Table): string[] {
   return [...systemColumns, ...t.fields.filter((f) => stored(t, f)).map((f) => f.name), ...(t.rules.finalise ? finaliseColumns : [])];
 }
 
-/** An index for every reference (lookups and sums over references stay fast) and a unique index per unique field. */
+/**
+ * An index for every reference (lookups and sums over references stay fast), a unique index per unique field, and
+ * one on `updated_at`, so the latest change of a table is a lookup, not a scan.
+ */
 export function tableIndexes(t: Table): string[] {
   return [
+    `CREATE INDEX ${q(`grids_${t.name}_updated_at`)} ON ${q(t.name)} (updated_at)`,
     ...t.fields
       .filter((f) => f.type === "reference" && f.table !== t.name)
       .map((f) => `CREATE INDEX ${q(`grids_${t.name}_${f.name}_ref`)} ON ${q(t.name)} (${q(f.name)})`),
