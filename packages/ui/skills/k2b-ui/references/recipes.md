@@ -46,9 +46,10 @@ brief") at the top of its section here.
 ![frame at 390 px](../images/frame-390.png)
 
 `Workspace` with `detail` and `detailEmpty`; a `Nav` with two groups
-(a group `action`, a `dot`, a folding "Mehr", a `foot`); a head `Bar`
-with `Tabs` (a menu tab "Weitere") and the one primary, mirrored as
-`Workspace primary`; a list `Pane` with `width`, `scrollKey` and a
+(a group `action`, a `dot`, a folding "Mehr", a `foot`) and creating as
+its `primary` ("Neuer Auftrag", the "+" beside the app's name, mirrored as
+`Workspace primary` for the phone); a head `Bar` with `Tabs` (a menu tab
+"Weitere"); a list `Pane` with `width`, `scrollKey` and a
 `StatusRow`; the open entry as `Pane detail` with `back`, a head `Bar`
 and a status `Bar` with `Inline` chips.
 
@@ -67,7 +68,7 @@ and a status `Bar` with `Inline` chips.
 `Nav` with a plain group ("Zuletzt", "Favoriten") and a group with `tree`
 (folders; "Website" is `current`, so the way to it is open; "Archiv" and
 "Texte" are `branch` and load on the first open; "Kunden" has `more`); a
-head `Bar` with the `Path` and the one primary; a `Pane` with a
+head `Bar` with the `Path`; uploading is the `Nav primary`; a `Pane` with a
 `StatusRow` and a `Table` with `tree` (folders and files as rows in
 levels; the open file is `current`, so its folder starts open).
 
@@ -100,7 +101,7 @@ it, with its way back. Two columns: no list pane of its own, no head bar.
 ![list with detail at 1440 px](../images/list-detail-1440.png)
 ![list with detail at 390 px](../images/list-detail-390.png)
 
-`Workspace` with `Nav`, a head `Bar` with `Tabs` and the main action;
+`Workspace` with `Nav` (creating, "Neue Quelle", as its `primary`), a head `Bar` with `Tabs`;
 `Pane.Split` with the list (`StatusRow`, `List` of two-line `Row`s, the open
 one `current`) and a `Pane detail` (head `Bar` with the name and actions,
 `Notice tone="bad"` with a way out, `Section`s with `Facts` and `Row`s).
@@ -146,13 +147,14 @@ with "Cancel" and the one primary "Save", disabled while the conflict lasts.
 ![form beside a list at 1440 px](../images/form-detail-1440.png)
 ![form beside a list at 390 px](../images/form-detail-390.png)
 
-The page's one primary "Neuer Termin" stays in the head; the form is a
-`Pane detail` beside the list, so the list stays in view while it is
+Creating is the `Nav primary` "Neuer Termin" (no head: it only named the
+place); the open form is a `Pane detail` beside the list, so the list stays in view while it is
 filled in, with `Select`, `DateInput`, `Input`, `Choice` inside a `Field`, a
 multiline `Input`, and `Check`s, one of them `disabled` with the reason
 in its words. Its footer `Bar` saves with a default button.
 
-- A form beside a page with a head primary never gets a second primary.
+- One primary per page: creating (`Nav primary`, floating on the phone as
+  `Workspace primary`) is it, so the form beside it never gets a second.
 - On the phone the form is the page; `back` leads to the list.
 - States: `errors`, `saving`.
 
@@ -223,8 +225,8 @@ sender `Row` (avatar, icon buttons in `end`), `Prose`, `Tiles`.
   `title` and `meta` (who, when).
 - The reply: until the composer of `@k2b/editor` arrives (gap), a `Band`
   with a `Field` and `<Input multiline />`, followed by a `Bar` whose `end`
-  holds "Senden" as a default button (the page's primary stays "Neue
-  Nachricht").
+  holds "Senden" as a default button ("Neue Nachricht" is the `Nav
+  primary`).
 - State `closed`: no message is open. `detailEmpty` has a `hero`: a `Heat`
   of the mails per day whose `summary` sums up the year ("… Mails in den
   letzten 12 Monaten · Ø … pro Tag"). The hero is made once in the
@@ -268,8 +270,8 @@ chip in `marks`; then `Digest activity` under "Zuletzt geändert".
 ![files at 390 px](../images/files-390.png)
 
 Two full-width rows above list and detail: a head `Bar` with `Path`, a
-sharing `Chip`, the search as its symbol and one create `Menu` "+"
-("Hochladen", "Neuer Ordner");
+sharing `Chip` and the search as its symbol; creating is the `Nav primary`
+"+" with its ways ("Hochladen", "Neuer Ordner");
 then the `FilterBar` with `results` and `end` (`ListOrder`, a `Menu` for
 list or grid). The list is a `Table` with `select`, `group` (folders,
 files), a `mark` column with thumbnails and types, an `avatar` column; the
@@ -337,8 +339,9 @@ shows what the server found for the address.
 
 The head `Bar` holds `Tabs`, a `Popover tip` on the refresh button, a
 `Menu` "Filter" with ticked entries (a `Popover` in the head leaves on the phone),
-a `Menu` with a choice section and toggles, and the
-one primary as a `Menu` with a submenu. Each `Row` stands in a
+and a `Menu` with a choice section and toggles. Creating is the `Nav
+primary` "Neues Angebot" with its choices (`items`, a submenu for the
+templates). Each `Row` stands in a
 `Menu.Context` and has a `Button pressed` star and a "…" `Menu` with the
 same entries in its `end`. The offer the address names opens in a
 `Pane detail` with its own deeds; `Button busy` while it sends, and a
