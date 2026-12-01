@@ -24,9 +24,9 @@ import {
   dayY,
   dayYTerms,
   markerLanes,
-  readDayGeometry,
   termsCss,
 } from "./calendar-days";
+import { CalendarDayOverflow } from "./calendar-overflow";
 import { EventChip, eventHref } from "./calendar-shared";
 import {
   AllDayChips,
@@ -43,6 +43,7 @@ import {
   longDay,
   markerAbove,
   nightHours,
+  readDayGeometry,
   shortDay,
   soonNote,
   TimeBand,
@@ -86,7 +87,14 @@ export const CalendarDayView = (props: TimeViewProps) => {
   });
   // Today and the day the reader opened never fold, so a day opened from the month shows its hours to create in.
   const groups = createMemo(() =>
-    dayGroups(keys(), (key) => view.dayOf(key).empty, new Set([view.nowKey(), view.anchorKey(), ...unfolded()])),
+    dayGroups(
+      keys(),
+      (key) => {
+        const omitted = props.owner.omittedByDay?.[key] ?? 0;
+        return view.dayOf(key).empty && !(Number.isInteger(omitted) && omitted > 0);
+      },
+      new Set([view.nowKey(), view.anchorKey(), ...unfolded()]),
+    ),
   );
   const unfold = (keys: readonly string[]) => setUnfolded((value) => new Set([...value, ...keys]));
   let runs = 0;
@@ -721,6 +729,17 @@ const DaySection = (props: {
             </span>
           )}
         </Show>
+        <CalendarDayOverflow
+          owner={view.props.owner}
+          dayKey={props.dayKey}
+          events={[
+            ...new Set([
+              ...model().bands.map((band) => band.item),
+              ...model().markers.map((marker) => marker.item),
+              ...model().spans.map((span) => span.item),
+            ]),
+          ]}
+        />
         <span class="k2b-calendar-days__summary">{daySummary(view, props.dayKey)}</span>
       </header>
       {/* Always one line, also while empty, so an all-day entry that arrives later moves nothing in the common case;
