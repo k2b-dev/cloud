@@ -185,7 +185,7 @@ export default function Keys(props: KeysProps) {
     else if (!response.ok) setRevokeProblem({ unclear: false });
     keysState.setRevision((value) => value + 1);
   };
-  const [creatingToken, setCreatingToken] = createSignal(false);
+  const [tokenDialogOpen, setTokenDialogOpen] = createSignal(false);
   const [tokenProblem, setTokenProblem] = createSignal<string | null>(null);
   const revokeToken = async (token: TokenEntry) => {
     // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
@@ -339,7 +339,7 @@ export default function Keys(props: KeysProps) {
           icon="certificate"
           title={t().tokensTitle}
           summary={t().tokensText}
-          actions={[{ label: t().tokenCreate, icon: "plus", onClick: () => setCreatingToken(true) }]}
+          actions={[{ label: t().tokenCreate, icon: "plus", onClick: () => setTokenDialogOpen(true) }]}
         >
           <Show when={tokenProblem()}>{(problem) => <Notice tone="bad">{problem()}</Notice>}</Show>
           <Show when={!tokens.error()} fallback={<Failed text={t().tokensFailed} onRetry={() => void tokens.refresh()} />}>
@@ -391,8 +391,8 @@ export default function Keys(props: KeysProps) {
       <TokenDialog
         app={props.app}
         t={t()}
-        open={creatingToken()}
-        onClose={() => setCreatingToken(false)}
+        open={tokenDialogOpen()}
+        onClose={() => setTokenDialogOpen(false)}
         onChanged={() => setTokenRevision((value) => value + 1)}
       />
     </>

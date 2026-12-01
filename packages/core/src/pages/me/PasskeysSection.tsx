@@ -33,7 +33,6 @@ export default function PasskeysSection(props: {
   const [open, setOpen] = createSignal(false);
   const [name, setName] = createSignal("");
   const [tried, setTried] = createSignal(false);
-  const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const deleting = () => removeMutation.loading();
   // A deletion that failed stays a fact at the section (the passkey is still active), not a passing toast.
@@ -47,13 +46,9 @@ export default function PasskeysSection(props: {
     setOpen(true);
   };
 
-  const create = async () => {
-    setTried(true);
-    const trimmed = name().trim();
-    if (busy() || !trimmed) return;
-    setBusy(true);
-    setError(null);
-    try {
+  // The whole ceremony is one mutation: the server's options, the browser's own passkey dialog, then the server's check.
+  const registration = mutation.create({
+    mutation: async (trimmed: string): Promise<WebAuthnPasskey> => {
       if (!browserSupportsWebAuthn()) throw new Error(t().passkeysUnsupported);
       const optionsRes = await apiClient.me.passkeys.registration.start.$post();
       await throwIfSignInNeeded(optionsRes.clone());
@@ -64,24 +59,35 @@ export default function PasskeysSection(props: {
       await throwIfSignInNeeded(verifyRes.clone());
       const data = await verifyRes.json();
       if (!verifyRes.ok) throw new Error(t().passkeyAddFailed);
-      setPasskeys([data as WebAuthnPasskey, ...passkeys()]);
+      return data as WebAuthnPasskey;
+    },
+  });
+  const busy = registration.loading;
+
+  const create = async () => {
+    setTried(true);
+    const trimmed = name().trim();
+    if (busy() || !trimmed) return;
+    setError(null);
+    const outcome = await registration.mutate(trimmed);
+    const added = registration.data();
+    if (outcome === "success" && added) {
+      setPasskeys([added, ...passkeys()]);
       setOpen(false);
-    } catch (cause) {
-      if (cause instanceof SignInNeededError && cause.code === "REAUTHENTICATE") {
-        setOpen(false);
-        return confirmIdentity(
-          t().passkeyReauthenticate,
-          ADD_INTENT,
-          { title: t().confirmIdentity, confirm: t().confirmIdentity },
-          { name: trimmed },
-        );
-      }
-      setError(
-        cause instanceof SignInNeededError ? t().browserSignInRequired : cause instanceof Error ? cause.message : t().passkeyAddFailed,
-      );
-    } finally {
-      setBusy(false);
+      return;
     }
+    if (outcome !== "error") return;
+    const cause = registration.error();
+    if (cause instanceof SignInNeededError && cause.code === "REAUTHENTICATE") {
+      setOpen(false);
+      return confirmIdentity(
+        t().passkeyReauthenticate,
+        ADD_INTENT,
+        { title: t().confirmIdentity, confirm: t().confirmIdentity },
+        { name: trimmed },
+      );
+    }
+    setError(cause instanceof SignInNeededError ? t().browserSignInRequired : (cause?.message ?? t().passkeyAddFailed));
   };
 
   // Back from "Confirm identity": continue where the person started, with the name they entered.
@@ -209,7 +215,7 @@ export default function PasskeysSection(props: {
             <Button disabled={busy()} onClick={() => setOpen(false)}>
               {t().cancel}
             </Button>
-            <Button variant="primary" icon="fingerprint" busy={busy()} onClick={() => void create()}>
+            <Button variant="primary" icon="fingerprint" mutation={registration} failed={false} action={() => void create()}>
               {t().addPasskey}
             </Button>
           </>

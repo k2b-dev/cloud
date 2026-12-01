@@ -28,7 +28,7 @@ export default function AppLoginForm(props: {
   const locale = useLocale();
   const t = () => appApprovalMessages.resolve([locale()]).t;
   const [identifier, setIdentifier] = createSignal("");
-  const [pending, setPending] = createSignal<z.infer<typeof AppLoginStartResultSchema>>();
+  const [approvalRequest, setApprovalRequest] = createSignal<z.infer<typeof AppLoginStartResultSchema>>();
   const busy = () => startMutation.loading() || completeMutation.loading();
   // Terminal: the session exists and navigation has started. The form must not return.
   const [signedIn, setSignedIn] = createSignal(false);
@@ -46,7 +46,7 @@ export default function AppLoginForm(props: {
   const clear = () => {
     stop();
     forget();
-    setPending(undefined);
+    setApprovalRequest(undefined);
   };
   const completeMutation = mutation.create({
     mutation: async (json: { requestId: string; browserSecret: string }, { abortSignal }) => {
@@ -62,7 +62,7 @@ export default function AppLoginForm(props: {
         );
       } catch (cause) {
         if (!disposed) {
-          setPending(undefined);
+          setApprovalRequest(undefined);
           if (cause instanceof ApprovalError && cause.code === "ACCOUNT_MISMATCH") setError(cause);
           else setMessage("uncertain");
         }
@@ -72,7 +72,7 @@ export default function AppLoginForm(props: {
   });
   const wait = (request: z.infer<typeof AppLoginStartResultSchema>) => {
     stop();
-    setPending(request);
+    setApprovalRequest(request);
     stop = pollApproval(
       async (signal) => {
         if (Date.parse(request.expiresAt) <= Date.now()) {
@@ -101,7 +101,7 @@ export default function AppLoginForm(props: {
             window.location.assign(afterSignInHref(props.redirectTo));
           }
         } else {
-          setPending(undefined);
+          setApprovalRequest(undefined);
           setMessage(status.state === "denied" ? "denied" : status.state === "expired" ? "expired" : "uncertain");
         }
         return false;
@@ -134,9 +134,9 @@ export default function AppLoginForm(props: {
     stop();
   });
   const startMutation = mutation.create({
-    onBefore: () => ({ intent: { pending: pending(), identifier: identifier() } }),
+    onBefore: () => ({ intent: { request: approvalRequest(), identifier: identifier() } }),
     mutation: async (_: void, { abortSignal, intent }) => {
-      if (intent.pending || !intent.identifier.trim()) return;
+      if (intent.request || !intent.identifier.trim()) return;
 
       setError(undefined);
       setMessage(undefined);
@@ -173,7 +173,7 @@ export default function AppLoginForm(props: {
   const formId = createUniqueId();
   return (
     // while the app asks, the task waits for it alone: no kinds and no other ways
-    <SignInTask frame={props.frame} alone={pending() !== undefined || signedIn()}>
+    <SignInTask frame={props.frame} alone={approvalRequest() !== undefined || signedIn()}>
       <ApprovalFeedbackV2 error={error()} />
       <Show when={message()}>
         {(key) => (
@@ -195,7 +195,7 @@ export default function AppLoginForm(props: {
         }
       >
         <Show
-          when={pending()}
+          when={approvalRequest()}
           fallback={
             <>
               <form
