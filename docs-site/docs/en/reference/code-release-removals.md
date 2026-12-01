@@ -74,13 +74,13 @@ the definitions saved before the upgrade.
 
 Mail removes no capability: rules and automatic replies had none.
 
-## Assistant Skills and help
+## Assistant Skills
 
 | Removed | Replacement |
 | --- | --- |
 | Skill `scheduled-tasks` | Skill `code-authoring` |
 | Studio parts of the `assistant-code-mode` Skill (apps, app actions, publishing, source workflow, storage, database, access, management) | Skill `code-authoring` for lasting Code |
-| Mail help pages for rules and workflows | Mailbox Code in the Mail help and in [Mail automations with Code](/en/docs/platform/mail-code-automations) |
+| Mail rules and workflows | Mailbox Code in [Mail automations with Code](/en/docs/platform/mail-code-automations) |
 
 ## Settings and environment variables
 

@@ -42,7 +42,6 @@ export default await app.start({
     stop,
   },
   capabilities: inventoryCapabilities,
-  help: inventoryHelp,
   port: 3000,
   skipSetup: false,
 });
@@ -54,12 +53,11 @@ export default await app.start({
 | `openapi` | No | — | Bare router used to generate OpenAPI |
 | `lifecycle` | No | — | `setup`, `start`, and `stop` hooks |
 | `capabilities` | No | — | Versioned Types, Queries, and Actions |
-| `help` | No | — | App-owned product Help registered with the live service |
 | `port` | No | `3000` | Internal Bun server port |
 | `skipSetup` | No | `false` | Skip the `setup` hook |
 
 See [App capabilities](/en/docs/platform/capabilities) for the executable
-contract and [In-product Help](/en/docs/platform/help) for the Help definition.
+contract.
 
 OpenAPI also needs the document path declared in `defineApp()`. See
 [Typed HTTP APIs](/en/docs/server/http#publish-openapi).
@@ -213,7 +211,7 @@ Cloud starts the application in this order:
 5. load the settings cache;
 6. run `start`;
 7. await readiness of all Sync resources declared during startup;
-8. publish Help and capability records, then advertise the application;
+8. publish Skill and capability records, then advertise the application;
 9. return the server definition.
 
 Every application container needs the same non-empty `APP_SECRET`. Startup

@@ -2,6 +2,7 @@ import { type AuthContext, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { Layout } from "@k2b/cloud/ssr";
 import { dates } from "@k2b/stdlib";
 import { ssr } from "../../../config";
+import { gridsLive } from "../../../service/live";
 import { type BaseCaller, listBaseAccess } from "../../../v2/access";
 import { getBase, listBases } from "../../../v2/bases";
 import { BASE_SETTINGS_TABS, v2Paths } from "../paths";
@@ -46,6 +47,7 @@ export const entryPage = ssr<AuthContext>(async (c) => {
  */
 export const homePage = ssr<AuthContext>(async (c) => {
   const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+  const liveCursor = await gridsLive.cursor();
   const dateConfig = getDateConfig(c);
   const now = new Date();
   const since = dates.startOfWeek(now, dateConfig).toISOString();
@@ -61,6 +63,8 @@ export const homePage = ssr<AuthContext>(async (c) => {
         members={members}
         now={now.toISOString()}
         timeZone={dateConfig.timeZone ?? "UTC"}
+        since={since}
+        liveCursor={liveCursor}
         create={c.req.query("new") === "table"}
       />
     </Layout>
@@ -72,13 +76,14 @@ export const settingsPage = ssr<AuthContext>(async (c) => {
   const tab = BASE_SETTINGS_TABS.find((entry) => entry === (c.req.param("tab") ?? "allgemein"));
   if (!tab) return ssr.error(c, 404);
   const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+  const liveCursor = await gridsLive.cursor();
   const base = await getBase(c.req.param("baseId") ?? "", caller);
   if (!base.ok) return ssr.error(c, base.error.status);
   const [entries, bases] = await Promise.all([listBaseAccess(base.data.id), switcherOf(caller)]);
   const { t } = basesMessages.resolve([getLocale(c)]);
   return () => (
     <Layout c={c} fullWidth ui="v2" title={t.settingsOf({ base: base.data.name })}>
-      <BaseSettings base={base.data} bases={bases} tab={tab} entries={entries} />
+      <BaseSettings liveCursor={liveCursor} base={base.data} bases={bases} tab={tab} entries={entries} />
     </Layout>
   );
 });

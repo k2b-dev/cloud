@@ -168,14 +168,13 @@ describe("signed-in shell", () => {
             expect(await page.locator(".cloud-app-canvas").evaluate((element) => getComputedStyle(element).backgroundImage)).toContain(
               "gradient",
             );
-            // No bottom dock: the card reaches the screen's bottom edge, and the title row offers search, help and the
+            // No bottom dock: the card reaches the screen's bottom edge, and the title row offers search and the
             // app menu but no panel button.
             expect(await page.locator(".cloud-tab-bar").count()).toBe(0);
             expect(await page.locator(".layout-content-main").evaluate((element) => element.getBoundingClientRect().bottom)).toBe(
               device.height,
             );
             const header = page.locator(".layout-header");
-            expect(await header.getByRole("button", { name: "Open help", exact: true }).isVisible()).toBe(true);
             expect(await header.getByRole("button", { name: "Open apps", exact: true }).isVisible()).toBe(true);
             expect(await header.locator("[data-cloud-panel-toggle]").count()).toBe(0);
             return;
@@ -386,13 +385,13 @@ describe("signed-in shell", () => {
             rail: { left: rail.left, right: rail.right },
             items: items.map(box),
             avatar: box(avatar),
-            // The apps, the app grid, search, and help draw a 20 px icon; the avatar is 32 px.
+            // The apps, the app grid, and search draw a 20 px icon; the avatar is 32 px.
             icons: items.map((item) => getComputedStyle(item.querySelector("i")!).fontSize),
             avatarSize: avatar.querySelector(".k2b-avatar")!.getBoundingClientRect().width,
           };
         });
         expect(controls.rail).toEqual(tablet(device) ? { left: 8, right: 68 } : { left: 0, right: 56 });
-        expect(controls.items.length).toBeGreaterThanOrEqual(4);
+        expect(controls.items.length).toBeGreaterThanOrEqual(3);
         expect(controls.icons).toEqual(controls.items.map(() => "20px"));
         expect(controls.avatarSize).toBe(32);
         for (const box of [...controls.items, controls.avatar]) {
@@ -923,7 +922,7 @@ describe("profile menu in the rail", () => {
 });
 
 describe("anonymous pages", () => {
-  // Without an app bar, the header keeps help, language, appearance, and Sign in at every width; from lg the trail
+  // Without an app bar, the header keeps language, appearance, and Sign in at every width; from lg the trail
   // replaces the app name (#2921).
   const header = (page: Page) =>
     page.evaluate(() => {
@@ -932,7 +931,6 @@ describe("anonymous pages", () => {
       return {
         header: getComputedStyle(header).display,
         signIn: visible(header.querySelector('a[href="/auth/login?redirectTo=%2Fpublic"]')),
-        help: visible(header.querySelector('[aria-label="Open help"]')),
         language: visible(header.querySelector('[aria-haspopup="menu"][aria-label^="Language: "]')),
         appearance: visible(header.querySelector(".cloud-theme-cycle")),
         breadcrumbs: visible(header.querySelector("nav")),
@@ -947,7 +945,6 @@ describe("anonymous pages", () => {
         expect(await header(page)).toEqual({
           header: "flex",
           signIn: true,
-          help: true,
           language: true,
           appearance: true,
           breadcrumbs: device.width >= 1024,
@@ -1237,7 +1234,7 @@ describe("soft tablet and phone shell", () => {
   }
 
   // The header and the rail switch with `md` (48rem), so a larger default font size, which moves that switch above
-  // 768 px, leaves the app menu and help reachable. Chromium alone can set the default font size.
+  // 768 px, leaves the app menu reachable. Chromium alone can set the default font size.
   test.skipIf(browserName === "webkit")("a 20 px default font size keeps the app menu reachable up to the md switch", async () => {
     const { context, page } = await open({ name: "large font", width: 800, height: 900, touch: false }, "/app/mail/inbox?overview=1");
     try {
@@ -1248,10 +1245,9 @@ describe("soft tablet and phone shell", () => {
         rail: getComputedStyle(document.querySelector(".layout-rail")!).display,
         header: getComputedStyle(document.querySelector(".layout-header")!).display,
         menu: !!document.querySelector<HTMLElement>('.layout-header button[aria-label="Open apps"]')?.checkVisibility(),
-        help: !!document.querySelector<HTMLElement>('.layout-header button[aria-label="Open help"]')?.checkVisibility(),
         dock: document.querySelector(".cloud-tab-bar") !== null,
       }));
-      expect(shell).toEqual({ rail: "none", header: "flex", menu: true, help: true, dock: false });
+      expect(shell).toEqual({ rail: "none", header: "flex", menu: true, dock: false });
     } finally {
       await context.close();
     }

@@ -6,8 +6,10 @@ import type { BaseSchema, Table } from "../engine/model";
 import { applySchema, previewSchema, type SchemaPreview, type SchemaStep, schemaVersions } from "../engine/schema-change";
 import { GridsDbError } from "../engine/store";
 import type { Field as UiField } from "../frontend/v2/model";
+import { gridsLive, gridsLiveKey } from "../service/live";
 import { type BaseCaller, basePermission } from "./access";
 import { cleanBaseBackups, openBase, openEngine } from "./bases";
+import { notifyChanges } from "./changes";
 import { actorIdOf, people, type V2Person } from "./people";
 import { baseBytes } from "./platform-store";
 import { fieldsOfTable, identifierOf, type MapIssue, withTableFields } from "./schema-map";
@@ -34,7 +36,8 @@ export type V2SchemaVersion = {
   version: number;
   at: string;
   by: V2Person;
-  steps: { kind: SchemaStep["kind"]; field?: { id: string; name: string } }[];
+  /** `before`: for a restore, the version whose backup came back. */
+  steps: { kind: SchemaStep["kind"]; field?: { id: string; name: string }; before?: number }[];
   /** The base's backup holds the state before this version (only the latest destructive change keeps one). */
   backup: boolean;
 };
@@ -63,6 +66,8 @@ const refused = (error: unknown): Result<never> => {
     case "unique":
     case "schema_empty":
       return fail({ code: `SCHEMA_${error.code.toUpperCase()}`, message: error.message, status: 409 });
+    case "restoring":
+      return fail({ code: "BASE_RESTORING", message: "The base is being restored. Try again in a moment.", status: 409 });
     case "too_large":
       return fail({ code: "TOO_LARGE", message: "The change is too large for one step.", status: 413 });
     default:
@@ -80,7 +85,9 @@ async function config(base: GridsBase, t: Table): Promise<V2TableConfig> {
       : `SELECT count(*) AS records FROM ${q(t.name)}`,
   );
   const all = await schemaVersions(base, VERSIONS);
-  const history = all.filter((v) => v.steps.some((s) => typeof s === "object" && s !== null && (s as SchemaStep).table === t.name));
+  // A restore concerns every table; the other steps their own.
+  const concerns = (s: SchemaStep) => s.kind === "restore" || s.table === t.name;
+  const history = all.filter((v) => v.steps.some((s) => typeof s === "object" && s !== null && concerns(s as SchemaStep)));
   const named = await people(history.map((v) => v.actor));
   const labels = new Map(t.fields.map((f) => [f.name, f.label || f.name]));
   // Only the newest destructive change keeps a backup; older versions name a backup that was replaced.
@@ -99,9 +106,11 @@ async function config(base: GridsBase, t: Table): Promise<V2TableConfig> {
       version: v.version,
       at: v.at,
       by: named.get(v.actor)!,
-      steps: (v.steps as SchemaStep[])
-        .filter((s) => s.table === t.name)
-        .map((s) => ({ kind: s.kind, ...("field" in s ? { field: { id: s.field, name: labels.get(s.field) ?? s.field } } : {}) })),
+      steps: (v.steps as SchemaStep[]).filter(concerns).map((s) => ({
+        kind: s.kind,
+        ...("field" in s ? { field: { id: s.field, name: labels.get(s.field) ?? s.field } } : {}),
+        ...(s.kind === "restore" ? { before: s.before } : {}),
+      })),
       backup: v.version === newestBackup,
     })),
   };
@@ -152,7 +161,7 @@ async function change(
 ) {
   let attempted = false;
   try {
-    return await sql.begin(async (tx): Promise<Result<GridsBase>> => {
+    const changed = await sql.begin(async (tx): Promise<Result<GridsBase>> => {
       // As for every grant: the caller's standing is locked first, then the base; Manage is checked under both, so a
       // grant revoked while this change waited for the base counts. One change of a base at a time.
       if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
@@ -172,8 +181,16 @@ async function change(
         backupName: `v${version + 1}`,
         clearFailing: opts.clearFailing,
       });
+      // In the change's transaction, behind any access event before it: open screens read the new fields.
+      await gridsLive.publish(tx, { key: gridsLiveKey.v2Base(baseId), data: { type: "v2.schema.changed", version: base.schema.version } });
       return ok(base);
     });
+    // Committed: open screens read the new fields; values a change cleared are changes of their records too.
+    if (changed.ok) {
+      gridsLive.wake();
+      notifyChanges(baseId);
+    }
+    return changed;
   } catch (error) {
     return refused(error);
   } finally {

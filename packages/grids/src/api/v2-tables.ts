@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { addTable, changeFields, previewFields, removeTable, renameTable, tableConfig } from "../v2/tables";
+import v2RecordsApi from "./v2-records";
 import { v } from "./validator";
 
 /** The fields of a table as the v2 screens edit them (`frontend/v2/model.ts`); names are labels, not identifiers. */
@@ -69,7 +70,7 @@ const FieldsChangeSchema = z
   .strict();
 const TableNameSchema = z.object({ version: Version, name: label, recordName: z.string().trim().max(200).nullish() }).strict();
 
-const StepKind = z.enum(["add_table", "remove_table", "edit_table", "add_field", "remove_field", "change_type", "edit_field"]);
+const StepKind = z.enum(["add_table", "remove_table", "edit_table", "add_field", "remove_field", "change_type", "edit_field", "restore"]);
 const TableConfigSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -85,7 +86,9 @@ const TableConfigSchema = z.object({
       version: z.number(),
       at: z.string(),
       by: z.object({ id: z.string(), name: z.string() }),
-      steps: z.array(z.object({ kind: StepKind, field: z.object({ id: z.string(), name: z.string() }).optional() })),
+      steps: z.array(
+        z.object({ kind: StepKind, field: z.object({ id: z.string(), name: z.string() }).optional(), before: z.number().optional() }),
+      ),
       backup: z.boolean(),
     }),
   ),
@@ -235,6 +238,7 @@ const v2TablesApi = new Hono<AuthContext>()
         await changeFields(id, table, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
       );
     },
-  );
+  )
+  .route("/:table/records", v2RecordsApi);
 
 export default v2TablesApi;

@@ -3,6 +3,7 @@ import {
   Band,
   Bar,
   Button,
+  Check,
   Chip,
   Choice,
   CodeInput,
@@ -54,6 +55,10 @@ export function Demo() {
   return (
     <Workspace>
       <Pane label="Einstellungen">
+        <Section title="Auswahl">
+          <Check label="Karte auswählen" labelHidden />
+          <Check label="Benachrichtigen" />
+        </Section>
         <Band>
           <Field name="name" label="Name">
             <Input placeholder="Name der Verbindung" />

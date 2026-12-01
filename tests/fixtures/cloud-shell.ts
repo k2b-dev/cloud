@@ -25,17 +25,12 @@ const logo = `data:image/svg+xml;base64,${readFileSync(resolve(import.meta.dir, 
  */
 export async function renderCloudShell(app: { id: string; name: string; icon: string; appearance?: AppAppearance }) {
   registerSsrTestPlugin({ dev: true, rootDir: mkdtempSync(resolve(tmpdir(), `${app.id}-shell-`)) });
-  const [{ defineApp }, { Layout }, settings, help] = await Promise.all([
+  const [{ defineApp }, { Layout }, settings] = await Promise.all([
     import("../../packages/cloud/src"),
     import("../../packages/cloud/src/ssr"),
     import("../../packages/cloud/src/server/middleware/settings"),
-    import("../../packages/cloud/src/ssr/help"),
   ]);
-  const spies = [
-    stubRailSnapshot(),
-    spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-    spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
-  ];
+  const spies = [stubRailSnapshot(), spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined)];
   const person: User = {
     id: "u-ada",
     uid: "ada",

@@ -152,10 +152,6 @@ export function ObjectListConfigEditor(props: {
                     <Show when={column().formula?.expression?.trim() && formulaError(column().id)}>
                       {(error) => <NoticeCard tone="danger">{error()}</NoticeCard>}
                     </Show>
-                    <a class="text-sm text-primary" href="/app/grids/help/grids-formulas" target="_blank" rel="noopener noreferrer">
-                      {t().formulaBasics}
-                      <i class="ti ti-arrow-up-right ml-1" aria-hidden="true" />
-                    </a>
                   </Show>
                   <div class="flex flex-wrap gap-2">
                     <Button type="button" variant="input" disabled={index === 0} onClick={() => move(index, -1)}>

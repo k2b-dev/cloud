@@ -20,18 +20,13 @@ export type Crumb = { title: string; href?: string };
  */
 export async function renderWeatherShell() {
   registerSsrTestPlugin({ dev: true, rootDir: mkdtempSync(resolve(tmpdir(), "weather-shell-")) });
-  const [{ defineApp }, { Layout }, settings, help, weather] = await Promise.all([
+  const [{ defineApp }, { Layout }, settings, weather] = await Promise.all([
     import("@k2b/cloud"),
     import("@k2b/cloud/ssr"),
     import("@k2b/cloud/server/middleware/settings"),
-    import("@k2b/cloud/ssr/help"),
     import("../config"),
   ]);
-  const spies = [
-    stubRailSnapshot(),
-    spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-    spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
-  ];
+  const spies = [stubRailSnapshot(), spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined)];
   const person: User = {
     id: "u-ada",
     uid: "ada",

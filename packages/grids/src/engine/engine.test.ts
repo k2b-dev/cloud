@@ -1,6 +1,7 @@
 import { automationSuite } from "./automation.suite";
 import { integritySuite } from "./integrity.suite";
 import { MemoryHost } from "./memory-store";
+import { pageSuite } from "./page.suite";
 import { propertySuite } from "./property.suite";
 import { recipeSuite } from "./recipe.suite";
 import { rulesSuite } from "./rules.suite";
@@ -17,4 +18,5 @@ recipeSuite(host);
 automationSuite(host);
 integritySuite(host);
 schemaChangeSuite(host);
+pageSuite(host);
 writePathsSuite(host);

@@ -19,11 +19,10 @@ describe("corePageMessages", () => {
   test("uses German for regional German locales", () => {
     const { t } = corePageMessages.resolve(["de-CH"]);
 
-    expect(t.help).toBe("Hilfe");
-    expect(t.helpTitle({ appName: "Cloud" })).toBe("Cloud-Hilfe");
+    expect(t.privacy).toBe("Datenschutzerklärung");
   });
 
   test("falls back to English for unsupported locales", () => {
-    expect(corePageMessages.resolve(["fr-FR"]).t.help).toBe("Help");
+    expect(corePageMessages.resolve(["fr-FR"]).t.privacy).toBe("Privacy Policy");
   });
 });

@@ -25,7 +25,7 @@ export async function startConversationPanelFixture() {
     { default: AssistantWorkspace },
     { default: AssistantPanel },
     settings,
-    help,
+
     consent,
   ] = await Promise.all([
     import("@k2b/cloud"),
@@ -35,7 +35,6 @@ export async function startConversationPanelFixture() {
     // The Assistant's panel has an island of its own; the page's is v2.
     import("../../../assistant/src/frontend/AssistantPanel.island"),
     import("@k2b/cloud/server/middleware/settings"),
-    import("@k2b/cloud/ssr/help"),
     import("@k2b/cloud/services/panel-context-consent"),
   ]);
   // This fixture builds the embedding client below; the backend only serves data, CSS and fonts.
@@ -56,7 +55,6 @@ export async function startConversationPanelFixture() {
   const spies = [
     stubRailSnapshot(),
     spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-    spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
     spyOn(consent.panelContextConsent, "get").mockImplementation(async (_user, provider) => ({
       allowed: provider === "chat" ? chatContextAllowed : contextAllowed,
       revision: 1,

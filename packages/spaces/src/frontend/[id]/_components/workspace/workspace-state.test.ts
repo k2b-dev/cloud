@@ -437,6 +437,21 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       expect(listedFilters.map((filter) => filter.groupBy)).toEqual(["tag", "none"]);
     });
 
+    // `urgency` orders only the board's Overdue column (review of #4983, finding 3): a list or table address that names it
+    // reads and shows the list's default order, so the toolbar and the rows agree.
+    test("a list or table address with the board's urgency order reads the default order", async () => {
+      const request = { authority: null, user: { id: USER_ID, roles: ["user" as const] }, spaceId: SPACE_ID, spaceShortId: SPACE_SHORT_ID };
+      listedFilters = [];
+      await loadSpacesViewSnapshot({ ...request, href: `/app/spaces/${SPACE_SHORT_ID}?view=list&sort=urgency.asc` });
+      await loadSpacesViewSnapshot({ ...request, href: `/app/spaces/${SPACE_SHORT_ID}?view=table&sort=urgency.desc` });
+      await loadSpacesViewSnapshot({ ...request, href: `/app/spaces/${SPACE_SHORT_ID}?view=table&sort=title.desc` });
+      expect(listedFilters.map((filter) => [filter.sort, filter.sortDesc])).toEqual([
+        ["deadline", false],
+        ["deadline", true],
+        ["title", true],
+      ]);
+    });
+
     test("narrows every Kanban column by the board filter and reports what the filter hides", async () => {
       const snapshot = await loadSpacesViewSnapshot({
         authority: null,

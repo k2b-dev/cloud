@@ -2,7 +2,6 @@ import { type AuthContext, expectUserBackedActor, getDateConfig, getLocale } fro
 import { Layout } from "@k2b/cloud/ssr";
 import { ssr } from "../../config";
 import { ResourceShortIdSchema } from "../../contracts";
-import { spacesPageHelp } from "../../help";
 import { loadSpacesSidebar } from "../../service/overview";
 import { spacesPublicResources } from "../../service/public-resources";
 import SettingsScreen from "./_components/edit/SettingsScreen.island";
@@ -42,7 +41,6 @@ export default ssr<AuthContext>(async (c) => {
     <Layout
       context={{ scope: { type: "spaces.space", id: context.data.space.id } }}
       c={c}
-      help={spacesPageHelp.workspace}
       fullWidth
       ui="v2"
       title={[

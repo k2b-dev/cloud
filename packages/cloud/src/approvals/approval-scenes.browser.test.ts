@@ -124,7 +124,7 @@ const open = async (scene: string, width: number, theme: "light" | "dark" = "lig
 
 /**
  * A clipboard the page writes and the test reads. Chromium grants the real one. WebKit's Playwright knows no clipboard
- * permission, so there, as in the help panel and message row tests, a recorder takes the page's writes: `writeText`,
+ * permission, so there, as in the message row tests, a recorder takes the page's writes: `writeText`,
  * and `write` with the text of its item, which Copy writes beside the HTML table.
  */
 const useClipboard = async (page: Page) => {
