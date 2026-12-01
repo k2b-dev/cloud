@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { browserName, launchBrowser, settled } from "../../test/browser";
-import type { CalendarEvent } from "./Calendar";
+import type { CalendarCommand, CalendarEvent } from "./Calendar";
 import { GESTURE_GAP_MS } from "./calendar-day-scroll";
 
 // Stops at day starts, the axis of a gesture, and what stays in place while days load are layout and input results,
@@ -61,7 +61,9 @@ window.checks = [];
 window.visible = [];
 window.hiddenVisible = [];
 const [hiddenDate, setHiddenDate] = createSignal("2026-10-09");
+const [hiddenRange, setHiddenRange] = createSignal({ from: "2026-09-28", to: "2026-10-19" });
 window.setHiddenDate = setHiddenDate;
+window.setHiddenRange = setHiddenRange;
 // Spaces keeps its desktop week grid mounted behind the phone agenda. Mount that hidden peer first;
 // the visible calendar's first report below is the readiness signal for checking both calendars.
 if (options.hiddenPeer) {
@@ -70,9 +72,10 @@ if (options.hiddenPeer) {
   hidden.style.display = "none";
   document.body.append(hidden);
   render(() => createComponent(Calendar, {
-    view: "week", get date() { return hiddenDate(); }, range: { from: "2026-09-28", to: "2026-10-19" },
+    view: "week", get date() { return hiddenDate(); }, get range() { return hiddenRange(); },
     dayHours: [6, 22], timeZone: "Europe/Berlin", events: base,
     onVisibleDateChange: (date) => window.hiddenVisible.push(date.toISOString()),
+    onCommandsChange: (commands) => { window.hiddenCommands = commands; },
   }), hidden);
 }
 window.setDate = setDate;
@@ -178,7 +181,9 @@ type Fixture = {
   checks: [string, boolean][];
   visible: string[];
   hiddenVisible: string[];
+  hiddenCommands: CalendarCommand[];
   setHiddenDate: (value: string) => void;
+  setHiddenRange: (value: { from: string; to: string }) => void;
   setDate: (value: string) => void;
   setRange: (from: string, to: string) => void;
   removeEvent: (id: string) => void;
@@ -234,6 +239,61 @@ test("a date changed while the week grid is hidden opens its requested week on r
     await page.close();
   }
 }, 10_000);
+
+for (const [name, context, first] of [
+  ["desktop", desktop, "2026-10-05"],
+  ["phone", phone, "2026-10-09"],
+] as const) {
+  test(`Today requested while hidden opens its target on immediate reveal on a ${name}`, async () => {
+    const page = await open(context, { view: "week", hiddenPeer: true });
+    try {
+      await page.evaluate(() => (window as unknown as Fixture).setHiddenDate("2026-10-16"));
+      await settled(page);
+      await page.evaluate(async () => {
+        (window as unknown as Fixture).hiddenCommands.find((command) => command.id === "calendar.today")!.run();
+        // Today schedules its glide in a microtask. Reveal in the same turn, after that microtask and before its timeout.
+        await Promise.resolve();
+        const peer = document.querySelector<HTMLElement>("#hidden-week-peer")!;
+        peer.style.cssText = "display:flex;flex-direction:column;height:720px";
+        const calendar = peer.firstElementChild;
+        if (!(calendar instanceof HTMLElement)) throw new Error("The hidden calendar did not mount.");
+        calendar.style.flex = "1";
+      });
+      await page.waitForFunction(() => (window as unknown as Fixture).hiddenVisible.length > 0);
+      const expected = new Date(`${first}T00:00:00+02:00`).toISOString();
+      expect(await page.evaluate(() => (window as unknown as Fixture).hiddenVisible)).toEqual([expected]);
+    } finally {
+      await page.close();
+    }
+  }, 10_000);
+
+  test(`a hidden range replacement opens date when the remembered day was removed on a ${name}`, async () => {
+    const page = await open(context, { view: "week", hiddenPeer: true });
+    try {
+      await revealHiddenWeek(page);
+      await page.locator("#hidden-week-peer .k2b-calendar-week__scroll").evaluate((element) => {
+        element.scrollLeft = 2 * element.querySelector("[data-calendar-column]")!.getBoundingClientRect().width;
+      });
+      await page.waitForFunction(() => (window as unknown as Fixture).hiddenVisible.at(-1) === "2026-09-29T22:00:00.000Z");
+      await settled(page);
+      await page.locator("#hidden-week-peer").evaluate((element) => {
+        element.style.display = "none";
+      });
+      await page.waitForFunction(
+        () => document.querySelector<HTMLElement>("#hidden-week-peer .k2b-calendar-week__scroll")!.clientWidth === 0,
+      );
+      await settled(page);
+      await page.evaluate(() => (window as unknown as Fixture).setHiddenRange({ from: "2026-10-02", to: "2026-10-19" }));
+      await settled(page);
+      await revealHiddenWeek(page);
+      const expected = new Date(`${first}T00:00:00+02:00`).toISOString();
+      await page.waitForFunction((key) => (window as unknown as Fixture).hiddenVisible.at(-1) === key, expected, { timeout: 3_000 });
+      expect(await page.evaluate(() => (window as unknown as Fixture).hiddenVisible.at(-1))).toBe(expected);
+    } finally {
+      await page.close();
+    }
+  }, 10_000);
+}
 
 test("returning to the reported week day cancels a pending report for the next column", async () => {
   const page = await open(desktop, { view: "week", runningClock: true });
