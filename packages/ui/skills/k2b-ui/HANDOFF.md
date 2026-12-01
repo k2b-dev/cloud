@@ -11,6 +11,7 @@ page first, then the skill.
   Start with `SKILL.md`. Read `references/mockups.md` (how a mockup is built
   and ported) and `references/gold.md` (the 12/10 bar and the gold
   references) before your first mockup.
+- `look.md` and the starter agree; if they ever differ, the primitive's value wins.
 - **The mockup kit** is `mockup/` beside `SKILL.md`: `starter.html` (a
   frame with sidebar, list and detail, every state behind a `#hash`) and
   `shoot.mjs` (screenshots at 390, 1024, 1440 and 1920 px after the fonts
