@@ -22,7 +22,7 @@ Sources of Pulse: two-line rows, the open one tinted, its detail beside the list
 
 ## Folders as a tree
 
-Files with its folder tree: the sidebar's `Nav` group takes a `tree`, the table takes `tree` for rows in levels. The open folder comes from the address, so the way to it stands open on the server's page. The arrow, or Right and Left, folds a folder without opening it; a press on its name opens it. Load only what opens: a folder loads its children the first time it opens (`load`), a level with thousands of entries ends in "Weitere laden", and a folder that failed to load shows a red mark until opening it again works.
+Files with its folder tree: the sidebar's `Nav` group takes a `tree`, the table takes `tree` for rows in levels. The open folder comes from the address, so the way to it stands open on the server's page. The arrow, or Right and Left, folds a folder without opening it; a press on its name opens it. Load only what opens: a folder loads its children the first time it opens (`load`). A paged level loads as its end approaches, with placeholder rows while waiting and `Failed` with retry if loading fails.
 
 <Example recipe="tree" height="560" />
 
@@ -56,6 +56,37 @@ A long list in parts of one kind, such as an activity by day or the members of a
 
 <Props of="ListGroup" />
 
+### VirtualList
+
+For an unbounded list, replace `List` and its `For` with `VirtualList`. Pass the authorized first page as `items`, a stable `rowKey`, the row's `lines` (and `marked` for a one-line mark or avatar), and a `restoreKey` unique within the URL. Its children make one `Row`. `group(row)` supplies consecutive groups with `{ key, label, count? }`; their heads stick while their rows scroll. A table uses `virtual={{ restoreKey, lines? }}` instead, alongside its existing `group` or `tree`.
+
+```tsx
+<VirtualList
+  label="Invoices"
+  items={firstPage.items}
+  rowKey={(invoice) => invoice.id}
+  restoreKey="invoices"
+  paging={{
+    cursor: firstPage.nextCursor,
+    onLoadMore: ({ cursor, signal }) => readInvoices({ cursor, signal }),
+  }}
+>
+  {(invoice) => <Row lines={[invoice.name]} href={`/invoices/${invoice.id}`} />}
+</VirtualList>
+```
+
+`onLoadMore({ cursor, signal })` returns `{ items, nextCursor }`, directly or as a promise. The cursor is an opaque keyset token; `null` ends loading. Return data rather than appending it to `items`: the component appends successful pages. Replacing the first-page array starts a new query and aborts its old request. Forward the signal to the transport. A non-final page must contain rows and advance its cursor; otherwise the inline failure offers retry. Only one request runs at a time; unmount aborts it. Loading starts 600 px before the end, with three placeholders of the real row shape. Successful pages are announced politely in the inherited locale.
+
+The server renders the complete first page and the same placeholders as the first client render. Hydration retains the existing visible row elements. After mounting, only the visible rows, four overscan rows on either side, one focused row and one current group head stay mounted. Native table/treegrid roles and row indices, or list positions and total size, describe the full loaded sequence; unknown totals are `-1`. Arrow keys, Home and End reach recycled rows, and scrolling keeps the focused row mounted.
+
+Reload and back store the scroll offset and loaded row count in session storage under the URL and `restoreKey`. They re-request pages sequentially up to that count, reserve the needed scroll space, and restore the offset. No row data or credentials are stored. Entries of the same URL/key share the latest saved position. If the dataset shrank, restoration stops at its new end. Use a new key for a different dataset; ordinary URL filters already have separate positions.
+
+Browser find-in-page searches only mounted rows. Offer server-side search or filtering for the whole dataset. Printing and exports must read the full dataset rather than the virtualized DOM. Fixed row shapes are required; do not use wrapping cells or content that grows beyond the declared lines.
+
+The browser budget suite scrolls 10,000 rows in Chromium with 4× CPU throttling and in WebKit without throttling (WebKit has no corresponding CDP control). In an 800 px viewport with 40 px rows the hard bound is 31 mounted rows, including overscan, a partial row, focus and a sticky head. The suite advances five rows per frame (at least 200 px per frame); its p95 scroll update including forced layout must fit 16.7 ms. Page arrival preserves visible boxes in both engines and adds zero CLS in Chromium. Returning to the start may add at most two DOM elements, 64 total DOM nodes (including Solid markers), and 2 MiB of retained JavaScript heap after collection in Chromium; WebKit pins the DOM count because it exposes no comparable heap API. These are fixture budgets, not a guarantee for arbitrarily expensive application row renderers.
+
+<Props of="VirtualList VirtualOptions VirtualPaging VirtualPage" />
+
 ### Row
 
 One entry: one to three lines, a lead, a time, marks and one action; `current`, `unread` and `yours` mark it. `level` sets an entry 1 to 6 levels deep in a flat list, such as the headings of a note, without folding. With `treeLines` on the `List`, lines join each entry to the level above it, as a tree, and end at the last entry of each level. A symbol in the lead takes the data colour of what the row belongs to with `iconColor`, such as a date in its place's green, without the tile of a `mark`. A run or a job leads with the dot of its `state` (failed, waiting, done, running) instead of a tile, named for assistive technology. A task leads with its round `tick`: a click or Space ticks it off without opening the row, and a done task stays in its place, filled and struck through. The tick is not the square box of a selection; a row has one or the other.
@@ -74,11 +105,15 @@ Columns of like things: fixed widths, cut text, dropped columns and two-line row
 
 <Props of="Table Column" />
 
+With `virtual`, cells are made only for mounted rows. Declare `virtual.lines: 2` for two-line cells; the virtual phone form uses uniform 56 px two-line rows, including marks, and retains its selection and open actions. `paging` takes the same keyset contract as `VirtualList`. Existing small tables keep their ordinary rendering.
+
 ### Trees
 
 Places in levels: a `Nav` group's `tree` (each place a `NavTreeNode`) and a table's `tree` (rows whose children stand under them). Both are one Tab stop with the keys of the tree pattern; on the phone a table shows its top level.
 
 <Props of="NavTree NavTreeNode TableTree" />
+
+`Table tree` with `loadMore` uses the same virtualizer automatically. Its existing `more(row | null)` and `loadMore(row | null, { signal })` remain app-owned: append the returned children to the authoritative tree. There is one page request at a time across levels. The end of each visible level loads as it approaches; it shows placeholders or `Failed` with retry instead of a load-more action. Give `virtual.restoreKey` to restore paged ranges on return. Tree expansion stays app-owned, so restore expanded keys through the route or `tree.expanded` when they must survive a reload.
 
 ### StatusRow
 

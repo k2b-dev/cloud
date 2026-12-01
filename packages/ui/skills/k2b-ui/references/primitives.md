@@ -521,6 +521,26 @@ the number as `meta`, the state chip in `end`, the deed as `action`.
 
 ### Table
 
+Unbounded rows use `VirtualList` for a list, or `Table virtual={{ restoreKey, lines? }}` for a table. Both use the same
+ui-sdk virtualizer. `VirtualList` replaces `List`/`For`: `items` is the server's first page, `rowKey` is stable,
+`label` names it, `restoreKey` is stable within the URL, `lines` matches the child `Row` (and `marked` reserves its
+one-line mark/avatar), `children(row, index)` makes only mounted rows. `group(row) => { key, label, count? }` groups
+consecutive rows with sticky heads. Ordinary `List` loads none of the virtualization code.
+
+Both take `paging: { cursor, onLoadMore({ cursor, signal }) }`: return `{ items, nextCursor }` or its promise;
+`nextCursor: null` ends loading. The component appends the page; do not append it to the first-page input as well.
+Replacing that input resets the sequence and aborts its request. Forward the signal to the transport. A non-final
+page must advance and contain rows. One request at a time, 600 px ahead, three placeholders of the real row shape,
+`Failed` with retry at the end on failure, a polite localized announcement on success. No load-more button.
+
+SSR sends the first page; hydration keeps its visible elements. Four overscan rows each side, one focused row and
+one sticky head bound the mounted range. Fixed row shapes only: no wrapping or expanding content. Row indices and
+list positions describe the loaded sequence; unknown totals are -1. Arrow keys/Home/End reach recycled rows.
+Reload/back save only offset and loaded count under URL/restoreKey and re-request pages up to that count; restore
+tree expansion through the route or `tree.expanded`. Browser find-in-page sees only mounted rows: offer server
+search/filtering. Export/print from the dataset, not the DOM. Measured budgets and the full contract live in
+[Lists and tables](/en/ui/v2/lists-and-tables#virtuallist).
+
 `columns: Column<T>[]`, `rows: T[]`, `label`, `color` (as on `List`: the
 open row in the tint of the app it belongs to, a chosen row blue; rows part
 with the quiet line, the column head with the clear one). A column: `title`, `cell(row)`
@@ -570,14 +590,14 @@ it, 20 px further in per level (at most eight steps). `children(row)` is
 `undefined` while not loaded; `load(row, { signal })` fetches them the first
 time the row opens (the arrow turns, a rejection leaves a red mark, opening
 again retries). `more(row | null)` says that more children (or top rows)
-exist (`true` or a count), and a last row "Weitere laden" calls
-`loadMore(row | null)`; the focus goes on to the first new row. The table
+exist (`true` or a count); its placeholder tail automatically calls
+`loadMore(row | null, { signal })` as it approaches. Forward the signal; unmount aborts requests. The table
 is then a treegrid: one Tab stop, Up/Down/Home/End move, Right opens and
 enters, Left closes (also a row that is still loading: its late answer
 opens nothing) and goes to the parent, Enter opens the row, Space selects
 with `select` (the boxes are no Tab stops). A level that pages says its
 whole size (`aria-setsize`, -1 while `more` is `true`); a page that
-fails says so on its "Weitere laden" row, and Enter tries again; the focus
+fails shows `Failed` with retry at its tail, and Enter on the tail tries again; the focus
 follows the new rows only while it waited on that row. `expanded` left out: the table keeps it, starting
 with the way to `current`. On the phone only the top level shows.
 

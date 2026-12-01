@@ -1,0 +1,148 @@
+import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
+import { useVirtualPages, useVirtualRows, type VirtualOptions, type VirtualPaging } from "./behavior/virtual";
+import { Failed } from "./failed";
+import { ListGroup, type ListGroupProps } from "./list-group";
+import { Loading } from "./states";
+import { useVirtualMessages } from "./virtual-messages";
+
+export type VirtualListProps<T> = VirtualOptions & {
+  /** The authorized first page from the server. Replace the array to reset a query. */
+  items: readonly T[];
+  /** Stable row identity; never an array index or an already rendered element. */
+  rowKey: (item: T) => string;
+  /** The same row shape as its children; the primitive owns the corresponding height. */
+  lines?: 1 | 2 | 3;
+  /** A mark or avatar in a one-line row needs its standard 44 px place. */
+  marked?: boolean;
+  label: string;
+  /** Rows of each group must be consecutive. The current head sticks while its rows scroll. */
+  group?: (item: T) => ListGroupProps & { key: string };
+  /** Keyset continuation; null means that the first page is also the last. */
+  paging?: VirtualPaging<T>;
+  /** Makes only mounted rows; recycled rows keep no JSX or DOM cache. */
+  children: (item: T, index: number) => JSX.Element;
+};
+
+/** A List for unbounded data. The ordinary List loads none of this component or its behaviour. */
+export const VirtualList = <T,>(props: VirtualListProps<T>) => {
+  const t = useVirtualMessages();
+  const pages = useVirtualPages({ initial: () => props.items, paging: () => props.paging, loaded: (count) => t().loaded({ count }) });
+  type Entry = { row: T; position: number; key: string } | { group: ListGroupProps & { key: string } };
+  let previousEntries = new Map<string, Entry>();
+  const entries = createMemo(() => {
+    const out: Entry[] = [];
+    const kept = new Map<string, Entry>();
+    let previous: string | undefined;
+    pages.items().forEach((row, position) => {
+      const group = props.group?.(row);
+      if (group && group.key !== previous) {
+        const key = `group:${group.key}`;
+        const before = previousEntries.get(key);
+        const entry =
+          before && "group" in before && before.group.label === group.label && before.group.count === group.count ? before : { group };
+        kept.set(key, entry);
+        out.push(entry);
+      }
+      previous = group?.key;
+      const key = props.rowKey(row);
+      const before = previousEntries.get(`row:${key}`);
+      const entry = before && "row" in before && before.row === row && before.position === position ? before : { row, position, key };
+      kept.set(`row:${key}`, entry);
+      out.push(entry);
+    });
+    previousEntries = kept;
+    return out;
+  });
+  const [measuredHeight, setMeasuredHeight] = createSignal<number>();
+  const height = () => measuredHeight() ?? (props.lines === 3 ? 73 : props.lines === 2 ? 53 : props.marked ? 44 : 40);
+  let root: HTMLDivElement | undefined;
+  const windowed = useVirtualRows({
+    count: () => entries().length,
+    height: (index) => ("group" in entries()[index]! ? 44 : height()),
+    root: () => root,
+    sticky: (index) => "group" in entries()[index]!,
+    restoreKey: () => props.restoreKey,
+    more: pages.more,
+    load: () => void pages.load(),
+    measure: () => {
+      const sample = root?.querySelector<HTMLElement>(".k2-virtual-item:not([data-group])");
+      if (sample) setMeasuredHeight(sample.getBoundingClientRect().height);
+    },
+  });
+  const move = (event: KeyboardEvent) => {
+    if (!(event.target instanceof HTMLElement) || event.altKey || event.ctrlKey || event.metaKey) return;
+    // Text fields and menus retain their own keys; row links/buttons use the list's linear navigation.
+    if (event.target.closest("input, textarea, select, [role=menu], [contenteditable=true]")) return;
+    const row = event.target.closest<HTMLElement>("[data-virtual-index]");
+    if (!row) return;
+    const current = Number(row.dataset.virtualIndex);
+    const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+    let next = event.key === "Home" ? 0 : event.key === "End" ? entries().length - 1 : current + step;
+    if (!step && event.key !== "Home" && event.key !== "End") return;
+    while (entries()[next] && "group" in entries()[next]!) next += event.key === "End" ? -1 : step || 1;
+    if (next < 0 || next >= entries().length) return;
+    event.preventDefault();
+    windowed.scrollToIndex(next);
+    const element = root?.querySelector<HTMLElement>(`[data-virtual-index="${next}"]`);
+    (element?.querySelector<HTMLElement>("a[href], button:not(:disabled), [tabindex]") ?? element)?.focus();
+  };
+  return (
+    <div
+      ref={root}
+      class="k2-list k2-virtual"
+      data-k2-part="VirtualList"
+      data-lines={props.lines ?? 1}
+      data-marked={props.marked ? "" : undefined}
+      role="list"
+      aria-label={props.label}
+      onKeyDown={move}
+    >
+      <For each={windowed.indices()}>
+        {(index) => {
+          const entry = () => entries()[index]!;
+          const row = () => {
+            const value = entry();
+            return "row" in value ? value : undefined;
+          };
+          const group = () => {
+            const value = entry();
+            return "group" in value ? value.group : undefined;
+          };
+          return (
+            <>
+              <Show when={windowed.gap(index) > 0}>
+                <div class="k2-virtual-gap" role="presentation" aria-hidden="true" style={{ height: `${windowed.gap(index)}px` }} />
+              </Show>
+              {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: positions are supplied only for listitem; group heads have none. */}
+              <div
+                class="k2-virtual-item"
+                role={group() ? "presentation" : "listitem"}
+                data-virtual-index={index}
+                data-virtual-key={row()?.key}
+                data-group={group() ? "" : undefined}
+                aria-posinset={row() ? row()!.position + 1 : undefined}
+                aria-setsize={row() ? (pages.more() ? -1 : pages.items().length) : undefined}
+                tabindex={-1}
+              >
+                <Show when={group()}>{(head) => <ListGroup label={head().label} count={head().count} />}</Show>
+                <Show when={row()} keyed>
+                  {(entry) => props.children(entry.row, entry.position)}
+                </Show>
+              </div>
+            </>
+          );
+        }}
+      </For>
+      <Show when={windowed.tail() > 0}>
+        <div class="k2-virtual-gap" role="presentation" aria-hidden="true" style={{ height: `${windowed.tail()}px` }} />
+      </Show>
+      <Show when={pages.more()}>
+        <div class="k2-virtual-end" role="presentation" aria-busy={pages.loading() ? "true" : undefined}>
+          <Show when={pages.failed()} fallback={<Loading rows={3} lines={props.lines ?? 1} />}>
+            <Failed text={t().failed} onRetry={() => void pages.load(true)} />
+          </Show>
+        </div>
+      </Show>
+    </div>
+  );
+};

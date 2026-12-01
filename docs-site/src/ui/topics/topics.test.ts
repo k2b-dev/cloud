@@ -68,7 +68,17 @@ describe("topic pages", () => {
   test("Lists and tables is finished and is the reference page", () => {
     const topic = topics.find((candidate) => candidate.slug === "lists-and-tables");
     expect(topic?.parsed.front.status).toBeUndefined();
-    expect(topic?.parts).toEqual(["List", "Row", "NowLine", "Table", "Trees", "StatusRow", "Pane.Split", "Empty · Loading · Failed"]);
+    expect(topic?.parts).toEqual([
+      "List",
+      "VirtualList",
+      "Row",
+      "NowLine",
+      "Table",
+      "Trees",
+      "StatusRow",
+      "Pane.Split",
+      "Empty · Loading · Failed",
+    ]);
   });
 
   test("a wrong shape is named", () => {
@@ -138,6 +148,15 @@ describe("generated props", () => {
     expect(table?.rows.filter((row) => !row.description).map((row) => row.name)).toEqual([]);
     expect(table?.rows.slice(0, 2).every((row) => row.required)).toBe(true);
     expect(table?.groups.map((group) => group.title)).toEqual(["With `rowKey`"]);
+  });
+
+  test("virtual lists and keyset paging have generated API coverage", () => {
+    expect(v2Props.VirtualList?.rows.map((row) => row.name)).toEqual(
+      expect.arrayContaining(["items", "rowKey", "paging", "restoreKey", "children"]),
+    );
+    expect(v2Props.Table?.rows.map((row) => row.name)).toEqual(expect.arrayContaining(["virtual", "paging"]));
+    for (const name of ["VirtualList", "VirtualOptions", "VirtualPaging", "VirtualPage"])
+      expect(topics.find((topic) => topic.slug === "lists-and-tables")?.markdown).toContain(`#### \`${v2Props[name]?.title}\``);
   });
 
   test("a union of props shows its variants as alternatives, each required only within its variant", () => {

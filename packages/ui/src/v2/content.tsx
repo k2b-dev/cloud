@@ -2,6 +2,7 @@ import { Link } from "@k2b/ssr/nav";
 import {
   createComputed,
   createContext,
+  createEffect,
   createMemo,
   createSelector,
   createSignal,
@@ -20,11 +21,14 @@ import {
 import { Dynamic, isServer } from "solid-js/web";
 import { renderSafeMarkdown } from "../content/MarkdownView";
 import { useLocale } from "../intl/locale";
+import { announce } from "./announce";
 import { useBehaviorMessages } from "./behavior/messages";
 import { useGrip } from "./behavior/resize";
 import { announceBranch, announceText, type TreegridRow, treegridStep } from "./behavior/treegrid";
+import { useVirtualPages, useVirtualRows, type VirtualOptions, type VirtualPaging } from "./behavior/virtual";
 import { ActionButton, CopyButton } from "./button";
 import { MarkCheck } from "./controls";
+import { Failed } from "./failed";
 import { linkOr } from "./link";
 import { Avatar, custom, Dot, Icon, Mark, type MarkProps } from "./marks";
 import { carry } from "./row-drag";
@@ -32,6 +36,7 @@ import { Empty, type EmptyProps, Loading, LoadingStatus, PlaceholderValue } from
 import type { TypeRole } from "./tokens";
 import { useTreeMessages } from "./tree-messages";
 import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, type Person, type Status } from "./types";
+import { useVirtualMessages } from "./virtual-messages";
 
 // ── Text ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -826,6 +831,10 @@ type TableBase<T> = {
   columns: readonly Column<T>[];
   /** The rows. */
   rows: readonly T[];
+  /** Window unbounded rows, keeping the native table and treegrid. Row height follows the declared line count. */
+  virtual?: VirtualOptions & { lines?: 1 | 2 };
+  /** Keyset continuation of `rows`, the server's first page; use together with `virtual`. */
+  paging?: VirtualPaging<T>;
   /** A name for the table, for assistive technology. */
   label?: string;
   /**
@@ -904,10 +913,10 @@ export type TableTree<T> = {
    * `children`. While it runs the arrow turns; a rejection shows a red mark, and opening the row again tries again.
    */
   load?: (row: T, context: { signal: AbortSignal }) => Promise<unknown>;
-  /** More children exist than are loaded (`null`: more top rows): `true` or how many; a last row "Weitere laden" follows. */
+  /** More children exist than are loaded (`null`: more top rows): `true` or how many. A placeholder tail loads them automatically. */
   more?: (row: T | null) => true | number | undefined;
   /** Loads the next page of the children of `row` (`null`: of the top level); the app adds them. */
-  loadMore?: (row: T | null) => Promise<unknown>;
+  loadMore?: (row: T | null, context: { signal: AbortSignal }) => Promise<unknown>;
 };
 
 export type TableProps<T> = TableBase<T> & (KeyedTable<T> | PlainTable);
@@ -978,6 +987,14 @@ const MORE_ROW = "\u2060more:";
  * rows and cells under the pointer, groups as tinted rows.
  */
 export const Table = <T,>(props: TableProps<T>) => {
+  const virtualWords = useVirtualMessages();
+  const pages = useVirtualPages({
+    initial: () => props.rows,
+    paging: () => props.paging,
+    loaded: (count) => virtualWords().loaded({ count }),
+  });
+  const pageRows = () => (props.paging ? pages.items() : props.rows);
+  const virtualized = () => props.virtual !== undefined || props.paging !== undefined || props.tree?.loadMore !== undefined;
   // The phone form (a column narrower than 480 px) stands in the server's markup beside the table, so the first
   // picture is right at any width. In the browser its rows are built only once it shows: a wide table would build
   // about ten hidden elements a row for it (#4942). Its frame is always there, so the stylesheet still knows the table
@@ -1051,7 +1068,7 @@ export const Table = <T,>(props: TableProps<T>) => {
       }
       return undefined;
     };
-    return walk(props.rows) ?? [];
+    return walk(pageRows()) ?? [];
   };
   const [ownExpanded, setOwnExpanded] = createSignal<readonly string[]>(untrack(() => props.tree?.expanded ?? wayTo(props.current)));
   const expanded = () => props.tree?.expanded ?? ownExpanded();
@@ -1074,7 +1091,7 @@ export const Table = <T,>(props: TableProps<T>) => {
   // level that has more. Without `tree`, the rows themselves.
   const flat = createMemo((): ({ row: T; tree?: TreePlace } | { more: MoreRow })[] => {
     const tree = props.tree;
-    if (!tree) return props.rows.map((row) => ({ row }));
+    if (!tree) return pageRows().map((row) => ({ row }));
     const open = new Set(expanded());
     const out: ({ row: T; tree: TreePlace } | { more: MoreRow })[] = [];
     const walk = (list: readonly T[], parent: T | null, parentKey: string | null, level: number) => {
@@ -1090,7 +1107,7 @@ export const Table = <T,>(props: TableProps<T>) => {
       });
       if (more !== undefined) out.push({ more: { parent: parentKey, level, count: more, position: list.length + 1, size } });
     };
-    walk(props.rows, null, null, 1);
+    walk(pageRows(), null, null, 1);
     return out;
   });
   const shownRows = createMemo(() => flat().flatMap((entry) => ("row" in entry ? [entry] : [])));
@@ -1100,6 +1117,7 @@ export const Table = <T,>(props: TableProps<T>) => {
   let madeFor: readonly Column<T>[] | undefined;
   const values = createMemo(() => {
     const columns = props.columns;
+    if (virtualized()) return [];
     if (!props.tree) return shownRows().map((entry) => columns.map((column) => column.cell(entry.row)));
     const before = madeFor === columns ? made : new Map<T, CellValue[]>();
     const next = new Map<T, CellValue[]>();
@@ -1122,8 +1140,8 @@ export const Table = <T,>(props: TableProps<T>) => {
     const shape = props.loading;
     return shape === true ? { rows: 3, lines: 1 as const } : shape ? { rows: shape.rows ?? 3, lines: shape.lines ?? 1 } : undefined;
   };
-  const empty = () => (loading() || props.rows.length > 0 ? undefined : props.empty);
-  const lines = () => (loading()?.lines === 2 || values().some((row) => row.some(isPair)) ? "2" : "1");
+  const empty = () => (loading() || pageRows().length > 0 ? undefined : props.empty);
+  const lines = () => (props.virtual?.lines === 2 || loading()?.lines === 2 || values().some((row) => row.some(isPair)) ? "2" : "1");
 
   // the row object of each key of the tree now, so an item made once reads the newest one
   const rowsByKey = createMemo(() => {
@@ -1171,7 +1189,13 @@ export const Table = <T,>(props: TableProps<T>) => {
         const item = before && "row" in before ? before : treeItem(rowKey, row, index, place);
         kept.set(rowKey, item);
         out.push(item);
-      } else out.push({ row, index });
+      } else {
+        const rowKey = key(row, index);
+        const before = lastItems.get(rowKey);
+        const item = before && "row" in before && before.row === row && before.index === index ? before : { row, index };
+        kept.set(rowKey, item);
+        out.push(item);
+      }
       index += 1;
     }
     lastItems = kept;
@@ -1182,6 +1206,60 @@ export const Table = <T,>(props: TableProps<T>) => {
     const out = new Map<string, TreePlace>();
     for (const entry of flat()) if ("row" in entry && entry.tree) out.set(key(entry.row, 0), entry.tree);
     return out;
+  });
+  const [desktopRoot, setDesktopRoot] = createSignal<HTMLElement>();
+  const rowHeight = () => (lines() === "2" ? 52 : props.columns.some((column) => column.mark) ? 44 : 40);
+  const itemHeight = (item: TableItem<T>) => ("more" in item ? 3 * rowHeight() : "group" in item ? 36 : rowHeight());
+  const windowed = useVirtualRows({
+    count: () => items().length,
+    height: (index) => itemHeight(items()[index]!),
+    root: desktopRoot,
+    enabled: virtualized,
+    sticky: (index) => "group" in items()[index]!,
+    restoreKey: () => props.virtual?.restoreKey,
+    more: () => (props.tree ? morePositions().length > 0 : pages.more()),
+    load: () => {
+      if (props.tree) {
+        const next = morePositions().find((item) => !failedMore().includes(`${MORE_ROW}${item.more.parent ?? ""}`));
+        if (next) loadMore(next.more);
+      } else void pages.load();
+    },
+  });
+  const itemPositions = createMemo(() => new Map(items().map((item, index) => [item, index])));
+  const morePositions = createMemo(() => {
+    let start = 0;
+    const out: { more: MoreRow; start: number }[] = [];
+    for (const item of items()) {
+      if ("more" in item) out.push({ more: item.more, start });
+      start += itemHeight(item);
+    }
+    return out;
+  });
+  const visibleItems = createMemo(() => windowed.indices().map((index) => items()[index]!));
+  const phoneItems = createMemo(() =>
+    items().filter(
+      (item) =>
+        ("row" in item ? (item.tree ? (places().get(key(item.row, item.index))?.level ?? 1) : 1) : "more" in item ? item.more.level : 1) ===
+        1,
+    ),
+  );
+  const phonePositions = createMemo(() => new Map(phoneItems().map((item, index) => [item, index])));
+  let phoneBody: HTMLDivElement | undefined;
+  const [phoneRoot, setPhoneRoot] = createSignal<HTMLElement>();
+  const phoneWindow = useVirtualRows({
+    count: () => phoneItems().length,
+    height: (index) => ("more" in phoneItems()[index]! ? 168 : "group" in phoneItems()[index]! ? 36 : 56),
+    root: phoneRoot,
+    enabled: virtualized,
+    sticky: (index) => "group" in phoneItems()[index]!,
+    restoreKey: () => (props.virtual ? `${props.virtual.restoreKey}:phone` : undefined),
+    more: () => (props.tree ? morePositions().length > 0 : pages.more()),
+    load: () => {
+      if (props.tree) {
+        const next = morePositions().find((item) => !failedMore().includes(`${MORE_ROW}${item.more.parent ?? ""}`));
+        if (next) loadMore(next.more);
+      } else void pages.load();
+    },
   });
   const treeRows = createMemo((): TreegridRow[] =>
     flat().flatMap((item): TreegridRow[] => {
@@ -1227,6 +1305,12 @@ export const Table = <T,>(props: TableProps<T>) => {
   };
   const focusRow = (rowKey: string) => {
     setFocused(rowKey);
+    if (virtualized()) {
+      const index = items().findIndex((item) =>
+        "row" in item ? key(item.row, item.index) === rowKey : "more" in item && `${MORE_ROW}${item.more.parent ?? ""}` === rowKey,
+      );
+      if (index >= 0) windowed.scrollToIndex(index);
+    }
     rowElements.get(rowKey)?.focus();
   };
   // New rows from the app (a refetch, another order) move row elements; a moved element loses the focus. The focused
@@ -1288,33 +1372,80 @@ export const Table = <T,>(props: TableProps<T>) => {
   const loadMore = (more: { parent: string | null }) => {
     const tree = props.tree;
     const moreKey = `${MORE_ROW}${more.parent ?? ""}`;
-    if (!tree?.loadMore || loadingMore().includes(moreKey)) return;
+    if (!tree?.loadMore || loadingMore().length > 0) return;
+    const request = new AbortController();
+    loads.set(moreKey, request);
     const parent = more.parent === null ? null : (shownRows().find((shown, index) => key(shown.row, index) === more.parent)?.row ?? null);
+    const countBefore = parent === null ? pageRows().length : (tree.children(parent)?.length ?? 0);
     const before = treeRows().findIndex((row) => row.key === moreKey);
     // Whether the person waits on this row: only then does the focus follow the rows that come.
-    const row = rowElements.get(moreKey);
-    const waiting = row !== undefined && document.activeElement === row;
     const stillWaiting = () => {
       const active = document.activeElement;
-      return active === row || active === null || active === document.body;
+      const row = rowElements.get(moreKey);
+      return focused() === moreKey && (row?.contains(active) || active === null || active === document.body);
     };
     setLoadingMore([...loadingMore(), moreKey]);
     setFailedMore(failedMore().filter((other) => other !== moreKey));
     const settle = (ok: boolean) => {
-      setLoadingMore(loadingMore().filter((other) => other !== moreKey));
+      if (request.signal.aborted) return;
+      loads.delete(moreKey);
+      const currentParent = more.parent === null ? null : (rowsByKey().get(more.parent) ?? parent);
+      const countAfter = currentParent === null ? pageRows().length : (tree.children(currentParent)?.length ?? 0);
+      if (ok && tree.more?.(currentParent) !== undefined && countAfter <= countBefore) ok = false;
       if (!ok) {
+        // Mark failure before releasing the slot: the prefetch effect must never retry it automatically.
         setFailedMore([...failedMore(), moreKey]);
+        setLoadingMore(loadingMore().filter((other) => other !== moreKey));
         announceText(t().loadMoreFailed);
         return;
       }
+      setLoadingMore(loadingMore().filter((other) => other !== moreKey));
+      announce(virtualWords().loaded({ count: Math.max(0, countAfter - countBefore) }));
       // the focus goes on to the first row that came, which stands where the "Weitere laden" row stood
       const next = treeRows()[before];
-      if (next && waiting && stillWaiting()) focusRow(next.key);
+      if (next && stillWaiting()) focusRow(next.key);
     };
-    tree.loadMore(more.parent === null ? null : parent).then(
-      () => settle(true),
-      () => settle(false),
+    Promise.resolve()
+      .then(() => tree.loadMore?.(more.parent === null ? null : parent, { signal: request.signal }))
+      .then(
+        () => settle(true),
+        () => settle(false),
+      );
+  };
+  createEffect(() => {
+    if (!virtualized() || !props.tree?.loadMore) return;
+    loadingMore();
+    const next = morePositions().find(
+      (item) =>
+        !failedMore().includes(`${MORE_ROW}${item.more.parent ?? ""}`) &&
+        ((windowed.ready() && item.start <= windowed.approaching()) ||
+          (phoneWindow.ready() && item.more.parent === null && phoneItems().length * 56 <= phoneWindow.approaching())),
     );
+    if (next) untrack(() => loadMore(next.more));
+  });
+  const virtualKey = (event: KeyboardEvent, phone = false) => {
+    if (
+      !virtualized() ||
+      (props.tree && !phone) ||
+      !(event.target instanceof HTMLElement) ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey
+    )
+      return;
+    if (event.target.closest("input, textarea, select, [role=menu], [contenteditable=true]")) return;
+    const row = event.target.closest<HTMLElement>("[data-virtual-index]");
+    if (!row) return;
+    const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+    if (!step && event.key !== "Home" && event.key !== "End") return;
+    const list = phone ? phoneItems() : items();
+    let index = event.key === "Home" ? 0 : event.key === "End" ? list.length - 1 : Number(row.dataset.virtualIndex) + step;
+    while (list[index] && !("row" in list[index]!)) index += event.key === "End" ? -1 : step || 1;
+    if (index < 0 || index >= list.length) return;
+    event.preventDefault();
+    (phone ? phoneWindow : windowed).scrollToIndex(index);
+    const target = (phone ? phoneBody : body)?.querySelector<HTMLElement>(`[data-virtual-index="${index}"]`);
+    target?.querySelector<HTMLElement>(".k2-row-open, button, a[href], input")?.focus();
   };
   const treeKey = (event: KeyboardEvent & { currentTarget: HTMLTableRowElement }, rowKey: string) => {
     if (event.target !== event.currentTarget) return;
@@ -1422,6 +1553,7 @@ export const Table = <T,>(props: TableProps<T>) => {
         style={custom({ "--k2-app": props.color })}
         data-grid={grid() ? "" : undefined}
         data-wrap={props.columns.some((column) => column.wrap) ? "" : undefined}
+        data-virtual={virtualized() ? "" : undefined}
       >
         {/* said outside the table, which is busy while its rows load */}
         <Show when={loading()}>
@@ -1438,6 +1570,7 @@ export const Table = <T,>(props: TableProps<T>) => {
           style={custom({ "--k2-table-least": least() })}
           aria-label={props.label}
           aria-busy={loading() ? "true" : undefined}
+          aria-rowcount={virtualized() ? (pages.more() || morePositions().length > 0 ? -1 : items().length + 1) : undefined}
           role={props.tree ? "treegrid" : undefined}
           data-tree={props.tree ? "" : undefined}
         >
@@ -1533,7 +1666,19 @@ export const Table = <T,>(props: TableProps<T>) => {
               </For>
             </tr>
           </thead>
-          <tbody ref={body}>
+          <tbody
+            ref={(element) => {
+              body = element;
+              setDesktopRoot(element);
+              onCleanup(() => {
+                if (body === element) {
+                  body = undefined;
+                  setDesktopRoot(undefined);
+                }
+              });
+            }}
+            onKeyDown={virtualKey}
+          >
             <Show when={loading()}>
               {(shape) => (
                 <For each={Array.from({ length: shape().rows }, (_, index) => index)}>
@@ -1569,220 +1714,282 @@ export const Table = <T,>(props: TableProps<T>) => {
                 </For>
               )}
             </Show>
-            <For each={loading() ? [] : items()}>
-              {(item) =>
-                "group" in item ? (
-                  <tr data-group="">
-                    <td colSpan={span()}>
-                      <span class="k2-group-row">
-                        {item.group.head()}
-                        <Show when={item.group.meta}>
-                          <span class="k2-group-row-meta">{item.group.meta}</span>
-                        </Show>
-                      </span>
-                    </td>
-                  </tr>
-                ) : "more" in item ? (
-                  (() => {
-                    const moreKey = `${MORE_ROW}${item.more.parent ?? ""}`;
-                    return (
+            <For each={loading() ? [] : visibleItems()}>
+              {(item) => (
+                <>
+                  <Show when={windowed.gap(itemPositions().get(item) ?? 0) > 0}>
+                    <tr class="k2-virtual-gap" aria-hidden="true">
+                      <td colSpan={span()} style={{ height: `${windowed.gap(itemPositions().get(item) ?? 0)}px` }} />
+                    </tr>
+                  </Show>
+                  {untrack(() =>
+                    "group" in item ? (
                       <tr
-                        ref={rowRef(moreKey)}
-                        data-tree-row=""
-                        data-more=""
-                        data-open=""
-                        data-failed={failedMore().includes(moreKey) ? "" : undefined}
-                        tabindex={isTabStop(moreKey) ? 0 : -1}
-                        aria-level={item.more.level}
-                        aria-posinset={item.more.position}
-                        aria-setsize={item.more.size}
-                        aria-busy={loadingMore().includes(moreKey) ? "true" : undefined}
-                        onKeyDown={(event) => treeKey(event, moreKey)}
-                        onFocusIn={() => setFocused(moreKey)}
-                        onClick={() => loadMore(item.more)}
-                        style={custom({ "--k2-tree-level": String(item.more.level) })}
+                        data-group=""
+                        data-virtual-index={itemPositions().get(item)}
+                        aria-rowindex={virtualized() ? (itemPositions().get(item) ?? 0) + 2 : undefined}
                       >
-                        <td colSpan={span()} data-tree-cell="">
-                          <span
-                            class="k2-tree-chev"
-                            data-loading={loadingMore().includes(moreKey) ? "" : undefined}
-                            data-failed={failedMore().includes(moreKey) ? "" : undefined}
-                            aria-hidden="true"
-                          >
-                            <Icon name="loader-2" />
-                            <Icon name="alert-circle" />
-                          </span>
-                          <span class="k2-cell-line">
-                            {failedMore().includes(moreKey)
-                              ? t().loadMoreFailed
-                              : t().loadMore({ count: item.more.count === true ? undefined : item.more.count })}
+                        <td colSpan={span()}>
+                          <span class="k2-group-row">
+                            {item.group.head()}
+                            <Show when={item.group.meta}>
+                              <span class="k2-group-row-meta">{item.group.meta}</span>
+                            </Show>
                           </span>
                         </td>
                       </tr>
-                    );
-                  })()
-                ) : (
-                  (() => {
-                    // read again when the row's object changes (a refetch hands a new one for the same key)
-                    const target = createMemo(() => props.open?.(item.row));
-                    const rowKey = key(item.row, item.index);
-                    // in a tree: the row's place now, read by its key (the element stays while the row stays)
-                    const inTree = item.tree !== undefined;
-                    const at = () => places().get(rowKey) ?? item.tree;
-                    return (
-                      <tr
-                        data-open={target() ? "" : undefined}
-                        data-selected={props.select && selected(item.row, item.index) ? "" : undefined}
-                        aria-current={props.current !== undefined && props.current === rowKey ? "true" : undefined}
-                        onClick={openRow}
-                        data-tree-row={inTree ? "" : undefined}
-                        ref={inTree ? rowRef(rowKey) : undefined}
-                        tabindex={inTree ? (isTabStop(rowKey) ? 0 : -1) : undefined}
-                        aria-level={at()?.level}
-                        aria-posinset={at()?.position}
-                        aria-setsize={at()?.size}
-                        aria-expanded={at()?.branch ? (at()?.expanded ? "true" : "false") : undefined}
-                        aria-selected={inTree && props.select ? (selected(item.row, item.index) ? "true" : "false") : undefined}
-                        aria-busy={inTree && busy().includes(rowKey) ? "true" : undefined}
-                        onKeyDown={inTree ? (event) => treeKey(event, rowKey) : undefined}
-                        onFocusIn={inTree ? () => setFocused(rowKey) : undefined}
-                        style={inTree ? custom({ "--k2-tree-level": String(at()?.level ?? 1) }) : undefined}
-                      >
-                        <Show when={props.select}>
-                          {(select) => (
-                            <td data-select="" data-sticky={props.sticky ? "" : undefined}>
-                              <MarkCheck
-                                label={select().row(item.row)}
-                                checked={selected(item.row, item.index)}
-                                onChange={(on) => toggle(rowKey, on)}
-                                // in a tree the row takes the focus and Space selects it
-                                focusable={inTree ? false : undefined}
-                              />
-                            </td>
-                          )}
-                        </Show>
-                        <For each={props.columns}>
-                          {(column, columnIndex) => (
-                            <td
-                              data-align={column.align}
-                              data-drop={column.drop ? "" : undefined}
-                              data-sticky={firstSticky(columnIndex())}
-                              data-tree-cell={inTree && columnIndex() === 0 ? "" : undefined}
-                              style={firstSticky(columnIndex()) ? custom({ "--k2-sticky-left": stickyLeft() }) : undefined}
-                            >
-                              <Show when={inTree && columnIndex() === 0 ? at() : undefined}>
-                                {(at) => (
-                                  // the arrow folds the row open and shut; Right and Left on the row do the same
-                                  <span
-                                    class="k2-tree-chev"
-                                    aria-hidden="true"
-                                    data-branch={at().branch ? "" : undefined}
-                                    data-expanded={at().expanded ? "" : undefined}
-                                    data-loading={busy().includes(rowKey) ? "" : undefined}
-                                    data-failed={failed().includes(rowKey) && !busy().includes(rowKey) ? "" : undefined}
-                                    onClick={(event) => {
-                                      if (!at().branch) return;
-                                      event.stopPropagation();
-                                      toggleOpen(rowKey, rowLabel(event.currentTarget.closest("tr")));
-                                    }}
-                                  >
-                                    <Show when={at().branch}>
-                                      <Icon name="chevron-right" />
-                                      <Icon name="loader-2" />
-                                      <Icon name="alert-circle" />
-                                    </Show>
-                                  </span>
-                                )}
+                    ) : "more" in item ? (
+                      (() => {
+                        const moreKey = `${MORE_ROW}${item.more.parent ?? ""}`;
+                        return (
+                          <tr
+                            ref={rowRef(moreKey)}
+                            data-more=""
+                            data-tree-row=""
+                            data-virtual-index={itemPositions().get(item)}
+                            data-failed={failedMore().includes(moreKey) ? "" : undefined}
+                            tabindex={isTabStop(moreKey) ? 0 : -1}
+                            aria-level={item.more.level}
+                            aria-posinset={item.more.position}
+                            aria-setsize={item.more.size}
+                            aria-rowindex={(itemPositions().get(item) ?? 0) + 2}
+                            aria-busy={loadingMore().includes(moreKey) ? "true" : undefined}
+                            onKeyDown={(event) => treeKey(event, moreKey)}
+                            onFocusIn={() => setFocused(moreKey)}
+                          >
+                            <td colSpan={span()} style={{ height: `${3 * rowHeight()}px` }}>
+                              <Show when={failedMore().includes(moreKey)} fallback={<Loading rows={3} lines={lines() === "2" ? 2 : 1} />}>
+                                <Failed text={virtualWords().failed} onRetry={() => loadMore(item.more)} />
                               </Show>
-                              {cell(column, cellsOf(item)[columnIndex()]!, columnIndex() === 0 ? target() : undefined, item.row, inTree)}
                             </td>
-                          )}
-                        </For>
-                      </tr>
-                    );
-                  })()
-                )
-              }
+                          </tr>
+                        );
+                      })()
+                    ) : (
+                      (() => {
+                        // read again when the row's object changes (a refetch hands a new one for the same key)
+                        const target = createMemo(() => props.open?.(item.row));
+                        const rowCells = createMemo(() =>
+                          virtualized() ? props.columns.map((column) => column.cell(item.row)) : cellsOf(item),
+                        );
+                        const rowKey = key(item.row, item.index);
+                        // in a tree: the row's place now, read by its key (the element stays while the row stays)
+                        const inTree = item.tree !== undefined;
+                        const at = () => places().get(rowKey) ?? item.tree;
+                        return (
+                          <tr
+                            data-virtual-index={virtualized() ? itemPositions().get(item) : undefined}
+                            aria-rowindex={virtualized() ? (itemPositions().get(item) ?? 0) + 2 : undefined}
+                            data-open={target() ? "" : undefined}
+                            data-selected={props.select && selected(item.row, item.index) ? "" : undefined}
+                            aria-current={props.current !== undefined && props.current === rowKey ? "true" : undefined}
+                            onClick={openRow}
+                            data-tree-row={inTree ? "" : undefined}
+                            ref={inTree ? rowRef(rowKey) : undefined}
+                            tabindex={inTree ? (isTabStop(rowKey) ? 0 : -1) : undefined}
+                            aria-level={at()?.level}
+                            aria-posinset={at()?.position}
+                            aria-setsize={at()?.size}
+                            aria-expanded={at()?.branch ? (at()?.expanded ? "true" : "false") : undefined}
+                            aria-selected={inTree && props.select ? (selected(item.row, item.index) ? "true" : "false") : undefined}
+                            aria-busy={inTree && busy().includes(rowKey) ? "true" : undefined}
+                            onKeyDown={inTree ? (event) => treeKey(event, rowKey) : undefined}
+                            onFocusIn={inTree ? () => setFocused(rowKey) : undefined}
+                            style={inTree ? custom({ "--k2-tree-level": String(at()?.level ?? 1) }) : undefined}
+                          >
+                            <Show when={props.select}>
+                              {(select) => (
+                                <td data-select="" data-sticky={props.sticky ? "" : undefined}>
+                                  <MarkCheck
+                                    label={select().row(item.row)}
+                                    checked={selected(item.row, item.index)}
+                                    onChange={(on) => toggle(rowKey, on)}
+                                    // in a tree the row takes the focus and Space selects it
+                                    focusable={inTree ? false : undefined}
+                                  />
+                                </td>
+                              )}
+                            </Show>
+                            <For each={props.columns}>
+                              {(column, columnIndex) => (
+                                <td
+                                  data-align={column.align}
+                                  data-drop={column.drop ? "" : undefined}
+                                  data-sticky={firstSticky(columnIndex())}
+                                  data-tree-cell={inTree && columnIndex() === 0 ? "" : undefined}
+                                  style={firstSticky(columnIndex()) ? custom({ "--k2-sticky-left": stickyLeft() }) : undefined}
+                                >
+                                  <Show when={inTree && columnIndex() === 0 ? at() : undefined}>
+                                    {(at) => (
+                                      // the arrow folds the row open and shut; Right and Left on the row do the same
+                                      <span
+                                        class="k2-tree-chev"
+                                        aria-hidden="true"
+                                        data-branch={at().branch ? "" : undefined}
+                                        data-expanded={at().expanded ? "" : undefined}
+                                        data-loading={busy().includes(rowKey) ? "" : undefined}
+                                        data-failed={failed().includes(rowKey) && !busy().includes(rowKey) ? "" : undefined}
+                                        onClick={(event) => {
+                                          if (!at().branch) return;
+                                          event.stopPropagation();
+                                          toggleOpen(rowKey, rowLabel(event.currentTarget.closest("tr")));
+                                        }}
+                                      >
+                                        <Show when={at().branch}>
+                                          <Icon name="chevron-right" />
+                                          <Icon name="loader-2" />
+                                          <Icon name="alert-circle" />
+                                        </Show>
+                                      </span>
+                                    )}
+                                  </Show>
+                                  {cell(column, rowCells()[columnIndex()]!, columnIndex() === 0 ? target() : undefined, item.row, inTree)}
+                                </td>
+                              )}
+                            </For>
+                          </tr>
+                        );
+                      })()
+                    ),
+                  )}
+                </>
+              )}
             </For>
+            <Show when={windowed.tail() > 0}>
+              <tr class="k2-virtual-gap" aria-hidden="true">
+                <td colSpan={span()} style={{ height: `${windowed.tail()}px` }} />
+              </tr>
+            </Show>
+            <Show when={pages.more()}>
+              <tr data-more="" aria-busy={pages.loading() ? "true" : undefined}>
+                <td colSpan={span()} style={{ height: `${3 * rowHeight()}px` }}>
+                  <Show when={pages.failed()} fallback={<Loading rows={3} lines={props.virtual?.lines ?? 1} />}>
+                    <Failed text={virtualWords().failed} onRetry={() => void pages.load(true)} />
+                  </Show>
+                </td>
+              </tr>
+            </Show>
           </tbody>
         </table>
       </div>
       <Show when={props.phone}>
         {(phone) => (
-          <div class="k2-table-phone" ref={watchPhone}>
+          // biome-ignore lint/a11y/noStaticElementInteractions: delegates linear navigation from the nested list row controls.
+          <div
+            class="k2-table-phone"
+            onKeyDown={(event) => virtualKey(event, true)}
+            data-virtual={virtualized() ? "" : undefined}
+            ref={(element) => {
+              phoneBody = element;
+              setPhoneRoot(element);
+              onCleanup(() => {
+                if (phoneBody === element) {
+                  phoneBody = undefined;
+                  setPhoneRoot(undefined);
+                }
+              });
+              watchPhone(element);
+            }}
+          >
             <Show when={phoneShown()}>
               {/* while the rows load, the phone shows rows of placeholders of two lines, not an empty list */}
               <Show when={!loading()} fallback={<Loading rows={loading()?.rows} lines={2} />}>
                 <List label={props.label} color={props.color}>
                   {/* a tree shows its top level on the phone; its rows open as pages */}
-                  <For
-                    each={items().filter(
-                      (item) =>
-                        ("row" in item
-                          ? item.tree
-                            ? (places().get(key(item.row, item.index))?.level ?? 1)
-                            : 1
-                          : "more" in item
-                            ? item.more.level
-                            : 1) === 1,
-                    )}
-                  >
-                    {(item) =>
-                      "group" in item ? (
-                        <div class="k2-bar" role="presentation">
-                          <div class="k2-bar-start">
-                            {item.group.head()}
-                            <Show when={item.group.count ?? item.group.meta}>
-                              <span class="k2-t-meta">{item.group.count ?? item.group.meta}</span>
+                  <For each={phoneWindow.indices().map((index) => phoneItems()[index]!)}>
+                    {(item) => (
+                      <>
+                        <Show when={phoneWindow.gap(phonePositions().get(item) ?? 0) > 0}>
+                          <div
+                            class="k2-virtual-gap"
+                            aria-hidden="true"
+                            style={{ height: `${phoneWindow.gap(phonePositions().get(item) ?? 0)}px` }}
+                          />
+                        </Show>
+                        {untrack(() =>
+                          "group" in item ? (
+                            <div
+                              class="k2-bar"
+                              role="presentation"
+                              data-group={virtualized() ? "" : undefined}
+                              data-virtual-index={virtualized() ? phonePositions().get(item) : undefined}
+                            >
+                              <div class="k2-bar-start">
+                                {item.group.head()}
+                                <Show when={item.group.count ?? item.group.meta}>
+                                  <span class="k2-t-meta">{item.group.count ?? item.group.meta}</span>
+                                </Show>
+                              </div>
+                            </div>
+                          ) : "more" in item ? (
+                            <Show
+                              when={failedMore().includes(`${MORE_ROW}${item.more.parent ?? ""}`)}
+                              fallback={<Loading rows={3} lines={2} />}
+                            >
+                              <Failed text={virtualWords().failed} onRetry={() => loadMore(item.more)} />
                             </Show>
-                          </div>
-                        </div>
-                      ) : "more" in item ? (
-                        <div class="k2-bar" role="presentation">
-                          <div class="k2-bar-start">
-                            <ActionButton
-                              action={{
-                                label: t().loadMore({ count: item.more.count === true ? undefined : item.more.count }),
-                                onClick: () => loadMore(item.more),
-                              }}
-                              variant="text"
-                            />
-                          </div>
-                        </div>
-                      ) : (
-                        (() => {
-                          // read again when the row's object changes (a refetch hands a new one for the same key)
-                          const form = createMemo(() => phone()(item.row));
-                          const target = createMemo(() => props.open?.(item.row));
-                          return (
-                            <Row
-                              lines={form().lines}
-                              // with a selection the box takes the face's place, as before: the phone's boxes always show
-                              avatar={props.select ? undefined : form().avatar}
-                              mark={props.select ? undefined : form().mark}
-                              time={form().time}
-                              marks={form().marks}
-                              strong
-                              href={target()?.href}
-                              onNavigate={target()?.onNavigate}
-                              onOpen={target()?.onOpen}
-                              current={props.current !== undefined && props.current === key(item.row, item.index)}
-                              select={
-                                props.select
-                                  ? {
-                                      selected: selected(item.row, item.index),
-                                      onChange: (on) => toggle(key(item.row, item.index), on),
-                                      // the phone's rows show their box always, as the table's boxes do
-                                      active: true,
-                                    }
-                                  : undefined
-                              }
-                            />
-                          );
-                        })()
-                      )
-                    }
+                          ) : (
+                            (() => {
+                              // read again when the row's object changes (a refetch hands a new one for the same key)
+                              const form = createMemo(() => phone()(item.row));
+                              const target = createMemo(() => props.open?.(item.row));
+                              const row = () => (
+                                <Row
+                                  lines={form().lines}
+                                  // with a selection the box takes the face's place, as before: the phone's boxes always show
+                                  avatar={props.select ? undefined : form().avatar}
+                                  mark={props.select ? undefined : form().mark}
+                                  time={form().time}
+                                  marks={form().marks}
+                                  strong
+                                  href={target()?.href}
+                                  onNavigate={target()?.onNavigate}
+                                  onOpen={target()?.onOpen}
+                                  current={props.current !== undefined && props.current === key(item.row, item.index)}
+                                  select={
+                                    props.select
+                                      ? {
+                                          selected: selected(item.row, item.index),
+                                          onChange: (on) => toggle(key(item.row, item.index), on),
+                                          // the phone's rows show their box always, as the table's boxes do
+                                          active: true,
+                                        }
+                                      : undefined
+                                  }
+                                />
+                              );
+                              return (
+                                <Show when={virtualized()} fallback={row()}>
+                                  <ListContext.Provider value={false}>
+                                    <div
+                                      class="k2-virtual-item"
+                                      role="listitem"
+                                      data-virtual-index={phonePositions().get(item)}
+                                      aria-posinset={item.tree ? places().get(key(item.row, item.index))?.position : item.index + 1}
+                                      aria-setsize={
+                                        item.tree ? places().get(key(item.row, item.index))?.size : pages.more() ? -1 : pageRows().length
+                                      }
+                                      style={{ height: "56px" }}
+                                    >
+                                      {row()}
+                                    </div>
+                                  </ListContext.Provider>
+                                </Show>
+                              );
+                            })()
+                          ),
+                        )}
+                      </>
+                    )}
                   </For>
+                  <Show when={phoneWindow.tail() > 0}>
+                    <div class="k2-virtual-gap" aria-hidden="true" style={{ height: `${phoneWindow.tail()}px` }} />
+                  </Show>
+                  <Show when={pages.more()}>
+                    <Show when={pages.failed()} fallback={<Loading rows={3} lines={2} />}>
+                      <Failed text={virtualWords().failed} onRetry={() => void pages.load(true)} />
+                    </Show>
+                  </Show>
                 </List>
               </Show>
             </Show>

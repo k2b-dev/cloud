@@ -3120,6 +3120,131 @@
   font-variant-numeric: tabular-nums;
   color: var(--k2-subtle);
 }
+/* Fixed row geometry is shared by the table and list virtualizer; spacers never inherit a table cell's padding. */
+.k2-ui .k2-virtual {
+  overflow-anchor: none;
+  --k2-virtual-row: var(--k2-h-row);
+}
+.k2-ui .k2-virtual[data-lines="2"] {
+  --k2-virtual-row: calc(var(--k2-h-row2) + 1px);
+}
+.k2-ui .k2-virtual[data-lines="3"] {
+  --k2-virtual-row: calc(var(--k2-h-row3) + 1px);
+}
+.k2-ui .k2-virtual[data-marked][data-lines="1"] {
+  --k2-virtual-row: var(--k2-h-row-mark);
+}
+.k2-ui .k2-virtual-item {
+  box-sizing: border-box;
+  min-width: 0;
+  height: var(--k2-virtual-row);
+}
+.k2-ui .k2-virtual-item > .k2-row {
+  height: 100%;
+}
+.k2-ui .k2-virtual-item[data-group] {
+  height: 44px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--k2-surface);
+}
+.k2-ui .k2-virtual-item > .k2-list-group {
+  height: 100%;
+  box-sizing: border-box;
+}
+.k2-ui .k2-virtual-gap {
+  pointer-events: none;
+}
+/* Empty skeleton grid tracks have no intrinsic width; let their bars fill the row text track. */
+.k2-ui .k2-virtual-end .k2-row-l1,
+.k2-ui .k2-table-scroll[data-virtual] tr[data-more] .k2-row-l1,
+.k2-ui .k2-table-phone[data-virtual] .k2-loading .k2-row-l1 {
+  display: block;
+}
+.k2-ui .k2-virtual-end {
+  min-height: calc(3 * var(--k2-virtual-row));
+}
+.k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  max-width: none;
+  padding: 8px var(--k2-edge);
+}
+.k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state > .k2-sign {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+}
+.k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state > .k2-sign > .k2-icon {
+  font-size: 16px;
+}
+.k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state-text {
+  flex: 1;
+}
+.k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state > .k2-btn {
+  flex-shrink: 0;
+}
+.k2-ui .k2-virtual-end .k2-row {
+  height: var(--k2-virtual-row);
+  min-height: var(--k2-virtual-row);
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-virtual[data-marked][data-lines="1"],
+  .k2-ui .k2-virtual[data-marked][data-lines="2"] {
+    --k2-virtual-row: max(56px, var(--k2-h-row2));
+  }
+}
+.k2-ui .k2-table-phone[data-virtual] .k2-row {
+  height: 56px;
+  min-height: 56px;
+}
+.k2-ui .k2-table-phone[data-virtual] [data-group] {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--k2-surface);
+}
+.k2-ui .k2-table .k2-virtual-gap > td {
+  padding: 0;
+  border: 0;
+}
+.k2-ui .k2-scroll > .k2-table-scroll[data-virtual] {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overflow-anchor: none;
+}
+.k2-ui .k2-table-scroll[data-virtual] .k2-table th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--k2-surface);
+}
+.k2-ui .k2-table-scroll[data-virtual] tr[data-group] > td {
+  position: sticky;
+  top: var(--k2-h-columns);
+  z-index: 2;
+  background: var(--k2-surface);
+}
+.k2-ui .k2-table tr[data-more] > td {
+  padding: 0;
+  border: 0;
+}
+.k2-ui .k2-table-scroll[data-virtual] .k2-table {
+  --k2-virtual-row: var(--k2-h-row);
+}
+.k2-ui .k2-table-scroll[data-virtual] .k2-table[data-lines="2"] {
+  --k2-virtual-row: var(--k2-h-row2);
+}
+.k2-ui .k2-table-scroll[data-virtual] .k2-table[data-marks]:not([data-lines="2"]) {
+  --k2-virtual-row: var(--k2-h-row-mark);
+}
+.k2-ui .k2-table-scroll[data-virtual] tr[data-more] .k2-row {
+  height: var(--k2-virtual-row);
+  min-height: var(--k2-virtual-row);
+}
 .k2-ui .k2-list > .k2-list-group:first-child {
   padding-top: 12px;
   border-top: 0;
