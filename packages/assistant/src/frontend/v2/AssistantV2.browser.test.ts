@@ -258,7 +258,46 @@ type Scene = {
   alarms?: boolean;
   /** How the person left the side panel (its cookie, read on the server). */
   panel?: { width: number; collapsed: boolean };
+  /** Gustav works on a plan of five tasks, and two messages wait in the queue (mockup v2-assistant-panel-tabs, busy). */
+  busy?: boolean;
 };
+
+/** The plan Gustav works on in the busy scene: two tasks done, one running, two open (mockup "Aufgaben 2 von 5"). */
+const FIXTURE_TODO_PLAN = {
+  seq: 999,
+  todos: [
+    { id: "t1", content: "Belege November finden", status: "completed" as const },
+    { id: "t2", content: "Doppelte Belege aussortieren", status: "completed" as const },
+    { id: "t3", content: "Belege zählen", status: "in_progress" as const },
+    { id: "t4", content: "Summe je Kostenstelle", status: "pending" as const },
+    { id: "t5", content: "Tabelle ablegen", status: "pending" as const },
+  ],
+};
+/** The two messages that wait while Gustav works: the person's own, and one an alarm sent. */
+const FIXTURE_QUEUE = [
+  {
+    id: "5b0c1c52-4a0f-4f3e-9a51-6f1d2c3b4a01",
+    text: "Und schick mir die Summe je Kostenstelle als Tabelle.",
+    content: [{ type: "text", text: "Und schick mir die Summe je Kostenstelle als Tabelle." }],
+    origin: { kind: "person" as const, id: "user-mira", name: "Mira Solberg" },
+    state: "pending" as const,
+    createdAt: "2026-11-26T09:29:00.000Z",
+    authorIsViewer: true,
+    error: null,
+    retrying: false,
+  },
+  {
+    id: "5b0c1c52-4a0f-4f3e-9a51-6f1d2c3b4a02",
+    text: "Belege der Woche zählen",
+    content: [{ type: "text", text: "Belege der Woche zählen" }],
+    origin: { kind: "wakeup" as const, id: "w9", name: "Belege der Woche zählen", scheduledAt: "2026-11-26T09:30:00.000Z" },
+    state: "pending" as const,
+    createdAt: "2026-11-26T09:30:00.000Z",
+    authorIsViewer: false,
+    error: null,
+    retrying: false,
+  },
+];
 /** A web page the person left open beside the chat, as the server stores the chat's tabs. */
 const storedTabs = (chatId: string) => ({
   chatId,
@@ -413,7 +452,7 @@ const propsOf = (scene: Scene, url: URL) => {
     initialWorkspaceHref: `${url.pathname}${url.search}`,
     initialDetail: open
       ? {
-          conversation: open,
+          conversation: scene.busy ? { ...open, todoPlan: FIXTURE_TODO_PLAN } : open,
           messages: (state === "worst" ? FIXTURE_WORST_MESSAGES : scene.results ? RESULT_MESSAGES : FIXTURE_MESSAGES).map((entry) => ({
             ...entry,
             conversationId: open.id,
@@ -706,7 +745,8 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
       if (suffix === "/stream") return; // stays open like a quiet stream
       if (suffix === "/viewed") return route.fulfill({ json: {} });
       if (suffix === "/dictations") return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (suffix === "/queue" || suffix === "/timeline") return route.fulfill({ json: [] });
+      if (suffix === "/queue") return route.fulfill({ json: scene.busy ? FIXTURE_QUEUE : [] });
+      if (suffix === "/timeline") return route.fulfill({ json: [] });
       const openChat = conversations.find((conversation) => conversation.id === chat[1]) ?? null;
       if (suffix === "/draft" && method === "PUT") {
         const body = route.request().postDataJSON() as { content: unknown; expectedRevision?: number };
@@ -723,7 +763,11 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
         const answered = sent.length > 0;
         return route.fulfill({
           json: {
-            conversation: { ...openChat, draft: { content: [], revision: answered ? 9 : 0, updatedAt: FIXTURE_NOW } },
+            conversation: {
+              ...openChat,
+              ...(scene.busy ? { todoPlan: FIXTURE_TODO_PLAN } : {}),
+              draft: { content: [], revision: answered ? 9 : 0, updatedAt: FIXTURE_NOW },
+            },
             messages: [
               ...FIXTURE_MESSAGES.map((entry) => ({ ...entry, conversationId: openChat.id })),
               ...(answered
@@ -1051,6 +1095,20 @@ describe("Assistant on v2", () => {
       await context.close();
     }
   }, 60_000);
+  for (const view of [wide, phone])
+    test(`${view.name}: Gustav's plan and the waiting messages stand above the field`, async () => {
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant", { busy: true });
+      try {
+        await page.getByText("Belege zählen", { exact: true }).waitFor();
+        await page.getByText("Und schick mir die Summe je Kostenstelle als Tabelle.").first().waitFor();
+        await settled(page);
+        await shoot(page, `${view.name}-chat-busy`);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
   test("1440 and 390: a chat with nothing to show has no panel and no row above it", async () => {
     for (const view of [wide, phone]) {
       const { context, page } = await open(view, "/app/assistant", {});
