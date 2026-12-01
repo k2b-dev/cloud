@@ -42,7 +42,7 @@ const render = (reception: Reception, operator = "Kulturhaus Cloud", preferences
       reception,
       preferences,
       get children() {
-        return createComponent(Dynamic, { component: "h1", children: "Anmelden" });
+        return createComponent(Dynamic, { component: "h2", style: "margin:0;font:var(--k2-t-lead)", children: "Anmelden" });
       },
     }),
   );
@@ -58,7 +58,7 @@ const html = (content: string, dark = false) =>
   `<!doctype html><html lang="de" class="${dark ? "dark" : "light"}"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head>` +
   `<body class="k2b-ui k2-ui">${content.replaceAll('src="/branding/logo"', `src="${logo}"`)}</body></html>`;
 const task = (reception: Reception, content: string, preferences = true) =>
-  render(reception, "Kulturhaus Cloud", preferences).replace(/<h1\b[^>]*>Anmelden<\/h1>/, content);
+  render(reception, "Kulturhaus Cloud", preferences).replace(/<h2\b[^>]*>Anmelden<\/h2>/, content);
 
 /** Read the browser's painted pixels, including compositing and stacking, rather than only the CSS declaration. */
 const pixels = async (tab: Page, points: number[][]) => {
@@ -274,7 +274,7 @@ describe("MinimalLayout reception", () => {
       const tab = await browser.newPage({ viewport: { width: view, height: 900 } });
       try {
         const plateTop = async (task: string) => {
-          const page = render({ align: "top" }).replace(/<h1\b[^>]*>Anmelden<\/h1>/, task);
+          const page = render({ align: "top" }).replace(/<h2\b[^>]*>Anmelden<\/h2>/, task);
           await tab.setContent(html(page));
           await settled(tab);
           return tab.evaluate(() => document.querySelector(".minimal-reception-plate")!.getBoundingClientRect().top);
@@ -295,7 +295,7 @@ describe("MinimalLayout reception", () => {
       const tab = await browser.newPage({ viewport: { width: view, height: 900 } });
       try {
         const plateTop = async (task: string) => {
-          const page = render({ width: "document", align: "start" }).replace(/<h1\b[^>]*>Anmelden<\/h1>/, task);
+          const page = render({ width: "document", align: "start" }).replace(/<h2\b[^>]*>Anmelden<\/h2>/, task);
           await tab.setContent(html(page));
           await settled(tab);
           return tab.evaluate(() => ({
@@ -420,7 +420,10 @@ describe("MinimalLayout reception", () => {
       try {
         await tab.setContent(
           html(
-            task({ width: "share", align: "middle" }, '<h1 style="margin:0;text-align:center">Danke, deine Angaben sind angekommen.</h1>'),
+            task(
+              { width: "share", align: "middle" },
+              '<h2 style="margin:0;font:var(--k2-t-lead);text-align:center">Danke, deine Angaben sind angekommen.</h2>',
+            ),
           ),
         );
         await settled(tab);
@@ -463,7 +466,10 @@ describe("MinimalLayout reception", () => {
         tab.on("pageerror", (error) => errors.push(error.message));
         try {
           const plex = plexPreloads(`${origin}/fonts/`);
-          const markup = html(task({ width: "share", align: "middle" }, "<h1>Danke für deine Antwort.</h1>"), dark).replace(
+          const markup = html(
+            task({ width: "share", align: "middle" }, '<h2 style="margin:0;font:var(--k2-t-lead)">Danke für deine Antwort.</h2>'),
+            dark,
+          ).replace(
             `<style>${css}</style>`,
             `${plex.links}<link rel="stylesheet" href="/fonts.css"><link rel="stylesheet" href="/frame.css"><style>solid-island,solid-client{display:contents}</style>`,
           );
