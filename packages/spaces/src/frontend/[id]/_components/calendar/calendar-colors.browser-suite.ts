@@ -231,7 +231,9 @@ beforeAll(async () => {
   browser = await launchBrowser();
 }, 120_000);
 
-beforeEach(() => { viewRequests.length = 0; });
+beforeEach(() => {
+  viewRequests.length = 0;
+});
 
 afterAll(async () => {
   setSystemTime();
@@ -539,7 +541,9 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
               await count.waitFor({ state: "visible" });
               expect(await count.textContent()).toMatch(locale === "de" ? /\d+ Einträge/ : /\d+ entries/);
               const boxes = await head
-                .locator('.sp-cal-exc, [data-slot="statements"] > span button:visible, [data-slot="end"] > span:first-child, .sp-cal-view, .sp-cal-color')
+                .locator(
+                  '.sp-cal-exc, [data-slot="statements"] > span button:visible, [data-slot="end"] > span:first-child, .sp-cal-view, .sp-cal-color',
+                )
                 .evaluateAll((all) =>
                   all.map((element) => {
                     const r = element.getBoundingClientRect();
