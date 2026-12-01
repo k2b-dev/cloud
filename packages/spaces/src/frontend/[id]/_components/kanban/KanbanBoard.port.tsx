@@ -8,7 +8,8 @@ import {
   mutation as mutations,
   query,
 } from "@k2b/stdlib/solid";
-import { announce, Dropdown, IconButton, Tooltip, toast, useLocale } from "@k2b/ui";
+import { useLocale } from "@k2b/ui";
+import { announce, Button, Chip, Menu, useToast } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { apiClient } from "@/api/client";
 import {
@@ -28,19 +29,17 @@ import { deadlineDayKey, formatDeadline } from "@/presentation/deadline";
 import { isTaskOverdue } from "@/task-overdue";
 import { spaceCommandMessages } from "../../../../commands";
 import { getDetailItemFromUrl, shouldHandleDetailClick, subscribeToDetailSelection } from "../../../lib/detail";
-import { createRetryToasts } from "../../../lib/feedback";
 import { readResponseError } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
 import { defaultFilter, type FilterState, hasActiveFilters } from "../filter/types";
 import AssigneeAvatars from "../shared/AssigneeAvatars";
-import ClaimButton from "../shared/claim/ClaimButton";
-import { type ClaimFields, claimTask, releaseTask, resolveCompletionClaim, resolveTransferClaim } from "../shared/claim/claim";
+import { type ClaimFields, claimTask, isOwnClaim, releaseTask, resolveCompletionClaim, resolveTransferClaim } from "../shared/claim/claim";
 import { confirmCompletion, setItemCompleted } from "../shared/completion";
+import { createMenuEntries } from "../shared/create-menu";
 import { isInactiveTask } from "../shared/item-activity";
-import ItemReactions, { createReactionPicker } from "../shared/reactions/ItemReactions";
 import ReactionCount from "../shared/reactions/ReactionCount";
 import { onReactionAnswer } from "../shared/reactions/reaction-queue";
-import CreateItemButton from "../sidebar/CreateItemButton";
+import { createItemController } from "../sidebar/create-item";
 import {
   invalidateSpacesData,
   requestSpacesRouteNavigation,
@@ -48,6 +47,7 @@ import {
   subscribeToSpacesDetailStep,
 } from "../workspace/workspace-events";
 import { canTransferThroughWormhole, showWormholeTransferToast, transferThroughWormhole } from "../wormhole-transfer";
+import { Tinted } from "./board-colour.port";
 import { boardVirtualKinds, kanbanBucketFilter } from "./bucket-filter";
 import { shouldReloadKanbanColumn } from "./live-scope";
 import type { KanbanBucketInitial } from "./types";
@@ -170,8 +170,16 @@ const shiftTotals = (bucket: KanbanBucketInitial, delta: number) => ({
 export default function KanbanBoard(props: Props) {
   const locale = useLocale();
   const t = useSpaceMessages();
-  const retryToast = createRetryToasts();
-  const reactionPicker = createReactionPicker();
+  const toast = useToast();
+  // A failure that arrives after the board is gone (an aborted refresh) shows nothing: its retry has no board left.
+  let gone = false;
+  onCleanup(() => {
+    gone = true;
+  });
+  /** A deed that failed: its reason, and "Erneut versuchen", which runs it again. */
+  const retryToast = (message: string, retry: () => unknown) => {
+    if (!gone) toast(message, { status: "bad", retry });
+  };
   const cardMetaId = (itemId: string) => `spaces-kanban-card-meta-${props.spaceId}-${itemId}`;
   // The route mounts a new board for every snapshot, so one board keeps one filter for its lifetime.
   const filter = props.filter;
@@ -521,6 +529,9 @@ export default function KanbanBoard(props: Props) {
     onDragStart: () => {
       cardIntent = null;
       cancelKeyboardMove();
+      // The drag preview is a copy of the card on the body, outside the page's v2 scope; it takes the scope, so the
+      // card's v2 parts (its urgency, its claim) keep their look while it floats.
+      document.body.querySelector(':scope > .sp-kc[aria-hidden="true"]')?.classList.add("k2-ui");
     },
     onDragOver: ({ active, over, intent }) => {
       cardIntent = intent;
@@ -566,9 +577,9 @@ export default function KanbanBoard(props: Props) {
 
   /** Reconciles after a confirmed write; a failed refresh says the change was saved and retries the refresh. */
   const refreshBoard = (failure: string): void =>
-    void invalidateSpacesData(["view"]).catch(() => retryToast(failure, t.retry, () => refreshBoard(failure)));
+    void invalidateSpacesData(["view"]).catch(() => retryToast(failure, () => refreshBoard(failure)));
   const refreshWorkspace = (failure: string): void =>
-    void invalidateSpacesData().catch(() => retryToast(failure, t.retry, () => refreshWorkspace(failure)));
+    void invalidateSpacesData().catch(() => retryToast(failure, () => refreshWorkspace(failure)));
 
   // ---- Column order: people who may change the statuses reorder the board for everyone. ----
   const [columnAnnouncement, setColumnAnnouncement] = createSignal("");
@@ -596,7 +607,7 @@ export default function KanbanBoard(props: Props) {
     },
     onError: (error, context) => {
       setColumnOrder(context?.previous ?? null);
-      toast.error(error.message);
+      toast(error.message, { status: "bad" });
     },
   });
   /** Moves a column so it sits before the column now at `insertIndex`, or last. */
@@ -644,7 +655,7 @@ export default function KanbanBoard(props: Props) {
   const focusColumnMenu = (key: string) =>
     requestAnimationFrame(() =>
       boardScrollContainer
-        ?.querySelector<HTMLElement>(`[data-spaces-kanban-column-menu="${CSS.escape(key)}"]`)
+        ?.querySelector<HTMLElement>(`[data-spaces-kanban-column-menu="${CSS.escape(key)}"] button`)
         ?.focus({ preventScroll: true }),
     );
 
@@ -796,7 +807,7 @@ export default function KanbanBoard(props: Props) {
         });
         void invalidateSpacesData(["view"]).catch(() => undefined);
       }
-      toast.error(error.message);
+      toast(error.message, { status: "bad" });
     },
     onAbort: (ctx) => {
       if (ctx?.previousBuckets) setBuckets(ctx.previousBuckets);
@@ -981,10 +992,16 @@ export default function KanbanBoard(props: Props) {
     if (move) return keyboardIntent(move);
     return boardDnd.isDragging() ? boardDnd.intent() : null;
   });
-  const showKeyboardMove = (move: KeyboardMove) => {
+  /**
+   * `lead`: news that goes before the position in one sentence, such as the pick-up. The page says news that comes close
+   * together as its last news only (v2 `announce`), so two calls would lose the first.
+   */
+  const showKeyboardMove = (move: KeyboardMove, lead?: string) => {
     setKeyboardMove(move);
     const bucket = getBucketByKey(move.bucketKey);
-    if (bucket) announce(t.dragPosition({ column: bucket.label, position: move.position + 1, count: lastPosition(move, bucket) + 1 }));
+    const position = bucket && t.dragPosition({ column: bucket.label, position: move.position + 1, count: lastPosition(move, bucket) + 1 });
+    const news = [lead, position].filter(Boolean).join(". ");
+    if (news) announce(news);
     requestAnimationFrame(() =>
       (
         boardScrollContainer?.querySelector("[data-spaces-kanban-drop-indicator]") ??
@@ -1025,8 +1042,10 @@ export default function KanbanBoard(props: Props) {
       event.preventDefault();
       event.stopPropagation();
       dropFocus = null;
-      announce(t.dragPickedUp({ item: source.item.title }));
-      showKeyboardMove({ itemId, title: source.item.title, bucketKey: source.bucket.key, position: source.index });
+      showKeyboardMove(
+        { itemId, title: source.item.title, bucketKey: source.bucket.key, position: source.index },
+        t.dragPickedUp({ item: source.item.title }),
+      );
       return;
     }
     if (event.key === "Escape" || grab) {
@@ -1117,7 +1136,7 @@ export default function KanbanBoard(props: Props) {
           withViewTransition(() => setBuckets(context.previousBuckets));
         });
       }
-      if (error.name !== "AbortError") toast.error(error.message);
+      if (error.name !== "AbortError") toast(error.message, { status: "bad" });
     },
     onAbort: (context) => {
       if (context?.previousBuckets) setBuckets(context.previousBuckets);
@@ -1159,11 +1178,11 @@ export default function KanbanBoard(props: Props) {
       const refresh = (): void =>
         void invalidateSpacesData()
           .then(refocus)
-          .catch(() => retryToast(t.itemRefreshFailed, t.retry, refresh));
+          .catch(() => retryToast(t.itemRefreshFailed, refresh));
       refresh();
     },
     // Retry starts from the card as the board shows it now, so it cannot drop an assignee added in the meantime.
-    onError: (error, context) => retryToast(error.message, t.retry, () => context && assignCardMutation.mutate(currentCard(context.item))),
+    onError: (error, context) => retryToast(error.message, () => context && assignCardMutation.mutate(currentCard(context.item))),
   });
 
   type CardCompletion = { item: SpaceItem; claim: ClaimFields };
@@ -1177,7 +1196,7 @@ export default function KanbanBoard(props: Props) {
       if (context) confirmCompletion({ spaceId: props.spaceId, previous: context.item, changed, currentUserId: props.currentUserId }, t);
     },
     onError: (error, context) =>
-      retryToast(error.message, t.retry, () => context && completeCardMutation.mutate({ ...context, item: currentCard(context.item) })),
+      retryToast(error.message, () => context && completeCardMutation.mutate({ ...context, item: currentCard(context.item) })),
   });
 
   const [claimingItemId, setClaimingItemId] = createSignal<string | null>(null);
@@ -1193,10 +1212,10 @@ export default function KanbanBoard(props: Props) {
       return t.youAreOnIt;
     },
     onSuccess: (message) => {
-      toast.success(message);
+      toast(message, { status: "ok" });
       refreshWorkspace(t.itemRefreshFailed);
     },
-    onError: (error) => toast.error(error.message),
+    onError: (error) => toast(error.message, { status: "bad" }),
     onFinally: () => setClaimingItemId(null),
   });
 
@@ -1335,10 +1354,33 @@ export default function KanbanBoard(props: Props) {
   /** Folding swaps the control under focus for its counterpart, so focus follows it instead of falling to the page. */
   const toggleFolded = (bucketKey: string) => {
     props.onToggleFolded(bucketKey);
-    queueMicrotask(() =>
-      boardScrollContainer
-        ?.querySelector<HTMLElement>(`[data-spaces-kanban-fold="${CSS.escape(bucketKey)}"]`)
-        ?.focus({ preventScroll: true }),
+    queueMicrotask(() => {
+      // A folded column's strip is the button itself; an open column's fold is the v2 Button its place holds.
+      const place = boardScrollContainer?.querySelector<HTMLElement>(`[data-spaces-kanban-fold="${CSS.escape(bucketKey)}"]`);
+      (place?.matches("button") ? place : place?.querySelector("button"))?.focus({ preventScroll: true });
+    });
+  };
+  /** A column's "+": the head's create menu (blank, the Space's templates), with the new task in this column. */
+  const ColumnCreate = (createProps: { columnId: string }) => {
+    const controller = createItemController({
+      spaceId: props.spaceId,
+      columns: props.columns,
+      tags: props.tags,
+      templates: props.templates,
+      dateConfig: props.dateConfig,
+      defaultType: "task",
+      defaultColumnId: createProps.columnId,
+    });
+    const column = () => columnOf(createProps.columnId);
+    return (
+      <span class="spaces-kanban-column-create sp-ib" data-spaces-kanban-column-create>
+        <Menu
+          icon="plus"
+          label={column() ? t.createMenuInColumn({ column: column()!.name }) : controller.label()}
+          disabled={controller.pending()}
+          items={createMenuEntries({ kind: "task", templates: props.templates ?? [], t, locale: locale(), choose: controller.choose })}
+        />
+      </span>
     );
   };
   const ColumnCount = (countProps: { bucket: KanbanBucketInitial }) => (
@@ -1349,9 +1391,9 @@ export default function KanbanBoard(props: Props) {
   );
 
   return (
-    // MOCKUP PORT (spaces-v2-mockup v6, frame "kanban"): the board's markup as the mockup draws it, styled by
-    // styles/board.port.css (scope `.sp-board`); the behaviour (drag and drop, keys, menus) is the board's own.
-    // `data-port`: the v2 measurement treats the board as ported markup.
+    // MOCKUP PORT (spaces-v2-mockup v7, frame "kanban", unchanged since v6): the board's markup as the mockup draws it,
+    // styled by styles/board.port.css (scope `.sp-board`); its controls are v2 parts (Button, Menu, Chip, toasts), the
+    // drag and drop and the keys are the board's own. `data-port`: the v2 measurement treats the board as ported markup.
     <div class="sp-board" data-port="">
       <p id={`spaces-kanban-shortcuts-${props.spaceId}`} class="sr-only">
         {props.canWrite ? t.kanbanKeyboardHelp : t.kanbanKeyboardHelpReadOnly}
@@ -1459,11 +1501,13 @@ export default function KanbanBoard(props: Props) {
                   </Show>
                 </>
               );
-              const ColumnMark = (markProps: { class?: string }) =>
+              const ColumnMark = () =>
                 virtual ? (
-                  <i class={`ti ${virtualColumnIcon[virtual]} sp-cicon ${markProps.class ?? ""}`} aria-hidden="true" />
+                  <i class={`ti ${virtualColumnIcon[virtual]} sp-cicon`} aria-hidden="true" />
                 ) : (
-                  <span class={`sp-sdot ${markProps.class ?? ""}`} style={{ "--sp-c": bucketColor(bucket()) }} />
+                  <Tinted color={bucketColor(bucket())}>
+                    <span class="sp-sdot" />
+                  </Tinted>
                 );
 
               return (
@@ -1517,13 +1561,13 @@ export default function KanbanBoard(props: Props) {
                         class="sp-colhandle"
                         classList={{ "sp-grab": props.canWrite }}
                       >
+                        {/* An automatic column explains itself as the pointer's hint (v2 has a hint only for buttons); its
+                            name says the same to assistive technology. */}
                         <Show when={virtual} fallback={<ColumnMark />}>
                           {(kind) => (
-                            <Tooltip.Anchor content={kind() === "blocked" ? t.blockedColumnHelp : t.overdueColumnHelp}>
-                              <span class="inline-flex">
-                                <ColumnMark />
-                              </span>
-                            </Tooltip.Anchor>
+                            <span class="inline-flex" title={kind() === "blocked" ? t.blockedColumnHelp : t.overdueColumnHelp}>
+                              <ColumnMark />
+                            </span>
                           )}
                         </Show>
                         <h3 id={`spaces-kanban-column-${props.spaceId}-${key}`} class="sp-cn">
@@ -1539,65 +1583,45 @@ export default function KanbanBoard(props: Props) {
                           New task stays the screen's one visible create action. */}
                       <span class="sp-end">
                         {/* Folding waits until the column is hovered or focused; at rest the head shows "+" and "⋯" (mockup v6). */}
-                        <IconButton
-                          label={t.foldColumn({ column: bucket().label })}
-                          size="xs"
-                          class="k2b-progressive-action sp-ib"
-                          data-spaces-kanban-fold={key}
-                          aria-expanded="true"
-                          onClick={() => toggleFolded(key)}
-                        >
-                          <i class="ti ti-viewport-narrow" aria-hidden="true" />
-                        </IconButton>
-                        <Show when={props.canWrite && bucket().columnId}>
-                          {(columnId) => (
-                            <CreateItemButton
-                              spaceId={props.spaceId}
-                              columns={props.columns}
-                              tags={props.tags}
-                              templates={props.templates}
-                              dateConfig={props.dateConfig}
-                              variant="column"
-                              defaultType="task"
-                              defaultColumnId={columnId()}
-                            />
-                          )}
-                        </Show>
+                        {/* k2b-ui gap: a v2 Button has no `aria-expanded` for a disclosure; the folded strip, a button of
+                            the port, says "collapsed". k2b-ui gap: port markup has no small control place, so the head's
+                            buttons stand at the v2 control height where the mockup draws 24 px symbols; the head keeps
+                            its 30 px. */}
+                        <span class="k2b-progressive-action sp-ib" data-spaces-kanban-fold={key}>
+                          <Button
+                            variant="ghost"
+                            icon="viewport-narrow"
+                            label={t.foldColumn({ column: bucket().label })}
+                            onClick={() => toggleFolded(key)}
+                          />
+                        </span>
+                        <Show when={props.canWrite && bucket().columnId}>{(columnId) => <ColumnCreate columnId={columnId()} />}</Show>
                         <Show when={props.canWrite}>
-                          <Dropdown.Root
-                            position="bottom-left"
-                            items={[
-                              {
-                                label: t.moveColumnLeft,
-                                icon: "ti ti-arrow-left",
-                                disabled: bucketIndex() === 0 || reorderColumnsMutation.loading(),
-                                action: () => {
-                                  moveColumn(key, bucketIndex() - 1);
-                                  focusColumnMenu(key);
-                                },
-                              },
-                              {
-                                label: t.moveColumnRight,
-                                icon: "ti ti-arrow-right",
-                                disabled: bucketIndex() === buckets().length - 1 || reorderColumnsMutation.loading(),
-                                action: () => {
-                                  moveColumn(key, bucketIndex() + 2);
-                                  focusColumnMenu(key);
-                                },
-                              },
-                            ]}
-                          >
-                            <Dropdown.Trigger
-                              iconOnly
-                              size="xs"
-                              variant="ghost"
-                              class="sp-ib"
+                          <span class="sp-ib" data-spaces-kanban-column-menu={key}>
+                            <Menu
                               label={t.columnActions({ column: bucket().label })}
-                              data-spaces-kanban-column-menu={key}
-                            >
-                              <i class="ti ti-dots" aria-hidden="true" />
-                            </Dropdown.Trigger>
-                          </Dropdown.Root>
+                              items={[
+                                {
+                                  label: t.moveColumnLeft,
+                                  icon: "arrow-left",
+                                  disabled: bucketIndex() === 0 || reorderColumnsMutation.loading(),
+                                  onClick: () => {
+                                    moveColumn(key, bucketIndex() - 1);
+                                    focusColumnMenu(key);
+                                  },
+                                },
+                                {
+                                  label: t.moveColumnRight,
+                                  icon: "arrow-right",
+                                  disabled: bucketIndex() === buckets().length - 1 || reorderColumnsMutation.loading(),
+                                  onClick: () => {
+                                    moveColumn(key, bucketIndex() + 2);
+                                    focusColumnMenu(key);
+                                  },
+                                },
+                              ]}
+                            />
+                          </span>
                         </Show>
                       </span>
                     </header>
@@ -1661,7 +1685,6 @@ export default function KanbanBoard(props: Props) {
                               // A keyboard pick-up keeps full opacity, so the focus ring on the grip stays clear.
                               const isPickedUpThis = () => keyboardMove()?.itemId === id;
                               const isMovingThis = () => (moveMutation.loading() || transferMutation.loading()) && movingItemId() === id;
-                              let cardLink: HTMLAnchorElement | undefined;
 
                               return (
                                 <>
@@ -1706,15 +1729,18 @@ export default function KanbanBoard(props: Props) {
                                         fallback={
                                           // The card link's stretched area is positioned, so the handle sits a layer above it. A finger on
                                           // the handle must not scroll the board: the browser would cancel the drag.
+                                          // The grip is the port's own button, not a v2 Button: it is a drag handle (the handle the drag
+                                          // finds, keys that pick the card up, a description of how) and it travels in the drag preview,
+                                          // a copy outside the v2 page (k2b-ui gap: no drag-handle part).
                                           <div class="k2b-progressive-action absolute right-1.5 top-1.5 z-[2] flex">
-                                            <IconButton
+                                            <button
+                                              type="button"
+                                              class="sp-grip"
                                               data-dnd-card-handle
                                               data-spaces-kanban-grip={id}
-                                              label={t.dragItem({ title: item().title })}
-                                              tooltip={t.drag}
+                                              aria-label={t.dragItem({ title: item().title })}
+                                              title={t.drag}
                                               aria-describedby={`spaces-kanban-grip-help-${props.spaceId}`}
-                                              size="xs"
-                                              class="!h-5 !min-h-5 !w-5 !cursor-grab touch-none !text-dimmed hover:!text-primary active:!cursor-grabbing"
                                               onClick={(event) => {
                                                 event.preventDefault();
                                                 event.stopPropagation();
@@ -1724,8 +1750,8 @@ export default function KanbanBoard(props: Props) {
                                                 if (keyboardMove()?.itemId === id) cancelKeyboardMove();
                                               }}
                                             >
-                                              <i class="ti ti-grip-vertical text-[13px]" aria-hidden="true" />
-                                            </IconButton>
+                                              <i class="ti ti-grip-vertical" aria-hidden="true" />
+                                            </button>
                                           </div>
                                         }
                                       >
@@ -1734,27 +1760,37 @@ export default function KanbanBoard(props: Props) {
                                         </div>
                                       </Show>
                                     </Show>
-                                    <Show when={props.canWrite && !item().completedAt && !item().startsAt && !item().endsAt}>
-                                      {/* The wrapper places the button: on touch screens buttons are positioned relative for their larger hit area. */}
-                                      <div
-                                        class={`absolute bottom-1.5 right-1.5 z-[2] flex ${item().claim ? "" : "k2b-progressive-action"}`}
+                                    {/* "I'm on it" on a card nobody works on, "Release" on my own; someone else's claim shows
+                                        in the people (a card offers no take-over, the item's detail does). */}
+                                    <Show
+                                      when={
+                                        props.canWrite &&
+                                        !item().completedAt &&
+                                        !item().startsAt &&
+                                        !item().endsAt &&
+                                        (!item().claim || isOwnClaim(item().claim!, props.currentUserId))
+                                      }
+                                    >
+                                      <span
+                                        class="sp-claim"
+                                        classList={{ "k2b-progressive-action": !item().claim }}
+                                        data-spaces-claim-action={item().claim ? "release" : "claim"}
                                       >
-                                        <ClaimButton
-                                          claim={item().claim}
-                                          currentUserId={props.currentUserId}
-                                          canTakeOver={false}
-                                          compact
-                                          loading={claimingItemId() === id}
-                                          disabled={claimCardMutation.loading() || (!item().claim && item().activeBlockerCount > 0)}
-                                          class="h-6 w-6"
-                                          onClaim={() => void claimCardMutation.mutate(item())}
-                                          onRelease={() => void claimCardMutation.mutate(item())}
-                                          onTakeOver={() => undefined}
+                                        <Button
+                                          variant="ghost"
+                                          icon={item().claim ? "hand-stop" : "player-play"}
+                                          label={item().claim ? t.releaseClaim : t.imOnIt}
+                                          busy={claimingItemId() === id}
+                                          // busy keeps its focus; only the other cards' buttons wait
+                                          disabled={
+                                            (claimCardMutation.loading() && claimingItemId() !== id) ||
+                                            (!item().claim && item().activeBlockerCount > 0)
+                                          }
+                                          onClick={() => void claimCardMutation.mutate(item())}
                                         />
-                                      </div>
+                                      </span>
                                     </Show>
                                     <a
-                                      ref={cardLink}
                                       data-spaces-kanban-card
                                       data-bucket-key={key}
                                       data-item-id={id}
@@ -1788,14 +1824,11 @@ export default function KanbanBoard(props: Props) {
                                       <span id={cardMetaId(id)} class="spaces-kanban-card-facts">
                                         <Show when={urgency()}>
                                           {(word) => (
-                                            <span
-                                              data-spaces-kanban-card-urgency={item().priority!}
-                                              class="spaces-kanban-card-fact inline-flex shrink-0 items-center gap-1"
-                                            >
-                                              {/* k2b-ui gap: the v2 `Dot` cannot stand in this v1 board (one v2 value import puts the whole
-                                                  file under v2-app-layout-css); owner DP, with the card surface. */}
-                                              <span class="spaces-kanban-card-urgency-dot" aria-hidden="true" />
-                                              {word()}
+                                            // the mockup's "● Urgent": v2's quiet state chip, its dot and its word in red or amber
+                                            <span data-spaces-kanban-card-urgency={item().priority!} class="spaces-kanban-card-fact">
+                                              <Chip status={item().priority === "urgent" ? "bad" : "warn"} quiet>
+                                                {word()}
+                                              </Chip>
                                             </span>
                                           )}
                                         </Show>
@@ -1807,11 +1840,6 @@ export default function KanbanBoard(props: Props) {
                                               class="spaces-kanban-card-status inline-flex max-w-full items-center gap-1 rounded-full px-1.5 text-xs leading-5 text-dimmed"
                                               title={t.cardStatus({ status: column().name })}
                                             >
-                                              <span
-                                                class="h-1.5 w-1.5 shrink-0 rounded-full"
-                                                style={`background-color:${hexColor(column().color) ?? (column().isDone ? "#10b981" : "#6b7280")}`}
-                                                aria-hidden="true"
-                                              />
                                               <span class="sr-only">{t.cardStatus({ status: column().name })}</span>
                                               <span class="truncate" aria-hidden="true">
                                                 {column().name}
@@ -1873,11 +1901,9 @@ export default function KanbanBoard(props: Props) {
                                                   data-spaces-kanban-card-tag
                                                   class="spaces-kanban-card-fact inline-flex min-w-0 items-center gap-1.5"
                                                 >
-                                                  <span
-                                                    class="h-2 w-2 shrink-0 rounded-full"
-                                                    style={{ "background-color": hexColor(tag().color) }}
-                                                    aria-hidden="true"
-                                                  />
+                                                  <Tinted color={hexColor(tag().color)}>
+                                                    <span class="sp-tagdot" aria-hidden="true" />
+                                                  </Tinted>
                                                   <span class="spaces-kanban-card-meta min-w-0 truncate">{tag().name}</span>
                                                   <Show when={(item().tags?.length ?? 0) > 1}>
                                                     <span class="spaces-kanban-card-meta shrink-0">+{item().tags!.length - 1}</span>
@@ -1892,40 +1918,22 @@ export default function KanbanBoard(props: Props) {
                                           when={(item().assignees?.length ?? 0) > 0 || item().claim}
                                           fallback={<span class="spaces-kanban-card-nobody" role="img" aria-label={t.nobodyAssigned} />}
                                         >
-                                          <AssigneeAvatars
-                                            assignees={item().assignees ?? []}
-                                            claim={item().claim}
-                                            currentUserId={props.currentUserId}
-                                            max={3}
-                                            class="spaces-kanban-card-people shrink-0"
-                                          />
+                                          <span class="spaces-kanban-card-people">
+                                            <AssigneeAvatars
+                                              assignees={item().assignees ?? []}
+                                              claim={item().claim}
+                                              currentUserId={props.currentUserId}
+                                              max={3}
+                                            />
+                                          </span>
                                         </Show>
                                       </span>
                                       {/* The reactions as one count chip at the line's right edge (approved board, mockup v6); its room is
                                           the line's own, so a first reaction never moves the card. */}
                                       <ReactionCount spaceId={props.spaceId} itemId={id} reactions={cardReactions(item())} />
                                     </div>
-                                    {/* "Add reaction" is an overlay in the card's top-right corner on hover and focus, beside the grip; it
-                                        takes no room on the card and stays clear of the grip's touch reach. The item's detail keeps the whole reactions row. */}
-                                    <Show when={props.canWrite}>
-                                      <div
-                                        data-spaces-kanban-card-react
-                                        class="spaces-kanban-card-react k2b-progressive-action absolute right-12 top-1.5 z-[2] flex"
-                                      >
-                                        <ItemReactions
-                                          spaceId={props.spaceId}
-                                          itemId={id}
-                                          reactions={cardReactions(item())}
-                                          canReact
-                                          chips={false}
-                                          picker={reactionPicker}
-                                          retryToast={retryToast}
-                                          density="compact"
-                                          add="always"
-                                          focusFallback={() => cardLink}
-                                        />
-                                      </div>
-                                    </Show>
+                                    {/* No "Add reaction" on the card (mockup v7 draws none, and v2 has no emoji picker yet): the
+                                        item's detail keeps the whole reactions row. */}
                                   </article>
                                 </>
                               );
@@ -1979,28 +1987,28 @@ export default function KanbanBoard(props: Props) {
                     const dropLabel = t.moveItemTo({ spaceName: target.spaceName, columnName: target.columnName });
                     return (
                       <section class="sp-wormcol" aria-label={`${t.wormholes}: ${target.spaceName} · ${target.columnName}`}>
-                        <div
-                          ref={(element) => {
-                            boardDnd.droppable(element, () => ({
-                              id: `drop:wormhole:${wormhole.id}`,
-                              disabled: !props.canWrite || moveMutation.loading() || transferMutation.loading(),
-                              meta: { kind: "wormhole", wormholeId: wormhole.id },
-                            }));
-                          }}
-                          class="sp-fold sp-worm"
-                          classList={{ "sp-target": active() }}
-                          // the hovered target rings with the focus ring as its own shadow (no inner shade)
-                          style={{ "--sp-c": hexColor(wormhole.color), "box-shadow": active() ? "var(--ui-focus)" : undefined }}
-                          title={`${dropLabel}. ${t.wormholesHelp}`}
-                        >
-                          <i class="ti ti-arrow-bounce" aria-hidden="true" />
-                          <span class="sp-v">
-                            <span class="sp-vn">
-                              {target.spaceName} · {target.columnName}
+                        <Tinted color={hexColor(wormhole.color)}>
+                          <div
+                            ref={(element) => {
+                              boardDnd.droppable(element, () => ({
+                                id: `drop:wormhole:${wormhole.id}`,
+                                disabled: !props.canWrite || moveMutation.loading() || transferMutation.loading(),
+                                meta: { kind: "wormhole", wormholeId: wormhole.id },
+                              }));
+                            }}
+                            class="sp-fold sp-worm"
+                            classList={{ "sp-target": active() }}
+                            title={`${dropLabel}. ${t.wormholesHelp}`}
+                          >
+                            <i class="ti ti-arrow-bounce" aria-hidden="true" />
+                            <span class="sp-v">
+                              <span class="sp-vn">
+                                {target.spaceName} · {target.columnName}
+                              </span>
                             </span>
-                          </span>
-                          <span class="sr-only">{active() ? t.releaseToMove : t.dropItemHere}</span>
-                        </div>
+                            <span class="sr-only">{active() ? t.releaseToMove : t.dropItemHere}</span>
+                          </div>
+                        </Tinted>
                       </section>
                     );
                   }}
@@ -2010,7 +2018,6 @@ export default function KanbanBoard(props: Props) {
           </Show>
         </div>
       </div>
-      {reactionPicker.popover()}
     </div>
   );
 }

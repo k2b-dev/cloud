@@ -108,7 +108,7 @@ describe("Spaces Kanban write responses", () => {
     Object.defineProperty(globalThis, "CSS", { configurable: true, value: dom.window.CSS });
     delegateEvents(["click", "focusin", "focusout"], dom.document);
     dom.root.className = "k2b-ui";
-    const { default: KanbanBoard } = await import("../src/frontend/[id]/_components/kanban/KanbanBoard");
+    const { default: KanbanBoard } = await import("../src/frontend/[id]/_components/kanban/KanbanBoard.port");
     const { defaultFilter } = await import("../src/frontend/[id]/_components/filter/types");
     const { attachCommandShortcuts } = await import("../../cloud/src/browser/command-shortcuts");
     const { runContextAwareCommand } = await import("@k2b/cloud/browser/commands");

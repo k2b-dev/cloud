@@ -85,7 +85,7 @@ describe("Spaces keyboard shortcuts", () => {
     calls.length = 0;
     const dom = createDomTestHarness();
     dom.root.className = "k2b-ui";
-    const { default: KanbanBoard } = await import("../src/frontend/[id]/_components/kanban/KanbanBoard");
+    const { default: KanbanBoard } = await import("../src/frontend/[id]/_components/kanban/KanbanBoard.port");
     const { defaultFilter } = await import("../src/frontend/[id]/_components/filter/types");
     const { attachCommandShortcuts } = await import("../../cloud/src/browser/command-shortcuts");
     const { runContextAwareCommand } = await import("@k2b/cloud/browser/commands");
@@ -151,9 +151,10 @@ describe("Spaces keyboard shortcuts", () => {
 
     key(dom.document.activeElement!, "m");
     await flush();
-    // The card shows the new avatar; a screen reader hears it through the shared polite status region.
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    expect([...dom.document.querySelectorAll('[data-k2b-live] [role="status"] > div')].map((line) => line.textContent)).toEqual([
+    // The card shows the new avatar; a screen reader hears it through the page's polite region (v2 `announce`, which says
+    // news once its burst of 250 ms has passed).
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect([...dom.document.querySelectorAll('[data-k2-news="polite"] > div')].map((line) => line.textContent)).toEqual([
       "Assigned to you",
     ]);
     key(dom.document.activeElement!, "d");

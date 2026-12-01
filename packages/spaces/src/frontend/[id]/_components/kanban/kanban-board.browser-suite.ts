@@ -373,6 +373,16 @@ const open = async (
     javaScriptEnabled: options.javaScript ?? true,
   });
   const page = await context.newPage();
+  // v2 `announce` keeps only its latest news in the page's region; the case records every news it said.
+  await page.addInitScript(() => {
+    const said: string[] = [];
+    Reflect.set(window, "__news", said);
+    new MutationObserver((records) => {
+      for (const record of records)
+        for (const node of record.addedNodes)
+          if (node instanceof HTMLElement && node.parentElement?.matches('[data-k2-news="polite"]')) said.push(node.textContent ?? "");
+    }).observe(document, { childList: true, subtree: true });
+  });
   // Every page of a case reports its errors; the case fails after it when one broke (see afterEach).
   pageErrorLists.push(pageErrors(page));
   if (scenario.now) await page.clock.setFixedTime(new Date(scenario.now));
@@ -381,8 +391,16 @@ const open = async (
   if (options.javaScript ?? true) await rendered(page);
   return page;
 };
-/** The island has replaced the server markup: hydrated icon buttons drop their server-only native title. */
-const rendered = (page: Page) => page.waitForSelector('[data-spaces-kanban-fold][aria-expanded="true"]:not([title])', { timeout: 15_000 });
+/** The island has replaced the server markup: a column's fold control answers a click (Solid's delegated handler). */
+const rendered = (page: Page) =>
+  page.waitForFunction(
+    () =>
+      Boolean(
+        (document.querySelector("[data-spaces-kanban-fold] button, button[data-spaces-kanban-fold]") as { $$click?: unknown } | null)
+          ?.$$click,
+      ),
+    { timeout: 15_000 },
+  );
 
 const layout = (page: Page) =>
   page.evaluate(() => {
@@ -461,13 +479,10 @@ const columnTitles = (page: Page) =>
     .evaluateAll((titles) => titles.map((title) => title.firstChild?.textContent ?? ""));
 /** What the drag-and-drop live regions last told screen readers. */
 const dragAnnouncements = (page: Page) => page.locator('body > [role="status"][aria-live="polite"]').allTextContents();
-const announcements = (page: Page) => page.locator('[data-k2b-live] [data-politeness="polite"] > div').allTextContents();
+/** Everything the board said politely so far, in order (v2 `announce`, recorded by `open`). */
+const announcements = (page: Page) => page.evaluate(() => [...(Reflect.get(window, "__news") as string[])]);
 const waitForAnnouncement = async (page: Page, text: string) => {
-  await page.waitForFunction(
-    (text) =>
-      Array.from(document.querySelectorAll('[data-k2b-live] [data-politeness="polite"] > div')).some((line) => line.textContent === text),
-    text,
-  );
+  await page.waitForFunction((text) => (Reflect.get(window, "__news") as string[]).includes(text), text);
   expect(await announcements(page)).toContain(text);
 };
 const focusedGrip = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute("data-spaces-kanban-grip"));
@@ -585,6 +600,13 @@ const expectHitArea = (control: Awaited<ReturnType<typeof cardControls>>["grip"]
   expect(control.bottomEdgeHit).toBe(true);
 };
 
+/** The claim is a v2 button at the v2 control height (36 px) in the card's bottom-right corner, pressable to its edges. */
+const expectClaimBox = (state: Awaited<ReturnType<typeof cardControls>>) => {
+  expect([state.claim.box.width, state.claim.box.height]).toEqual([36, 36]);
+  expect(Math.round(state.article.right - state.claim.box.right)).toBe(0);
+  expect(state.claim.bottomEdgeHit).toBe(true);
+};
+
 // Each `kanban-*.browser.test.ts` runs one part in a child process of its own, so every part keeps its own budget
 // (#3026). Run directly, the suite runs every part.
 const parts = ["board", "keyboard", "head", "columns", "cards"] as const;
@@ -607,7 +629,7 @@ describePart("board", "Spaces Kanban board in a browser", () => {
         expect([state.grip.opacity, state.claim.opacity]).toEqual([1, 1]);
         expectGripBox(state);
         expectHitArea(state.grip);
-        expectHitArea(state.claim);
+        expectClaimBox(state);
         expect(state.textEndHit).toBe(true);
         // A finger that lands just below the grip, as for a long-press, must not claim the task for everyone.
         const claims: string[] = [];
@@ -701,7 +723,7 @@ describePart("board", "Spaces Kanban board in a browser", () => {
       expect([focused.grip.opacity, focused.claim.opacity]).toEqual([1, 1]);
       expectGripBox(focused);
       expectHitArea(focused.grip);
-      expectHitArea(focused.claim);
+      expectClaimBox(focused);
     } finally {
       await page.context().close();
     }
@@ -1071,9 +1093,9 @@ describePart("board", "Spaces Kanban board in a browser", () => {
         // the strip's visible text, read as one string, starts its name (axe label-content-name-mismatch)
         const shown = await strip.evaluate((element) => (element.textContent ?? "").trim());
         expect((await strip.getAttribute("aria-label"))?.startsWith(`${shown},`)).toBe(true);
-        // the other columns stay open
+        // the other columns stay open: their head holds the v2 fold button
         for (const key of ["column:Col001", "column:Col002", "column:Col003"])
-          expect(await page.locator(`[data-spaces-kanban-fold="${key}"]`).getAttribute("aria-expanded")).toBe("true");
+          expect(await page.locator(`[data-spaces-kanban-fold="${key}"] > button`).count()).toBe(1);
         await page.getByText(`${open_} open`, { exact: true }).waitFor();
       } finally {
         await page.context().close();
@@ -1082,7 +1104,7 @@ describePart("board", "Spaces Kanban board in a browser", () => {
     // the person's choice (here: nothing folded) wins over the default
     const page = await open(desktop, { locale: "en", folded: [] });
     try {
-      expect(await page.locator('[data-spaces-kanban-fold="column:Col004"]').getAttribute("aria-expanded")).toBe("true");
+      expect(await page.locator('[data-spaces-kanban-fold="column:Col004"] > button').count()).toBe(1);
     } finally {
       await page.context().close();
     }
@@ -1105,7 +1127,7 @@ describePart("board", "Spaces Kanban board in a browser", () => {
     const page = await open(phone, { locale: "en" });
     try {
       const fold = page.locator('[data-spaces-kanban-fold="column:Col002"]');
-      await fold.focus();
+      await page.locator('[data-spaces-kanban-fold="column:Col002"] > button').focus();
       await page.keyboard.press("Enter");
       await page.waitForSelector('[data-spaces-kanban-fold="column:Col002"][aria-expanded="false"]');
       expect(await page.evaluate(() => window.document.activeElement?.getAttribute("data-spaces-kanban-fold"))).toBe("column:Col002");
@@ -1119,8 +1141,12 @@ describePart("board", "Spaces Kanban board in a browser", () => {
       expect(await page.locator('[data-bucket-key="column:Col002"]').count()).toBe(0);
 
       await page.keyboard.press("Enter");
-      await page.waitForSelector('[data-spaces-kanban-fold="column:Col002"][aria-expanded="true"]');
-      expect(await page.evaluate(() => window.document.activeElement?.getAttribute("data-spaces-kanban-fold"))).toBe("column:Col002");
+      await page.waitForSelector('[data-spaces-kanban-fold="column:Col002"] > button');
+      expect(
+        await page.evaluate(() =>
+          window.document.activeElement?.closest("[data-spaces-kanban-fold]")?.getAttribute("data-spaces-kanban-fold"),
+        ),
+      ).toBe("column:Col002");
       // unfolding the last column is a choice too: an empty list, so done columns do not fold back by default
       expect((await settings())?.foldedColumns).toEqual([]);
     } finally {
@@ -1138,11 +1164,14 @@ describePart("keyboard", "Spaces Kanban board in a browser", () => {
       await page.locator('[data-item-id="Item01"]').focus();
       // The claim button sits between the card link and its grip in the tab order.
       await page.keyboard.press("Shift+Tab");
-      expect(await page.evaluate(() => document.activeElement?.getAttribute("data-spaces-claim-action"))).toBe("claim");
+      expect(
+        await page.evaluate(() => document.activeElement?.closest("[data-spaces-claim-action]")?.getAttribute("data-spaces-claim-action")),
+      ).toBe("claim");
       await page.keyboard.press("Shift+Tab");
       expect(await focusedGrip(page)).toBe("Item01");
       await page.keyboard.press("Space");
-      await waitForAnnouncement(page, "Picked up Order banners for the spring fair");
+      // the pick-up and the place say one sentence: the page says news close together as its last news only
+      await waitForAnnouncement(page, "Picked up Order banners for the spring fair. To do, position 1 of 3");
       await page.keyboard.press("ArrowDown");
       expect(await page.locator('[data-spaces-kanban-column="column:Col001"] [data-spaces-kanban-drop-indicator]').count()).toBe(1);
       await waitForAnnouncement(page, "To do, position 2 of 3");
@@ -1186,49 +1215,40 @@ describePart("keyboard", "Spaces Kanban board in a browser", () => {
     }
   }, 30_000);
 
-  for (const tooltip of ["pending", "open"] as const) {
-    test(`keyboard: Escape cancels a move with its tooltip ${tooltip}: only the next Escape reaches the workspace`, async () => {
-      const page = await open(desktop, { locale: "en" });
-      try {
-        moves.splice(0);
-        // As the workspace controller: an Escape that reaches the window unprevented closes the detail panel.
-        await page.evaluate(() => {
-          const escapes: string[] = [];
-          Object.assign(window, { __workspaceEscapes: escapes });
-          window.addEventListener("keydown", (event) => {
-            if (event.key === "Escape" && !event.defaultPrevented) escapes.push(event.key);
-          });
+  // The grip's hint is its native title (no hint layer of its own), so nothing stands between the grip and Escape.
+  test("keyboard: Escape cancels a move: only the next Escape reaches the workspace", async () => {
+    const page = await open(desktop, { locale: "en" });
+    try {
+      moves.splice(0);
+      // As the workspace controller: an Escape that reaches the window unprevented closes the detail panel.
+      await page.evaluate(() => {
+        const escapes: string[] = [];
+        Object.assign(window, { __workspaceEscapes: escapes });
+        window.addEventListener("keydown", (event) => {
+          if (event.key === "Escape" && !event.defaultPrevented) escapes.push(event.key);
         });
-        const workspaceEscapes = () => page.evaluate<unknown>(() => Reflect.get(window, "__workspaceEscapes"));
-        // Control the delayed hint so both sides of the old timing race are covered.
-        await page.clock.install({ time: new Date("2026-10-27T12:00:00Z") });
-        await page.clock.pauseAt(new Date("2026-10-27T12:00:01Z"));
-        await page.locator('[data-spaces-kanban-grip="Item01"]').focus();
-        if (tooltip === "open") await page.clock.runFor(300);
-        expect(await page.locator('[role="tooltip"]:popover-open').count()).toBe(tooltip === "open" ? 1 : 0);
-        await page.keyboard.press("Space");
-        // Using the grip closes the hint and cancels a pending hint before the local handler stops bubbling.
-        await page.clock.runFor(300);
-        expect(await page.locator('[role="tooltip"]:popover-open').count()).toBe(0);
-        await page.clock.resume();
-        await page.keyboard.press("ArrowDown");
-        expect(await page.locator("[data-spaces-kanban-drop-indicator]").count()).toBe(1);
-        await page.keyboard.press("Escape");
-        expect(moves).toEqual([]);
-        expect(await page.locator("[data-spaces-kanban-drop-indicator]").count()).toBe(0);
-        expect(await cardsIn(page, "column:Col001")).toEqual(["Item01", "Item02", "Item03"]);
-        await waitForAnnouncement(page, "Cancelled drag for Order banners for the spring fair");
-        expect(moves).toEqual([]);
-        expect(await workspaceEscapes()).toEqual([]);
-        expect(await focusedGrip(page)).toBe("Item01");
-        // Without a move in progress, Escape is the workspace's again.
-        await page.keyboard.press("Escape");
-        expect(await workspaceEscapes()).toEqual(["Escape"]);
-      } finally {
-        await page.context().close();
-      }
-    }, 30_000);
-  }
+      });
+      const workspaceEscapes = () => page.evaluate<unknown>(() => Reflect.get(window, "__workspaceEscapes"));
+      await page.locator('[data-spaces-kanban-grip="Item01"]').focus();
+      expect(await page.locator('[data-spaces-kanban-grip="Item01"]').getAttribute("title")).toBe("Drag");
+      await page.keyboard.press("Space");
+      await page.keyboard.press("ArrowDown");
+      expect(await page.locator("[data-spaces-kanban-drop-indicator]").count()).toBe(1);
+      await page.keyboard.press("Escape");
+      expect(moves).toEqual([]);
+      expect(await page.locator("[data-spaces-kanban-drop-indicator]").count()).toBe(0);
+      expect(await cardsIn(page, "column:Col001")).toEqual(["Item01", "Item02", "Item03"]);
+      await waitForAnnouncement(page, "Cancelled drag for Order banners for the spring fair");
+      expect(moves).toEqual([]);
+      expect(await workspaceEscapes()).toEqual([]);
+      expect(await focusedGrip(page)).toBe("Item01");
+      // Without a move in progress, Escape is the workspace's again.
+      await page.keyboard.press("Escape");
+      expect(await workspaceEscapes()).toEqual(["Escape"]);
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
 
   test("keyboard: ArrowRight skips an automatic column", async () => {
     const page = await open(desktop, { locale: "en", buckets: withAutomaticColumns() });
@@ -1242,12 +1262,9 @@ describePart("keyboard", "Spaces Kanban board in a browser", () => {
       expect(await page.locator('[data-spaces-kanban-column="virtual:blocked"] [data-spaces-kanban-drop-indicator]').count()).toBe(0);
       expect((await announcements(page)).some((text) => text.startsWith("Blocked, position"))).toBe(false);
       await page.keyboard.press("ArrowLeft");
-      // Pickup already announced this position; returning must announce it again.
+      // Returning to the place the card was picked up from says that place again.
       await page.waitForFunction(
-        () =>
-          Array.from(document.querySelectorAll('[data-k2b-live] [data-politeness="polite"] > div')).filter(
-            (line) => line.textContent === "To do, position 2 of 3",
-          ).length === 2,
+        () => (Reflect.get(window, "__news") as string[]).filter((line) => line === "To do, position 2 of 3").length === 1,
       );
       expect(await page.locator('[data-spaces-kanban-column="column:Col002"] [data-spaces-kanban-drop-indicator]').count()).toBe(0);
       await page.keyboard.press("ArrowRight");
@@ -1296,8 +1313,7 @@ describePart("keyboard", "Spaces Kanban board in a browser", () => {
       moves.splice(0);
       await page.locator('[data-spaces-kanban-grip="Item01"]').focus();
       await page.keyboard.press("Space");
-      await waitForAnnouncement(page, "Order banners for the spring fair aufgenommen");
-      await waitForAnnouncement(page, "To do, Position 1 von 3");
+      await waitForAnnouncement(page, "Order banners for the spring fair aufgenommen. To do, Position 1 von 3");
       await page.keyboard.press("ArrowRight");
       await waitForAnnouncement(page, "In progress, Position 1 von 3");
       await page.keyboard.press("Escape");
@@ -1426,13 +1442,11 @@ describePart("keyboard", "Spaces Kanban board in a browser", () => {
     try {
       await page.locator('[data-spaces-kanban-grip="Item08"]').focus();
       await page.keyboard.press("Space");
-      await waitForAnnouncement(page, "Blocked, position 1 of 2");
+      await waitForAnnouncement(page, "Picked up Hang the signs. Blocked, position 1 of 2");
       await page.keyboard.press("ArrowDown");
+      // the card keeps its place and says it again
       await page.waitForFunction(
-        () =>
-          Array.from(document.querySelectorAll('[data-k2b-live] [data-politeness="polite"] > div')).filter(
-            (line) => line.textContent === "Blocked, position 1 of 2",
-          ).length === 2,
+        () => (Reflect.get(window, "__news") as string[]).filter((line) => line === "Blocked, position 1 of 2").length === 1,
       );
       expect(await page.locator("[data-spaces-kanban-drop-indicator]").count()).toBe(0);
       await page.keyboard.press("Escape");
@@ -1940,7 +1954,7 @@ describePart("columns", "Spaces Kanban board in a browser", () => {
       await page.mouse.up();
       await moved;
       expect(moves).toEqual([{ columnId: "Col002", beforeItemId: "Item04" }]);
-      await notifications(page).getByText("Moved to In progress. It shows under Blocked until its blockers are done.").waitFor();
+      await notifications(page).getByText("Moved to In progress, stays under Blocked until its blockers are done.").waitFor();
       expect(await cardsIn(page, "virtual:blocked")).toEqual(["Item08", "Item10"]);
       expect(await page.locator('article:has([data-item-id="Item08"]) [data-spaces-kanban-card-status]').getAttribute("title")).toBe(
         "Status: In progress",
@@ -1974,7 +1988,7 @@ describePart("columns", "Spaces Kanban board in a browser", () => {
       expect(await cardsIn(page, "column:Col002")).toEqual(["Item04", "Item05"]);
       await reopened;
       expect(moves.at(-1)).toMatchObject({ columnId: "Col002", completed: false });
-      await notifications(page).getByText("Moved to In progress. It shows under Overdue until it is done.").waitFor();
+      await notifications(page).getByText("Moved to In progress, stays under Overdue until it is done.").waitFor();
       expect(await cardsIn(page, "virtual:overdue")).toEqual(["Item09"]);
       expect(await cardsIn(page, "column:Col004")).not.toContain("Item09");
     } finally {
@@ -2292,8 +2306,7 @@ describePart("columns", "Spaces Kanban board in a browser", () => {
     const page = await open(desktop, { locale: "en", buckets: withAutomaticColumns() });
     try {
       columnOrders.splice(0);
-      const menu = page.locator('[data-spaces-kanban-column-menu="virtual:blocked"]');
-      await menu.focus();
+      await page.locator('[data-spaces-kanban-column-menu="virtual:blocked"] button').focus();
       await page.keyboard.press("Enter");
       await page.getByRole("menuitem", { name: "Move right" }).waitFor();
       await page.keyboard.press("ArrowDown");
@@ -2302,7 +2315,27 @@ describePart("columns", "Spaces Kanban board in a browser", () => {
       expect(columnOrders).toEqual([{ columnIds: ["Col001", "Col002", "blocked", "Col003", "overdue", "Col004"] }]);
       expect(await columnTitles(page)).toEqual(["To do", "In progress", "Blocked", "Review", "Overdue", "Done"]);
       expect(await page.locator("[data-spaces-kanban-column-status]").textContent()).toBe("Blocked is now column 3 of 6");
-      await page.waitForFunction(() => window.document.activeElement?.getAttribute("data-spaces-kanban-column-menu") === "virtual:blocked");
+      await page.waitForFunction(
+        () =>
+          window.document.activeElement?.closest("[data-spaces-kanban-column-menu]")?.getAttribute("data-spaces-kanban-column-menu") ===
+          "virtual:blocked",
+      );
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
+  test("a column's + opens the v2 create menu for a task in that column", async () => {
+    const page = await open(desktop, { locale: "en" });
+    try {
+      const column = page.locator('[data-spaces-kanban-column="column:Col002"]');
+      const create = column.getByRole("button", { name: "New task in “In progress”", exact: true });
+      expect(await create.count()).toBe(1);
+      expect(await create.evaluate((button) => button.closest("[data-spaces-kanban-column-create]") !== null)).toBe(true);
+      await create.click();
+      await page.getByRole("menuitem", { name: /^Blank task/ }).waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("menuitem", { name: /^Blank task/ }).waitFor({ state: "detached" });
     } finally {
       await page.context().close();
     }
@@ -2426,6 +2459,9 @@ describePart("cards", "Spaces Kanban board in a browser", () => {
       ).toEqual({ replaced: false, heightChange: 0 });
       expect(await card.locator('[data-ring="success"]').count()).toBe(1);
       expect(await card.getByRole("img", { name: "You're on it", exact: true }).count()).toBe(1);
+      // the claim reports itself as the page's v2 toast, and the card now offers the release
+      await page.locator('.k2-toast[data-type="success"]').filter({ hasText: "You're on it" }).waitFor();
+      expect(await card.getByRole("button", { name: "Release", exact: true }).count()).toBe(1);
       expect(await card.getByRole("img", { name: "Robin Example avatar", exact: true }).count()).toBe(0);
     } finally {
       claimedItem = null;
@@ -2569,57 +2605,6 @@ const watchReactionNavigation = (page: Page) =>
       document.body.dataset.reactionNavigation = JSON.stringify(opened);
     });
   });
-const pickedReaction = async (page: Page, id: string) => {
-  const card = reactionCard(page, id);
-  await hoverInPlace(card);
-  await card.getByRole("button", { name: "Add reaction", exact: true }).click();
-  const emoji = page.locator(".k2b-emoji-picker__option").filter({ hasText: /^👍$/ }).first();
-  await emoji.click();
-};
-const waitForReactionAnswer = (page: Page, id: string) =>
-  page.waitForFunction((id) => {
-    const count = document.querySelector(`article:has([data-item-id="${id}"]) [data-spaces-reaction-count]`);
-    return count && !count.hasAttribute("aria-busy");
-  }, id);
-type ReloadWindow = Window & { spacesReloads?: Promise<unknown>[] };
-/**
- * How many data reloads the board has started. A saved reaction reloads the item's column, and the card stays the
- * same element through it, so a test waits for the reloads themselves: it records the work each listener covers.
- */
-const reloadsSoFar = (page: Page) =>
-  page.evaluate(() => {
-    const scope = window as ReloadWindow;
-    if (!scope.spacesReloads) {
-      const reloads: Promise<unknown>[] = [];
-      scope.spacesReloads = reloads;
-      // At the target, capture listeners run before the board's, so every listener's cover call is seen.
-      window.addEventListener(
-        "spaces-data-invalidated",
-        (event) => {
-          if (!(event instanceof CustomEvent)) return;
-          const detail = event.detail as { cover: (promise: Promise<void>) => void };
-          const covered: Promise<unknown>[] = [];
-          const cover = detail.cover;
-          detail.cover = (promise) => {
-            covered.push(promise.catch(() => undefined));
-            cover(promise);
-          };
-          // Listeners cover their work during the dispatch, so the list is complete one microtask later.
-          reloads.push(Promise.resolve().then(() => Promise.all(covered)));
-        },
-        { capture: true },
-      );
-    }
-    return scope.spacesReloads.length;
-  });
-/** Waits until a reload started after `from`, every reload so far has finished, and the board has drawn the result. */
-const waitForReloadsAfter = async (page: Page, from: number) => {
-  await page.waitForFunction((from) => ((window as ReloadWindow).spacesReloads?.length ?? 0) > from, from);
-  await page.evaluate(async () => {
-    await Promise.all((window as ReloadWindow).spacesReloads ?? []);
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  });
-};
 /** Each card's box and the top of its first facts line, in page pixels. */
 const cardBoxes = (page: Page) =>
   page.locator("article").evaluateAll((cards) =>
@@ -2630,8 +2615,8 @@ const cardBoxes = (page: Page) =>
   );
 
 // The approved board (mockup v6, frame "kanban"): a card is two title lines and ONE line of facts that never wraps –
-// urgency and date give way first, the people and one count chip of the reactions stand at its right edge. "Add
-// reaction" is an overlay in the card's top-right corner on hover and focus. Reactions are toggled in the detail.
+// urgency and date give way first, the people and one count chip of the reactions stand at its right edge. Reactions
+// are added and toggled in the detail; the card offers no "Add reaction" (mockup v7 draws none).
 describePart("cards", "Spaces Kanban reactions", () => {
   test("the reactions show as one count chip, the most used emoji and the total; a click on it opens the item", async () => {
     reactionRequests.splice(0);
@@ -2656,29 +2641,14 @@ describePart("cards", "Spaces Kanban reactions", () => {
     }
   }, 30_000);
 
-  test("a first reaction never moves a card: the count chip takes room the line already gives", async () => {
+  test("the count chip takes room the line already gives: it stands on the facts line and moves no card", async () => {
     const page = await open(desktop, reactionScenario());
-    let release = () => {};
-    const answered = new Promise<void>((resolve) => {
-      release = resolve;
-    });
     try {
-      await page.route("**/reactions/*", async (route) => {
-        const response = await route.fetch();
-        await answered;
-        await route.fulfill({ response });
-      });
-      const before = await layout(page);
-      await pickedReaction(page, "React02");
-      expect(await reactionCount(page, "React02").getAttribute("aria-busy")).toBe("true");
-      expect(await layout(page)).toEqual(before);
-      const from = await reloadsSoFar(page);
-      release();
-      await waitForReloadsAfter(page, from);
-      await waitForReactionAnswer(page, "React02");
-      expect(await layout(page)).toEqual(before);
+      await settled(page);
+      // a card with the chip is as tall as one without
+      expect((await reactionCard(page, "React01").boundingBox())!.height).toBe((await reactionCard(page, "React03").boundingBox())!.height);
       // The chip stands on the facts line, not on a row of its own.
-      const centers = await reactionCard(page, "React02")
+      const centers = await reactionCard(page, "React01")
         .locator("[data-spaces-kanban-card-footer]")
         .evaluate((footer) => {
           const facts = footer.querySelector('[id^="spaces-kanban-card-meta-"]')!.getBoundingClientRect();
@@ -2687,8 +2657,6 @@ describePart("cards", "Spaces Kanban reactions", () => {
         });
       expect(centers[1]).toBe(centers[0]);
     } finally {
-      release();
-      await page.unrouteAll({ behavior: "wait" });
       await page.context().close();
     }
   }, 30_000);
@@ -2709,40 +2677,13 @@ describePart("cards", "Spaces Kanban reactions", () => {
     }
   }, 30_000);
 
-  test("Add reaction is an overlay in the top-right corner: hover and keyboard focus show it without moving any box; touch hides it", async () => {
+  test("a writer's card offers no Add reaction; hovering it moves no box", async () => {
     const page = await open(desktop, reactionScenario());
     try {
-      const card = reactionCard(page);
-      const add = card.locator("[data-spaces-kanban-card-react]");
-      await page.mouse.move(0, 0);
-      await settled(page);
-      expect(await add.evaluate((element) => getComputedStyle(element).opacity)).toBe("0");
       const before = await cardBoxes(page);
-      await hoverInPlace(card);
+      await hoverInPlace(reactionCard(page));
       await settled(page);
-      expect(await add.evaluate((element) => getComputedStyle(element).opacity)).toBe("1");
-      expect(await cardBoxes(page)).toEqual(before);
-      // In the card's top-right corner, over the title's reserved room, not in the facts line.
-      const corner = await card.evaluate((article) => {
-        const box = article.getBoundingClientRect();
-        const button = article.querySelector("[data-spaces-kanban-card-react] button")!.getBoundingClientRect();
-        return {
-          top: button.top - box.top,
-          right: box.right - button.right,
-          position: getComputedStyle(article.querySelector("[data-spaces-kanban-card-react]")!).position,
-        };
-      });
-      expect(corner.position).toBe("absolute");
-      expect(corner.top).toBeLessThanOrEqual(12);
-      // Beside the grip, clear of its touch reach and of its own (48 px from the right).
-      expect(corner.right).toBeLessThanOrEqual(52);
-      await page.mouse.move(0, 0);
-      await card.locator("a[data-spaces-kanban-card]").focus();
-      await settled(page);
-      expect(await add.evaluate((element) => getComputedStyle(element).opacity)).toBe("1");
-      expect(await cardBoxes(page)).toEqual(before);
-      await page.evaluate(() => (document.documentElement.dataset.k2bInput = "touch"));
-      expect(await add.evaluate((element) => getComputedStyle(element).visibility)).toBe("hidden");
+      expect(await page.locator('button[aria-label="Add reaction"]').count()).toBe(0);
       expect(await cardBoxes(page)).toEqual(before);
     } finally {
       await page.context().close();
@@ -2788,14 +2729,14 @@ describePart("cards", "Spaces Kanban reactions", () => {
     }
   }, 30_000);
 
-  test("writer Tab order is grip, claim, card link, Add reaction", async () => {
+  test("writer Tab order is grip, claim, card link", async () => {
     const page = await open(desktop, reactionScenario());
     try {
       const card = reactionCard(page);
       const grip = card.locator("[data-dnd-card-handle]");
       await grip.focus();
       expect(await grip.evaluate((element) => element === document.activeElement)).toBe(true);
-      for (const selector of ["[data-spaces-claim-action]", "a[data-spaces-kanban-card]", 'button[aria-label="Add reaction"]']) {
+      for (const selector of ["[data-spaces-claim-action] button", "a[data-spaces-kanban-card]"]) {
         await page.keyboard.press("Tab");
         expect(await card.locator(selector).evaluate((element) => element === document.activeElement)).toBe(true);
       }
