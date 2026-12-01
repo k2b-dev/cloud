@@ -7,7 +7,7 @@ import { createComponent } from "solid-js";
 import { Dynamic, renderToString } from "solid-js/web";
 import { buildIslands } from "../../../ssr/src/build";
 import { islandIdFromFile } from "../../../ssr/src/island-id";
-import { launchBrowser, launchHookMs, settled } from "../../../ui/test/browser";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/test/browser";
 import { plexPreloads } from "../../../ui/test/plex-preloads";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import * as watcher from "../_internal/runtime-watcher";
@@ -343,6 +343,7 @@ describe("MinimalLayout reception", () => {
           // A place's inline primary must reach the wash, including outside main's own box.
           const reception = { width: "document", align: "start", plate: { name: "Theater", mark: { color: "#ea580c" } } } as const;
           await tab.setContent(html(task(reception, '<div style="height:1800px;background:#19ab63" id="tall"></div>', preferences), dark));
+          await settled(tab);
           const expected = await tab.evaluate(() => {
             const main = document.querySelector("main")!;
             const color = (value: string) => {
@@ -374,8 +375,10 @@ describe("MinimalLayout reception", () => {
             pointer: "none",
             main: "rgba(0, 0, 0, 0)",
           });
+          // WebKit's scrollable-viewport capture changes the single pixel at (0, 0), even on a flat page.
+          // Read its immediate neighbour in the same strongest part of the wash, with the same channel tolerance.
           const first = await pixels(tab, [
-            [0, 0],
+            [1, 1],
             [1439, 899],
             [720, 400],
             [0, 899],
@@ -386,7 +389,7 @@ describe("MinimalLayout reception", () => {
           await tab.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
           await settled(tab);
           const last = await pixels(tab, [
-            [0, 0],
+            [1, 1],
             [1439, 899],
             [0, 899],
           ]);
@@ -402,6 +405,7 @@ describe("MinimalLayout reception", () => {
               marker.style.cssText = "position:absolute;left:0;top:0;width:8px;height:8px;background:#19ab63";
               footer.append(marker);
             });
+            await settled(tab);
             const footer = await tab.locator("footer").boundingBox();
             near((await pixels(tab, [[2, Math.ceil(footer!.y) + 2]]))[0]!, [25, 171, 99]);
           }
@@ -450,6 +454,7 @@ describe("MinimalLayout reception", () => {
         if (shots) {
           await tab.screenshot({ path: join(shots, `reception-share-middle-light-${width}.png`) });
           await tab.evaluate(() => (document.documentElement.className = "dark"));
+          await settled(tab);
           await tab.screenshot({ path: join(shots, `reception-share-middle-dark-${width}.png`) });
         }
       } finally {
@@ -462,8 +467,7 @@ describe("MinimalLayout reception", () => {
       test(`${width}, ${dark ? "dark" : "light"}: fonts and real preference islands keep the server's plate and column geometry`, async () => {
         const tab = await browser.newPage({ viewport: { width, height: width < 768 ? 844 : 900 } });
         const origin = "https://reception.example.test";
-        const errors: string[] = [];
-        tab.on("pageerror", (error) => errors.push(error.message));
+        const errors = pageErrors(tab);
         try {
           const plex = plexPreloads(`${origin}/fonts/`);
           const markup = html(
@@ -486,6 +490,7 @@ describe("MinimalLayout reception", () => {
             return route.fulfill({ status: 404, body: "" });
           });
           await tab.goto(origin);
+          await settled(tab);
           const geometry = () =>
             tab.evaluate(() =>
               [".minimal-reception-col", ".minimal-reception-plate"].map((selector) => {
@@ -526,6 +531,7 @@ describe("MinimalLayout reception", () => {
       const field =
         '<div class="k2-field"><span class="k2-field-label"><span class="k2-field-name">Wann können wir dein Fahrrad frühestens abholen, falls die Reparatur länger dauert als geplant und wir weitere Ersatzteile bestellen müssen?</span><span class="k2-field-optional">optional</span></span><input aria-label="Abholung"></div>';
       await tab.setContent(html(task({}, field) + `<div style="width:358px">${field}</div>`));
+      await settled(tab);
       const found = await tab.evaluate(() => {
         const name = document.querySelector("main .k2-field-name")!;
         const optional = document.querySelector("main .k2-field-optional")!;
@@ -567,6 +573,7 @@ describe("MinimalLayout reception", () => {
           createComponent(Button, { variant: "primary", children: "Absenden" }),
         ]);
         await tab.setContent(html(task({}, fields)));
+        await settled(tab);
         const geometry = await tab.evaluate(() => {
           const row = document.querySelector("main .k2-frow")!;
           const fields = [...row.querySelectorAll(".k2-field")].map((field) => field.getBoundingClientRect());
@@ -598,6 +605,7 @@ describe("MinimalLayout reception", () => {
             .evaluate((element) => {
               element.textContent = "Wann können wir dein Fahrrad frühestens abholen, falls die Reparatur länger dauert als geplant?";
             });
+          await settled(tab);
           const paired = await tab.evaluate(() => {
             const fields = [...document.querySelectorAll("main .k2-field")];
             return {
@@ -622,6 +630,7 @@ describe("MinimalLayout reception", () => {
           createComponent(Button, { variant: "primary", children: "Weiter" }),
         ]);
         await tab.setContent(html(task({}, controls), dark));
+        await settled(tab);
         const ratios = await tab.evaluate(() => {
           const main = document.querySelector("main")!;
           const context = document.createElement("canvas").getContext("2d")!;
