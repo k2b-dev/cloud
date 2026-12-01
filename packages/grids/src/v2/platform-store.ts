@@ -83,7 +83,6 @@ export class PlatformHost implements Host {
   async importFile(): Promise<BaseStore> {
     throw new GridsDbError("import is not available yet", "unavailable");
   }
-  /** Removes the namespace and the base's backup; a namespace that is already gone counts as removed. */
   /**
    * Every copy of a base (its backups and what an interrupted change or restore left), complete and in order: the
    * platform records each before it exists and forgets it once it is gone, so nothing is missed and nothing guessed.
@@ -102,8 +101,9 @@ export class PlatformHost implements Host {
    * Keeps one backup: every copy but the one the base's newest change names goes, at most `limit` per call, so a
    * cleanup that missed some catches up on the next. A base it cannot read keeps everything: never guess.
    */
-  async cleanBackups(id: string, limit = 20): Promise<void> {
+  async cleanBackups(id: string, limit = 20, paused?: () => Promise<void>): Promise<void> {
     const keep = await currentBackup(await this.open(id));
+    await paused?.();
     const stale = (await this.copies(id)).filter((name) => name !== keep).slice(0, limit);
     for (const name of stale) await this.remove(name, { backup: false });
   }

@@ -46,3 +46,33 @@ export async function resolveRsqlNamespace(appId: string, objectId: string, serv
   }
   return row?.namespace ?? name;
 }
+
+/** The first string after every string that starts with `prefix`, in code point order; null when none is. */
+const prefixEnd = (prefix: string): string | null => {
+  const points = [...prefix];
+  while (points.length) {
+    const last = points.pop()!.codePointAt(0)!;
+    if (last === 0x10ffff) continue;
+    // Surrogates are no characters; the next one after them is U+E000.
+    return points.join("") + String.fromCodePoint(last + 1 === 0xd800 ? 0xe000 : last + 1);
+  }
+  return null;
+};
+
+/**
+ * One page of an app's placed objects under a literal prefix. Ids compare as bytes (`COLLATE "C"`, code point order
+ * in UTF-8) in the bounds, the order and the index `namespaces_app_object_c`, so the index bounds the scan to the
+ * prefix's range under any database collation.
+ */
+export const placedObjectsQuery = (appId: string, prefix: string, after: string, limit: number) => {
+  const end = prefixEnd(prefix);
+  return end === null
+    ? sql<{ object_id: string }[]>`SELECT object_id FROM rsql.namespaces
+        WHERE app_id=${appId} AND object_id COLLATE "C" >= ${prefix} AND object_id COLLATE "C" > ${after}
+          AND starts_with(object_id, ${prefix})
+        ORDER BY object_id COLLATE "C" LIMIT ${limit}`
+    : sql<{ object_id: string }[]>`SELECT object_id FROM rsql.namespaces
+        WHERE app_id=${appId} AND object_id COLLATE "C" >= ${prefix} AND object_id COLLATE "C" < ${end}
+          AND object_id COLLATE "C" > ${after} AND starts_with(object_id, ${prefix})
+        ORDER BY object_id COLLATE "C" LIMIT ${limit}`;
+};

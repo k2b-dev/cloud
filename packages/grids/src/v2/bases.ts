@@ -326,9 +326,17 @@ export const openBase = async (id: string, caller: BaseCaller, need: PermissionL
 
 /**
  * After a change of a base, the copies it no longer needs go, best effort: a cleanup that fails never turns a
- * committed change into an error, and what it leaves the next change takes.
+ * committed change into an error, and what it leaves the next change takes. It holds the base's lock, as a change
+ * does, from reading which backup to keep until the last removal: a change that commits a newer backup in between
+ * would otherwise lose it. `paused` lets a test hold a cleanup at that point.
  */
-export const cleanBaseBackups = (id: string) => host.cleanBackups(id).catch(() => undefined);
+export const cleanBaseBackups = (id: string, paused?: () => Promise<void>) =>
+  sql
+    .begin(async (tx) => {
+      const [row] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE`;
+      if (row) await host.cleanBackups(id, 20, paused);
+    })
+    .catch(() => undefined);
 
 /** A base's engine, for a caller already checked (a change checks under its own locks). */
 export const openEngine = async (id: string): Promise<Result<GridsBase>> => {
