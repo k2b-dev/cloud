@@ -123,10 +123,7 @@ export class GridsBase {
     for (const [k, v] of Object.entries(row)) {
       const f = t.fields.find((x) => x.name === k);
       if (!f || !stored(t, f)) continue;
-      if (v !== null && v !== undefined && !fitsShape(f, v)) throw new GridsDbError(`${k} does not take a value of this kind`, "value");
-      // Numbers are scaled integers; anything a JavaScript number cannot hold exactly is refused.
-      if (["integer", "decimal", "money", "reference"].includes(f.type) && v !== null && v !== undefined && !Number.isSafeInteger(v))
-        throw new GridsDbError(`${k} is not a whole number in range`, "range");
+      checkValue(f, v);
       out[k] = jsonField(f) ? JSON.stringify(v) : f.type === "boolean" && typeof v === "boolean" ? Number(v) : v;
     }
     return out;
@@ -331,11 +328,24 @@ export function computeRow(t: Table, input: Row): Row {
   return row;
 }
 
-/** Only declared fields may be written; names starting with grids_ or _ are never fields. */
+/**
+ * Only declared fields may be written, each with a value of its kind; names starting with grids_ or _ are never
+ * fields. Checked before anything is computed from the values, so a wrong one is refused, never a formula error.
+ */
 function checkFields(t: Table, row: Row) {
-  for (const k of Object.keys(row))
-    if (k.startsWith("_") || k.startsWith("grids_") || !t.fields.some((f) => f.name === k))
-      throw new GridsDbError(`unknown field ${k}`, "field");
+  for (const [k, v] of Object.entries(row)) {
+    const f = k.startsWith("_") || k.startsWith("grids_") ? undefined : t.fields.find((x) => x.name === k);
+    if (!f) throw new GridsDbError(`unknown field ${k}`, "field");
+    checkValue(f, v);
+  }
+}
+
+/** A value of the field's kind; numbers are scaled integers, so anything a JavaScript number cannot hold exactly goes. */
+function checkValue(f: Field, v: unknown) {
+  if (v === null || v === undefined) return;
+  if (!fitsShape(f, v)) throw new GridsDbError(`${f.name} does not take a value of this kind`, "value");
+  if (["integer", "decimal", "money", "reference"].includes(f.type) && !Number.isSafeInteger(v))
+    throw new GridsDbError(`${f.name} is not a whole number in range`, "range");
 }
 
 const jsonField = (f: Field | undefined) => !!f && (f.type === "list" || (f.type === "person" && !!f.multiple));
