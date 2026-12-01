@@ -129,12 +129,12 @@
   background-image: linear-gradient(160deg, color-mix(in srgb, var(--k2-primary) 14%, var(--k2-surface)) 0%, var(--k2-surface) 75%);
 }
 
-/* On the wash the quiet tone takes a third of the next stronger step: the global --k2-subtle reads 4.33:1 at the wash's
+/* On the wash the quiet tone takes 40 % of the next stronger step: the global --k2-subtle reads 4.33:1 at the wash's
    strongest point, this one at least 4.5:1 in light and dark for any house colour, from black to white. It is worked
    out on the main and the footer from the inherited tokens, then handed down as --k2-subtle to everything inside. */
 .minimal-layout-main[data-reception],
 .minimal-layout-footer[data-ui="v2"][data-reception] {
-  --reception-subtle: color-mix(in srgb, var(--k2-muted) 35%, var(--k2-subtle));
+  --reception-subtle: color-mix(in srgb, var(--k2-muted) 40%, var(--k2-subtle));
 }
 
 .minimal-layout-main[data-reception] > *,
