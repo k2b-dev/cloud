@@ -56,15 +56,23 @@ class PlatformBase implements BaseStore {
   }
 }
 
+/** The bytes a base holds in rsql, as its namespace overview reports them (SQL cannot read the page count). */
+export async function baseBytes(id: string): Promise<number> {
+  const db = await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).database(id));
+  const overview = await transport(async () => unwrap(await db.overview.get(), "unavailable"));
+  return overview.storage.used_bytes;
+}
+
 /** Bases of this app in the installation's shared rsql. `bytes` is a base's storage budget. */
 export class PlatformHost implements Host {
   readonly kind = "platform";
   constructor(private readonly bytes: () => Promise<number>) {}
-  private database(id: string) {
-    return transport(() => connectRsql(GRIDS_RSQL_BUDGETS).database(id));
+  private database(id: string, signal?: AbortSignal) {
+    return transport(() => connectRsql(GRIDS_RSQL_BUDGETS).database(id, { signal }));
   }
-  async open(id: string): Promise<BaseStore> {
-    return new PlatformBase(id, await this.database(id), this);
+  /** `signal` ends every request of the store, for work with a deadline of its own. */
+  async open(id: string, signal?: AbortSignal): Promise<BaseStore> {
+    return new PlatformBase(id, await this.database(id, signal), this);
   }
   async create(id: string): Promise<BaseStore> {
     const db = await this.database(id);
@@ -76,7 +84,6 @@ export class PlatformHost implements Host {
   async importFile(): Promise<BaseStore> {
     throw new GridsDbError("import is not available yet", "unavailable");
   }
-  /** Removes the namespace and the base's backup; a namespace that is already gone counts as removed. */
   /**
    * Every copy of a base (its backups and what an interrupted change or restore left), complete and in order: the
    * platform records each before it exists and forgets it once it is gone, so nothing is missed and nothing guessed.
@@ -92,22 +99,29 @@ export class PlatformHost implements Host {
   }
 
   /**
-   * Keeps one backup: every copy but the one the base's newest change names goes, at most `limit` per call, so a
-   * cleanup that missed some catches up on the next. A base it cannot read keeps everything: never guess.
+   * Keeps one backup: every copy but the one the base's newest change names goes, at most `limit` per call and
+   * within `signal`, so a cleanup that missed some catches up on the next. It lists only the first `limit + 1`
+   * copies, one of which may be the one it keeps. A base it cannot read keeps everything: never guess.
    */
-  async cleanBackups(id: string, limit = 20): Promise<void> {
-    const keep = await currentBackup(await this.open(id));
-    const stale = (await this.copies(id)).filter((name) => name !== keep).slice(0, limit);
-    for (const name of stale) await this.remove(name, { backup: false });
+  async cleanBackups(id: string, opts: { limit?: number; signal?: AbortSignal; paused?: () => Promise<void> } = {}): Promise<void> {
+    const limit = opts.limit ?? 20;
+    const keep = await currentBackup(await this.open(id, opts.signal));
+    await opts.paused?.();
+    const first = await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).objects(`${id}:`, { limit: limit + 1, signal: opts.signal }));
+    const stale = first.filter((name) => name !== keep).slice(0, limit);
+    for (const name of stale) {
+      opts.signal?.throwIfAborted();
+      await this.remove(name, { backup: false, signal: opts.signal });
+    }
   }
 
   /**
    * Removes a base with every copy of it; a namespace already gone counts as removed. Any copy that cannot go fails
    * the whole removal, so the caller keeps the base's entry and tries again.
    */
-  async remove(id: string, opts = { backup: true }): Promise<void> {
-    if (opts.backup) for (const name of await this.copies(id)) await this.remove(name, { backup: false });
-    const db = await this.database(id);
+  async remove(id: string, opts: { backup: boolean; signal?: AbortSignal } = { backup: true }): Promise<void> {
+    if (opts.backup) for (const name of await this.copies(id)) await this.remove(name, { backup: false, signal: opts.signal });
+    const db = await this.database(id, opts.signal);
     const result = await transport(() => db.remove());
     if (!result.ok && result.status !== 404) unwrap(result, "unavailable");
   }

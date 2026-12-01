@@ -3,7 +3,7 @@ import { z } from "zod";
 import { sql } from "../runtime/clients";
 import { parseNetworkAllowlistEnv } from "../shared/network-address";
 import { createAllowedNetworkFetch } from "./allowed-network-fetch";
-import { forgetRsqlNamespace, placedObjectsQuery, resolveRsqlNamespace, rsqlApplicationId } from "./rsql-namespace";
+import { forgetRsqlNamespace, placedObjectsQuery, resolveRsqlNamespace, rsqlApplicationId, withinSignal } from "./rsql-namespace";
 import { bulkRead } from "./settings/store";
 
 type ConnectionConfig = { url: string; token: string; allowedTargets: string[] };
@@ -97,7 +97,7 @@ function createConnection(config: ConnectionConfig, budgets: RsqlBudgets, appId:
       const client = options.signal ? clientFor(options.signal) : sharedClient;
       let namespace: string;
       try {
-        namespace = await resolveRsqlNamespace(appId, objectId, config.url);
+        namespace = await resolveRsqlNamespace(appId, objectId, config.url, options.signal);
       } catch {
         throw new RsqlTransportError("rsql_unavailable");
       }
@@ -159,7 +159,10 @@ function createConnection(config: ConnectionConfig, budgets: RsqlBudgets, appId:
           const result = await client.namespaces.delete(namespace);
           if (result.ok || result.status === 404) {
             try {
-              await sql`DELETE FROM rsql.namespaces WHERE app_id=${appId} AND object_id=${objectId} AND namespace=${namespace}`;
+              await withinSignal(
+                sql`DELETE FROM rsql.namespaces WHERE app_id=${appId} AND object_id=${objectId} AND namespace=${namespace}`,
+                options.signal,
+              );
               forgetRsqlNamespace(appId, objectId);
             } catch {
               throw new RsqlTransportError("rsql_unavailable");
@@ -192,11 +195,11 @@ function createHandle(appId: string, budgets: RsqlBudgets) {
      * object before its database exists and forgets it only once the database is gone, so the listing names every
      * database the app may hold under that prefix, also one an interrupted operation left.
      */
-    async objects(prefix: string, opts: { after?: string; limit?: number } = {}): Promise<string[]> {
+    async objects(prefix: string, opts: { after?: string; limit?: number; signal?: AbortSignal } = {}): Promise<string[]> {
       if (!prefix) throw new TypeError("A prefix names the objects to list.");
       const limit = Math.min(Math.max(1, Math.trunc(opts.limit ?? 100)), 1000);
       try {
-        const rows = await placedObjectsQuery(appId, prefix, opts.after ?? "", limit);
+        const rows = await withinSignal(placedObjectsQuery(appId, prefix, opts.after ?? "", limit), opts.signal);
         return rows.map((row) => row.object_id);
       } catch {
         throw new RsqlTransportError("rsql_unavailable");

@@ -99,9 +99,55 @@ const SeamGrip = (props: { grip: SeamGrip }) => {
 };
 
 /** The seam between two columns: the one 1 px line, and on a line that moves its grip. */
-const Seam = (props: { grip?: SeamGrip }) => (
+const PaneSeam = (props: { grip?: SeamGrip }) => (
   <div class="k2-seam" aria-hidden={props.grip ? undefined : "true"}>
     <Show when={props.grip}>{(grip) => <SeamGrip grip={grip()} />}</Show>
+  </div>
+);
+
+export type SeamProps = {
+  /** The grip's name, such as the column's: "Breite der Trefferliste". */
+  label: string;
+  /** The width of the column before the seam, in px. */
+  value: number;
+  /** Called with the new width while the grip moves, and with `reset` on Enter or a double click. */
+  onChange: (px: number) => void;
+  /** The narrowest the column gets. */
+  min: number;
+  /** The width Enter and a double click put the column back to: its default. */
+  reset: number;
+  /** The most the column may take now, from the row of columns the seam stands in, such as 55 % of its width. */
+  max: (row: HTMLElement) => number;
+};
+
+/**
+ * The seam between two columns that a layout of its own places (a grid in a dialog), with the grip of `Workspace` and
+ * `Pane.Split`: the 1 px line, blue with its pill on hover and focus, a separator that a drag or the keys move (8 px,
+ * Shift 64; Home and End to the minimum and the most; Enter and a double click back to the default). The column
+ * before it has the width `value`; the layout clamps it as it likes, the grip reads the width the column has. Place
+ * it between the two columns, as their row's child; its root is one 1 px column of that row.
+ */
+export const Seam = (props: SeamProps) => (
+  // its own root, so the seam inside stays an inner part of a primitive (scripts/v2-parts.ts), as in a Pane.Split
+  <div class="k2-seam-host" data-k2-part="Seam">
+    <PaneSeam
+      grip={{
+        label: props.label,
+        width: { min: props.min, default: props.reset },
+        value: () => props.value,
+        onChange: (px) => props.onChange(px),
+        direction: () => 1,
+        measure: (grip) => {
+          // grip → seam → this root, which stands between the two columns of the row
+          const host = grip.parentElement?.parentElement;
+          const column = host?.previousElementSibling;
+          const row = host?.parentElement;
+          if (!column || !row) return undefined;
+          const now = column.getBoundingClientRect().width;
+          return now > 0 ? { now, max: props.max(row) } : undefined;
+        },
+      }}
+    />
   </div>
 );
 
@@ -366,7 +412,7 @@ export const Workspace = (props: WorkspaceProps) => {
           {/* one stable box (no box of its own) around the sidebar: the drawer holds it, with what Solid renders in it */}
           <div class="k2-ws-side-body">{sidebar()}</div>
         </aside>
-        <Seam grip={sideGrip()} />
+        <PaneSeam grip={sideGrip()} />
       </Show>
       <div class="k2-ws-main" data-k2-column="">
         <Show when={head() || sidebar()}>
@@ -905,7 +951,7 @@ const SplitBody = (props: {
           {(pane, index) => (
             <>
               {pane}
-              <Seam grip={grip(index())} />
+              <PaneSeam grip={grip(index())} />
             </>
           )}
         </For>

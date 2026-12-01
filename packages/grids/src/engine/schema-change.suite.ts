@@ -150,6 +150,29 @@ export function schemaChangeSuite(host: Host) {
       expect(await code(applySchema(base, anna, later, { expectVersion: base.schema.version, backupName: "pre2" }))).toBe("blocked");
     });
 
+    test("Langtext, Ja/Nein, a moment in time and an app object store what they promise", async () => {
+      const base = await empty();
+      const note: Table = {
+        name: "visit",
+        label: "Besuche",
+        record: "Besuch",
+        fields: [
+          { name: "report", type: "longtext" },
+          { name: "done", type: "boolean" },
+          { name: "at", type: "date", time: true },
+          { name: "mail", type: "app", app: "mail" },
+        ],
+        rules: {},
+      };
+      await apply(base, withTables(1, note));
+      const id = await base.insert(anna, "visit", { report: "x".repeat(5000), done: true, at: "2026-11-30T09:15:00Z", mail: "mail:42" });
+      expect(await base.get("visit", id)).toMatchObject({ done: true, at: "2026-11-30T09:15:00Z", mail: "mail:42" });
+      expect(await code(base.insert(anna, "visit", { done: 2 }))).toBe("check");
+      expect(await code(base.insert(anna, "visit", { at: "2026-11-30" }))).toBe("check");
+      expect(await code(base.insert(anna, "visit", { at: "2026-11-30T09:15:00+01:00" }))).toBe("check");
+      expect((await base.get("visit", await base.insert(anna, "visit", { done: false })))!.done).toBe(false);
+    });
+
     test("a number keeps its places: changing them would read every stored value wrongly, so it is refused", async () => {
       const prices: Table = {
         name: "price",

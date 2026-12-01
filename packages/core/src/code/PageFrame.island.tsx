@@ -13,6 +13,8 @@ const FrameAnswerSchema = z.strictObject({
   title: z.string(),
   scripts: z.boolean(),
   csrf: z.string().nullable(),
+  /** Where the answering route's pages stand (`HostedCodePage.frame`). */
+  frame: z.enum(["workspace", "reception", "plain"]),
 });
 type FrameAnswer = z.infer<typeof FrameAnswerSchema>;
 type Request = { url: string; method: string; contentType: string; body: string };
@@ -156,6 +158,20 @@ export default function CodePageFrame(props: {
       host.dispatchEvent(new CustomEvent(CODE_PAGE_CHANGED_EVENT));
     };
 
+    /** Opens a page of another frame as a whole page: Back and Reload then keep the frame its route draws. */
+    const openWhole = (url: string, mode: "push" | "replace") => {
+      const target = new URL(url, location.origin).href;
+      if (target === location.href) location.reload();
+      else if (mode === "replace") location.replace(target);
+      else location.assign(target);
+    };
+    /** The label as the card's head row, before the page, as the visitor frame draws it. */
+    const labelToHead = () => {
+      const label = host.querySelector<HTMLElement>(":scope > [data-code-provenance]");
+      if (label && host.firstElementChild !== label) host.insertBefore(label, host.firstElementChild);
+      host.setAttribute("data-frame", "reception");
+    };
+
     /** A link, a form or a navigation of the page: its own route's answer is the next page, or a file to save. */
     const navigate = async (message: Request, mode: "push" | "replace" = "push") => {
       const target = resolveFrameTarget(props.codeId, location.origin, absolute(message.url));
@@ -200,7 +216,17 @@ export default function CodePageFrame(props: {
           // A POST answered in place keeps its address: only a GET or a redirect names the page it shows.
           const url = message.method === "GET" || response.redirected ? codeAddress(response.url) : null;
           // Only the latest navigation shows; an older answer that arrives late is dropped.
-          if (!disposed && ticket === generation) show(answer, url, mode);
+          if (disposed || ticket !== generation) return;
+          if (answer.frame !== host.getAttribute("data-frame")) {
+            // The page stands elsewhere (the workspace, the visitor frame, alone): the server draws that frame, so a
+            // page with an address opens as a whole page. After a POST that redirected, that is the answered page by
+            // GET, as after any form; the POST is never sent again.
+            if (url !== null) return openWhole(url, mode);
+            // A POST answered in place exists only here and is never sent again: it shows in this frame. A page for
+            // visitors brings its label to the head of the page first, so "no passwords" stands before its fields.
+            if (answer.frame === "reception") labelToHead();
+          }
+          show(answer, url, mode);
           return;
         }
         failed(codePageFailure(t(), failureCode(body), t().actionFailed), t().actionFailedTitle);

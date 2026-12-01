@@ -41,6 +41,7 @@
 @import "./feat-code.css";
 @import "./input.css";
 @import "./resource-search.css";
+@import "./search-dialog.port.css";
 @import "./file-chooser.css";
 @import "./profile-picture.css";
 @import "./panel.css";
