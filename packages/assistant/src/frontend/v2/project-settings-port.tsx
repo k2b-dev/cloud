@@ -6,6 +6,7 @@ import type { Draft } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import type { createProjectSettings, ProjectFields } from "../AssistantProjectSettingsDialog";
 import { assistantV2Messages } from "./assistant-v2-messages";
+import { PortTextField } from "./port-controls";
 
 const initials = (name: string) =>
   name
@@ -56,21 +57,18 @@ export function ProjectSettingsBody(props: {
               <small class="gs-error">{t().settingsNameRequired}</small>
             </Show>
           </label>
-          <label class="gs-label">
-            <span>{t().settingsDescription}</span>
-            <textarea
-              class="gs-field gs-area"
+          <div class="gs-label">
+            <span aria-hidden="true">{t().settingsDescription}</span>
+            <PortTextField
+              multiline
               rows={2}
+              label={t().settingsDescription}
               value={value().description}
               maxLength={500}
               disabled={readOnly()}
-              onInput={(event) => props.draft.set("description", event.currentTarget.value)}
-            >
-              {/* the saved words as content too: the server writes a textarea's `value` as an attribute, which browsers
-                  ignore, so without it the field stood empty until the page came alive */}
-              {props.draft.stored().description}
-            </textarea>
-          </label>
+              onInput={(next) => props.draft.set("description", next)}
+            />
+          </div>
         </div>
       </section>
 
@@ -80,17 +78,15 @@ export function ProjectSettingsBody(props: {
           <p class="gs-desc">{t().settingsInstructionsHint}</p>
         </div>
         <div class="gs-fields gs-wide">
-          <textarea
-            class="gs-field gs-area"
+          <PortTextField
+            multiline
             rows={4}
-            aria-labelledby="gs-instructions"
+            label={text("Instructions")}
             value={value().instructions}
             maxLength={16_000}
             disabled={readOnly()}
-            onInput={(event) => props.draft.set("instructions", event.currentTarget.value)}
-          >
-            {props.draft.stored().instructions}
-          </textarea>
+            onInput={(next) => props.draft.set("instructions", next)}
+          />
           <small class="gs-hint">{t().settingsInstructionsNote}</small>
         </div>
       </section>

@@ -461,11 +461,6 @@
   font: var(--k2-t-row);
   color: var(--k2-n950);
 }
-.gs .gs-area {
-  min-height: 84px;
-  padding: 8px 10px;
-  resize: vertical;
-}
 .gs .gs-field:focus-visible {
   outline: none;
   border-color: var(--k2-blue);

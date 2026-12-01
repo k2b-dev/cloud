@@ -30,15 +30,6 @@
   white-space: nowrap;
 }
 
-/* the answer style as a value menu (taste.css .sel: 34 px, as wide as its longest choice) */
-.gs .gs-select {
-  align-self: flex-start;
-  width: auto;
-  min-width: 210px;
-  height: 34px;
-  padding: 0 8px;
-}
-
 /* ── the switch (taste.css .toggle; on: Gustav's tone) ── */
 .gs .gs-toggle {
   position: relative;

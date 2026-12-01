@@ -291,8 +291,8 @@ test("a Project's settings at ?project=…&settings=1 draw their models and acce
   expect(html).not.toMatch(/data-k2-part="Pane"[^>]*aria-label="Project settings"[\s\S]*?data-k2-part="Loading"/);
   // The textareas carry the saved words as their content in the server's HTML, not only as a `value` attribute, which
   // browsers ignore: no field stands empty until the page comes alive.
-  expect(html).toMatch(/<textarea[^>]*>Belege und Rechnungen der Werkstatt<\/textarea>/);
-  expect(html).toMatch(/<textarea[^>]*>Prüfe jede Rechnung gegen ihr Angebot.<\/textarea>/);
+  expect(html).toMatch(/<textarea[^>]*>\n?Belege und Rechnungen der Werkstatt<\/textarea>/);
+  expect(html).toMatch(/<textarea[^>]*>\n?Prüfe jede Rechnung gegen ihr Angebot.<\/textarea>/);
 });
 
 const chat = {
@@ -587,9 +587,13 @@ test('Personalization\'s "About you" comes filled from the server: name, role an
   // The fields themselves carry the saved values in the server's HTML (not only the island's props), so nothing jumps
   // when the page comes alive.
   expect(html).toMatch(/<input[^>]*value="Mira Solberg"/);
-  expect(html).toMatch(/<textarea[^>]*>Führt die Buchhaltung der Werkstatt<\/textarea>/);
-  expect(html).toMatch(/<option[^>]*value="short"[^>]*selected/);
-  expect(html).not.toMatch(/<option[^>]*value=""[^>]*selected/);
+  expect(html).toMatch(/<textarea[^>]*>\n?Führt die Buchhaltung der Werkstatt<\/textarea>/);
+  expect(html).toMatch(
+    /data-k2-part="Select"[^>]*aria-label="How Gustav should answer"[\s\S]*?class="k2-input-value"[^>]*>[\s\S]*?Short and direct/,
+  );
+  expect(html).not.toMatch(
+    /data-k2-part="Select"[^>]*aria-label="How Gustav should answer"[\s\S]*?class="k2-input-value"[^>]*>[^<]*No preference/,
+  );
 });
 
 test("an unknown Code answer keeps the entry, and the list shows its error with a way to retry", async () => {

@@ -3,7 +3,7 @@ import { aiModelClassLabel } from "@k2b/cloud/ai/ui";
 import type { AiModelRequest } from "@k2b/cloud/shared";
 import { Link } from "@k2b/ssr/nav";
 import { confirmDiscardIfDirty, toast, useLocale } from "@k2b/ui";
-import { Canvas, createDraft, Failed, Loading, Menu, Pane, UnsavedBar } from "@k2b/ui/v2";
+import { Canvas, createDraft, Failed, Input, Loading, Menu, Pane, Select, UnsavedBar } from "@k2b/ui/v2";
 import { createEffect, createResource, createSignal, For, Match, Show, Switch } from "solid-js";
 import { assistantApi } from "../../api/client";
 import { openAssistantMemoryLearningActivity } from "../AssistantMemoryLearningActivity";
@@ -41,6 +41,8 @@ type PersonalizationForm = {
 /** The server's bounds of "Über dich" (`AI_ABOUT_LIMITS`); the page keeps its bundle free of server code. */
 const ABOUT_LIMITS = { name: 80, role: 500 } as const;
 const ANSWER_STYLES: readonly AiAnswerStyle[] = ["short", "balanced", "detailed"];
+/** The menu's value for "no preference" (the stored style is then null). */
+const NO_STYLE = "none";
 
 /** Memories a screen holds before the list gets its search. */
 const MEMORY_SEARCH_FROM = 10;
@@ -181,52 +183,40 @@ export default function AssistantPrefsV2(props: {
                               <p class="gs-desc">{v2().aboutHint}</p>
                             </div>
                             <div class="gs-fields">
-                              <label class="gs-label">
-                                <span>{v2().aboutName}</span>
-                                <input
-                                  class="gs-field"
+                              {/* v2's own controls: they carry their values in the server's first picture (a textarea's
+                                  text as its content, the chosen option marked) and keep the shared look */}
+                              <div class="gs-label">
+                                <span aria-hidden="true">{v2().aboutName}</span>
+                                <Input
+                                  label={v2().aboutName}
                                   value={form().value().name}
                                   maxLength={ABOUT_LIMITS.name}
-                                  onInput={(event) => form().set("name", event.currentTarget.value)}
+                                  onInput={(value) => form().set("name", value)}
                                 />
-                              </label>
-                              <label class="gs-label">
-                                <span>{v2().aboutRole}</span>
-                                <textarea
-                                  class="gs-field gs-area"
+                              </div>
+                              <div class="gs-label">
+                                <span aria-hidden="true">{v2().aboutRole}</span>
+                                <Input
+                                  multiline
                                   rows={2}
+                                  label={v2().aboutRole}
                                   value={form().value().role}
                                   maxLength={ABOUT_LIMITS.role}
-                                  onInput={(event) => form().set("role", event.currentTarget.value)}
-                                >
-                                  {/* the saved text as content too: the server writes a textarea's `value` as an attribute,
-                                      which browsers ignore, so without it the field stood empty until the page came alive */}
-                                  {form().stored().role}
-                                </textarea>
-                              </label>
-                              <label class="gs-label">
-                                <span>{v2().aboutStyle}</span>
-                                <select
-                                  class="gs-field gs-select"
-                                  value={form().value().answerStyle ?? ""}
-                                  onChange={(event) => {
-                                    const picked = event.currentTarget.value;
-                                    form().set("answerStyle", ANSWER_STYLES.find((style) => style === picked) ?? null);
-                                  }}
-                                >
-                                  {/* `selected` too, so the server's page shows the saved style before the browser sets the value */}
-                                  <option value="" selected={!form().value().answerStyle}>
-                                    {v2().aboutStyleNone}
-                                  </option>
-                                  <For each={ANSWER_STYLES}>
-                                    {(style) => (
-                                      <option value={style} selected={form().value().answerStyle === style}>
-                                        {v2().aboutStyleOf({ style })}
-                                      </option>
-                                    )}
-                                  </For>
-                                </select>
-                              </label>
+                                  onInput={(value) => form().set("role", value)}
+                                />
+                              </div>
+                              <div class="gs-label">
+                                <span aria-hidden="true">{v2().aboutStyle}</span>
+                                <Select
+                                  label={v2().aboutStyle}
+                                  options={[
+                                    { value: NO_STYLE, label: v2().aboutStyleNone },
+                                    ...ANSWER_STYLES.map((style) => ({ value: style, label: v2().aboutStyleOf({ style }) })),
+                                  ]}
+                                  value={form().value().answerStyle ?? NO_STYLE}
+                                  onChange={(picked) => form().set("answerStyle", ANSWER_STYLES.find((style) => style === picked) ?? null)}
+                                />
+                              </div>
                             </div>
                           </section>
                           <section class="gs-sec" aria-labelledby="gs-memories">

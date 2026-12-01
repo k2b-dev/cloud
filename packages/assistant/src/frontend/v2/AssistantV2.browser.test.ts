@@ -1577,7 +1577,8 @@ describe("Assistant on v2", () => {
           },
         });
         await pane.locator('[data-k2-part="UnsavedBar"]').waitFor({ state: "detached" });
-        expect(await pane.getByRole("combobox", { name: "So soll Gustav antworten" }).inputValue()).toBe("short");
+        // v2's Select shows the chosen style in its button.
+        expect(await pane.getByRole("combobox", { name: "So soll Gustav antworten" }).textContent()).toContain("Kurz und direkt");
         // Personalization's switches save with Cloud's bar: a change brings it, Verwerfen takes it back.
         const use = pane.getByRole("switch", { name: "In Gustav-Chats verwenden" });
         expect(await use.getAttribute("aria-checked")).toBe("true");
