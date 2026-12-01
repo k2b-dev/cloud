@@ -103,29 +103,30 @@
   border-bottom: 0;
 }
 
-/* The Empfang frame (`MinimalLayout reception`, cloud-dev/core-besucherseiten-v2): a faint wash of the house colour
-   at the top, the plate of who runs this door, and one calm column centred in the window; the footer stays quiet.
+/* The Empfang frame (`MinimalLayout reception`, besucherseiten-verlauf v2): the privacy screen's opaque wash of the
+   house colour behind the whole page, the plate of who runs this door, and one calm column; the footer stays quiet.
    Four widths: a form, a share, a document, a place's wide page. Plain CSS on the server's markup: the column keeps
    its place in every state, light and dark, from the phone to a wide screen. */
 .minimal-layout-main[data-reception] {
-  --reception-wash: color-mix(in srgb, var(--k2-primary) 9%, transparent);
-  --reception-wash-2: color-mix(in srgb, var(--k2-primary) 4%, transparent);
+  position: relative;
+  isolation: isolate;
   display: grid;
   place-items: center;
   box-sizing: border-box;
   padding: 48px 16px 7vh;
-  background:
-    linear-gradient(180deg, var(--reception-wash) 0, var(--reception-wash-2) 160px, transparent 440px),
-    var(--k2-surface);
+  background: transparent;
 }
 
-@media screen {
-  .dark .minimal-layout-main[data-reception],
-  .minimal-layout-main[data-reception].dark,
-  [data-theme="dark"] .minimal-layout-main[data-reception] {
-    --reception-wash: color-mix(in srgb, var(--k2-primary) 15%, transparent);
-    --reception-wash-2: color-mix(in srgb, var(--k2-primary) 5%, transparent);
-  }
+/* Fixed to the window, including below the main. Keep it on the main so a place's inline primary colours it too.
+   Isolation holds the negative layer above the page surface and below every child, also without a footer. */
+.minimal-layout-main[data-reception]::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: var(--k2-surface);
+  background-image: linear-gradient(160deg, color-mix(in srgb, var(--k2-primary) 14%, var(--k2-surface)) 0%, var(--k2-surface) 75%);
 }
 
 .minimal-layout > .minimal-layout-main[data-reception] {
@@ -141,6 +142,22 @@
 /* `align: "start"`: right under the frame's own top edge, for a tall task whose height only the browser learns */
 .minimal-layout-main[data-reception][data-align="start"] {
   place-items: start center;
+  padding: 64px 24px 56px;
+}
+
+/* A short message stays in the middle on every width, including the phone. */
+.minimal-layout-main[data-reception][data-align="middle"] {
+  align-content: center;
+  padding-block: 48px;
+}
+
+.minimal-layout-main[data-reception][data-align="middle"] .minimal-reception-plate {
+  justify-content: center;
+  text-align: center;
+}
+
+.minimal-layout-main[data-reception][data-align="middle"] .minimal-reception-who {
+  flex: 0 1 auto;
 }
 
 .minimal-reception-col {
@@ -231,15 +248,52 @@
 }
 
 .minimal-reception-task {
-  margin-top: 36px;
+  margin-top: 40px;
+}
+
+/* Visitor fields ask questions: show every line and keep "optional" at the top end of the label. */
+.minimal-layout-main[data-reception] .k2-field:not([data-setting]) {
+  grid-template-rows: auto auto auto;
+}
+
+.minimal-layout-main[data-reception] .k2-field-label {
+  min-height: 0;
+  white-space: normal;
+  align-items: flex-start;
+}
+
+.minimal-layout-main[data-reception] .k2-frow {
+  grid-template-rows: auto auto auto;
+  padding: 0;
+  column-gap: 16px;
+  row-gap: 4px;
+}
+
+.minimal-layout-main[data-reception] .k2-frow > .k2-field:not([data-setting]) {
+  grid-row: 1 / -1;
+  grid-template-rows: subgrid;
+}
+
+.minimal-layout-main[data-reception] .k2-field-name {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+  overflow: visible;
+  text-overflow: clip;
 }
 
 /* on the phone the column starts at the top, the name a size smaller; the plate's action takes the full width under it */
 @media not all and (min-width: 768px) {
   .minimal-layout-main[data-reception],
-  .minimal-layout-main[data-reception][data-align="top"] {
+  .minimal-layout-main[data-reception][data-align="top"],
+  .minimal-layout-main[data-reception][data-align="start"] {
     place-items: start center;
     padding: 40px 16px 32px;
+  }
+
+  .minimal-layout-main[data-reception][data-align="middle"] {
+    align-content: center;
+    padding-block: 40px;
   }
 
   .minimal-reception-house {
@@ -247,7 +301,20 @@
   }
 
   .minimal-reception-task {
+    --k2-h-control: 44px;
     margin-top: 28px;
+  }
+
+  .minimal-layout-main[data-reception] .k2-frow {
+    grid-auto-flow: row;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    row-gap: 20px;
+  }
+
+  .minimal-layout-main[data-reception] .k2-frow > .k2-field:not([data-setting]) {
+    grid-row: auto;
+    grid-template-rows: auto auto auto;
   }
 
   .minimal-reception-plate[data-action] {
@@ -269,6 +336,9 @@
 }
 
 .minimal-layout-footer[data-ui="v2"][data-reception] {
+  /* The later sibling paints above the main's fixed wash, including its text and menus. */
+  position: relative;
+  z-index: 0;
   column-gap: 20px;
   padding-bottom: max(20px, env(safe-area-inset-bottom));
   color: var(--k2-subtle);
