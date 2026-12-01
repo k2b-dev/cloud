@@ -11240,7 +11240,8 @@
    only enlarges the small buttons' hit areas (above); it does not turn a wide touch screen into a phone form.
    A folded search keeps its 36 px icon width; the field height does not set the head's folding geometry. */
 @media not all and (min-width: 768px) {
-  .k2-ui :is(.k2-input, .k2-code) {
+  /* A lazy field's reserved space uses the same height as the field it replaces. */
+  .k2-ui :is(.k2-input, .k2-code, .k2-emoji-search-space) {
     --k2-h-control: 44px;
   }
   /* A field in a compact bar, a filter editor or the picker still takes a finger. Tags may wrap; a textarea
