@@ -1,7 +1,7 @@
 // Screenshot a v2 mockup at every width and state, after its fonts have loaded.
 // Usage: node shoot.mjs <mockup.html> <out-dir> [--states default,empty,loading,failed,worst,detail] [--widths 390,1440]
 //        [--dark] [--name screen]
-// Each state is the page's #hash (one word, such as #detail for the open detail on the phone). A state written as
+// Each state is the page's #hash (such as #detail or #worst-detail). A state written as
 // label=hash (`01-list=default`) names its images by the label, for numbered frames in a review gallery.
 // Needs Playwright with Chromium, pinned so every agent sees the same rendering
 // (`npm i -D playwright@1.65.1 && npx playwright install chromium`). It stops when a font did not load and warns
@@ -118,7 +118,7 @@ try {
             const headAir = Math.max(...heads.map((h) => h.air));
             const rowAir = Math.max(...rows.map((r) => r.air));
             if (headAir < 1.5 * rowAir)
-              findings.push(`in "${name}" a group head has hardly more air above it than a row; give it clearly more (16 px against 9 px)`);
+              findings.push(`in "${name}" a group head has hardly more air above it than a row; give it clearly more (16 px against 8 px)`);
           }
           return findings;
         });
@@ -126,7 +126,7 @@ try {
         // Row type (look.md rule 4): compare actual baselines, not the top of differently sized font boxes. Each
         // text run gets a temporary inline wrapper with a zero-size baseline probe. It preserves an anonymous flex
         // text item's role too. A probe's bottom edge IS its baseline; no canvas ascent estimate is needed. Runs
-        // that wrap are skipped; separate lines in a list are compared within their overlapping line-box bands.
+        // that wrap get one probe per physical line; separate lines are compared within their overlapping bands.
         const rowType = await page.evaluate(() => {
           const findings = [];
           for (const row of document.querySelectorAll('[data-v2^="Row"], table tr')) {
@@ -149,23 +149,49 @@ try {
               const range = document.createRange();
               range.selectNodeContents(node);
               const rects = [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0);
-              if (rects.length !== 1) continue;
-              const rect = rects[0];
+              if (!rects.length) continue;
               const style = getComputedStyle(parent);
+              const text = node.textContent;
+              // A wrapped or bidi run can have several rectangles. Find each physical line's last character,
+              // so the baseline probe stays on that line rather than silently skipping the whole run.
+              const parts = [];
+              if (rects.length === 1) parts.push({ top: rects[0].top, bottom: rects[0].bottom, end: text.length });
+              else
+                for (let at = 0; at < text.length; at++) {
+                  range.setStart(node, at);
+                  range.setEnd(node, at + 1);
+                  for (const rect of range.getClientRects()) {
+                    if (!rect.width || !rect.height || !text[at].trim()) continue;
+                    let part = parts.find((part) => Math.min(part.bottom, rect.bottom) - Math.max(part.top, rect.top) > 1);
+                    if (!part) {
+                      part = { top: rect.top, bottom: rect.bottom, end: at + 1 };
+                      parts.push(part);
+                    }
+                    part.end = at + 1;
+                  }
+                }
               const wrapper = document.createElement("span");
-              const probe = document.createElement("span");
-              probe.style.cssText = "display:inline-block;width:0;height:0;padding:0;margin:0;border:0;vertical-align:baseline";
               node.replaceWith(wrapper);
-              wrapper.append(node, probe);
-              const baseline = probe.getBoundingClientRect().top;
+              wrapper.append(node);
+              // Insert from the end: splitting the text leaves earlier offsets valid. Restore the original node
+              // afterwards, including its identity; no wrapper, probe or changed layout survives the measurement.
+              for (const part of parts.sort((a, b) => b.end - a.end)) {
+                const probe = document.createElement("span");
+                probe.style.cssText = "display:inline-block;width:0;height:0;padding:0;margin:0;border:0;vertical-align:baseline";
+                range.setStart(node, part.end);
+                range.collapse(true);
+                range.insertNode(probe);
+                runs.push({
+                  top: part.top,
+                  bottom: part.bottom,
+                  baseline: probe.getBoundingClientRect().top,
+                  // A type style is family, size and weight; colour varies inside it.
+                  style: [style.fontFamily, style.fontSize, style.fontWeight].join("|"),
+                });
+                probe.remove();
+              }
+              node.textContent = text;
               wrapper.replaceWith(node);
-              runs.push({
-                top: rect.top,
-                bottom: rect.bottom,
-                baseline,
-                // A type style is the font: family, size and weight. Colour (quiet, a state) varies inside it.
-                style: [style.fontFamily, style.fontSize, style.fontWeight].join("|"),
-              });
             }
             if (runs.length < 2) continue;
             const name = row.id || row.textContent.trim().replace(/\s+/g, " ").slice(0, 70);
@@ -183,7 +209,8 @@ try {
               line.baselines.push(run.baseline);
             }
             const spread = Math.max(...lines.map((line) => Math.max(...line.baselines) - Math.min(...line.baselines)));
-            if (spread > 1)
+            // Same tolerance as v2/row-baseline.browser.test.ts: a one-pixel drift is already visible.
+            if (spread > 0.5)
               findings.push(
                 `in "${name}" text baselines differ by ${spread.toFixed(2)} px; share one baseline per line and centre icons on its text`,
               );

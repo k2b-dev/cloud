@@ -20,11 +20,13 @@ A mockup ports mechanically when it already speaks the library's language.
 - **Plain HTML and CSS.** One file per screen, or one page with numbered
   frames. No framework, no build step; a state that needs a click (an open
   menu, a dialog) is a frame of its own. A small inline script may set a
-  state or repeat markup (many rows, ticks). States are one word each
-  (`#detail`); a combination is a word of its own (`#worst-detail`).
+  state or repeat markup (many rows, ticks). A hash combines state words:
+  `#worst-detail` sets `data-state="worst detail"` on the body. Select
+  each token with `[data-state~="worst"]` or `[data-state~="detail"]`;
+  the data fixture comes from `worst`, the phone's open pane from `detail`.
 - **The real tokens.** Load the `@k2b/ui/v2.css` of the version the app
-  uses and put `class="k2-ui"` on `<body>`; set the app's colour on
-  `body.k2-ui` (the starter shows how). The mockup's CSS reads the tokens,
+  uses and put `class="k2-ui"` on `<body>`; set `--k2-app` and
+  `--k2-app-ink` on this mockup root as the starter does. The mockup's CSS reads the tokens,
   never copies their values: type `font: var(--k2-t-meta)` (also `-row`,
   `-body`, `-lead`), ink `--k2-text`, `--k2-text-2`, `--k2-subtle`, the
   line colour `--k2-line` (`--k2-hairline` is a whole border:
@@ -50,7 +52,7 @@ A mockup ports mechanically when it already speaks the library's language.
   for sign-by-sign reading/copying in a `Facts` value. Centre icons on the
   text. Never cut names or codes mid-word: make room, wrap or hide a lesser
   column. Mark rows `data-v2="Row"`; `shoot.mjs` warns on baseline drift
-  over 1 px per line or more than two type styles (family, size, weight)
+  over 0.5 px per physical line or more than two type styles (family, size, weight)
   across the row.
 - **The structure it will have.** One root per screen with a short scope
   class (`.ao`), short class names for its blocks. Draw the frame at the
@@ -91,7 +93,8 @@ Start from the kit beside the skill, not from an empty file:
 - `mockup/starter.html`: the frame of an app (sidebar, list with its
   statement, detail with a tinted head) at the system's numbers, with every
   state behind a `#hash` (`#empty`, `#loading`, `#failed`, `#worst`,
-  and `#detail` for the open detail on the phone). It loads the
+  and `#detail` for the open detail on the phone, combined as
+  `#worst-detail` for its worst case). It loads the
   styles and fonts from a CDN at a pinned version, so it works in any
   project; point the links at `node_modules/@k2b/ui/dist/` instead when the
   package is installed. A token that a published version does not have
@@ -105,6 +108,30 @@ Start from the kit beside the skill, not from an empty file:
   agent sees the same rendering:
   `npm i -D playwright@1.65.1 && npx playwright install chromium`. A state for one width only takes `--widths`:
   `--states 06-detail=detail --widths 390`.
+
+**Let the data make room.** The starter measures the table's full names
+after `document.fonts.ready` and on resize. If they would be cut with
+the code column in place, it hides that lesser column whole; it restores
+the column when the names fit again. Measure before fitting names and
+before taking screenshots. A single over-long word wraps. In a port,
+mark the lesser `Table` column `drop` for its phone behaviour; when data
+needs the room at other widths, the owning screen chooses which columns
+to pass. `drop` itself is a phone rule, not a content measurement.
+
+**Carry the app colour into the port.** The mockup's root stands for the
+host's v2 scope; it sets the app colour and readable ink there, where the
+package derives `--k2-app-text` and `--k2-app-tint`. The current package's
+`--k2-app-tint-mix` is 7 % on the surface in light and 18 % in dark.
+The starter pins these mixes for the older 0.66.0 stylesheet it loads.
+In Cloud, declare `appearance.accent` in `defineApp` and use
+`Layout ui="v2"`: the layout resolves the app's appearance, supplies its
+readable ink for each theme, and Cloud's stylesheet maps them to the v2
+scope. Do not copy the mockup's token assignments into port CSS.
+For a page whose colour comes from data, use
+`Workspace accent={pageAccent(color)}`. For another app's rows, use
+`List color` or `Table color`; they set the owner colour and let v2
+derive its tones. `Row` has no owner-colour prop. Outside Cloud, the
+host template owns the v2 scope and its colour, never the port stylesheet.
 
 Before you show it, clear [the 12/10 bar](gold.md) and run its self-review.
 
