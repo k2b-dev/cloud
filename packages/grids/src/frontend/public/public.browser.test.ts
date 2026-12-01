@@ -350,7 +350,8 @@ describe("the public pages of Grids on v2", () => {
       await tab.getByRole("button", { name: "Absenden" }).click();
       await tab.getByText("Danke, deine Angaben sind angekommen.").waitFor();
       expect(submissions).toHaveLength(1);
-      expect(submissions[0]).toMatchObject({ data: { F3: null, F7: "2026-12-03T08:30:00.000Z" } });
+      expect(submissions[0]).toMatchObject({ data: { F7: "2026-12-03T08:30:00.000Z" } });
+      expect(submissions[0]).not.toHaveProperty("data.F3");
     } finally {
       await context.close();
     }
