@@ -15,13 +15,18 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (run: (page: Page) => Promise<void>, modal = false) => {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const withPage = async (run: (page: Page) => Promise<void>, modal = false, width = 1440, mobile = width === 390) => {
+  const page = await browser.newPage({
+    viewport: { width, height: width === 390 ? 844 : 900 },
+    isMobile: mobile,
+    hasTouch: width === 390,
+    reducedMotion: "reduce",
+  });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"><head><style>${css}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+      `<!doctype html><html lang="de"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
     if (modal)
       await page.evaluate(() => {
@@ -30,6 +35,8 @@ const withPage = async (run: (page: Page) => Promise<void>, modal = false) => {
     await page.addScriptTag({ content: bundle });
     await page.getByRole("button", { name: "Entwurf öffnen" }).click();
     await page.getByRole("textbox", { name: "Titel" }).fill("Mein neuer Termin");
+    await page.getByRole("radio", { name: "Aufgabe", exact: true }).click();
+    await page.getByRole("radio", { name: "Termin", exact: true }).click();
     await settled(page);
     await run(page);
     expect(errors).toEqual([]);
@@ -48,7 +55,7 @@ for (const answer of ["escape", "cancel", "confirm"])
       await question.waitFor();
       expect(await page.locator("#editor").evaluate((element) => element.matches(":popover-open"))).toBe(true);
       // The background input is correctly inert while the modal question holds focus.
-      expect(await page.locator("#editor input").inputValue()).toBe("Mein neuer Termin");
+      expect(await page.locator("#editor input[aria-label='Titel']").inputValue()).toBe("Mein neuer Termin");
       expect(await question.getAttribute("aria-modal")).toBe("true");
       await settled(page);
       expect(
@@ -88,20 +95,74 @@ test("menus, panels and a toast opened inside a native auto popover keep it open
   });
 });
 
-test("a confirm from a menu entry outlives the menu and keeps its native auto popover", async () => {
-  await withPage(async (page) => {
-    await page.getByRole("button", { name: "Optionen" }).click();
-    await page.getByRole("menuitem", { name: "Titel aus Vorlage" }).click();
-    await page.getByRole("menu").waitFor({ state: "detached" });
-    const question = page.getByRole("alertdialog");
-    await question.waitFor();
-    await question.getByRole("button", { name: "Ersetzen" }).click();
-    await question.waitFor({ state: "detached" });
-    expect(await page.locator("#editor").evaluate((element) => element.matches(":popover-open"))).toBe(true);
-    expect(await page.locator("body").getAttribute("data-answer")).toBe("true");
-    expect(await page.getByRole("textbox", { name: "Titel" }).inputValue()).toBe("Mein neuer Termin");
-  });
+test("a mouse click opens a touch sheet inside an auto popover near the bottom of the window", async () => {
+  await withPage(
+    async (page) => {
+      await page.locator("#editor").evaluate((element) => {
+        element.style.inset = "auto 8px 8px";
+        element.style.margin = "0";
+      });
+      // Hold past core's 200 ms drag-selection threshold while the sheet covers its trigger.
+      await page.getByRole("button", { name: "Optionen" }).click({ delay: 250 });
+      await page.getByRole("menuitem", { name: "Titel nach Bestätigung" }).click();
+      const question = page.getByRole("alertdialog");
+      await question.getByRole("button", { name: "Ersetzen" }).click();
+      await question.waitFor({ state: "detached" });
+      await page.getByRole("menu").waitFor({ state: "detached" });
+      expect(await page.locator("#editor").evaluate((element) => element.matches(":popover-open"))).toBe(true);
+      expect(await page.getByRole("textbox", { name: "Titel" }).inputValue()).toBe("Mein neuer Termin");
+    },
+    false,
+    390,
+    false,
+  );
 });
+
+for (const width of [1440, 390]) {
+  test(`a menu in a native auto popover stays clickable after scrolling an item into view at ${width}px`, async () => {
+    await withPage(
+      async (page) => {
+        await page.getByRole("button", { name: "Optionen" }).click();
+        const item = page.getByRole("menuitem", { name: "Übernehmen" });
+        await item.waitFor();
+        await settled(page);
+        await item.evaluate((element) => element.scrollIntoView({ block: "end" }));
+        await item.click();
+        await page.getByRole("menu").waitFor({ state: "detached" });
+        expect(await page.locator("body").getAttribute("data-picked")).toBe("yes");
+        expect(await page.locator("#editor").evaluate((element) => element.matches(":popover-open"))).toBe(true);
+        expect(await page.getByRole("textbox", { name: "Titel" }).inputValue()).toBe("Mein neuer Termin");
+      },
+      false,
+      width,
+    );
+  });
+
+  for (const pending of [false, true])
+    for (const answer of ["escape", "cancel", "confirm"])
+      test(`a ${pending ? "pending" : "closing"} menu entry keeps its native auto popover through ${answer} at ${width}px`, async () => {
+        await withPage(
+          async (page) => {
+            const trigger = page.getByRole("button", { name: "Optionen" });
+            await trigger.click();
+            await page.getByRole("menuitem", { name: pending ? "Titel nach Bestätigung" : "Titel aus Vorlage" }).click();
+            const question = page.getByRole("alertdialog");
+            await question.waitFor();
+            expect(await page.locator("#editor").evaluate((element) => element.matches(":popover-open"))).toBe(true);
+            if (answer === "escape") await page.keyboard.press("Escape");
+            else await question.getByRole("button", { name: answer === "confirm" ? "Ersetzen" : "Abbrechen" }).click();
+            await question.waitFor({ state: "detached" });
+            await page.getByRole("menu").waitFor({ state: "detached" });
+            expect(await page.locator("#editor").evaluate((element) => element.matches(":popover-open"))).toBe(true);
+            expect(await page.locator("body").getAttribute("data-answer")).toBe(String(answer === "confirm"));
+            expect(await page.getByRole("textbox", { name: "Titel" }).inputValue()).toBe("Mein neuer Termin");
+            await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Optionen");
+          },
+          false,
+          width,
+        );
+      });
+}
 
 test("a confirm opened from a native modal dialog stays inside the modal and returns focus", async () => {
   await withPage(async (page) => {
