@@ -202,6 +202,9 @@ databaseSuite()("Code page label card and page reports", () => {
     const router = createCodeHostingRoutes({
       version: codeRequestVersion,
       request: async () => ({ kind: "html", status: 200, body: "<title>Open</title><p>Open</p>", reads: [] }),
+      // The origin is a cached setting and the kit a build file; this test counts the page's admission read alone.
+      origin: async () => "https://cloud.test",
+      kit: async () => null,
     });
     const meter = await meterSql();
     try {
