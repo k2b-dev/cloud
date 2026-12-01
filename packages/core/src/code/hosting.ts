@@ -242,6 +242,9 @@ export function createCodeHostingRoutes(
         if (admission instanceof Response)
           return isCodePageNavigation(c) && admission.status >= 400 ? await unavailablePage(c, admission.status) : admission;
         const { version, selected, isPublic } = admission;
+        // Where this route's pages stand. A public route stands in the visitor frame for every viewer: the page knows
+        // no viewer there either. Every frame answer names it, so the host opens a page of another frame as a whole page.
+        const frame = selected.route.layout === "plain" ? "plain" : selected.route.public ? "reception" : "workspace";
         const actor = c.get("actor");
         const subject = c.get("accessSubject");
         const contentType = c.req.header("Content-Type")?.split(";", 1)[0]?.trim() ?? "text/plain";
@@ -356,6 +359,7 @@ export function createCodeHostingRoutes(
               title: c.get("settings")?.app?.name || "Cloud",
               scripts: false,
               csrf,
+              frame,
             },
             200,
             { "X-Code-Page": "frame" },
@@ -372,7 +376,8 @@ export function createCodeHostingRoutes(
           const title = codePageTitle(response.body) ?? cloudName;
           // The host page asks for the next page of its frame alone (a form answer, a reload, an own link). Code
           // responses cannot set headers, so this marker tells the host that Cloud built the frame's document.
-          if (c.req.header("X-Code-Page") === "frame") return c.json({ document, title, scripts, csrf }, 200, { "X-Code-Page": "frame" });
+          if (c.req.header("X-Code-Page") === "frame")
+            return c.json({ document, title, scripts, csrf, frame }, 200, { "X-Code-Page": "frame" });
           // The label beside the frame, reduced to this viewer; the card asks for the rest when it opens.
           const provenance: CodePageProvenanceSeed = {
             label: await waitCodeRequest(
@@ -383,8 +388,6 @@ export function createCodeHostingRoutes(
             path,
             cloudName,
           };
-          // A public route stands in the visitor frame for every viewer: the page knows no viewer there either.
-          const frame = selected.route.layout === "plain" ? "plain" : selected.route.public ? "reception" : "workspace";
           c.set("hostedCodePage", { document, title, scripts, codeId, csrf, provenance, frame });
           await waitCodeRequest(next(), signal);
           if (c.req.method === "HEAD") c.res = c.newResponse(null, c.res);

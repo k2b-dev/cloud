@@ -89,7 +89,15 @@ const board = `<title>Heute im Kulturhaus</title>
       `<div class="ev"><span class="t">${t}</span><div><div class="n">${n}</div><div class="r">${r}</div></div><span class="badge${full}">${b}</span></div>`,
   )
   .join("")}</div></div>`;
-const internal = '<title>Lager</title><main class="page"><h1>Lager</h1><p>Nur für Mitglieder.</p></main>';
+// A members' page with own links into the other frames and two forms that a public route answers: in place, and by
+// a redirect to the public survey. A public page and a plain sign that link back.
+const internal = `<title>Lager</title><main class="page"><h1>Lager</h1><p>Nur für Mitglieder.</p>
+<p><a id="to-public" href="./">Umfrage</a> <a id="to-plain" href="./schild">Schild</a></p>
+<form method="post" action="./gaestebuch"><button id="gaestebuch" type="submit">Eintragen</button></form>
+<form method="post" action="./weiter"><button id="weiter" type="submit">Weiter</button></form></main>`;
+const hello = '<title>Hallo</title><main class="page"><h1>Hallo</h1><a id="to-lager" href="./lager">Lager</a></main>';
+const sign = '<title>Schild</title><main class="page"><h1>Schild</h1><a id="to-public" href="./">Umfrage</a></main>';
+const signed = '<title>Eingetragen</title><main class="page"><h1 id="done">Eingetragen</h1></main>';
 
 const route = (method: "GET" | "POST", path: string, options: { public: boolean; layout?: "plain" }) => ({
   kind: "route" as const,
@@ -107,13 +115,27 @@ const manifest: CodeCheckedVersionManifest = {
     route("POST", "/", { public: true }),
     route("GET", "/tafel", { public: true, layout: "plain" }),
     route("GET", "/lager", { public: false }),
+    route("GET", "/hallo", { public: true }),
+    route("GET", "/schild", { public: true, layout: "plain" }),
+    route("POST", "/gaestebuch", { public: true }),
+    route("POST", "/weiter", { public: true }),
   ],
   permissions: [],
   ai: false,
   policyRows: ["public_routes"],
   hashes: { source: "a".repeat(64), sdk: "b".repeat(64), bundle: "c".repeat(64) },
 };
-const pages: Record<string, string> = { "GET /": survey, "POST /": thanks, "GET /tafel": board, "GET /lager": internal };
+const pages: Record<string, string> = {
+  "GET /": survey,
+  "POST /": thanks,
+  "GET /tafel": board,
+  "GET /lager": internal,
+  "GET /hallo": hello,
+  "GET /schild": sign,
+  "POST /gaestebuch": signed,
+};
+/** Every route call, as `METHOD /path`: a POST must run exactly once. */
+const calls: string[] = [];
 
 const runtime = {
   apps: [
@@ -159,12 +181,11 @@ const hosting = () =>
           // An invented organisation's app owns the page: visitors and members read its name.
           owner: { kind: "app" as const, appId: "kulturhaus-orga" },
         }),
-        request: async ({ request }) => ({
-          kind: "html",
-          status: 200,
-          body: pages[`${request.method} ${request.path}`] ?? "<p>?</p>",
-          reads: [],
-        }),
+        request: async ({ request }) => {
+          calls.push(`${request.method} ${request.path}`);
+          if (request.method === "POST" && request.path === "/weiter") return { kind: "redirect", status: 303, location: "/", reads: [] };
+          return { kind: "html", status: 200, body: pages[`${request.method} ${request.path}`] ?? "<p>?</p>", reads: [] };
+        },
       }),
     );
 
@@ -537,5 +558,120 @@ describe("where a Code page stands", () => {
         }
       }),
     30_000,
+  );
+  /** Where the page stands now: its frame, whether the label comes before the page, and which Cloud frame is drawn. */
+  const standing = (tab: Page) =>
+    tab.evaluate(() => {
+      const host = document.querySelector(".code-page-host")!;
+      const label = host.querySelector(":scope > [data-code-provenance]")!;
+      const page = host.querySelector(":scope > iframe[data-code-page-frame]")!;
+      return {
+        frame: host.getAttribute("data-frame"),
+        labelFirst: Boolean(label.compareDocumentPosition(page) & Node.DOCUMENT_POSITION_FOLLOWING),
+        reception: document.querySelector("main[data-reception]") !== null,
+        workspace: document.querySelector("[data-layout-authenticated]") !== null,
+        // set before an action: gone only after a whole new page
+        same: (window as { __samePage?: boolean }).__samePage === true,
+      };
+    });
+  const mark = (tab: Page) => tab.evaluate(() => Object.assign(window, { __samePage: true }));
+  /** Follows an own link or form inside the page and waits until the page at `path` stands with its frame's height. */
+  const follow = async (opened: Opened, selector: string, path: string) => {
+    await mark(opened.tab);
+    await opened.frame().click(selector);
+    await opened.tab.waitForURL(`${origin}/code/c_kultur${path}`);
+    await opened.tab.waitForFunction(() => {
+      const page = document.querySelector<HTMLIFrameElement>("iframe[data-code-page-frame]");
+      return Boolean(page?.style.height) && !(window as { __samePage?: boolean }).__samePage;
+    });
+    await settled(opened.tab);
+  };
+
+  test(
+    "an own link into another frame opens the whole page in its route's frame, the label in its safe place",
+    () =>
+      withCoreStylesheet(async () => {
+        const chain = async (start: string, steps: [string, string, "workspace" | "reception" | "plain"][]) => {
+          const opened = await open(start, 1440, 900, "member");
+          try {
+            for (const [selector, path, frame] of steps) {
+              await follow(opened, selector, path);
+              const now = await standing(opened.tab);
+              expect(now).toEqual({
+                frame,
+                labelFirst: frame === "reception",
+                reception: frame === "reception",
+                workspace: frame === "workspace",
+                same: false,
+              });
+            }
+          } finally {
+            await opened.tab.close();
+          }
+        };
+        // workspace → plain → visitor frame
+        await chain("/lager", [
+          ["#to-plain", "/schild", "plain"],
+          ["#to-public", "/", "reception"],
+        ]);
+        // visitor frame → workspace → visitor frame
+        await chain("/hallo", [
+          ["#to-lager", "/lager", "workspace"],
+          ["#to-public", "/", "reception"],
+        ]);
+      }),
+    60_000,
+  );
+
+  test(
+    "a form whose answer stands in another frame runs once: a redirect opens the answered page, an answer in place shows here with the label first",
+    () =>
+      withCoreStylesheet(async () => {
+        // Redirect after the POST: the answered page by GET, as a whole page in the visitor frame.
+        calls.length = 0;
+        const redirected = await open("/lager", 1440, 900, "member");
+        try {
+          await follow(redirected, "#weiter", "/");
+          expect(await standing(redirected.tab)).toEqual({
+            frame: "reception",
+            labelFirst: true,
+            reception: true,
+            workspace: false,
+            same: false,
+          });
+          expect(calls.filter((call) => call === "POST /weiter")).toHaveLength(1);
+        } finally {
+          await redirected.tab.close();
+        }
+        // Answered in place: the answer exists only here, so it shows in this page, never sent again; the label moves
+        // before it, so "no passwords" stands before any field of a page meant for visitors.
+        calls.length = 0;
+        const inPlace = await open("/lager", 1440, 900, "member");
+        try {
+          await mark(inPlace.tab);
+          await inPlace.frame().click("#gaestebuch");
+          for (const started = performance.now(); performance.now() - started < 5000; await Bun.sleep(100))
+            if (
+              (await inPlace
+                .frame()
+                .textContent("#done", { timeout: 200 })
+                .catch(() => null)) === "Eingetragen"
+            )
+              break;
+          expect(await inPlace.frame().textContent("#done")).toBe("Eingetragen");
+          expect(new URL(inPlace.tab.url()).pathname).toBe("/code/c_kultur/lager");
+          expect(await standing(inPlace.tab)).toEqual({
+            frame: "reception",
+            labelFirst: true,
+            reception: false,
+            workspace: true,
+            same: true,
+          });
+          expect(calls.filter((call) => call === "POST /gaestebuch")).toHaveLength(1);
+        } finally {
+          await inPlace.tab.close();
+        }
+      }),
+    60_000,
   );
 });
