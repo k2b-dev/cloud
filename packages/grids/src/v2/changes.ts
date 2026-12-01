@@ -1,9 +1,8 @@
 import { sql } from "@k2b/cloud";
-import { appEvents } from "@k2b/cloud/events";
 import { backgroundWork, logger, stopRuntimeJobs } from "@k2b/cloud/services";
-import type { gridsCapabilities } from "../capabilities";
-import { gridsLive, gridsLiveKey } from "../service/live";
 import { baseStore } from "./bases";
+import { acknowledgeChanges, CHANGE_BATCH, CHANGE_ROUNDS, publishStoreChanges, wakeChanges } from "./change-delivery";
+export { CHANGE_BATCH, changeEventId } from "./change-delivery";
 
 /**
  * What a committed change of a Grids v2 base tells others. A record write commits in the base (rsql), not in
@@ -13,85 +12,30 @@ import { baseStore } from "./bases";
  *
  * - Live updates go through the platform's live outbox in commit order, so a grant taken back before them (an access
  *   event in its own transaction) reaches open screens first. Delivering them to sockets costs no SQL.
- * - Each change has an event ID derived from the base, its audit id and time: a delivery cut off between publishing
+ * - Each change has an event ID derived from the generation object, its audit id and time: a delivery cut off between publishing
  *   and moving the cursor publishes the same events again, and the platform keeps only the first.
  * - It runs after every write, again for a base whose delivery failed, and over every base in bounded pages: a
  *   process that stopped, or a sweep that failed, is caught up by the next pages.
  */
 
 const log = logger("grids:v2-changes");
-const publisher = appEvents<typeof gridsCapabilities>("grids");
 
-/** Changes read and published together: one rsql read, one Postgres transaction, one cursor write. */
-export const CHANGE_BATCH = 100;
-/** Batches one turn of a base takes before other bases get theirs; the rest waits for its next turn. */
-const ROUNDS = 10;
 /** Bases delivered at the same time. */
 const CONCURRENCY = 4;
 /** How often failed bases are tried again and the next page of the sweep is read. */
 const TICK_MS = 30_000;
 const SWEEP_PAGE = 500;
 
-type Change = { id: number; at: string; table_name: string; row_id: number; op: "insert" | "update" | "delete"; revision: number | null };
-
-/** The event ID of one change: the same change always gets the same ID (a UUID with version 8, derived by SHA-256). */
-export const changeEventId = (baseId: string, change: { id: number; at: string }) => {
-  const bytes = new Bun.CryptoHasher("sha256").update(`grids.v2:${baseId}:${change.id}:${change.at}`).digest();
-  bytes[6] = (bytes[6]! & 0x0f) | 0x80;
-  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
-  const hex = Buffer.from(bytes.subarray(0, 16)).toString("hex");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-};
-
-/** Publishes the next batch of a base's changes and moves its cursor; answers how many it published. */
-export async function deliverChanges(baseId: string): Promise<number> {
-  const store = await baseStore(baseId);
-  const rows = (await store.query(
-    `SELECT id, at, table_name, row_id, op, json_extract(after, '$.revision') AS revision FROM grids_audit
-     WHERE id > coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'events_sent'), 0)
-     ORDER BY id LIMIT ?`,
-    [CHANGE_BATCH],
-  )) as Change[];
-  if (rows.length === 0) return 0;
-  const key = gridsLiveKey.v2Base(baseId);
-  await sql.begin(async (tx) => {
-    for (const row of rows) {
-      const at = { subject: baseId, place: baseId };
-      const id = { id: changeEventId(baseId, row) };
-      if (row.op === "delete") {
-        await gridsLive.publish(tx, {
-          key,
-          data: { type: "v2.record.deleted", table: row.table_name, record: row.row_id, revision: null },
-        });
-        await publisher.publish(
-          tx,
-          "v2_record.deleted",
-          { ...at, data: { table: row.table_name, record: row.row_id, change: row.id } },
-          id,
-        );
-      } else {
-        const revision = row.revision ?? 0;
-        await gridsLive.publish(tx, { key, data: { type: "v2.record.saved", table: row.table_name, record: row.row_id, revision } });
-        await publisher.publish(
-          tx,
-          "v2_record.saved",
-          { ...at, data: { table: row.table_name, record: row.row_id, revision, created: row.op === "insert", change: row.id } },
-          id,
-        );
-      }
-    }
+/** Delivery and restore serialize on the directory row: a stalled old delivery finishes before the switch. */
+export const deliverChanges = async (baseId: string): Promise<number> => {
+  const { store, batch } = await sql.begin(async (tx) => {
+    const store = await baseStore(baseId, tx);
+    return { store, batch: await publishStoreChanges(tx, baseId, store) };
   });
-  gridsLive.wake();
-  publisher.wake();
-  await store.transaction([
-    {
-      sql: `INSERT INTO grids_meta (key, value) VALUES ('events_sent', ?1) ON CONFLICT (key) DO UPDATE SET value = excluded.value
-            WHERE CAST(excluded.value AS INTEGER) > CAST(grids_meta.value AS INTEGER)`,
-      params: [String(rows.at(-1)!.id)],
-    },
-  ]);
-  return rows.length;
-}
+  if (batch.count) wakeChanges();
+  await acknowledgeChanges(store, batch);
+  return batch.count;
+};
 
 let started = false;
 /** Bases with changes to deliver, each once; bounded by the number of bases. */
@@ -115,7 +59,7 @@ function pump() {
     if (active.has(baseId)) continue;
     pending.delete(baseId);
     const turn = (async () => {
-      for (let round = 0; round < ROUNDS; round++) if ((await deliverChanges(baseId)) < CHANGE_BATCH) return;
+      for (let round = 0; round < CHANGE_ROUNDS; round++) if ((await deliverChanges(baseId)) < CHANGE_BATCH) return;
       // A long backlog: the base goes to the back of the line.
       pending.add(baseId);
     })()

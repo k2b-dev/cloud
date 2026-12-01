@@ -506,6 +506,116 @@ describe("Grids v2 base directory", () => {
   };
   const codeOf = (error: unknown) => (error instanceof GridsDbError ? error.code : String(error));
 
+  const restoreEvents = async (id: string) =>
+    await sql<{ id: string; payload: { type: string; data: Record<string, unknown> } }[]>`
+      SELECT id, payload FROM events.outbox
+      WHERE app_id = 'grids' AND kind = 'event' AND payload->'place'->>'id' = ${id} ORDER BY seq`;
+
+  baseTest(
+    "restore delivery: write, restore, write keeps both writes in order and one restore event",
+    async () => {
+      const { id, must, version, engine, actor } = await restorable("Delivery generations");
+      const before = await engine();
+      const old = await before.insert(actor, "kunden", { name: "Before" });
+      must(await restoreBackup(id, { version, before: version }, anna.caller));
+      const next = await engine();
+      const fresh = await next.insert(actor, "kunden", { name: "After" });
+      // Same audit id and frozen timestamp across generations must still identify different facts.
+      expect(fresh).toBe(old);
+      expect(await deliverChanges(id)).toBe(1);
+      expect(await deliverChanges(id)).toBe(0);
+      const events = await restoreEvents(id);
+      expect(events.map((row) => row.payload.type)).toEqual([
+        "grids.v2_record.saved",
+        "grids.v2_record.saved",
+        "grids.v2_base.restored",
+        "grids.v2_record.saved",
+      ]);
+      expect(events.filter((row) => row.payload.type.endsWith("saved")).map((row) => row.payload.data.record)).toEqual([1, 2, 2]);
+      expect(new Set(events.map((row) => row.id)).size).toBe(4);
+      const frames = await sql<{ payload: { d: { type: string; version?: number } } }[]>`
+      SELECT payload FROM events.outbox WHERE app_id = 'grids' AND kind = 'live'
+      AND ordering_key = ${gridsLiveKey.v2Base(id)} AND payload->'d'->>'type' = 'v2.base.restored'`;
+      expect(frames.map((row) => row.payload.d)).toEqual([{ type: "v2.base.restored", version: version + 1 }]);
+      must(await deleteBase(id, anna.caller));
+    },
+    30_000,
+  );
+
+  baseTest(
+    "restore delivery: a stalled publication drains once before switching and concurrent delivery follows it",
+    async () => {
+      const { id, must, version, generation, current } = await restorable("Stalled delivery");
+      expect(await deliverChanges(id)).toBe(1);
+      // Retry a publication whose cursor acknowledgement was lost, while publication itself is stalled.
+      await (await current()).transaction([{ sql: "UPDATE grids_meta SET value = '0' WHERE key = 'events_sent'" }]);
+      const fenced = Promise.withResolvers<void>();
+      const proceed = Promise.withResolvers<void>();
+      const locked = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const restoring = restoreBackup(id, { version, before: version }, anna.caller, {
+        fenced: async () => {
+          fenced.resolve();
+          await proceed.promise;
+        },
+      });
+      await fenced.promise;
+      const blocker = sql.begin(async (tx) => {
+        await tx`LOCK TABLE events.outbox IN SHARE MODE`;
+        locked.resolve();
+        await release.promise;
+      });
+      let delivery: Promise<number> | undefined;
+      try {
+        await locked.promise;
+        proceed.resolve();
+        const deadline = AbortSignal.timeout(5_000);
+        for (;;) {
+          const [row] = await sql<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM pg_locks
+          WHERE relation = 'events.outbox'::regclass AND NOT granted`;
+          if (row!.n > 0) break;
+          deadline.throwIfAborted();
+          await Bun.sleep(5);
+        }
+        expect(await generation()).toBe(0);
+        delivery = deliverChanges(id);
+      } finally {
+        proceed.resolve();
+        release.resolve();
+        await blocker;
+        const result = await restoring;
+        if (delivery) await delivery;
+        must(result);
+      }
+      expect((await restoreEvents(id)).map((row) => row.payload.type)).toEqual(["grids.v2_record.saved", "grids.v2_base.restored"]);
+      must(await deleteBase(id, anna.caller));
+    },
+    30_000,
+  );
+
+  baseTest(
+    "restore delivery: GC retains a retired generation until its audit cursor is drained",
+    async () => {
+      const { id, must, version, current, fields } = await restorable("Retired delivery GC");
+      const old = await current();
+      must(await restoreBackup(id, { version, before: version }, anna.caller));
+      // Model publication succeeding while the last cursor acknowledgement was lost.
+      await old.transaction([{ sql: "UPDATE grids_meta SET value = '0' WHERE key = 'events_sent'" }]);
+      const changed = must(await changeFields(id, "kunden", { version: version + 1, fields: [fields.name] }, anna.caller));
+      expect(changed.schemaVersion).toBe(version + 2);
+      await cleanBaseBackups(id);
+      expect((await old.query("SELECT count(*) AS n FROM grids_audit"))[0]!.n).toBe(1);
+      await old.transaction([
+        { sql: "UPDATE grids_meta SET value = (SELECT CAST(max(id) AS TEXT) FROM grids_audit) WHERE key = 'events_sent'" },
+      ]);
+      await cleanBaseBackups(id);
+      await expect(old.query("SELECT count(*) AS n FROM grids_audit")).rejects.toThrow();
+      must(await deleteBase(id, anna.caller));
+    },
+    30_000,
+  );
+
   baseTest("a removed field comes back with its values; the restore is a version, audited, and can itself be undone", async () => {
     const { id, must, host, version, generation, object, current } = await restorable("Zurück");
     // Only Manage restores, only the newest backup, only from the version the screen shows.

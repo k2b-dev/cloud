@@ -18,9 +18,10 @@ import { app } from "../config";
 import { GridsBase } from "../engine/base";
 import type { Table } from "../engine/model";
 import { recordRestore, retire, schemaVersions, unretire } from "../engine/schema-change";
-import { GridsDbError } from "../engine/store";
+import { type BaseStore, GridsDbError } from "../engine/store";
 import { gridsLive, gridsLiveKey } from "../service/live";
 import { type BaseCaller, basePermission, basePrincipalCondition, boundToOneBase, listBaseAccess, scopeCap } from "./access";
+import { acknowledgeChanges, type ChangeBatch, drainChanges, publishRestore, wakeChanges } from "./change-delivery";
 import { actorIdOf, people, type V2Person } from "./people";
 import { attemptObject, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 
@@ -89,8 +90,16 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 
 const host = new PlatformHost(async () => Number(await app.settings.get("grids.v2_base_bytes")));
 
-/** A base's store, for a caller already checked or for the platform's own work on it. */
-export const baseStore = (id: string) => host.open(id);
+/**
+ * The directory's current generation, for a caller already checked or internal delivery.
+ * A supplied transaction locks the directory row so delivery finishes before a restore can fence and switch.
+ */
+export const baseStore = async (id: string, tx?: SQL) => {
+  const [row] = await (tx ?? sql)<{ generation: number; object: string | null }[]>`
+    SELECT generation, object FROM grids.v2_bases WHERE id = ${id}::uuid ${tx ? sql`FOR UPDATE` : sql``}`;
+  if (!row) throw new GridsDbError("no such base", "not_found");
+  return host.open(row.object ?? id);
+};
 const clock = () => new Date().toISOString();
 
 /**
@@ -447,8 +456,9 @@ export type RestoreProbes = {
  * the base, and Manage is checked under both: schema changes, cleanups and other restores wait.
  *
  * The restore builds the base's next generation from the backup and records itself there, while the current one stays
- * as it is. Then it retires the current generation (from now on it refuses every write, `BASE_RESTORING`) and, in
- * the same transaction as the audit entry, switches the directory to the next one. Before that commit nothing has
+ * as it is. Then it retires the current generation (from now on it refuses every write, `BASE_RESTORING`), drains
+ * its pending record events, and switches the directory in the same transaction as the restore event and audit.
+ * A stalled or failed drain leaves the old generation current and retryable. Before that commit nothing has
  * happened for anyone; after it, the generation it replaced is the backup of the restore's version, holding every
  * write it ever acknowledged.
  */
@@ -462,6 +472,7 @@ export const restoreBackup = async (
   /** This restore's mark on the generation it retires. */
   const token = crypto.randomUUID();
   let attempt: { from: Placement; next: string } | undefined;
+  let drained: { store: BaseStore; batch: ChangeBatch } | undefined;
   try {
     const restored = await sql.begin(async (tx): Promise<Result<{ schemaVersion: number }>> => {
       if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
@@ -484,12 +495,21 @@ export const restoreBackup = async (
       const next = await host.open(await host.nextGeneration(attempt.from.object, attempt.next));
       await probes.built?.();
       await recordRestore(next, { id: actorIdOf(caller.accessSubject) }, { version, before: input.before, backup: attempt.from.object });
+      // The copy carries historical audit rows. They were delivered as their original generation, never as new writes.
+      await next.transaction([
+        {
+          sql: `INSERT INTO grids_meta (key, value) VALUES ('events_sent', (SELECT CAST(coalesce(max(id), 0) AS TEXT) FROM grids_audit))
+              ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+        },
+      ]);
       if (!(await retire(current, token))) return fail(err.conflict("Another restore of this base is running."));
       await probes.fenced?.();
+      drained = { store: current, batch: await drainChanges(tx, id, current) };
       const switched = await tx`
         UPDATE grids.v2_bases SET generation = ${generation + 1}, object = ${attempt.next}
         WHERE id = ${id}::uuid AND generation = ${generation} RETURNING id`;
       if (switched.length !== 1) throw new GridsDbError("the base moved to another generation meanwhile", "changed");
+      await publishRestore(tx, id, attempt.next, version);
       await audit.record(
         {
           action: "grids.v2_base.restore",
@@ -502,7 +522,11 @@ export const restoreBackup = async (
       );
       return ok({ schemaVersion: version });
     });
-    if (restored.ok) await probes.switched?.();
+    if (restored.ok) {
+      wakeChanges();
+      if (drained) await acknowledgeChanges(drained.store, drained.batch);
+      await probes.switched?.();
+    }
     if (restored.ok && attempt) remember(id, { generation: attempt.from.generation + 1, object: attempt.next });
     else if (attempt) await letGo(id, attempt, token);
     return restored;
@@ -563,7 +587,7 @@ const letGo = async (id: string, attempt: { from: Placement; next: string }, tok
       // never will, so its copy is nobody's base or backup.
       await unretire(await host.open(attempt.from.object), token);
       await host.remove(attempt.next, { backup: false });
-    } else if ((await host.removable(id, now))(attempt.next)) await host.remove(attempt.next, { backup: false });
+    } else if (await (await host.removable(id, now))(attempt.next)) await host.remove(attempt.next, { backup: false });
   } catch {
     // What stays is let go by the next reader that gets the base's lock, and taken by a later cleanup.
   }
