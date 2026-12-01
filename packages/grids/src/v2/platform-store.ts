@@ -1,7 +1,6 @@
 import { connectRsql, RsqlTransportError } from "@k2b/cloud/services/rsql";
-import { HOLD_SECONDS } from "../engine/ddl";
 import { unwrap } from "../engine/rsql-store";
-import { claimRestore, currentBackup, holdForRestore, releaseRestore } from "../engine/schema-change";
+import { currentBackup } from "../engine/schema-change";
 import { type BaseStore, GridsDbError, type Host, type Result, type Statement } from "../engine/store";
 
 /**
@@ -18,6 +17,9 @@ type Database = Awaited<ReturnType<ReturnType<typeof connectRsql>["database"]>>;
  * length of a change a base holds up to three times its size.
  */
 const backupOf = (id: string, version: string) => `${id}:backup:${version}`;
+
+/** The rsql object of a base at `generation`: the base id itself for the first, `<id>:g<N>` after N restores. */
+export const objectOf = (id: string, generation: number) => (generation === 0 ? id : `${id}:g${generation}`);
 
 /** Transport failures (unreachable, timeout, response over budget) become one Grids code; nothing hangs or leaks. */
 const transport = async <T>(work: () => Promise<T>): Promise<T> => {
@@ -110,12 +112,20 @@ export class PlatformHost implements Host {
    * within `signal`, so a cleanup that missed some catches up on the next. It lists only the first `limit + 1`
    * copies, one of which may be the one it keeps. A base it cannot read keeps everything: never guess.
    */
-  async cleanBackups(id: string, opts: { limit?: number; signal?: AbortSignal; paused?: () => Promise<void> } = {}): Promise<void> {
+  async cleanBackups(
+    id: string,
+    generation: number,
+    opts: { limit?: number; signal?: AbortSignal; paused?: () => Promise<void> } = {},
+  ): Promise<void> {
     const limit = opts.limit ?? 20;
-    const keep = await currentBackup(await this.open(id, opts.signal));
+    const current = objectOf(id, generation);
+    const keep = new Set([current, await currentBackup(await this.open(current, opts.signal))]);
     await opts.paused?.();
-    const first = await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).objects(`${id}:`, { limit: limit + 1, signal: opts.signal }));
-    const stale = first.filter((name) => name !== keep).slice(0, limit);
+    const listed = await transport(() =>
+      connectRsql(GRIDS_RSQL_BUDGETS).objects(`${id}:`, { limit: limit + keep.size, signal: opts.signal }),
+    );
+    // The first generation is the base id itself, outside the listing; once the base moved on it is a copy too.
+    const stale = [...(generation > 0 ? [id] : []), ...listed].filter((name) => !keep.has(name)).slice(0, limit);
     for (const name of stale) {
       opts.signal?.throwIfAborted();
       await this.remove(name, { backup: false, signal: opts.signal });
@@ -123,45 +133,16 @@ export class PlatformHost implements Host {
   }
 
   /**
-   * Puts the base's backup (the one its newest change names) in its place; the state it replaces becomes the backup
-   * of the restore's `version`, so a restore can itself be undone. Base and backup are held first: a write meanwhile
-   * is refused ("restoring") in its own transaction, never lost, and the restored base stays held until the restore
-   * is recorded. The base is replaced only after that copy exists and the hold is still this restore's; when the
-   * backup cannot be copied in, the base gets its state back. The backup it replaced goes with the next cleanup.
+   * Builds generation `generation + 1` of a base from the backup its current generation names; answers its object.
+   * Nothing changes for anyone until the directory switches to it: the current generation stays as it is and takes
+   * writes, and a copy left by a restore that stopped goes with the next cleanup.
    */
-  async restore(id: string, token: string, version: number, claim = claimRestore): Promise<string> {
-    const base = await this.open(id);
-    const slot = await currentBackup(base);
+  async nextGeneration(id: string, generation: number): Promise<string> {
+    const slot = await currentBackup(await this.open(objectOf(id, generation)));
     if (!slot) throw new GridsDbError("the base has no backup", "no_backup");
-    const backup = await this.open(slot);
-    await backup.query("SELECT 1");
-    const target = backupOf(id, `v${version}`);
-    await holdForRestore(base, token);
-    await holdForRestore(backup, token);
-    // The hold is renewed while the copies run; a renewal that fails shows at the claim before the swap.
-    const beat = setInterval(() => void claim(base, token).catch(() => undefined), (HOLD_SECONDS * 1000) / 4);
-    try {
-      await this.copy(id, target);
-      // Right before the base goes, the hold must still be this restore's: a lapsed hold may have let a write in
-      // after the copy above, so the restore stops here and the base stays as it is.
-      if (!(await claim(base, token))) {
-        await this.remove(target, { backup: false });
-        // Only this restore's own hold goes: the base takes writes again at once, another restore keeps its own.
-        for (const store of [base, backup]) await releaseRestore(store, token);
-        throw new GridsDbError("the hold on the base lapsed before the swap", "restore_lapsed");
-      }
-      await this.remove(id, { backup: false });
-      try {
-        await this.copy(slot, id);
-      } catch (error) {
-        await this.copy(target, id);
-        await releaseRestore(await this.open(id), token);
-        throw error;
-      }
-    } finally {
-      clearInterval(beat);
-    }
-    return target;
+    const next = objectOf(id, generation + 1);
+    await this.copy(slot, next);
+    return next;
   }
 
   /** Copies the namespace `from` to `to`; a leftover copy under `to` is no copy anyone refers to. */
