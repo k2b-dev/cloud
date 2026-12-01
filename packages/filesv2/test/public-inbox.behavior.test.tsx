@@ -90,6 +90,7 @@ mock.module("../src/frontend/public-client", () => ({
   },
 }));
 const share: PublicShare = {
+  sharedBy: "Jonas Kern",
   kind: "inbox",
   title: "Inbox",
   expiresAt: null,
@@ -368,7 +369,7 @@ test("public inbox refreshes the received names once per batch instead of once p
   expect(commits).toBe(15);
   expect(nameLoads).toBe(1);
   expect(dom.document.querySelectorAll('[data-k2-part="Toast"]')).toHaveLength(0);
-  expect(dom.root.querySelector('[aria-label="Received file names"] [role="listitem"]')?.textContent).toBe("file.txt");
+  expect(dom.root.querySelector('[aria-label="Received file names"] li')?.textContent).toBe("file.txt");
 });
 
 test("public inbox refreshes the received names again when a batch settles during a refresh", async () => {
@@ -399,7 +400,6 @@ test("public inbox refreshes the received names again when a batch settles durin
   release();
   await settle(() => nameLoads === 2);
   await flush();
-  const listed = () =>
-    Array.from(dom.root.querySelectorAll('[aria-label="Received file names"] [role="listitem"]'), (item) => item.textContent);
+  const listed = () => Array.from(dom.root.querySelectorAll('[aria-label="Received file names"] li'), (item) => item.textContent);
   expect(listed()).toEqual(["file-0.txt", "file-1.txt"]);
 });

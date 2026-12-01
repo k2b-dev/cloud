@@ -187,7 +187,7 @@ export default function AssistantAppsV2(props: CodeOverviewProps) {
                               <AppRunTicks item={item} />
                             </td>
                             <td>
-                              <AppState status={cardStatus(item)} />
+                              <AppState status={cardStatus(item)} pauseReason={item.pauseReason} />
                             </td>
                             <td class="ga-num ga-wide">{next(item)}</td>
                           </tr>

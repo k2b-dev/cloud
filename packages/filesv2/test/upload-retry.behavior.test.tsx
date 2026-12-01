@@ -23,6 +23,7 @@ const base = {
   versioningEnabled: false,
 };
 const share: PublicShare = {
+  sharedBy: "Jonas Kern",
   kind: "inbox",
   title: "Inbox",
   expiresAt: null,

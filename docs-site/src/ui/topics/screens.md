@@ -10,6 +10,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 <Example recipe="list-detail" height="560" default="Open" />
 
+## Details as a sheet on the phone
+
+<Example recipe="detail-sheet" height="560" />
+
 ## An overview of things
 
 <Example recipe="overview" height="720" default="Bases" />

@@ -898,6 +898,18 @@
 .k2-ui .k2-pane[data-center] > .k2-scroll > :last-child {
   margin-bottom: auto;
 }
+/* Fewer cards than a row (`perRow`) keep the width a card has in a full row and stand in the middle under the
+   centred line, as a full row does; never wider than the pane. On the phone they start at the edge, as the line
+   (below, in the phone's rules). */
+.k2-ui .k2-pane[data-center] > .k2-scroll > .k2-tiles[data-k2-part][data-per-row][data-short] {
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+}
+.k2-ui .k2-pane[data-center] > .k2-scroll > .k2-tiles[data-k2-part][data-per-row][data-short] > * {
+  flex: 0 1 max(240px, calc((100% - (var(--k2-per-row) - 1) * var(--k2-tiles-gap)) / var(--k2-per-row)));
+  min-width: 0;
+}
 /* its lines of text stand centred over what follows, as a title over the cards, and so does a line of buttons, the
    way to begin where there is only one; on the phone both at the start */
 .k2-ui .k2-pane[data-center] > .k2-scroll > .k2-text {
@@ -917,6 +929,9 @@
   }
   .k2-ui .k2-pane[data-center] > .k2-scroll > .k2-text {
     text-align: start;
+  }
+  .k2-ui .k2-pane[data-center] > .k2-scroll > .k2-tiles[data-k2-part][data-per-row][data-short] {
+    display: grid;
   }
   .k2-ui .k2-pane[data-center] > .k2-scroll > .k2-inline {
     justify-content: flex-start;
@@ -1276,6 +1291,7 @@
 .k2-ui .k2-figures-value {
   flex: none;
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
 }
 .k2-ui .k2-figures-value[data-tone="app"] {
   color: var(--k2-app-text);
@@ -1336,20 +1352,26 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  padding-inline: 16px;
+  padding-inline: 24px;
 }
+/* 24 px on each side of the line between two figures, as the approved statements draw them; the first has no room
+   before it */
 .k2-ui .k2-figure:first-child {
   padding-inline-start: 0;
 }
 .k2-ui .k2-figure + .k2-figure {
   border-inline-start: var(--k2-hairline);
 }
+/* the label keeps the line height of a row (12/20), as the approved statements draw it, so label and value stand as
+   one block of 44 px */
 .k2-ui .k2-figure > dt {
   font: var(--k2-t-meta);
+  line-height: 20px;
   color: var(--k2-subtle);
   white-space: nowrap;
 }
 .k2-ui .k2-figure > dd {
+  color: var(--k2-text);
   display: flex;
   align-items: baseline;
   gap: 6px;
@@ -1384,9 +1406,11 @@
   --k2-state-dot: var(--k2-bad-dot);
   color: var(--k2-bad);
 }
+/* quiet words on the value's line, with its line height, so they never make the value's line taller */
 .k2-ui .k2-figure-unit,
 .k2-ui .k2-figure-link {
   font: var(--k2-t-meta);
+  line-height: 24px;
   color: var(--k2-subtle);
   text-decoration: none;
 }
@@ -1394,7 +1418,29 @@
   color: var(--k2-text);
   text-decoration: underline;
 }
-@media not all and (min-width: 768px) {
+/* in a pane narrower than the approved wide statement (1180 px) the figures move closer and a `wide` one leaves, so the
+   main figure and its bars keep their room */
+@container k2-pane (max-width: 1180px) {
+  .k2-ui .k2-figure {
+    padding-inline: 16px;
+  }
+  .k2-ui .k2-figure[data-wide] {
+    display: none;
+  }
+  /* the lines stand between the figures that are shown: the first one shown has none and no room before it */
+  .k2-ui .k2-figure + .k2-figure {
+    border-inline-start: 0;
+  }
+  .k2-ui .k2-figure:not([data-wide]) ~ .k2-figure:not([data-wide]) {
+    border-inline-start: var(--k2-hairline);
+  }
+  .k2-ui .k2-figure:not([data-wide]):not(.k2-figure:not([data-wide]) ~ .k2-figure) {
+    padding-inline-start: 0;
+  }
+}
+/* a column as narrow as a phone (600 px, as the approved statements measure it on their column, not on the window):
+   the figures stand under the main figure */
+@container k2-pane (max-width: 600px) {
   .k2-ui .k2-figures-main {
     flex: 1 1 100%;
   }
@@ -1410,15 +1456,22 @@
   .k2-ui .k2-figures-trend > .k2-spark > i {
     width: 4px;
   }
+  /* on the phone the figures share the width in equal columns, a line and 10 px on each side between them */
   .k2-ui .k2-figures-list {
     flex: 1 1 100%;
     margin: 0;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
   }
   .k2-ui .k2-figure {
-    flex: 1 1 0;
+    padding-inline: 10px;
   }
-  .k2-ui .k2-figure-unit {
-    display: none;
+  /* a unit that does not fit beside its value in a column goes under it, whole */
+  .k2-ui .k2-figure > dd {
+    flex-wrap: wrap;
+    column-gap: 6px;
+    row-gap: 0;
   }
 }
 
@@ -8222,7 +8275,7 @@
   .k2-ui .k2-split > .k2-seam:has(+ .k2-pane:where([data-detail-empty])) {
     display: none;
   }
-  .k2-ui .k2-split:not(:has(> .k2-pane[data-detail])) > .k2-pane > .k2-scroll {
+  .k2-ui .k2-split:not(:has(> .k2-pane[data-detail]:not([data-phone="sheet"]))) > .k2-pane > .k2-scroll {
     -webkit-mask-image: none;
     mask-image: none;
     animation: none;
@@ -8252,19 +8305,78 @@
     contain: size;
     min-height: 240px;
   }
-  .k2-ui .k2-split:has(> .k2-pane[data-detail]) > :is(.k2-pane:not([data-detail]), .k2-seam) {
+  .k2-ui .k2-split:has(> .k2-pane[data-detail]:not([data-phone="sheet"])) > :is(.k2-pane:not([data-detail]), .k2-seam) {
+    display: none;
+  }
+  /* A detail with `phone="sheet"` stands over what it belongs to as a sheet instead (Notebooks' details, mockup B): the
+     list or the note stays the page behind it, dimmed (the pane's own background over the whole window), and keeps its
+     head; the sheet (`::after`) starts 14 px below the top with its radius and shadow, the grip (`::before`) on its top
+     edge; what it holds scrolls inside. It is there from the server's first picture, so nothing moves when the page
+     wakes; pane-sheet.ts makes it a modal dialog and closes it by a swipe, a tap above it or Escape. Its way back is no
+     part `Back` (layout.tsx), so the workspace's head stays and the shell keeps its bar. */
+  .k2-ui .k2-split > .k2-pane[data-phone="sheet"],
+  .k2-ui .k2-pane[data-phone="sheet"] {
+    --k2-sheet-top: 14px;
+    /* how far a swipe has pulled it down; pane-sheet.ts sets it on the pane while the finger moves */
+    --k2-sheet-drag: 0px;
+    position: fixed;
+    inset: 0;
+    z-index: 65;
+    padding-top: calc(var(--k2-sheet-top) + 16px);
+    background: rgb(9 9 11 / 0.32);
+    translate: 0 var(--k2-sheet-drag);
+    transition: translate 200ms ease-out;
+    overflow: clip;
+  }
+  .k2-ui .k2-pane[data-phone="sheet"][data-dragging] {
+    transition: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .k2-ui .k2-pane[data-phone="sheet"] {
+      transition: none;
+    }
+  }
+  .k2-ui .k2-pane[data-phone="sheet"]::after {
+    content: "";
+    position: absolute;
+    inset: var(--k2-sheet-top) 0 0;
+    z-index: -1;
+    border-radius: 16px 16px 0 0;
+    background: var(--k2-surface);
+    box-shadow: var(--k2-float-large);
+  }
+  .k2-ui .k2-pane[data-phone="sheet"]::before {
+    content: "";
+    position: absolute;
+    top: calc(var(--k2-sheet-top) + 6px);
+    left: calc(50% - 18px);
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--k2-n300);
+  }
+  .k2-ui .k2-pane[data-phone="sheet"] > .k2-scroll {
+    overscroll-behavior: contain;
+  }
+  /* the sheet takes the focus as a dialog does (pane-sheet.ts): the sheet itself is no control and draws no ring */
+  .k2-ui .k2-pane[data-phone="sheet"]:focus {
+    outline: none;
+  }
+  /* its head names it and closes it (`Button closes`): the way back gives way; without a head it names the sheet */
+  .k2-ui .k2-pane[data-phone="sheet"][data-sheet-head] > .k2-pane-back {
     display: none;
   }
   .k2-ui .k2-pane-back {
     display: flex;
   }
-  /* a detail with its way back has one way back: its head's close x (`Button closes`) leaves the head here */
-  .k2-ui .k2-pane[data-detail]:has(> .k2-pane-back) > [data-slot="head"] > .k2-bar > .k2-bar-end > [data-closes] {
+  /* a detail with its way back has one way back: its head's close x (`Button closes`) leaves the head here; a sheet
+     keeps its x and the workspace's head behind it, as its way back gives way instead */
+  .k2-ui .k2-pane[data-detail]:not([data-phone="sheet"]):has(> .k2-pane-back) > [data-slot="head"] > .k2-bar > .k2-bar-end > [data-closes] {
     display: none;
   }
   /* while a detail with its way back is the page, the head of the workspace (its views) gives way: the way back is
      the one thing above the detail, and the platform may show it in its own bar ([data-k2-part="Back"]) */
-  .k2-ui .k2-ws-main:has(.k2-pane[data-detail] > .k2-pane-back) > [data-slot="head"] {
+  .k2-ui .k2-ws-main:has(.k2-pane[data-detail]:not([data-phone="sheet"]) > .k2-pane-back) > [data-slot="head"] {
     display: none;
   }
   /* the open entry is a page of its own here: its head is 52 px for one line of title, as everywhere on the phone */

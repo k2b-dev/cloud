@@ -2,11 +2,13 @@ import { Button, Field, Input } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import { PublicPasswordForm } from "./public.port";
 import { publicClient } from "./public-client";
+import { usePublicMessages } from "./public-messages";
 import { useSharePasswordMessages } from "./share-password-messages";
 
 /** The password of a protected share: sent once, then the page loads again with the share's access cookie. */
 export default function PublicShareUnlock(props: { token: string; kind: "download" | "inbox" }) {
   const t = useSharePasswordMessages();
+  const p = usePublicMessages();
   const [password, setPassword] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
@@ -34,12 +36,15 @@ export default function PublicShareUnlock(props: { token: string; kind: "downloa
   };
   return (
     <PublicPasswordForm
+      title={t().unlockTitle}
+      lede={p().unlockLede}
       onSubmit={(event) => void submit(event)}
       field={
-        <Field label={t().enterPassword} error={error() || undefined} required>
+        <Field label={t().enterPassword} hint={p().passwordHint} error={error() || undefined} required>
           {/* k2b-ui gap: v2 Input has no autofocus; the field is the first stop after the top bar. */}
           <Input
             type="password"
+            icon="lock"
             value={password()}
             onInput={setPassword}
             autocomplete="current-password"
@@ -51,7 +56,7 @@ export default function PublicShareUnlock(props: { token: string; kind: "downloa
         </Field>
       }
       submit={
-        <Button type="submit" variant="primary" icon="lock-open" busy={busy()} disabled={!password()}>
+        <Button type="submit" variant="primary" icon="lock-open" busy={busy()}>
           {t().unlock}
         </Button>
       }
