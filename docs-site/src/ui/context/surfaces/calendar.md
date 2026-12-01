@@ -157,6 +157,8 @@ For a host menu, set `shortcutsButton={false}` and use `onShortcutsReady` to rec
 the function that opens the existing shortcuts dialog. Focus the host menu's
 trigger before opening it so closing the dialog returns there. Existing calendar
 commands and their keys are unchanged; the host registers its own help key.
+The returned promise resolves on close. A menu that manages its own focus return
+can focus its trigger again after awaiting it.
 
 Limit the switcher with `views`, or leave it out with `viewSwitcher={false}`
 when the page shows the views elsewhere, such as tabs in its head; the view
