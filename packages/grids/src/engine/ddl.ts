@@ -11,23 +11,13 @@ export const SEQUENCES_KEEP =
  * Grids reserves "grids_" and never lets a table or field start with it.
  */
 /**
- * How long a restore marker holds without being renewed. The restore renews it every quarter of that (30 s). A write,
- * and so the renewal, waits while rsql copies the base: measured on the test VM, 0.7 s for 256 MiB and 3.6 s for 1 GiB
- * (the default `grids.v2_base_bytes`), so this holds for bases far larger than the default. Should a copy ever take
- * longer, the claim before the swap fails and the restore stops without changing anything.
+ * A restore puts a base's backup in place as a new generation and keeps the old one as the backup. Right before the
+ * directory switches to the new generation, the old one is retired: every write to it is refused in its own
+ * transaction from then on, so nothing lands in it after the backup it becomes. Restoring a retired copy clears the
+ * mark in the new generation.
  */
-export const HOLD_SECONDS = 120;
-/** The oldest marker time that still holds, as SQL. */
-export const holdFloor = `strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${HOLD_SECONDS} seconds')`;
-
-/**
- * Every write sets the actor context first (the stamp triggers refuse a row write without it). While a restore
- * holds the base, that first step is refused in the write's own transaction, so a write fails visibly instead of
- * landing in a copy that is about to be replaced. The marker is `<time>|<token>`: the restore renews it while it runs,
- * and one that was not renewed for `HOLD_SECONDS` is a crashed restore and holds nothing.
- */
-export function restoreGuard(ifNotExists = "") {
-  return `CREATE TRIGGER ${ifNotExists}grids_context_restoring BEFORE UPDATE ON grids_context WHEN NEW.actor IS NOT NULL AND EXISTS (SELECT 1 FROM grids_meta WHERE key = 'restoring' AND value > ${holdFloor}) BEGIN SELECT RAISE(ABORT, 'grids:restoring'); END`;
+export function retiredGuard(ifNotExists = "") {
+  return `CREATE TRIGGER ${ifNotExists}grids_context_retired BEFORE UPDATE ON grids_context WHEN NEW.actor IS NOT NULL AND EXISTS (SELECT 1 FROM grids_meta WHERE key = 'retired') BEGIN SELECT RAISE(ABORT, 'grids:restoring'); END`;
 }
 
 /**
@@ -60,7 +50,7 @@ export const metaTables: string[] = [
   `CREATE TRIGGER grids_audit_no_update BEFORE UPDATE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
   `CREATE TRIGGER grids_audit_no_delete BEFORE DELETE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
   schemaGuard(),
-  restoreGuard(),
+  retiredGuard(),
 ];
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;

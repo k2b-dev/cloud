@@ -1,16 +1,5 @@
 import { type Actor, type GridsBase, textToScaled } from "./base";
-import {
-  columnDef,
-  holdFloor,
-  restoreGuard,
-  rowRules,
-  SEQUENCES_KEEP,
-  searchDdl,
-  searchExpr,
-  tableDdl,
-  tableIndexes,
-  tableTriggers,
-} from "./ddl";
+import { columnDef, retiredGuard, rowRules, SEQUENCES_KEEP, searchDdl, searchExpr, tableDdl, tableIndexes, tableTriggers } from "./ddl";
 import { formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, scaleOf, stored, type Table } from "./model";
 import { parseSchema } from "./schema";
@@ -474,51 +463,43 @@ export async function applySchema(
   return { version: plan.next.version, preview, backup };
 }
 
-const NOW_ISO = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
-
-/** Holds a base for the restore named `token`: every write is refused with "restoring" until it is released. */
-export const holdForRestore = (store: BaseStore, token: string) =>
-  store.transaction([
-    // A base made before the guard existed gets it here.
-    { sql: restoreGuard("IF NOT EXISTS ") },
-    {
-      sql: `INSERT INTO grids_meta (key, value) VALUES ('restoring', ${NOW_ISO} || '|' || ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-      params: [token],
-    },
-  ]);
-
 /**
- * Renews the hold of `token` and says whether it still holds: false when it lapsed or another restore holds the
- * base. One statement, so nothing can slip in between the check and the renewal.
+ * Retires the base for the restore `token`, right before the directory switches to the next generation: from now on
+ * every write to it is refused. False when another restore retired it already.
  */
-export const claimRestore = async (store: BaseStore, token: string): Promise<boolean> => {
-  const [renewed] = await store.transaction([
-    {
-      sql: `UPDATE grids_meta SET value = ${NOW_ISO} || '|' || ?1 WHERE key = 'restoring' AND value > ${holdFloor} AND substr(value, instr(value, '|') + 1) = ?1`,
-      params: [token],
-    },
+export const retire = async (store: BaseStore, token: string): Promise<boolean> => {
+  await store.transaction([
+    { sql: retiredGuard("IF NOT EXISTS ") },
+    { sql: "INSERT INTO grids_meta (key, value) VALUES ('retired', ?) ON CONFLICT (key) DO NOTHING", params: [token] },
   ]);
-  return renewed?.changes === 1;
+  const [row] = await store.query("SELECT value FROM grids_meta WHERE key = 'retired'");
+  return row?.value === token;
 };
 
-/** Lets writes in again after a restore that did not finish; only its own hold, never another restore's. */
-export const releaseRestore = (store: BaseStore, token: string) =>
+/**
+ * Lets writes in again on a base whose restore did not switch: its own mark (`token`), or, for whoever holds the
+ * base's lock and finds the directory still naming it, any mark a stopped restore left.
+ */
+export const unretire = (store: BaseStore, token?: string) =>
   store.transaction([
-    { sql: "DELETE FROM grids_meta WHERE key = 'restoring' AND substr(value, instr(value, '|') + 1) = ?", params: [token] },
+    token === undefined
+      ? { sql: "DELETE FROM grids_meta WHERE key IN ('retired', 'restoring')" }
+      : { sql: "DELETE FROM grids_meta WHERE key = 'retired' AND value = ?", params: [token] },
   ]);
 
 /**
- * After the base's backup came back in its place, the restore is a version of its own: `version` follows the one the
- * base had before, so a stale screen cannot write over it; the history the backup does not know stays in the
- * pre-restore copy, which is the new backup.
+ * Records a restore in the next generation, before anyone can see it: `version` follows the one the base had before,
+ * so a stale screen cannot write over it, and the report names `backup`, the generation it replaces. A copy of a
+ * retired generation comes without its mark.
  */
-export async function recordRestore(base: GridsBase, actor: Actor, opts: { version: number; before: number; backup: string }) {
-  const [stored] = await base.store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
-  const next = { ...parseSchema(JSON.parse(String(stored!.value))), version: opts.version };
+export async function recordRestore(store: BaseStore, actor: Actor, opts: { version: number; before: number; backup: string }) {
+  const [stored] = await store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
+  if (!stored) throw new GridsDbError("not a Grids base", "not_found");
+  const next = { ...parseSchema(JSON.parse(String(stored.value))), version: opts.version };
   const steps: SchemaStep[] = [{ kind: "restore", before: opts.before }];
-  await base.store.transaction([
-    // The restored base carries the hold its backup got; recording the restore lets writes in again.
-    { sql: "DELETE FROM grids_meta WHERE key = 'restoring'" },
+  await store.transaction([
+    { sql: "DELETE FROM grids_meta WHERE key IN ('retired', 'restoring')" },
+    { sql: retiredGuard("IF NOT EXISTS ") },
     { sql: "UPDATE grids_context SET actor = ?, now = ? WHERE id = 1", params: [actor.id, new Date().toISOString()] },
     {
       sql: `INSERT INTO grids_migrations (version, at, actor, steps, report) VALUES (?, ${NOW}, ?, ?, ?)`,
@@ -527,7 +508,6 @@ export async function recordRestore(base: GridsBase, actor: Actor, opts: { versi
     { sql: "UPDATE grids_meta SET value = ? WHERE key = 'schema'", params: [JSON.stringify(next)] },
     { sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" },
   ]);
-  base.schema = next;
 }
 
 /** The backup the base's newest committed change names: the one copy a base keeps. */

@@ -3,7 +3,7 @@ import {
   bootstrap,
   importChecks,
   metaTables,
-  restoreGuard,
+  retiredGuard,
   scaled,
   schemaGuard,
   searchDdl,
@@ -68,11 +68,13 @@ export class GridsBase {
   /** Open an existing base: its schema is read from the file and checked like any schema from outside. */
   static async open(store: BaseStore, clock: () => string) {
     const [row] = await store.query(
-      "SELECT value, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name IN ('grids_context_schema', 'grids_context_restoring')) = 2 AS guarded FROM grids_meta WHERE key = 'schema'",
+      "SELECT value, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name IN ('grids_context_schema', 'grids_context_retired')) = 2 AS guarded, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'retired') AS retired FROM grids_meta WHERE key = 'schema'",
     );
     if (!row) throw new GridsDbError("not a Grids base", "not_found");
+    // A retired generation is a backup now, or a restore that stopped before the switch: the caller looks again.
+    if (row.retired) throw new GridsDbError("the base moved to another generation", "moved");
     // A base made before the guards existed gets them before its first write.
-    if (!row.guarded) await store.transaction([{ sql: schemaGuard("IF NOT EXISTS ") }, { sql: restoreGuard("IF NOT EXISTS ") }]);
+    if (!row.guarded) await store.transaction([{ sql: schemaGuard("IF NOT EXISTS ") }, { sql: retiredGuard("IF NOT EXISTS ") }]);
     return new GridsBase(store, parseSchema(JSON.parse(String(row.value))), clock);
   }
 

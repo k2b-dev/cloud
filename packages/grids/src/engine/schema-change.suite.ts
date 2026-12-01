@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { GridsBase } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import type { BaseSchema, Field, Table } from "./model";
-import { applySchema, claimRestore, holdForRestore, previewSchema, releaseRestore, schemaVersions } from "./schema-change";
+import { applySchema, previewSchema, retire, schemaVersions, unretire } from "./schema-change";
 import { GridsDbError, type Host } from "./store";
 
 const code = async (p: Promise<unknown>) =>
@@ -187,9 +187,10 @@ export function schemaChangeSuite(host: Host) {
       expect((await base.get("visit", await base.insert(anna, "visit", { done: false })))!.done).toBe(false);
     });
 
-    test("while a restore holds the base, every write is refused, not lost; a crashed hold expires", async () => {
+    test("a retired generation refuses every write and does not open; only its own restore or the lock holder lets it go", async () => {
       const { base, mia } = await seeded();
-      await holdForRestore(base.store, "r1");
+      expect(await retire(base.store, "r1")).toBe(true);
+      expect(await retire(base.store, "r2")).toBe(false);
       expect(await code(base.insert(anna, "customer", { name: "Ida" }))).toBe("restoring");
       expect(await code(base.update(anna, "customer", mia, { tier: "b" }))).toBe("restoring");
       expect(
@@ -198,18 +199,15 @@ export function schemaChangeSuite(host: Host) {
         ),
       ).toBe("restoring");
       expect((await base.get("customer", mia))!.tier).toBe("a");
-      // Only the restore that set the hold renews or releases it.
-      expect(await claimRestore(base.store, "r1")).toBe(true);
-      expect(await claimRestore(base.store, "r2")).toBe(false);
-      await releaseRestore(base.store, "r2");
+      expect(await code(GridsBase.open(base.store, frozenClock()))).toBe("moved");
+      // Another restore's token lets nothing go; the own one, or no token (the lock holder's recovery), does.
+      await unretire(base.store, "r2");
       expect(await code(base.insert(anna, "customer", { name: "Ida" }))).toBe("restoring");
-      await releaseRestore(base.store, "r1");
+      await unretire(base.store, "r1");
       expect(await code(base.insert(anna, "customer", { name: "Ida" }))).toBe("ok");
-      // A hold that was not renewed in time is a restore that crashed: it holds nothing, and its restore cannot claim it.
-      await holdForRestore(base.store, "r3");
-      await base.store.transaction([{ sql: "UPDATE grids_meta SET value = '2020-01-01T00:00:00.000Z|r3' WHERE key = 'restoring'" }]);
+      await retire(base.store, "r3");
+      await unretire(base.store);
       expect(await code(base.insert(anna, "customer", { name: "Ole" }))).toBe("ok");
-      expect(await claimRestore(base.store, "r3")).toBe(false);
     });
 
     test("a number keeps its places: changing them would read every stored value wrongly, so it is refused", async () => {
