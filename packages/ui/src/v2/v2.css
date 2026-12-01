@@ -451,7 +451,8 @@
   color: var(--k2-draft);
   font-weight: 500;
 }
-.k2-ui .k2-bar-start > .k2-text {
+.k2-ui .k2-bar-start > .k2-text,
+.k2-ui .k2-bar-start > .k2-inline > .k2-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -990,6 +991,11 @@
 }
 .k2-ui .k2-bar-start > .k2-text,
 .k2-ui .k2-bar-start > .k2-inline {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+/* A public form’s name beside its mark gives way inside the line, before Inline clips its edge. */
+.k2-ui .k2-bar-start > .k2-inline > .k2-text {
   flex: 0 1 auto;
   min-width: 0;
 }
@@ -5389,7 +5395,7 @@
 .k2-ui :is(.k2-sec, .k2-sec-body) > :is(.k2-frow, .k2-field, .k2-choices, .k2-choice) + :is(.k2-frow, .k2-field, .k2-choices, .k2-choice) {
   margin-top: 12px;
 }
-/* Field: label 20, control 36, hint or error; a field row shares one grid (K5) */
+/* Field: label 20 (up to two lines), control 36, hint or error; a field row shares one grid (K5) */
 .k2-ui .k2-frow {
   display: grid;
   grid-auto-flow: column;
@@ -5400,7 +5406,7 @@
 }
 .k2-ui .k2-field {
   display: grid;
-  grid-template-rows: 20px auto auto;
+  grid-template-rows: minmax(20px, auto) auto auto;
   row-gap: 4px;
   min-width: 0;
 }
@@ -5416,6 +5422,9 @@
   margin-inline: var(--k2-edge);
 }
 .k2-ui .k2-field-label {
+  min-width: 0;
+  min-height: 20px;
+  align-self: center;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -5424,7 +5433,20 @@
   color: var(--k2-text-2);
   white-space: nowrap;
 }
+/* Keep optional units beside the name; only the name wraps, using the same two-line clamp as narrow heads. */
+.k2-ui .k2-field-name {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .k2-ui .k2-field-label > .k2-field-optional {
+  flex: none;
   margin-left: auto;
   font-weight: 400;
   color: var(--k2-subtle);
@@ -5436,11 +5458,6 @@
 }
 .k2-ui .k2-field[data-action] > :not(.k2-field-label, .k2-field-action) {
   grid-column: 1 / -1;
-}
-.k2-ui .k2-field[data-action] > .k2-field-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .k2-ui .k2-field-action {
   grid-row: 1;
@@ -10238,6 +10255,10 @@
   padding: 0 8px 0 12px;
 }
 .k2-ui .k2-fed-t {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font: var(--k2-t-row);
   font-weight: 600;
 }

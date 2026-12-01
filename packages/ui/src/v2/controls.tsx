@@ -83,8 +83,8 @@ export type FieldProps = {
 };
 
 /**
- * A field: a label line of 20 px, the control of 36 px, a hint or the error under it. The label line has a fixed
- * height, so fields in a row stand on one line (rule K5).
+ * A field: a label of 20 px (at most two lines for long names), the control of 36 px, a hint or error under it.
+ * Long names wrap and end in an ellipsis; the complete label stays the control’s name and its title hint.
  */
 export const Field = /* @__PURE__ */ Object.assign((props: FieldProps) => <FieldFrame field={props} />, {
   /** Fields side by side on one grid; one column on the phone. */
@@ -177,7 +177,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
   );
   const labelLine = (
     <>
-      {props.label}
+      <span class="k2-field-name">{props.label}</span>
       <Show when={props.optional && !props.action}>
         <span class="k2-field-optional">{props.optional}</span>
       </Show>
@@ -221,7 +221,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
       role="group"
       aria-labelledby={label}
     >
-      <span class="k2-field-label" id={label}>
+      <span class="k2-field-label" id={label} title={props.label}>
         {labelLine}
       </span>
       {deed}
@@ -238,7 +238,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
       data-was={props.was ? "" : undefined}
     >
       {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: a pointer shortcut like a native label's; the control it names is the keyboard target. A <label for> would press the button and open its list. */}
-      <span class="k2-field-label" id={label} onClick={() => named?.()}>
+      <span class="k2-field-label" id={label} title={props.label} onClick={() => named?.()}>
         {labelLine}
       </span>
       {deed}
@@ -254,7 +254,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
       data-action={props.action ? "" : undefined}
       data-was={props.was ? "" : undefined}
     >
-      <label class="k2-field-label" id={label} for={control}>
+      <label class="k2-field-label" id={label} for={control} title={props.label}>
         {labelLine}
       </label>
       {deed}
