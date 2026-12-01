@@ -248,6 +248,10 @@ committed atomically; an early terminal cursor may produce fewer pages. A source
 the new first page and keeps the old page chain renderable until that page commits. Setting
 `enabled` to false aborts an active load-more and preserves the last-good page chain.
 
+A page whose next cursor is the cursor it was loaded with (compared with `Object.is`) fails
+with `error()` instead of loading itself again; the last-good pages stay. Empty pages are fine
+as long as their cursor advances. Use strings or numbers as cursors.
+
 stdlib never flattens or deduplicates page items. Pagination cursors remain separate from opaque
 invalidation metadata such as event cursors. Viewport observation, transport lifecycle,
 authorization, reconnect, retry/backoff, and cursor acknowledgement remain consumer-owned.
