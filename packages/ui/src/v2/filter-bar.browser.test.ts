@@ -468,6 +468,26 @@ test("a number the field cannot read keeps the active filter and says so at the 
   });
 });
 
+test("a long field name stays inside the filter editor head", async () => {
+  await withPage(articles, async (page) => {
+    await page.getByRole("button", { name: "Filter Preis ab 500 € bearbeiten" }).click();
+    const title = page.locator(".k2-fpop .k2-fed-t");
+    expect(await title.getAttribute("title")).toBe("Preis");
+    await title.evaluate((element) => {
+      element.textContent = "W".repeat(60);
+    });
+    await settled(page);
+    expect(
+      await title.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const end = element.parentElement!.querySelector(".k2-fed-end")!.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return box.right <= end.left + 0.5 && (element.scrollWidth <= element.clientWidth || style.textOverflow === "ellipsis");
+      }),
+    ).toBe(true);
+  });
+});
+
 // #4153: a focus move that came late took the focus from a field the person had already put it in; the emptied field
 // then applied "no range" on blur, the filter and its editor went away under the typing.
 test("an editor takes the focus once, in its values, and never moves it again", async () => {
