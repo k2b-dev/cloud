@@ -55,7 +55,7 @@ assignees are skipped. The chat key prevents duplicate notes for the same task
 and deadline. The executing account needs read and write access to the Space
 and membership in the team chat.
 
-Reference: [Complete Gustav template](https://github.com/k2b-dev/cloud/blob/feat/code/packages/assistant/src/skills/code-authoring/templates/task-due-tomorrow.md),
+Reference: [Complete Gustav template](https://github.com/k2b-dev/cloud/blob/main/packages/assistant/src/skills/code-authoring/templates/task-due-tomorrow.md),
 [React to resource events](/en/docs/platform/code-sdk#react-to-resource-events).
 
 ## Get a Monday report in your Gustav chat
