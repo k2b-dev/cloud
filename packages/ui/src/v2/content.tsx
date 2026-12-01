@@ -1429,6 +1429,7 @@ export const Table = <T,>(props: TableProps<T>) => {
         data-k2-part="Table"
         data-k2-owner={props.color ? "" : undefined}
         style={custom({ "--k2-app": props.color })}
+        data-phone={props.phone ? "" : undefined}
         data-grid={grid() ? "" : undefined}
         data-wrap={props.columns.some((column) => column.wrap) ? "" : undefined}
       >

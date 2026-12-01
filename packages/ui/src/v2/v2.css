@@ -1113,6 +1113,11 @@
 .k2-ui .k2-bar[data-status-row] {
   height: var(--k2-h-status);
 }
+/* A table head belongs to the toolbar block: its bottom line alone separates that block from the data. */
+.k2-ui .k2-bar[data-status-row]:has(+ .k2-table-scroll),
+.k2-ui .k2-slot:has(+ .k2-scroll > .k2-table-scroll:first-child) > :is(.k2-bar, .k2-fbar) {
+  border-bottom: 0;
+}
 /* A pane's head and its toolbar are one block (look rule 30, Valentin 27.11.: "diese Border weg und die Gap bissle
    weniger groß"). The pane hands its toolbar (StatusRow, FilterBar) to its head's bar, which stands it between its
    start and its end: the bar stays one box with one line under it, and the order of the Tab key is the order on the
@@ -9531,6 +9536,12 @@
   container: k2-pane k2-host / inline-size;
 }
 @container k2-pane (max-width: 479px) {
+  /* The phone list has no column head, so the toolbar keeps the block's one closing line. */
+  .k2-ui .k2-bar[data-status-row]:has(+ .k2-table-scroll[data-phone]),
+  .k2-ui .k2-slot:has(+ .k2-scroll > .k2-table-scroll[data-phone]:first-child) > :is(.k2-bar, .k2-fbar) {
+    border-bottom: var(--k2-hairline);
+  }
+
   /* an entry of a digest puts its date, title, state and text one under the other: beside each other the text would
      break after every word (akte.html at 1024 px, where the record's main column is 400 px). The query is the pane's,
      so a digest finds its narrow form inside a `Pane`. */

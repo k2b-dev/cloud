@@ -265,7 +265,9 @@ The primitives draw two lines. Do not add your own.
 - The quiet line (`--k2-hairline-subtle`, n100, where your version of
   `@k2b/ui` has it) separates rows of a list or table.
 - No lines between the columns of a table, and never two lines at one
-  edge.
+  edge. When a table follows a head block or `StatusRow` directly, its
+  column labels belong to that block: no line above them, one below.
+  A phone list without column labels keeps the toolbar's closing line.
 - Air carries the same hierarchy, measured **text edge to text edge**:
   last row text bottom → head text top is at least **1.5 ×** the median
   row text bottom → next row text top; head text bottom → first row text
