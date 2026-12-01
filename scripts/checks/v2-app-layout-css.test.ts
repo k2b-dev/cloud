@@ -428,5 +428,6 @@ test("what a placed port holds, as children or in a slot, stands in its drawing;
     }),
   ).toEqual([
     ["packages/spaces/src/history/History.tsx", 6, "<SectionPort> comes from the port history.port.tsx and stands outside a Canvas"],
+    ["packages/spaces/src/history/History.tsx", 6, "<RowPort> comes from the port history.port.tsx and stands outside a Canvas"],
   ]);
 });
