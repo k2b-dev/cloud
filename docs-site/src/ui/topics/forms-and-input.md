@@ -70,7 +70,7 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### Field
 
-Names one control with a label, a hint or an error, and "optional" or a unit, or one deed at the end of its label line (`action`, such as "Auf Standard zurücksetzen"); `Field.Row` puts fields side by side.
+Names one control with a label, a hint or an error, and "optional" or a unit, or one deed at the end of its label line (`action`, such as "Auf Standard zurücksetzen"); `Field.Row` puts fields side by side. An `action` with `href` leads elsewhere, such as "Passwort vergessen?", and reads as a link in the link colour. An error carries the alert sign before its words.
 
 <Props of="Field Field.Row" />
 
@@ -82,7 +82,7 @@ One setting of a settings page: name and hint on the left, the control in a colu
 
 ### Input
 
-A text field of one line or several (`multiline`), a number, an address or a search. A field of several lines shows `rows` lines at least (3 by default) and grows with its words up to ten lines, then it scrolls.
+A text field of one line or several (`multiline`), a number, an address or a search. A field of several lines shows `rows` lines at least (3 by default) and grows with its words up to ten lines, then it scrolls. `autofocus` gives the focus to the one field a page is for, such as the code on a page of its own: the server's markup carries it, and a field rendered anew in the browser takes the focus itself without scrolling, unless the person already put it elsewhere. Never in a dialog or beside other content.
 
 <Props of="Input" />
 

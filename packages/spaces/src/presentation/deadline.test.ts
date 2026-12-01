@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
-import { deadlineDayKey, formatDeadline, isDateOnlyDeadline } from "./deadline";
+import { deadlineDayKey, formatDeadline, formatEntryTime, isDateOnlyDeadline } from "./deadline";
 
 beforeEach(() => setSystemTime(new Date("2025-10-24T12:00:00Z")));
 afterEach(() => setSystemTime());
@@ -32,4 +32,21 @@ test("the current year is the application's year", () => {
   setSystemTime(new Date("2025-12-31T12:00:00Z"));
   expect(formatDeadline("2026-01-01", { locale: "en", timeZone: "Pacific/Kiritimati" })).not.toContain("2026");
   expect(formatDeadline("2026-01-01", { locale: "en", timeZone: "America/Los_Angeles" })).toContain("2026");
+});
+
+// An entry with a start says when it runs: today its time span, another day its day and start. A start is not a past
+// moment, so it never reads as a relative date ("08:00, 08:00"); a row stays short enough for the phone.
+test.each([
+  ["today", "2025-10-24T08:00:00Z", "2025-10-24T09:30:00Z", "08:00–09:30"],
+  ["today without an end", "2025-10-24T08:00:00Z", null, "08:00"],
+  ["today into tomorrow", "2025-10-24T22:00:00Z", "2025-10-25T02:00:00Z", "22:00"],
+  ["another day", "2025-10-21T08:00:00Z", "2025-10-21T09:00:00Z", "Tue, Oct 21, 08:00"],
+  ["over several days", "2025-10-27T22:00:00Z", "2025-10-28T02:00:00Z", "Mon, Oct 27, 22:00"],
+])("formats the time of an entry %s", (_case, startsAt, endsAt, label) => {
+  expect(formatEntryTime({ startsAt, endsAt, deadline: null }, { locale: "en", timeZone: "UTC" })).toBe(label);
+});
+
+test("an entry without a start shows its deadline, and nothing without either", () => {
+  expect(formatEntryTime({ startsAt: null, endsAt: null, deadline: "2025-10-24" }, { locale: "en", timeZone: "UTC" })).toBe("Fri, Oct 24");
+  expect(formatEntryTime({ startsAt: null, endsAt: null, deadline: null }, { locale: "en", timeZone: "UTC" })).toBeUndefined();
 });

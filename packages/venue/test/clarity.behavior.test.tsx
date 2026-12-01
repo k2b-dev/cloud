@@ -29,7 +29,7 @@ const descriptionOf = (control: Element) =>
     .map((id) => control.ownerDocument.getElementById(id)?.textContent ?? "")
     .join(" ");
 
-const buttonNamed = (root: HTMLElement, name: string) => {
+const buttonNamed = (root: ParentNode, name: string) => {
   const button = [...root.querySelectorAll<HTMLButtonElement>("button")].find((entry) => entry.textContent?.trim() === name);
   if (!button) throw new Error(`No button named ${name}`);
   return button;
@@ -310,9 +310,9 @@ describe("Venue clarity behavior", () => {
         dom.root,
       );
       try {
-        const text = dom.root.textContent ?? "";
-        const inputs = [...dom.root.querySelectorAll<HTMLInputElement>("input")].map((input) => input.value);
-        buttonNamed(dom.root, "Save").click();
+        const text = dom.document.body.textContent ?? "";
+        const inputs = [...dom.document.querySelectorAll<HTMLInputElement>("input")].map((input) => input.value);
+        buttonNamed(dom.document, "Save").click();
         for (let index = 0; index < 10; index += 1) await Promise.resolve();
         return { text, inputs, saved, closed };
       } finally {

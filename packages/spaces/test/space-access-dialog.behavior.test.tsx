@@ -39,6 +39,8 @@ const dialogs: { props: DialogProps; close: (saved: boolean) => void }[] = [];
 if (!isServer) {
   mock.module("@k2b/cloud/access/v2", () => ({
     openAccessDialog: (props: DialogProps) => new Promise<boolean>((close) => dialogs.push({ props, close })),
+    // The settings' key list comes from the same module; these tests never draw it.
+    ResourceApiKeys: () => null,
   }));
   mock.module("@/api/client", () => ({
     apiClient: {

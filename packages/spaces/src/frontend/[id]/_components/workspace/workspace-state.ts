@@ -1,5 +1,6 @@
+import { toAccessMember } from "@k2b/cloud/contracts";
 import type { RequestAuthority } from "@k2b/cloud/server";
-import { logger, weatherService } from "@k2b/cloud/services";
+import { logger } from "@k2b/cloud/services";
 import { dates as calendar, type DateContext } from "@k2b/stdlib";
 import { orderBoardColumns } from "@/board-columns";
 import {
@@ -22,12 +23,12 @@ import { spaceMessages } from "../../messages";
 import { type CalendarFilter, parseCalendarFilter } from "../calendar/filter";
 import { type CalendarRange, calendarItemsEnd, calendarWindow, isBlockLoadingCalendarView } from "../calendar/range";
 import { TASK_TRAY_SIZE, taskTrayFilters } from "../calendar/tray";
-import type { CalendarView, DayWeather } from "../calendar/types";
+import type { CalendarView } from "../calendar/types";
 import { boardFilter, defaultFilter, type FilterState, hasActiveFilters, parseFilterFromUrl } from "../filter/types";
-import { kanbanBucketFilter } from "../kanban/bucket-filter";
+import { KANBAN_PAGE_SIZE, kanbanBucketFilter } from "../kanban/bucket-filter";
 import type { KanbanBucketInitial } from "../kanban/types";
 import { isValidView, parseSpaceSettings, type SpaceUserSettings, type ViewType } from "../settings/SpaceSettingsStore";
-import type { CalendarTray, SpaceItemDetail, SpacesViewSnapshot, SpacesWorkspaceState } from "./workspace-types";
+import type { CalendarOverdue, CalendarTray, SpaceItemDetail, SpacesViewSnapshot, SpacesWorkspaceState } from "./workspace-types";
 
 type AuthUser = Pick<User, "id" | "roles">;
 
@@ -64,11 +65,8 @@ type RouteState = {
 };
 
 const LIST_PAGE_SIZE = 50;
-const KANBAN_PAGE_SIZE = 30;
 const CALENDAR_VIEWS: CalendarView[] = ["day", "week", "month", "year"];
 const COMMENT_PAGE_SIZE = 50;
-const WEATHER_FORECAST_DAYS = 7;
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 const resolveView = (url: URL, settings: SpaceUserSettings) => {
   const viewParam = url.searchParams.get("view") ?? undefined;
@@ -218,51 +216,48 @@ const loadKanbanBuckets = async (params: {
   const board = orderBoardColumns(params.space.columns, params.space.virtualColumns);
   const virtualKinds = new Set(params.space.virtualColumns.map((virtual) => virtual.kind));
 
-  const loadBucket = async (config: Omit<KanbanBucketInitial, "items" | "page" | "totalPages" | "total">): Promise<KanbanBucketInitial> => {
-    const list = (filter: FilterState, pageSize: number) =>
-      spacesService.item.listFiltered({
-        spaceId: params.spaceId,
-        filter: kanbanBucketFilter({ bucket: config, virtualKinds, filter, page: 1, pageSize }),
-        currentUserId: params.userId,
-        viewer: { kind: "user", id: params.userId },
-        dateConfig: params.dateConfig,
-      });
-    // A filtered column also reports its unfiltered size, so the count says what the filter hides.
-    const [result, unfiltered] = await Promise.all([
-      list(params.filter, KANBAN_PAGE_SIZE),
-      filtered ? list(defaultFilter, 1) : Promise.resolve(null),
-    ]);
+  const buckets: Omit<KanbanBucketInitial, "items" | "page" | "totalPages" | "total">[] = board.map((entry) =>
+    entry.kind === "column"
+      ? {
+          key: `column:${entry.column.id}`,
+          label: entry.column.name,
+          color: entry.column.color,
+          kind: "column",
+          columnId: entry.column.id,
+          isDone: entry.column.isDone,
+        }
+      : {
+          key: `virtual:${entry.kind}`,
+          label: entry.kind === "blocked" ? t.blockedColumn : t.overdueColumn,
+          color: null,
+          kind: entry.kind,
+          columnId: null,
+          isDone: false,
+        },
+  );
+  // Every column's first page in one batch, so the board costs the same few statements however many columns it has.
+  // A filtered column also reports its unfiltered size, so the count says what the filter hides.
+  const pages = await spacesService.item.listFilteredBatch({
+    spaceId: params.spaceId,
+    lists: buckets.map((bucket) => ({
+      filter: kanbanBucketFilter({ bucket, virtualKinds, filter: params.filter, page: 1, pageSize: KANBAN_PAGE_SIZE }),
+      ...(filtered ? { unfiltered: kanbanBucketFilter({ bucket, virtualKinds, filter: defaultFilter, page: 1, pageSize: 1 }) } : {}),
+    })),
+    currentUserId: params.userId,
+    viewer: { kind: "user", id: params.userId },
+    dateConfig: params.dateConfig,
+  });
+  return buckets.map((bucket, index) => {
+    const { result, unfilteredTotal } = pages[index]!;
     return {
-      ...config,
+      ...bucket,
       items: result.items,
       page: result.page,
       totalPages: result.totalPages,
       total: result.total,
-      ...(unfiltered ? { unfilteredTotal: unfiltered.total } : {}),
+      ...(unfilteredTotal === undefined ? {} : { unfilteredTotal }),
     };
-  };
-
-  return Promise.all(
-    board.map((entry) =>
-      entry.kind === "column"
-        ? loadBucket({
-            key: `column:${entry.column.id}`,
-            label: entry.column.name,
-            color: entry.column.color,
-            kind: "column",
-            columnId: entry.column.id,
-            isDone: entry.column.isDone,
-          })
-        : loadBucket({
-            key: `virtual:${entry.kind}`,
-            label: entry.kind === "blocked" ? t.blockedColumn : t.overdueColumn,
-            color: null,
-            kind: entry.kind,
-            columnId: null,
-            isDone: false,
-          }),
-    ),
-  );
+  });
 };
 
 const resolveCalendarRange = (params: {
@@ -289,44 +284,9 @@ const resolveCalendarRange = (params: {
   };
 };
 
-const readWeatherLocationCookie = (cookieHeader?: string) => {
-  const locationCookie = cookieHeader
-    ?.split(";")
-    .map((part) => part.trim())
-    .find((part) => part.startsWith(`${weatherService.location.cookie.name}=`))
-    ?.slice(weatherService.location.cookie.name.length + 1);
-  return weatherService.location.cookie.parse(locationCookie);
-};
-
 const resolveCalendarView = (view: CalendarView | null): CalendarView => (view && CALENDAR_VIEWS.includes(view) ? view : "month");
 
 const serializeRange = (range: { from: Date; to: Date }): CalendarRange => ({ from: range.from.toISOString(), to: range.to.toISOString() });
-
-const overlapsWeatherForecast = (from: Date, to: Date, now = new Date()) => {
-  const forecastFrom = new Date(now);
-  forecastFrom.setUTCHours(0, 0, 0, 0);
-  const forecastTo = new Date(forecastFrom.getTime() + WEATHER_FORECAST_DAYS * DAY_MS);
-  return from < forecastTo && to > forecastFrom;
-};
-
-const loadCalendarWeather = async (params: { cookieHeader?: string; from: Date; to: Date }): Promise<Record<string, DayWeather>> => {
-  // Brightsky only returns the next seven days; remote ranges must not pay for external I/O they cannot display.
-  if (!overlapsWeatherForecast(params.from, params.to)) return {};
-
-  const location = readWeatherLocationCookie(params.cookieHeader);
-  const weatherData = await weatherService.forecast.get({ lat: location?.lat, lon: location?.lon });
-  const weather: Record<string, DayWeather> = {};
-  if (!weatherData?.daily) return weather;
-
-  for (const day of weatherData.daily) {
-    weather[day.date] = {
-      tempMin: day.tempMin,
-      tempMax: day.tempMax,
-      icon: weatherService.ui.getTablerIcon(day.icon),
-    };
-  }
-  return weather;
-};
 
 /** The tray below the day view: the first overdue tasks and the first undated tasks of the reader, with their totals. */
 const loadCalendarTray = async (params: {
@@ -337,28 +297,31 @@ const loadCalendarTray = async (params: {
 }): Promise<CalendarTray | null> => {
   const queries = taskTrayFilters(params.filter);
   if (!queries) return null;
-  const load = async (query: FilterState | null) => {
-    if (!query) return { items: [], total: 0 };
-    const { items, total } = await spacesService.item.listFiltered({
-      spaceId: params.spaceId,
-      filter: { ...toListFilter(query), pageSize: TASK_TRAY_SIZE },
-      currentUserId: params.userId,
-      viewer: { kind: "user", id: params.userId },
-      dateConfig: params.dateConfig,
-    });
-    return { items, total };
+  // Both lists in one batch: one count, one page read and one hydration for the tray's rows together.
+  const chosen = [queries.overdue, queries.undated].flatMap((query) => (query ? [query] : []));
+  const pages = await spacesService.item.listFilteredBatch({
+    spaceId: params.spaceId,
+    lists: chosen.map((query) => ({ filter: { ...toListFilter(query), pageSize: TASK_TRAY_SIZE } })),
+    currentUserId: params.userId,
+    viewer: { kind: "user", id: params.userId },
+    dateConfig: params.dateConfig,
+  });
+  const read = (query: FilterState | null) => {
+    const page = query ? pages[chosen.indexOf(query)]?.result : undefined;
+    return page ? { items: page.items, total: page.total } : { items: [], total: 0 };
   };
-  const [overdue, undated] = await Promise.all([load(queries.overdue), load(queries.undated)]);
-  return { overdue, undated };
+  return { overdue: read(queries.overdue), undated: read(queries.undated) };
 };
 
 const projectCalendarTray = async (tray: CalendarTray | null): Promise<CalendarTray | null> => {
   if (!tray) return null;
-  const [overdue, undated] = await Promise.all([
-    spacesPublicResources.projectItems(tray.overdue.items),
-    spacesPublicResources.projectItems(tray.undated.items),
-  ]);
-  return { overdue: { ...tray.overdue, items: overdue }, undated: { ...tray.undated, items: undated } };
+  // Both lists in one projection, as they were read in one batch.
+  const items = await spacesPublicResources.projectItems([...tray.overdue.items, ...tray.undated.items]);
+  const split = tray.overdue.items.length;
+  return {
+    overdue: { ...tray.overdue, items: items.slice(0, split) },
+    undated: { ...tray.undated, items: items.slice(split) },
+  };
 };
 
 const loadCalendarState = async (params: {
@@ -369,7 +332,6 @@ const loadCalendarState = async (params: {
   spaceId: string;
   user: AuthUser;
   dateConfig?: DateContext;
-  cookieHeader?: string;
   calendarRange?: CalendarRange;
   includeTray?: boolean;
 }): Promise<{
@@ -377,8 +339,8 @@ const loadCalendarState = async (params: {
   calendarDate: Date;
   calendarRange: { from: Date; to: Date };
   calendarItems: CalendarItem[];
-  calendarWeather: Record<string, DayWeather>;
   calendarTray: CalendarTray | null;
+  calendarOverdue: CalendarOverdue | null;
 }> => {
   const calendarView = resolveCalendarView(params.calendarViewParam);
   const calendarDate = calendar.parseCalendarDate(params.calendarDateParam, params.dateConfig);
@@ -389,13 +351,20 @@ const loadCalendarState = async (params: {
     calendarRange: params.calendarRange,
   });
   if (params.currentView !== "calendar") {
-    return { calendarView, calendarDate, calendarRange, calendarItems: [], calendarWeather: {}, calendarTray: null };
+    return {
+      calendarView,
+      calendarDate,
+      calendarRange,
+      calendarItems: [],
+      calendarTray: null,
+      calendarOverdue: null,
+    };
   }
 
   const { from, to } = calendarRange;
   // The night after the last day belongs to it, so the day and week views also need what lies there until 06:00.
   const itemsTo = isBlockLoadingCalendarView(calendarView) ? new Date(calendarItemsEnd(to.toISOString(), params.dateConfig)) : to;
-  const [accessibleItems, calendarWeather, calendarTray] = await Promise.all([
+  const [accessibleItems, calendarTray, calendarOverdue] = await Promise.all([
     spacesService.item.calendar.list({
       subject: { type: "user", userId: params.user.id },
       spaceId: params.spaceId,
@@ -407,10 +376,25 @@ const loadCalendarState = async (params: {
       from: from.toISOString(),
       to: itemsTo.toISOString(),
       dateConfig: params.dateConfig,
+      // the month and the week draw what was done in their days too, struck through (mockup v7)
+      includeCompleted: calendarView === "month" || calendarView === "week",
     }),
-    loadCalendarWeather({ cookieHeader: params.cookieHeader, from, to }),
     calendarView === "day" && params.includeTray !== false
       ? loadCalendarTray({ spaceId: params.spaceId, filter: params.calendarFilter, userId: params.user.id, dateConfig: params.dateConfig })
+      : Promise.resolve(null),
+    // The month and the week name what is overdue above their days, as the tray does below the day; it comes with the
+    // snapshot of the days, like the tray, so weeks loaded while scrolling leave it out.
+    (calendarView === "month" || calendarView === "week") && params.includeTray !== false
+      ? spacesService.item.calendar.overdue({
+          subject: { type: "user", userId: params.user.id },
+          spaceId: params.spaceId,
+          type: params.calendarFilter.type,
+          assignedTo: params.calendarFilter.assignedTo,
+          priorities: params.calendarFilter.priorities,
+          columnIds: params.calendarFilter.columnIds,
+          tagIds: params.calendarFilter.tagIds,
+          dateConfig: params.dateConfig,
+        })
       : Promise.resolve(null),
   ]);
 
@@ -419,8 +403,8 @@ const loadCalendarState = async (params: {
     calendarDate,
     calendarRange,
     calendarItems: accessibleItems,
-    calendarWeather,
     calendarTray,
+    calendarOverdue,
   };
 };
 
@@ -640,7 +624,6 @@ const loadWorkspaceData = async (params: {
       spaceId: params.request.spaceId,
       user: params.request.user,
       dateConfig: params.request.dateConfig,
-      cookieHeader: params.request.cookieHeader,
     }),
   ]);
 
@@ -764,8 +747,8 @@ const toViewSnapshot = async (params: {
     filter: params.publicCalendarFilter,
     range: serializeRange(params.calendarState.calendarRange),
     items: await spacesPublicResources.projectCalendarItems(params.calendarState.calendarItems),
-    weather: params.calendarState.calendarWeather,
     tray: await projectCalendarTray(params.calendarState.calendarTray),
+    ...(params.calendarState.calendarOverdue ? { overdue: params.calendarState.calendarOverdue } : {}),
   };
 };
 
@@ -800,7 +783,6 @@ export const loadSpacesViewSnapshot = async (
       spaceId: params.spaceId,
       user: params.user,
       dateConfig: params.dateConfig,
-      cookieHeader: params.cookieHeader,
       calendarRange: params.calendarRange,
       includeTray: params.includeTray,
     }),
@@ -912,7 +894,8 @@ export const loadSpacesWorkspaceState = async (params: WorkspaceRequest): Promis
     loadEventCursor(params.spaceId),
     spacesService.space.permission.member({ spaceId: params.spaceId, subject: { type: "user", userId: params.user.id } }),
   ]);
-  const snapshotDay = calendar.formatDateKey(new Date(), params.dateConfig);
+  const snapshotTime = new Date();
+  const snapshotDay = calendar.formatDateKey(snapshotTime, params.dateConfig);
   const context = await loadWorkspaceContext(params, authorized.value);
   if (!context.ok) return context.error;
   const { route, space, publicSpace, permissions, calendarFilter, publicCalendarFilter, columnIds } = context.value;
@@ -936,13 +919,18 @@ export const loadSpacesWorkspaceState = async (params: WorkspaceRequest): Promis
     authorizationHeader: params.authorizationHeader,
     authority: params.authority,
   });
-  const [publicItemsResult, publicKanbanBuckets, publicCalendarItems, publicCalendarTray, publicWormholes] = await Promise.all([
-    spacesPublicResources.projectItemListResult(itemsResult, route.filter.groupBy),
-    projectKanbanBuckets(kanbanBuckets, columnIds),
-    spacesPublicResources.projectCalendarItems(calendarState.calendarItems),
-    projectCalendarTray(calendarState.calendarTray),
-    spacesPublicResources.projectWormholes(wormholes),
-  ]);
+  const [publicItemsResult, publicKanbanBuckets, publicCalendarItems, publicCalendarTray, publicWormholes, accessMembers] =
+    await Promise.all([
+      spacesPublicResources.projectItemListResult(itemsResult, route.filter.groupBy),
+      projectKanbanBuckets(kanbanBuckets, columnIds),
+      spacesPublicResources.projectCalendarItems(calendarState.calendarItems),
+      projectCalendarTray(calendarState.calendarTray),
+      spacesPublicResources.projectWormholes(wormholes),
+      // The open item shows who has access to the space; its first picture carries the list instead of loading it.
+      selectedItemDetail && memberPermission !== "none"
+        ? spacesService.access.list({ spaceId: params.spaceId }).then((entries) => entries.items.map(toAccessMember))
+        : Promise.resolve(null),
+    ]);
 
   return {
     kind: "ok",
@@ -959,6 +947,7 @@ export const loadSpacesWorkspaceState = async (params: WorkspaceRequest): Promis
     icalBaseUrl: `${route.url.protocol}//${route.url.host}`,
     eventCursor,
     snapshotDay,
+    snapshotAt: snapshotTime.toISOString(),
     itemsResult: publicItemsResult,
     kanbanBuckets: publicKanbanBuckets,
     calendarView: calendarState.calendarView,
@@ -966,9 +955,11 @@ export const loadSpacesWorkspaceState = async (params: WorkspaceRequest): Promis
     calendarFilter: publicCalendarFilter,
     calendarRange: serializeRange(calendarState.calendarRange),
     calendarItems: publicCalendarItems,
-    calendarWeather: calendarState.calendarWeather,
     calendarTray: publicCalendarTray,
+    // only the month and the week carry it, so the other views' first HTML stays as it was
+    ...(calendarState.calendarOverdue ? { calendarOverdue: calendarState.calendarOverdue } : {}),
     selectedItemDetail,
+    accessMembers,
     wormholes: publicWormholes,
   };
 };
