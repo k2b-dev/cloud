@@ -1,4 +1,3 @@
-import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import { createSignal, For, Show } from "solid-js";
 import type { AssistantQueueEntry, AssistantQueueProps } from "../AssistantQueue";
@@ -25,8 +24,7 @@ export default function AssistantQueueBoxV2(props: Omit<AssistantQueueProps, "la
   const origin = (entry: AssistantQueueEntry): string | null => {
     if (entry.authorIsViewer) return null;
     const source = entry.origin;
-    if (source.kind === "wakeup")
-      return `${source.name} ${dates.formatTime(source.scheduledAt, { locale: locale(), timeZone: props.timeZone ?? "UTC" })}`;
+    if (source.kind === "wakeup") return t().fromWakeup({ name: source.name });
     if (source.kind === "automation") return source.named === false ? t().fromUnnamedAutomation : t().fromAutomation({ name: source.name });
     return source.kind === "chat" ? t().fromChat({ name: source.name }) : source.name;
   };
@@ -65,9 +63,7 @@ export default function AssistantQueueBoxV2(props: Omit<AssistantQueueProps, "la
             <button type="button" class="gq-btn gq-ghost" aria-expanded={open()} aria-controls={listId} onClick={() => setOpen(!open())}>
               {open() ? t().showLess : props.entries.length > 1 ? t().showAllCount({ count: props.entries.length }) : t().showAllShort}
             </button>
-            <Show when={!open()}>
-              <Send entry={next()} />
-            </Show>
+            <Send entry={next()} />
           </div>
           <Show when={!open() && failure(next())}>{(words) => <p class="gq-bad">{words()}</p>}</Show>
           <Show when={open()}>

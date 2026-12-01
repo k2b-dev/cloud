@@ -1122,7 +1122,9 @@ describe("Assistant on v2", () => {
           "Belege der Woche zählen",
         ]);
         expect(await queue.getByRole("button", { name: "Entfernen" }).count()).toBe(2);
-        expect(await queue.getByRole("button", { name: "Jetzt senden" }).count()).toBe(2);
+        // The head keeps sending the next one, as in the mockup; every entry has its own.
+        expect(await queue.locator(".gq-list").getByRole("button", { name: "Jetzt senden" }).count()).toBe(2);
+        expect(await queue.locator(".gq-item__text > small").allTextContents()).toEqual(["Wecker „Belege der Woche zählen“"]);
         expect(await queue.getByRole("button", { name: "Bearbeiten" }).count()).toBe(1);
         await queue.getByText("Der Reihe nach.").waitFor();
         await shoot(page, `${view.name}-chat-busy-queue`);

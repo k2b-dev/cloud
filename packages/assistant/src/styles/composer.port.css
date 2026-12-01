@@ -99,6 +99,10 @@
 }
 
 /* ── the queued messages (`.queue`): a box between the plan and the field ── */
+/* under the plan, 8 px apart, as the mockup's stack above the field */
+* + .gq {
+  margin-top: 8px;
+}
 .gq {
   border: 1px solid var(--k2-line);
   border-radius: 12px;
