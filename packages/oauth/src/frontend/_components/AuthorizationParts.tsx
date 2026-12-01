@@ -10,7 +10,7 @@ const useMessages = () => {
 };
 
 /** The sign of each scope, as the client editor shows it. */
-const scopeIcons: Record<string, string> = {
+export const scopeIcons: Record<string, string> = {
   openid: "fingerprint",
   profile: "id-badge-2",
   email: "mail",

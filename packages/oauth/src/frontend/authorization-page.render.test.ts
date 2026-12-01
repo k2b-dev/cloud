@@ -44,7 +44,16 @@ const text = (html: string) => {
 const count = (html: string, pattern: RegExp) => html.match(pattern)?.length ?? 0;
 
 const title = (html: string) => /<title>([^<]*)<\/title>/.exec(html)?.[1];
-const heading = (html: string) => /<h1 class="k2-record-name"[^>]*>([^<]*)<\/h1>/.exec(html)?.[1];
+/** The page's one heading in words, a workspace's head or an Empfang task's. */
+const heading = (html: string) =>
+  /<h1\b[^>]*>([\s\S]*?)<\/h1>/
+    .exec(html)?.[1]
+    ?.replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** The decisions and the error stand in the Empfang frame (cloud-dev/core-besucherseiten-v2, 17 to 19). */
+const reception = new Set<AuthorizationState>(["consent", "consentCli", "consentReauthenticate", "error"]);
 
 /** The address of the first link whose words contain `words`. */
 const linkTo = (html: string, words: string) => {
@@ -79,7 +88,13 @@ describe("OAuth authorization pages", () => {
         const context = `${state} ${locale}`;
         expect(html, context).toContain(`<html lang="${locale}"`);
         expect(count(html, /<main\b/g), context).toBe(1);
-        expect(html, context).toContain('data-k2-part="Workspace"');
+        const part = reception.has(state) ? "data-reception=" : 'data-k2-part="Workspace"';
+        expect(html, context).toContain(part);
+        // in the Empfang the plate always carries the installation: its logo and its name from `app.name`
+        if (reception.has(state)) {
+          expect(html, context).toContain('<img class="minimal-reception-logo" src="/branding/logo"');
+          expect(html, context).toContain('<p class="minimal-reception-house">Werkstatt Cloud</p>');
+        }
         // the head names the task: the page's one heading
         expect(count(html, /<h1\b/g), context).toBe(1);
         expect(heading(html), context).toBeString();
@@ -89,7 +104,7 @@ describe("OAuth authorization pages", () => {
         expect(count(html, /<nav\b/g), context).toBe(1);
         // the page itself holds no v1 card or control
         const main = /<main\b[\s\S]*<\/main>/.exec(html)?.[0] ?? "";
-        expect(main, context).toContain('data-k2-part="Workspace"');
+        expect(main, context).toContain(part);
         expect(main, context).not.toMatch(/standalone-card|k2b-button|k2b-notice/);
       }
     }
@@ -144,21 +159,33 @@ describe("OAuth authorization pages", () => {
     const html = await renderAuthorizationState("consent", "de");
     const consent = text(html);
     expect(html).toContain("<title>Anwendung autorisieren");
-    // the head names the asking application once, with its mark and that nobody checked it
-    expect(heading(html)).toBe(sample.dynamic.name);
-    expect(consent.split(sample.dynamic.name)).toHaveLength(2);
-    expect(consent).toMatch(new RegExp(`^ ${sample.dynamic.name} Nicht geprüft Angeforderter Zugriff`));
-    // one block: what it asks for, then the decision with its account; the technical facts close the card, quiet
-    expect(consent.indexOf("Ada Renz in dieser Cloud angemeldet")).toBeGreaterThan(consent.indexOf("Angeforderter Zugriff"));
-    expect(consent.indexOf("Ada Renz in dieser Cloud angemeldet")).toBeLessThan(consent.indexOf("Ablehnen"));
-    expect(consent.indexOf("Technische Angaben")).toBeGreaterThan(consent.indexOf("Zugriff erlauben"));
+    // the heading says who wants what and that nobody checked it; the sentence names where it returns to
+    expect(heading(html)).toBe(`${sample.dynamic.name} möchte auf dein Konto zugreifen Nicht geprüft`);
+    expect(consent).toContain("Die Anwendung kehrt danach zurück zu notizen.werkstatt.example .");
+    // the warning, what it may do, the account, then the decision; the technical facts follow, folded
+    const order = [
+      "Diese Anwendung hat sich selbst angemeldet.",
+      `Das darf ${sample.dynamic.name}`,
+      "Für dein Konto verfügbare Änderungen ausführen",
+      `Deine Rechte in der Cloud gelten weiter: ${sample.dynamic.name} sieht nie mehr als du.`,
+      "Ada Renz · angemeldet als ada",
+      "Zugriff erlauben",
+      "Ablehnen",
+      "Technische Angaben",
+    ].map((words) => consent.indexOf(words));
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(consent).toContain(`Client-ID ${sample.dynamic.clientId}`);
     expect(consent).toContain("Rückkehr zu notizen.werkstatt.example");
     expect(consent).toContain("Ressource https://cloud.werkstatt.example/api/mcp/v1");
-    expect(consent).toContain(`Client-ID ${sample.dynamic.clientId}`);
-    expect(consent).toContain("Für dein Konto verfügbare Änderungen ausführen");
-    expect(consent).toContain("nicht verifiziert");
+    expect(html).toContain('<details class="ov-tech">');
     expect(html).toContain('<form id="oauth-decision" method="post" action="/oauth/consent"');
-    expect(consent).toMatch(/Ablehnen .*Zugriff erlauben/);
+    // both answers send the decision form: Allow, the primary, then the quiet Deny under it
+    const [allow, deny, ...more] = submitButtons(html, "oauth-decision");
+    expect(more).toEqual([]);
+    expect(allow).toContain('value="approve"');
+    expect(allow).toContain('data-variant="primary"');
+    expect(deny).toContain('value="deny"');
   });
 
   test("a sign-in older than 10 minutes swaps Allow for Confirm identity that returns to the same page", async () => {
@@ -180,7 +207,9 @@ describe("OAuth authorization pages", () => {
         const target = new URL(linkTo(html, button)!, "https://cloud.test");
         expect(target.pathname, context).toBe("/auth/login");
         expect(target.searchParams.get("redirectTo"), context).toBe(returnTo);
-        expect(body, context).toMatch(new RegExp(`${locale === "en" ? "Deny" : "Ablehnen"} .*${button}`));
+        // the device page keeps Deny before its primary; the consent page puts the quiet Deny under it
+        const deny = locale === "en" ? "Deny" : "Ablehnen";
+        expect(body, context).toMatch(new RegExp(state === "consentReauthenticate" ? `${button} .*${deny}` : `${deny} .*${button}`));
       }
     }
     // The device form also sends the code, so a sign-in that aged while the page was open returns here.
