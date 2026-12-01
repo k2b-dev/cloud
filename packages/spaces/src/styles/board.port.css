@@ -254,6 +254,15 @@ body.k2b-ui > .sp-kc[aria-hidden="true"] {
   .spaces-kanban-card-people > :is([data-k2-part="Avatar.Stack"], .spaces-kanban-card-nobody) {
   opacity: 1;
 }
+/* Touch cards always show their people. Claim and release live in the opened task's phone footer. */
+@media (hover: none), (pointer: coarse) {
+  .sp-kc .sp-claim {
+    display: none;
+  }
+  .sp-kc:has(.sp-claim) .spaces-kanban-card-people > :is([data-k2-part="Avatar.Stack"], .spaces-kanban-card-nobody) {
+    opacity: 1;
+  }
+}
 /* The card's link spans the whole card through its ::after, which also carries the focus ring. */
 .sp-klink {
   display: block;

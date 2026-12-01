@@ -622,22 +622,20 @@ describePart("board", "Spaces Kanban board in a browser", () => {
     ["phone", phone],
     ["tablet", tablet],
   ] as const) {
-    test(`${name}: the claim stays visible, the grip shows with the card's focus, both with larger hit areas, and text still opens the item`, async () => {
+    test(`${name}: claims stay in the detail, the grip shows on focus, and text still opens the item`, async () => {
       const page = await open(view, { locale: "en" });
       try {
-        // at rest a finger sees the claim; the grip waits for the pointer or the focus (design QA 01.12.), since holding
-        // the card itself lifts it
+        // A finger sees the people; claiming happens in the detail. Holding the card itself lifts it.
         const rest = await cardControls(page, "Ask the bakery about a stand");
-        expect([rest.grip.opacity, rest.claim.opacity]).toEqual([0, 1]);
+        expect(rest.grip.opacity).toBe(0);
+        expect(rest.claim.box.width).toBe(0);
         await page.locator('[data-item-id="Item02"]').focus();
         await settled(page);
         const state = await cardControls(page, "Ask the bakery about a stand");
-        expect([state.grip.opacity, state.claim.opacity]).toEqual([1, 1]);
+        expect(state.grip.opacity).toBe(1);
+        expect(state.claim.box.width).toBe(0);
         expectGripBox(state);
         expectHitArea(state.grip);
-        expectClaimBox(state);
-        // a finger gets 44 px around the small button
-        expectHitArea(state.claim);
         expect(state.textEndHit).toBe(true);
         // A finger that lands just below the grip, as for a long-press, must not claim the task for everyone.
         const claims: string[] = [];
@@ -2626,10 +2624,42 @@ const cardBoxes = (page: Page) =>
 
 // Two title lines, readable facts that may wrap, and people clear of the overlay claim. Reactions stay in the detail.
 describePart("cards", "Spaces Kanban cards", () => {
+  for (const ownClaim of [false, true])
+    test(`390 touch: ${ownClaim ? "release" : "claim"} stays in the detail while card people stay visible`, async () => {
+      const scenario = reactionScenario();
+      if (ownClaim)
+        scenario.buckets![0]!.items[1]!.claim = {
+          id: "55555555-5555-4555-8555-555555555555",
+          actor: { kind: "user", id: me.id },
+          displayName: me.displayName,
+          avatarHash: null,
+          claimedAt: reactionNow,
+        };
+      const page = await open(phone, scenario);
+      try {
+        expect(await page.evaluate(() => matchMedia("(hover: none)").matches && matchMedia("(pointer: coarse)").matches)).toBe(true);
+        for (const id of ["React01", "React02", "ReactFull"]) {
+          const card = reactionCard(page, id);
+          await settled(page);
+          const people = await card.locator("[data-spaces-kanban-card-people]").evaluate((slot) => {
+            const person = slot.firstElementChild!;
+            return { opacity: getComputedStyle(person).opacity, visible: person.checkVisibility() };
+          });
+          expect(people).toEqual({ opacity: "1", visible: true });
+          const action = card.locator("[data-spaces-claim-action] button");
+          expect(await action.isVisible()).toBe(false);
+          await action.focus();
+          expect(await action.evaluate((button) => button === document.activeElement)).toBe(false);
+        }
+      } finally {
+        await page.context().close();
+      }
+    }, 30_000);
+
   // Measured in the approved mockup's live frame, ?only=kanban, at 1440: 87 px card,
   // 36 px title, 8 px gap, 22 px meta line; faces start at y=56 and end 13 px from the edge.
   for (const width of [1440, 390]) {
-    for (const reveal of ["hover", "focus"] as const)
+    for (const reveal of width === 1440 ? (["hover", "focus"] as const) : [])
       test(`${width}: ${reveal} swaps faces for the claim without collisions or moving text`, async () => {
         const page = await open({ width, height: 900, touch: width === 390 }, reactionScenario());
         try {
