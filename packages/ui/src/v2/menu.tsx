@@ -33,6 +33,10 @@ export type MenuItem = {
   label: string;
   /** A Tabler icon name without the `ti-` prefix. */
   icon?: string;
+  /** A quiet decorative Tabler icon after the words and metadata. */
+  endIcon?: string;
+  /** Extra words for assistive technology when `endIcon` carries meaning; appended to the entry's name. */
+  iconLabel?: string;
   /**
    * The data colour of the thing the entry stands for, such as an area or a calendar: a dot before its words where
    * the entry has no icon, else its icon in that colour (a hex colour kept at 3:1 on the menu, light and dark). It goes
@@ -361,6 +365,16 @@ export const EntryFace = (props: { item: MenuItem; lead: boolean; end?: JSX.Elem
           <span class="k2-mi-meta" data-set={props.item.current ? "" : undefined}>
             {meta()}
           </span>
+        )}
+      </Show>
+      <Show when={props.item.endIcon}>
+        {(name) => (
+          <>
+            <Show when={props.item.iconLabel}>{(label) => <span class="k2-hidden-text">{`, ${label()}`}</span>}</Show>
+            <span data-end="">
+              <Icon name={name()} />
+            </span>
+          </>
         )}
       </Show>
       {props.end}

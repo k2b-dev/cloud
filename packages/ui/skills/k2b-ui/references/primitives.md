@@ -763,6 +763,9 @@ coarse pointer, chips and the add button stay visibly 36 px high, with
 
 ### EmojiPicker
 
+`Reactions` loads the picker module and its data only after the first open of
+“+”. Loading and retry states keep the panel in place while they arrive.
+
 `EmojiPicker onPick` is a labelled search and an emoji grid for a v2
 `Popover` or `Dialog`. Mount it only while open: it loads the shared emoji
 data then, with visible loading, no matches, and failure with retry. Search
@@ -1032,7 +1035,7 @@ height and line. Only the shown words are there for assistive technology.
 - Counts of `Nav` and `Tabs`: a number is written in the page's language and
   in full (12.345 in German, 12,345 in English), never cut to "9.999+"; words
   you give (`"99+"`, `"+8"`) stay as they are.
-- `Tabs`: `label`, `items: { label, icon?, count?, href?, onClick?,
+- `Tabs`: `label`, `items: { label, icon?, count?, endIcon?, iconLabel?, href?, onClick?,
   current?, menu? }[]`. In a head `Bar start` they share the bar with actions; as a `Pane`
   head they are their own 44 px bar. `menu` takes the entries of a `Menu`:
   the tab ("Weitere +8") opens the views that have no tab of their own; it
@@ -1044,7 +1047,11 @@ height and line. Only the shown words are there for assistive technology.
   room; only without room even for it does the menu tab stand for it, marked
   as open. A tab that holds the focus and hides hands it to the menu tab,
   and a "Mehr" that goes hands it to the last tab. Known: while tabs hide, a
-  gap of less than one tab may stand before the menu tab.
+  gap of less than one tab may stand before the menu tab. For a tab that leads
+  to another page, use `endIcon: "arrow-up-right", iconLabel: "opens another page"`:
+  a symbol in the label's colour after the label and count, also in its menu entry; without
+  `iconLabel` it is decorative. The app supplies the words in its language;
+  `icon` keeps its leading place and `href` alone adds nothing.
 - `StatusRow`: `lead` (the one statement, "7 ungelesen"; cut with "…"
   first where it does not fit, its whole words as a hint on hover),
   `status` (`ok`, `warn`, `bad`: the sign of the state before the lead in
@@ -1087,6 +1094,7 @@ height and line. Only the shown words are there for assistive technology.
   and on the phone it gives way there too while the chip stays.
 - `Steps`: `label`, `items: { label, meta?, state: "done" | "now" | "next"
   }[]`; a way of a few steps, such as a delivery's way inside its `Group`.
+  Measures and picture: [Steps in the look](look.md#steps-a-things-way).
 - `Notice`: `tone` `note`, `ai`, `bad`, `warn`; `title`, `meta`, `icon`,
   `actions` (≤ 2 text buttons; `disabled` on one that cannot be taken
   now, and the sentence says why), `primary` (the one thing to do, such as
