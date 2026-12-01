@@ -225,6 +225,13 @@ describe("the public pages of Grids on v2", () => {
                 return matches;
               }),
             ).toBe(true);
+            if (view.width === 390) {
+              const phoneInput = await required.evaluate((input) => ({
+                height: input.closest('[data-k2-part="Input"]')?.getBoundingClientRect().height,
+                fontSize: Number.parseFloat(getComputedStyle(input).fontSize),
+              }));
+              expect(phoneInput).toEqual({ height: 44, fontSize: 16 });
+            }
           }
           // a link that no longer works offers no download and no form
           if (name.endsWith("-gone")) expect(await tab.locator("a[href*='/download'], form").count()).toBe(0);
