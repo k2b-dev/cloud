@@ -12,7 +12,7 @@ const root = mkdtempSync(resolve(tmpdir(), "k2-v2-server-markup-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { Pane, Tiles, Workspace } = await import("./layout");
-const { Input } = await import("./controls");
+const { Field, Input, Select } = await import("./controls");
 const { List, Row, Table, Text } = await import("./content");
 const { Empty } = await import("./states");
 const { Heat } = await import("./heat");
@@ -96,6 +96,27 @@ test("a table with a phone form sends both forms from the server, so the first p
   const phone = markup.slice(markup.indexOf('class="k2-table-phone"'));
   expect(markup).toContain('class="k2-table-scroll"');
   expect(phone.match(/data-k2-part="Row"/g)?.length).toBe(2);
+});
+
+test("a select sends its named trigger and its form input from the server, and none of the list's behaviour", () => {
+  const markup = renderToString(() =>
+    createComponent(Field, {
+      label: "Kunde",
+      name: "kunde",
+      required: true,
+      get children() {
+        return createComponent(Select, { options: ["Anna", { value: "ben", label: "Ben Kraus" }], value: "ben" });
+      },
+    }),
+  );
+  const label = /<span class="k2-field-label" id="([^"]+)"/.exec(markup)?.[1];
+  expect(markup).toMatch(new RegExp(`<button[^>]*data-k2-part="Select"[^>]*aria-labelledby="${label}"`));
+  expect(markup).toMatch(/role="combobox"[^>]*aria-haspopup="listbox"[^>]*aria-expanded="false"/);
+  expect(markup).toContain(">Ben Kraus<");
+  expect(markup).toMatch(/<input[^>]*data-slot="select-form-input"[^>]*name="kunde"[^>]*value="ben"[^>]*required/);
+  // the list and core's ids come with the behaviour, when someone reaches for the select
+  expect(markup).not.toContain("ui-sdk-");
+  expect(markup).not.toContain('data-slot="select-content"');
 });
 
 test("a multi-line field sends its value as the text of its textarea, leading blank lines too", () => {
