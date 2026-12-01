@@ -158,7 +158,9 @@ describe("OAuth authorization pages in a browser", () => {
         for (const locale of ["de", "en"] as const) {
           const { context, tab, errors } = await open(state, locale, width);
           try {
-            const layout = await measureV2Layout(tab, { root: "[data-k2-workspace]" });
+            // a workspace's page, or the task in the Empfang column (whose plate is the frame's)
+            const root = (await tab.locator("[data-k2-workspace]").count()) ? "[data-k2-workspace]" : ".minimal-reception-task";
+            const layout = await measureV2Layout(tab, { root });
             const name = `${state} ${locale} at ${width} px`;
             expect({ name, problems: layout.problems }).toEqual({ name, problems: [] });
             expect(await tab.evaluate(() => document.documentElement.scrollWidth), name).toBeLessThanOrEqual(width);
@@ -206,7 +208,6 @@ describe("OAuth authorization pages in a browser", () => {
       for (const [state, locale] of [
         ["confirm", "en"],
         ["confirm", "de"],
-        ["consent", "de"],
       ] as const) {
         const { context, tab } = await open(state, locale, width);
         try {
@@ -228,7 +229,7 @@ describe("OAuth authorization pages in a browser", () => {
     }, 60_000);
 
     test(`Confirm identity takes Allow's place in the same row, also in German, at ${width} px`, async () => {
-      for (const state of ["confirmReauthenticate", "consentReauthenticate"] as const) {
+      for (const state of ["confirmReauthenticate"] as const) {
         for (const locale of ["en", "de"] as const) {
           const { context, tab } = await open(state, locale, width);
           try {
@@ -249,8 +250,43 @@ describe("OAuth authorization pages in a browser", () => {
       }
     }, 60_000);
 
+    test(`on the consent page the primary takes the column's width and the quiet Deny stands under it, in reading and focus order, at ${width} px`, async () => {
+      for (const [state, primary] of [
+        ["consent", "approve"],
+        ["consentReauthenticate", "confirm"],
+      ] as const) {
+        for (const locale of ["en", "de"] as const) {
+          const { context, tab } = await open(state, locale, width);
+          try {
+            const row = await decision(tab);
+            const name = `${state} ${locale} at ${width} px`;
+            expect(
+              row.map((control) => control.name),
+              name,
+            ).toEqual([primary, "deny"]);
+            expect(row[1]!.top, name).toBeGreaterThan(row[0]!.top);
+            for (const control of row) expect(control.fits, name).toBe(true);
+            const column = await tab.evaluate(() => {
+              const box = document.querySelector(".minimal-reception-col")!.getBoundingClientRect();
+              const first = document.querySelector<HTMLElement>(".ov-action > *")!.getBoundingClientRect();
+              return { left: box.left, right: box.right, view: document.documentElement.clientWidth, primary: [first.left, first.right] };
+            });
+            expect(column.primary, name).toEqual([column.left, column.right]);
+            // the Empfang column: a share's 480 px, centred; on the phone its 16 px edges
+            if (width >= 768) {
+              expect(column.right - column.left, name).toBe(480);
+              expect(Math.abs(column.left - (column.view - column.right)), name).toBeLessThanOrEqual(1);
+            } else expect([column.left, column.view - column.right], name).toEqual([16, 16]);
+            expect(await focusOrder(tab), name).toEqual([primary, "deny"]);
+          } finally {
+            await context.close();
+          }
+        }
+      }
+    }, 60_000);
+
     test(`a decision stands in a column of 560 px on the page background, on the phone across the whole width (the measure starts at 768 px), at ${width} px`, async () => {
-      for (const state of ["consent", "confirm", "entry", "logout"] as const) {
+      for (const state of ["confirm", "entry", "logout"] as const) {
         const { context, tab } = await open(state, "de", width);
         try {
           const page = await tab.evaluate(() => {

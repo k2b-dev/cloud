@@ -26,15 +26,18 @@ import {
   cloudCalendarHref,
   defaultSelection,
   extendRange,
+  hasDetail,
   itemInRange,
   itemKey,
+  itemRange,
   mergeItems,
   nextBlock,
   normalizeSelection,
+  readWindow,
   requestBatches,
   requestRanges,
   SEVERITY,
-  type SourcedCalendarItem,
+  type ShownCalendarItem,
   shiftDateKey,
   splitCalendarKey,
   toCalendarEvent,
@@ -48,7 +51,7 @@ export type CloudCalendarProps = {
   /** `null` when Cloud could not ask the apps which calendars they offer. */
   sources: CalendarSourceView[] | null;
   range: CalendarRange;
-  items: SourcedCalendarItem[];
+  items: ShownCalendarItem[];
   reads: CalendarSourceRead[];
   /** Today in the person's date settings, as the server saw it. */
   today: string;
@@ -100,10 +103,13 @@ export default function CloudCalendar(props: CloudCalendarProps) {
   // ---------------------------------------------------------------- reading
   const controller = new AbortController();
   onCleanup(() => controller.abort());
-  const setStates = (states: ReadonlyMap<string, CalendarSourceRead>) =>
+  const setStates = (states: ReadonlyMap<string, CalendarSourceRead>, onlyWorsen = false) =>
     setReads((current) => {
       const next = new Map(current);
-      for (const [key, read] of states) next.set(key, read);
+      for (const [key, read] of states) {
+        const previous = current.get(key);
+        if (!onlyWorsen || !previous || SEVERITY[read.state] > SEVERITY[previous.state]) next.set(key, read);
+      }
       return next;
     });
   /**
@@ -123,7 +129,7 @@ export default function CloudCalendar(props: CloudCalendarProps) {
    * Reads calendars for the given days in requests the route accepts. A source that answers replaces what it showed
    * there; one that fails keeps what it showed, and its calendars are marked.
    */
-  const runRead = async (ranges: readonly CalendarRange[], wanted: readonly string[]) => {
+  const runRead = async (ranges: readonly CalendarRange[], wanted: readonly string[], onlyWorsen = false) => {
     // Only calendars a source still offers; a stale key in the URL asks nobody.
     const keys = known(wanted);
     if (keys.length === 0 || ranges.length === 0) return;
@@ -151,18 +157,21 @@ export default function CloudCalendar(props: CloudCalendarProps) {
     // A source still pending after the browser's own budget has failed for now; the person can try again.
     for (const [key, value] of outcome)
       if (value.state === "pending") outcome.set(key, { ...value, state: "failed", error: { code: "TIMEOUT", retryable: true } });
-    setStates(outcome);
+    setStates(outcome, onlyWorsen);
   };
   /** Queues a read; `mark` shows the calendars as loading at once, for a choice or a retry the person waits for. */
-  const read = (plan: () => { ranges: CalendarRange[]; keys: string[] }, options: { mark: boolean; keys?: string[] }) => {
+  const read = (
+    plan: () => { ranges: CalendarRange[]; keys: string[] },
+    options: { mark: boolean; keys?: string[]; onlyWorsen?: boolean },
+  ) => {
     if (options.mark && options.keys) markPending(known(options.keys));
     return enqueue(async () => {
       const { ranges, keys } = plan();
-      await runRead(ranges, keys);
+      await runRead(ranges, keys, options.onlyWorsen);
     });
   };
   const readAll = (keys: () => string[], mark: boolean) =>
-    read(() => ({ ranges: [range()], keys: keys() }), { mark, keys: mark ? keys() : undefined });
+    read(() => ({ ranges: [readWindow(range(), view(), props.dateConfig)], keys: keys() }), { mark, keys: mark ? keys() : undefined });
   /** Calendars whose last read failed or stopped, and chosen ones never read. */
   const unread = () => selection().filter((key) => !["ok", "pending"].includes(reads().get(key)?.state ?? "none"));
   /** New sources: without a choice of their own the person sees what the sources now suggest. */
@@ -196,7 +205,7 @@ export default function CloudCalendar(props: CloudCalendarProps) {
     enqueue(async () => {
       const block = nextBlock(range(), edge, view(), props.dateConfig);
       if (!block) return;
-      await runRead([block], selection());
+      await runRead([readWindow(block, view(), props.dateConfig)], selection());
       setRange((current) => extendRange(current, block));
     });
   onMount(() => {
@@ -270,10 +279,24 @@ export default function CloudCalendar(props: CloudCalendarProps) {
   // ---------------------------------------------------------------- detail
   /** The open entry, in a dialog (a sheet on the phone); closing it hands the focus back to the entry. */
   const [detail, setDetail] = createSignal<string | null>(null);
-  const openDetail = (item: SourcedCalendarItem) => setDetail(itemKey(item));
+  /** The entry whose detail was read on opening, also when that read failed; the status line then names the source. */
+  const [detailRead, setDetailRead] = createSignal<string | null>(null);
+  const openDetail = (item: ShownCalendarItem) => {
+    const key = itemKey(item);
+    setDetail(key);
+    if (hasDetail(item)) return;
+    // The first picture carries only what the calendar draws; the entry's own time, read again, brings the rest.
+    void read(() => ({ ranges: [itemRange(item, props.dateConfig)], keys: [calendarKey(item.appId, item.calendarId)] }), {
+      mark: false,
+      // Reading one entry cannot establish completeness of the whole calendar; failures still need a warning.
+      onlyWorsen: true,
+    }).then(() => setDetailRead(key));
+  };
+  /** The dialog opens once the entry is whole, so it never grows under the reader; the entry is selected meanwhile. */
   const detailItem = () => {
     const open = detail();
-    return open ? itemsByKey().get(open) : undefined;
+    const item = open ? itemsByKey().get(open) : undefined;
+    return item && (hasDetail(item) || detailRead() === open) ? item : undefined;
   };
 
   // ---------------------------------------------------------------- what is in view

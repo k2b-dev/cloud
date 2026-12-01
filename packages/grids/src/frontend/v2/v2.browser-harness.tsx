@@ -1,11 +1,13 @@
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
 import { EMPTY_BASE, FIXTURE_NOW, FIXTURE_TIME_ZONE, SWITCHER, WERKSTATT_ACCESS, WERKSTATT_BASE } from "./_fixtures/bases";
-import { PEOPLE, TABLE_CONFIGS, WERKSTATT } from "./_fixtures/werkstatt";
+import { fixtureFieldsStore } from "./_fixtures/fields-store";
+import { FORMULA_EXAMPLES, PEOPLE, TABLE_CONFIGS, WERKSTATT } from "./_fixtures/werkstatt";
 import BaseHome from "./bases/BaseHome";
 import BaseSettings from "./bases/BaseSettings";
 import FirstStart from "./bases/FirstStart";
 import FieldsScreen from "./config/FieldsScreen";
+import { v2Messages } from "./messages";
 import { BASE_SETTINGS_TABS, GRIDS_V2_BASE } from "./paths";
 
 /**
@@ -39,7 +41,18 @@ render(
       ) : base && settingsTab ? (
         <BaseSettings base={base} bases={SWITCHER} tab={settingsTab} entries={WERKSTATT_ACCESS} />
       ) : area === "konfiguration" && config ? (
-        <FieldsScreen base={WERKSTATT} config={config} field={params.get("field") ?? undefined} person={{ ...PEOPLE.anna }} />
+        <FieldsScreen
+          base={WERKSTATT}
+          config={config}
+          field={params.get("field") ?? undefined}
+          store={fixtureFieldsStore(
+            config,
+            { ...PEOPLE.anna },
+            () => v2Messages.resolve(["de"]).t,
+            () => "de",
+          )}
+          examples={FORMULA_EXAMPLES}
+        />
       ) : (
         <p>unknown harness address</p>
       )}

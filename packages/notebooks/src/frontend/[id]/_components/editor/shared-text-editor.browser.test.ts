@@ -6,6 +6,7 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type Browser, type BrowserContextOptions, type Page, devices as playwrightDevices } from "playwright";
+import { expect as playwrightExpect } from "playwright/test";
 import { browserName, hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../../../ui/test/browser";
 import { startNotebookEditorFixture } from "./shared-text-editor.browser-fixture";
 
@@ -1154,17 +1155,36 @@ describe("Notebook on the shared text editor", () => {
               );
             }
             if (deviceName === "desktop") {
+              const visibleSuggestion = suggestion.filter({ visible: true });
               await settled(page);
-              const box = await suggestion.boundingBox();
-              if (!box) throw new Error("The slash suggestion has no pointer target");
-              await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-              await page.mouse.down();
-              // Accepting on mousedown removes the trigger. Opening another
-              // popover must wait for release, or WebKit dismisses it at once.
-              expect(await text(page)).toBe("Intro\n");
-              expect(await page.locator(".k2b-ste-size-popover:popover-open").count()).toBe(0);
-              await page.mouse.up();
-            } else await suggestion.click();
+              await visibleSuggestion.scrollIntoViewIfNeeded();
+              // A trial click checks visibility, stability and hit testing without releasing the pointer for us.
+              await visibleSuggestion.click({ trial: true });
+              // settled: The trial locator click has just verified that this visible target is stable and receives pointer events.
+              const box = await visibleSuggestion.boundingBox();
+              if (!box) throw new Error("The visible slash suggestion has no pointer target");
+              const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+              await page.mouse.move(point.x, point.y);
+              const hitAtPoint = () => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.outerHTML ?? null, point);
+              // settled: Sample the actual pointer target immediately before the press to diagnose a missed target.
+              const hitBeforePress = await hitAtPoint();
+              try {
+                await page.mouse.down();
+                // Acceptance removes the trigger on mousedown. The size popover must wait for release,
+                // otherwise WebKit dismisses it with the same press that opened it.
+                await playwrightExpect.poll(() => text(page), { timeout: 1_000 }).toBe("Intro\n");
+                await playwrightExpect.poll(() => page.locator(".k2b-ste-size-popover:popover-open").count(), { timeout: 1_000 }).toBe(0);
+              } catch (cause) {
+                // settled: A failure snapshot must describe the target at the missed press, even if its layout is changing.
+                const hitAfterPress = await hitAtPoint();
+                throw new Error(
+                  `Slash press ${entry} failed: box=${JSON.stringify(box)}; point=${JSON.stringify(point)}; hitBefore=${hitBeforePress}; hitAfter=${hitAfterPress}; doc=${JSON.stringify(await text(page))}`,
+                  { cause },
+                );
+              } finally {
+                await page.mouse.up();
+              }
+            } else await suggestion.filter({ visible: true }).click();
           } else {
             await toolbarButton(page, "More").click();
             await page.getByRole("menuitem", { name: "Table", exact: true }).click();
@@ -1174,7 +1194,7 @@ describe("Notebook on the shared text editor", () => {
               ? page.locator(".k2b-ste-size-popover:popover-open")
               : page.getByRole("dialog", { name: "Insert table", exact: true });
           try {
-            await picker.waitFor({ timeout: 1_000 });
+            await picker.filter({ visible: true }).waitFor({ timeout: 1_000 });
           } catch (cause) {
             throw new Error(
               `Picker ${entry} did not open; doc=${JSON.stringify(await text(page))}; errors=${JSON.stringify(errors)}; options=${JSON.stringify(await page.locator(".cm-tooltip-autocomplete").allTextContents())}`,

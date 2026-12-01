@@ -13,7 +13,11 @@ import {
   type CalendarSourceRead,
   type CalendarSourceView,
   defaultSelection,
+  drawnItem,
+  drawnSource,
+  itemInView,
   parseCloudCalendarRoute,
+  readWindow,
   type SourcedCalendarItem,
   viewWindow,
 } from "./calendar-model";
@@ -45,6 +49,8 @@ type Case = {
   gate?: Promise<void>;
   items?: SourcedCalendarItem[];
   sources?: CalendarSourceView[];
+  /** Initial completeness of the calendar read, independent of later detail reads. */
+  reads?: CalendarSourceRead[];
 };
 const cases = new Map<string, Case>();
 const requests: URL[] = [];
@@ -74,20 +80,23 @@ const serverBody = (data: Case, href: string) => {
     const sources = data.catalogFails ? null : (data.sources ?? SOURCES);
     const selection = route.selection ?? defaultSelection(sources ?? []);
     const pending = new Set(data.pending ?? []);
-    const answer = answerFor(range, selection, { failed: [...(data.failing ?? [])], items: data.items });
+    const answer = answerFor(readWindow(range, route.view, dateConfig), selection, {
+      failed: [...(data.failing ?? [])],
+      items: data.items,
+    });
     const reads: CalendarSourceRead[] = sources
       ? answer.sources.map((read) => (pending.has(read.appId) ? { appId: read.appId, state: "pending", error: null } : read))
       : [];
-    const items = sources ? answer.items.filter((item) => !pending.has(item.appId)) : [];
+    const items = sources ? answer.items.filter((item) => !pending.has(item.appId) && itemInView(item, range, route.view, dateConfig)) : [];
     return renderToString(() =>
       createComponent(CloudCalendarFixture, {
         locale: data.locale,
         sidebar,
         route,
-        sources,
+        sources: sources?.map(drawnSource) ?? null,
         range,
-        items,
-        reads,
+        items: items.map(drawnItem),
+        reads: data.reads ?? reads,
         today: TODAY,
         now: NOW.toISOString(),
         canCreateSpace: true,
@@ -315,6 +324,32 @@ describe("calendar of all Spaces and apps", () => {
       await close();
     }
   }, 60_000);
+
+  for (const state of ["truncated", "failed"] as const)
+    test(`a successful detail read preserves the calendar's ${state} warning`, async () => {
+      const { page, errors, close } = await open(desktop, "/app/spaces/calendar?view=week&date=2026-10-27&cal=spaces:Werks1", {
+        locale: "en",
+        reads: [{ appId: "spaces", state, error: state === "failed" ? { code: "UNAVAILABLE", retryable: true } : null }],
+      });
+      try {
+        const notice = page.locator(NOTICE);
+        const warning = await notice.textContent();
+        expect(warning).toContain(state === "truncated" ? "Not everything fits at once" : "Spaces is not responding");
+        const before = requests.length;
+        await (await onScreen(page, /Forklift inspection/)).click();
+        const dialog = page.getByRole("dialog", { name: /Forklift inspection/ });
+        await dialog.waitFor();
+        expect(requests.length).toBe(before + 1);
+        expect(await dialog.getByRole("link", { name: /Open in Warehouse/ }).count()).toBe(1);
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "hidden" });
+        expect(await notice.count()).toBe(1);
+        expect(await notice.textContent()).toBe(warning);
+        expect(errors).toEqual([]);
+      } finally {
+        await close();
+      }
+    }, 60_000);
 
   test("month and list show the same calendars", async () => {
     const month = await open(desktop, "/app/spaces/calendar?view=month&date=2026-10-27", { locale: "de" });
