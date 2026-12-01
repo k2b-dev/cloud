@@ -201,7 +201,8 @@ export default function TaskTray(props: Props) {
                             {/* The field shrinks like any flex item; a long title would squeeze it under its box. */}
                             <span class="sp-tray-check">
                               <Check
-                                label={<span class="sp-tray-sr">{`${t.markComplete}: ${item.title}`}</span>}
+                                labelHidden
+                                label={`${t.markComplete}: ${item.title}`}
                                 checked={shownDone(item)}
                                 onChange={(completed) => void toggle(item, completed)}
                               />
