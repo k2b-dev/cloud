@@ -1,5 +1,13 @@
 import { sql } from "@k2b/cloud";
-import { createAccess, deleteAccess, hasPermission, type PermissionLevel, type Principal, userFromActor } from "@k2b/cloud/server";
+import {
+  createAccess,
+  deleteAccess,
+  hasPermission,
+  lockAccessMutationAuthority,
+  type PermissionLevel,
+  type Principal,
+  userFromActor,
+} from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { app } from "../config";
@@ -100,6 +108,9 @@ export const createBase = async (input: { name: string }, caller: BaseCaller): P
   // Creating writes a namespace and a lasting grant: a key whose scopes allow only reading creates nothing.
   if (!hasPermission(scopeCap(caller.actor), "write")) return fail(err.forbidden("Creating a base needs a credential that may write."));
   const created = await sql.begin(async (tx): Promise<Result<{ id: string }>> => {
+    // The creator gets a lasting grant: their standing is locked and checked first, as for every other grant.
+    if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject, principal }, tx)))
+      return fail(err.forbidden("This account cannot create bases."));
     const [row] = await tx<{ id: string }[]>`
       INSERT INTO grids.v2_bases (name, created_by) VALUES (${name.data}, ${userFromActor(caller.actor)?.id ?? null}) RETURNING id`;
     const grant = await createAccess({ principal, permission: "admin" }, tx);
