@@ -535,10 +535,10 @@ export const Row = (props: RowProps) => {
   const lines = () => text().length;
   // a task's tick is its lead: such a row is ticked off, not chosen
   const selection = createMemo(() => (props.tick ? undefined : props.select));
-  const chosen = createMemo(() => {
+  const chosen = () => {
     const select = selection();
     return select?.mode === "tint" ? undefined : select;
-  });
+  };
   const paired = () => selection()?.mode === "tint" && selection()?.selected;
   const meta = resolveChildren(() => props.meta);
   const time = resolveChildren(() => props.time);
