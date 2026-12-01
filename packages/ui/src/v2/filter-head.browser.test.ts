@@ -84,6 +84,7 @@ test("at 390 px a full filter tail hides overflow in its first frame and keeps t
   );
   try {
     await page.goto("http://filter-head.test/karten?full&link&crowded");
+    // settled: the first five frames after mount are the subject; waiting here would skip the frame this guards.
     const frames = await page.evaluate(
       (script) =>
         new Promise<{ height: number; list: number; overflow: number; visible: string[] }[]>((done) => {
