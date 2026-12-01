@@ -28,6 +28,21 @@ const words = async (locator: { innerText: () => Promise<string> }) => (await lo
 const table = (tab: Page) => tab.locator("table.gv-tbl");
 
 describe("Tabelle", () => {
+  test("unfinished preview actions explain their limit without leaving the table", async () => {
+    const { context, tab, errors } = await openV2(wide, ALLE);
+    try {
+      await tab.getByRole("button", { name: "Rechnung", exact: true }).click();
+      await tab.getByText("Diese Vorschau zeigt Beispieldaten. Datensätze und Ansichten lassen sich hier noch nicht anlegen.").waitFor();
+      expect(new URL(tab.url()).pathname).toBe("/app/grids/v2/werkstatt/rechnungen");
+      await tab.getByRole("button", { name: "Neue Ansicht", exact: true }).click();
+      expect(new URL(tab.url()).searchParams.has("neue-ansicht")).toBe(false);
+      expect(await tab.locator('.gw-kind[aria-disabled="true"]').count()).toBe(2);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("long, unbreakable, non-Latin and one-letter names keep the table inside the screen", async () => {
     for (const view of [wide, phone]) {
       const { context, tab, errors } = await openV2(view, `${ALLE}&variant=worst`);

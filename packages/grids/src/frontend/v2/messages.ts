@@ -158,6 +158,7 @@ export const v2Messages = i18n.define({
       // table view
       views: "Views",
       newView: "New view",
+      fixturePreviewOnly: "This preview uses example data. Creating records and views is not available yet.",
       configureTable: "Configure table",
       newRecord: ({ name }: { name: string }) => name,
       state: "State",
@@ -338,6 +339,7 @@ export const v2Messages = i18n.define({
       versionsOf: ({ table }: { table: string }) => `Versionen von ${table}`,
       views: "Ansichten",
       newView: "Neue Ansicht",
+      fixturePreviewOnly: "Diese Vorschau zeigt Beispieldaten. Datensätze und Ansichten lassen sich hier noch nicht anlegen.",
       configureTable: "Tabelle einstellen",
       newRecord: ({ name }: { name: string }) => name,
       state: "Zustand",

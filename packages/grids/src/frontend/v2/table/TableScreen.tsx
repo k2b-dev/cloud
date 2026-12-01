@@ -102,12 +102,12 @@ export default function TableScreen(props: TableScreenProps) {
     });
   };
   const filtered = () => page().matching !== page().total;
-  const newRecord = v2Paths.record(props.base.id, props.config.id, "neu");
+  const previewOnly = () => toast(t().fixturePreviewOnly);
   return (
     <GridsV2Frame
       base={props.base}
       current={props.config.id}
-      primary={{ label: t().newRecord({ name: props.config.recordName }), icon: "plus", href: newRecord }}
+      primary={{ label: t().newRecord({ name: props.config.recordName }), icon: "plus", onClick: previewOnly }}
       head={
         <Bar
           start={
@@ -121,14 +121,14 @@ export default function TableScreen(props: TableScreenProps) {
                   href: href(viewStates[view.id] ?? state()),
                   current: view.id === currentView(),
                 })),
-                { label: t().newView, icon: "plus", href: `${tablePath}?neue-ansicht` },
+                { label: t().newView, icon: "plus", onClick: previewOnly },
               ]}
             />
           }
           end={
             <>
               <Button variant="ghost" icon="settings" label={t().configureTable} href={v2Paths.config(props.base.id, props.config.id)} />
-              <Button variant="primary" icon="plus" href={newRecord} floats>
+              <Button variant="primary" icon="plus" onClick={previewOnly} floats>
                 {props.config.recordName}
               </Button>
             </>
@@ -177,6 +177,7 @@ export default function TableScreen(props: TableScreenProps) {
                 <Canvas label={k().kindGroup}>
                   <KindSwitch
                     kind="table"
+                    unavailable={["tiles", "calendar"]}
                     href={(kind) =>
                       kind === "table"
                         ? href(state())
