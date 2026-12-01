@@ -1609,12 +1609,12 @@ export const DateTimeInput = (props: DateTimeInputProps) => {
     return { date, time: time.slice(0, 5) };
   };
   const [parts, setParts] = createSignal(split(props.value));
+  const joined = () => (parts().date && parts().time ? `${parts().date}T${parts().time}` : "");
   // a value from outside replaces the parts, but not the "" that only says one part is still missing
   createRenderEffect(() => {
     const value = props.value ?? "";
     if (value !== untrack(joined)) setParts(split(value));
   });
-  const joined = () => (parts().date && parts().time ? `${parts().date}T${parts().time}` : "");
   const set = (next: { date?: string; time?: string }) => {
     setParts({ ...parts(), ...next });
     props.onInput?.(joined());
