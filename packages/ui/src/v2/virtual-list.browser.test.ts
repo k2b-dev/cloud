@@ -27,13 +27,21 @@ afterAll(async () => {
 const withPage = async (scene: VirtualScene, run: (page: Page) => Promise<void>, width = 1440, probe = false) => {
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   page.setDefaultTimeout(5000);
+  if (scene.cachedEmpty && browserName === "chromium") {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+  }
   const errors = pageErrors(page);
+  const warnings: string[] = [];
+  page.on("console", (message) => {
+    if (message.text().includes("computations created outside")) warnings.push(message.text());
+  });
   const markup = server(scene);
   try {
     await page.route("https://virtual.test/**", (route) =>
       route.fulfill({
         contentType: "text/html",
-        body: `<!doctype html><html lang="en"><head>${markup.script}<style>${css}${testCss}${scene.layout === "document" ? "#root{position:static;display:block}html,body{height:auto}" : ""}</style></head><body class="k2-ui"><div id="root">${markup.html}</div><script>window.__virtualConfig=${JSON.stringify(scene)};${probe ? 'window.__virtualSSRFirst=document.querySelector("[data-virtual-index]");const box=window.__virtualSSRFirst.getBoundingClientRect();window.__virtualSSRBox={top:box.top,height:box.height};' : ""}</script><script>${client.replaceAll("</script", "<\\/script")}</script></body></html>`,
+        body: `<!doctype html><html lang="en"><head>${markup.script}<style>${css}${testCss}${scene.layout === "document" ? "#root{position:static;display:block}html,body{height:auto}" : ""}</style></head><body class="k2-ui"><div id="root">${markup.html}</div><script>window.__virtualConfig=${JSON.stringify(scene)};window.__virtualFrame=0;const tick=()=>{window.__virtualFrame++;requestAnimationFrame(tick)};requestAnimationFrame(tick);${probe ? 'window.__virtualSSRFirst=document.querySelector("[data-virtual-index]");const box=window.__virtualSSRFirst.getBoundingClientRect();window.__virtualSSRBox={top:box.top,height:box.height};' : ""}</script><script>${client.replaceAll("</script", "<\\/script")}</script></body></html>`,
       }),
     );
     await page.goto("https://virtual.test/list");
@@ -41,6 +49,7 @@ const withPage = async (scene: VirtualScene, run: (page: Page) => Promise<void>,
     await settled(page);
     await run(page);
     expect(errors).toEqual([]);
+    expect(warnings).toEqual([]);
   } finally {
     await page.close();
   }
@@ -221,7 +230,7 @@ for (const layout of ["section", "dialog", "document"] as const)
       await settled(page);
       expect(await page.evaluate(() => window.__virtual.calls)).toBe(1);
       expect(await page.locator("tbody tr[data-virtual-index]").count()).toBeLessThanOrEqual(31);
-      expect(await page.getByText("Entry 49", { exact: true }).isVisible()).toBe(true);
+      await page.getByText("Entry 49", { exact: true }).waitFor({ state: "visible" });
     });
   });
 
@@ -325,10 +334,115 @@ test("review: select all is mixed while another page exists", async () => {
   await withPage({ mode: "table", initial: 50, total: 80, paging: true, selectable: true }, async (page) => {
     const all = page.getByRole("checkbox", { name: "All entries", exact: true });
     await all.click();
-    expect(await all.getAttribute("aria-checked")).toBe("mixed");
+    expect(await all.getAttribute("aria-checked")).toBeNull();
+    expect(await all.evaluate((input) => (input as HTMLInputElement).indeterminate)).toBe(true);
+    await all.click();
+    expect(
+      await all.evaluate((input) => ({ checked: (input as HTMLInputElement).checked, mixed: (input as HTMLInputElement).indeterminate })),
+    ).toEqual({ checked: false, mixed: true });
     expect(await page.evaluate(() => window.__virtual.selected().length)).toBe(50);
+    await scroll(page, 1600, true);
+    await page.waitForFunction(() => window.__virtual.calls === 1);
+    await page.evaluate(() => window.__virtual.release());
+    await settled(page);
+    await all.click();
+    expect(
+      await all.evaluate((input) => ({ checked: (input as HTMLInputElement).checked, mixed: (input as HTMLInputElement).indeterminate })),
+    ).toEqual({ checked: true, mixed: false });
+    expect(await page.evaluate(() => window.__virtual.selected().length)).toBe(80);
   });
 });
+
+test("review 2: stacked contextual splits reselect their scrollport after resize", async () => {
+  await withPage(
+    { mode: "table", initial: 50, total: 10000, paging: true, layout: "split" },
+    async (page) => {
+      const rows = page.locator("tbody tr[data-virtual-index]");
+      expect(await rows.count()).toBeLessThanOrEqual(31);
+      expect(await page.evaluate(() => window.__virtual.calls)).toBe(0);
+      await page.locator(".k2-split").evaluate((element) => {
+        element.scrollTop = 1600;
+      });
+      await page.waitForFunction(() => window.__virtual.calls === 1);
+      await page.evaluate(() => window.__virtual.release());
+      await settled(page);
+      expect(await page.evaluate(() => window.__virtual.calls)).toBe(1);
+      expect(await rows.count()).toBeLessThanOrEqual(31);
+      await page.setViewportSize({ width: 1440, height: 800 });
+      await settled(page);
+      await scroll(page, 1800, true);
+      expect(await rows.count()).toBeLessThanOrEqual(31);
+      expect(await rows.first().getAttribute("data-virtual-index")).not.toBe("0");
+      await page.setViewportSize({ width: 900, height: 800 });
+      await settled(page);
+      expect(await rows.count()).toBeLessThanOrEqual(31);
+      expect(await page.evaluate(() => window.__virtual.calls)).toBe(1);
+    },
+    900,
+  );
+});
+
+for (const mode of ["list", "table", "tree"] as const)
+  test(`review 2: ${mode} cached empty pages yield and stop after ten`, async () => {
+    await withPage({ mode, initial: 0, total: 10000, paging: true, cachedEmpty: true }, async (page) => {
+      await page.getByRole("button", { name: "Retry" }).waitFor();
+      const state = await page.evaluate(() => ({
+        calls: window.__virtual.calls,
+        frames: window.__virtual.cacheFrames,
+        work: window.__virtual.cacheWork.toSorted((a, b) => a - b),
+      }));
+      expect(state.calls).toBe(10);
+      // Cached load through query settlement and UI feedback fits one frame; Chromium 4x, WebKit unthrottled.
+      console.info("empty page work", browserName, mode, state.work);
+      expect(state.work[Math.floor(state.work.length * 0.95)]!).toBeLessThanOrEqual(16.7);
+      expect(state.frames.at(-1)! - state.frames[0]!).toBeGreaterThanOrEqual(9);
+      await settled(page);
+      expect(await page.evaluate(() => window.__virtual.calls)).toBe(10);
+      await page.getByRole("button", { name: "Retry" }).click();
+      await page.waitForFunction(() => window.__virtual.calls === 20);
+    });
+  });
+
+for (const width of [1440, 390])
+  test(`review 2: a partly visible tree tail loads at ${width}`, async () => {
+    await withPage(
+      { mode: "tree", initial: 50, total: 80, paging: true },
+      async (page) => {
+        await page.evaluate((phone) => {
+          const scroller = document.querySelector<HTMLElement>(phone ? ".k2-scroll" : ".k2-table-scroll")!;
+          scroller.style.paddingBottom = "800px";
+          // Bypass intermediate scroll events, just as a virtualizer scrollToIndex jumps past the tail top.
+          scroller.scrollTop = phone ? 50 * 56 + 40 : 36 + 50 * 40 + 40;
+          scroller.dispatchEvent(new Event("scroll"));
+        }, width === 390);
+        await page.waitForFunction(() => window.__virtual.calls === 1);
+      },
+      width,
+    );
+  });
+
+for (const mode of ["list", "table"] as const)
+  test(`review 2: ${mode} announces appended rows despite deletions and stays silent during restore`, async () => {
+    await withPage({ mode, initial: 50, total: 110, paging: true }, async (page) => {
+      await scroll(page, 1600, mode === "table");
+      await page.waitForFunction(() => window.__virtual.calls === 1);
+      await page.evaluate(() => {
+        window.__virtual.prune(10);
+        window.__virtual.release();
+      });
+      await page.getByText("30 more entries loaded.", { exact: true }).waitFor();
+      await page.addInitScript(() => sessionStorage.setItem("k2-virtual:/list:entries", JSON.stringify({ offset: 3000, count: 110 })));
+      await page.reload();
+      await page.waitForFunction(() => window.__virtual.calls === 1);
+      await page.clock.install();
+      await page.evaluate(() => window.__virtual.release());
+      await page.waitForFunction(() => window.__virtual.calls === 2);
+      await page.evaluate(() => window.__virtual.release());
+      await settled(page);
+      await page.clock.runFor(300);
+      expect(await page.locator("[data-k2-news=polite]").textContent()).toBe("");
+    });
+  });
 
 for (const width of [1440, 390])
   test(`Table endless loading and the phone form at ${width}`, async () => {

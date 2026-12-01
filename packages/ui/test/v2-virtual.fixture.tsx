@@ -10,7 +10,8 @@ export type VirtualScene = {
   lines?: 1 | 2;
   grouped?: boolean;
   selectable?: boolean;
-  layout?: "section" | "dialog" | "document";
+  layout?: "section" | "dialog" | "document" | "split";
+  cachedEmpty?: boolean;
   pastTree?: boolean;
   nonVirtual?: boolean;
 };
@@ -29,6 +30,9 @@ declare global {
       emptyPage: boolean;
       renderedCells: number;
       cursors: string[];
+      cacheFrames: number[];
+      cacheWork: number[];
+      prune: (count: number) => void;
       resetQuery: () => Promise<void>;
       selected: () => readonly string[];
       release: () => void;
@@ -45,6 +49,7 @@ declare global {
 type Page = { items: readonly Entry[]; nextCursor: string | null };
 
 const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
+  const [pruned, setPruned] = createSignal(0);
   const [source, setSource] = createSignal(0);
   const [override, setOverride] = createSignal<readonly Entry[]>();
   const [selected, setSelected] = createSignal<readonly string[]>([]);
@@ -61,6 +66,9 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
     emptyPage: false,
     renderedCells: 0,
     cursors,
+    cacheFrames: [] as number[],
+    cacheWork: [] as number[],
+    prune: setPruned,
     resetQuery: async () => {
       await Promise.resolve();
       setOverride(undefined);
@@ -81,6 +89,10 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
       if (cursor === undefined) return { items: range(start, start + 50), nextCursor: String(start + 50) };
       state.calls++;
       state.cursors.push(cursor);
+      if (props.cachedEmpty) {
+        state.cacheFrames.push(Number(Reflect.get(window, "__virtualFrame")));
+        return { items: [], nextCursor: String(Number(cursor) + 1) };
+      }
       return new Promise<Page>((resolve, reject) => {
         signal.addEventListener(
           "abort",
@@ -105,10 +117,12 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
     },
   });
   const rows = createMemo(() =>
-    (override() ?? q.pages().flatMap((page) => page.items)).map((row) => {
-      const name = patches().get(row.index);
-      return name === undefined ? row : { ...row, name };
-    }),
+    (override() ?? q.pages().flatMap((page) => page.items))
+      .filter((row) => row.index >= pruned())
+      .map((row) => {
+        const name = patches().get(row.index);
+        return name === undefined ? row : { ...row, name };
+      }),
   );
   // A query-owned error (including a cursor-progress failure) must show recovery without a UI retry loop.
   const paging = props.paging
@@ -124,7 +138,10 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
             return Promise.resolve();
           }
           setFakeError(null);
-          return q.loadMore();
+          const started = performance.now();
+          const pending = q.loadMore();
+          if (props.cachedEmpty) void pending.then(() => state.cacheWork.push(performance.now() - started));
+          return pending;
         },
       }
     : undefined;
@@ -219,7 +236,14 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
     content()
   ) : (
     <Workspace>
-      {props.layout === "dialog" ? (
+      {props.layout === "split" ? (
+        <Pane.Split>
+          <Pane label="Entries">{content()}</Pane>
+          <Pane label="Context" side={{ from: 1200 }} width={{ min: 280, default: 340 }}>
+            Context
+          </Pane>
+        </Pane.Split>
+      ) : props.layout === "dialog" ? (
         <Dialog title="Entries" foot={null} wide open onOpenChange={() => {}}>
           {content()}
         </Dialog>

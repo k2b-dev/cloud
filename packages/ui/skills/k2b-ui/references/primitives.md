@@ -546,7 +546,7 @@ const rows = createMemo(() => q.pages().flatMap((page) => page.items));
 For `VirtualList`, pass the same rows as `items={rows()}` and the same `paging={q}`. The app owns deduplication and
 updates to any loaded row. The query owns SSR pages, cancellation, source changes, request coalescing, cursor progress
 and atomic invalidation. The UI calls `loadMore()` 600 px ahead, rechecks after empty pages, reserves three placeholders
-of the real row shape, and shows `Failed` with retry while `error()` is set. No automatic retry or load-more button.
+of the real row shape, and shows `Failed` with retry while `error()` is set. No automatic retry or load-more button. Empty pages yield one frame; ten consecutive empty pages stop automatic loading with retry. Retry calls the query’s `loadMore()`; it may do nothing during a canonical refresh, and `error()` can also describe a failed refresh. The app owns refresh recovery. Page announcements count appended rows and stay silent during restoration.
 Successful pages announce the increase in row count politely in the inherited locale.
 
 SSR sends the first page; hydration keeps its visible elements. Four overscan rows each side, one focused row and

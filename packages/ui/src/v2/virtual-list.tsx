@@ -1,5 +1,5 @@
-import { batch, createMemo, createSignal, For, type JSX, Show } from "solid-js";
-import { useVirtualAnnouncement, useVirtualRows, type VirtualOptions, type VirtualPaging } from "./behavior/virtual";
+import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
+import { useVirtualPaging, useVirtualRows, type VirtualOptions, type VirtualPaging } from "./behavior/virtual";
 import { chooseInRange } from "./content";
 import { Failed } from "./failed";
 import { ListGroup, type ListGroupProps } from "./list-group";
@@ -27,7 +27,6 @@ export type VirtualListProps<T> = VirtualOptions & {
 /** A List for unbounded data. The ordinary List loads none of this component or its behaviour. */
 export const VirtualList = <T,>(props: VirtualListProps<T>) => {
   const t = useVirtualMessages();
-  useVirtualAnnouncement({ count: () => props.items.length, paging: () => props.paging, loaded: (count) => t().loaded({ count }) });
   type Entry = { row: T; position: number; key: string } | { group: ListGroupProps & { key: string } };
   let previousEntries = new Map<string, Entry>();
   const entries = createMemo(() => {
@@ -64,13 +63,20 @@ export const VirtualList = <T,>(props: VirtualListProps<T>) => {
     sticky: (index) => "group" in entries()[index]!,
     restoreKey: () => props.restoreKey,
     more: () => props.paging?.hasMore() ?? false,
-    failed: () => Boolean(props.paging?.error()),
-    loading: () => props.paging?.loadingMore() ?? false,
-    load: () => void batch(() => props.paging?.loadMore()),
+    failed: () => paging.failed(),
+    loading: () => paging.waiting() || (props.paging?.loadingMore() ?? false),
+    load: () => void paging.load(),
     measure: () => {
       const sample = root?.querySelector<HTMLElement>(".k2-virtual-item:not([data-group])");
       if (sample) setMeasuredHeight(sample.getBoundingClientRect().height);
     },
+  });
+  const paging = useVirtualPaging({
+    rows: () => props.items,
+    key: props.rowKey,
+    paging: () => props.paging,
+    restoring: () => windowed.restoring(),
+    loaded: (count) => t().loaded({ count }),
   });
   const move = (event: KeyboardEvent) => {
     if (event.defaultPrevented || !(event.target instanceof HTMLElement) || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -149,8 +155,8 @@ export const VirtualList = <T,>(props: VirtualListProps<T>) => {
       </Show>
       <Show when={props.paging?.hasMore()}>
         <div class="k2-virtual-end" role="presentation" aria-busy={props.paging?.loadingMore() ? "true" : undefined}>
-          <Show when={props.paging?.error()} fallback={<Loading rows={3} lines={props.lines ?? 1} />}>
-            <Failed text={t().failed} onRetry={() => void batch(() => props.paging?.loadMore())} />
+          <Show when={paging.failed()} fallback={<Loading rows={3} lines={props.lines ?? 1} />}>
+            <Failed text={t().failed} onRetry={() => void paging.retry()} />
           </Show>
         </div>
       </Show>

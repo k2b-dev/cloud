@@ -1,26 +1,74 @@
 import type { InfiniteQueryResult } from "@k2b/stdlib/solid";
 import { createVirtualizer, type VirtualItem } from "@ui-sdk/core";
-import { batch, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
+import { batch, createComputed, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import { announce } from "../announce";
 
 /** The app owns query pages and rows; UI consumes only its continuation state. */
 export type VirtualPaging = Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore">;
 
-/** Announce successful page arrivals without retaining or owning application data. */
-export const useVirtualAnnouncement = (options: {
-  count: () => number;
+// This governs UI prefetch and feedback only: query.createInfinite still owns all pages and requests.
+export const useVirtualPaging = <T>(options: {
+  rows: () => readonly T[];
+  key: (row: T, index: number) => string;
   paging: () => VirtualPaging | undefined;
+  restoring: () => boolean;
   loaded: (count: number) => string;
 }) => {
-  let count = untrack(options.count);
-  let loading = false;
-  createEffect(() => {
-    const next = options.count();
-    const pending = options.paging()?.loadingMore() ?? false;
-    if (loading && !pending && next > count) announce(options.loaded(next - count));
-    if (!pending) count = next;
-    loading = pending;
+  const [waiting, setWaiting] = createSignal(false);
+  const [stopped, setStopped] = createSignal(false);
+  let pending = false;
+  let before = new Set<string>();
+  let count = 0;
+  let silent = false;
+  let empty = 0;
+  let frame = 0;
+  createComputed(() => {
+    const paging = options.paging();
+    const loading = paging?.loadingMore() ?? false;
+    if (loading && !pending) {
+      const rows = untrack(options.rows);
+      before = new Set(rows.map(options.key));
+      count = rows.length;
+      silent = untrack(options.restoring);
+    } else if (pending && !loading && !paging?.error()) {
+      const rows = untrack(options.rows);
+      let added = 0;
+      for (let index = rows.length - 1; index >= 0 && !before.has(options.key(rows[index]!, index)); index--) added++;
+      if (added && !silent && !untrack(options.restoring)) announce(options.loaded(added));
+      if (rows.length <= count) {
+        empty++;
+        // Cached empty pages must yield to painting/input, even while the sentinel stays in range.
+        setWaiting(true);
+        if (empty >= 10) setStopped(true);
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          setWaiting(false);
+        });
+      } else empty = 0;
+      before.clear();
+    }
+    pending = loading;
   });
+  onCleanup(() => {
+    if (frame) cancelAnimationFrame(frame);
+  });
+  const failed = () => stopped() || Boolean(options.paging()?.error());
+  const load = () => {
+    const paging = options.paging();
+    if (!paging || paging.loadingMore() || waiting() || failed()) return;
+    return batch(() => paging.loadMore());
+  };
+  return {
+    failed,
+    waiting,
+    load,
+    retry: () =>
+      batch(() => {
+        empty = 0;
+        setStopped(false);
+        return options.paging()?.loadMore();
+      }),
+  };
 };
 
 // Four rows each side bound row creation per scroll. One focused row and one sticky head may be retained outside it.
@@ -171,20 +219,24 @@ export const useVirtualRows = (options: {
     const root = options.root();
     if (!root || (!enabled() && !options.observe?.())) return;
     untrack(() => {
-      let parent = root.parentElement;
-      // overflow-x:auto also computes overflow-y:auto. A horizontal table wrapper is not a viewport.
-      // The flex scrollports also own later overflow when the initial page fits.
-      while (parent) {
-        const scrolls = /(auto|scroll)/.test(getComputedStyle(parent).overflowY);
-        if (
-          scrolls &&
-          (parent.scrollHeight > parent.clientHeight ||
-            parent.matches(".k2-scroll, .k2-dialog-body, .k2-scroll > .k2-table-scroll:is([data-virtual], [data-grid])"))
-        )
-          break;
-        parent = parent.parentElement;
-      }
-      scroller = parent ?? document.documentElement;
+      const chooseScroller = () => {
+        let parent = root.parentElement;
+        while (parent) {
+          const scrolls = (element: Element) => /^(auto|scroll)$/.test(getComputedStyle(element).overflowY);
+          const tableViewport =
+            parent.matches(".k2-scroll > .k2-table-scroll:is([data-virtual], [data-grid])") &&
+            parent.parentElement !== null &&
+            scrolls(parent.parentElement);
+          // Horizontal overflow computes vertical auto too; only constrained flex scrollports own later overflow.
+          if (
+            scrolls(parent) &&
+            (parent.scrollHeight > parent.clientHeight + 1 || parent.matches(".k2-scroll, .k2-dialog-body") || tableViewport)
+          )
+            return parent;
+          parent = parent.parentElement;
+        }
+        return document.documentElement;
+      };
       core = enabled()
         ? createVirtualizer({
             count: options.count,
@@ -196,7 +248,26 @@ export const useVirtualRows = (options: {
             keep: () => [focus(), sticky()].filter((index): index is number => index !== undefined),
           })
         : undefined;
+      let disconnect: (() => void) | undefined;
+      let target: HTMLElement | Window | undefined;
+      const onScroll = () => {
+        if (target === window) scroller?.dispatchEvent(new Event("scroll"));
+        schedule();
+      };
+      const connect = () => {
+        const next = chooseScroller();
+        if (next === scroller) return;
+        disconnect?.();
+        target?.removeEventListener("scroll", onScroll);
+        target?.removeEventListener("scrollend", save);
+        scroller = next;
+        target = next === document.documentElement ? window : next;
+        disconnect = core?.connect(next);
+        target.addEventListener("scroll", onScroll, { passive: true });
+        target.addEventListener("scrollend", save);
+      };
       const measure = () => {
+        connect();
         const shown = root.getClientRects().length > 0;
         setVisible(shown);
         if (!shown || !scroller) return;
@@ -231,22 +302,14 @@ export const useVirtualRows = (options: {
         }
       }
       const stop = core?.subscribe(sync);
-      const disconnect = core?.connect(scroller);
       measure();
       setMounted(true);
-      const target = scroller === document.documentElement ? window : scroller;
-      // ui-sdk connects to element scroll events; document scrolling emits on window.
-      const onScroll = () => {
-        if (target === window) scroller?.dispatchEvent(new Event("scroll"));
-        schedule();
-      };
-      target.addEventListener("scroll", onScroll, { passive: true });
-      target.addEventListener("scrollend", save);
       window.addEventListener("pagehide", save);
+      window.addEventListener("resize", measure);
       document.addEventListener("click", save, true);
       const observer = new ResizeObserver(measure);
-      observer.observe(root);
-      observer.observe(scroller);
+      // Observe ancestors too: opening a contextual panel can change the owning scrollport without changing row height.
+      for (let element: HTMLElement | null = root; element; element = element.parentElement) observer.observe(element);
       const focusIn = (event: FocusEvent) => {
         if (!(event.target instanceof Element)) return;
         const row = event.target.closest<HTMLElement>("[data-virtual-index]");
@@ -268,13 +331,15 @@ export const useVirtualRows = (options: {
         observer.disconnect();
         disconnect?.();
         stop?.();
-        target.removeEventListener("scroll", onScroll);
-        target.removeEventListener("scrollend", save);
+        target?.removeEventListener("scroll", onScroll);
+        target?.removeEventListener("scrollend", save);
         window.removeEventListener("pagehide", save);
+        window.removeEventListener("resize", measure);
         document.removeEventListener("click", save, true);
         root.removeEventListener("focusin", focusIn);
         root.removeEventListener("focusout", focusOut);
         core = undefined;
+        scroller = undefined;
       });
     });
   });
@@ -323,6 +388,7 @@ export const useVirtualRows = (options: {
   });
   return {
     indices,
+    restoring: () => visible() && restore() !== undefined,
     tail,
     sticky,
     ready: () => mounted() && visible(),
