@@ -250,10 +250,26 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
   const [running, setRunning] = createSignal<string>();
   const [asking, setAsking] = createSignal<Asking>();
   const [Approval, setApproval] = createSignal<typeof import("./global-search-approval").default>();
+  let previewBody: HTMLDivElement | undefined;
+  // Cloud's approval stands at the end of the preview, under the floating bar: it opens in view, with the bar after
+  // it, and stays there while its lines settle (fonts, the row's own width), until the person scrolls themselves
   createEffect(
     on(
-      () => previewIsHit() && resultKey(previewIsHit()!),
-      () => setAsking(undefined),
+      () => asking()?.phase === "open" && Approval() && asking()?.key,
+      (open) => {
+        const body = previewBody;
+        if (!open || !body) return;
+        const reveal = () => body.scrollTo({ top: body.scrollHeight });
+        const sizes = new ResizeObserver(reveal);
+        for (const child of body.children) sizes.observe(child);
+        const stop = () => sizes.disconnect();
+        const events = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+        for (const event of events) body.addEventListener(event, stop, { once: true, passive: true });
+        onCleanup(() => {
+          stop();
+          for (const event of events) body.removeEventListener(event, stop);
+        });
+      },
       { defer: true },
     ),
   );
@@ -880,7 +896,7 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
                     </h3>
                   </div>
                 </div>
-                <div class="gs-pvb">
+                <div class="gs-pvb" ref={previewBody}>
                   <Switch>
                     <Match when={s.preview().state === "loading" || (s.previewView() && !s.blockTree())}>
                       <div class="gs-pskel" aria-busy="true">

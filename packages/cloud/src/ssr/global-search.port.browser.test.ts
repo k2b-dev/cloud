@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { measureV2Layout } from "../../../ui/src/v2/testing";
 import { launchBrowser, settled, storedCookie } from "../../../ui/test/browser";
 import type { SearchItem, SearchStreamLine } from "../api/search/schemas";
@@ -199,6 +199,31 @@ const waitForListWidth = (page: Page, px: number | "55%") =>
     const body = document.querySelector('[data-port="global-search"] .gs-body')?.getBoundingClientRect().width ?? 0;
     return list !== undefined && Math.round(list) === (expected === "55%" ? Math.floor(body * 0.55) : expected);
   }, px);
+/** Waits until the floating action bar overlaps no part of `target`, such as the approval's answers. */
+const waitUncovered = async (page: Page, target: Locator) => {
+  const element = await target.elementHandle();
+  try {
+    await page.waitForFunction(
+      (element) => {
+        const box = element!.getBoundingClientRect();
+        const bar = document.querySelector('[data-k2-part="ActionBar"]')!.getBoundingClientRect();
+        return box.bottom <= bar.top || box.top >= bar.bottom || box.right <= bar.left || box.left >= bar.right;
+      },
+      element,
+      { timeout: 3_000 },
+    );
+  } catch (cause) {
+    const at = await page.evaluate((element) => {
+      const body = document.querySelector<HTMLElement>('[data-port="global-search"] .gs-pvb')!;
+      return {
+        target: element!.getBoundingClientRect().toJSON(),
+        bar: document.querySelector('[data-k2-part="ActionBar"]')!.getBoundingClientRect().toJSON(),
+        scroll: { top: body.scrollTop, height: body.scrollHeight, client: body.clientHeight },
+      };
+    }, element);
+    throw new Error(`the bar covers ${JSON.stringify(at)}`, { cause });
+  }
+};
 const waitForRows = (page: Page, count: number) =>
   page.waitForFunction((expected) => document.querySelectorAll('[data-port="global-search"] [role="option"]').length === expected, count);
 const shoot = async (page: Page, name: string) => {
@@ -335,6 +360,9 @@ describe("global search v2 (mockup port)", () => {
       await page.keyboard.press("ControlOrMeta+Enter");
       const approve = port(page).getByRole("button", { name: "Erfassen", exact: true });
       await approve.waitFor();
+      // it opens in view: the floating bar stays after it and covers none of its answers
+      await waitUncovered(page, approve);
+      await waitUncovered(page, port(page).getByRole("button", { name: "Ablehnen" }));
       // Cloud's approval heads itself with the kind and the app; nothing expires here, so it names no expiry
       expect(await port(page).locator(".k2b-notice-card__eyebrow").textContent()).toBe("Freigabe · Grids");
       await shoot(page, "scenario-7-ask-1440");
@@ -542,6 +570,24 @@ describe("global search v2 (mockup port)", () => {
       await waitForRows(page, 6);
       expect(await listWidth(page)).toBe(520);
       expect(await page.locator('[data-port="global-search"] [role="separator"]').getAttribute("aria-valuenow")).toBe("520");
+    } finally {
+      await close();
+    }
+  }, 30_000);
+
+  test("on the phone Cloud's approval opens in view at the end of the preview, its answers clear of the bar", async () => {
+    const { page, close } = await open(phone, "q=rechnung%202026-118");
+    try {
+      await waitForRows(page, 6);
+      await rows(page).filter({ hasText: "Sabine & Markus Berger" }).first().click();
+      await page.locator('[data-k2-part="ActionBar"]').getByText("Zahlung erfassen").click();
+      const approve = port(page).getByRole("button", { name: "Erfassen", exact: true });
+      await approve.waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      await settled(page);
+      await waitUncovered(page, approve);
+      await waitUncovered(page, port(page).getByRole("button", { name: "Ablehnen" }));
+      await shoot(page, "scenario-7-ask-390");
     } finally {
       await close();
     }
