@@ -20,8 +20,11 @@ const calendarMessages = i18n.define({
       resizeEvent: "Resize event",
       calendarMoreEvents: ({ count }: { count: number }) => `+${count} more`,
       calendarMoreEventsOn: ({ count, label }: { count: number; label: string }) => `+${count} more on ${label}`,
+      calendarDayOverflowLabel: ({ count, label }: { count: number; label: string }) => `${count} more on ${label}`,
       calendarMoreEventsAt: ({ count, time }: { count: number; time: string }) =>
         `${count} more ${count === 1 ? "event" : "events"} from ${time}`,
+      calendarMoreEventsAtAccessibleName: ({ count, time }: { count: number; time: string }) =>
+        `+${count} more ${count === 1 ? "event" : "events"} from ${time}`,
       calendarSelectionActions: "Actions for the selected days",
       calendarQuickCreate: "New entry",
       calendarSelectedDays: ({ start, end, count }: { start: string; end: string; count: number }) => `${start} – ${end} · ${count} days`,
@@ -127,7 +130,11 @@ const calendarMessages = i18n.define({
       calendarMoreEvents: ({ count }) => (count === 1 ? "+1 weiterer" : `+${count} weitere`),
       calendarMoreEventsOn: ({ count, label }) =>
         count === 1 ? `+1 weiterer Termin am ${label}` : `+${count} weitere Termine am ${label}`,
+      calendarDayOverflowLabel: ({ count, label }) =>
+        count === 1 ? `1 weiterer Termin am ${label}` : `${count} weitere Termine am ${label}`,
       calendarMoreEventsAt: ({ count, time }) => (count === 1 ? `1 weiterer Termin ab ${time}` : `${count} weitere Termine ab ${time}`),
+      calendarMoreEventsAtAccessibleName: ({ count, time }) =>
+        count === 1 ? `+1 weiterer Termin ab ${time}` : `+${count} weitere Termine ab ${time}`,
       calendarSelectionActions: "Aktionen für die ausgewählten Tage",
       calendarQuickCreate: "Neuer Eintrag",
       calendarSelectedDays: ({ start, end, count }) => `${start} – ${end} · ${count} Tage`,

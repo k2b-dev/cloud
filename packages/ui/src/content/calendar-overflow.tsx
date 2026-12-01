@@ -114,6 +114,7 @@ export const CalendarOverflow = (props: {
   dayKey: string;
   count: number;
   label: string;
+  accessibleName: string;
   style?: JSX.CSSProperties;
   dayLevel?: boolean;
   tabIndex?: number;
@@ -158,7 +159,7 @@ export const CalendarOverflow = (props: {
         class="k2b-calendar-more"
         data-day-overflow={props.dayLevel ? props.dayKey : undefined}
         style={props.style}
-        aria-label={`+${props.label}`}
+        aria-label={props.accessibleName}
         aria-haspopup="dialog"
         aria-expanded={open() ? "true" : "false"}
         tabIndex={props.tabIndex}
@@ -226,7 +227,8 @@ export const CalendarDayOverflow = (props: {
         owner={props.owner}
         dayKey={props.dayKey}
         count={count()}
-        label={messages().calendarMoreEventsOn({ count: count(), label: label() }).slice(1)}
+        label={messages().calendarDayOverflowLabel({ count: count(), label: label() })}
+        accessibleName={messages().calendarMoreEventsOn({ count: count(), label: label() })}
         dayLevel
         tabIndex={props.tabIndex}
         stop={props.stop}

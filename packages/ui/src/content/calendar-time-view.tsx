@@ -1085,6 +1085,9 @@ export const TimeMore = (props: {
       dayKey={props.dayKey}
       count={props.more.bands.length}
       label={view.messages().calendarMoreEventsAt({ count: props.more.bands.length, time: view.clock(props.more.minute) })}
+      accessibleName={view
+        .messages()
+        .calendarMoreEventsAtAccessibleName({ count: props.more.bands.length, time: view.clock(props.more.minute) })}
       style={{ top: `calc(${termsCss(top())} + 1px)` }}
       tabIndex={props.tabIndex}
       stop={props.stop}

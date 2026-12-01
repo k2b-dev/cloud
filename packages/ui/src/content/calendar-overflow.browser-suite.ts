@@ -50,14 +50,21 @@ export const testCalendarOverflow = (options: { browser: () => Browser; css: str
       )
       .first();
   const dialog = (page: Page) => page.locator(".k2b-calendar-popover:popover-open");
-  const open = async (load: boolean, omittedByDay?: Record<string, number>, continuous = false, legacy = false, width = 1440) => {
+  const open = async (
+    load: boolean,
+    omittedByDay?: Record<string, number>,
+    continuous = false,
+    legacy = false,
+    width = 1440,
+    locale = "en",
+  ) => {
     const page = await options
       .browser()
       .newPage({ viewport: { width, height: 900 }, timezoneId: "Europe/Berlin", reducedMotion: "reduce" });
     page.setDefaultTimeout(4000);
     await page.clock.install({ time: new Date("2026-11-05T07:50:00+01:00") });
     await page.setContent(
-      `<!doctype html><html lang="en"><head><style>${options.css}</style><style>body{margin:0}#host{height:100vh;display:flex;flex-direction:column}#host>*{flex:1}</style></head><body class="k2b-ui"><div id="host"></div><script>window.fixtureOptions=${JSON.stringify({ view })};window.overflowOptions=${JSON.stringify({ load, omittedByDay, continuous, legacy })};</script><script>${options.script}</script></body></html>`,
+      `<!doctype html><html lang="${locale}"><head><style>${options.css}</style><style>body{margin:0}#host{height:100vh;display:flex;flex-direction:column}#host>*{flex:1}</style></head><body class="k2b-ui"><div id="host"></div><script>window.fixtureOptions=${JSON.stringify({ view })};window.overflowOptions=${JSON.stringify({ load, omittedByDay, continuous, legacy })};</script><script>${options.script}</script></body></html>`,
     );
     await (legacy ? page.locator('[data-day-overflow="2026-11-05"]') : trigger(page)).waitFor();
     return page;
@@ -216,6 +223,35 @@ export const testCalendarOverflow = (options: { browser: () => Browser; css: str
   });
 
   if (!month) {
+    for (const locale of ["en", "de"])
+      test(`${view}, ${locale}: day and timed overflow names and titles are complete messages`, async () => {
+        const page = await open(false, { "2026-11-05": 1 }, false, false, 1440, locale);
+        try {
+          const day = page.locator('[data-day-overflow="2026-11-05"]');
+          const dayTitle = locale === "de" ? "1 weiterer Termin am Donnerstag, 5. November 2026" : "1 more on Thursday, November 5, 2026";
+          expect(await day.getAttribute("aria-label")).toBe(
+            locale === "de" ? "+1 weiterer Termin am Donnerstag, 5. November 2026" : "+1 more on Thursday, November 5, 2026",
+          );
+          await day.click();
+          await dialog(page).waitFor();
+          expect(await dialog(page).getAttribute("aria-label")).toBe(dayTitle);
+          expect(await dialog(page).locator(".k2b-calendar-day-list__title").innerText()).toBe(dayTitle);
+          await page.keyboard.press("Escape");
+          await dialog(page).waitFor({ state: "hidden" });
+          const timed = trigger(page);
+          expect(await timed.getAttribute("aria-label")).toMatch(
+            locale === "de" ? /^\+\d+ weitere(?:r Termin| Termine) ab \d{2}:\d{2}$/ : /^\+\d+ more events? from \d{2}:\d{2}$/,
+          );
+          await timed.click();
+          await dialog(page).waitFor();
+          expect(await dialog(page).locator(".k2b-calendar-day-list__title").innerText()).toMatch(
+            locale === "de" ? /^\d+ weitere(?:r Termin| Termine) ab \d{2}:\d{2}$/ : /^\d+ more events? from \d{2}:\d{2}$/,
+          );
+        } finally {
+          await page.close();
+        }
+      });
+
     test(`${view}: the hour grid also counts omitted entries and loads its overflow list`, async () => {
       const page = await open(true, { "2026-11-05": 7 }, false, true);
       try {
