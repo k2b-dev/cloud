@@ -1,17 +1,20 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { dates } from "@k2b/stdlib";
+import type axeCore from "axe-core";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import type { CalendarItem, SpaceItem, SpaceItemTemplate, SpaceTag } from "@/contracts";
+import { PERSON_COLORS } from "../../../../../../ui/src/surfaces/person-color";
 import { browserName, launchBrowser, settled } from "../../../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../../ui/test/ssr-test-plugin";
+import { SPACE_COLORS } from "../../../_components/space-colors";
 import type { CalendarTray } from "../workspace/workspace-types";
 import { calendarDaysGroups } from "./calendar-days.browser-groups";
+import { CALENDAR_NEUTRAL_COLOR, CALENDAR_PRIORITY_COLORS } from "./colors";
 import { parseCalendarRoute } from "./filter";
 import { CALENDAR_DAY_HOURS, type CalendarRange, calendarWindow } from "./range";
 
@@ -33,13 +36,19 @@ const styleEntries = [
   resolve(import.meta.dir, "../../../../../../cloud/src/styles/global.css"),
 ];
 /** Light screenshots of the day and week views, kept for review. */
-const shots = join(tmpdir(), "spaces-calendar-days", browserName);
+const shots = join(packageCache, "calendar-v2-shots", browserName, "days");
 
 // Friday, October 9, 2026, 10:48 in Kiel: the server renders at this time and the browser's clock shows it.
 const NOW = new Date("2026-10-09T08:48:00.000Z");
 const TODAY = "2026-10-09";
 const timeZone = "Europe/Berlin";
 const dateConfig = { locale: "de", timeZone, weekStartsOn: 1 as const };
+const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", import.meta.dir), "utf8");
+declare global {
+  interface Window {
+    axe?: typeof axeCore;
+  }
+}
 const at = (day: string, time: string) => dates.zonedDateTimeToInstant(`2026-${day}T${time}`, timeZone, { disambiguation: "compatible" });
 const hrefOf = (date: string, view = "day") => `/app/spaces/Space1?view=calendar&cv=${view}&cd=${date}`;
 
@@ -269,6 +278,7 @@ const serverBody = (options: { canWrite: boolean; items: CalendarItem[]; tray: C
 };
 
 let css = "";
+let axeScript = "";
 let server: ReturnType<typeof Bun.serve>;
 const cases = new Map<string, Case>();
 const viewRequests: Array<{ href: string; from: string | null; to: string | null; includeTray: string | null }> = [];
@@ -280,6 +290,7 @@ let hold: (from: string | null) => Promise<void> = async () => {};
 let browser: Browser;
 
 beforeAll(async () => {
+  axeScript = await Bun.file(Bun.resolveSync("axe-core/axe.min.js", ui)).text();
   mkdirSync(shots, { recursive: true });
   const built = await Promise.all(styleEntries.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
@@ -351,8 +362,8 @@ afterEach(async () => {
   cases.clear();
 });
 
-const pageHtml = (options: { canWrite: boolean; items: CalendarItem[]; tray: CalendarTray; href: string }) =>
-  `<!doctype html><html lang="de" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
+const pageHtml = (options: { canWrite: boolean; items: CalendarItem[]; tray: CalendarTray; href: string; theme?: "light" | "dark" }) =>
+  `<!doctype html><html lang="de" class="${options.theme ?? "light"}"><head><title>Project calendar</title><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
   `<link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/ui/tabler.css"><style>${css}</style>` +
   "<style>solid-client,solid-island{display:contents}</style></head>" +
   `<body class="k2b-ui" style="margin:0"><main class="k2-ui" style="display:flex;flex-direction:column;height:100dvh;box-sizing:border-box">${serverBody(options)}</main>` +
@@ -364,19 +375,22 @@ const phone: View = { width: 390, height: 844, touch: true };
 const tablet: View = { width: 1024, height: 1366, touch: true };
 const desktop: View = { width: 1440, height: 900, touch: false };
 
-const open = async (view: View, options: { canWrite?: boolean; href?: string; motion?: boolean; ready?: string } = {}): Promise<Page> => {
+const open = async (
+  view: View,
+  options: { canWrite?: boolean; href?: string; motion?: boolean; ready?: string; theme?: "light" | "dark"; items?: CalendarItem[] } = {},
+): Promise<Page> => {
   const id = `case${++caseCounter}`;
   const href = options.href ?? hrefOf(TODAY);
-  const items = sample();
+  const items = options.items ?? sample();
   const tray = sampleTray();
-  cases.set(id, { html: pageHtml({ canWrite: options.canWrite ?? true, items, tray, href }), items, tray });
+  cases.set(id, { html: pageHtml({ canWrite: options.canWrite ?? true, items, tray, href, theme: options.theme }), items, tray });
   const context = await browser.newContext({
     viewport: { width: view.width, height: view.height },
     isMobile: view.touch && browserName === "chromium",
     hasTouch: view.touch,
     timezoneId: timeZone,
     locale: "de-DE",
-    colorScheme: "light",
+    colorScheme: options.theme ?? "light",
     reducedMotion: options.motion ? "no-preference" : "reduce",
     extraHTTPHeaders: { "x-case": id },
   });
@@ -514,6 +528,105 @@ const withRefreshedCalendar = async (page: Page, change: () => Promise<void>) =>
 };
 
 describe(`Spaces day and week views in ${browserName}`, () => {
+  test(`[${calendarDaysGroups.quickCreate}] quick create with no templates offers creation without an empty heading`, async () => {
+    for (const view of [desktop, phone]) {
+      const page = await open(view);
+      try {
+        await page.locator(".k2b-calendar-days__day[data-today] .k2b-calendar-gap__button").filter({ hasText: "1 Std. 15 frei" }).click();
+        const quick = page.locator(".k2b-calendar-popover:popover-open");
+        await quick.getByRole("button", { name: /^Vorlage · Terminvorlage für Fr 9\. Okt$/ }).click();
+        const menu = page.locator('[data-k2-part="Menu"]');
+        await menu.getByRole("menuitem", { name: /^Vorlage erstellen/ }).waitFor();
+        expect(await menu.getByText(/^Terminvorlagen/).count()).toBe(0);
+        expect(await menu.getByText("Der gewählte Zeitraum bleibt, die Vorlage füllt den Rest.", { exact: true }).count()).toBe(0);
+      } finally {
+        await page.context().close();
+      }
+    }
+  }, 60_000);
+
+  test.each([desktop, phone])(
+    `[${calendarDaysGroups.quickCreate}] quick create uses v2 controls, stays in the viewport, and returns focus on Escape at %j`,
+    async (view) => {
+      mkdirSync(shots, { recursive: true });
+      const page = await open(view, { href: `${hrefOf(TODAY)}&tpl=1` });
+      try {
+        const trigger = page.locator(".k2b-calendar-days__day[data-today] .k2b-calendar-gap__button").filter({ hasText: "1 Std. 15 frei" });
+        await trigger.focus();
+        await trigger.click();
+        const popover = page.locator(".k2b-calendar-popover:popover-open");
+        await popover.waitFor();
+        await popover.getByRole("textbox").fill("Rückruf Spedition");
+        await popover.getByRole("radio", { name: "Aufgabe", exact: true }).click();
+        await popover.getByRole("radio", { name: "Termin", exact: true }).click();
+        expect(await popover.locator("[data-spaces-quick-create-when]").textContent()).toBe("Fr 9. Okt · 11:15–12:30");
+        await settled(page);
+        const footer = await popover.getByRole("button", { name: "Anlegen", exact: true }).boundingBox();
+        const font = await popover.getByRole("textbox").evaluate(async (input) => {
+          await document.fonts.ready;
+          return { family: getComputedStyle(input).fontFamily, plexLoaded: document.fonts.check('14px "IBM Plex Sans"') };
+        });
+        expect(font.family).toContain("IBM Plex Sans");
+        expect(font.plexLoaded).toBe(true);
+        await page.addScriptTag({ content: axeScript });
+        expect(
+          await page.evaluate<unknown[]>(
+            "axe.run('.sp-qc').then(result => result.violations.map(({id, nodes}) => ({id, targets: nodes.map(node => node.target)})))",
+          ),
+        ).toEqual([]);
+        await page.screenshot({ path: join(shots, `quick-create-light-${view.width}.png`) });
+        await popover.getByRole("button", { name: /^Vorlage · Terminvorlage für Fr 9\. Okt$/ }).click();
+        try {
+          await page
+            .locator('[data-k2-part="Menu"]')
+            .getByRole("menuitem", { name: /^Lieferantenbesuch/ })
+            .click();
+        } catch (failure) {
+          // A native modal can make a detached menu inert without an inert attribute; retain both surfaces as evidence.
+          console.error("quick-create menu DOM", {
+            viewport: view,
+            dom: await page.evaluate(() => {
+              const menu = document.querySelector('[data-k2-part="Menu"]');
+              return {
+                active: document.activeElement?.outerHTML ?? null,
+                menu: menu?.outerHTML.slice(0, 1600) ?? null,
+                inertAncestor: menu?.closest("[inert]")?.outerHTML.slice(0, 1600) ?? null,
+                dialogs: [...document.querySelectorAll("dialog[open]")].map((dialog) => ({
+                  html: dialog.outerHTML.slice(0, 1600),
+                  modal: dialog.matches(":modal"),
+                  containsMenu: menu ? dialog.contains(menu) : false,
+                })),
+                popovers: [...document.querySelectorAll("[popover]")].map((popover) => ({
+                  html: popover.outerHTML.slice(0, 1600),
+                  open: popover.matches(":popover-open"),
+                  containsMenu: menu ? popover.contains(menu) : false,
+                })),
+              };
+            }),
+          });
+          throw failure;
+        }
+        await page.getByRole("alertdialog").getByRole("button", { name: "Ersetzen", exact: true }).click();
+        await page.locator('[data-k2-part="Menu"]').waitFor({ state: "hidden" });
+        expect(await popover.getByRole("textbox").inputValue()).toBe("Lieferantenbesuch");
+        await settled(page);
+        expect(await popover.getByRole("button", { name: "Anlegen", exact: true }).boundingBox()).toEqual(footer);
+        const bounds = await popover.boundingBox();
+        expect(bounds).not.toBeNull();
+        expect(bounds!.x).toBeGreaterThanOrEqual(0);
+        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(view.width);
+        expect(bounds!.y).toBeGreaterThanOrEqual(0);
+        expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(view.height);
+        await page.keyboard.press("Escape");
+        await popover.waitFor({ state: "hidden" });
+        expect(await trigger.evaluate((button) => document.activeElement === button)).toBe(true);
+      } finally {
+        await page.context().close();
+      }
+    },
+    60_000,
+  );
+
   test(`[${calendarDaysGroups.dayLayout}] show the days down the page from 06:00, with the night of the day before folded and empty days merged`, async () => {
     const page = await open(desktop);
     // Today opens with now in view, below today's heading.
@@ -589,14 +702,16 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       await popover.waitFor();
       const trigger = popover.getByRole("button", { name: "Vorlage" });
       await settled(page);
-      const before = await trigger.boundingBox();
+      const details = await popover.getByRole("button", { name: "Mit Details" }).boundingBox();
       const footer = await popover.getByRole("button", { name: "Anlegen" }).boundingBox();
       await trigger.click();
-      const templates = page.locator(".k2b-dropdown__menu:popover-open");
+      const templates = page.locator('[data-k2-part="Menu"]');
       await templates.waitFor();
-      expect(await templates.locator(".k2b-dropdown__note").textContent()).toBe(
-        "Der gewählte Zeitraum bleibt, die Vorlage füllt den Rest.",
-      );
+      await popover
+        .locator("[data-spaces-quick-create-from]")
+        .getByText("Der gewählte Zeitraum bleibt, die Vorlage füllt den Rest.", { exact: true })
+        .waitFor();
+      await templates.getByText("Terminvorlagen · Fr 9. Okt", { exact: true }).waitFor();
       await page.screenshot({ path: join(shots, "plus-quick-create-templates-1440.png") });
       await templates.getByRole("menuitem", { name: /^Lieferantenbesuch/ }).click();
       await settled(page);
@@ -604,7 +719,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       expect(await popover.locator("[data-spaces-quick-create-from]").textContent()).toBe("Ort Halle 2 · Zeit aus dem Zeitraum");
       expect(await popover.locator("[data-spaces-quick-create-when]").textContent()).toBe("Fr 9. Okt · 11:15–12:30");
       // Choosing a template moves nothing in the quick create.
-      expect((await popover.getByRole("button", { name: /Lieferantenbesuch/ }).boundingBox())?.width).toBe(before?.width);
+      expect(await popover.getByRole("button", { name: "Mit Details" }).boundingBox()).toEqual(details);
       expect(await popover.getByRole("button", { name: "Anlegen" }).boundingBox()).toEqual(footer);
       await page.screenshot({ path: join(shots, "plus-quick-create-chosen-1440.png") });
       writes.splice(0);
@@ -819,6 +934,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     await page.waitForURL((url) => url.searchParams.get("cpriority") === "high");
     await settled(page);
     // The filtered days arrived around the same day, so Monday stays where the reader had it.
+    await settled(page);
     expect((await box(page, monday)).y).toBe(before.y);
     await page.context().close();
   }, 20_000);
@@ -1241,3 +1357,127 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     await page.context().close();
   }, 20_000);
 });
+
+for (const view of ["month", "week", "day"] as const)
+  for (const viewport of [desktop, phone])
+    test(`[${calendarDaysGroups.accessibility}] ${view} at ${viewport.width} passes axe`, async () => {
+      const page = await open(viewport, {
+        href: hrefOf(TODAY, view),
+        ready: viewport.touch && view !== "day" ? ".sp-cal-phone" : undefined,
+      });
+      await page.addScriptTag({ content: axeSource });
+      const violations = await page.evaluate(async () => {
+        const result = await window.axe!.run(document, {
+          resultTypes: ["violations"],
+          rules: { "label-content-name-mismatch": { enabled: true } },
+        });
+        return result.violations.map((violation) => ({
+          rule: violation.id,
+          nodes: violation.nodes.map((node) => ({ target: node.target, summary: node.failureSummary, html: node.html })),
+        }));
+      });
+      expect(violations).toEqual([]);
+    }, 30_000);
+
+// Measure the real port's computed styles, rather than a second copy of its mixing formula. Tags and status
+// colours also accept custom values; black, white and yellow guard the extremes beyond the offered palettes.
+const titlePalette = [
+  ...new Set([
+    ...SPACE_COLORS.map(([, color]) => color),
+    ...PERSON_COLORS,
+    ...Object.values(CALENDAR_PRIORITY_COLORS),
+    ...tags.map((tag) => tag.color),
+    CALENDAR_NEUTRAL_COLOR,
+    "#000000",
+    "#ffffff",
+    "#ffff00",
+  ]),
+];
+for (const view of ["month", "week", "day"] as const)
+  for (const theme of ["light", "dark"] as const)
+    test(`[${calendarDaysGroups.titleColors}] ${view} (${theme}): titles keep their colour and 4.7:1 on their tint`, async () => {
+      const page = await open(desktop, {
+        href: hrefOf(TODAY, view),
+        theme,
+        items: [
+          ...sample(),
+          ...Array.from({ length: 8 }, (_, index) =>
+            event(`Extra${index}`, `Extra event ${index}`, "10-09", "10:00", "10-09", "11:00", team),
+          ),
+        ],
+      });
+      if (view === "month") {
+        await page.locator(`.k2b-calendar-month__day[data-calendar-day-key="${TODAY}"] .k2b-calendar-month__more`).click();
+        await page.locator("[popover]:popover-open .k2b-calendar-day-list__events").waitFor();
+      }
+      const measured = await page.evaluate((palette) => {
+        const canvas = document.createElement("canvas").getContext("2d")!;
+        const rgba = (value: string) => {
+          canvas.clearRect(0, 0, 1, 1);
+          canvas.fillStyle = value;
+          canvas.fillRect(0, 0, 1, 1);
+          return [...canvas.getImageData(0, 0, 1, 1).data];
+        };
+        const linear = (rgb: number[]) =>
+          rgb.slice(0, 3).map((channel) => {
+            const value = channel / 255;
+            return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+          });
+        const luminance = (rgb: number[]) => {
+          const [r, g, b] = linear(rgb);
+          return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+        };
+        const chroma = (rgb: number[]) => {
+          const [r, g, b] = linear(rgb);
+          const l = Math.cbrt(0.4122214708 * r! + 0.5363325363 * g! + 0.0514459929 * b!);
+          const m = Math.cbrt(0.2119034982 * r! + 0.6806995451 * g! + 0.1073969566 * b!);
+          const s = Math.cbrt(0.0883024619 * r! + 0.2817188376 * g! + 0.6299787005 * b!);
+          return Math.hypot(1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s);
+        };
+        const hosts = [
+          ...document.querySelectorAll<HTMLElement>(
+            '.sp-cal .k2b-calendar-band, .sp-cal .k2b-calendar-month__segment > .k2b-calendar-event:not([data-display="marker"]), .sp-cal .k2b-calendar-day-list__events li > .k2b-calendar-event:not([data-display="marker"])',
+          ),
+        ];
+        const kinds = [
+          ...new Set(
+            hosts.map((host) =>
+              host.closest(".k2b-calendar-day-list__events")
+                ? "overflow"
+                : host.classList.contains("k2b-calendar-band")
+                  ? `band-${host.dataset.past === "true" ? "past" : "future"}`
+                  : host.dataset.bar === "true"
+                    ? "month-bar"
+                    : "month-event",
+            ),
+          ),
+        ];
+        const rows = palette.map((color) => {
+          let ratio = Infinity,
+            minimumChroma = Infinity;
+          for (const host of hosts) {
+            host.style.setProperty("--k2b-calendar-accent", color);
+            const background = rgba(getComputedStyle(host).backgroundColor);
+            for (const text of host.querySelectorAll<HTMLElement>(".sp-cal-t, .k2b-calendar-event__title, .k2b-calendar-event__hint")) {
+              const style = getComputedStyle(text);
+              const foreground = rgba(style.color);
+              const alpha = (foreground[3]! / 255) * Number(style.opacity);
+              const painted = foreground.slice(0, 3).map((channel, index) => channel * alpha + background[index]! * (1 - alpha));
+              const [light, dark] = [luminance(painted), luminance(background)].sort((a, b) => b - a);
+              ratio = Math.min(ratio, (light! + 0.05) / (dark! + 0.05));
+              minimumChroma = Math.min(minimumChroma, chroma(painted));
+            }
+          }
+          // Deliberately neutral choices keep their semantics; every chromatic choice must remain chromatic.
+          const chromatic = !["#6b7280", "#475569", "#a1a1aa", "#000000", "#ffffff"].includes(color);
+          return { color, ratio, chroma: minimumChroma, pass: ratio >= 4.7 && (!chromatic || minimumChroma >= 0.04) };
+        });
+        return { kinds, rows, relativeColor: CSS.supports("color", "oklch(from red calc(min(l, 0.465)) c h)") };
+      }, titlePalette);
+      expect(measured.relativeColor).toBe(true);
+      expect(measured.kinds).toEqual(
+        expect.arrayContaining(view === "month" ? ["month-event", "month-bar", "overflow"] : ["band-past", "band-future"]),
+      );
+      console.info(`title-colors ${view} ${theme}: ${JSON.stringify(measured.rows)}`);
+      expect(measured.rows.filter((row) => !row.pass)).toEqual([]);
+    }, 30_000);

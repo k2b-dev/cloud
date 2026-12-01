@@ -171,7 +171,7 @@ export const testCalendarOverflow = (options: { browser: () => Browser; css: str
         if (month && !continuous) await assertLoadedOverflowDay(page);
         await dialog(page).getByText("Messevorbereitung", { exact: true }).waitFor();
         expect(await dialog(page).locator('[data-overflow-id="event-0"]').getAttribute("href")).toBe("#event-0");
-        expect(await dialog(page).locator('[data-overflow-id="event-0"]').getAttribute("aria-label")).toContain("09:00");
+        expect(await dialog(page).locator('[data-overflow-id="event-0"]').getAttribute("aria-description")).toContain("09:00");
         await page.keyboard.press("Escape");
         await dialog(page).waitFor({ state: "hidden" });
         await trigger(page).click();

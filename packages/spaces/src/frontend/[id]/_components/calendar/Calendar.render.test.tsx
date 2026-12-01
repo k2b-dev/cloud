@@ -21,7 +21,7 @@ registerSsrTestPlugin({ dev: true, rootDir: root });
 
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 
-const { default: Calendar, countOfRoute } = await import("./index");
+const { default: Calendar, countOfRoute } = await import("./Calendar.port");
 
 describe("Spaces calendar toolbar", () => {
   for (const [locale, title, first] of [
@@ -292,7 +292,7 @@ describe("Spaces calendar colors", () => {
     setSystemTime(new Date("2026-10-24T12:00:00Z"));
     const urgent = chip(renderView("month", "en"), "Send the press kit");
     expect(urgent).toContain('data-overdue="true"');
-    expect(urgent).toContain('aria-label="Send the press kit, 16:00, overdue, Deadline, Priority: Urgent"');
+    expect(urgent).toContain('aria-description="Send the press kit, 16:00, overdue, Deadline, Priority: Urgent"');
   });
 
   for (const locale of ["en", "de"] as const) {
@@ -317,18 +317,18 @@ describe("Spaces calendar colors", () => {
         if (view === "month") expect(urgent).toContain('class="sp-cal-rg"');
         else expect(html).toContain(`aria-label="${locale === "de" ? "Erledigt" : "Done"}: Send the press kit"`);
         expect(urgent).toContain(`title="${locale === "de" ? "Dringend" : "Urgent"}"`);
-        // Marker and flag are visual only; the accessible name says what they show.
+        // The visible content names the entry; its description also says what the marker and flag show.
         // A deadline is a moment and names its one time in every view; the month shows it before the title (mockup v7).
         const at = (time: string) => `, ${time}`;
         if (view === "month") expect(urgent).toContain('<span class="sp-cal-tm">16:00</span>');
         expect(urgent).toContain(
           locale === "de"
-            ? `aria-label="Send the press kit${at("16:00")}, Fälligkeitsdatum, Priorität: Dringend"`
-            : `aria-label="Send the press kit${at("16:00")}, Deadline, Priority: Urgent"`,
+            ? `aria-description="Send the press kit${at("16:00")}, Fälligkeitsdatum, Priorität: Dringend"`
+            : `aria-description="Send the press kit${at("16:00")}, Deadline, Priority: Urgent"`,
         );
-        expect(calm).toContain(`aria-label="Count the chairs${at("17:00")}, ${locale === "de" ? "Fälligkeitsdatum" : "Deadline"}"`);
+        expect(calm).toContain(`aria-description="Count the chairs${at("17:00")}, ${locale === "de" ? "Fälligkeitsdatum" : "Deadline"}"`);
         expect(event).toContain(
-          locale === "de" ? 'aria-label="Stand meeting, 09:00 bis 10:00"' : 'aria-label="Stand meeting, 09:00 to 10:00"',
+          locale === "de" ? 'aria-description="Stand meeting, 09:00 bis 10:00"' : 'aria-description="Stand meeting, 09:00 to 10:00"',
         );
         // Without a tag, the status color; without one either, the calm neutral. Low priority shows no flag.
         expect(calm).toContain(`--k2b-calendar-accent:${CALENDAR_NEUTRAL_COLOR}`);
@@ -464,8 +464,9 @@ describe("Spaces task tray below the day view", () => {
     // Items open their detail on the day shown.
     expect(html).toContain('href="/app/spaces/Space1?view=calendar&amp;cv=day&amp;cd=2026-10-08&amp;item=Late01"');
     // A blocked task has no checkbox and says why; every other task can be checked off.
-    expect(html).toContain('aria-label="Mark complete: Countersign the contract"');
-    expect(html).not.toContain('aria-label="Mark complete: Send wireframe feedback"');
+    expect(html).toContain('data-k2-part="Check" data-label-hidden=""');
+    expect(html).toContain("Mark complete: Countersign the contract");
+    expect(html).not.toContain("Mark complete: Send wireframe feedback");
     expect(html).toContain("Blocked by 1");
     expect(html.match(/type="checkbox"/g)).toHaveLength(3);
     // Only a part with more tasks than it shows links to the list with all of them, under the same query.

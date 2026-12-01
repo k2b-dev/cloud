@@ -917,7 +917,7 @@ describe("@k2b/ui Calendar month selection and bars", () => {
       bars.map((bar) => ({
         day: bar.closest<HTMLElement>("[data-calendar-day-key]")?.dataset.calendarDayKey,
         span: bar.parentElement?.style.getPropertyValue("--k2b-calendar-span"),
-        label: bar.getAttribute("aria-label"),
+        label: bar.getAttribute("aria-description"),
         before: bar.dataset.continuesBefore,
         after: bar.dataset.continuesAfter,
       })),

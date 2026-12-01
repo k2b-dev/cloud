@@ -131,7 +131,7 @@
     .positions th.code-column { width: 84px; }
     .positions th:last-child { width: 28px; }
     .positions[data-drop-code] .code-column { display: none; }
-    .positions .part { white-space: nowrap; overflow-wrap: anywhere; }
+    .positions .part { white-space: nowrap; overflow-wrap: normal; }
     .positions[data-drop-code] .part { white-space: normal; }
     .positions td:nth-child(2) { white-space: nowrap; }
     .positions th { height: var(--k2-h-columns, 36px); text-align: left; font: var(--k2-t-meta); color: var(--k2-subtle); border-bottom: 1px solid var(--k2-line); }
@@ -200,9 +200,16 @@
       .step-label { margin-top: 0; }
     }
 
-    /* the phone's bar: where you are, the menu for the sidebar, search (only below 768 px) */
-    .phonebar { display: none; align-items: center; gap: 4px; height: 44px; padding: 0 8px; border-bottom: 1px solid var(--k2-line); font: var(--k2-t-body); font-weight: 600; }
-    .phonebar .end { margin-left: auto; display: flex; gap: 4px; color: var(--k2-text-2); }
+    /* One phone head: menu, short location, views and search share --k2-h-tabs (44 px), never a second bar.
+       Port: Bar start={Inline(location, Tabs)}, end={search}; the host owns the phone menu.
+       k2b-ui gap: Workspace head Bar is 56 px, not 44; its drawer trigger is tablet-only. */
+    .phonebar { display: none; align-items: center; gap: 4px; height: var(--k2-h-tabs, 44px); padding: 0 8px; border-bottom: 1px solid var(--k2-line); font: var(--k2-t-body); font-weight: 600; min-width: 0; }
+    .phonebar > .ibtn, .phonebar .location { flex: none; }
+    .phonebar .location { font: var(--k2-t-row); }
+    .phonebar .views { display: flex; align-self: stretch; min-width: 0; flex: 1; margin-left: 4px; overflow: auto; scrollbar-width: none; }
+    .phonebar .views a { display: flex; align-items: center; flex: none; padding: 0 8px; border-bottom: 2px solid transparent; font: var(--k2-t-row); }
+    .phonebar .views a[aria-current] { border-bottom-color: var(--k2-app-text); color: var(--k2-app-text); font-weight: 500; }
+    .phonebar .end { margin-left: auto; display: flex; flex: none; gap: 4px; color: var(--k2-text-2); }
     .detail-only, .fab { display: none; }
     body[data-state~="detail"] .phonebar .list-only { display: none; }
     body[data-state~="detail"] .phonebar .detail-only { display: inline-grid; }
@@ -213,6 +220,12 @@
     .state { display: none; padding: 56px var(--k2-edge) 64px; text-align: center; color: var(--k2-text-2); }
     .state .ti { font-size: 24px; color: var(--k2-n400); }
     .state p { margin-top: 8px; }
+    /* A whole-pane loading skeleton holds the real layout, hidden and inert, under blank measured shapes. */
+    .list, .detail { position: relative; }
+    [data-loading-held] { visibility: hidden !important; }
+    .loading-shape { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+    .loading-shape span { position: absolute; background: var(--k2-n100); border-radius: 4px; }
+    body:is([data-state~="empty"], [data-state~="failed"]) .sum :is(small, .spark) { display: none; }
     body[data-state~="empty"] .rows, body[data-state~="failed"] .rows { display: none; }
     body[data-state~="empty"] .state.empty, body[data-state~="failed"] .state.failed { display: block; }
     /* with no list there is no open entry: the detail says what comes instead of showing an old one */
@@ -226,17 +239,10 @@
     .next b { min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; }
     [data-one-word] { white-space: normal !important; overflow-wrap: anywhere; }
     .next li > span:last-child { font: var(--k2-t-meta); color: var(--k2-subtle); }
-    body[data-state~="loading"] .ghead em { color: transparent; background: var(--k2-n100); border-radius: 4px; }
-    body[data-state~="loading"] .row :is(.t, .m, .when, .st) { color: transparent; background: var(--k2-n100); border-radius: 4px; }
-    body[data-state~="loading"] .row .st::before, body[data-state~="loading"] .detail .st::before { visibility: hidden; }
-    /* loading: everything that waits for data keeps its shape; the frame and the labels stay */
+    /* Empty/failed data changes the frame's contents; loading keeps default geometry under blank placeholders. */
     body:is([data-state~="empty"], [data-state~="failed"]) .exc { display: none; }
     body[data-state~="failed"] .spark { visibility: hidden; }
-    body[data-state~="loading"] .spark i { background: var(--k2-n100); }
-    body[data-state~="loading"] :is(.sec h2 em, .hero, .sum b, .sum small, .exc .st, .exc span, .tools span:first-child, .nav b, .ohead h1, .ohead .meta, .facts dd, .sec p, .log p, .log time, .kv dd, .positions td > :not(.ti), .step-label, .step-meta) {
-      color: transparent; background: var(--k2-n100); border-radius: 4px; width: fit-content; max-width: 100%; }
-    body[data-state~="loading"] :is(.facts dd, .sec p, .log p, .kv dd) * { color: transparent; }
-    body[data-state~="loading"] :is(.ohead .acts, .log .av) { visibility: hidden; }
+    body[data-state~="loading"] .nav b { visibility: hidden; }
 
     /* ── widths: 1024 drops the sidebar to a drawer, 390 shows one pane at a time ── */
     /* the sidebar becomes a drawer: its trigger stands at the start of the list's first row */
@@ -256,6 +262,7 @@
       .ohead .acts .primary, .ohead .acts .close { display: none; }
       .phonebar .end .detail-only { display: none; }
       body[data-state~="detail"] .fab.detail-only, body:not([data-state~="detail"]) .fab.list-only { display: inline-flex; }
+      body:is([data-state~="empty"], [data-state~="failed"]):not([data-state~="detail"]) .fab.list-only { display: none; }
       .list { padding-bottom: 72px; }
       .detail { padding-bottom: 72px; }
       /* on the phone what comes next stands under the empty list */
@@ -280,8 +287,8 @@
   </style>
 </head>
 <body class="k2-ui">
-  <div class="app">
-    <div class="phonebar"><button class="ibtn list-only" aria-label="Menü"><i class="ti ti-menu-2"></i></button><button class="ibtn detail-only" aria-label="Zurück zu Offen"><i class="ti ti-arrow-left"></i></button><span class="list-only">Offen</span><span class="detail-only">Offen</span><span class="end"><button class="ibtn list-only" aria-label="Suchen"><i class="ti ti-search"></i></button><button class="ibtn detail-only" aria-label="Weitere Aktionen"><i class="ti ti-dots"></i></button></span></div>
+  <div class="app" data-v2="Workspace">
+    <div class="phonebar" data-v2="Bar head"><button class="ibtn list-only" aria-label="Menü"><i class="ti ti-menu-2"></i></button><button class="ibtn detail-only" aria-label="Zurück zu Offen"><i class="ti ti-arrow-left"></i></button><span class="location list-only">Anfragen</span><nav class="views list-only" aria-label="Ansichten" data-v2="Tabs"><a href="#" aria-current="page">Offen</a><a href="#empty">Erledigt</a></nav><span class="detail-only">Offen</span><span class="end"><button class="ibtn list-only" aria-label="Suchen"><i class="ti ti-search"></i></button><button class="ibtn detail-only" aria-label="Weitere Aktionen"><i class="ti ti-dots"></i></button></span></div>
     <!-- Nav: the app's name with its two primaries beside it (search, create); places with their counts -->
     <nav class="side" aria-label="Anfragen" data-v2="Nav">
       <div class="brand"><span class="mk"><i class="ti ti-inbox"></i></span>Anfragen<span class="acts"><button class="ibtn" aria-label="Anfragen durchsuchen" data-v2="Button"><i class="ti ti-search"></i></button><button class="ibtn" aria-label="Neue Anfrage" data-v2="Button primary"><i class="ti ti-plus"></i></button></span></div>
@@ -290,7 +297,7 @@
       <div class="nav" id="teams"></div>
     </nav>
 
-    <section class="list" aria-label="Offene Anfragen">
+    <section class="list" aria-label="Offene Anfragen" data-v2="Pane">
       <div class="sum">
         <span class="hero" id="hero"></span>
         <div><b id="hero-what"></b><small id="hero-meta"></small></div>
@@ -298,14 +305,14 @@
       </div>
       <div class="exc" id="exceptions"></div>
       <div class="tools"><button class="ibtn drawer" aria-label="Seitenleiste öffnen"><i class="ti ti-layout-sidebar"></i></button><span id="count"></span><span class="end">+ Filter</span></div>
-      <ul class="rows" id="rows"></ul>
+      <ul class="rows" id="rows" data-v2-anchor="rows"></ul>
       <a class="btn primary fab list-only" href="#" data-v2="Button">
         <i class="ti ti-plus"></i>Neue Anfrage</a>
-      <div class="state empty"><i class="ti ti-mood-smile"></i><p>Keine offenen Anfragen. Neue erscheinen hier, sobald sie eingehen.</p></div>
-      <div class="state failed"><i class="ti ti-alert-triangle"></i><p>Die Anfragen ließen sich nicht laden.</p><p><a class="btn" href="#">Erneut versuchen</a></p></div>
+      <div class="state empty" data-v2="Empty"><i class="ti ti-mood-smile"></i><p>Keine offenen Anfragen.</p><p><a class="btn" href="#">Neue Anfrage</a></p></div>
+      <div class="state failed" data-v2="Failed"><i class="ti ti-alert-triangle"></i><p>Die Anfragen ließen sich nicht laden.</p><p><a class="btn" href="#">Erneut versuchen</a></p></div>
     </section>
 
-    <article class="detail" aria-label="Offene Anfrage">
+    <article class="detail" aria-label="Offene Anfrage" data-v2="Pane detail">
       <header class="ohead" data-v2="RecordHead">
         <div class="ohead-top">
           <span class="mk big" id="open-mark"><i class="ti"></i></span>
@@ -318,7 +325,7 @@
           <div><dt>Vertrag</dt><dd id="open-contract"></dd></div>
         </dl>
       </header>
-      <div class="dcols">
+      <div class="dcols" data-v2-anchor="detail-body">
         <div class="dmain">
           <section class="sec"><h2>Daten</h2><dl class="kv" data-v2="Facts"><dt>Standort</dt><dd>Lager 3, Halle Nord</dd><dt>Gerät</dt><dd class="mono">HZ-3-NORD-02</dd><dt>Kontakt</dt><dd class="addr" id="open-contact"></dd></dl></section>
           <section class="sec"><h2>Weg der Anfrage</h2>
@@ -412,7 +419,7 @@
     const stateOf = (x) =>
       x.ageDays > 3 ? { word: `seit ${n(x.ageDays)} T.`, tone: "bad" } : x.waiting ? { word: "wartet auf Kunde", tone: "" } : x.today ? { word: "heute antworten", tone: "warn" } : { word: "in Arbeit", tone: "" };
     const navItem = (icon, label, count, current) =>
-      el("a", { href: "#", ...(current ? { ariaCurrent: "page" } : {}) }, icon, label, !count ? null : el("b", {}, n(count)));
+      el("a", { href: "#", dataset: { v2: "Nav.Item" }, ...(current ? { ariaCurrent: "page" } : {}) }, icon, el("span", { dataset: { v2: "Nav.Label" } }, label), !count ? null : el("b", { dataset: { v2: "Nav.Count" } }, n(count)));
 
     const states = (location.hash.slice(1) || "default").split("-");
     document.body.dataset.state = states.join(" ");
@@ -434,8 +441,8 @@
 
     // the statement: the one number that answers the screen's question, and the exceptions under it
     $("hero").textContent = !ready ? "–" : n(data.today);
-    $("hero-what").textContent = !ready ? "Stand unbekannt" : data.total === 0 ? "Alles beantwortet" : "brauchen heute eine Antwort";
-    $("hero-meta").textContent = !ready ? "die Anfragen ließen sich nicht laden" : data.total === 0 ? "die letzte Anfrage kam vor 2 Stunden" : `von ${n(data.total)} offen`;
+    $("hero-what").textContent = !ready ? "unbekannt" : data.total === 0 ? "offen" : "brauchen heute eine Antwort";
+    $("hero-meta").textContent = !ready || data.total === 0 ? "" : `von ${n(data.total)} offen`;
     [3, 5, 4, 6, 2, 1, 5, 4, 6, 7, 3, 2, 6, 9].forEach((v) => $("spark").append(el("i", { style: `height:${v * 10}%` })));
     if (ready && data.total > 0) {
       const late = data.rows.filter((x) => x.ageDays > 3);
@@ -488,14 +495,34 @@
     // Port: Table column `drop` owns the phone rule; the screen chooses columns for data-dependent hiding.
     const fitColumns = () => document.querySelectorAll(".positions").forEach((table) => {
       if (!table.checkVisibility()) return;
+      const names = [...table.querySelectorAll(".part")];
+      for (const name of names) {
+        name.dataset.full ??= name.textContent;
+        name.textContent = name.dataset.full;
+        name.title = name.dataset.full;
+      }
       table.removeAttribute("data-drop-code");
-      const needsRoom = [...table.querySelectorAll(".part")].some((name) => {
+      const needsRoom = names.some((name) => {
         const range = document.createRange();
         range.selectNodeContents(name);
         const cell = name.closest("td");
         return range.getBoundingClientRect().right > cell.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(cell).paddingRight);
       });
       table.toggleAttribute("data-drop-code", needsRoom);
+      // Only after free width and the lesser column: at most two lines, ending at a word boundary.
+      // A longer full name remains in the title and belongs in the detail; never clamp through a word.
+      for (const name of names) {
+        const words = name.dataset.full.split(/\s+/);
+        const range = document.createRange();
+        const tooTall = () => {
+          range.selectNodeContents(name);
+          return range.getBoundingClientRect().height > 2 * Number.parseFloat(getComputedStyle(name).lineHeight);
+        };
+        while (words.length > 1 && tooTall()) {
+          words.pop();
+          name.textContent = words.join(" ") + "…";
+        }
+      }
     });
     // Keep whole words at a narrow edge, with the full name available. A word too long for the edge wraps whole.
     const fitNames = () => document.querySelectorAll(".row .t, .row .m, .next b").forEach((node) => {
@@ -515,7 +542,51 @@
         node.dataset.oneWord = "";
       }
     });
-    const fit = () => { fitColumns(); fitNames(); };
+    // Measure the held layout after fonts load, then draw anonymous shapes without exposing its real content.
+    // Bands, group spacing and all downstream anchors retain the exact default layout. A port uses Loading and
+    // reserves late bands; whole-pane blanking is a composition gap, not a prop of Loading/Table/Facts.
+    const loadingShape = () => {
+      if (!states.includes("loading")) return;
+      for (const pane of document.querySelectorAll('[data-v2^="Pane"]')) {
+        pane.querySelector(".loading-shape")?.remove();
+        const held = [...pane.children];
+        for (const child of held) child.removeAttribute("data-loading-held");
+        const box = pane.getBoundingClientRect();
+        const skeleton = el("div", { className: "loading-shape", dataset: { v2: "Loading" }, ariaHidden: "true" });
+        for (const graphic of pane.querySelectorAll('.mk, .av, .step-mark, [role="img"]')) {
+          if (!graphic.checkVisibility({ visibilityProperty: true })) continue;
+          const rect = graphic.getBoundingClientRect();
+          const shape = el("span");
+          shape.style.cssText = `left:${rect.left - box.left + pane.scrollLeft}px;top:${rect.top - box.top + pane.scrollTop}px;width:${rect.width}px;height:${rect.height}px`;
+          skeleton.append(shape);
+        }
+        const walker = document.createTreeWalker(pane, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const node = walker.currentNode;
+          const parent = node.parentElement;
+          if (!node.textContent.trim() || !parent.checkVisibility({ visibilityProperty: true }) || parent.closest(".ti, button, a.btn, .sr")) continue;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          for (const rect of range.getClientRects()) {
+            if (!rect.width || !rect.height) continue;
+            const shape = el("span");
+            shape.style.cssText = `left:${rect.left - box.left + pane.scrollLeft}px;top:${rect.top - box.top + pane.scrollTop + 3}px;width:${rect.width}px;height:${Math.max(4, rect.height - 6)}px`;
+            skeleton.append(shape);
+          }
+        }
+        for (const child of held) {
+          child.dataset.loadingHeld = "";
+          child.ariaHidden = "true";
+          child.inert = true;
+        }
+        pane.append(skeleton);
+      }
+      if (!document.getElementById("loading-status")) document.body.append(el("span", { id: "loading-status", className: "sr", role: "status" }, "Wird geladen…"));
+    };
+    const fit = () => {
+      for (const held of document.querySelectorAll("[data-loading-held]")) held.removeAttribute("data-loading-held");
+      fitColumns(); fitNames(); loadingShape();
+    };
     document.fonts.ready.then(fit);
     addEventListener("resize", fit);
     addEventListener("hashchange", () => location.reload());
