@@ -1,10 +1,19 @@
 import type { MutationResult } from "@k2b/stdlib/solid";
-import { createUniqueId, getOwner, type JSX, onCleanup, onMount, children as resolveChildren, runWithOwner, Show } from "solid-js";
+import {
+  createSignal,
+  createUniqueId,
+  getOwner,
+  type JSX,
+  onCleanup,
+  onMount,
+  children as resolveChildren,
+  runWithOwner,
+  Show,
+} from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { linkOr } from "./link";
 import { Icon } from "./marks";
-import { buttonPresses } from "./button-press";
 import { ActionMenu } from "./menu";
 import type { Action, OnNavigate } from "./types";
 
@@ -131,30 +140,24 @@ export const Button = (props: ButtonProps) => {
   // A busy button takes no second press, as a disabled one, but keeps its look under the turning sign and keeps the
   // focus a press gave it (a native `disabled` would drop it): it says "disabled" and refuses the click, which also
   // stops a form being sent twice.
-  // a bound button is busy while its mutation runs, unless another button bound to it started the call
-  const me = Symbol();
-  const busy = () => {
-    const mutation = props.mutation;
-    if (props.busy) return true;
-    if (!mutation || (mutation.status() !== "pending" && mutation.status() !== "loading")) return false;
-    const press = buttonPresses.get(mutation);
-    return !press || press.button === me || press.since !== mutation.settledAt();
-  };
+  // A bound button is busy while its mutation runs, unless another button bound to it started the call (its watcher
+  // says so once loaded; until then every bound button is busy).
+  const [elsewhere, setElsewhere] = createSignal(false);
+  const busy = () => props.busy || (["pending", "loading"].includes(props.mutation?.status() ?? "") && !elsewhere());
   const off = () => props.disabled || busy();
   // A bound button reports the failures of its mutation; the watcher loads after mount, so an island pays for it only
   // in the browser. It starts from the settle seen at mount and reports a failure that came while it loaded.
+  let press: (() => void) | undefined;
   if (props.mutation) {
     const owner = getOwner();
     let active = true;
     onCleanup(() => {
       active = false;
-      const mutation = props.mutation;
-      if (mutation && buttonPresses.get(mutation)?.button === me) buttonPresses.delete(mutation);
     });
     onMount(() => {
       const seen = props.mutation?.settledAt() ?? null;
       void import("./button-failure").then(({ watchButtonFailures }) => {
-        if (active) runWithOwner(owner, () => watchButtonFailures(props, me, seen, () => active));
+        if (active) press = runWithOwner(owner, () => watchButtonFailures(props, seen, () => active, setElsewhere));
       });
     });
   }
@@ -184,10 +187,7 @@ export const Button = (props: ButtonProps) => {
       onClick={(event: MouseEvent & { currentTarget: HTMLElement; target: Element }) => {
         if (off()) event.preventDefault();
         else {
-          const mutation = props.mutation;
-          // a press while another button's call runs is dropped by the mutation and takes nothing over
-          if (mutation && mutation.status() !== "pending" && mutation.status() !== "loading")
-            buttonPresses.set(mutation, { button: me, since: mutation.settledAt() });
+          press?.();
           props.action?.();
           props.onClick?.(event);
         }
