@@ -11,8 +11,12 @@ import {
   type CalendarSourceRead,
   type CalendarSourceView,
   defaultSelection,
+  drawnItem,
+  drawnSource,
+  itemInView,
   itemKey,
   parseCloudCalendarRoute,
+  readWindow,
   requestBatches,
   requestRanges,
   SEVERITY,
@@ -56,7 +60,7 @@ export default ssr<AuthContext>(async (c) => {
       const current = byApp.get(read.appId);
       if (!current || SEVERITY[read.state] > SEVERITY[current.state]) byApp.set(read.appId, read);
     };
-    for (const part of requestRanges(range, dateConfig))
+    for (const part of requestRanges(readWindow(range, route.view, dateConfig), dateConfig))
       for (const batch of requestBatches(calendars.map((entry) => `${entry.appId}:${entry.calendarId}`))) {
         const chosen = batch.flatMap((key) => splitCalendarKey(key) ?? []);
         try {
@@ -73,7 +77,7 @@ export default ssr<AuthContext>(async (c) => {
           for (const entry of chosen) worse({ appId: entry.appId, state: "pending", error: null });
         }
       }
-    items = [...byKey.values()];
+    items = [...byKey.values()].filter((item) => itemInView(item, range, route.view, dateConfig));
     reads = [...byApp.values()];
   }
   const sidebar = await sidebarPromise;
@@ -92,9 +96,10 @@ export default ssr<AuthContext>(async (c) => {
       <CloudCalendar
         sidebar={sidebar}
         route={route}
-        sources={sources}
+        // The first picture carries what it draws; an opened entry reads its detail (#4637).
+        sources={sources?.map(drawnSource) ?? null}
         range={range}
-        items={items}
+        items={items.map(drawnItem)}
         reads={reads}
         today={dates.formatDateKey(dates.today(dateConfig), dateConfig)}
         now={new Date(started).toISOString()}
