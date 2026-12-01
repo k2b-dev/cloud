@@ -170,6 +170,23 @@ function createHandle(appId: string, budgets: RsqlBudgets) {
     async database(objectId: string, options?: RsqlRequestOptions) {
       return (await snapshot()).database(objectId, options);
     },
+    /**
+     * This app's objects whose id starts with `prefix`, in id order, one page after `after`. The platform records an
+     * object before its database exists and forgets it only once the database is gone, so the listing names every
+     * database the app may hold under that prefix, also one an interrupted operation left.
+     */
+    async objects(prefix: string, opts: { after?: string; limit?: number } = {}): Promise<string[]> {
+      if (!prefix) throw new TypeError("A prefix names the objects to list.");
+      const limit = Math.min(Math.max(1, Math.trunc(opts.limit ?? 100)), 1000);
+      try {
+        const rows = await sql<{ object_id: string }[]>`SELECT object_id FROM rsql.namespaces
+          WHERE app_id=${appId} AND object_id >= ${prefix} AND starts_with(object_id, ${prefix}) AND object_id > ${opts.after ?? ""}
+          ORDER BY object_id LIMIT ${limit}`;
+        return rows.map((row) => row.object_id);
+      } catch {
+        throw new RsqlTransportError("rsql_unavailable");
+      }
+    },
   };
 }
 
