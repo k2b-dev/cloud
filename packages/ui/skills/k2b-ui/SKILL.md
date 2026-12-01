@@ -53,9 +53,9 @@ app before porting: it names what the installed version lacks.
    default in `@k2b/ui/v2`; the ports move onto it with screenshots before
    and after that are equal or explained.
 
-The main actions, one rule: **creating** something new is the `Nav
-primary`, an icon button beside the app's name (on the phone it floats
-while the list shows). The **open object's** main deed is the one filled
+The main actions, one rule: **creating** is the `Nav primary`, an icon button beside the app's name; on the phone it floats while the list shows.
+For several kinds, give it a contextual `label` ("Neue Anfrage" in that view), no `items` chooser; change the kind inside the draft.
+The **open object's** main deed is the one filled
 button in its head (on the phone it floats instead while the detail is
 open); `Workspace primary` carries what floats. A head that only says where
 you are (a path, a search) is left out, even when a mockup draws it.
@@ -121,14 +121,14 @@ place: [primitives](references/primitives.md).
 | You want to show | Use | Recipe |
 | --- | --- | --- |
 | an app's frame: sidebar, head, columns | `Workspace` with `sidebar`, `head`, `primary` | all |
-| the app's sections in the sidebar | `Nav` | `list-detail.tsx` |
+| the app's sections in the sidebar | `Nav`; fold rare entries per group with `items`, unique entry names; no group description, `action` icon + tooltip only ([long nav](references/look.md#long-navigation)) | `list-detail.tsx` |
 | folders or pages in levels: in the sidebar; as rows (a folder's content) | a `Nav` group with `tree` (`load`, `loadMore` for what opens); `Table` with `rowKey` and `tree` | `tree.tsx` |
 | the app's own rows in the sidebar (conversations), the phone's page | `Nav` `list` with `phone: "page"`, `search` and `primary` | `conversations.tsx` |
-| views of the page, or areas of a record | `Tabs` (in the head `Bar`, or as `Pane` head) | `mail.tsx`, `record.tsx` |
+| views of the page, or areas of a record | `Tabs` in the head `Bar` or `Pane head`; link tabs use `href` + `endIcon` (normally `arrow-up-right`, choose another if that means something else). Group/divider pattern and gap: [primitives](references/primitives.md) | `mail.tsx`, `record.tsx` |
 | where a sub-page stands | `Path` in the head `Bar start` | – |
 | the one main statement and key figures | `StatusRow` in `Pane status` | `table.tsx` |
 | an exception in the statement ("1 ohne Zugriff") | `StatusRow marks` with a `Chip status` | – |
-| many like things, one per line | `List` of `Row` | `mail.tsx` |
+| many like things, one per line; a row selected for pairing | `List` of `Row`; pairing uses `Row select={{ selected, onChange }}`: whole-row blue tint, no border; distinct from `current` (open) and `tick` (done); includes a selection checkbox | `mail.tsx` |
 | a thing with a face (a base, a file, a table); an overview of such things with figures, people and a history; the first start of an app without data | `Mark` (`Row mark`, `Nav` item `color`, `Tiles color`); `Tiles variant="card"` (+ `create` for the new one); first start: `Pane center`, `Tiles perRow={4}` with `preview` and `onOpen`; tiles the person arranges (a start page's widgets): `Board` | `overview.tsx`, `start.tsx` |
 | who did what; several people at once (a team, who has access) | `Digest activity`; `Avatar.Stack` | `overview.tsx`, `home.tsx` |
 | a short history beside a number | `Spark`; in a cell `Cells.Cell trend` | `home.tsx` |
@@ -158,7 +158,7 @@ place: [primitives](references/primitives.md).
 | an answer that opens in place (a question in a FAQ) | `Disclosure` | `settings.tsx` |
 | reading text, an email body, a page of Markdown | `Prose` | `content.tsx`, `mail.tsx` |
 | attachments, media files, like things to press | `Tiles` | `content.tsx`, `mail.tsx` |
-| a state, tag, amount, count | `Chip` | `table.tsx` |
+| a state, tag or count; one amount in a head or headline | `Chip`; `amount="in"` / `"out"` only for that single amount. Table amounts are plain right-aligned tabular numbers in the row font, sign/colour per look rule 4 | `table.tsx` |
 | a banner across the top of a page or detail (a place's picture); `slim` above a task | `Cover` directly in the `Pane` (no `src`: no band) | – |
 | a person's or agent's picture | `Person image` on `Avatar`, `RecordHead avatar`, `Row avatar` (initials stay while it loads or fails) | – |
 | a deed under way (saving, sending) | `Button busy`; a deed that cannot be taken now: `disabled` | `actions.tsx` |
@@ -166,9 +166,9 @@ place: [primitives](references/primitives.md).
 | a token, key or ID to read and copy | `Facts` item with `mono` and `copy` | – |
 | a free drawing (map, plan) | `Canvas` inside a primitive | `content.tsx`, `record.tsx` |
 | a chart in a v2 screen | `Chart` from `@k2b/ui` (data types in `@k2b/ui/charts`) with `style={{ height: "100%" }}` in a `Canvas` with `height`, directly in its `Section`; no data: `Empty` in place of the `Canvas` | – |
-| nothing to show (yet) | `Empty` where the data would stand; a table takes `empty` | `states.tsx`, `table.tsx` |
-| data still loading | `Loading` where the list will stand; a table, `Facts` and `Cells.Cell` take `loading` | `states.tsx` |
-| data that failed to load once | `Failed` with "Erneut versuchen", in place of the data only | `states.tsx` |
+| nothing to show (yet) | `Empty` holds the sentence and one way out; the hero only the number + one short word; a table takes `empty` | `states.tsx`, `table.tsx` |
+| data still loading | `Loading` in the data's shape, with no real text, numbers, buttons, pagination or group heads; reserve late bands. A table, `Facts` and `Cells.Cell` take `loading` ([loading limits](references/look.md#loading-without-real-content)) | `states.tsx` |
+| data that failed to load once | `Failed` holds the sentence + retry; the hero only the number or "–" + one short word | `states.tsx` |
 | a search in a head | `HeadSearch` with `label`, `value`, `onInput` (its symbol, "/" and its words come with it); with `end` for a filter | – |
 | a search in a status row | `Input type="search"` with `icon`, `onKeyDown`, `ref`, `end` | – |
 | a link that opens in place | `href` plus `onNavigate` on rows, tabs, nav entries, actions, buttons, chips | – |
@@ -197,8 +197,8 @@ place: [primitives](references/primitives.md).
 7. **Rows share one baseline and at most two type styles** (font, size,
    weight). An accent is colour OR weight, never both; codes use the row
    font, numbers tabular, units the same size, only quiet; icons centre on
-   the text. Never cut codes or names mid-word: give them room, wrap, or
-   `drop` a lesser column; wide tables get `phone(row)` ([row type](references/look.md#4-rows-keep-one-height)).
+   the text. Names: free width first, then `drop` a secondary column, then wrap at word boundaries to at most two lines; never cut mid-word.
+   `drop` is phone-only; the screen chooses columns for data-dependent hiding. Wide tables get `phone(row)` ([row type and wrap gap](references/look.md#4-rows-keep-one-height)).
 8. **Round is what you press; square is what structures.** Buttons, chips,
    inputs and tiles are round; panes, bands, sections, groups are square.
 9. **Lines and air give the rhythm, in two steps.** The clear line

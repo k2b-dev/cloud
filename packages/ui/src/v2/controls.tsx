@@ -57,8 +57,8 @@ export type FieldIds = {
 const FieldContext = createContext<FieldIds>();
 
 export type FieldProps = {
-  /** The question of the field, above the control. */
-  label: string;
+  /** The question of the field, above the control; inline content may mark a required question. */
+  label: JSX.Element;
   /** The name the value is sent under; the control inside takes it. */
   name?: string;
   /** A quiet hint under the control. */
