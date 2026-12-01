@@ -1193,6 +1193,7 @@ status row above it never move.
 - `describeV2(element, { layout? })`: the text outline of a screen; see
   `seeing.md`.
 - `@k2b/ui/v2/testing`: `measureV2Layout(page)`, `describeV2Page(page)`,
-  `settled(page)` for Playwright tests; see `seeing.md`.
+  `settled(page)`, `visibleCount(locator)`, `visibleTexts(locator)` for
+  Playwright tests; see `seeing.md`.
 - Tokens for tests: `typeRoles`, `fontWeights`, `heights`, `textEdge`,
   `radii`, `hairline`, `gripTolerance`.
