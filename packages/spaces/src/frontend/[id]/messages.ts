@@ -222,7 +222,7 @@ export const spaceMessages = i18n.define({
       invalidRecurringTime: "Recurring event time is invalid",
       deadlineUpdateFailed: "Could not update deadline",
       eventTimeUpdateFailed: "Could not update event time",
-      eventStateUnconfirmed: "The calendar could not confirm the latest event state. Refresh the page before editing it again.",
+      eventStateUnconfirmed: "Reload before editing again because the calendar could not confirm the event state.",
       eventCreated: "Event created",
       newEvent: "New event",
       newAllDayEvent: "New all-day event",
@@ -1153,8 +1153,7 @@ export const spaceMessages = i18n.define({
       invalidRecurringTime: "Der Zeitraum des wiederkehrenden Termins ist ungültig",
       deadlineUpdateFailed: "Das Fälligkeitsdatum konnte nicht aktualisiert werden",
       eventTimeUpdateFailed: "Der Zeitraum des Termins konnte nicht aktualisiert werden",
-      eventStateUnconfirmed:
-        "Der Kalender konnte den aktuellen Stand des Termins nicht bestätigen. Lade die Seite neu, bevor du ihn weiter bearbeitest.",
+      eventStateUnconfirmed: "Lade die Seite vor dem weiteren Bearbeiten neu, weil der Kalender den Terminstand nicht bestätigen konnte.",
       eventCreated: "Termin erstellt",
       newEvent: "Neuer Termin",
       newAllDayEvent: "Neuer ganztägiger Termin",

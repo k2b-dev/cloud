@@ -3,6 +3,7 @@
    the existing calendar owns placement and the fixed-height tray. Un-tokened numbers preserve that geometry:
    44px tray, 28px chips, 288px maximum title chip, 6px chip gap, 8/10/12px port spacing, 152px template slot.
    No time editor: the selected slot is retained and With details opens the full form. */
+.sp-cal-engine { display: grid; min-height: 0; flex: 1; }
 .sp-qc { display: flex; min-width: 0; flex-direction: column; gap: 8px; font: var(--k2-t-body); color: var(--k2-text); }
 .sp-qc-kind { display: flex; min-width: 0; }
 .sp-qc-when, .sp-qc-from { margin: 0; color: var(--k2-text-2); font: var(--k2-t-meta); }

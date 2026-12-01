@@ -65,7 +65,6 @@ export type UndoTracking = {
 export const confirmCompletion = (change: CompletionChange, t: Messages, tracking?: UndoTracking, notify?: ShowToast): (() => void) => {
   let used = false;
   let dismiss = () => {};
-  const failed = (message: string) => (notify ? notify(message, { status: "bad" }) : toast.error(message));
   const undo = () => {
     if (used) return;
     used = true;
@@ -74,12 +73,17 @@ export const confirmCompletion = (change: CompletionChange, t: Messages, trackin
     void restoreCompletion(change, t).then(
       async (restored) => {
         used = restored;
-        if (restored) await invalidateSpacesData().catch(() => failed(t.listRefreshFailed));
+        if (restored)
+          await invalidateSpacesData().catch(() => {
+            if (notify) notify(t.listRefreshFailed, { status: "bad" });
+            else toast.error(t.listRefreshFailed);
+          });
         tracking?.undone(restored);
       },
       (error: Error) => {
         used = false;
-        failed(error.message);
+        if (notify) notify(error.message, { status: "bad" });
+        else toast.error(error.message);
         tracking?.undone(false);
       },
     );
@@ -87,7 +91,9 @@ export const confirmCompletion = (change: CompletionChange, t: Messages, trackin
   const message = change.previous.completedAt ? t.itemReopened : t.itemCompleted;
   if (notify) notify(message, { status: "ok", undo });
   else {
-    const notice = toast.success(message, { action: { label: t.undo, variant: "ghost", onClick: undo } });
+    const notice = toast.success(change.previous.completedAt ? t.itemReopened : t.itemCompleted, {
+      action: { label: t.undo, variant: "ghost", onClick: undo },
+    });
     dismiss = () => notice.dismiss();
   }
   return undo;

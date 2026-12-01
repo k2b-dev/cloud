@@ -628,53 +628,59 @@ describe(`Spaces task tray in ${browserName}`, () => {
     await page.context().close();
   }, 60_000);
 
-  test("shows a task checked off in the tray as done before it goes, and Undo puts it back in its place", async () => {
-    const page = await open(desktop);
-    const answer = gate();
-    try {
-      completions.splice(0);
-      const tray = await rounded(page, TRAY);
-      const box = page
-        .locator('[data-spaces-tray-item="Late01"]')
-        .getByRole("checkbox", { name: "Als erledigt markieren: Vertrag Stadtwerke gegenzeichnen" });
-      holdCompletion = () => answer.wait;
-      await page.locator('[data-spaces-tray-item="Late01"] input[type=checkbox]').click();
-      // The tick shows at once, with the title struck through, while the server still works on it.
-      expect(await box.isChecked()).toBe(true);
-      await page.locator('[data-spaces-tray-item="Late01"] [data-done]').waitFor();
-      expect(completions).toEqual([]);
-      holdCompletion = async () => {};
-      answer.open();
-      // The toast offers Undo once the refresh after the completion is in, so the next view answer is the Undo's.
-      const undo = page.getByRole("button", { name: "Rückgängig" });
-      await undo.waitFor();
-      const most = await mostAtOnce(page, '[data-spaces-tray-item="Late01"]', async () => {
-        const refreshed = page.waitForResponse((response) => response.url().includes("/api/spaces/workspace/view"));
-        await undo.click();
-        await page.locator('[data-spaces-tray-item="Late01"] [data-done]').waitFor({ state: "detached" });
-        for (let tries = 0; tries < 200 && completions.length < 2; tries++) await Bun.sleep(25);
-        await (await refreshed).finished();
-      });
-      // Undo must put back exactly one row, never the leaving one beside the restored one.
-      expect(most).toBe(1);
-      // Undo restores the status and position the task had, with the same completion change.
-      expect(completions).toEqual([
-        { itemId: "Late01", completed: true },
-        { itemId: "Late01", move: true, columnId: "Col001", rank: "1024", completed: false },
-      ]);
-      expect(await box.isChecked()).toBe(false);
-      expect(
-        await page
-          .locator(`${TRAY} li[data-spaces-tray-item]`)
-          .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-spaces-tray-item"))),
-      ).toEqual(["Late01", "Late02", "Open01", "Open02"]);
-      expect(await rounded(page, TRAY)).toEqual(tray);
-    } finally {
-      holdCompletion = async () => {};
-      answer.open();
-      await page.context().close();
-    }
-  }, 60_000);
+  test.each(["toast", "checkbox"] as const)(
+    "shows a completed tray task before it leaves, and %s Undo restores it and dismisses its toast",
+    async (source) => {
+      const page = await open(desktop);
+      const answer = gate();
+      try {
+        completions.splice(0);
+        const tray = await rounded(page, TRAY);
+        const box = page
+          .locator('[data-spaces-tray-item="Late01"]')
+          .getByRole("checkbox", { name: "Als erledigt markieren: Vertrag Stadtwerke gegenzeichnen" });
+        holdCompletion = () => answer.wait;
+        await page.locator('[data-spaces-tray-item="Late01"] input[type=checkbox]').click();
+        // The tick shows at once, with the title struck through, while the server still works on it.
+        expect(await box.isChecked()).toBe(true);
+        await page.locator('[data-spaces-tray-item="Late01"] [data-done]').waitFor();
+        expect(completions).toEqual([]);
+        holdCompletion = async () => {};
+        answer.open();
+        // The toast offers Undo once the refresh after the completion is in, so the next view answer is the Undo's.
+        const undo = page.getByRole("button", { name: "Rückgängig" });
+        await undo.waitFor();
+        const most = await mostAtOnce(page, '[data-spaces-tray-item="Late01"]', async () => {
+          const refreshed = page.waitForResponse((response) => response.url().includes("/api/spaces/workspace/view"));
+          if (source === "toast") await undo.click();
+          else await box.uncheck();
+          await undo.waitFor({ state: "detached", timeout: 1000 });
+          await page.locator('[data-spaces-tray-item="Late01"] [data-done]').waitFor({ state: "detached" });
+          for (let tries = 0; tries < 200 && completions.length < 2; tries++) await Bun.sleep(25);
+          await (await refreshed).finished();
+        });
+        // Undo must put back exactly one row, never the leaving one beside the restored one.
+        expect(most).toBe(1);
+        // Undo restores the status and position the task had, with the same completion change.
+        expect(completions).toEqual([
+          { itemId: "Late01", completed: true },
+          { itemId: "Late01", move: true, columnId: "Col001", rank: "1024", completed: false },
+        ]);
+        expect(await box.isChecked()).toBe(false);
+        expect(
+          await page
+            .locator(`${TRAY} li[data-spaces-tray-item]`)
+            .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-spaces-tray-item"))),
+        ).toEqual(["Late01", "Late02", "Open01", "Open02"]);
+        expect(await rounded(page, TRAY)).toEqual(tray);
+      } finally {
+        holdCompletion = async () => {};
+        answer.open();
+        await page.context().close();
+      }
+    },
+    60_000,
+  );
 
   test("closes the gap of tasks that leave and of their part without a jump", async () => {
     const page = await open(desktop);

@@ -136,7 +136,7 @@ export default function TaskTray(props: Props) {
   };
   const Row = (row: {
     item?: string;
-    class: string;
+    collapsing?: boolean;
     /** The row lifts while its task is dragged into the day, and a long press on it is no link preview. */
     dragSource?: boolean;
     onClick?: JSX.EventHandler<HTMLLIElement, MouseEvent>;
@@ -148,7 +148,7 @@ export default function TaskTray(props: Props) {
       // biome-ignore lint/a11y/useKeyWithClickEvents: it only watches the clicks of the checkbox inside, which Space fires too.
       <li
         ref={element}
-        class={row.class}
+        class={row.item ? `sp-tray-leaving${row.collapsing ? " sp-tray-collapse" : ""}` : "sp-tray-more-row"}
         data-spaces-tray-item={row.item}
         data-calendar-drag-source={row.dragSource ? "" : undefined}
         onClick={row.onClick}
@@ -188,7 +188,7 @@ export default function TaskTray(props: Props) {
                     <Row
                       item={item.id}
                       dragSource={Boolean(props.onSchedulePointerDown)}
-                      class={`sp-tray-leaving${collapsing() ? " sp-tray-collapse" : ""}`}
+                      collapsing={collapsing()}
                       onClick={(event) => {
                         // Until the change is in, the box ignores another click or Space, so it cannot get out of step
                         // with the change. Unlike disabling it, this keeps keyboard focus on the box.
@@ -252,7 +252,7 @@ export default function TaskTray(props: Props) {
                 }}
               </For>
               <Show when={list().total > list().items.length}>
-                <Row class="sp-tray-more-row">
+                <Row>
                   {/* The name starts with the visible words, so voice control finds the link by what it shows. */}
                   <a href={props.listHref(section.kind)} aria-label={section.allLabel(list().total)} class="sp-tray-more">
                     {t.taskTrayShowAll}

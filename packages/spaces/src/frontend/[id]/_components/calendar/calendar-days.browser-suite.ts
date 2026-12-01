@@ -504,6 +504,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
         await popover.getByRole("radio", { name: "Aufgabe", exact: true }).click();
         await popover.getByRole("radio", { name: "Termin", exact: true }).click();
         expect(await popover.locator("[data-spaces-quick-create-when]").textContent()).toBe("Fr 9. Okt · 11:15–12:30");
+        await settled(page);
         const footer = await popover.getByRole("button", { name: "Anlegen", exact: true }).boundingBox();
         await popover.getByRole("button", { name: /^Vorlage · Terminvorlage für Fr 9\. Okt$/ }).click();
         await page
@@ -513,8 +514,8 @@ describe(`Spaces day and week views in ${browserName}`, () => {
         await page.getByRole("alertdialog").getByRole("button", { name: "Ersetzen", exact: true }).click();
         await page.locator('[data-k2-part="Menu"]').waitFor({ state: "hidden" });
         expect(await popover.getByRole("textbox").inputValue()).toBe("Lieferantenbesuch");
-        expect(await popover.getByRole("button", { name: "Anlegen", exact: true }).boundingBox()).toEqual(footer);
         await settled(page);
+        expect(await popover.getByRole("button", { name: "Anlegen", exact: true }).boundingBox()).toEqual(footer);
         const bounds = await popover.boundingBox();
         expect(bounds).not.toBeNull();
         expect(bounds!.x).toBeGreaterThanOrEqual(0);
@@ -851,6 +852,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     await page.waitForSelector(".k2b-calendar-header__progress", { state: "detached" });
     await rested(page);
     // The filtered days arrived around the same day, so Monday stays where the reader had it.
+    await settled(page);
     expect((await box(page, monday)).y).toBe(before.y);
     await page.context().close();
   }, 60_000);

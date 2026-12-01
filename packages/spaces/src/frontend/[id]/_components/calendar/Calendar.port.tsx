@@ -782,89 +782,93 @@ export default function Calendar(props: CalendarProps) {
   // The domain port owns quick create and tray markup inside the existing v1 calendar engine.
   return (
     <div class="sp-cal-main flex min-h-0 flex-1 flex-col" data-port>
-      <CoreCalendar
-        class="flex-1"
-        view={props.view}
-        date={props.date}
-        events={events()}
-        startHour={8}
-        endHour={20}
-        dayHours={CALENDAR_DAY_HOURS}
-        range={props.range}
-        onLoadEarlier={props.onLoadEarlier}
-        onLoadLater={props.onLoadLater}
-        onVisibleDateChange={(first, last, focus) => {
-          setVisibleDays({ first: calendar.formatDateKey(first, props.dateConfig), last: calendar.formatDateKey(last, props.dateConfig) });
-          setVisibleDate(focus);
-          // Reload and other views open at the scrolling view's focus date.
-          const url = new URL(window.location.href);
-          const day = calendar.formatDateKey(focus, props.dateConfig);
-          if (url.searchParams.get("cd") === day) return;
-          url.searchParams.set("cd", day);
-          const href = `${url.pathname}${url.search}${url.hash}`;
-          if (props.onFollowHref) props.onFollowHref(href);
-          else navigate(href, { replace: true, scroll: "manual", viewTransition: false });
-        }}
-        onEventCheck={props.canWrite ? (event, checked) => checkItem(event, checked) : undefined}
-        commands={spacesCommands()}
-        onCommandsChange={setCommands}
-        controller={setController}
-        withWeekNumbers
-        // The page names the view in its own menu ("Month ▾") beside the filters, as the approved mockup v7 draws it.
-        viewSwitcher={false}
-        dateConfig={props.dateConfig}
-        getViewHref={(view) =>
-          buildCalendarHref(props.baseUrl, asView(view), shownDate(), props.filter, undefined, undefined, props.dateConfig)
-        }
-        getDateHref={(date, view) =>
-          buildCalendarHref(props.baseUrl, asView(view), date, props.filter, undefined, undefined, props.dateConfig)
-        }
-        getEventHref={(event) => event.href}
-        renderEvent={renderEvent}
-        selectedEventId={props.selectedItemId}
-        onNavigateHref={props.onNavigateHref}
-        onPrefetch={props.onPrefetch}
-        navigationPending={props.navigationPending}
-        onEventActivate={selectEvent}
-        onEventDrop={props.canWrite && !updateEventTime.loading() ? (event, next) => void updateTime(event, next) : undefined}
-        onEventResize={props.canWrite && !updateEventTime.loading() ? (event, next) => void updateTime(event, next) : undefined}
-        onSlotActivate={
-          props.canWrite && !creatingEvent() && (props.view === "day" || props.view === "week")
-            ? (slot) => void createEventFromSlot(slot)
-            : undefined
-        }
-        selectionMenu={selectionMenu}
-        onSelectionChange={(range) => setSelectedStart(range?.start ?? null)}
-        toolbarContent={props.toolbarContent}
-        renderQuickCreate={
-          props.canWrite
-            ? (range, { create, close }) => (
-                <QuickCreate
-                  spaceId={props.spaceId}
-                  days={daysOf(range)}
-                  time={range.allDay ? undefined : { start: range.start.toISOString(), end: range.end.toISOString() }}
-                  kind={quickCreateKind(create, daysOf(range))}
-                  dateConfig={props.dateConfig}
-                  defaults={filterDefaults()}
-                  columnId={filterDefaults().columnId ?? props.columns[0]?.id ?? ""}
-                  templates={props.templates}
-                  onCreateTemplate={(kind) => {
-                    close();
-                    chooseFromToolbar({ type: "create-template", kind });
-                  }}
-                  onCreated={(item) => {
-                    close();
-                    announceCreated(item);
-                  }}
-                  onMoreOptions={(defaults) => {
-                    close();
-                    void openCreateDialog(defaults);
-                  }}
-                />
-              )
-            : undefined
-        }
-      />
+      <div class="sp-cal-engine">
+        <CoreCalendar
+          view={props.view}
+          date={props.date}
+          events={events()}
+          startHour={8}
+          endHour={20}
+          dayHours={CALENDAR_DAY_HOURS}
+          range={props.range}
+          onLoadEarlier={props.onLoadEarlier}
+          onLoadLater={props.onLoadLater}
+          onVisibleDateChange={(first, last, focus) => {
+            setVisibleDays({
+              first: calendar.formatDateKey(first, props.dateConfig),
+              last: calendar.formatDateKey(last, props.dateConfig),
+            });
+            setVisibleDate(focus);
+            // Reload and other views open at the scrolling view's focus date.
+            const url = new URL(window.location.href);
+            const day = calendar.formatDateKey(focus, props.dateConfig);
+            if (url.searchParams.get("cd") === day) return;
+            url.searchParams.set("cd", day);
+            const href = `${url.pathname}${url.search}${url.hash}`;
+            if (props.onFollowHref) props.onFollowHref(href);
+            else navigate(href, { replace: true, scroll: "manual", viewTransition: false });
+          }}
+          onEventCheck={props.canWrite ? (event, checked) => checkItem(event, checked) : undefined}
+          commands={spacesCommands()}
+          onCommandsChange={setCommands}
+          controller={setController}
+          withWeekNumbers
+          // The page names the view in its own menu ("Month ▾") beside the filters, as the approved mockup v7 draws it.
+          viewSwitcher={false}
+          dateConfig={props.dateConfig}
+          getViewHref={(view) =>
+            buildCalendarHref(props.baseUrl, asView(view), shownDate(), props.filter, undefined, undefined, props.dateConfig)
+          }
+          getDateHref={(date, view) =>
+            buildCalendarHref(props.baseUrl, asView(view), date, props.filter, undefined, undefined, props.dateConfig)
+          }
+          getEventHref={(event) => event.href}
+          renderEvent={renderEvent}
+          selectedEventId={props.selectedItemId}
+          onNavigateHref={props.onNavigateHref}
+          onPrefetch={props.onPrefetch}
+          navigationPending={props.navigationPending}
+          onEventActivate={selectEvent}
+          onEventDrop={props.canWrite && !updateEventTime.loading() ? (event, next) => void updateTime(event, next) : undefined}
+          onEventResize={props.canWrite && !updateEventTime.loading() ? (event, next) => void updateTime(event, next) : undefined}
+          onSlotActivate={
+            props.canWrite && !creatingEvent() && (props.view === "day" || props.view === "week")
+              ? (slot) => void createEventFromSlot(slot)
+              : undefined
+          }
+          selectionMenu={selectionMenu}
+          onSelectionChange={(range) => setSelectedStart(range?.start ?? null)}
+          toolbarContent={props.toolbarContent}
+          renderQuickCreate={
+            props.canWrite
+              ? (range, { create, close }) => (
+                  <QuickCreate
+                    spaceId={props.spaceId}
+                    days={daysOf(range)}
+                    time={range.allDay ? undefined : { start: range.start.toISOString(), end: range.end.toISOString() }}
+                    kind={quickCreateKind(create, daysOf(range))}
+                    dateConfig={props.dateConfig}
+                    defaults={filterDefaults()}
+                    columnId={filterDefaults().columnId ?? props.columns[0]?.id ?? ""}
+                    templates={props.templates}
+                    onCreateTemplate={(kind) => {
+                      close();
+                      chooseFromToolbar({ type: "create-template", kind });
+                    }}
+                    onCreated={(item) => {
+                      close();
+                      announceCreated(item);
+                    }}
+                    onMoreOptions={(defaults) => {
+                      close();
+                      void openCreateDialog(defaults);
+                    }}
+                  />
+                )
+              : undefined
+          }
+        />
+      </div>
       {/* A day has no place for overdue and undated tasks, so they wait in a row below it. */}
       <Show when={props.view === "day" && taskTrayFilters(props.filter)}>
         <TaskTray
