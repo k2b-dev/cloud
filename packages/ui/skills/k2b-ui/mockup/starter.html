@@ -156,7 +156,8 @@
       background: color-mix(in srgb, var(--c) 14%, var(--k2-surface)); color: color-mix(in srgb, var(--c) 84%, var(--k2-ink-mix)); }
     .kv { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 6px 16px; }
     .kv dt { color: var(--k2-subtle); }
-    .mono { font-family: var(--mono); font-size: 12px; }
+    /* a value read sign by sign (Facts mono): monospace in the type role of its place, never a smaller size */
+    .mono { font-family: var(--mono); }
 
     /* the phone's bar: where you are, the menu for the sidebar, search (only below 768 px) */
     .phonebar { display: none; align-items: center; gap: 4px; height: 44px; padding: 0 8px; border-bottom: 1px solid var(--k2-line); font: var(--k2-t-body); font-weight: 600; }
@@ -285,7 +286,7 @@
         <aside class="ctx" aria-label="Verlauf">
           <section class="sec"><h2>Verlauf <em>3</em></h2>
             <ol class="log">
-              <li><span class="av" style="--c:#be185d">HB</span><p><b>Henrik Brandt</b> meldet den Ausfall per Mail<br /><span class="q">„Seit Mittwoch schaltet die Anlage zwischen 02:00 und 04:30 ab, Fehlercode <span class="mono">E-0417</span>.“</span></p><time>Mi. 07:10</time></li>
+              <li><span class="av" style="--c:#be185d">HB</span><p><b>Henrik Brandt</b> meldet den Ausfall per Mail<br /><span class="q">„Seit Mittwoch schaltet die Anlage zwischen 02:00 und 04:30 ab, Fehlercode E-0417.“</span></p><time>Mi. 07:10</time></li>
               <li><span class="av" style="--c:#0f766e">MS</span><p><b>Mira Solberg</b> übernimmt und bittet um das Wartungsprotokoll</p><time>Mi. 09:30</time></li>
               <li><span class="av" style="--c:#2563eb">TK</span><p><b>Tom Keller</b> plant einen Termin vor Ort ein: <b>Mo. 08:00</b></p><time>Fr. 14:05</time></li>
             </ol>

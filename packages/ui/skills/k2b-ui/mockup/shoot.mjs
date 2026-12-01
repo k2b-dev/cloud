@@ -140,9 +140,10 @@ try {
               if (
                 !node.textContent.trim() ||
                 !parent.checkVisibility({ visibilityProperty: true }) ||
-                parent.closest('svg, .ti, .mk, .av, [aria-hidden="true"], [data-v2^="Mark"], [data-v2^="Avatar"]')
+                parent.closest('svg, .ti, .mk, .av, button, [role="button"], [aria-hidden="true"], [data-v2^="Mark"], [data-v2^="Avatar"]')
               )
                 continue;
+              // A control's label is the control's (centred on the row, its own type), not the row's text.
               // Nested rows belong to themselves, never to an outer row as well.
               if (parent.closest('[data-v2^="Row"], tr') !== row) continue;
               const range = document.createRange();
