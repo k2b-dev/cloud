@@ -7,6 +7,7 @@
 @import "./notes-list.port.css";
 @import "./note-details.port.css";
 @import "./note.port.css";
+@import "./note-look.port.css";
 @import "./versions.port.css";
 @import "./graph.port.css";
 @source "../**/*.{ts,tsx}";

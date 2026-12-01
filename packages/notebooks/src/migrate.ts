@@ -1,6 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
-import { createIndexes } from "@k2b/cloud/services/migration-ddl";
+import { addColumns, createIndexes, withTableLock } from "@k2b/cloud/services/migration-ddl";
+import type { SQL } from "bun";
 import { deriveNoteTitle } from "./lib/note-title";
 import { type BackfilledShortIdTable, backfillShortIds } from "./lib/short-id";
 
@@ -136,6 +137,18 @@ export const migrate = async (): Promise<void> => {
     END $$
   `.simple();
   await sql`CREATE UNIQUE INDEX IF NOT EXISTS idx_notes_short_id ON notebooks.notes(short_id)`.simple();
+  // A note's look (lib/note-appearance.ts): its symbol (`emoji:<one emoji>` or `ti:<Tabler name>`) and its cover, a
+  // kind with its value (a palette key, or an attachment's short ID for an image). Kind and value come together.
+  await addColumns(sql, "notebooks.notes", { icon: "TEXT", cover_kind: "TEXT", cover_value: "TEXT" });
+  const coverChecked = async (db: SQL) =>
+    (await db`SELECT 1 FROM pg_constraint WHERE conname = 'notes_cover_pair_chk' AND conrelid = 'notebooks.notes'::regclass`).length > 0;
+  if (!(await coverChecked(sql)))
+    await withTableLock(sql, "notebooks.notes", async (tx) => {
+      if (await coverChecked(tx)) return;
+      await tx`ALTER TABLE notebooks.notes ADD CONSTRAINT notes_cover_pair_chk CHECK (
+        (cover_kind IS NULL) = (cover_value IS NULL) AND (cover_kind IS NULL OR cover_kind IN ('color', 'gradient', 'image'))
+      )`.simple();
+    });
 
   await sql`
     CREATE INDEX IF NOT EXISTS idx_notes_notebook_id
