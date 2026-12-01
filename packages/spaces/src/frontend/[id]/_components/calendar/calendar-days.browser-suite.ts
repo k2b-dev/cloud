@@ -1,8 +1,9 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { dates } from "@k2b/stdlib";
+import type axeCore from "axe-core";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
@@ -40,6 +41,12 @@ const NOW = new Date("2026-10-09T08:48:00.000Z");
 const TODAY = "2026-10-09";
 const timeZone = "Europe/Berlin";
 const dateConfig = { locale: "de", timeZone, weekStartsOn: 1 as const };
+const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", import.meta.dir), "utf8");
+declare global {
+  interface Window {
+    axe?: typeof axeCore;
+  }
+}
 const at = (day: string, time: string) => dates.zonedDateTimeToInstant(`2026-${day}T${time}`, timeZone, { disambiguation: "compatible" });
 const hrefOf = (date: string, view = "day") => `/app/spaces/Space1?view=calendar&cv=${view}&cd=${date}`;
 
@@ -352,7 +359,7 @@ afterEach(async () => {
 });
 
 const pageHtml = (options: { canWrite: boolean; items: CalendarItem[]; tray: CalendarTray; href: string }) =>
-  `<!doctype html><html lang="de" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
+  `<!doctype html><html lang="de" class="light"><head><title>Project calendar</title><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
   `<link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/ui/tabler.css"><style>${css}</style>` +
   "<style>solid-client,solid-island{display:contents}</style></head>" +
   `<body class="k2b-ui" style="margin:0"><main class="k2-ui" style="display:flex;flex-direction:column;height:100dvh;box-sizing:border-box">${serverBody(options)}</main>` +
@@ -1240,3 +1247,24 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     await page.context().close();
   }, 20_000);
 });
+
+for (const view of ["month", "week", "day"] as const)
+  for (const viewport of [desktop, phone])
+    test(`[${calendarDaysGroups.accessibility}] ${view} at ${viewport.width} passes axe`, async () => {
+      const page = await open(viewport, {
+        href: hrefOf(TODAY, view),
+        ready: viewport.touch && view !== "day" ? ".sp-cal-phone" : undefined,
+      });
+      await page.addScriptTag({ content: axeSource });
+      const violations = await page.evaluate(async () => {
+        const result = await window.axe!.run(document, {
+          resultTypes: ["violations"],
+          rules: { "label-content-name-mismatch": { enabled: true } },
+        });
+        return result.violations.map((violation) => ({
+          rule: violation.id,
+          nodes: violation.nodes.map((node) => ({ target: node.target, summary: node.failureSummary, html: node.html })),
+        }));
+      });
+      expect(violations).toEqual([]);
+    }, 30_000);

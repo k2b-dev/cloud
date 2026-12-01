@@ -180,7 +180,7 @@ export default function TaskTray(props: Props) {
             <h3
               id={headingId}
               class={`shrink-0 text-[11px] font-semibold uppercase tracking-wide ${
-                section.kind === "overdue" ? "text-red-600 dark:text-red-400" : "text-dimmed"
+                section.kind === "overdue" ? "text-[var(--k2-bad)]" : "text-dimmed"
               }`}
             >
               {section.label}
@@ -240,7 +240,7 @@ export default function TaskTray(props: Props) {
                             <span class={`truncate font-medium ${shownDone(item) ? "text-dimmed line-through" : ""}`}>{item.title}</span>
                             <Show when={section.kind === "overdue" && item.deadline}>
                               {(deadline) => (
-                                <span class="shrink-0 tabular-nums text-red-600 dark:text-red-400">
+                                <span class="shrink-0 tabular-nums text-[var(--k2-bad)]">
                                   <span class="sr-only">{t.deadline}: </span>
                                   {dueDay(deadline())}
                                 </span>
