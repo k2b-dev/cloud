@@ -629,8 +629,9 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
   `running` (a blue ring that turns, still for less motion: "Läuft").
   Colour stays for state only; "Pausiert" is `warn` or `open`.
   With `status`, `quiet` drops the tinted round: the dot in the colour of
-  the state and the word in the ink of the text ("● Aktiv"), on the chip's
-  height. Use it for a column of states in a dense table or list, where a
+  the state and its word, on the chip's height. A state that asks for
+  nothing keeps its word in the ink of the text ("● Aktiv"); `warn` and
+  `bad` colour their word too, in 500 ("● Dringend"). Use it for a column of states in a dense table or list, where a
   chip on every line is too loud.
 - `Progress`: `value`, `of`, `label` ("Arbeitstag 5 von 22"), `status`
   (`warn` almost full, `bad` full: the bar says it in colour too, beside the
