@@ -1,4 +1,5 @@
 import type { SQL } from "bun";
+import { createIndexes } from "./migration-ddl";
 
 /** Called by Core under its migration lock, before applications start. */
 export async function migrateRsqlSchema(tx: SQL) {
@@ -7,6 +8,8 @@ export async function migrateRsqlSchema(tx: SQL) {
     app_id TEXT NOT NULL, object_id TEXT NOT NULL, namespace TEXT NOT NULL UNIQUE,
     server_url TEXT NOT NULL, PRIMARY KEY(app_id,object_id)
   )`.simple();
+  // Listings by prefix compare ids as bytes; this index serves them under any database collation.
+  await createIndexes(tx, "rsql.namespaces", [{ name: "namespaces_app_object_c", definition: `(app_id, object_id COLLATE "C")` }]);
   await tx`CREATE TABLE IF NOT EXISTS rsql.migrations(name TEXT PRIMARY KEY)`.simple();
 }
 

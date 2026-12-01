@@ -3,7 +3,7 @@ import { z } from "zod";
 import { sql } from "../runtime/clients";
 import { parseNetworkAllowlistEnv } from "../shared/network-address";
 import { createAllowedNetworkFetch } from "./allowed-network-fetch";
-import { forgetRsqlNamespace, resolveRsqlNamespace, rsqlApplicationId } from "./rsql-namespace";
+import { forgetRsqlNamespace, placedObjectsQuery, resolveRsqlNamespace, rsqlApplicationId } from "./rsql-namespace";
 import { bulkRead } from "./settings/store";
 
 type ConnectionConfig = { url: string; token: string; allowedTargets: string[] };
@@ -179,9 +179,7 @@ function createHandle(appId: string, budgets: RsqlBudgets) {
       if (!prefix) throw new TypeError("A prefix names the objects to list.");
       const limit = Math.min(Math.max(1, Math.trunc(opts.limit ?? 100)), 1000);
       try {
-        const rows = await sql<{ object_id: string }[]>`SELECT object_id FROM rsql.namespaces
-          WHERE app_id=${appId} AND object_id >= ${prefix} AND starts_with(object_id, ${prefix}) AND object_id > ${opts.after ?? ""}
-          ORDER BY object_id LIMIT ${limit}`;
+        const rows = await placedObjectsQuery(appId, prefix, opts.after ?? "", limit);
         return rows.map((row) => row.object_id);
       } catch {
         throw new RsqlTransportError("rsql_unavailable");
