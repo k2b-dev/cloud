@@ -147,6 +147,17 @@ The head starts with "Today ‹ › title": the title comes last, so a longer
 month or week name never moves Today or the arrows. `toolbarContent` follows
 the title, and the views and `toolbarActions` end the row.
 
+`toolbarContent` can also be a function receiving `{ weekLabel }`: the localized
+ISO week label of the first visible day in week view, or `null` in other views.
+It follows the same live visible-day state as the grid corner, including a
+Sunday-first week. Keep the title's width reservation when placing it after the
+title, so paging across a year boundary leaves its position stable.
+
+For a host menu, set `shortcutsButton={false}` and use `onShortcutsReady` to receive
+the function that opens the existing shortcuts dialog. Focus the host menu's
+trigger before opening it so closing the dialog returns there. Existing calendar
+commands and their keys are unchanged; the host registers its own help key.
+
 Limit the switcher with `views`, or leave it out with `viewSwitcher={false}`
 when the page shows the views elsewhere, such as tabs in its head; the view
 commands stay. Below a 40 rem wide head, such as on a phone, the head is one
@@ -767,7 +778,9 @@ type CalendarProps<V extends string = never> = {
   onSelectionChange?: (range: CalendarEventTimeChange | null) => void;
   selectionMenu?: (range: CalendarEventTimeChange, controls: CalendarSelectionControls) => readonly DropdownItem[];
   renderQuickCreate?: (range: CalendarEventTimeChange, controls: CalendarQuickCreateControls) => JSX.Element;
-  toolbarActions?: JSX.Element; toolbarContent?: JSX.Element;
+  toolbarActions?: JSX.Element;
+  toolbarContent?: JSX.Element | ((state: { weekLabel: string | null }) => JSX.Element);
+  shortcutsButton?: boolean; onShortcutsReady?: (open: () => Promise<void>) => void;
   commands?: readonly CalendarCommand[]; onCommandsChange?: (commands: readonly CalendarCommand[]) => void;
   controller?: (controller: CalendarController) => void; class?: string;
 };
