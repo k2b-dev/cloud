@@ -1221,7 +1221,8 @@ describe(`Spaces day and week views in ${browserName}`, () => {
         ["spaces.calendar.new-task", "shift+n", "Neue Aufgabe mit Fälligkeit"],
       ]),
     );
-    await page.getByRole("button", { name: "Tastenkürzel" }).click();
+    await page.getByRole("button", { name: "Space-Menü", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Tastenkürzel", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Tastenkürzel" });
     await dialog.waitFor();
     for (const label of ["Heute", "Weiter", "Gehe zu", "Neuer Termin", "Neue Aufgabe mit Fälligkeit"])
