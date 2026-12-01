@@ -377,6 +377,15 @@ export const coreCapabilityPresentation: CapabilityPresentationCatalog = {
             "Listet die Automationen der laufenden Version mit Zeitplan, nächstem und letztem Lauf und nennt, welchen entfernten Zugriff eine Automation braucht.",
           input: { codeId: "Code-ID." },
         },
+        "code.run.days": {
+          title: "Code-Läufe je Tag zählen",
+          description: "Zählt erfolgreiche und fehlgeschlagene Läufe eines lesbaren Codes je Tag, höchstens 30 Tage bis heute.",
+          input: {
+            codeId: "Code-ID.",
+            days: "Anzahl der Tage bis einschließlich heute, höchstens 30.",
+            timeZone: "IANA-Zeitzone, in der die Tage gezählt werden, etwa Europe/Berlin.",
+          },
+        },
         "code.run.count": {
           title: "Eigene Code-Läufe zählen",
           description: "Zählt Läufe und fehlgeschlagene Läufe deines persönlichen Codes seit einem Zeitpunkt der letzten 7 Tage.",
