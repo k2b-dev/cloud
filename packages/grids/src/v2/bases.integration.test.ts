@@ -172,10 +172,10 @@ describe("Grids v2 base directory", () => {
     expect(await notes(first.backup!)).toEqual(["weg"]);
     expect((await host.copies(id)).length).toBe(3);
     // A cleanup that may remove one copy at a time still ends with exactly the current backup.
-    await host.cleanBackups(id, 1);
+    await host.cleanBackups(id, { limit: 1 });
     expect((await host.copies(id)).length).toBe(2);
-    await host.cleanBackups(id, 1);
-    await host.cleanBackups(id, 1);
+    await host.cleanBackups(id, { limit: 1 });
+    await host.cleanBackups(id, { limit: 1 });
     expect(await host.copies(id)).toHaveLength(1);
     await apply(base, items({ name: "title", type: "text" }, note));
 
@@ -592,6 +592,30 @@ describe("Grids v2 base directory", () => {
     must(await changing);
     const newer = await currentBackup(await host.open(id));
     expect(newer).not.toBe(older);
+    expect(await host.copies(id)).toEqual([newer!]);
+
+    // A cleanup never waits for a base someone else holds: it leaves its copies for the next one.
+    await sql`INSERT INTO rsql.namespaces(app_id, object_id, namespace, server_url)
+      SELECT 'grids', ${`${id}:backup:left`}, ${`left_${id.slice(0, 8)}`}, server_url
+      FROM rsql.namespaces WHERE app_id = 'grids' AND object_id = ${id}`;
+    let free!: () => void;
+    let holding!: () => void;
+    const held = new Promise<void>((resolve) => {
+      holding = resolve;
+    });
+    const holder = sql.begin(async (tx) => {
+      await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE`;
+      holding();
+      await new Promise<void>((resolve) => {
+        free = resolve;
+      });
+    });
+    await held;
+    await cleanBaseBackups(id);
+    expect((await host.copies(id)).sort()).toEqual([`${id}:backup:left`, newer!].sort());
+    free();
+    await holder;
+    await cleanBaseBackups(id);
     expect(await host.copies(id)).toEqual([newer!]);
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
   });
