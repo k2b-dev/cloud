@@ -21,7 +21,7 @@ registerSsrTestPlugin({ dev: true, rootDir: root });
 
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 
-const { default: Calendar, countOfRoute } = await import("./index");
+const { default: Calendar, countOfRoute } = await import("./Calendar.port");
 
 describe("Spaces calendar toolbar", () => {
   for (const [locale, title, first] of [
@@ -464,8 +464,9 @@ describe("Spaces task tray below the day view", () => {
     // Items open their detail on the day shown.
     expect(html).toContain('href="/app/spaces/Space1?view=calendar&amp;cv=day&amp;cd=2026-10-08&amp;item=Late01"');
     // A blocked task has no checkbox and says why; every other task can be checked off.
-    expect(html).toContain('aria-label="Mark complete: Countersign the contract"');
-    expect(html).not.toContain('aria-label="Mark complete: Send wireframe feedback"');
+    expect(html).toContain('data-k2-part="Check" data-label-hidden=""');
+    expect(html).toContain("Mark complete: Countersign the contract");
+    expect(html).not.toContain("Mark complete: Send wireframe feedback");
     expect(html).toContain("Blocked by 1");
     expect(html.match(/type="checkbox"/g)).toHaveLength(3);
     // Only a part with more tasks than it shows links to the list with all of them, under the same query.

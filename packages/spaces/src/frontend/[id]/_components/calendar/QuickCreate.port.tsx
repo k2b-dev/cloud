@@ -1,10 +1,10 @@
 import { type DateContext, dates } from "@k2b/stdlib";
-import { Button, Dropdown, type DropdownItem, InlineGuidance, prompts, SegmentedControl, TextInput, useLocale } from "@k2b/ui";
+import { Button, Dialog, Input, Menu, type MenuEntry, Notice, SegmentedControl, useLocale } from "@k2b/ui/v2";
 import { createMemo, createSignal, Show } from "solid-js";
 import type { ItemTemplateKind, SpaceItem, SpaceItemTemplate } from "@/contracts";
 import { draftFromTemplate, templateText } from "@/presentation/item-templates";
 import { useSpaceMessages } from "../../messages";
-import { templateIcon, templateMenuRow } from "../shared/create-menu";
+import { templateHint, templateIcon } from "../shared/create-menu";
 import { createSpaceItem } from "../shared/editItem";
 import { allDayEnd, allDayStart, instantFromLocalDateTime } from "../shared/item-form/date";
 import { browserTimeZone, templateDraftSource } from "../shared/item-form/templates";
@@ -87,10 +87,7 @@ export default function QuickCreate(props: {
   let filled = "";
   const chooseTemplate = async (chosen: SpaceItemTemplate) => {
     const typed = title().trim() && title() !== filled;
-    if (
-      typed &&
-      !(await prompts.confirm(t.replaceInputQuestion, { title: t.replaceInputTitle, confirmText: t.replaceInput, icon: "ti ti-template" }))
-    )
+    if (typed && !(await Dialog.confirm({ title: t.replaceInputTitle, description: t.replaceInputQuestion, confirm: t.replaceInput })))
       return;
     setTemplate(chosen);
     filled = templateText(chosen, { date: templateDay(), locale: locale() }).title;
@@ -105,7 +102,7 @@ export default function QuickCreate(props: {
   /** What the chosen template adds beyond its title, and that the selection decides when. */
   const fromTemplate = () => {
     const chosen = template();
-    if (!chosen) return "";
+    if (!chosen) return kindTemplates().length || props.onCreateTemplate ? t.quickCreateTemplateHint : "";
     const parts =
       chosen.kind === "task"
         ? [
@@ -117,19 +114,32 @@ export default function QuickCreate(props: {
         : [chosen.location ? t.templateHintPlace({ place: chosen.location }) : undefined, t.quickCreateTimeFromSelection];
     return parts.filter(Boolean).join(" · ");
   };
-  const templateItems = (): DropdownItem[] => [
-    ...kindTemplates().map((candidate) => templateMenuRow(candidate, t, locale(), (chosen) => void chooseTemplate(chosen))),
+  const templateItems = (): MenuEntry[] => [
+    ...(kindTemplates().length
+      ? [
+          {
+            // A short category/date heading also gives the phone sheet the selected day's context.
+            title: `${kind() === "task" ? t.createMenuTaskTemplates : t.createMenuEventTemplates} · ${day(templateDay())}`,
+            items: kindTemplates().map((candidate) => ({
+              label: candidate.name,
+              icon: templateIcon(candidate).replace(/^ti\s+ti-/, ""),
+              meta: templateHint(candidate, t, locale()) || undefined,
+              onClick: () => chooseTemplate(candidate),
+            })),
+          },
+        ]
+      : []),
     ...(props.onCreateTemplate
       ? [
           {
             label: t.createMenuCreateTemplate,
-            icon: "ti ti-template",
+            icon: "template",
             description: kindTemplates().length
               ? undefined
               : kind() === "task"
                 ? t.quickCreateNoTaskTemplates
                 : t.quickCreateNoEventTemplates,
-            action: () => props.onCreateTemplate?.(templateKind()),
+            onClick: () => props.onCreateTemplate?.(templateKind()),
           },
         ]
       : []),
@@ -233,85 +243,75 @@ export default function QuickCreate(props: {
 
   return (
     <form
-      class="flex flex-col gap-2"
+      class="sp-qc"
+      data-port
       data-spaces-quick-create
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
       }}
     >
-      <TextInput
-        aria-label={t.title}
+      <Input
+        label={t.title}
         placeholder={t.quickCreatePlaceholder}
-        value={title}
-        onValueChange={setTitle}
-        onSubmit={() => void submit()}
+        value={title()}
+        onInput={setTitle}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.isComposing) return;
+          event.preventDefault();
+          void submit();
+        }}
       />
-      {/* The choice keeps its natural width, so the line beside it says when. */}
-      <div class="flex min-w-0 items-center gap-2.5 [&_.k2b-segmented-control]:w-auto! [&_.k2b-segmented-control]:shrink-0! [&_.k2b-segmented-control__option]:flex-none! [&_.k2b-segmented-control__option]:px-2! [&_.k2b-segmented-control__option]:whitespace-nowrap!">
-        <SegmentedControl<QuickCreateKind>
-          ariaLabel={t.type}
-          size="sm"
-          value={kind}
-          onValueChange={changeKind}
+      {/* The item-kind choice keeps its natural width; the summary has its own line. */}
+      <div class="sp-qc-kind">
+        {/* k2b-ui gap: Choice inline supports multiple values only; this is one item-kind value, not a view. */}
+        <SegmentedControl
+          label={t.type}
+          value={kind()}
+          onChange={(next) => {
+            const chosen = KINDS.find((candidate) => candidate === next);
+            if (chosen) changeKind(chosen);
+          }}
           options={[
             { value: "event", label: t.event },
             { value: "allday", label: t.allDay },
             { value: "task", label: t.task },
           ]}
         />
-        <span class="min-w-0 truncate text-xs text-[var(--k2b-text-secondary)]" data-spaces-quick-create-when="">
-          {when()}
-        </span>
       </div>
+      <p class="sp-qc-when" data-spaces-quick-create-when="">
+        {when()}
+      </p>
       <Show when={error()}>
-        <InlineGuidance tone="danger" icon="ti ti-alert-circle" role="alert">
-          {error()}
-        </InlineGuidance>
+        {/* k2b-ui gap: InlineGuidance has no v2 export; Notice owns inline failure feedback. */}
+        <Notice tone="bad">{error()}</Notice>
       </Show>
       {/* Always one line high, so choosing a template moves nothing. */}
-      <p class="min-h-[1.125rem] truncate text-xs text-[var(--k2b-text-secondary)]" data-spaces-quick-create-from="" aria-live="polite">
+      <p class="sp-qc-from" data-spaces-quick-create-from="" aria-live="polite">
         {fromTemplate()}
       </p>
-      <div class="mt-0.5 flex items-center gap-1">
-        <Show when={kindTemplates().length || props.onCreateTemplate} fallback={<span class="mr-auto" />}>
-          <span class="mr-auto">
-            <Dropdown.Root
-              items={templateItems()}
-              label={
-                kind() === "task"
+      <div class="sp-qc-foot">
+        <Show when={kindTemplates().length || props.onCreateTemplate} fallback={<span class="sp-qc-template" />}>
+          <span class="sp-qc-template">
+            <Menu items={templateItems()} icon={template() ? templateIcon(template()!).replace(/^ti\s+ti-/, "") : "template"}>
+              <span class="sp-qc-template-name" title={template()?.name}>
+                {template()?.name ?? t.quickCreateTemplate}
+              </span>
+              {/* Menu's label only names icon triggers; keep the selected day in the text's accessible name. */}
+              <span class="sp-qc-context">
+                {" · "}
+                {kind() === "task"
                   ? t.quickCreateTaskTemplateFor({ day: day(templateDay()) })
-                  : t.quickCreateEventTemplateFor({ day: day(templateDay()) })
-              }
-              icons="tile"
-              phone="sheet"
-              width="18rem"
-              note={t.quickCreateTemplateHint}
-              sheetTop={() => (
-                <p class="px-3 pb-1 text-[0.9375rem] font-semibold">
-                  {kind() === "task"
-                    ? t.quickCreateTaskTemplateFor({ day: day(templateDay()) })
-                    : t.quickCreateEventTemplateFor({ day: day(templateDay()) })}
-                </p>
-              )}
-            >
-              {/* A fixed width: the chosen template's name truncates instead of moving the buttons beside it. */}
-              <Dropdown.Trigger variant="secondary" size="sm" class="w-[9.5rem] [&_.k2b-button__label]:min-w-0">
-                <i class={template() ? templateIcon(template()!) : "ti ti-template"} aria-hidden="true" />
-                <span class="min-w-0 flex-1 truncate text-left">{template()?.name ?? t.quickCreateTemplate}</span>
-                <i class="ti ti-chevron-down text-xs opacity-70" aria-hidden="true" />
-              </Dropdown.Trigger>
-            </Dropdown.Root>
+                  : t.quickCreateEventTemplateFor({ day: day(templateDay()) })}
+              </span>
+            </Menu>
           </span>
         </Show>
         {/* While a save runs, the full form would create the same item a second time. */}
-        <Button type="button" variant="ghost" size="sm" disabled={submitting()} onClick={() => props.onMoreOptions(formDefaults())}>
+        <Button type="button" variant="ghost" disabled={submitting()} onClick={() => props.onMoreOptions(formDefaults())}>
           {t.withDetails}
         </Button>
-        <Button type="submit" variant="primary" size="sm" disabled={submitting()}>
-          <Show when={submitting()}>
-            <i class="ti ti-loader-2 animate-spin" aria-hidden="true" />
-          </Show>
+        <Button type="submit" variant="primary" busy={submitting()}>
           {kind() === "task" ? t.quickCreateTask : t.quickCreateSubmit}
         </Button>
       </div>
