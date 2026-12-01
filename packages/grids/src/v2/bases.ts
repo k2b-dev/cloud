@@ -1,6 +1,14 @@
 import { sql } from "@k2b/cloud";
 import { CAPABILITY_RESOURCE_COLORS } from "@k2b/cloud/contracts";
-import { createAccess, deleteAccess, hasPermission, type PermissionLevel, type Principal, userFromActor } from "@k2b/cloud/server";
+import {
+  createAccess,
+  deleteAccess,
+  hasPermission,
+  lockAccessMutationAuthority,
+  type PermissionLevel,
+  type Principal,
+  userFromActor,
+} from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import { icons } from "@k2b/cloud/shared";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
@@ -215,7 +223,12 @@ export const createBase = async (input: { name: string }, caller: BaseCaller): P
   if (!name.ok) return name;
   const principal = creatorPrincipal(caller);
   if (!principal) return fail(err.forbidden("This credential cannot create bases."));
+  // Creating writes a namespace and a lasting grant: a key whose scopes allow only reading creates nothing.
+  if (!hasPermission(scopeCap(caller.actor), "write")) return fail(err.forbidden("Creating a base needs a credential that may write."));
   const created = await sql.begin(async (tx): Promise<Result<{ id: string }>> => {
+    // The creator gets a lasting grant: their standing is locked and checked first, as for every other grant.
+    if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject, principal }, tx)))
+      return fail(err.forbidden("This account cannot create bases."));
     const [row] = await tx<{ id: string }[]>`
       INSERT INTO grids.v2_bases (name, created_by) VALUES (${name.data}, ${userFromActor(caller.actor)?.id ?? null}) RETURNING id`;
     const grant = await createAccess({ principal, permission: "admin" }, tx);
@@ -309,6 +322,11 @@ export const openBase = async (id: string, caller: BaseCaller, need: PermissionL
   const permission = row ? await basePermission(id, caller) : "none";
   if (!row || permission === "none") return fail(err.notFound("Base"));
   if (!hasPermission(permission, need)) return fail(err.forbidden(need === "admin" ? "This needs Manage." : "This needs Write."));
+  return openEngine(id);
+};
+
+/** A base's engine, for a caller already checked (a change checks under its own locks). */
+export const openEngine = async (id: string): Promise<Result<GridsBase>> => {
   try {
     return ok(await GridsBase.open(await host.open(id), clock));
   } catch (error) {
@@ -340,10 +358,10 @@ export const restoreBackup = async (
       if (base.schema.version !== input.version) return stale();
       const newest = (await schemaVersions(base, 200)).find((v) => v.backup);
       if (newest?.version !== input.before) return fail(err.conflict("There is no backup from before this version."));
-      await host.restore(id, token);
-      const restored = await GridsBase.open(await host.open(id), clock);
       const version = input.version + 1;
-      await recordRestore(restored, { id: actorIdOf(caller.accessSubject) }, { version, before: input.before, backup: `${id}:backup` });
+      const backup = await host.restore(id, token, version);
+      const restored = await GridsBase.open(await host.open(id), clock);
+      await recordRestore(restored, { id: actorIdOf(caller.accessSubject) }, { version, before: input.before, backup });
       await audit.record(
         {
           action: "grids.v2_base.restore",

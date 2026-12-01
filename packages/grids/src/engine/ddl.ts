@@ -2,6 +2,10 @@ import { conditionSql, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, stored, type Table } from "./model";
 import type { Statement } from "./store";
 
+/** Running numbers are never deleted by a write; only a schema change removing their table drops them (trusted). */
+export const SEQUENCES_KEEP =
+  "CREATE TRIGGER grids_sequences_keep BEFORE DELETE ON grids_sequences BEGIN SELECT RAISE(ABORT, 'grids:sequence'); END";
+
 /**
  * How long a restore marker holds without being renewed. The restore renews it every quarter of that (30 s). A write,
  * and so the renewal, waits while rsql copies the base: measured on the test VM, 0.7 s for 256 MiB and 3.6 s for 1 GiB
@@ -44,7 +48,7 @@ export const metaTables: string[] = [
   `CREATE TRIGGER grids_audit_no_replace BEFORE INSERT ON grids_audit WHEN NEW.id > 0 AND EXISTS (SELECT 1 FROM grids_audit WHERE id = NEW.id) BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
   `CREATE TRIGGER grids_sequences_insert BEFORE INSERT ON grids_sequences WHEN EXISTS (SELECT 1 FROM grids_sequences WHERE name = NEW.name) BEGIN SELECT RAISE(ABORT, 'grids:sequence'); END`,
   `CREATE TRIGGER grids_sequences_advance BEFORE UPDATE ON grids_sequences WHEN NEW.name IS NOT OLD.name OR NEW.prefix IS NOT OLD.prefix OR NEW.width IS NOT OLD.width OR NEW.next IS NOT OLD.next + 1 BEGIN SELECT RAISE(ABORT, 'grids:sequence'); END`,
-  `CREATE TRIGGER grids_sequences_keep BEFORE DELETE ON grids_sequences BEGIN SELECT RAISE(ABORT, 'grids:sequence'); END`,
+  SEQUENCES_KEEP,
   `CREATE TRIGGER grids_audit_no_update BEFORE UPDATE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
   `CREATE TRIGGER grids_audit_no_delete BEFORE DELETE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
   restoreGuard(""),

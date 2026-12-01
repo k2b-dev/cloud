@@ -1,7 +1,7 @@
 import { connectRsql, RsqlTransportError } from "@k2b/cloud/services/rsql";
 import { HOLD_SECONDS } from "../engine/ddl";
 import { unwrap } from "../engine/rsql-store";
-import { claimRestore, holdForRestore, releaseRestore } from "../engine/schema-change";
+import { claimRestore, holdForRestore, releaseRestore, staleBackups } from "../engine/schema-change";
 import { type BaseStore, GridsDbError, type Host, type Result, type Statement } from "../engine/store";
 
 /**
@@ -13,10 +13,11 @@ export const GRIDS_RSQL_BUDGETS = { statementMs: 30_000, resultBytes: 1_048_576,
 type Database = Awaited<ReturnType<ReturnType<typeof connectRsql>["database"]>>;
 
 /**
- * A base keeps one backup: the state before its latest destructive schema change. A new backup replaces the
- * old one, so a base never holds more than twice its own size.
+ * A base keeps one backup: the state before its latest destructive schema change, under a name of its own per
+ * version. The engine removes the one before only after the change that made the new one committed, so for the
+ * length of a change a base holds up to three times its size.
  */
-const backupOf = (id: string) => `${id}:backup`;
+const backupOf = (id: string, version: string) => `${id}:backup:${version}`;
 
 /** Transport failures (unreachable, timeout, response over budget) become one Grids code; nothing hangs or leaks. */
 const transport = async <T>(work: () => Promise<T>): Promise<T> => {
@@ -44,6 +45,9 @@ class PlatformBase implements BaseStore {
   transaction(statements: Statement[]): Promise<Result[]> {
     return transport(async () => unwrap(present(await this.db.query.transaction(statements)), "unavailable").results as Result[]);
   }
+  async removeCopy(name: string) {
+    await this.host.remove(name, { backup: false });
+  }
   query(sql: string, params: Statement["params"] = []) {
     return transport(
       async () => (unwrap(present(await this.db.query.run({ sql, params })), "unavailable") as { data: Record<string, unknown>[] }).data,
@@ -52,9 +56,10 @@ class PlatformBase implements BaseStore {
   exportFile() {
     return transport(async () => new Uint8Array(await unwrap(await this.db.export(), "export").arrayBuffer()));
   }
-  /** The backup before a destructive schema change, in the base's one backup slot (the name is not used). */
-  async duplicate(): Promise<BaseStore> {
-    const id = backupOf(this.name);
+  /** The backup before a destructive schema change, named by the version it comes before. */
+  async duplicate(version: string): Promise<BaseStore> {
+    const id = backupOf(this.name, version);
+    // A copy an interrupted change left under this name is no backup anyone refers to.
     await this.host.remove(id, { backup: false });
     await transport(async () => unwrap(await this.db.duplicate(id), "unavailable"));
     return this.host.open(id);
@@ -94,25 +99,28 @@ export class PlatformHost implements Host {
    * backup cannot be copied in. Base and backup are held first: a write meanwhile is refused ("restoring"), never
    * lost; the restored base stays held until the restore is recorded as a version.
    */
-  async restore(id: string, token: string, claim = claimRestore): Promise<void> {
-    const slot = backupOf(id);
-    // A missing backup refuses here, before anything changes.
+  async restore(id: string, token: string, version: number, claim = claimRestore): Promise<string> {
+    const base = await this.open(id);
+    // The backup the base's newest change names; a missing one refuses here, before anything changes.
+    const [slot] = await staleBackups(base, null, 0);
+    if (!slot) throw new GridsDbError("the base has no backup", "no_backup");
     const backup = await this.open(slot);
     await backup.query("SELECT 1");
-    const base = await this.open(id);
+    const target = backupOf(id, `v${version}`);
     await holdForRestore(base, token);
     await holdForRestore(backup, token);
     // The hold is renewed while the copies run; a renewal that fails shows at the claim before the swap.
     const beat = setInterval(() => void claim(base, token).catch(() => undefined), (HOLD_SECONDS * 1000) / 4);
     try {
-      await this.swap(id, token, base, claim);
+      await this.swap(id, token, base, claim, slot, target);
     } finally {
       clearInterval(beat);
     }
+    return target;
   }
 
-  private async swap(id: string, token: string, base: BaseStore, claim: typeof claimRestore) {
-    const slot = backupOf(id);
+  /** Swaps the backup `slot` into the base; the state it replaces becomes the backup `target`. */
+  private async swap(id: string, token: string, base: BaseStore, claim: typeof claimRestore, slot: string, target: string) {
     const aside = `${id}:restore`;
     await this.remove(aside, { backup: false });
     const copy = async (from: string, to: string) => {
@@ -137,14 +145,24 @@ export class PlatformHost implements Host {
       throw error;
     }
     await this.remove(slot, { backup: false });
-    await copy(aside, slot);
+    await this.remove(target, { backup: false });
+    await copy(aside, target);
     await this.remove(aside, { backup: false });
   }
 
   /** Removes the namespace and the base's backup; a namespace that is already gone counts as removed. */
   async remove(id: string, opts = { backup: true }): Promise<void> {
-    // The backup and a copy an aborted restore left aside go with the base.
-    if (opts.backup) for (const extra of [backupOf(id), `${id}:restore`]) await this.remove(extra, { backup: false });
+    // Every copy the base ever named goes with it, the one an interrupted next change may have left, and the copy an
+    // aborted restore left aside.
+    if (opts.backup) {
+      const base = await this.open(id);
+      const named = await staleBackups(base, null, 200).catch(() => []);
+      const [version] = await base
+        .query("SELECT json_extract(value, '$.version') AS v FROM grids_meta WHERE key = 'schema'")
+        .catch(() => []);
+      const next = typeof version?.v === "number" ? [backupOf(id, `v${version.v + 1}`)] : [];
+      for (const copy of [...named, ...next, `${id}:restore`]) await this.remove(copy, { backup: false });
+    }
     const db = await this.database(id);
     const result = await transport(() => db.remove());
     if (!result.ok && result.status !== 404) unwrap(result, "unavailable");
