@@ -850,6 +850,7 @@ screens. Compact buttons keep 28 px.
   form from being sent without a value; the label line shows nothing for
   it, the fields that may stay empty say "optional". After a failed save a
   required field shows `error="Pflichtfeld."`.
+  Omit `label` (or pass `null`) when the control names itself, such as a consent `Check`: no empty label line or group is added, and its hint or error follows the control.
 - `createDraft(stored)` and `UnsavedBar`: settings that change stored values.
   The draft holds the form's values against what is stored: `value()`,
   `set(key, value)` from each control, `changes()` (fields that differ; a
@@ -880,6 +881,7 @@ screens. Compact buttons keep 28 px.
   search), `ref` (the text field, to focus it), `end` (a symbol or a ghost
   icon button, such as the filter of a search), `disabled` (a grey well
   that takes no input; the browser leaves it out of a sent form).
+  `align="end"` puts an amount at the end with tabular figures; `end="€"` adds a quiet unit without changing ordinary inputs.
   A search the server answers takes `name` and `send={{ action, params,
   onSearch }}`: the field is its own GET form, so Enter loads `action`
   with the text and `params` (the rest of the address) also without
@@ -970,6 +972,7 @@ screens. Compact buttons keep 28 px.
   `onChange`, `disabled` (dimmed), `description` (a quiet line under the
   words, such as what turning it on does; it describes the box and is no
   part of its name).
+  A Field's `error` describes the Check and marks its input invalid, with a red box border until the error clears.
 - `Choice`: a few visible options, one chosen: `name`, `options`, `value`,
   `label`, `onChange`, `disabled` (every option dimmed). With a `label` and no `Field` around it, it shows
   that label as a field of its own; inside a `Field` the field's label is
@@ -979,6 +982,7 @@ screens. Compact buttons keep 28 px.
   ("Mo") while its `label` ("Montag") names it. The row wraps on a narrow
   column; the chips stay checkboxes for keys, forms and assistive
   technology.
+  A Field's `error` also describes each Choice input and marks its checkbox or radio invalid, with a red border until the error clears.
 - `SegmentedControl`: two to five short values side by side in one frame,
   one chosen (a format, a unit): `options: { value, label, icon? }[]`,
   `value`, `onChange`, `name`, `label`, `disabled`. A value, never a way

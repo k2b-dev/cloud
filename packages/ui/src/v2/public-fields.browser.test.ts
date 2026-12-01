@@ -1,0 +1,121 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { Browser, Page } from "playwright";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
+
+const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const testCss = "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }";
+const consent = "Ich bin einverstanden, dass die Werkstatt mich zu diesem Auftrag kontaktiert.";
+let browser: Browser;
+let bundle: string;
+let markup: string;
+beforeAll(async () => {
+  [browser, bundle, markup] = await Promise.all([launchBrowser(), demoBundle("../v2-public-fields"), serverMarkup("../v2-public-fields")]);
+}, launchHookMs);
+afterAll(async () => {
+  await browser?.close();
+});
+
+const read = (page: Page) =>
+  page.evaluate(() => {
+    const token = (name: string) => {
+      const probe = document.createElement("span");
+      probe.style.color = `var(${name})`;
+      document.body.append(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    };
+    const input = (name: string) => document.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+    const amount = input("amount");
+    const consent = input("consent");
+    const rowConsent = input("row-consent");
+    const height = (element: Element) => element.getBoundingClientRect().height;
+    const field = consent.closest(".k2-field")!;
+    const message = field.querySelector(".k2-field-message");
+    const marks = [...document.querySelectorAll<HTMLInputElement>(".k2-mark-input")].filter((mark) => mark.name !== "plain-consent");
+    return {
+      amount: {
+        align: getComputedStyle(amount).textAlign,
+        figures: getComputedStyle(amount).fontVariantNumeric,
+        unit: getComputedStyle(amount.parentElement!.querySelector(".k2-input-end")!).color,
+        defaultAlign: getComputedStyle(input("default")).textAlign,
+      },
+      bad: token("--k2-bad"),
+      subtle: token("--k2-subtle"),
+      marks: marks.map((mark) => ({
+        invalid: mark.getAttribute("aria-invalid"),
+        border: getComputedStyle(mark.nextElementSibling!).borderTopColor,
+      })),
+      consent: {
+        height: height(field),
+        contentHeight: height(consent.closest(".k2-choice")!) + (message ? height(message) + 4 : 0),
+        top: field.getBoundingClientRect().top,
+        controlTop: consent.closest(".k2-choice")!.getBoundingClientRect().top,
+        labels: field.querySelectorAll(".k2-field-label").length,
+        role: field.getAttribute("role"),
+      },
+      plain: {
+        height: height(input("plain-consent").closest(".k2-field")!),
+        controlHeight: height(input("plain-consent").closest(".k2-choice")!),
+      },
+      row: {
+        fieldTop: rowConsent.closest(".k2-field")!.getBoundingClientRect().top,
+        controlTop: rowConsent.closest(".k2-choice")!.getBoundingClientRect().top,
+        neighbourTop: input("row-name").closest(".k2-input")!.getBoundingClientRect().top,
+      },
+    };
+  });
+
+for (const width of [1024, 390]) {
+  test(`at ${width} px amounts, invalid marks and unlabelled consent agree on server and client and recover`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 1200 } });
+    const errors = pageErrors(page);
+    try {
+      await page.setContent(
+        `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
+      );
+      let server: Awaited<ReturnType<typeof read>> | undefined;
+      for (const mounted of [false, true]) {
+        if (mounted) {
+          await page.addScriptTag({ content: bundle });
+          await page.waitForFunction(() => window.__mounted === true);
+          await settled(page);
+        }
+        const found = await read(page);
+        if (mounted) expect(found).toEqual(server!);
+        else server = found;
+        expect(found.amount.align).toBe("end");
+        expect(found.amount.figures).toBe("tabular-nums");
+        expect(found.amount.defaultAlign).not.toBe("end");
+        expect(found.amount.unit).toBe(found.subtle);
+        expect(found.marks.length).toBe(7);
+        expect(found.marks.every((mark) => mark.invalid === "true" && mark.border === found.bad)).toBe(true);
+        expect(found.consent.labels).toBe(0);
+        expect(found.consent.role).toBeNull();
+        expect(found.consent.height).toBe(found.consent.contentHeight);
+        expect(found.consent.top).toBe(found.consent.controlTop);
+        expect(found.plain.height).toBe(found.plain.controlHeight);
+        if (width === 1024) expect(Math.abs(found.row.controlTop - found.row.neighbourTop)).toBeLessThanOrEqual(0.5);
+        else expect(found.row.fieldTop).toBe(found.row.controlTop);
+        const box = page.getByRole("checkbox", { name: consent, exact: true });
+        expect(await box.count()).toBe(1);
+        const described = await box.getAttribute("aria-describedby");
+        expect(await page.locator(`[id="${described}"]`).textContent()).toContain("Bitte bestätige das");
+      }
+      await page.getByRole("button", { name: "Fehler wechseln" }).click();
+      expect(await page.locator('.k2-mark-input[aria-invalid="true"]').count()).toBe(0);
+      expect(await page.getByRole("checkbox", { name: consent, exact: true }).getAttribute("aria-describedby")).toBeNull();
+      const valid = await read(page);
+      expect(valid.consent.height).toBe(valid.consent.contentHeight);
+      expect(valid.marks.every((mark) => mark.invalid === null && mark.border !== valid.bad)).toBe(true);
+      await page.getByRole("button", { name: "Fehler wechseln" }).click();
+      expect((await read(page)).marks.every((mark) => mark.invalid === "true" && mark.border === valid.bad)).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+}
