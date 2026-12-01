@@ -5,7 +5,7 @@ section: Work
 order: 140
 description: Structured data with bases, Views, Forms, Custom Apps, documents, and workflows.
 tags: [grids, tables, workflows]
-updated: 2026-11-15
+updated: 2026-12-01
 ---
 
 # Grids
@@ -318,6 +318,18 @@ plus its share in donut charts.
   other Relations, calculated fields, and Documents are not copied. A
   cancellation is named clearly, but Grids does not calculate amounts, taxes,
   or counter-bookings or generate a Document for it.
+### Bring back a backup (Grids v2 preview)
+
+While the operator has switched on the Grids v2 preview, a change of a table's
+fields that removes values keeps a backup of the base from before it. In the
+table's Versionen, **Zurückholen** brings that backup back; so does Undo in the
+message that confirms the change. Both ask first, because a restore resets the
+whole base, not one table: every table goes back to that state, and records
+changed since then go back too. What the base held until then stays as the new
+backup, so a restore can itself be undone. Records can be changed while the
+backup is copied; at the final switch there is a brief pause in which changes
+are refused with a request to try again in a moment.
+
 ### Control record changes
 
 For Assistant discovery, `grids.gql.context` keeps the `fields` catalog compact. Request `kind: "list-columns"` with the parent `tableId` and `fieldId` to read an object list's column IDs, scalar settings, required flags and calculations. Follow the returned cursor; `data.list` contains its effective minimum and maximum row counts. Results use the same table permissions and byte budget as other context pages. An individual column that exceeds the result budget returns `BAD_INPUT`, not a silently truncated configuration. An optional `fieldId` also filters `kind: "fields"` to one field.

@@ -53,7 +53,7 @@ export const fixtureFieldsStore = (
       };
       return { ok: true, config };
     },
-    async restore(made) {
+    async restore(_version, made) {
       const stored = before.get(made);
       if (!stored) return { ok: false, reason: t().changeFailed };
       before.delete(made);
