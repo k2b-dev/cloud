@@ -107,7 +107,7 @@ export class PlatformHost implements Host {
     const limit = opts.limit ?? 20;
     const keep = await currentBackup(await this.open(id, opts.signal));
     await opts.paused?.();
-    const first = await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).objects(`${id}:`, { limit: limit + 1 }));
+    const first = await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).objects(`${id}:`, { limit: limit + 1, signal: opts.signal }));
     const stale = first.filter((name) => name !== keep).slice(0, limit);
     for (const name of stale) {
       opts.signal?.throwIfAborted();
