@@ -94,7 +94,7 @@ A mockup ports mechanically when it already speaks the library's language.
   `data-v2="Thread"` and its chronological entries `"Thread.Entry"`
   (oldest first, newest last). If the scroller is nested, mark it
   `"Thread.Scroll"` instead of guessing a class. A composer stays outside
-  the history. This is a mockup role, not an exported v2 component: the
+  the history, marked `"Thread.Composer"`. This is a mockup role, not an exported v2 component: the
   current recipe draws the missing thread/bubble parts in `Canvas`.
   `shoot.mjs` warns when a thread opens more than 2 px from the bottom
   unless its newest entry is fully visible at the bottom. For a reverse
@@ -102,7 +102,8 @@ A mockup ports mechanically when it already speaks the library's language.
   Mark a floating primary `data-v2="Button primary floats"` (the starter's
   `.fab` also counts), an open sheet `"Sheet"`, and a dialog `"Dialog"`;
   native `dialog[open]` counts too. Hidden or closed surfaces are ignored.
-  The floating button must give way while a sheet/dialog is open, including
+  The floating button must give way while a sheet/dialog is open or a thread
+  composer is present, including
   on the phone: intersecting boxes warn even if a backdrop covers the FAB.
   Both checks use non-fatal `console.warn`, like the other layout checks.
 - **Loading marks and space.** In a loading hash (`#loading`,

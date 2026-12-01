@@ -68,3 +68,12 @@ test("the starter stays silent at both widths, in every state and theme", async 
     await shoot("starter", "", "default,empty,loading,failed,worst,detail,empty-detail,loading-detail,failed-detail,worst-detail"),
   ).toBe("");
 }, 120_000);
+
+test("shoot warns on a FAB covering the composer", async () => {
+  const output = await shoot(
+    "fab-composer",
+    '<div data-v2="Thread.Composer" style="position:fixed;inset:auto 0 0;height:80px">Antwort an Nora Weber</div><button data-v2="Button primary floats" style="position:fixed;right:20px;bottom:20px">Neuer Chat</button>',
+  );
+  expect(output).toContain("floating action: overlaps");
+  expect(output).toContain("composer");
+}, 120_000);

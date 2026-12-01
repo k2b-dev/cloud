@@ -103,8 +103,10 @@ The thread is a bounded `Canvas height="fill"` drawing: `Avatar` and `Text`
 in incoming/outgoing bubbles, quiet event rows ("Mira hat übernommen"), a
 day divider, and a `Notice tone="note"` in chronological place, explicitly
 labelled internal with who and when. A composer slot stays below the
-scrolling history; the demo uses `Band`, `Field`, `Input multiline` and a
-default `Button` (creating a chat remains the page's primary).
+scrolling history; the demo uses a full-width `Input multiline rows={1}`
+with an accessible label/placeholder and a bottom-aligned `Button` in its
+`end`. One line separates it from history; no visible field label or separate
+action bar adds height. Sending is the open thread's deed.
 
 - Gap: v2 has no `Thread`, `Message`/bubble, `VirtualFeed` or `Composer`.
   This recipe draws those shapes only inside `Canvas`; it does not invent
@@ -122,7 +124,9 @@ default `Button` (creating a chat remains the page's primary).
   made once, so a new count or a new group keeps its rows and its scroll.
 - On the phone the list with its search is the page and "Neuer Chat"
   floats (`Workspace` `primary`); a conversation that opens is the page in
-  its place, and its way back returns to the list.
+  its place, and its way back returns to the list. The open thread hides the
+  create FAB. Its Canvas-owned head puts back and avatar/name (and any thread
+  deeds in the `Bar end`) in one 44 px phone bar, without `Pane back` above it.
 
 ## list-detail.tsx: a list beside the open entry
 

@@ -2,7 +2,7 @@
 // button at its end, the search, the filters as entries, then the conversations as the app's own rows (`list`), which
 // scroll on their own above the foot. The open conversation is the detail beside it: two columns, no list pane and no
 // head bar of their own. On the phone the list with its search is the page (`phone: "page"`) and "Neuer Chat" floats.
-import { Avatar, Band, Bar, Button, Canvas, Field, Input, List, Nav, Notice, Pane, RecordHead, Row, Text, Workspace } from "@k2b/ui/v2";
+import { Avatar, Bar, Button, Canvas, Input, List, Nav, Notice, Pane, RecordHead, Row, Text, Workspace } from "@k2b/ui/v2";
 import { createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 
 type Conversation = { id: string; name: string; line: string; time: string; unread?: number };
@@ -24,7 +24,7 @@ const nora = "nora";
 const newChat = { label: "Neuer Chat", icon: "message-plus", href: "/chat/new" };
 
 // k2b-ui gap: v2 exports no Thread, Message/bubble, VirtualFeed or Composer. Canvas owns this bounded drawing;
-// Avatar, Text, Notice and Field/Input keep their real APIs. No new library part or invented prop is implied.
+// Avatar, Text, Notice and Input keep their real APIs. No new library part or invented prop is implied.
 // The composer is a slot: replace the plain-text demo with the application's composer when one is available.
 function ConversationThread(props: { composer: JSX.Element; replies: readonly string[] }) {
   let scroll!: HTMLDivElement;
@@ -53,6 +53,9 @@ function ConversationThread(props: { composer: JSX.Element; replies: readonly st
     <div class="chat-recipe">
       <style>{`
           .chat-recipe { display:flex; flex-direction:column; min-height:0; height:100%; }
+          .chat-recipe .thread-head { flex:none; }
+          .chat-recipe .thread-head > .k2-bar { height:56px; padding-inline:var(--k2-edge); }
+          @media (max-width:767px) { .chat-recipe .thread-head > .k2-bar { height:44px; } }
           .chat-recipe .history { display:flex; flex-direction:column-reverse; flex:1; min-height:0; overflow:auto; overflow-anchor:none; }
           .chat-recipe .entries { flex:none; display:grid; gap:12px; padding:16px var(--k2-edge); }
           .chat-recipe .message { display:flex; align-items:flex-start; gap:8px; }
@@ -63,8 +66,21 @@ function ConversationThread(props: { composer: JSX.Element; replies: readonly st
           .chat-recipe .event { text-align:center; }
           .chat-recipe .day { display:flex; align-items:center; gap:12px; }
           .chat-recipe .day::before,.chat-recipe .day::after { content:""; flex:1; border-top:var(--k2-hairline); }
-          .chat-recipe .compose { flex:none; border-top:var(--k2-hairline); }
+          .chat-recipe .compose { flex:none; border-top:var(--k2-hairline); padding:12px var(--k2-edge); }
+          .chat-recipe .compose .k2-input { align-items:flex-end; }
+          .chat-recipe .compose .k2-input-end { align-self:flex-end; }
         `}</style>
+      {/* Pane back plus head would stack two phone bars. Keep the existing parts in one Canvas-owned head. */}
+      <div class="thread-head" data-v2="Thread.Head">
+        <Bar
+          start={
+            <>
+              <Button variant="ghost" icon="chevron-left" label="Chats" href="/chat" />
+              <RecordHead name="Nora Weber" avatar={{ name: "Nora Weber" }} ids={[{ value: "Einkauf" }]} />
+            </>
+          }
+        />
+      </div>
       <div class="history" data-v2="Thread" role="region" aria-label="Nachrichten" tabIndex={0} ref={scroll}>
         <div class="entries" ref={entries}>
           <div class="day">
@@ -97,7 +113,9 @@ function ConversationThread(props: { composer: JSX.Element; replies: readonly st
           <For each={props.replies}>{(text) => <ChatMessage own time="11:46" text={text} />}</For>
         </div>
       </div>
-      <div class="compose">{props.composer}</div>
+      <div class="compose" data-v2="Thread.Composer">
+        {props.composer}
+      </div>
     </div>
   );
 }
@@ -134,7 +152,7 @@ function Screen(props: { open?: string }) {
       sidebarWidth={{ min: 280, default: 320 }}
       detail={480}
       detailEmpty={{ icon: "messages", text: "Kein Chat geöffnet" }}
-      primary={newChat}
+      primary={props.open ? undefined : newChat}
       sidebar={
         <Nav
           title="Chat"
@@ -172,28 +190,25 @@ function Screen(props: { open?: string }) {
     >
       <Pane.Split>
         <Show when={props.open}>
-          <Pane
-            detail
-            label="Nora Weber"
-            back={{ label: "Chats", href: "/chat" }}
-            head={<Bar start={<RecordHead name="Nora Weber" avatar={{ name: "Nora Weber" }} ids={[{ value: "Einkauf" }]} />} />}
-          >
+          <Pane detail ownHead label="Nora Weber">
             <Canvas label="Chatverlauf mit Antwort" height="fill">
               <ConversationThread
                 replies={replies()}
                 composer={
-                  <Band>
-                    <Field label="Antwort" name="reply">
-                      <Input multiline value={draft()} onInput={setDraft} />
-                    </Field>
-                    <Bar
-                      end={
-                        <Button icon="send" disabled={!draft().trim()} onClick={send}>
-                          Senden
-                        </Button>
-                      }
-                    />
-                  </Band>
+                  <Input
+                    multiline
+                    rows={1}
+                    name="reply"
+                    label="Antwort an Nora Weber"
+                    placeholder="Antwort an Nora Weber"
+                    value={draft()}
+                    onInput={setDraft}
+                    end={
+                      <Button variant="primary" icon="send" disabled={!draft().trim()} onClick={send}>
+                        Senden
+                      </Button>
+                    }
+                  />
                 }
               />
             </Canvas>

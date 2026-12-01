@@ -71,7 +71,7 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
         expect(Math.abs(await position())).toBeLessThanOrEqual(2);
         expect(await history.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
         const append = async (text: string) => {
-          await page.getByRole("textbox", { name: "Antwort", exact: true }).fill(text);
+          await page.getByRole("textbox", { name: "Antwort an Nora Weber", exact: true }).fill(text);
           await page.getByRole("button", { name: "Senden", exact: true }).click();
           await settled(page);
           expect(await history.getByText(text, { exact: true }).count()).toBe(1);
@@ -93,12 +93,57 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
         await settled(page);
         await append("Die Rechnung ist jetzt korrigiert.");
         expect(Math.abs(await position())).toBeLessThanOrEqual(2);
-        const composer = await page.getByRole("textbox", { name: "Antwort", exact: true }).boundingBox();
+        const composer = await page.getByRole("textbox", { name: "Antwort an Nora Weber", exact: true }).boundingBox();
         const box = await history.boundingBox();
         expect(composer && box && composer.y >= box.y + box.height).toBe(true);
         expect(errors).toEqual([]);
       } finally {
         await page.close();
+      }
+    }, 30_000);
+  for (const width of [1440, 390])
+    test(`conversation has one head and a full-width composer at ${width} px`, async () => {
+      const { page, errors } = await open(width, { name: "conversations.tsx" });
+      try {
+        const head = page.locator('[data-v2="Thread.Head"]');
+        expect(await head.getByRole("link", { name: "Chats", exact: true }).count()).toBe(1);
+        expect(await page.locator('[data-k2-part="Back"]').count()).toBe(0);
+        expect(await page.locator(".k2-fab").count()).toBe(0);
+        if (width === 390) expect((await head.boundingBox())?.height).toBe(44);
+        const area = page.getByRole("textbox", { name: "Antwort an Nora Weber", exact: true });
+        const send = page.getByRole("button", { name: "Senden", exact: true });
+        const frame = page.locator('[data-v2="Thread.Composer"]');
+        expect(await frame.locator("label").count()).toBe(0);
+        expect(await frame.locator('[data-k2-part="Input"] button').count()).toBe(1);
+        const measure = async () => {
+          const field = await area.boundingBox();
+          const action = await send.boundingBox();
+          const row = await frame.locator('[data-k2-part="Input"]').boundingBox();
+          const history = await page.locator('[data-v2="Thread"]').boundingBox();
+          if (!field || !action || !row || !history) throw new Error("Missing thread/composer geometry");
+          expect(history.width - row.width).toBeLessThanOrEqual(48);
+          expect(field.x + field.width).toBeLessThanOrEqual(action.x);
+          expect(Math.abs(field.y + field.height - action.y - action.height)).toBeLessThanOrEqual(2);
+          expect(action.y + action.height).toBeLessThanOrEqual(row.y + row.height);
+          expect(row.y + row.height).toBeGreaterThanOrEqual(900 - 16);
+          return field.height;
+        };
+        const initial = await measure();
+        await area.fill("Erste Zeile\nZweite Zeile\nDritte Zeile\nVierte Zeile");
+        await settled(page);
+        expect(await measure()).toBeGreaterThan(initial);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+      if (width === 390) {
+        const { page } = await open(width, { name: "conversations.tsx", state: "list" });
+        try {
+          expect(await page.locator(".k2-fab").isVisible()).toBe(true);
+          expect(await page.locator(".k2-fab").textContent()).toContain("Neuer Chat");
+        } finally {
+          await page.close();
+        }
       }
     }, 30_000);
   test("the bundle knows every recipe", () => {

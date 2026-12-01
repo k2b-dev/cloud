@@ -6,7 +6,7 @@
 // Needs Playwright with Chromium, pinned so every agent sees the same rendering
 // (`npm i -D playwright@1.65.1 && npx playwright install chromium`). It stops when a font did not load and warns
 // when lines have no rhythm, row type drifts, nav names repeat, table rows have amount chips, phone heads stack,
-// threads open away from their newest entry or a floating primary covers an open sheet/dialog. Writes
+// threads open away from their newest entry or a floating primary covers an open sheet/dialog or composer. Writes
 // <name>-<state>-<theme>-<width>.png (or <label>-<theme>-<width>.png), the naming a review gallery groups by theme and
 // width.
 import { mkdirSync } from "node:fs";
@@ -97,7 +97,9 @@ try {
                 `thread: opens away from the newest entry (${distance.toFixed(1)} px from bottom); open at the bottom and follow arrivals unless the reader scrolls up`,
               );
           }
-          const surfaces = [...document.querySelectorAll('[data-v2^="Sheet"], [data-v2^="Dialog"], dialog[open]')].filter(visible);
+          const surfaces = [
+            ...document.querySelectorAll('[data-v2^="Sheet"], [data-v2^="Dialog"], dialog[open], [data-v2^="Thread.Composer"]'),
+          ].filter(visible);
           for (const action of document.querySelectorAll('[data-v2*="primary"], .fab, [data-v2="FAB"]')) {
             if (!visible(action)) continue;
             const style = getComputedStyle(action);
@@ -118,7 +120,7 @@ try {
               })
             )
               findings.push(
-                "floating action: overlaps an open sheet or dialog; hide or move the page's floating action while that surface is open",
+                "floating action: overlaps an open sheet or dialog or a thread composer; hide or move the page's floating action while that surface is open",
               );
           }
           return findings;
