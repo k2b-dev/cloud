@@ -240,3 +240,40 @@ test("a settled mutation reports nothing at mount and a detached region leaves w
     await page.close();
   }
 });
+
+test("buttons sharing a mutation: only the pressed one is busy, its failure reports once and retries that row", async () => {
+  const page = await open("rows");
+  const errors = pageErrors(page);
+  try {
+    const save = page.getByRole("button", { name: "Speichern" });
+    const a = page.getByRole("button", { name: "Entfernen A" });
+    const b = page.getByRole("button", { name: "Entfernen B" });
+    await a.click();
+    await startWork(page);
+    expect(await a.getAttribute("aria-busy")).toBe("true");
+    expect(await b.getAttribute("aria-busy")).toBeNull();
+    expect(await save.getAttribute("aria-busy")).toBeNull();
+    // a press on another row while A runs is dropped and takes nothing over
+    await b.click();
+    await settled(page);
+    expect(await a.getAttribute("aria-busy")).toBe("true");
+    expect(await b.getAttribute("aria-busy")).toBeNull();
+    await finish(page, "error");
+    const toast = page.locator(".k2-toast");
+    await toast.waitFor();
+    await settled(page);
+    expect(await visibleCount(toast)).toBe(1);
+    expect(await toast.locator(".k2-toast-text").innerText()).toBe("save failed");
+    await toast.getByRole("button", { name: "Erneut versuchen" }).click();
+    await status(page, "pending");
+    expect(await a.getAttribute("aria-busy")).toBe("true");
+    expect(await b.getAttribute("aria-busy")).toBeNull();
+    await startWork(page);
+    expect(await page.evaluate(() => window.__buttonMutation.names())).toEqual(["A", "A"]);
+    await finish(page, "success");
+    await toast.waitFor({ state: "detached" });
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});

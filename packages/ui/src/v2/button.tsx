@@ -4,18 +4,25 @@ import { Dynamic } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { linkOr } from "./link";
 import { Icon } from "./marks";
+import { buttonPresses } from "./button-press";
 import { ActionMenu } from "./menu";
 import type { Action, OnNavigate } from "./types";
 
-export type ButtonMutation = Pick<MutationResult<unknown, never>, "status" | "settledAt" | "retry">;
+export type ButtonMutation = Pick<MutationResult<unknown, never>, "status" | "settledAt" | "retry" | "error">;
 
 type ButtonBase = {
-  /** The mutation this button reflects, including calls from a form or hotkey. Cancel calls its abort() itself. */
+  /**
+   * The mutation this button reflects, including calls from a form or hotkey. Several buttons may share one, such as the
+   * delete of every row: only the pressed one turns busy and reports. Cancel calls its abort() itself.
+   */
   mutation?: ButtonMutation;
   /** The press, usually () => save.mutate(vars). Runs alongside onClick unless disabled or busy. */
   action?: () => unknown;
-  /** The final failure sentence; false leaves reporting to an error at its place. */
-  failed?: string | false;
+  /**
+   * The final failure sentence, or one made from the error (`(error) => error.message` for the server's words); false
+   * leaves reporting to an error at its place.
+   */
+  failed?: string | false | ((error: Error) => string);
   /**
    * The weight of the action: `primary` filled blue (one per page), `secondary` framed (default), `ghost` without a
    * frame, `text` a quiet text button in a head or at the end of a row. The height comes from the place.
@@ -124,7 +131,15 @@ export const Button = (props: ButtonProps) => {
   // A busy button takes no second press, as a disabled one, but keeps its look under the turning sign and keeps the
   // focus a press gave it (a native `disabled` would drop it): it says "disabled" and refuses the click, which also
   // stops a form being sent twice.
-  const busy = () => props.busy || props.mutation?.status() === "pending" || props.mutation?.status() === "loading";
+  // a bound button is busy while its mutation runs, unless another button bound to it started the call
+  const me = Symbol();
+  const busy = () => {
+    const mutation = props.mutation;
+    if (props.busy) return true;
+    if (!mutation || (mutation.status() !== "pending" && mutation.status() !== "loading")) return false;
+    const press = buttonPresses.get(mutation);
+    return !press || press.button === me || press.since !== mutation.settledAt();
+  };
   const off = () => props.disabled || busy();
   // A bound button reports the failures of its mutation; the watcher loads after mount, so an island pays for it only
   // in the browser. It starts from the settle seen at mount and reports a failure that came while it loaded.
@@ -133,11 +148,13 @@ export const Button = (props: ButtonProps) => {
     let active = true;
     onCleanup(() => {
       active = false;
+      const mutation = props.mutation;
+      if (mutation && buttonPresses.get(mutation)?.button === me) buttonPresses.delete(mutation);
     });
     onMount(() => {
       const seen = props.mutation?.settledAt() ?? null;
       void import("./button-failure").then(({ watchButtonFailures }) => {
-        if (active) runWithOwner(owner, () => watchButtonFailures(props, seen, () => active));
+        if (active) runWithOwner(owner, () => watchButtonFailures(props, me, seen, () => active));
       });
     });
   }
@@ -167,6 +184,10 @@ export const Button = (props: ButtonProps) => {
       onClick={(event: MouseEvent & { currentTarget: HTMLElement; target: Element }) => {
         if (off()) event.preventDefault();
         else {
+          const mutation = props.mutation;
+          // a press while another button's call runs is dropped by the mutation and takes nothing over
+          if (mutation && mutation.status() !== "pending" && mutation.status() !== "loading")
+            buttonPresses.set(mutation, { button: me, since: mutation.settledAt() });
           props.action?.();
           props.onClick?.(event);
         }

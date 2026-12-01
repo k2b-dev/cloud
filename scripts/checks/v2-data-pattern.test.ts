@@ -2,14 +2,14 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { handMadeBusySignals, rule } from "./v2-data-pattern";
+import { dataPatternFindings, rule } from "./v2-data-pattern";
 
 const screen = 'import { Button } from "@k2b/ui/v2";\n';
 const busy = "const [saving, setSaving] = createSignal(false);\nclient.items.$post({});\n";
 const file = "packages/notes/src/frontend/Screen.tsx";
 
 test("reports one finding with the declaration line for a raw $post and a busy signal", () => {
-  expect(handMadeBusySignals(file, screen + busy)).toEqual([
+  expect(dataPatternFindings(file, screen + busy)).toEqual([
     {
       file,
       line: 2,
@@ -19,9 +19,35 @@ test("reports one finding with the declaration line for a raw $post and a busy s
   ]);
 });
 
+test("flags a query without initial or enabled, also under another local name, and nothing else (#5101)", () => {
+  const stdlib = 'import { query } from "@k2b/stdlib/solid";\n';
+  expect(dataPatternFindings(file, `${stdlib}const items = query.create({ source, load });`)).toEqual([
+    {
+      file,
+      line: 2,
+      message:
+        "query.create has no initial: render the first picture from the server's data (initial), or tie a load that waits for an interaction to enabled; never a client fetch on first paint (#5101)",
+    },
+  ]);
+  const aliased = 'import { query as queries } from "@k2b/stdlib/solid";\nqueries.createInfinite({ source, loadPage });';
+  expect(dataPatternFindings(file, aliased)[0]?.message).toStartWith("query.createInfinite has no initial");
+  for (const options of [
+    "{ source, initial: { source: props.source, data: props.data }, load }",
+    "{ source, initial, load }",
+    "{ source, enabled: open, load }",
+    "{ ...shared, load }",
+    "options",
+  ])
+    expect(dataPatternFindings(file, `${stdlib}query.create(${options});`)).toEqual([]);
+  // another module's query, a type-only import, or a call that is not create
+  expect(dataPatternFindings(file, 'import { query } from "./query";\nquery.create({ source, load });')).toEqual([]);
+  expect(dataPatternFindings(file, 'import { type query } from "@k2b/stdlib/solid";\nquery.create({ source, load });')).toEqual([]);
+  expect(dataPatternFindings(file, `${stdlib}query.refresh({ source });`)).toEqual([]);
+});
+
 test("accepts mutations without busy signals and busy signals without raw transport", () => {
-  expect(handMadeBusySignals(file, "const save = mutation.create({ run: () => api.save() });\n<Button mutation={save} />")).toEqual([]);
-  expect(handMadeBusySignals(file, "const [saving, setSaving] = createSignal(false);\napi.save();")).toEqual([]);
+  expect(dataPatternFindings(file, "const save = mutation.create({ run: () => api.save() });\n<Button mutation={save} />")).toEqual([]);
+  expect(dataPatternFindings(file, "const [saving, setSaving] = createSignal(false);\napi.save();")).toEqual([]);
 });
 
 test("matches getter or setter, case-insensitively, once per declaration, including row and compound names", () => {
@@ -51,16 +77,16 @@ test("matches getter or setter, case-insensitively, once per declaration, includ
     "SAVING",
   ];
   for (const name of names) {
-    const findings = handMadeBusySignals(file, `const [${name}, set${name}] = createSignal<string | null>(null);\nfetch('/api');`);
+    const findings = dataPatternFindings(file, `const [${name}, set${name}] = createSignal<string | null>(null);\nfetch('/api');`);
     expect(findings).toHaveLength(1);
     expect(findings[0]?.message).toStartWith(`${name} is a hand-made busy signal`);
   }
-  expect(handMadeBusySignals(file, "const [, setSaving] = createSignal(false);\nfetch('/api');")[0]?.message).toStartWith("setSaving ");
-  expect(handMadeBusySignals(file, "const [state, setLoading] = createSignal(false);\nfetch('/api');")[0]?.message).toStartWith(
+  expect(dataPatternFindings(file, "const [, setSaving] = createSignal(false);\nfetch('/api');")[0]?.message).toStartWith("setSaving ");
+  expect(dataPatternFindings(file, "const [state, setLoading] = createSignal(false);\nfetch('/api');")[0]?.message).toStartWith(
     "setLoading ",
   );
   expect(
-    handMadeBusySignals(file, "const [busy, setBusy] = createSignal(false), [saving, setSaving] = createSignal(false); fetch('/api');"),
+    dataPatternFindings(file, "const [busy, setBusy] = createSignal(false), [saving, setSaving] = createSignal(false); fetch('/api');"),
   ).toHaveLength(2);
 });
 
@@ -69,20 +95,20 @@ test("recognizes fetch and every typed transport, including bracket access", () 
     "fetch('/api')",
     ...["$get", "$post", "$put", "$patch", "$delete"].flatMap((name) => [`client.items.${name}({})`, `client.items["${name}"]({})`]),
   ])
-    expect(handMadeBusySignals(file, `const [busy, setBusy] = createSignal(false);\n${call};`)).toHaveLength(1);
+    expect(dataPatternFindings(file, `const [busy, setBusy] = createSignal(false);\n${call};`)).toHaveLength(1);
 });
 
 test("does not mistake comments, strings, property names, or ordinary UI signals for data plumbing", () => {
   expect(
-    handMadeBusySignals(file, 'const [busy, setBusy] = createSignal(false);\n// fetch("/api")\nconst example = "client.$post()";'),
+    dataPatternFindings(file, 'const [busy, setBusy] = createSignal(false);\n// fetch("/api")\nconst example = "client.$post()";'),
   ).toEqual([]);
   expect(
-    handMadeBusySignals(
+    dataPatternFindings(
       file,
       'const [open, setOpen] = createSignal(false); const [status, setStatus] = createSignal("loading"); fetch("/api");',
     ),
   ).toEqual([]);
-  expect(handMadeBusySignals(file, "const busy = { createSignal: true }; const call = client.$post;")).toEqual([]);
+  expect(dataPatternFindings(file, "const busy = { createSignal: true }; const call = client.$post;")).toEqual([]);
 });
 
 const fixture = async (sources: Record<string, string>, baseline?: string) => {
