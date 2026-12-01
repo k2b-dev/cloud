@@ -458,8 +458,8 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
       const filter = head.getByRole("button", { name: "Filter", exact: true });
       expect(await filter.getAttribute("data-icon-only")).toBe("");
       expect((await filter.innerText()).trim()).toBe("");
-      expect(await head.locator(".k2-fbar-phone-filter").getAttribute("data-active")).toBe("");
-      expect(await head.locator(".k2-fbar-active").isVisible()).toBe(true);
+      expect(await filter.locator("..").getAttribute("data-active")).toBe("");
+      await filter.locator("..").locator("span[aria-hidden=true]").waitFor({ state: "visible" });
       expect(await filter.locator('.ti-filter, [data-icon="filter"]').count()).toBe(1);
       const view = head.locator(".sp-cal-view button");
       await view.focus();
