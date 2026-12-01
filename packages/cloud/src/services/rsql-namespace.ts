@@ -23,7 +23,26 @@ const placementKey = (appId: string, objectId: string) => JSON.stringify([appId,
 
 export const forgetRsqlNamespace = (appId: string, objectId: string) => placements.delete(placementKey(appId, objectId));
 
-export async function resolveRsqlNamespace(appId: string, objectId: string, serverUrl: string) {
+/**
+ * Runs one placement statement within `signal`: an abort cancels it, also while it waits for a connection or a lock,
+ * and the promise settles with that cancellation before the caller goes on.
+ */
+export async function withinSignal<T>(query: PromiseLike<T> & { cancel(): unknown }, signal?: AbortSignal): Promise<T> {
+  if (!signal) return await query;
+  if (signal.aborted) {
+    query.cancel();
+    throw signal.reason;
+  }
+  const cancel = () => query.cancel();
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    return await query;
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
+export async function resolveRsqlNamespace(appId: string, objectId: string, serverUrl: string, signal?: AbortSignal) {
   const name = rsqlNamespaceName(appId, objectId);
   const key = placementKey(appId, objectId);
   const cached = placements.get(key);
@@ -34,8 +53,11 @@ export async function resolveRsqlNamespace(appId: string, objectId: string, serv
       return cached.namespace;
     }
   }
-  const [row] = await sql<{ namespace: string; server_url: string }[]>`
-    SELECT namespace,server_url FROM rsql.namespaces WHERE app_id=${appId} AND object_id=${objectId}`;
+  const [row] = await withinSignal(
+    sql<{ namespace: string; server_url: string }[]>`
+      SELECT namespace,server_url FROM rsql.namespaces WHERE app_id=${appId} AND object_id=${objectId}`,
+    signal,
+  );
   if (row && row.server_url !== serverUrl) throw new Error("rsql_unavailable");
   if (row) {
     placements.set(key, { namespace: row.namespace, serverUrl: row.server_url });
