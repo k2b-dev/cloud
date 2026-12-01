@@ -8,6 +8,7 @@ import {
   deleteAccess,
   ensureManagerRemains,
   getEffectivePermission,
+  getEffectivePermissions,
   getMemberPermission,
   listAccessRecipientUserIds,
   lockAccessMutationAuthority,
@@ -57,7 +58,11 @@ const accessIds = async (baseId: string, db: SQL) =>
 /** The permission a caller holds on one base: the highest grant, lowered to the credential's scopes. */
 export const basePermission = async (baseId: string, caller: BaseCaller, db: SQL = sql): Promise<PermissionLevel> => {
   if (boundElsewhere(caller.actor, baseId)) return "none";
-  const granted = await getEffectivePermission({ accessIds: await accessIds(baseId, db), subject: caller.accessSubject }, db);
+  // The base's grants as a subquery: the permission is one statement, and a base that does not exist has none.
+  const [granted = "none"] = await getEffectivePermissions(
+    { accessIds: db`SELECT access_id FROM grids.v2_base_access WHERE base_id = ${baseId}::uuid`, subjects: [caller.accessSubject] },
+    db,
+  );
   return lower(granted, scopeCap(caller.actor));
 };
 

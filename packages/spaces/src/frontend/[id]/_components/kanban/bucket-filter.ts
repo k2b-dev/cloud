@@ -1,4 +1,6 @@
-import type { ItemFilter, SpaceVirtualColumnKind } from "@/contracts";
+import { type DateContext, dates } from "@k2b/stdlib";
+import type { ItemFilter, SpaceItem, SpaceVirtualColumnKind } from "@/contracts";
+import { isDateOnlyDeadline } from "@/presentation/deadline";
 import type { FilterState } from "../filter/types";
 import type { KanbanBucketInitial } from "./types";
 
@@ -49,7 +51,8 @@ export const kanbanBucketFilter = (params: {
     assignedTo: filter.assignedTo,
     deadlineFilter: filter.deadlineFilter,
     search: filter.search || undefined,
-    sort: "column",
+    // Overdue answers which late task matters most: the most urgent first, then the earliest due
+    sort: bucket.kind === "overdue" ? "urgency" : "column",
     sortDesc: false,
     groupBy: "none",
     page: params.page,
@@ -60,3 +63,24 @@ export const kanbanBucketFilter = (params: {
 /** The automatic columns a board's buckets include. */
 export const boardVirtualKinds = (buckets: readonly Pick<KanbanBucketInitial, "kind">[]) =>
   new Set(buckets.flatMap((bucket) => (bucket.kind === "column" ? [] : [bucket.kind])));
+
+const URGENCY = { urgent: 1, high: 2, medium: 3, low: 4 } as const;
+
+/**
+ * The order of the Overdue column, as the server's `urgency` sort reads it (service/items.ts): the most urgent first, then
+ * the earliest due (an event by its start, a due day from its start in the viewer's time zone), then the manual order.
+ * The board places a card it moves into Overdue by it, so its own copy and the server's next read agree.
+ */
+export const urgencyOrder = (dateConfig?: DateContext) => {
+  const timeZone = dateConfig?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const due = (entry: SpaceItem) => {
+    if (entry.startsAt && entry.endsAt) return Date.parse(entry.startsAt);
+    if (!entry.deadline) return Number.POSITIVE_INFINITY;
+    return Date.parse(
+      isDateOnlyDeadline(entry.deadline) ? dates.zonedDateTimeToInstant(`${entry.deadline}T00:00`, timeZone) : entry.deadline,
+    );
+  };
+  const urgency = (entry: SpaceItem) => (entry.priority ? URGENCY[entry.priority] : 5);
+  return (a: SpaceItem, b: SpaceItem) =>
+    urgency(a) - urgency(b) || due(a) - due(b) || Number(a.rank) - Number(b.rank) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+};

@@ -7,7 +7,7 @@ import { useSpaceMessages } from "../../messages";
 import { boardStateOf, type SpaceBoardState, spaceBoardQuery } from "../filter/query";
 import { boardFilter, type FilterState } from "../filter/types";
 import { KANBAN_PAGE_SIZE } from "../kanban/bucket-filter";
-import KanbanBoard from "../kanban/KanbanBoard";
+import KanbanBoard from "../kanban/KanbanBoard.port";
 import type { KanbanBucketInitial } from "../kanban/types";
 import { writeSpaceSettings } from "../settings/SpaceSettingsStore";
 import { useSpacesRouteQuery } from "./route-query";

@@ -135,7 +135,7 @@ export default function ItemsPane(props: Props) {
       // The one row under the head (rule 9): the filters, then the count, the order and the grouping at its end.
       // k2b-ui gap: the bar has no loading mark yet; while a change loads, the rows stay until the new ones arrive.
       status={
-        // The list's order and grouping are its ListOrder (#4671): "Schedule ↑" and "By day" in words, as quiet as the
+        // The list's order and grouping are its ListOrder (#4671): "Due ↑" and "By day" in words, as quiet as the
         // count; the table's order stands alone.
         <Show
           when={isTable()}

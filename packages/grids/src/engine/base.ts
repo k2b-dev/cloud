@@ -1,5 +1,17 @@
 import { Database } from "bun:sqlite";
-import { bootstrap, importChecks, metaTables, scaled, searchDdl, storedColumns, tableDdl, tableSupport, tableTriggers } from "./ddl";
+import {
+  bootstrap,
+  importChecks,
+  metaTables,
+  retiredGuard,
+  scaled,
+  schemaGuard,
+  searchDdl,
+  storedColumns,
+  tableDdl,
+  tableSupport,
+  tableTriggers,
+} from "./ddl";
 import { compute, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, readTime, stored, type Table } from "./model";
 import { parseSchema } from "./schema";
@@ -55,8 +67,14 @@ export class GridsBase {
 
   /** Open an existing base: its schema is read from the file and checked like any schema from outside. */
   static async open(store: BaseStore, clock: () => string) {
-    const [row] = await store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
+    const [row] = await store.query(
+      "SELECT value, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name IN ('grids_context_schema', 'grids_context_retired')) = 2 AS guarded, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'retired') AS retired FROM grids_meta WHERE key = 'schema'",
+    );
     if (!row) throw new GridsDbError("not a Grids base", "not_found");
+    // A retired generation is a backup now, or a restore that stopped before the switch: the caller looks again.
+    if (row.retired) throw new GridsDbError("the base moved to another generation", "moved");
+    // A base made before the guards existed gets them before its first write.
+    if (!row.guarded) await store.transaction([{ sql: schemaGuard("IF NOT EXISTS ") }, { sql: retiredGuard("IF NOT EXISTS ") }]);
     return new GridsBase(store, parseSchema(JSON.parse(String(row.value))), clock);
   }
 
@@ -75,18 +93,27 @@ export class GridsBase {
     return this.write(GRIDS, actor, statements);
   }
 
-  /** Every write runs in one transaction that opens and closes the actor context. Grids' own statements only. */
+  /**
+   * Every write runs in one transaction that opens and closes the actor context. Grids' own statements only. It
+   * names the schema version its statements were built from: after a schema change in between, the base refuses it
+   * ("schema_changed") instead of running it against other columns.
+   */
   async write(token: typeof GRIDS, actor: Actor, statements: Statement[]) {
     if (token !== GRIDS) throw new GridsDbError("statement not allowed", "statement");
     const results = await this.store.transaction([
+      {
+        sql: "INSERT INTO grids_meta (key, value) VALUES ('expect', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        params: [String(this.schema.version)],
+      },
       {
         sql: "UPDATE grids_context SET actor = ?, now = ? WHERE id = 1",
         params: [actor.id, this.clock()],
       },
       ...statements,
       { sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" },
+      { sql: "DELETE FROM grids_meta WHERE key = 'expect'" },
     ]);
-    return results.slice(1, -1);
+    return results.slice(2, -2);
   }
 
   /** Formula fields, list sub-formulas and Summe fields, in field order. */
@@ -99,9 +126,7 @@ export class GridsBase {
     for (const [k, v] of Object.entries(row)) {
       const f = t.fields.find((x) => x.name === k);
       if (!f || !stored(t, f)) continue;
-      // Numbers are scaled integers; anything a JavaScript number cannot hold exactly is refused.
-      if (["integer", "decimal", "money", "reference"].includes(f.type) && v !== null && v !== undefined && !Number.isSafeInteger(v))
-        throw new GridsDbError(`${k} is not a whole number in range`, "range");
+      checkValue(f, v);
       out[k] = jsonField(f) ? JSON.stringify(v) : f.type === "boolean" && typeof v === "boolean" ? Number(v) : v;
     }
     return out;
@@ -114,7 +139,8 @@ export class GridsBase {
     const cols = Object.keys(row);
     const [r] = await this.write(GRIDS, actor, [
       {
-        sql: `INSERT INTO ${q(table)} (${cols.map(q).join(", ")}, created_at, created_by, updated_at, updated_by) VALUES (${cols.map(() => "?").join(", ")}, ${NOW}, ${ACTOR}, ${NOW}, ${ACTOR}) RETURNING id`,
+        // A record may name no field at all: the system columns alone make the row.
+        sql: `INSERT INTO ${q(table)} (${[...cols.map(q), "created_at", "created_by", "updated_at", "updated_by"].join(", ")}) VALUES (${[...cols.map(() => "?"), NOW, ACTOR, NOW, ACTOR].join(", ")}) RETURNING id`,
         params: cols.map((c) => row[c] as string | number | null),
         mode: "query",
       },
@@ -153,11 +179,20 @@ export class GridsBase {
    * record took that number first, nothing changes and the call fails with
    * "number_changed".
    */
-  async update(actor: Actor, table: string, id: number, patch: Row, opts: { finalize?: boolean; expectNumber?: string } = {}) {
+  async update(
+    actor: Actor,
+    table: string,
+    id: number,
+    patch: Row,
+    opts: { finalize?: boolean; expectNumber?: string; expectRevision?: number } = {},
+  ) {
     const t = this.table(table);
     checkFields(t, patch);
     const current = await this.get(table, id);
     if (!current) throw new GridsDbError("not found", "not_found");
+    // A screen sends the revision it shows: a record someone changed since is not overwritten.
+    if (opts.expectRevision !== undefined && current.revision !== opts.expectRevision)
+      throw new GridsDbError("the record changed since it was read", "changed");
     const userFields = Object.fromEntries(t.fields.filter((f) => stored(t, f)).map((f) => [f.name, current[f.name]]));
     const before = this.encode(t, this.computeRow(t, userFields));
     const row = this.encode(t, this.computeRow(t, { ...userFields, ...patch }));
@@ -203,8 +238,19 @@ export class GridsBase {
     return r!.n as string;
   }
 
-  async delete(actor: Actor, table: string, id: number) {
-    await this.write(GRIDS, actor, [{ sql: `DELETE FROM ${q(table)} WHERE id = ?`, params: [id] }]);
+  /** Deletes a record; with `expectRevision`, only the version a screen showed, else "changed". */
+  async delete(actor: Actor, table: string, id: number, opts: { expectRevision?: number } = {}) {
+    const guarded = opts.expectRevision !== undefined;
+    const [r] = await this.write(GRIDS, actor, [
+      {
+        sql: `DELETE FROM ${q(table)} WHERE id = ?${guarded ? " AND revision = ?" : ""} RETURNING id`,
+        params: guarded ? [id, opts.expectRevision!] : [id],
+        mode: "query",
+      },
+    ]);
+    if (r!.data!.length) return;
+    const [now] = await this.store.query(`SELECT revision FROM ${q(table)} WHERE id = ?`, [id]);
+    throw now ? new GridsDbError("the record changed since it was read", "changed") : new GridsDbError("not found", "not_found");
   }
 
   /** Shorthand for update(…, { finalize: true }). */
@@ -285,14 +331,47 @@ export function computeRow(t: Table, input: Row): Row {
   return row;
 }
 
-/** Only declared fields may be written; names starting with grids_ or _ are never fields. */
+/**
+ * Only declared fields may be written, each with a value of its kind; names starting with grids_ or _ are never
+ * fields. Checked before anything is computed from the values, so a wrong one is refused, never a formula error.
+ */
 function checkFields(t: Table, row: Row) {
-  for (const k of Object.keys(row))
-    if (k.startsWith("_") || k.startsWith("grids_") || !t.fields.some((f) => f.name === k))
-      throw new GridsDbError(`unknown field ${k}`, "field");
+  for (const [k, v] of Object.entries(row)) {
+    const f = k.startsWith("_") || k.startsWith("grids_") ? undefined : t.fields.find((x) => x.name === k);
+    if (!f) throw new GridsDbError(`unknown field ${k}`, "field");
+    checkValue(f, v);
+  }
+}
+
+/** A value of the field's kind; numbers are scaled integers, so anything a JavaScript number cannot hold exactly goes. */
+function checkValue(f: Field, v: unknown) {
+  if (v === null || v === undefined) return;
+  if (!fitsShape(f, v)) throw new GridsDbError(`${f.name} does not take a value of this kind`, "value");
+  if (["integer", "decimal", "money", "reference"].includes(f.type) && !Number.isSafeInteger(v))
+    throw new GridsDbError(`${f.name} is not a whole number in range`, "range");
 }
 
 const jsonField = (f: Field | undefined) => !!f && (f.type === "list" || (f.type === "person" && !!f.multiple));
+
+/** The kind of value a stored field takes from outside; numbers are checked for range on their own. */
+function fitsShape(f: Field, v: unknown): boolean {
+  switch (f.type) {
+    case "integer":
+    case "decimal":
+    case "money":
+    case "reference":
+    case "sum":
+      return typeof v === "number";
+    case "boolean":
+      return typeof v === "boolean";
+    case "list":
+      return Array.isArray(v);
+    case "person":
+      return f.multiple ? Array.isArray(v) && v.every((id) => typeof id === "string") : typeof v === "string";
+    default:
+      return typeof v === "string";
+  }
+}
 
 /** Display name for a stored person id. Deleted people and groups stay as ids and read as deleted. */
 export function personLabel(id: string, directory: Map<string, string>): string {

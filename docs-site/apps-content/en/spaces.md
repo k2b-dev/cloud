@@ -276,9 +276,7 @@ inactive marker. An item holds at most 20 different emoji, ordered by the first
 remaining reaction. Counts do not change this order. A reaction on a series belongs
 to the series item. Generated occurrences have none; saved overrides have their own.
 
-Kanban card footers show up to three reaction chips and "+n" for further emoji.
-Select a chip to add or remove your reaction. With a mouse, the card's add button
-shows on hover or focus; on touch screens the card has none, so open the item.
+Kanban cards show no reactions; open the item to see, add, or remove them.
 The item shows all reactions above the comments, with an add button that is
 always visible for people who can edit the item.
 Readers see read-only chips. Generated occurrences show no reactions. Recent
@@ -396,7 +394,22 @@ Task checklist entries are deliberately small: one completion state and one
 label, without separate assignees, dates, or detail pages. Checklist changes
 also count as task activity.
 
-A Kanban column loads 30 cards at a time. A dropped card lands directly below
+A Kanban card shows its title, urgency, the day a task is due (without its time;
+an event keeps its time), and a tag. Long labels wrap so you can read them in full.
+The people stay at the right end of the first facts line, each in their full colour.
+Long labels wrap below the date; an unassigned card shows an empty circle in place
+of its people. The grip that drags a
+card shows under the pointer or while the card has the focus; on a touch screen,
+hold the card itself to drag it. The
+automatic **Overdue** column lists the most urgent tasks first, then the earliest
+due; **Blocked** keeps the order of the statuses. API clients get the same order
+from `POST /api/spaces/:id/items/filter` with `sort: "urgency"`: priority from
+urgent to none, then the due date (an event by its start), then the manual order;
+`sortDesc: true` reverses it. Lists and tables do not offer this order, and an
+address that names it shows their default order.
+
+A Kanban column shows its first 5 cards; **Show n more** loads the next ones in
+place. A dropped card lands directly below
 the card it was dropped under, or at the top when dropped above the first card,
 and keeps that position after a reload, even when the column holds more cards
 than the board has loaded. The board names that neighboring card, and Spaces
@@ -674,8 +687,9 @@ tasks you claimed. **Assigned** and **Unassigned** count both people and
 service accounts; filtering by an assignee ID can select either kind. The
 Kanban column stays the only status. People claim from the board card or the task details with **I'm on it** and release with a second
 click, optionally leaving a handoff note that is saved as progress. Board cards,
-list rows, and table cells put the working person first in the avatar stack,
-with a green ring. They appear once and never in the `+N` overflow.
+list rows, and table cells put the working person first in the avatar stack, and
+the stack's name says who is working on it. They appear once and never in the
+`+N` overflow.
 
 In the task details, **Assigned** is one list. The working person's row comes
 first with the green ring, **working on it**, and the time they started working.

@@ -82,7 +82,7 @@ describe("Spaces Kanban pagination", () => {
   test("a column shows its first page of KANBAN_PAGE_SIZE cards and Show n more loads the next page", async () => {
     requests.length = 0;
     const dom = createDomTestHarness();
-    const { default: KanbanBoard } = await import("../src/frontend/[id]/_components/kanban/KanbanBoard");
+    const { default: KanbanBoard } = await import("../src/frontend/[id]/_components/kanban/KanbanBoard.port");
     const { defaultFilter } = await import("../src/frontend/[id]/_components/filter/types");
     const { KANBAN_PAGE_SIZE } = await import("../src/frontend/[id]/_components/kanban/bucket-filter");
     expect(KANBAN_PAGE_SIZE).toBe(5);
@@ -141,7 +141,7 @@ describe("Spaces Kanban pagination", () => {
   test("lets canonical view invalidation supersede load-more and atomically rebuild the loaded chain", async () => {
     requests.length = 0;
     const dom = createDomTestHarness();
-    const { default: KanbanBoard } = await import("../src/frontend/[id]/_components/kanban/KanbanBoard");
+    const { default: KanbanBoard } = await import("../src/frontend/[id]/_components/kanban/KanbanBoard.port");
     const { defaultFilter } = await import("../src/frontend/[id]/_components/filter/types");
     const initial = item("33333333-3333-4333-8333-333333333333", "Initial card");
     const dispose = render(

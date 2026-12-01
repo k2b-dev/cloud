@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AssistantChatContextSnapshot } from "../../chat-context";
 import { chatPanelMessages } from "./chat-panel-messages";
-import { buildChatPanel, PANEL_FILE_TILES, PANEL_LIVE_RESULTS } from "./chat-panel-model";
+import { buildChatPanel, PANEL_FILE_TILES, PANEL_LIVE_RESULTS, readMailFile } from "./chat-panel-model";
 import { parseChatPanelLayout, readChatPanelCookie, serializeChatPanelLayout } from "./chat-panel-state";
 
 const NOW = "2026-11-26T09:30:00.000Z";
@@ -122,6 +122,41 @@ describe("the chat's side panel (mockup v2-assistant-panel-tabs, variant B)", ()
     // A result's row shows it in the chat while pointing; a file's downloads.
     expect(model.live.groups[0]!.rows[0]!.act?.kind).toBe("jump");
     expect(model.live.groups[2]!.rows[0]!.act?.kind).toBe("download");
+  });
+
+  test("a mail file reads as whom it goes to, its subject and its text; a folded field goes on, CRLF holds, a file without a head is all text", () => {
+    expect(
+      readMailFile("To: a@b.example\r\nSubject: Rückfrage\r\n zu Rechnung\r\nX-Note: 1\r\n\r\nGuten Tag,\r\n\r\nbis bald\r\n"),
+    ).toEqual({
+      to: "a@b.example",
+      subject: "Rückfrage zu Rechnung",
+      body: "Guten Tag,\n\nbis bald",
+    });
+    expect(readMailFile("nur Text ohne Kopf")).toEqual({ to: "", subject: "", body: "nur Text ohne Kopf" });
+  });
+
+  test("a result with a file and the person's own files unfold in Now; a view as a view, an image as an image", () => {
+    const model = build({
+      results: [
+        result("mail", "t1", "2026-11-26T09:28:00.000Z"),
+        {
+          ...result("chart", "t1", "2026-11-26T09:27:00.000Z"),
+          view: "chart" as const,
+          file: { path: "/chart.view.json", mediaType: "application/json", size: 900 },
+        },
+        { ...result("link", "t1", "2026-11-26T09:26:00.000Z"), file: undefined },
+      ],
+      files: [file("/Foto.jpg", "user", "2026-11-26T09:20:00.000Z", "image/jpeg")],
+      fileCount: 1,
+    });
+    const rows = model.live.groups.flatMap((group) => group.rows);
+    expect(rows.map((row) => [row.title, row.unfold ?? null])).toEqual([
+      ["Ergebnis mail", { path: "/mail.eml", name: "mail.eml", view: false, image: false, mail: true }],
+      ["Ergebnis chart", { path: "/chart.view.json", name: "chart.view.json", view: true, image: false, mail: false }],
+      ["Ergebnis link", null],
+      ["Foto.jpg", { path: "/Foto.jpg", name: "Foto.jpg", view: false, image: true, mail: false }],
+      ["Buchhaltung 2026", null],
+    ]);
   });
 
   test("a turn's head says what it did, in its work line's words, where the chat's messages hold it", () => {
