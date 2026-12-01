@@ -1,0 +1,173 @@
+import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
+import type { GridsBase, Row } from "../engine/base";
+import type { Table } from "../engine/model";
+import { type Page, type PageQuery, tablePage } from "../engine/page";
+import { GridsDbError } from "../engine/store";
+import type { BaseCaller } from "./access";
+import { openBase } from "./bases";
+import { actorIdOf, people, type V2Person } from "./people";
+
+/**
+ * Records of a Grids v2 table. A record write checks Read or Write once per request, without a lock: what must hold
+ * while it runs is held by the base itself, in the same transaction (the schema it was built from, a restore's hold,
+ * the record's revision, every rule). Locks on the access directory stay with changes of lasting rights and structure.
+ */
+
+/** A page as the table view shows it, with the names of the people its records name. */
+export type V2RecordPage = Page & { people: Record<string, V2Person> };
+/** A record with the names of the people it names. */
+export type V2Record = { record: Row; people: Record<string, V2Person> };
+/** A record after a write: the names come with reads, so a write costs Postgres only its permission check. */
+export type V2Written = { record: Row };
+/** A refusal; a record someone changed meanwhile comes back as it is now. */
+export type RecordRefusal = ServiceError & { current?: Row };
+
+const RECORD_ID = /^[1-9][0-9]{0,15}$/;
+
+const tableOf = (base: GridsBase, name: string): Table | undefined => base.schema.tables.find((t) => t.name === name);
+
+/** Person ids a set of rows names: their person fields and who made and last changed them. */
+const personIds = (t: Table, rows: Row[]) => {
+  const ids = new Set<string>();
+  const add = (value: unknown) => {
+    if (typeof value === "string" && (value.startsWith("account:") || value.startsWith("service_account:"))) ids.add(value);
+  };
+  for (const row of rows) {
+    for (const name of ["created_by", "updated_by", "finalised_by"]) add(row[name]);
+    for (const f of t.fields)
+      if (f.type === "person") for (const value of Array.isArray(row[f.name]) ? (row[f.name] as unknown[]) : [row[f.name]]) add(value);
+  }
+  return ids;
+};
+const named = async (t: Table, rows: Row[]) => Object.fromEntries(await people(personIds(t, rows)));
+
+/** Engine refusals as answers with stable codes; what the caller can fix is 4xx, a base that cannot answer is 503. */
+function refused(error: unknown): Result<never, RecordRefusal> {
+  if (!(error instanceof GridsDbError)) throw error;
+  switch (error.code) {
+    case "not_found":
+      return fail(err.notFound("Record"));
+    case "restoring":
+      return fail({ code: "BASE_RESTORING", message: "The base is being restored. Try again in a moment.", status: 409 });
+    case "schema_changed":
+      return fail({ code: "SCHEMA_CHANGED", message: "The table's fields changed meanwhile. Reload and try again.", status: 409 });
+    case "changed":
+      return fail({ code: "RECORD_CHANGED", message: "The record changed meanwhile.", status: 409 });
+    case "unavailable":
+      return fail(err.unavailable("The base cannot be reached right now. Try again."));
+    case "too_large":
+      return fail({ code: "TOO_LARGE", message: "The answer would be too large; ask for fewer records.", status: 413 });
+    case "sql":
+      // A statement Grids built that the base refused is Grids' own fault: no rule to word, and no SQL to show.
+      throw error;
+    default:
+      // Rule refusals keep their code (required, check, unique, locked, query, search, …) for the screen to word.
+      return fail({ code: error.code.toUpperCase(), message: error.message, status: 400 });
+  }
+}
+
+/** Opens the base for `need` and finds the table; Read for reading, Write for changing records. */
+async function open(baseId: string, table: string, caller: BaseCaller, need: "read" | "write") {
+  const opened = await openBase(baseId, caller, need);
+  if (!opened.ok) return opened;
+  const t = tableOf(opened.data, table);
+  return t ? ok({ base: opened.data, table: t }) : fail(err.notFound("Table"));
+}
+
+export const recordPage = async (
+  baseId: string,
+  table: string,
+  query: PageQuery,
+  caller: BaseCaller,
+): Promise<Result<V2RecordPage, RecordRefusal>> => {
+  const opened = await open(baseId, table, caller, "read");
+  if (!opened.ok) return opened;
+  try {
+    const page = await tablePage(opened.data.base, table, query);
+    return ok({ ...page, people: await named(opened.data.table, page.rows) });
+  } catch (error) {
+    return refused(error);
+  }
+};
+
+export const getRecord = async (
+  baseId: string,
+  table: string,
+  record: string,
+  caller: BaseCaller,
+): Promise<Result<V2Record, RecordRefusal>> => {
+  if (!RECORD_ID.test(record)) return fail(err.notFound("Record"));
+  const opened = await open(baseId, table, caller, "read");
+  if (!opened.ok) return opened;
+  try {
+    const row = await opened.data.base.get(table, Number(record));
+    return row ? ok({ record: row, people: await named(opened.data.table, [row]) }) : fail(err.notFound("Record"));
+  } catch (error) {
+    return refused(error);
+  }
+};
+
+export const createRecord = async (
+  baseId: string,
+  table: string,
+  values: Row,
+  caller: BaseCaller,
+): Promise<Result<V2Written, RecordRefusal>> => {
+  const opened = await open(baseId, table, caller, "write");
+  if (!opened.ok) return opened;
+  try {
+    const id = await opened.data.base.insert({ id: actorIdOf(caller.accessSubject) }, table, values);
+    return ok({ record: (await opened.data.base.get(table, id))! });
+  } catch (error) {
+    return refused(error);
+  }
+};
+
+/** Changes the fields `values` names on the record at `revision`; a record changed since comes back as it is now. */
+export const updateRecord = async (
+  baseId: string,
+  table: string,
+  record: string,
+  input: { revision: number; values: Row },
+  caller: BaseCaller,
+): Promise<Result<V2Written, RecordRefusal>> => {
+  if (!RECORD_ID.test(record)) return fail(err.notFound("Record"));
+  const opened = await open(baseId, table, caller, "write");
+  if (!opened.ok) return opened;
+  const { base } = opened.data;
+  try {
+    await base.update({ id: actorIdOf(caller.accessSubject) }, table, Number(record), input.values, { expectRevision: input.revision });
+    return ok({ record: (await base.get(table, Number(record)))! });
+  } catch (error) {
+    const answer = refused(error);
+    if (!answer.ok && answer.error.code === "RECORD_CHANGED") {
+      const current = await base.get(table, Number(record)).catch(() => null);
+      return current ? fail({ ...answer.error, current }) : fail(err.notFound("Record"));
+    }
+    return answer;
+  }
+};
+
+export const deleteRecord = async (
+  baseId: string,
+  table: string,
+  record: string,
+  input: { revision: number },
+  caller: BaseCaller,
+): Promise<Result<void, RecordRefusal>> => {
+  if (!RECORD_ID.test(record)) return fail(err.notFound("Record"));
+  const opened = await open(baseId, table, caller, "write");
+  if (!opened.ok) return opened;
+  const { base } = opened.data;
+  try {
+    await base.delete({ id: actorIdOf(caller.accessSubject) }, table, Number(record), { expectRevision: input.revision });
+    return ok();
+  } catch (error) {
+    const answer = refused(error);
+    if (!answer.ok && answer.error.code === "RECORD_CHANGED") {
+      const current = await base.get(table, Number(record)).catch(() => null);
+      if (current) return fail({ ...answer.error, current });
+    }
+    return answer;
+  }
+};
