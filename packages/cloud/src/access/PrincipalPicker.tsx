@@ -4,7 +4,6 @@ import type { CloudResourceRef } from "../contracts/capabilities";
 import type { Principal, ServiceAccountKind, ServiceAccountStatus } from "../contracts/shared";
 import { accessMessages } from "./messages";
 import { principalKey } from "./principal-key";
-import { principalLabel } from "./principal-label";
 import { type PrincipalSearchEntry, searchPrincipals } from "./principal-search";
 
 export { principalKey };

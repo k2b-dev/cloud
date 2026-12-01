@@ -12,7 +12,7 @@ Offers of a workshop. The head holds the views, a hint on the refresh button, a 
 
 <Example recipe="actions" height="560" default="List" />
 
-- One main action per page: `Nav primary` at the top of the sidebar, or the filled `primary` in a head the page keeps for its views; mirrored as `Workspace primary` so the phone shows it.
+- The main actions follow one rule: creating something new is `Nav primary`, the "+" beside the app's name, never a button in a head; an open object's main deed is the one filled button in its head with `floats`. `Workspace primary` mirrors what floats on the phone.
 - A deed that cannot be taken now is `disabled`, and a sentence beside it says why, such as the `Notice` "Freigabe fehlt".
 - A deed under way is `busy`: the button keeps its width, its look and the focus, and takes no second press.
 - A toggle is `pressed`: `true` on, `false` off. Never on a link or on the primary action.
@@ -45,6 +45,12 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 The one button: `primary` once per page, framed by default, `ghost` and `text` for quiet places; `busy`, `pressed` and `disabled` for its state. `primary` takes the main colour of its app: blue, or plum for an app with `appearance.primary: "ai"`, such as the Assistant.
 
 <Props of="Button" />
+
+### Tools
+
+The small place of deeds where no bar stands, such as the corner of a card or the head of a board's column: its icon buttons and menus stand at 28 px, as in a bar, and keep 44 px to touch on a touch screen. It has no height, padding or line of its own. A button takes its size from its place, never from a prop.
+
+<Props of="Tools" />
 
 ### SplitButton
 

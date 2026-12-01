@@ -109,7 +109,7 @@ export const draftDocumentSnapshotStore: SharedTextSnapshotStore = {
       if (row.state !== "draft" || row.doc_frozen_cursor)
         throw Object.assign(new Error("Noneditable draft content changed before send"), { code: "SEND_CONTENT_CHANGED", status: 409 });
       // Adoption inspects the old SQL base and retained human authorship before advancing its cursor.
-      await refreshDraftAdoption({ db, draftId: docId });
+      await refreshDraftAdoption({ db, mailboxId: row.mailbox_id, draftId: docId });
       const [sender] = await db<{ id: string }[]>`SELECT id FROM mail.sender_identities
         WHERE short_id = ${content.senderIdentityId} AND mailbox_id = ${row.mailbox_id}::uuid`;
       if (!sender) throw new Error("Draft snapshot sender is unavailable");

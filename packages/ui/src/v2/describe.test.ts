@@ -169,6 +169,18 @@ describe("describeV2", () => {
     expect(text).toContain('- 2 primary buttons ("Eins", "Zwei")');
   });
 
+  // W3 (#4671): the FilterBar names its statements and its end for tests (`data-slot`); a button in its end is one of
+  // the bar's deeds, not a button that stands alone in the column
+  test("a button in a FilterBar's end stands in the bar, not alone in the column", () => {
+    const text = outline(
+      `<section class="k2-pane" data-k2-part="Pane" aria-label="Liste"><div class="k2-scroll">` +
+        `<div class="k2-fbar" data-k2-part="FilterBar"><div class="k2-fbar-flow" data-slot="statements"></div>` +
+        `<div class="k2-fbar-tail" data-slot="end"><button class="k2-btn" data-k2-part="Button">Nach Tag</button></div></div>` +
+        `</div></section>`,
+    );
+    expect(text).not.toContain("stands alone");
+  });
+
   test("counts the primary action per surface: an open dialog has its own beside the page's", () => {
     const head = `<div class="k2-bar" data-k2-part="Bar"><div class="k2-bar-end"><button class="k2-btn" data-k2-part="Button" data-variant="primary">Schlüssel erstellen</button></div></div>`;
     const dialog = (label: string, buttons: string) =>

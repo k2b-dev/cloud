@@ -329,6 +329,10 @@ export const listDeletedMailboxes = async (
   return ok(deletedMailboxPage(rows, boundedLimit));
 };
 
+/**
+ * A bounded page for display, not a complete access or target set. Never filter its rows to decide access or a
+ * target: request minimumPermission and scope here so the database filters before the limit.
+ */
 export const listMailboxes = async (
   context: MailRequestContext,
   limit = 100,
@@ -336,6 +340,7 @@ export const listMailboxes = async (
   search?: string,
   minimumPermission: Exclude<PermissionLevel, "none"> = "read",
   page?: { afterId?: string },
+  scope?: "mailbox",
 ): Promise<Result<MailboxListItem[]>> => {
   if (!(await isCurrentActorActive(context))) return ok([]);
   const boundedLimit = Math.min(Math.max(Math.floor(limit), 1), 200);
@@ -348,6 +353,7 @@ export const listMailboxes = async (
     if (page?.afterId && mailboxId <= page.afterId) return ok([]);
     const mailbox = await getMailbox(context, mailboxId);
     if (!mailbox.ok) return mailbox.error.code === "FORBIDDEN" || mailbox.error.code === "NOT_FOUND" ? ok([]) : mailbox;
+    if (scope && mailbox.data.accessScope !== scope) return ok([]);
     const receivingAddress = await getMailboxReceivingAddress(mailboxId);
     if (normalizedExactName && mailbox.data.name !== normalizedExactName) return ok([]);
     if (
@@ -379,6 +385,7 @@ export const listMailboxes = async (
     JOIN ranked ON ranked.mailbox_id = m.id AND ranked.permission_rank >= ${minimumPermissionRank}
     LEFT JOIN mail.provider_connections pc ON pc.owner_mailbox_id = m.id AND pc.status <> 'revoked'
     WHERE m.deleted_at IS NULL
+      ${scope === "mailbox" ? sql`AND ranked.scope = 'mailbox'` : sql``}
       AND (${page?.afterId ?? null}::uuid IS NULL OR m.id > ${page?.afterId ?? null}::uuid)
       AND (${normalizedExactName}::text IS NULL OR m.name = ${normalizedExactName})
       AND (
@@ -404,6 +411,33 @@ export const listMailboxes = async (
         return permissionRank[row.permission] >= permissionRank[minimumPermission];
       }),
   );
+};
+
+/** First mailbox that can start a new conversation, preferring the current mailbox without truncating readable grants. */
+export const writableMailboxForNewMail = async (
+  context: MailRequestContext,
+  preferredMailboxId: string | null,
+): Promise<Result<{ id: string } | null>> => {
+  if (!(await isCurrentActorActive(context)) || capByCredentialScopes(context, "write") !== "write") return ok(null);
+  if (preferredMailboxId && !z.uuid().safeParse(preferredMailboxId).success) return fail(err.badInput("Invalid mailbox ID"));
+  const boundMailboxId =
+    context.actor.kind === "service_account" && context.actor.serviceAccount.kind === "resource_bound"
+      ? context.actor.serviceAccount.resourceId
+      : null;
+  if (context.actor.kind === "service_account" && context.actor.serviceAccount.kind === "resource_bound") {
+    if (!boundMailboxId || !isResourceBoundToMailbox(context, boundMailboxId)) return ok(null);
+  }
+  const [mailbox] = await sql<{ id: string }[]>`
+    WITH ranked AS (${readableMailboxGrants(context)})
+    SELECT m.id
+    FROM mail.mailboxes m
+    JOIN ranked ON ranked.mailbox_id = m.id AND ranked.scope = 'mailbox' AND ranked.permission_rank >= 2
+    WHERE m.deleted_at IS NULL
+      AND (${boundMailboxId}::uuid IS NULL OR m.id = ${boundMailboxId}::uuid)
+    ORDER BY (m.id = ${preferredMailboxId}::uuid) DESC, m.updated_at DESC, m.id DESC
+    LIMIT 1
+  `;
+  return ok(mailbox ?? null);
 };
 
 export const updateMailbox = async (params: {

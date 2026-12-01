@@ -508,6 +508,13 @@ Day and week views accept `startHour`, `endHour`, `visibleStartHour`, and
 lane. `selectedDate`, `selectedEventId`, and `dayBadges` add host-owned
 selection and compact status context.
 
+When the host sends only part of each day's events, `omittedByDay` supplies
+the number of entries it left out, keyed by `YYYY-MM-DD` like `dayBadges`.
+Month and mobile-month overflow counts add these to the supplied events that
+do not fit. A day with omitted entries shows "+N" even if every supplied
+event fits or none were supplied. Only positive integers count; other values
+are ignored. Day and week views still use the supplied events alone.
+
 The day and week views mark their own scroller with `k2b-detail-trail`, so
 applications add nothing beside an
 [AppWorkspace detail panel](/en/ui/layout/workspace#detail-and-panel).
@@ -668,6 +675,7 @@ type CalendarProps<V extends string = never> = {
   visibleStartHour?: number;
   visibleEndHour?: number; allDayMaxHeightRem?: number; hideAllDay?: boolean; selectedDate?: Date | string;
   selectedEventId?: string; dayBadges?: Record<string, CalendarDayBadge>;
+  omittedByDay?: Record<string, number>;
   getViewHref?(view: CalendarView | V): string; getDateHref?(date: Date, view: CalendarView | V): string;
   getEventHref?: (event: CalendarEvent) => string | undefined;
   renderEvent?: (event: CalendarEvent, context: CalendarEventRenderContext) => JSX.Element;
@@ -688,7 +696,7 @@ type CalendarProps<V extends string = never> = {
 };
 ```
 
-Dates accept `Date` or parseable strings. Prefer date-only strings for calendar days and offset-bearing ISO instants for timed events. Recurrence is metadata; the host supplies the occurrences to display. `dayBadges` is keyed by `YYYY-MM-DD`. `dateConfig` uses [DateContext](/en/ui/content/intl#date-and-locale-options).
+Dates accept `Date` or parseable strings. Prefer date-only strings for calendar days and offset-bearing ISO instants for timed events. Recurrence is metadata; the host supplies the occurrences to display. `dayBadges` and `omittedByDay` are keyed by `YYYY-MM-DD`. `dateConfig` uses [DateContext](/en/ui/content/intl#date-and-locale-options).
 
 Defaults: `view="month"`, week starts Monday unless overridden, `visibleStartHour=0`, `visibleEndHour=24`, `startHour=8`, `endHour=18`, and `allDayMaxHeightRem=7`. Visible hours bound the grid; start/endHour mark business hours. Boolean features are opt-in except the single-click activation defaults described above. `onNavigate` uses [LinkNavigateEvent](/en/ui/getting-started#icons-tones-and-navigation); `onNavigateHref` is the separate string callback without a document view transition. `onPrefetch` receives the canonical URL to preload. Callbacks do not persist edits.
 

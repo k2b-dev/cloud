@@ -93,6 +93,11 @@ export function ApprovalCard(props: ApprovalCardProps): JSX.Element {
       ? []
       : [{ icon: "ti ti-clock", text: left < 60_000 ? t().expiresSoon : t().expiresIn({ milliseconds: left }) }];
   };
+  /** The head names the kind and the app; while it asks, it also says when the request expires. */
+  const head = () => {
+    const expires = open() && !editing() ? meta()[0]?.text : undefined;
+    return expires ? { expires } : {};
+  };
   // A complete proposal that is not inline must be read before it can be approved.
   const [loadedContent, setLoadedContent] = createSignal<string>();
   const unavailable = () =>
@@ -137,7 +142,7 @@ export function ApprovalCard(props: ApprovalCardProps): JSX.Element {
       sentence={open() ? (editing() ? intent(props.card) : props.card.question) : resultSentence()}
       reason={
         open()
-          ? { text: [reason().text, ...meta().map((fact) => fact.text)].join(" · ") }
+          ? { text: reason().text }
           : {
               text: (
                 <>
@@ -196,6 +201,7 @@ export function ApprovalCard(props: ApprovalCardProps): JSX.Element {
       detailsPlacement="quiet"
       secondary={open() ? { label: props.card.decline, onSelect: props.onDecline } : undefined}
       meta={editing() ? [] : meta()}
+      head={head()}
       confirm={
         !open()
           ? currentLine()?.action

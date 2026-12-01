@@ -1,8 +1,9 @@
+import type { AiAnswerStyle } from "@k2b/cloud/ai";
 import { aiModelClassLabel } from "@k2b/cloud/ai/ui";
 import type { AiModelRequest } from "@k2b/cloud/shared";
 import { Link } from "@k2b/ssr/nav";
 import { confirmDiscardIfDirty, toast, useLocale } from "@k2b/ui";
-import { Canvas, createDraft, Failed, Loading, Menu, Pane, UnsavedBar } from "@k2b/ui/v2";
+import { Canvas, createDraft, Failed, Field, Input, Loading, Menu, Pane, Select, UnsavedBar } from "@k2b/ui/v2";
 import { createEffect, createResource, createSignal, For, Match, Show, Switch } from "solid-js";
 import { assistantApi } from "../../api/client";
 import { openAssistantMemoryLearningActivity } from "../AssistantMemoryLearningActivity";
@@ -29,6 +30,20 @@ import { assistantV2Messages } from "./assistant-v2-messages";
  * The other tabs keep their v1 content under the same head until their own port. Unsaved switches ask before another
  * tab opens. Styles: `styles/project.port.css` (head `.gp-*`, sections `.gs-*`) and `styles/prefs.port.css`.
  */
+/** "Über dich" and the memory switches, saved together with Cloud's bar. */
+type PersonalizationForm = {
+  memoryEnabled: boolean;
+  memoryLearningEnabled: boolean;
+  name: string;
+  role: string;
+  answerStyle: AiAnswerStyle | null;
+};
+/** The server's bounds of "Über dich" (`AI_ABOUT_LIMITS`); the page keeps its bundle free of server code. */
+const ABOUT_LIMITS = { name: 80, role: 500 } as const;
+const ANSWER_STYLES: readonly AiAnswerStyle[] = ["short", "balanced", "detailed"];
+/** The menu's value for "no preference" (the stored style is then null). */
+const NO_STYLE = "none";
+
 /** Memories a screen holds before the list gets its search. */
 const MEMORY_SEARCH_FROM = 10;
 
@@ -54,11 +69,21 @@ export default function AssistantPrefsV2(props: {
   const [dirty, setDirty] = createSignal(false);
   // Personalization: the list and its deeds (shared with v1's dialog), and the two switches as the page's draft.
   const memory = createPersonalization();
-  const [draft, setDraft] = createSignal<ReturnType<typeof createDraft<{ memoryEnabled: boolean; memoryLearningEnabled: boolean }>>>();
+  const formOf = (prefs: AssistantPrefsSeed["prefs"]) =>
+    createDraft<PersonalizationForm>({
+      memoryEnabled: prefs.memoryEnabled,
+      memoryLearningEnabled: prefs.memoryLearningEnabled,
+      name: prefs.about.name,
+      role: prefs.about.role,
+      answerStyle: prefs.about.answerStyle,
+    });
+  // The server's settings make the draft at once, so the server's page and the first render in the browser both show
+  // "Über dich" and the switches filled (an effect does not run on the server). Settings the browser reads later (no
+  // seed) make it when they come.
+  const [draft, setDraft] = createSignal(props.initial ? formOf(props.initial.prefs) : undefined);
   createEffect(() => {
     const prefs = data()?.prefs;
-    if (prefs && !draft())
-      setDraft(createDraft({ memoryEnabled: prefs.memoryEnabled, memoryLearningEnabled: prefs.memoryLearningEnabled }));
+    if (prefs && !draft()) setDraft(formOf(prefs));
   });
   createEffect(() => setDirty(draft()?.dirty() ?? false));
   const dateOf = (iso: string) => new Intl.DateTimeFormat(locale(), { day: "2-digit", month: "2-digit" }).format(new Date(iso));
@@ -151,6 +176,43 @@ export default function AssistantPrefsV2(props: {
                     <Match when={props.tab === "personalization" ? draft() : undefined}>
                       {(form) => (
                         <div class="gs">
+                          {/* Mockup screen 4 leads with "Über dich": what Gustav reads in every chat. */}
+                          <section class="gs-sec" aria-labelledby="gs-about">
+                            <div class="gs-shead">
+                              <h2 id="gs-about">{v2().aboutTitle}</h2>
+                              <p class="gs-desc">{v2().aboutHint}</p>
+                            </div>
+                            <div class="gs-fields">
+                              {/* v2's own fields: the shared label line and controls, which carry their values in the
+                                  server's first picture (a textarea's text as its content, the chosen style shown) */}
+                              <Field label={v2().aboutName}>
+                                <Input
+                                  value={form().value().name}
+                                  maxLength={ABOUT_LIMITS.name}
+                                  onInput={(value) => form().set("name", value)}
+                                />
+                              </Field>
+                              <Field label={v2().aboutRole}>
+                                <Input
+                                  multiline
+                                  rows={2}
+                                  value={form().value().role}
+                                  maxLength={ABOUT_LIMITS.role}
+                                  onInput={(value) => form().set("role", value)}
+                                />
+                              </Field>
+                              <Field label={v2().aboutStyle}>
+                                <Select
+                                  options={[
+                                    { value: NO_STYLE, label: v2().aboutStyleNone },
+                                    ...ANSWER_STYLES.map((style) => ({ value: style, label: v2().aboutStyleOf({ style }) })),
+                                  ]}
+                                  value={form().value().answerStyle ?? NO_STYLE}
+                                  onChange={(picked) => form().set("answerStyle", ANSWER_STYLES.find((style) => style === picked) ?? null)}
+                                />
+                              </Field>
+                            </div>
+                          </section>
                           <section class="gs-sec" aria-labelledby="gs-memories">
                             <div class="gs-shead">
                               <h2 id="gs-memories">
@@ -319,14 +381,17 @@ export default function AssistantPrefsV2(props: {
             draft={form()}
             onSave={async (value) => {
               const stored = form().stored();
-              await assistantApi.updatePrefs({
+              const aboutChanged = value.name !== stored.name || value.role !== stored.role || value.answerStyle !== stored.answerStyle;
+              const saved = await assistantApi.updatePrefs({
                 ...(value.memoryEnabled !== stored.memoryEnabled ? { memoryEnabled: value.memoryEnabled } : {}),
                 ...(value.memoryLearningEnabled !== stored.memoryLearningEnabled
                   ? { memoryLearningEnabled: value.memoryLearningEnabled }
                   : {}),
+                ...(aboutChanged ? { about: { name: value.name, role: value.role, answerStyle: value.answerStyle } } : {}),
               });
               toast.success(v2().prefsSaved);
-              return value;
+              // What the server stored (it trims the words) is what the form shows now.
+              return { ...value, name: saved.about.name, role: saved.about.role, answerStyle: saved.about.answerStyle };
             }}
           />
         )}
