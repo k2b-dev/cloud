@@ -659,7 +659,7 @@ export const CloudResourceActionSchema = z
       .string()
       .regex(/^ti ti-[a-z0-9-]+$/)
       .optional(),
-    primary: z.literal(true).optional(),
+    primary: z.boolean().optional(),
   })
   .strict();
 
@@ -705,7 +705,7 @@ export const UniversalSearchInputSchema = z
       "Optional resource containing the search results; must be an explicitly supported scope type.",
     ),
     limit: z.number().int().min(1).max(100).describe("Maximum number of results to return."),
-    refs: z.array(CloudResourceRefSchema).min(1).max(UNIVERSAL_SEARCH_LOOKUP_MAX).optional().describe("Known resources (lookup)."),
+    refs: z.array(CloudResourceRefSchema).min(1).max(UNIVERSAL_SEARCH_LOOKUP_MAX).optional().describe("Lookup."),
   })
   .strict();
 
