@@ -292,6 +292,32 @@ for (const mode of ["shared", "lock"] as const)
       expect(await counts()).toEqual(before);
     });
 
+    // A retry answers only with a copy that is still in its target: once someone moved it to another mailbox (where the
+    // author may not look) and wrote there, the retry gets a conflict and none of that content.
+    test("a retry after the copy moved to another mailbox answers with a conflict and none of its content", async () => {
+      const original = await source();
+      const request = {
+        context: reader,
+        mailboxId: sourceMailboxId,
+        draftId: original.id,
+        targetMailboxId,
+        idempotencyKey: crypto.randomUUID(),
+      };
+      const copy = unwrap(await copyDraftAsNew(request));
+      const elsewhere = await mailbox("Elsewhere");
+      await sql`
+        UPDATE mail.drafts SET mailbox_id = ${elsewhere.mailboxId}::uuid, sender_identity_id = ${elsewhere.senderId}::uuid,
+          subject = 'Written after the move', body_markdown = 'Only for Elsewhere'
+        WHERE id = ${copy.id}::uuid
+      `;
+      const before = await counts();
+      const retried = await copyDraftAsNew(request);
+      expect(retried).toMatchObject({ ok: false, error: { status: 409, code: "IDEMPOTENCY_CONFLICT" } });
+      expect(JSON.stringify(retried)).not.toContain("Elsewhere");
+      expect(JSON.stringify(retried)).not.toContain("Written after the move");
+      expect(await counts()).toEqual(before);
+    });
+
     test("different authors may use the same key independently", async () => {
       const original = await source();
       const request = { mailboxId: sourceMailboxId, draftId: original.id, targetMailboxId, idempotencyKey: crypto.randomUUID() };

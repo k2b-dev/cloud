@@ -1120,7 +1120,11 @@ export const copyDraftAsNew = async (params: {
       if (existing) {
         if (existing.request_hash !== requestHash)
           return fail(capabilityIdempotencyConflict("Draft copy idempotency key conflicts with a different request"));
-        const access = await requireDraftAccess(params.context, params.targetMailboxId, existing.id, "write", db);
+        // The key names a copy made into this target. A copy that has since moved elsewhere is no longer that answer:
+        // the retry gets a conflict without its content, and access is checked where the draft really is.
+        if (existing.mailbox_id !== params.targetMailboxId)
+          return fail(capabilityIdempotencyConflict("Draft copy idempotency key no longer names a draft in this mailbox"));
+        const access = await requireDraftAccess(params.context, existing.mailbox_id, existing.id, "write", db);
         return access.ok ? ok(mapDraft(existing)) : access;
       }
       const [source] = await db<(DbDraft & { doc_seq: string | null; doc_history_complete: boolean })[]>`
