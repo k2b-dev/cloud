@@ -209,7 +209,7 @@ const COMMAND_FIELDS = {
   input: true,
   path: true,
 } satisfies DefinedFields<CapabilityCommandDefinition>;
-const UNIVERSAL_SEARCH_FIELDS = { tags: true, scopeTypes: true } satisfies DefinedFields<CapabilityUniversalSearchDefinition>;
+const UNIVERSAL_SEARCH_FIELDS = { tags: true, scopeTypes: true, lookup: true } satisfies DefinedFields<CapabilityUniversalSearchDefinition>;
 const SEARCH_TAG_FIELDS = {
   tag: true,
   title: true,
@@ -856,7 +856,13 @@ const normalizeSearchTags = (definition: QueryDefinition, label: string) => {
       ...(aliases.length > 0 ? { aliases } : {}),
     };
   });
-  return { tags, ...(definition.universalSearch.scopeTypes ? { scopeTypes: [...new Set(definition.universalSearch.scopeTypes)] } : {}) };
+  if (definition.universalSearch.lookup !== undefined && definition.universalSearch.lookup !== true)
+    throw new Error(`${label} universalSearch.lookup must be true when set`);
+  return {
+    tags,
+    ...(definition.universalSearch.scopeTypes ? { scopeTypes: [...new Set(definition.universalSearch.scopeTypes)] } : {}),
+    ...(definition.universalSearch.lookup ? { lookup: true as const } : {}),
+  };
 };
 
 const compileOperationSchemas = (definition: QueryDefinition | CapabilityActionDefinition, label: string) => {
@@ -1658,13 +1664,15 @@ const assertUsableOperation = (operation: CapabilityQueryManifest | CapabilityAc
   });
   if (operation.schemaHash !== expectedSchemaHash) throw new Error(`Operation ${operation.localId} schemaHash does not match its schemas`);
   if ("universalSearch" in operation && operation.universalSearch) {
-    const expectedInput = projectSchema(UniversalSearchInputSchema, "Universal Search input", "input");
     if (
-      capabilityHash(operation.inputSchema) !== capabilityHash(expectedInput) ||
+      !universalSearchInputHashes().includes(capabilityHash(operation.inputSchema)) ||
       !universalSearchDataHashes().includes(capabilityHash(operation.dataSchema))
     ) {
       throw new Error(`Operation ${operation.localId} advertises Universal Search with non-canonical schemas`);
     }
+    // a lookup needs the input that carries `refs`
+    if (operation.universalSearch.lookup && capabilityHash(operation.inputSchema) !== universalSearchInputHashes()[0])
+      throw new Error(`Operation ${operation.localId} declares search lookups without the current Universal Search input`);
   }
 };
 
@@ -1673,6 +1681,15 @@ const assertUsableOperation = (operation: CapabilityQueryManifest | CapabilityAc
  * `context`/`status`. Project each historical shape without newer fields, preserving the app's original hashes.
  * Results still parse, because the newer fields are optional.
  */
+let searchInputHashes: string[] | undefined;
+/** Accept the current search input and the one before `refs` came, from an app built before lookups. */
+const universalSearchInputHashes = () => {
+  searchInputHashes ??= [UniversalSearchInputSchema, UniversalSearchInputSchema.omit({ refs: true })].map((schema) =>
+    capabilityHash(projectSchema(schema, "Universal Search input", "input")),
+  );
+  return searchInputHashes;
+};
+
 let searchDataHashes: string[] | undefined;
 const universalSearchDataHashes = () => {
   if (searchDataHashes) return searchDataHashes;
@@ -2268,6 +2285,12 @@ export const invokeCompiledCapability = async (params: {
   }
   if ("universalSearch" in operation.manifest && operation.manifest.universalSearch) {
     const search = UniversalSearchInputSchema.parse(input.data);
+    // Only a Query that declares lookups receives known references, and only references of its own app.
+    if (
+      search.refs &&
+      (!operation.manifest.universalSearch.lookup || search.refs.some((ref) => !ref.type.startsWith(`${params.compiled.manifest.appId}.`)))
+    )
+      return { ok: false, error: { code: "VALIDATION_FAILED", message: "Unsupported search lookup", status: 400 } };
     if (
       search.scope &&
       !(operation.manifest.universalSearch.scopeTypes ?? []).some(

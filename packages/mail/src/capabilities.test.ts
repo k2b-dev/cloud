@@ -3550,6 +3550,55 @@ describe("mail capabilities", () => {
       });
     });
 
+    test("a lookup answers known mails as the search shows them, and leaves out one that is gone or unreadable", async () => {
+      const lookupQuery = mailCapabilities.queries.search;
+      expect(lookupQuery.universalSearch.lookup).toBe(true);
+      spyOn(resourceParents, "message").mockResolvedValue(internalMailboxId);
+      const access = spyOn(mailboxAccess, "requireMailboxAccess");
+      spyOn(mailboxes, "getMailbox").mockResolvedValue({ ok: true, data: mailboxRow(internalMailboxId, "Buchhaltung") } as never);
+      spyOn(messages, "getMessage").mockResolvedValue({
+        ok: true,
+        data: {
+          id: internalMessageId,
+          subject: "Re: Rechnung 2026-118",
+          preview: "die Rechnung haben wir erhalten",
+          internalDate: "2026-11-29T08:14:00.000Z",
+          from: [{ name: "Sabine Berger", address: "s.berger@example.test" }],
+          to: [{ name: null, address: "buchhaltung@example.test" }],
+          attachments: [],
+        },
+      } as never);
+      const discovery = spyOn(mailboxes, "listMailboxes");
+      const result = await lookupQuery.run(
+        {
+          query: "",
+          tags: [],
+          limit: 2,
+          refs: [
+            { type: "mail.message", id: messageId },
+            { type: "mail.message", id: "gone" },
+          ],
+        },
+        { ...context, locale: "de" },
+      );
+      if (!result.ok) throw new Error("Expected the lookup to answer");
+      // a lookup reads the mails it was asked for, never the person's whole search
+      expect(discovery).not.toHaveBeenCalled();
+      expect(result.data.data).toHaveLength(1);
+      expect(result.data.data[0]).toMatchObject({
+        ref: { type: "mail.message", id: messageId },
+        title: "Re: Rechnung 2026-118",
+        context: "Sabine Berger",
+        location: "Buchhaltung",
+        preview: "die Rechnung haben wir erhalten",
+      });
+      expect(result.data.data[0]?.links[0]?.href).toEndWith(`?message=${messageId}`);
+      // a mailbox the person no longer reads hides its mails
+      access.mockResolvedValue({ ok: false, error: { code: "FORBIDDEN", message: "No access", status: 403 } } as never);
+      const hidden = await lookupQuery.run({ query: "", tags: [], limit: 1, refs: [{ type: "mail.message", id: messageId }] }, context);
+      expect(hidden).toMatchObject({ ok: true, data: { data: [] } });
+    });
+
     test("keeps the results of answering mailboxes and names the mailbox that failed", async () => {
       spyOn(mailboxes, "listMailboxes").mockResolvedValue({
         ok: true,

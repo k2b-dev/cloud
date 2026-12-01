@@ -427,13 +427,38 @@ application, earlier results remain visible but cannot be selected.
 Core remembers what each person opens from the search, for the empty input.
 `POST /api/search/recent` with `{ "ref": { "type", "id" } }` records one
 open; Core keeps the 20 newest references per person, stores no title, and
-deletes them with the person. `GET /api/search/recent` lists the eight newest,
-each read through its Type's `reader` as the person when the list is shown:
-the title, icon, context, and `open` link are the ones the reader returns now.
-A resource the person can no longer read, a deleted one, and a reader that
-fails or does not answer in time are left out. `DELETE /api/search/recent`
-forgets everything the person opened. An application needs nothing for this
-beyond the reader its Type already declares.
+deletes them with the person. `GET /api/search/recent` lists the eight newest
+as search rows, each described as the person when the list is shown. An
+application whose search Query declares `lookup` describes all of its
+references in one call, so a recently opened row has the same type, place,
+context, date, and Actions as a search result. Any other application names
+each reference through its Type's `reader`: the title, icon, context, and
+`open` link that the reader returns now, without a place or Actions. A resource
+the person can no longer read, a deleted one, and an application that fails or
+does not answer in time are left out. `DELETE /api/search/recent` forgets
+everything the person opened.
+
+### Describe known resources
+
+A search Query that sets `lookup: true` also answers `input.refs`: up to 20
+references of its own application. It returns the search view of each one the
+caller may still read, in any order, and ignores `query`, `tags`, and `scope`.
+A resource that is gone or no longer readable is left out of the answer. Build
+both answers with one function, so a looked-up row never differs from a found
+one:
+
+```ts
+universalSearch: {
+  tags: [{ tag: "mail", title: "Mail", description: "Find messages." }],
+  lookup: true,
+},
+run: (input, context) => (input.refs ? lookupMessages(input.refs, context) : searchMessages(input, context)),
+```
+
+Cloud sends `refs` only to a Query that declares `lookup`, and only references
+of that application; a direct invocation that breaks either rule fails with
+HTTP 400. A Query that declares `lookup` must use the current
+`UniversalSearchInputSchema`.
 
 ## Open search from an application
 
@@ -543,9 +568,9 @@ binding, and filters the existing search service. An invalid or inaccessible
 scope must never become an unscoped search. Direct capability invocations also
 reject scope types that the Query does not declare.
 
-Update all search-provider images with the shared input schema. Live manifests
-are checked against that exact schema; mixed old and new search contracts are
-not supported. This change needs no data migration.
+Build search providers with the shared input schema. Live manifests are
+checked against it; a provider built before `refs` existed keeps its earlier
+input and stays valid, without lookups. This change needs no data migration.
 
 ### Preserve application navigation
 

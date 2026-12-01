@@ -231,46 +231,47 @@ export const paymentReview = {
   ask: "cannot_undo",
 };
 
-/** What the person opened recently, as Core reads it for the empty search (mockup scenario 5). */
-export const recentItems = [
+/**
+ * What the person opened recently, as Core answers it for the empty search (mockup scenario 5): each one the row its
+ * app's search shows now, with when it was opened.
+ */
+export const recentItems: (SearchItem & { openedAt: string })[] = [
+  { ...invoiceRows.mail![0]!, openedAt: "2026-11-29T09:20:00+01:00" },
+  { ...invoiceRows.grids![0]!, openedAt: "2026-11-28T16:00:00+01:00" },
   {
-    ref: { type: "mail.message", id: "message1" },
-    title: "Re: Rechnung 2026-118 – Küche Berger",
-    icon: "ti ti-mail",
-    context: "Sabine Berger",
-    href: "/app/mail/message1",
-    openedAt: "2026-11-29T09:14:00+01:00",
+    ...row("filesv2", "entry3", {
+      title: "Angebot_2026-087_Berger.pdf",
+      typeName: "PDF",
+      icon: "ti ti-file-type-pdf",
+      context: "Projekte / Küche Berger",
+      location: "Projekte / Küche Berger",
+      metadata: at("2026-10-02T14:12:00+02:00"),
+    }),
+    openedAt: "2026-11-27T11:00:00+01:00",
   },
   {
-    ref: { type: "grids.record", id: "record1" },
-    title: "2026-118 · Sabine & Markus Berger",
-    icon: "ti ti-receipt",
-    context: "Rechnungen 2026",
-    href: "/app/grids/record1",
-    openedAt: "2026-11-12T10:00:00+01:00",
+    ...row("notebooks", "note3", {
+      title: "Küchenmontage – Checkliste",
+      typeName: "Notiz",
+      icon: "ti ti-file-text",
+      context: "Werkstatt-Handbuch",
+      location: "Werkstatt-Handbuch",
+      preview: "Vor der Montage: Wände auf Lot prüfen, Wasser- und Stromanschlüsse mit dem Plan abgleichen",
+      metadata: [{ label: "Geändert", value: "2026-11-14", format: "date" as const }],
+    }),
+    openedAt: "2026-11-26T08:00:00+01:00",
   },
   {
-    ref: { type: "filesv2.entry", id: "entry3" },
-    title: "Angebot_2026-087_Berger.pdf",
-    icon: "ti ti-file-type-pdf",
-    context: "Projekte / Küche Berger",
-    href: "/app/filesv2/entry3",
-    openedAt: "2026-10-02T14:30:00+02:00",
-  },
-  {
-    ref: { type: "notebooks.note", id: "note3" },
-    title: "Küchenmontage – Checkliste",
-    icon: "ti ti-file-text",
-    context: "Werkstatt-Handbuch",
-    href: "/app/notebooks/note3",
-    openedAt: "2026-11-14T08:00:00+01:00",
-  },
-  {
-    ref: { type: "spaces.item", id: "task1" },
-    title: "Montage Küche Berger",
-    icon: "ti ti-checkbox",
-    context: "Montageplanung · Geplant",
-    href: "/app/spaces/task1",
+    ...row("spaces", "task1", {
+      title: "Montage Küche Berger",
+      typeName: "Aufgabe",
+      icon: "ti ti-checkbox",
+      context: "Montageplanung · Geplant",
+      location: "Montageplanung",
+      preview: "Frist 03.12.2026 · Thomas Brandner, Lukas Meier",
+      metadata: [{ label: "Frist", value: "2026-12-03", format: "date" as const }],
+      actions: [{ action: "item.complete", input: {}, label: "Erledigt", icon: "ti ti-check", primary: true }],
+    }),
     openedAt: "2026-11-25T12:00:00+01:00",
   },
 ];

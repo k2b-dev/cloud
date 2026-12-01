@@ -335,6 +335,8 @@ describe("global search v2 (mockup port)", () => {
       await page.keyboard.press("ControlOrMeta+Enter");
       const approve = port(page).getByRole("button", { name: "Erfassen", exact: true });
       await approve.waitFor();
+      // Cloud's approval heads itself with the kind and the app; nothing expires here, so it names no expiry
+      expect(await port(page).locator(".k2b-notice-card__eyebrow").textContent()).toBe("Freigabe · Grids");
       await shoot(page, "scenario-7-ask-1440");
       // while it asks, the bar and the footer do not offer the main Action a second time
       expect(await bar.locator(".k2-actionbar-words").allInnerTexts()).toEqual(["Mahnung erstellen", "In Grids öffnen"]);
@@ -373,6 +375,18 @@ describe("global search v2 (mockup port)", () => {
         await port(page).getByText("Zuletzt geöffnet", { exact: true }).waitFor();
         await waitForRows(page, 8);
         expect(await port(page).locator(".gs-gh").allTextContents()).toEqual(["Zuletzt geöffnet", "Befehle"]);
+        // each one is the row its app's search shows now: its own date, its context and preview
+        expect(await rows(page).locator(".gs-dt").allTextContents()).toEqual([
+          "09:14",
+          "12.11.",
+          "02.10.",
+          "14.11.",
+          "03.12.",
+          "Mail",
+          "Notizen",
+          "Gustav",
+        ]);
+        expect(await rows(page).nth(0).textContent()).toContain("Sabine Berger · die Rechnung 2026-118");
         // the commands name their app at the end, as the mockup does
         expect(await rows(page).nth(5).textContent()).toContain("Neue Mail");
         expect(await rows(page).nth(5).locator(".gs-dt").textContent()).toBe("Mail");
@@ -391,6 +405,9 @@ describe("global search v2 (mockup port)", () => {
           expect(await selected(page).textContent()).toContain("Re: Rechnung 2026-118");
           await port(page).locator(".gs-pvh h3").getByText("Re: Rechnung 2026-118 – Küche Berger").waitFor();
           await port(page).locator(".gs-pvb").getByText("s.berger@example.org", { exact: false }).waitFor();
+          // the head says what and where it is, and the bar offers its Actions as a search hit does
+          expect(await port(page).locator(".gs-pvh .gs-k").textContent()).toBe("Mail · Nachricht in Buchhaltung · Heute, 09:14");
+          await page.locator('[data-k2-part="ActionBar"]').getByText("Erledigt").waitFor();
         }
         await shoot(page, `scenario-5-empty-${view.width}`);
         // opening it tells Core, so it stays among the recently opened

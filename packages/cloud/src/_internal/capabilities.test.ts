@@ -968,6 +968,38 @@ describe("capability v1 compilation", () => {
     );
   });
 
+  test("keeps the Universal Search of an app built before lookups, and allows lookups only on the current input", () => {
+    const search = {
+      title: "Search items",
+      description: "Finds items for the global search surface.",
+      input: UniversalSearchInputSchema,
+      data: UniversalSearchDataSchema,
+      openWorld: false,
+      universalSearch: { tags: [{ tag: "item", title: "Items", description: "Search test items." }] },
+      run: async () => ok({ data: [] }),
+    };
+    const send = (lookup: boolean) => {
+      const manifest = compileCapabilities(
+        "example",
+        defineCapabilities({
+          protocolVersion: 2,
+          queries: { search: { ...search, universalSearch: { ...search.universalSearch, ...(lookup ? { lookup: true as const } : {}) } } },
+        }),
+      ).manifest;
+      const query = manifest.queries[0]!;
+      // the input of the release before `refs`, as such an app declared it
+      query.inputSchema = projectSchema(UniversalSearchInputSchema.omit({ refs: true }), "Universal Search input", "input");
+      query.schemaHash = capabilityHash({ inputSchema: query.inputSchema, dataSchema: query.dataSchema });
+      const { manifestHash: _previous, ...base } = manifest;
+      return () => parseCapabilityManifest({ ...base, manifestHash: capabilityHash(base) }, "example");
+    };
+    expect(send(false)().queries[0]?.universalSearch).toEqual(search.universalSearch);
+    // a lookup on the earlier input is a Query this release cannot use: it is left out
+    expect(send(true)().queries).toEqual([]);
+    // the input before `refs` had exactly the four fields
+    expect(Object.keys(UniversalSearchInputSchema.omit({ refs: true }).shape)).toEqual(["query", "tags", "scope", "limit"]);
+  });
+
   test("leaves out only the entries this release cannot use", () => {
     const manifest = compileCapabilities("example", example()).manifest;
     const read = (change: (copy: CapabilityManifest) => void): CapabilityManifest => {

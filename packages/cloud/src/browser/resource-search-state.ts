@@ -5,7 +5,6 @@ import type { SearchRecentItem } from "../api/search/recent-schemas";
 import { SEARCH_APP_RESULT_LIMIT, SEARCH_PAGE_SIZE, type SearchApp, type SearchItem } from "../api/search/schemas";
 import type { BlockTree } from "../blocks/BlockTree";
 import type { CloudResourceRef } from "../contracts";
-import { cloudResourceRefAppId } from "../contracts/capabilities";
 import { matchNavigationSearchItems, type NavigationSearchItem } from "./navigation-search";
 import { importOnDemand } from "./reload";
 import { cloudResourceSearchUrl, filterCloudResourceSearchItems, groupCloudResourceSearchItems } from "./resource-search";
@@ -319,24 +318,13 @@ export function createResourceSearch(props: CloudResourceSearchProps, options: R
     return { context, commands: matching.filter((command) => previous.commands.some((shown) => shown.id === command.id)) };
   });
   /** What the person opened recently as rows of their apps, the date of the opening as their date. */
+  // A recent row is the row its app's search shows now; one without a date of its own says when it was opened.
   const recentRows = createMemo<SearchItem[]>(() =>
-    (props.recentItems ?? []).map((entry) => {
-      const appId = cloudResourceRefAppId(entry.ref);
-      const app = catalogApps()?.find((candidate) => candidate.id === appId);
-      return {
-        appId,
-        appName: app?.name ?? appId,
-        appIcon: app?.icon ?? "ti ti-file",
-        ...(app?.accent ? { appAccent: app.accent } : {}),
-        readable: true,
-        ref: entry.ref,
-        title: entry.title,
-        href: entry.href,
-        ...(entry.icon ? { icon: entry.icon } : {}),
-        ...(entry.context ? { context: entry.context } : {}),
-        metadata: [{ label: t().opened, value: entry.openedAt, format: "date-time" as const }],
-      };
-    }),
+    (props.recentItems ?? []).map(({ openedAt, ...item }) =>
+      rowDate(item)
+        ? item
+        : { ...item, metadata: [...(item.metadata ?? []), { label: t().opened, value: openedAt, format: "date-time" as const }] },
+    ),
   );
   /** What the person opened recently, while there is nothing to search for. */
   const recent = () => (!canSearch() && !commandMode() && !choosingTag() ? recentRows() : []);

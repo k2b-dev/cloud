@@ -697,6 +697,9 @@ export const CloudResourceViewSchema = z
 
 export type CloudResourceView = z.infer<typeof CloudResourceViewSchema>;
 
+/** Known resources one lookup may describe at once: the 20 references Core keeps per person as recently opened. */
+export const UNIVERSAL_SEARCH_LOOKUP_MAX = 20;
+
 export const UniversalSearchInputSchema = z
   .object({
     query: z.string().max(500).describe("User-entered search text. Empty text is allowed when a facet narrows the query."),
@@ -705,6 +708,14 @@ export const UniversalSearchInputSchema = z
       "Optional resource containing the search results; must be an explicitly supported scope type.",
     ),
     limit: z.number().int().min(1).max(100).describe("Maximum number of results to return."),
+    refs: z
+      .array(CloudResourceRefSchema)
+      .min(1)
+      .max(UNIVERSAL_SEARCH_LOOKUP_MAX)
+      .optional()
+      .describe(
+        "Known resources to describe instead of searching, only for a Query that declares `lookup`: the result view of each one the caller may still read, in any order. `query`, `tags` and `scope` do not apply.",
+      ),
   })
   .strict();
 
@@ -831,6 +842,11 @@ export type CapabilityUniversalSearchDefinition = {
   tags: readonly CapabilitySearchTagDefinition[];
   /** Local resource types whose contents this Query can search. */
   scopeTypes?: readonly string[];
+  /**
+   * The Query also answers `refs`: the same result view for known resources the caller may still read, such as the ones
+   * a person opened recently. A resource that is gone or no longer readable is simply not in the answer.
+   */
+  lookup?: true;
 };
 
 export type CapabilitySchemaPresentation = Readonly<Record<string, string>>;
@@ -1149,7 +1165,11 @@ export const CapabilityQueryManifestSchema = CapabilityOperationManifestBaseSche
   appOnly: z.literal(true).optional(),
   openWorld: z.boolean(),
   universalSearch: z
-    .object({ tags: z.array(CapabilitySearchTagManifestSchema).max(100), scopeTypes: z.array(CapabilityLocalIdSchema).max(100).optional() })
+    .object({
+      tags: z.array(CapabilitySearchTagManifestSchema).max(100),
+      scopeTypes: z.array(CapabilityLocalIdSchema).max(100).optional(),
+      lookup: z.literal(true).optional(),
+    })
     .strict()
     .optional(),
 }).strict();

@@ -1,8 +1,12 @@
 import { expect, test } from "bun:test";
+import { ok } from "@k2b/stdlib";
 import type { MiddlewareHandler } from "hono";
+import { z } from "zod";
 import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { compileCapabilities } from "../_internal/capabilities";
 import { person } from "../_internal/define-app.test-fixture";
-import type { CloudResourceRef } from "../contracts";
+import type { CapabilityRegistryEntry, CloudResourceRef, CloudResourceView } from "../contracts";
+import { defineCapabilities, UniversalSearchDataSchema, UniversalSearchInputSchema } from "../contracts/capabilities";
 import type { AuthContext } from "../server";
 import { SEARCH_RECENT_SHOWN } from "./search/recent-schemas";
 import { createSearchRecentRoutes } from "./search-recent";
@@ -18,6 +22,52 @@ const signedIn: MiddlewareHandler<AuthContext> = async (c, next) => {
   await next();
 };
 const signedOut: MiddlewareHandler<AuthContext> = async (c) => c.json({ message: "Authentication required" }, 401);
+
+/** An app whose search declares lookups or not, with one Action on its items that asks because it cannot be undone. */
+const demoApp = (lookup: boolean): CapabilityRegistryEntry => ({
+  appId: "demo",
+  appName: "Demo",
+  appIcon: "ti ti-box",
+  appDescription: "",
+  endpoint: "http://demo:3000/api/_internal/capabilities/v1",
+  manifest: compileCapabilities(
+    "demo",
+    defineCapabilities({
+      protocolVersion: 2,
+      types: { item: { title: "Item", description: "A test item." } },
+      queries: {
+        search: {
+          title: "Search items",
+          description: "Find test items.",
+          input: UniversalSearchInputSchema,
+          data: UniversalSearchDataSchema,
+          openWorld: false,
+          universalSearch: { tags: [{ tag: "item", title: "Items", description: "Test items." }], ...(lookup ? { lookup: true } : {}) },
+          run: async () => ok({ data: [] }),
+        },
+      },
+      actions: {
+        "item.close": {
+          title: "Close",
+          description: "Close an item.",
+          target: "item",
+          input: z.object({}).strict(),
+          data: z.object({}).strict(),
+          destructive: true,
+          openWorld: false,
+          idempotency: "required",
+          review: async () =>
+            ok({
+              locale: "en",
+              sentence: { action: "Close", running: "Closing", done: "Closed", confirm: "Close", decline: "Cancel" },
+              slots: {},
+            }),
+          run: async () => ok({ data: {} }),
+        },
+      },
+    }),
+  ).manifest,
+});
 
 type Stored = { userId: string; ref: CloudResourceRef; openedAt: string };
 const fixture = (options: { read?: (ref: CloudResourceRef) => Promise<{ title: string; href: string; context?: string } | null> } = {}) => {
@@ -37,6 +87,7 @@ const fixture = (options: { read?: (ref: CloudResourceRef) => Promise<{ title: s
       {
         authenticate,
         store,
+        getCapability: async (appId) => (appId === "demo" ? demoApp(false) : null),
         read: async (params) => {
           const authority = params.authority as { accessSubject?: { userId?: string } };
           reads.push({ ref: params.ref, userId: authority.accessSubject?.userId, locale: params.locale });
@@ -63,12 +114,19 @@ test("an opened hit is remembered as a reference only and listed newest first un
   const response = await api.request("/search/recent", { headers: { "accept-language": "de" } });
   expect(response.status).toBe(200);
   expect(response.headers.get("cache-control")).toContain("private, no-store");
-  expect(await response.json()).toEqual({
-    items: [
-      { ref: { type: "demo.item", id: "b" }, title: "Title of b", href: "/app/demo/b", openedAt: rows[0]!.openedAt },
-      { ref: { type: "demo.item", id: "a" }, title: "Title of a", href: "/app/demo/a", openedAt: rows[1]!.openedAt },
-    ],
+  // an app without search lookups names its rows through its reader: no place, no Actions
+  const row = (id: string, openedAt: string) => ({
+    appId: "demo",
+    appName: "Demo",
+    appIcon: "ti ti-box",
+    typeName: "Item",
+    readable: false,
+    ref: { type: "demo.item", id },
+    title: `Title of ${id}`,
+    href: `/app/demo/${id}`,
+    openedAt,
   });
+  expect(await response.json()).toEqual({ items: [row("b", rows[0]!.openedAt), row("a", rows[1]!.openedAt)] });
   // Each reference is read as the person who asks, in their language.
   expect(reads).toEqual([
     { ref: { type: "demo.item", id: "b" }, userId: person.id, locale: "de" },
@@ -102,6 +160,7 @@ test("a reader that does not answer in time reads like a missing hit instead of 
     {
       authenticate: signedIn,
       store,
+      getCapability: async () => demoApp(false),
       read: async (params) =>
         params.ref.id === "slow" ? new Promise(() => {}) : { ref: params.ref, title: "Fast", href: "/app/demo/fast" },
     },
@@ -109,6 +168,77 @@ test("a reader that does not answer in time reads like a missing hit instead of 
   );
   const body = (await (await api.request("/search/recent")).json()) as { items: { title: string }[] };
   expect(body.items.map((item) => item.title)).toEqual(["Fast"]);
+});
+
+test("an app with search lookups describes all of its references in one call, as its search rows, as the person", async () => {
+  const { store } = fixture();
+  for (const id of ["gone", "a", "b"]) await store.remember(person.id, { type: "demo.item", id });
+  await store.remember(person.id, { type: "other.thing", id: "x" });
+  const calls: { appId: string; capabilityId: string; input: unknown; userId?: string }[] = [];
+  const view = (id: string): CloudResourceView => ({
+    ref: { type: "demo.item", id },
+    title: `Item ${id}`,
+    context: "Alice",
+    location: "Inbox",
+    preview: `About ${id}`,
+    metadata: [{ label: "Date", value: "2026-11-12", format: "date" }],
+    links: [{ rel: "open", href: `/app/demo/${id}` }],
+    actions: [{ action: "item.close", input: {}, primary: true }],
+  });
+  const api = createSearchRecentRoutes(
+    {
+      authenticate: signedIn,
+      store,
+      getCapability: async (appId) => (appId === "demo" ? demoApp(true) : null),
+      dispatch: async (params) => {
+        const authority = params.authority as { accessSubject?: { userId?: string } };
+        calls.push({
+          appId: params.appId,
+          capabilityId: params.capabilityId,
+          input: params.input,
+          userId: authority.accessSubject?.userId,
+        });
+        // "gone" is deleted or no longer readable; a row nobody asked for cannot enter the person's list
+        return Response.json({ data: [view("a"), view("b"), view("stranger")] });
+      },
+      read: async () => {
+        throw new Error("an app with lookups is not read through its reader");
+      },
+    },
+    1_000,
+  );
+  const body = (await (await api.request("/search/recent", { headers: { "accept-language": "en" } })).json()) as {
+    items: Record<string, unknown>[];
+  };
+  expect(calls).toEqual([
+    {
+      appId: "demo",
+      capabilityId: "search",
+      input: {
+        query: "",
+        tags: [],
+        refs: [
+          { type: "demo.item", id: "b" },
+          { type: "demo.item", id: "a" },
+          { type: "demo.item", id: "gone" },
+        ],
+        limit: 3,
+      },
+      userId: person.id,
+    },
+  ]);
+  // newest first, each the row the search shows: what and where it is, its own date and its Actions with Cloud's reason
+  expect(body.items.map((item) => (item.ref as CloudResourceRef).id)).toEqual(["b", "a"]);
+  expect(body.items[0]).toMatchObject({
+    appName: "Demo",
+    tag: "item",
+    typeName: "Item",
+    location: "Inbox",
+    context: "Alice",
+    preview: "About b",
+    metadata: [{ label: "Date", value: "2026-11-12", format: "date" }],
+    actions: [{ action: "item.close", label: "Close", primary: true, ask: "cannot_undo" }],
+  });
 });
 
 test("the list asks at most the shown number of readers", async () => {
