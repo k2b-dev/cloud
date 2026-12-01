@@ -3374,6 +3374,17 @@
   white-space: nowrap;
   background: var(--k2-surface);
 }
+/* A selectable grid keeps the two-line row contract, including top-aligned text and a centred selection box. */
+.k2-ui .k2-table[data-grid][data-lines="2"] tr:not([data-group]) > td {
+  height: var(--k2-h-row2);
+  padding-block: 8px 7px;
+  vertical-align: top;
+  white-space: normal;
+}
+.k2-ui .k2-table[data-grid][data-lines="2"] tr:not([data-group]) > td[data-select] {
+  padding-block: 0;
+  vertical-align: middle;
+}
 .k2-ui .k2-table[data-grid] tr:last-child td {
   border-bottom: var(--k2-table-end, var(--k2-hairline));
 }
