@@ -52,29 +52,42 @@ describe("Notebook workspace container head", () => {
     );
 
   test.each([
-    ["en", "Links", "Attachments", "Settings"],
-    ["de", "Verknüpfungen", "Anhänge", "Einstellungen"],
-  ])("the footer has three labelled sidebar rows (%s)", async (locale, graph, attachments, settings) => {
+    ["en", ["All notes", "Favorites", "Recent", "Tags", "Links", "Attachments"], "Settings"],
+    ["de", ["Alle Notizen", "Favoriten", "Zuletzt", "Tags", "Verknüpfungen", "Anhänge"], "Einstellungen"],
+  ] as const)("the views lead the nav as labelled rows, and Settings stands alone at the foot (%s)", async (locale, views, settings) => {
     for (const presentationMode of [undefined, "write", "readonly"] as const) {
       const html = renderSidebar({ ...ctx(), presentationMode }, undefined, locale);
-      const rows = await selectHtml(html, ".notebook-sidebar-foot .k2b-app-workspace__sidebar-item");
-      expect(rows.map((row) => row.text.trim())).toEqual([graph, attachments, settings]);
-      const links = await selectHtml(html, ".notebook-sidebar-foot a");
-      expect(links).toHaveLength(2);
-      expect(links[0]?.attributes.href).toBe(`/app/notebooks/Book01?mode=graph${presentationMode ? `&amp;from=${presentationMode}` : ""}`);
-      expect(links[1]?.attributes.href).toBe(`/app/notebooks/Book01/attachments${presentationMode ? `?mode=${presentationMode}` : ""}`);
-      const buttons = await selectHtml(html, ".notebook-sidebar-foot button");
-      expect(buttons).toHaveLength(1);
-      expect(buttons[0]?.text.trim()).toBe(settings);
-      expect(await selectHtml(html, ".notebook-sidebar-foot .k2b-app-workspace__sidebar-item-icon i")).toHaveLength(3);
+      const labels = await selectHtml(html, ".notebook-sidebar-views .k2b-app-workspace__sidebar-item-label-text");
+      expect(labels.map((label) => label.text.trim())).toEqual([...views]);
+      // All notes, Links and Attachments are places; Favorites, Recent and Tags switch the list in place.
+      const links = await selectHtml(html, ".notebook-sidebar-views a");
+      expect(links.map((link) => link.attributes.href)).toEqual([
+        `/app/notebooks/Book01/notes${presentationMode ? `?mode=${presentationMode}` : ""}`,
+        `/app/notebooks/Book01?mode=graph${presentationMode ? `&amp;from=${presentationMode}` : ""}`,
+        `/app/notebooks/Book01/attachments${presentationMode ? `?mode=${presentationMode}` : ""}`,
+      ]);
+      expect(await selectHtml(html, ".notebook-sidebar-views button.k2b-app-workspace__sidebar-item")).toHaveLength(3);
+      expect(await selectHtml(html, ".notebook-sidebar-views .k2b-app-workspace__sidebar-item-icon i")).toHaveLength(6);
+      const foot = await selectHtml(html, ".notebook-sidebar-foot .k2b-app-workspace__sidebar-item");
+      expect(foot.map((row) => row.text.trim())).toEqual([settings]);
+      expect(await selectHtml(html, ".notebook-sidebar-foot button")).toHaveLength(1);
     }
+  });
+
+  test("Tags shows only while the notebook has tags or one is chosen, and names the chosen tag", async () => {
+    const labels = async (value: NotebookContext) =>
+      (await selectHtml(renderSidebar(value), ".notebook-sidebar-views .k2b-app-workspace__sidebar-item-label-text")).map((label) =>
+        label.text.trim(),
+      );
+    expect(await labels({ ...ctx(), tags: [] })).not.toContain("Tags");
+    expect(await labels({ ...ctx(), tags: [], sidebarFilter: { view: "tag", tag: "garden" } })).toContain("Tags: garden");
   });
 
   test.each([undefined, "attachments", "graph"] as const)(
     "only the current page marks its desktop and mobile destination current (%s)",
     async (current) => {
       const html = renderSidebar(ctx(), current);
-      const active = await selectHtml(html, '.notebook-sidebar-foot [aria-current="page"]');
+      const active = await selectHtml(html, '.notebook-sidebar-views [aria-current="page"]');
       expect(active.map((row) => row.text.trim())).toEqual(
         current === "graph" ? ["Links"] : current === "attachments" ? ["Attachments"] : [],
       );
@@ -86,10 +99,17 @@ describe("Notebook workspace container head", () => {
     },
   );
 
-  test.each([0, 7])("the attachments row shows positive counts only, as metadata (%s)", async (attachmentCount) => {
-    const html = renderSidebar({ ...ctx(), attachmentCount });
-    const meta = await selectHtml(html, ".notebook-sidebar-foot .k2b-app-workspace__sidebar-item-meta");
-    expect(meta.map((item) => item.text.trim())).toEqual(attachmentCount > 0 ? [String(attachmentCount)] : []);
+  test.each([0, 7, 1234])("All notes, Favorites and Attachments show positive counts only, as metadata (%s)", async (count) => {
+    const html = renderSidebar({
+      ...ctx(),
+      sidebarTree: { ...ctx().sidebarTree, total: count },
+      favoriteNoteIds: Array.from({ length: count }, (_, index) => `Note${index}`),
+      attachmentCount: count,
+    });
+    const meta = await selectHtml(html, ".notebook-sidebar-views .k2b-app-workspace__sidebar-item-meta");
+    const counts = meta.map((item) => item.text.trim());
+    const shown = new Intl.NumberFormat("en").format(count);
+    expect(counts).toEqual(count > 0 ? [shown, shown, shown] : []);
   });
 
   test.each([
@@ -139,7 +159,7 @@ describe("Notebook workspace container head", () => {
     "Links returns to the page and filter it opened from (%s, %s)",
     async (selectedNoteId, presentationMode, sidebarFilter, graphBack, back, filterQuery) => {
       const html = renderSidebar({ ...ctx(), selectedNoteId, presentationMode, sidebarFilter }, undefined, "en", graphBack);
-      const links = await selectHtml(html, ".notebook-sidebar-foot a");
+      const links = await selectHtml(html, '.notebook-sidebar-views a[href*="mode=graph"]');
       const note = selectedNoteId ? `&note=${selectedNoteId}` : "";
       const from = presentationMode ? `&from=${presentationMode}` : "";
       const href = `/app/notebooks/Book01?mode=graph${note}${from}&back=${encodeURIComponent(back)}${filterQuery}`;

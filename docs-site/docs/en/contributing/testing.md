@@ -1364,8 +1364,10 @@ deterministic per process; the `o` mark never appears in `readableId()` output,
 so fixture IDs stay apart from service-generated IDs.
 
 Never cut a random UUID or `Math.random()` to short-ID length: the small space
-repeats and fails a unique index at random. `bun run check` flags this with the
-`test-short-ids` rule.
+repeats and fails a unique index at random. Truncated SQL hashes such as
+`substr(md5(seed || row_id), 1, 6)` have the same collision risk, even with
+distinct inputs. The `test-short-ids` rule flags both forms, including SQL
+hash inputs split across template interpolations.
 
 ### Statement budgets for hot paths
 
@@ -1666,6 +1668,14 @@ with Docker and npm available:
 bun run --cwd packages/ui build
 bun --no-env-file scripts/heavy.ts bun scripts/check-cloud-packed-consumer.ts --release
 ```
+
+Both the Cloud and UI packed-consumer installs inherit the repository's minimum
+release age. If Bun explicitly blocks dependency resolution on that policy, the
+check reports `PACKED_CONSUMER_RELEASE_AGE_BLOCKED` and retains Bun's original
+output with the package, required range, and age limit. Inspect that dependency:
+its required version must reach the configured age, or the upstream dependency
+range must be corrected. The check stays failed because consumer validation is
+incomplete. It does not retry, skip validation, or relax the age policy.
 
 The release checks parse with the `release-please` root devDependency, which
 `bun install` provides, so they need no download. The `release-please-version`
