@@ -415,7 +415,8 @@ describe("global search v2 (mockup port)", () => {
       expect(await chips.allTextContents()).toEqual(["Alle 4", "Buchhaltung 2", "Info 1", "Werkstatt 1"]);
       expect(await chips.first().getAttribute("aria-pressed")).toBe("true");
       // the preview head says where the mail lives
-      expect(await port(page).locator(".gs-pvh .gs-k").textContent()).toContain("in Buchhaltung");
+      // the preview head says what and where the mail is and when it came, as the mockup does
+      expect(await port(page).locator(".gs-pvh .gs-k").textContent()).toBe("Mail · Nachricht in Buchhaltung · Heute, 09:14");
       await shoot(page, "scenario-2-mailbox-1440");
       await chips.filter({ hasText: "Info" }).click();
       await waitForRows(page, 1);

@@ -307,13 +307,25 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
     else props.onOpen(item);
   };
   /** The preview's head line: "Grids · Datensatz in Rechnungen 2026 · 12.11.2026". */
+  /** A point in time in the preview head: "Heute, 09:14", else "28.11.2026, 18:42" (the mockup's two forms). */
+  const headTime = (value: string) => {
+    const timeZone = localTimeZone();
+    const day = (at: Date) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
+    const time = new Intl.DateTimeFormat(s.locale(), { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(
+      new Date(value),
+    );
+    if (day(new Date(value)) !== day(new Date()))
+      return `${dates.formatDate(value, { locale: s.locale(), timeZone, style: "numeric" })}, ${time}`;
+    const today = new Intl.RelativeTimeFormat(s.locale(), { numeric: "auto" }).format(0, "day");
+    return `${today.charAt(0).toLocaleUpperCase(s.locale())}${today.slice(1)}, ${time}`;
+  };
   const headLine = (item: SearchItem) => {
     const entry = rowDate(item);
     const date =
       entry &&
       (entry.format === "date"
         ? dates.formatDate(entry.value, { locale: s.locale(), timeZone: zoneFor(entry), style: "numeric" })
-        : dates.formatDateTime(entry.value, { locale: s.locale(), timeZone: localTimeZone() }));
+        : headTime(entry.value));
     const what = item.location
       ? tt()
           .kindIn({ kind: item.typeName ?? "", location: item.location })
