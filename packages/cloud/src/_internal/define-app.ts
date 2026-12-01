@@ -13,6 +13,7 @@ import { startLiveOutbox } from "../events/live";
 import { sql } from "../runtime/clients";
 import { appCatalogExists, usesLegacyCatalogRenewal } from "../services/app-catalog-store";
 import { registerHelp } from "../services/help";
+import { nextGeneration, sessionGeneration } from "../services/session/generation";
 import { preloadLayoutHelp } from "../ssr/help";
 import { assertPageSwapPaths, matchPageSwapScope, registerPageSwap } from "../ssr/page-swap";
 import { preloadPanelConsent } from "../ssr/panel-consent";
@@ -116,6 +117,7 @@ import { normalizeLocale } from "../shared/locale";
 import { escapeHtml } from "../shared/markdown/shared";
 import { type CloudThemePreference, readThemePreferenceFromCookieHeader, themeBootstrapScript } from "../shared/theme";
 import { appAccentStyle, appV2InkStyle } from "../ssr/app-appearance";
+import { deferShellData } from "../ssr/shell-preload";
 import { validateAppAppearance } from "./app-appearance";
 import { appFaviconHref } from "./app-favicon";
 import { compileAppPresentation } from "./app-presentation";
@@ -718,6 +720,8 @@ export const defineApp = <
       c.get("page").lang = getLocale(c);
       c.get("page").themePreference = readThemePreferenceFromCookieHeader(c.req.header("Cookie"));
       const user = c.get("user");
+      // A session from before the generation cookie existed gets one now, so its page swaps can compare it.
+      if (user && !sessionGeneration(c)) nextGeneration(c);
       c.get("page").performanceRoute =
         user && c.get("settings")?.observability?.web_vitals?.enabled === true ? (matchedRouteTemplate(c) ?? undefined) : undefined;
       // Pages of the mobile app render in PwaLayout, which shows no announcements, Help, or rail; reading them would
@@ -730,20 +734,23 @@ export const defineApp = <
         return;
       }
       if (c.get("page").installable) return;
-      await Promise.all([
-        preloadLayoutAnnouncements(c),
-        preloadLayoutHelp(c),
-        user ? preloadPanelConsent(c) : undefined,
-        user ? readRailSnapshot(user).then((snapshot) => c.set("railPreferences", snapshot)) : undefined,
-        user ? preloadAdminCodeApprovals(c) : undefined,
-        // An unreadable preference keeps the page: Layout then applies the default, the privacy screen after two minutes.
-        user
-          ? screenPreferences.get(user.id).then(
-              (screen) => (c.get("page").screen = screen),
-              () => undefined,
-            )
-          : undefined,
-      ]);
+      // read only when the page shows the shell: `Layout` asks for it, a page without the shell reads none of it (#4889)
+      deferShellData(c, () =>
+        Promise.all([
+          preloadLayoutAnnouncements(c),
+          preloadLayoutHelp(c),
+          user ? preloadPanelConsent(c) : undefined,
+          user ? readRailSnapshot(user).then((snapshot) => c.set("railPreferences", snapshot)) : undefined,
+          user ? preloadAdminCodeApprovals(c) : undefined,
+          // An unreadable preference keeps the page: Layout then applies the default, the privacy screen after two minutes.
+          user
+            ? screenPreferences.get(user.id).then(
+                (screen) => (c.get("page").screen = screen),
+                () => undefined,
+              )
+            : undefined,
+        ]),
+      );
     }),
     createPageResponses(html, opts.id, (c) => ({ installable: requestInstallable(c.req.path) })),
   );

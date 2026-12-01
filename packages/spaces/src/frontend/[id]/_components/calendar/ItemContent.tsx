@@ -16,13 +16,18 @@ export function CalendarItemContent(props: {
   event: CalendarEvent;
   context: CalendarEventRenderContext;
   task: boolean;
-  flag: { label: string } | null;
+  flag: { label: string; high?: boolean } | null;
   extra: string[];
   /** A lock before the title, for an entry that only says the time is taken. */
   busy?: boolean;
+  /** The month view's entry of the ported mockup v7; other hosts keep the one-line chip below. */
+  month?: boolean;
 }) {
   // The day and week views size a band's title and time themselves; the item adds its flag and further colors.
   if (props.context.timeline) return <TimelineContent {...props} />;
+  // The month's one-line entry, ported from the approved mockup v7 (`.ce`): a task's ring, the start time, the title,
+  // the repeat sign and the flag (styles in styles/calendar.port.css).
+  if (props.month) return <MonthContent {...props} />;
   const showTime = () => !props.context.allDay && !props.context.compact && props.context.durationHours >= 0.75;
   const showLocation = () => Boolean(props.event.location && !props.context.compact && props.context.durationHours >= 1.25);
   const showDescription = () =>
@@ -93,7 +98,69 @@ export function CalendarItemContent(props: {
   );
 }
 
-/** A band, a deadline, or an all-day entry of the day and week views, in the calendar's own parts. */
+function MonthContent(props: {
+  event: CalendarEvent;
+  context: CalendarEventRenderContext;
+  task: boolean;
+  flag: { label: string; high?: boolean } | null;
+  extra: string[];
+  busy?: boolean;
+}) {
+  return (
+    <>
+      <Show when={props.task}>
+        {/* a done task: the ring filled with a check, its title struck through (mockup v7 `.rg.on`, `.ce.tk.done`) */}
+        <span class="sp-cal-rg" data-on={props.event.checked ? "" : undefined} aria-hidden="true">
+          <Show when={props.event.checked}>
+            <i class="ti ti-check" />
+          </Show>
+        </span>
+      </Show>
+      <Show when={props.busy}>
+        <i class="ti ti-lock sp-cal-rp" aria-hidden="true" />
+      </Show>
+      <Show when={props.context.leadingTime}>
+        <span class="sp-cal-tm">{props.context.leadingTime}</span>
+      </Show>
+      <span
+        class="sp-cal-t"
+        data-done={props.task && props.event.checked ? "" : undefined}
+        data-calendar-title=""
+        data-spaces-calendar-item=""
+      >
+        {props.event.title}
+      </span>
+      <Show when={props.event.recurrence}>
+        <i class="ti ti-repeat sp-cal-rp" aria-hidden="true" />
+      </Show>
+      <Show when={props.flag}>
+        {(flag) => (
+          <i
+            class="ti ti-flag sp-cal-flag"
+            style={{ color: flag().high ? CALENDAR_PRIORITY_COLORS.high : CALENDAR_PRIORITY_COLORS.urgent }}
+            title={flag().label}
+            aria-hidden="true"
+            data-spaces-calendar-flag=""
+          />
+        )}
+      </Show>
+      <Show when={props.extra.length > 0}>
+        {/* further colours (a second tag), where the entry is wide enough */}
+        <span class="sp-cal-dots flex shrink-0 items-center gap-0.5" aria-hidden="true" data-spaces-calendar-dots="">
+          <For each={props.extra.slice(0, MAX_EXTRA_DOTS)}>
+            {(color) => <span class="size-1.5 rounded-full" style={{ "background-color": hexColor(color) }} />}
+          </For>
+        </span>
+      </Show>
+    </>
+  );
+}
+
+/**
+ * A band, a deadline, or an all-day entry of the day and week views, in the calendar's own parts.
+ * k2b-ui gap: in a narrow band (many overlapping entries) the calendar's line clamp ends every word with an ellipsis
+ * ("An… saf… bri…") and clips the last line mid-glyph; the day and week views have no "+n" for overlaps.
+ */
 function TimelineContent(props: {
   event: CalendarEvent;
   context: CalendarEventRenderContext;

@@ -97,6 +97,7 @@ export default function MailScreen(props: Props) {
       detailEmpty={{ icon: "mail", text: "Keine Nachricht ausgewählt", hero }}
       sidebar={
         <Nav
+          primary={{ label: "Neue Nachricht", icon: "pencil" }}
           title="Mail"
           icon="mail"
           groups={[
@@ -121,11 +122,6 @@ export default function MailScreen(props: Props) {
                 { label: "Handlungsbedarf", count: 5 },
               ]}
             />
-          }
-          end={
-            <Button variant="primary" floats icon="pencil">
-              Neue Nachricht
-            </Button>
           }
         />
       }

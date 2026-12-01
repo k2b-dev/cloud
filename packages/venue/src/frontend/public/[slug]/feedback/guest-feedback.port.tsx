@@ -1,15 +1,16 @@
 import { type JSX, Show } from "solid-js";
 
 /**
- * PORT of the approved mockup cloud-dev/w5-rest v1, page 2 (MOCKUP-PORT STANDARD, 29.11.): the feedback page's content
- * as the mockup's own markup, styled by `styles/guest-feedback.port.css` under `.venue-feedback`. The page places it
- * in a `Canvas`; the controls (the stars, the comment field, the buttons) come from @k2b/ui and stand in its slots.
+ * PORT of the approved mockup cloud-dev/core-besucherseiten-v2 v3, motifs 27 (feedback) and 28 (thanks), MOCKUP-PORT
+ * STANDARD: the feedback page's content as the mockup's own markup, styled by `styles/guest-feedback.port.css` under
+ * `.venue-feedback`. It stands in the form's column of the Empfang frame, under the venue's plate; the controls (the
+ * stars, the comment field, the buttons) come from @k2b/ui and stand in its slots.
  */
 
 /** Why a send did not arrive, said in the form's place: its sign, its title and its sentence. */
 export type FeedbackFailure = { icon: string; title: string; text: string };
 
-/** The form: the question, what is stored, the fields, a failed send, and the way back beside the send button. */
+/** The form: the question, what is stored, the fields, a failed send, send across the column, and the quiet way back. */
 export const FeedbackForm = (props: {
   question: string;
   lead: string;
@@ -19,58 +20,49 @@ export const FeedbackForm = (props: {
   send: JSX.Element;
 }) => (
   <div class="venue-feedback">
-    <div class="vf-fb">
-      <h2>{props.question}</h2>
-      <p class="vf-lead">{props.lead}</p>
-      <div class="vf-fields">{props.fields}</div>
-      <Show when={props.failure}>
-        {(failure) => (
-          <div class="vf-ntc" role="alert">
-            <i class={`ti ti-${failure().icon} vf-sign`} aria-hidden="true" />
-            <div>
-              <b>{failure().title}</b>
-              <p>{failure().text}</p>
-            </div>
+    <h1>{props.question}</h1>
+    <p class="vf-lede">{props.lead}</p>
+    <div class="vf-fields">{props.fields}</div>
+    <Show when={props.failure}>
+      {(failure) => (
+        <div class="vf-note" role="alert">
+          <i class={`ti ti-${failure().icon}`} aria-hidden="true" />
+          <div>
+            <b>{failure().title}</b>
+            <p>{failure().text}</p>
           </div>
-        )}
-      </Show>
-    </div>
-    <div class="vf-bar">
-      {props.back}
-      <span class="vf-sp" />
-      {props.send}
-    </div>
+        </div>
+      )}
+    </Show>
+    <div class="vf-wide vf-send">{props.send}</div>
+    <div class="vf-quiet">{props.back}</div>
   </div>
 );
 
-/** The thanks: what arrived (the stars and the comment), and the one way on. */
+/** The thanks: a calm check, what arrived (the stars and the comment), and the one way on across the column. */
 export const FeedbackSent = (props: { title: string; text: string; stars: JSX.Element; comment: string | null; back: JSX.Element }) => (
   <div class="venue-feedback">
-    <div class="vf-sent">
-      <span class="vf-ok" aria-hidden="true">
-        <i class="ti ti-check" />
-      </span>
-      <h2>{props.title}</h2>
-      <p>{props.text}</p>
-      <div class="vf-echo">
-        {props.stars}
-        <Show when={props.comment}>{(comment) => <q>{comment()}</q>}</Show>
-      </div>
+    <span class="vf-mark vf-ok" aria-hidden="true">
+      <i class="ti ti-circle-check" />
+    </span>
+    <h1>{props.title}</h1>
+    <p class="vf-lede">{props.text}</p>
+    <div class="vf-echo">
+      {props.stars}
+      <Show when={props.comment}>{(comment) => <q>{comment()}</q>}</Show>
     </div>
-    <div class="vf-sent-bar">{props.back}</div>
+    <div class="vf-wide">{props.back}</div>
   </div>
 );
 
 /** Feedback is closed: says so, names the venue, and leads back to its page. */
 export const FeedbackClosed = (props: { title: string; text: string; back: JSX.Element }) => (
   <div class="venue-feedback">
-    <div class="vf-empty">
-      <span class="vf-big" aria-hidden="true">
-        <i class="ti ti-message-off" />
-      </span>
-      <h2>{props.title}</h2>
-      <p>{props.text}</p>
-      {props.back}
-    </div>
+    <span class="vf-mark" aria-hidden="true">
+      <i class="ti ti-message-off" />
+    </span>
+    <h1>{props.title}</h1>
+    <p class="vf-lede">{props.text}</p>
+    <div class="vf-wide">{props.back}</div>
   </div>
 );

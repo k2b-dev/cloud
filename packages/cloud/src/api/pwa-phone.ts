@@ -127,7 +127,7 @@ export const createPwaPhoneRoutes = (options: PwaPhoneRouteOptions) => {
           clearLastAddress(c);
           clearPairing(c);
           // A Home Screen app on iOS has its own cookie jar; a web session there is only a copy from Safari.
-          if (result.platform === "ios" && auth.session.getWebToken(c)) deleteCookie(c, "session_token", { path: "/" });
+          if (result.platform === "ios" && auth.session.getWebToken(c)) auth.session.clearWebCookie(c);
           return c.json({ state: "paired" as const });
         } catch (error) {
           if (error instanceof PwaError && error.code === "EXPIRED") clearPairing(c);

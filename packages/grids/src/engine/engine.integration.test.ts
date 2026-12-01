@@ -7,6 +7,7 @@ import { propertySuite } from "./property.suite";
 import { recipeSuite } from "./recipe.suite";
 import { RsqlHost } from "./rsql-store";
 import { rulesSuite } from "./rules.suite";
+import { schemaChangeSuite } from "./schema-change.suite";
 import { sumsSuite } from "./sums.suite";
 import { writePathsSuite } from "./write-paths.suite";
 
@@ -31,5 +32,6 @@ suiteFor("rsql")("Grids engine on rsql", () => {
   recipeSuite(host);
   automationSuite(host);
   integritySuite(host);
+  schemaChangeSuite(host);
   writePathsSuite(host);
 });

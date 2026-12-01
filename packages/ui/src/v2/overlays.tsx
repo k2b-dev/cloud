@@ -3,7 +3,8 @@ import { isServer, render } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { createQuestion, type Question, quietFocus, useDialog } from "./behavior/overlays";
 import { OverPage } from "./columns-context";
-import { Icon } from "./marks";
+import { Icon, Mark, type MarkProps } from "./marks";
+import { SectionLevel } from "./section-level";
 
 // The overlays of v2: the behaviour (focus, Escape, placement, keys, the sheet on the phone) comes from the behaviour
 // layer on the ui-sdk core (`./behavior/overlays`); these components give it the one shape of v2 (`v2.css`, section
@@ -14,6 +15,13 @@ import { Icon } from "./marks";
 export type DialogProps = {
   /** The heading in the head of the dialog, which also names it for assistive technology. */
   title: string;
+  /**
+   * The sign of the thing the dialog is about, such as the base being exported: a 32 px `Mark` before the title. Leave it
+   * out for a dialog about nothing in particular.
+   */
+  mark?: Pick<MarkProps, "icon" | "color">;
+  /** One quiet line of facts under the title, such as "werkstatt.sqlite · 24 MB". */
+  meta?: string;
   /** Whether the dialog shows; the screen keeps this state, such as a signal set by the button that opens it. */
   open: boolean;
   /** Called with `false` when Escape, the close button, a press outside or a swipe closes the dialog. */
@@ -144,8 +152,14 @@ export const Dialog = (props: DialogProps) => {
       <div class="k2-dialog-grip" aria-hidden="true" />
       <div class="k2-slot" data-slot="head">
         <div class="k2-bar">
-          <div class="k2-bar-start">
-            <dialog.Title class="k2-dialog-title">{props.title}</dialog.Title>
+          <div class="k2-bar-start" data-sign={props.mark || props.meta ? "" : undefined}>
+            <Show when={props.mark}>{(mark) => <Mark icon={mark().icon} color={mark().color} />}</Show>
+            <Show when={props.meta} fallback={<dialog.Title class="k2-dialog-title">{props.title}</dialog.Title>}>
+              <div class="k2-dialog-name">
+                <dialog.Title class="k2-dialog-title">{props.title}</dialog.Title>
+                <p class="k2-dialog-meta">{props.meta}</p>
+              </div>
+            </Show>
           </div>
           <div class="k2-bar-end">
             {/* it stays on the phone, where other buttons of a head give way: the sheet's one visible way out */}
@@ -157,13 +171,59 @@ export const Dialog = (props: DialogProps) => {
       </div>
       <div class="k2-dialog-body" ref={watch} onScroll={(event) => measure(event.currentTarget)}>
         {/* over the page: a pane or a split in it asks the workspace behind it for no room */}
-        <OverPage>{props.children}</OverPage>
+        <OverPage>
+          {/* the dialog's title is the h2, so its sections head themselves one level below */}
+          <SectionLevel.Provider value={3}>{props.children}</SectionLevel.Provider>
+        </OverPage>
       </div>
       <div class="k2-slot" data-slot="foot" ref={foot}>
         <div class="k2-bar">
           <div class="k2-bar-end">{props.foot}</div>
         </div>
       </div>
+    </dialog.Popup>
+  );
+};
+
+// ── SearchDialog ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+export type SearchDialogProps = {
+  /** The name of the dialog for assistive technology, such as "Suche"; the dialog has no head of its own. */
+  label: string;
+  /** Whether the dialog shows; the screen keeps this state. */
+  open: boolean;
+  /** Called with `false` when Escape or a press outside closes the dialog. */
+  onOpenChange: (open: boolean) => void;
+  /**
+   * What the search is made of: its input, its results and their preview. The content lays itself out and takes the
+   * whole frame; it keeps its own Escape (`event.preventDefault()`) for a step back before the dialog closes.
+   */
+  children: JSX.Element;
+};
+
+/**
+ * The frame of a search over everything, such as the global search of an application: 1160 px wide and 740 px high
+ * near the top of the window (less in a smaller window), with no head, foot or close button of its own; on the phone
+ * (below 768 px) it fills the screen. Focus moves to its first text field and stays inside, Escape and a press outside
+ * close it, focus returns to what was focused before. An Escape that the content takes (`preventDefault`) leaves it
+ * open, so a step inside it, such as a preview on the phone, can go back first.
+ */
+export const SearchDialog = (props: SearchDialogProps) => {
+  const dialog = useDialog(() => ({ open: props.open, onOpenChange: props.onOpenChange, presentation: "dialog" }));
+  let frame: HTMLElement | undefined;
+  const firstField = () => frame?.querySelector<HTMLElement>("input:not([type='hidden']):not([disabled]), textarea") ?? null;
+  return (
+    <dialog.Popup
+      ref={(element: HTMLElement) => {
+        frame = element;
+      }}
+      class="k2-search-dialog"
+      data-k2-part="SearchDialog"
+      aria-label={props.label}
+      backdrop={{ class: "k2-backdrop" }}
+      initialFocus={firstField}
+    >
+      <OverPage>{props.children}</OverPage>
     </dialog.Popup>
   );
 };
@@ -182,6 +242,24 @@ export type ConfirmOptions = {
 };
 
 /**
+ * Where a v2 overlay that brings its own host mounts (a dialog opened from code, `confirm`): inside the topmost open
+ * modal `<dialog>` when there is one, else at the end of the page. A modal dialog makes everything outside it inert, so
+ * a dialog opened from one, such as from an app's v1 settings dialog, would take no input and no clicks; inside it, it
+ * stands over the modal's content and keeps its focus. The overlays render in place, so the host decides.
+ */
+export const overlayParent = (): Element => {
+  const modal = [...document.querySelectorAll("dialog[open]")].filter((dialog) => {
+    try {
+      return dialog.matches(":modal");
+    } catch {
+      // an engine without `:modal` has no inert outside either
+      return false;
+    }
+  });
+  return modal.at(-1) ?? document.body;
+};
+
+/**
  * Asks before something happens that cannot be taken back, and resolves `true` when the person agrees:
  * `if (await Dialog.confirm({ title: "Auftrag verwerfen?", confirm: "Verwerfen" })) discard()`. An alert dialog in
  * the shape of `Dialog`, without a close button: Escape and the other button answer no, focus starts on the other
@@ -190,14 +268,16 @@ export type ConfirmOptions = {
  * answered. A question whose dialog leaves the page while it asks is answered no.
  */
 export const confirm = (options: ConfirmOptions): Promise<boolean> => {
-  const page = pageAnswer();
+  const parent = overlayParent();
+  // a page's Workspace lies outside an open modal dialog, where it takes no input; the question then comes inside it
+  const page = parent === document.body ? pageAnswer() : undefined;
   if (page) return page(options);
   // no Workspace answers: a dialog of its own, in a v2 scope of its own, for as long as the question is open
   const question = createQuestion<ConfirmOptions>();
   const host = document.createElement("div");
   host.className = "k2-ui";
   host.style.display = "contents";
-  document.body.append(host);
+  parent.append(host);
   const stop = render(() => <ConfirmSurface question={question} />, host);
   return question.ask(options).finally(() => {
     stop();

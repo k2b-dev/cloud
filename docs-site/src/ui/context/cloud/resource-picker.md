@@ -54,8 +54,8 @@ its width, top position, and height; arriving results scroll inside it instead
 of resizing it.
 Small screens show one column with an optional **Details** view. Below 48rem
 the picker is a full-screen sheet: the whole width, from below the status bar
-to the bottom edge, rounded at the top, while global search keeps its floating
-card. The result list
+to the bottom edge, rounded at the top; the global search, a v2 `SearchDialog`
+of its own, fills the phone's screen (see Universal search). The result list
 uses `ScrollArea` fades. Each application's results appear as it answers and
 are appended below earlier ones; a quiet line below the results names the
 applications still searching or one that did not answer, with **Try again**

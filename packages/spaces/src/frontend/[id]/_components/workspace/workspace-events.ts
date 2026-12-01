@@ -199,41 +199,120 @@ export const requestSpacesDetailStep = (direction: 1 | -1, selection: { itemId: 
   return detail.target;
 };
 
+const SPACES_DETAIL_POSITION_EVENT = "spaces-detail-position";
+/** The view's rows changed (more loaded, one left, another order): an open item asks again where it stands. */
+export const SPACES_DETAIL_POSITIONS_EVENT = "spaces-detail-positions";
+
+/** Where the open item stands among the rows the step goes through: its place from 1 and how many there are. */
+export type SpacesDetailPosition = { position: number; count: number };
+type SpacesDetailPositionRequest = { itemId: string | null; occurrenceId: string | null; answer?: SpacesDetailPosition };
+
+/**
+ * Asks the current view where the open item stands among the rows J and K step through ("4 of 12"); null where no view
+ * steps or the view does not show the item.
+ */
+export const requestSpacesDetailPosition = (selection: { itemId: string | null; occurrenceId: string | null }) => {
+  const detail: SpacesDetailPositionRequest = { ...selection };
+  window.dispatchEvent(new CustomEvent<SpacesDetailPositionRequest>(SPACES_DETAIL_POSITION_EVENT, { detail }));
+  return detail.answer ?? null;
+};
+
+/** A stepping view says that its rows changed, once they are drawn. */
+export const announceSpacesDetailPositions = () => window.dispatchEvent(new CustomEvent(SPACES_DETAIL_POSITIONS_EVENT));
+
+/** Whether the focus has nowhere to be: the element that had it left the page or the layout. */
+const focusLost = () => document.activeElement === null || document.activeElement === document.body;
+
+/**
+ * Whether a link shows wherever its pane shows: a table has a second set of rows for the phone, hidden on a wide
+ * screen and the other way round. The pane itself may be hidden while the detail is the page on the phone.
+ */
+const shownInPane = (link: HTMLElement) => {
+  for (let element = link.parentElement; element && element.dataset.k2Part !== "Pane"; element = element.parentElement)
+    if (getComputedStyle(element).display === "none") return false;
+  return getComputedStyle(link).display !== "none";
+};
+
 /**
  * Steps through a view's visible item links in DOM order, without wrapping and only through loaded items. A
  * selection the view does not show starts at its first or last link. The step replaces the history entry, so Back
  * leaves the detail instead of replaying every step. Clicks remember the selected copy of duplicate items.
+ *
+ * The focus follows the step: from a link of the view it moves to the next one, which scrolls into view. Where the
+ * view gives way to the open item (the phone), its link has no place to take the focus; when the item closes with the
+ * focus nowhere, the link of the item shown last takes it and scrolls into view, so the reader is back where they went.
  */
 export const subscribeToSpacesDetailStep = (links: () => HTMLAnchorElement[], opened?: (link: HTMLAnchorElement) => void) => {
   let lastOpened: HTMLAnchorElement | undefined;
+  // The item open when the view starts listening: its first state may have gone out before.
+  const start = new URL(window.location.href).searchParams;
+  let shown: Omit<SpacesDetailState, "selectionId"> = { itemId: start.get("item"), occurrenceId: start.get("occurrence") };
+  const matches = (link: HTMLAnchorElement, selection: { itemId: string | null; occurrenceId: string | null }) => {
+    const url = new URL(link.href, window.location.origin);
+    return url.searchParams.get("item") === selection.itemId && url.searchParams.get("occurrence") === selection.occurrenceId;
+  };
+  const reveal = (link: HTMLAnchorElement) => {
+    link.focus({ preventScroll: true });
+    link.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
   const onClick = (event: Event) => {
     const anchor = event.target instanceof Element ? event.target.closest("a") : null;
     if (anchor && links().includes(anchor)) lastOpened = anchor;
+  };
+  /** The visible links and the one that stands for the selection: the focused copy, the one clicked last, or the first. */
+  const locate = (selection: { itemId: string | null; occurrenceId: string | null }) => {
+    const visible = links().filter(shownInPane);
+    const matching = visible.filter((link) => matches(link, selection));
+    const current =
+      matching.find((link) => link.contains(document.activeElement)) ?? matching.find((link) => link === lastOpened) ?? matching[0];
+    return { visible, current };
+  };
+  const onPosition = (event: Event) => {
+    if (!(event instanceof CustomEvent)) return;
+    const request: SpacesDetailPositionRequest = event.detail;
+    if (!request || request.answer) return;
+    const { visible, current } = locate(request);
+    if (current) request.answer = { position: visible.indexOf(current) + 1, count: visible.length };
   };
   const onStep = (event: Event) => {
     if (!(event instanceof CustomEvent)) return;
     const detail: SpacesDetailStep = event.detail;
     if (!detail || detail.target) return;
-    const visible = links();
-    const matching = visible.filter((link) => {
-      const url = new URL(link.href, window.location.origin);
-      return url.searchParams.get("item") === detail.itemId && url.searchParams.get("occurrence") === detail.occurrenceId;
-    });
-    const current =
-      matching.find((link) => link.contains(document.activeElement)) ?? matching.find((link) => link === lastOpened) ?? matching[0];
+    const { visible, current } = locate(detail);
     const index = current ? visible.indexOf(current) + detail.direction : detail.direction === 1 ? 0 : visible.length - 1;
     const next = visible[index];
     const href = next?.getAttribute("href");
     if (!next || !href) return;
+    const fromView = visible.some((link) => link.contains(document.activeElement));
     opened?.(next);
     requestSpacesRouteNavigation(href, { replace: true, scroll: "preserve" });
     lastOpened = next;
     detail.target = next;
+    if (fromView && next.getClientRects().length > 0) reveal(next);
+  };
+  const onState = (event: Event) => {
+    if (!(event instanceof CustomEvent)) return;
+    const state: SpacesDetailState | null = event.detail;
+    if (!state) return;
+    const closed = shown.itemId && !state.itemId ? shown : null;
+    shown = state;
+    if (!closed) return;
+    // After the detail's own hand-back to what opened it, which runs first.
+    requestAnimationFrame(() => {
+      if (!focusLost()) return;
+      const visible = links().filter((link) => matches(link, closed) && link.getClientRects().length > 0);
+      const link = visible.find((entry) => entry === lastOpened) ?? visible[0];
+      if (link) reveal(link);
+    });
   };
   window.addEventListener(SPACES_DETAIL_STEP_EVENT, onStep);
+  window.addEventListener(SPACES_DETAIL_POSITION_EVENT, onPosition);
+  window.addEventListener(SPACES_DETAIL_STATE_EVENT, onState);
   document.addEventListener("click", onClick, true);
   return () => {
     window.removeEventListener(SPACES_DETAIL_STEP_EVENT, onStep);
+    window.removeEventListener(SPACES_DETAIL_POSITION_EVENT, onPosition);
+    window.removeEventListener(SPACES_DETAIL_STATE_EVENT, onState);
     document.removeEventListener("click", onClick, true);
   };
 };

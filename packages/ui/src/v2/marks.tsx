@@ -399,8 +399,8 @@ export type ChipProps = {
         status: State;
         /**
          * The state as its dot and its word only, without the tinted round: for a column of states in a dense table or
-         * list, where a chip on every line is too loud. The colour stays on the dot; the word, in the ink of the text,
-         * carries the meaning.
+         * list, where a chip on every line is too loud. A state that asks for nothing keeps its word in the ink of the
+         * text; `warn` and `bad` colour their word too, in 500, as an urgency reads ("● Dringend").
          */
         quiet?: boolean;
         yours?: never;
@@ -517,8 +517,11 @@ export const Dot = (props: { status?: State | "app"; label?: string }) => (
   <span class="k2-dot" data-status={props.status} role="img" aria-label={props.label} aria-hidden={props.label ? undefined : "true"} />
 );
 
-/** The state of one time slot of `Ticks`: it went well, it failed, or there is no data for it. */
-export type TickState = "ok" | "bad" | "none";
+/**
+ * The state of one slot of `Ticks`: it went well, it was slow or waiting (`warn`), it failed, there is no data for
+ * it, or, for slots that count places (the staff of a shift), a place not filled (`open`, an amber outline).
+ */
+export type TickState = "ok" | "warn" | "bad" | "none" | "open";
 
 export type TicksProps = {
   /**

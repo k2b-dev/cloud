@@ -53,6 +53,13 @@ export class GridsBase {
     return new GridsBase(store, checked, clock);
   }
 
+  /** Open an existing base: its schema is read from the file and checked like any schema from outside. */
+  static async open(store: BaseStore, clock: () => string) {
+    const [row] = await store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
+    if (!row) throw new GridsDbError("not a Grids base", "not_found");
+    return new GridsBase(store, parseSchema(JSON.parse(String(row.value))), clock);
+  }
+
   table(name: string): Table {
     const t = this.schema.tables.find((x) => x.name === name);
     if (!t) throw new Error(`unknown table ${name}`);
@@ -95,7 +102,7 @@ export class GridsBase {
       // Numbers are scaled integers; anything a JavaScript number cannot hold exactly is refused.
       if (["integer", "decimal", "money", "reference"].includes(f.type) && v !== null && v !== undefined && !Number.isSafeInteger(v))
         throw new GridsDbError(`${k} is not a whole number in range`, "range");
-      out[k] = jsonField(f) ? JSON.stringify(v) : v;
+      out[k] = jsonField(f) ? JSON.stringify(v) : f.type === "boolean" && typeof v === "boolean" ? Number(v) : v;
     }
     return out;
   }
@@ -132,7 +139,10 @@ export class GridsBase {
     const [row] = await this.store.query(`${this.selectSql(table)} WHERE r.id = ?`, [id]);
     if (!row) return null;
     const t = this.table(table);
-    for (const f of t.fields) if (jsonField(f)) row[f.name] = JSON.parse(row[f.name] as string);
+    for (const f of t.fields) {
+      if (jsonField(f)) row[f.name] = JSON.parse(row[f.name] as string);
+      else if (f.type === "boolean" && row[f.name] !== null) row[f.name] = row[f.name] === 1;
+    }
     return row;
   }
 
@@ -319,7 +329,7 @@ export type DryRun = {
  * text -> scaled integer as one SQL expression, so dry run and apply cannot disagree.
  * A value whose digits do not fit 15 places after scaling is invalid, never clamped.
  */
-function textToScaled(col: string, scale: number): { valid: string; value: string } {
+export function textToScaled(col: string, scale: number): { valid: string; value: string } {
   const n = `replace(trim(${col}), ',', '.')`;
   const m = `ltrim(${n}, '-')`;
   const dot = `instr(${m}, '.')`;

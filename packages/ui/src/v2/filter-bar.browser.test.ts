@@ -325,6 +325,27 @@ test("“+ Filter” adds a dashed statement that applies once it has a value; a
   });
 });
 
+// W3 (Spaces' board, WebKit): an app whose state follows a change only once it has loaded. The new statement stays
+// while the value is on its way, so its popover stays the same layer and Escape right after the choice closes it
+test("a value an app takes in late keeps its statement, and Escape right after the choice closes the editor", async () => {
+  await withPage(`${articles}&_late`, async (page) => {
+    await page.getByRole("button", { name: "Filter", exact: true }).click();
+    await page.getByRole("menuitem", { name: /Lagerort/ }).click();
+    await page.getByRole("option", { name: "Halle B" }).click();
+    expect(new URL(page.url()).searchParams.get("location")).toBe("hall-b");
+    // the state has not come yet: the statement is still there, its editor open
+    expect(await page.locator(".k2-stmt").count()).toBe(4);
+    await page.keyboard.press("Escape");
+    await page.locator(".k2-fpop").waitFor({ state: "detached" });
+    expect(await page.locator(".k2-stmt").count()).toBe(4);
+    // once the state comes, the editor stays shut and the statement says its value
+    await page.getByRole("button", { name: "Filter Lagerort ist Halle B bearbeiten" }).waitFor();
+    await page.waitForTimeout(400);
+    expect(await page.locator(".k2-fpop").count()).toBe(0);
+    expect(await page.locator(".k2-stmt[data-draft]").count()).toBe(0);
+  });
+});
+
 test("at the length limit of the address a change is refused and every filter stays", async () => {
   // 1,995 characters of owned parameters: one more value or a sort goes over the 2,000 a link carries
   const base = "status=consigned&q=";
@@ -747,5 +768,42 @@ test("options locked by the full address say why and what to do, visibly and to 
     const option = page.getByRole("option", { name: /Fotografiert/ });
     expect(await option.getAttribute("aria-disabled")).toBe("true");
     expect((await option.getAttribute("aria-describedby"))?.split(" ")).toContain(id);
+  });
+});
+
+test("“+ Filter” is a quiet word without frame or chevron; it tints under the pointer and keeps its focus ring", async () => {
+  await withPage(articles, async (page) => {
+    const add = page.locator(".k2-fbar-add .k2-btn");
+    const look = () =>
+      add.evaluate((element) => {
+        const style = getComputedStyle(element);
+        const chevron = element.querySelector(":scope > .k2-icon:last-child:not(:first-child)");
+        return {
+          border: style.borderTopColor,
+          background: style.backgroundColor,
+          chevron: chevron ? getComputedStyle(chevron).display : "none",
+          ring: style.boxShadow,
+        };
+      });
+    const quiet = await look();
+    expect(quiet.border).toBe("rgba(0, 0, 0, 0)");
+    expect(quiet.background).toBe("rgba(0, 0, 0, 0)");
+    expect(quiet.chevron).toBe("none");
+    // the statements stay chips
+    expect(
+      await page
+        .locator(".k2-fbar-flow .k2-stmt")
+        .first()
+        .evaluate((element) => getComputedStyle(element).backgroundColor),
+    ).not.toBe("rgba(0, 0, 0, 0)");
+    await hoverInPlace(add);
+    await settled(page);
+    expect((await look()).background).not.toBe("rgba(0, 0, 0, 0)");
+    await page.mouse.move(0, 0);
+    await add.focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await settled(page);
+    expect((await look()).ring).not.toBe("none");
   });
 });

@@ -1,19 +1,18 @@
 import { createSettingsDraft, oneStepFailure, SaveRejected, saveFailure } from "@k2b/cloud/ssr/settings-draft";
 import { useLocale } from "@k2b/ui";
-import { Field, Input, Section, TagsInput } from "@k2b/ui/v2";
-import { createSignal, For } from "solid-js";
+import { createSignal } from "solid-js";
 import { apiClient } from "../../api/client";
 import { responseErrorMessage } from "../../frontend/health-webhook-queries";
 import { gatewayOpsMessages } from "../../messages";
 import { areaMessages } from "../_components/area-messages";
-import { SettingsOutcome, UnreadableValues } from "../_components/SettingsOutcome";
 import { apiClient as loggingClient } from "../logs/api-client";
 
 export type GeneralValues = { schedule: string; targets: string[]; logs: number; events: number; rollups: number };
-type Key = keyof GeneralValues;
-const CHECK_KEYS = ["schedule", "targets"] as const;
-const RETENTION_KEYS = ["logs", "events", "rollups"] as const;
-const KEYS = [...CHECK_KEYS, ...RETENTION_KEYS] as const;
+export type GeneralKey = keyof GeneralValues;
+type Key = GeneralKey;
+export const CHECK_KEYS = ["schedule", "targets"] as const;
+export const RETENTION_KEYS = ["logs", "events", "rollups"] as const;
+export const KEYS = [...CHECK_KEYS, ...RETENTION_KEYS] as const;
 
 /** The gateway settings behind the keys; the log retention belongs to the logging API. */
 const SETTING: Record<Exclude<Key, "logs">, string> = {
@@ -27,9 +26,10 @@ const SETTING: Record<Exclude<Key, "logs">, string> = {
  * The health check and the retention of operational data: one draft, saved once from the head. Changed values are
  * written one after another; after a partial failure the stored state is what reached the server. A check value the
  * server refuses keeps its reason at its field. An unreadable stored value is replaced only after the person confirms
- * it, also when the server reports it only on save.
+ * it, also when the server reports it only on save. The settings screen draws the fields (a port of the approved
+ * mockup, inside its Canvas).
  */
-export default function GeneralForm(props: { values: GeneralValues; unreadable: Partial<Record<Key, boolean>> }) {
+export const useGeneralForm = (props: { values: GeneralValues; unreadable: Partial<Record<Key, boolean>> }) => {
   const locale = useLocale();
   const t = () => areaMessages.resolve([locale()]).t;
   const g = () => gatewayOpsMessages.resolve([locale()]).t;
@@ -170,54 +170,5 @@ export default function GeneralForm(props: { values: GeneralValues; unreadable: 
     setRefused((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !(key in patch))));
     form.update(patch);
   };
-  return (
-    <>
-      <SettingsOutcome outcome={form.outcome()} partial={partial()} onRetry={() => void form.save()} />
-      <UnreadableValues
-        keys={KEYS.filter((key) => unreadable()[key])}
-        label={label}
-        replace={replace()}
-        onReplace={(key, checked) => setReplace({ ...replace(), [key]: checked })}
-        disabled={form.saving()}
-      />
-      <Section icon="heart-rate-monitor" title={t().healthCheck} summary={t().healthCheckDescription}>
-        <Field label={t().checkSchedule} hint={t().checkScheduleHelp} error={form.errors().schedule ?? refused().schedule}>
-          <Input
-            icon="calendar-time"
-            value={form.draft().schedule}
-            onInput={(schedule) => update({ schedule })}
-            disabled={disabled("schedule")}
-          />
-        </Field>
-        <Field label={t().webhookTargets} hint={t().webhookTargetsHelp} error={refused().targets} optional={g().optional}>
-          <TagsInput
-            value={form.draft().targets}
-            placeholder={t().webhookTargetsPlaceholder.split(", ")[0]}
-            disabled={disabled("targets")}
-            onChange={(targets) => update({ targets: targets.map((target) => target.trim()).filter(Boolean) })}
-          />
-        </Field>
-      </Section>
-      <Section icon="archive" title={t().retention} summary={t().retentionDescription}>
-        <For each={RETENTION_KEYS}>
-          {(key) => (
-            <Field label={label(key)} hint={help(key)} optional={t().days} error={form.errors()[key] ?? refused()[key]}>
-              <Input
-                type="number"
-                min={1}
-                value={days()[key] ?? String(form.draft()[key])}
-                onInput={(text) => {
-                  const value = text.trim() === "" ? Number.NaN : Number(text);
-                  // the field keeps what was typed until it is a whole number again
-                  setDays((current) => ({ ...current, [key]: Number.isInteger(value) ? undefined : text }));
-                  update({ [key]: value });
-                }}
-                disabled={disabled(key)}
-              />
-            </Field>
-          )}
-        </For>
-      </Section>
-    </>
-  );
-}
+  return { form, label, help, refused, days, setDays, update, disabled, unreadable, replace, setReplace, partial, t, g };
+};

@@ -22,6 +22,14 @@
   height: auto;
 }
 
+/* Above the footer the main area takes its height from the page, so the content's own `height: 100%` (a Workspace)
+   resolves to nothing and keeps it from stretching: a short visitor page then ended its frame in the middle of the
+   window. The content fills the area down to the footer; a measure's card still ends with its content (below). The
+   v2 page's own frame names it, so the rule outweighs the content's height in any order of the sheets. */
+.minimal-layout[data-ui="v2"] > .minimal-layout-main > * {
+  height: auto;
+}
+
 /* A v2 page (`MinimalLayout ui="v2"`): the v2 scope that fills the page (the whole page, or the main area of a kiosk
    screen) paints the surface and the text of the theme. In global.css and in Core's v2.css alike. */
 .minimal-layout[data-ui="v2"],
@@ -81,6 +89,20 @@
   }
 }
 
+/* A task (`measure="task"`) ends with its last part on every width, also when an island holds that part (a form):
+   no line under it, neither above the empty window on the phone nor beside the card's own edge. */
+.minimal-layout-main[data-measure="task"] .k2-pane > .k2-scroll > :last-child,
+.minimal-layout-main[data-measure="task"] .k2-pane > .k2-scroll > solid-island:last-child > :last-child {
+  border-bottom: 0;
+}
+
+/* Inside the task its parts (the words, the fields, the action line) part by space alone: one card, one head line,
+   no line between its bands, also when an island holds them. */
+.minimal-layout-main[data-measure="task"] .k2-pane > .k2-scroll > .k2-band,
+.minimal-layout-main[data-measure="task"] .k2-pane > .k2-scroll > solid-island > .k2-band {
+  border-bottom: 0;
+}
+
 /* The Empfang frame (`MinimalLayout reception`, cloud-dev/core-besucherseiten-v2): a faint wash of the house colour
    at the top, the plate of who runs this door, and one calm column centred in the window; the footer stays quiet.
    Four widths: a form, a share, a document, a place's wide page. Plain CSS on the server's markup: the column keeps
@@ -114,6 +136,11 @@
 .minimal-layout-main[data-reception][data-align="top"] {
   place-items: start center;
   padding-top: clamp(48px, 21vh, 220px);
+}
+
+/* `align: "start"`: right under the frame's own top edge, for a tall task whose height only the browser learns */
+.minimal-layout-main[data-reception][data-align="start"] {
+  place-items: start center;
 }
 
 .minimal-reception-col {

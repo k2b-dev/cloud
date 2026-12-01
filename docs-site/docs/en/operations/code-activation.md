@@ -5,7 +5,7 @@ section: Operations
 order: 1255
 description: Upgrade and recover Code activation while preserving normal shares and version entries.
 tags: [code, operations, recovery]
-updated: 2026-11-18
+updated: 2026-11-30
 ---
 
 # Code activation recovery
@@ -15,6 +15,48 @@ Activation checks the owner, version approval and the executing account’s read
 access at every declared event place, then switches the active version and its
 version entry atomically. It never creates or repairs target grants. Target managers use the normal share dialog to grant the Code
 service account View or Edit by its exact handle.
+
+## Pause automations while keeping pages reachable
+
+Deploy matching Core and Cloud library versions together. A manual pause now
+stops schedules and event runs while the active version's pages and routes
+remain reachable. Route runs retain capability and database reads and writes,
+subject to the same current policy, version approval, mandate and resource
+access checks. No setting or manual operator action is needed for this
+change; existing manual pauses use the same behavior after the upgrade.
+Startup also replaces the queue wakeup function, so queued page requests wake
+when capacity becomes available. Policy updates include manually paused Code;
+a policy pause replaces the manual pause and closes its pages until the current
+policy and approval checks pass again.
+
+Policy pauses and revoked active versions still stop all execution, including
+pages. Use **Pause automations** / **Automationen pausieren** for an automation
+pause. Revoking the active version's approval also closes its pages.
+Revocation is permanent; recovery requires a new version.
+
+**Resume automations** / **Automationen fortsetzen** rechecks the active
+version and creates fresh event subscriptions. Events from the pause are not
+replayed. Pending newer versions remain pending.
+
+## Revoke a version's approval
+
+Upgrade **all Core replicas** to the new version and apply its additive
+migrations before invoking `core.code.version.revoke`.
+The migrations preserve revocation evidence and link saved-version preview jobs to the
+version they execute. No new service, credential or setting is required.
+
+Revoking the active version pauses the Code with `pause_reason='revoked'` and
+cancels its event subscriptions. Revoking an inactive version preserves the
+Code's current state and subscriptions. Both fence the revoked version's runs
+and preview jobs and request cancellation of its unfinished activations. Pages
+refuse a revoked version independently of pause state. Cancellation reaches
+runners through their existing heartbeat and lease mechanism; completed
+external effects are not undone. Draft tests on unsaved source use fake data
+and remain available for preparing a replacement.
+
+To recover, submit and activate a new version with any approval required by
+the current policy. Do not remove revocation evidence or resume the old
+version. See [Code versions and approval](/en/docs/platform/code-versions#revoke-an-approved-version).
 
 ## Recover review chat work
 
