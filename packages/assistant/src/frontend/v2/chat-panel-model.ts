@@ -38,8 +38,13 @@ export type ChatPanelRow = {
   unfold?: ChatPanelUnfold;
 };
 
-/** The file a row unfolds: a view is drawn as in the chat, an image as itself, anything else in the file viewer. */
-export type ChatPanelUnfold = { path: string; name: string; view: boolean; image: boolean };
+/**
+ * The file a row unfolds: a view is drawn as in the chat, an image as itself, a mail (a draft Gustav wrote) as a mail,
+ * anything else in the file viewer.
+ */
+export type ChatPanelUnfold = { path: string; name: string; view: boolean; image: boolean; mail: boolean };
+
+const isMail = (mediaType: string, path: string) => mediaType === "message/rfc822" || /\.eml$/i.test(path);
 
 export type ChatPanelGroup = { key: string; label: string; rows: ChatPanelRow[] };
 export type ChatPanelTile = { key: string; path: string; name: string; size: string; kind: FileKindName; title: string };
@@ -124,7 +129,7 @@ const fileRow = (file: AiFileStat, input: ChatPanelInput, meta: string): ChatPan
     tooltip: file.path,
     open: { kind: "file", path: file.path, title: name },
     act: { kind: "download", path: file.path, name, label: input.t.download, icon: "ti ti-download" },
-    unfold: { path: file.path, name, view: false, image: kind === "image" },
+    unfold: { path: file.path, name, view: false, image: kind === "image", mail: isMail(file.mediaType, file.path) },
   };
 };
 
@@ -215,7 +220,15 @@ export const buildChatPanel = (snapshot: AssistantChatContextSnapshot, input: Ch
       open: row.open,
       ...(jump ? { act: { kind: "jump" as const, target: jump, label: t.showInChat, icon: "ti ti-message-2" } } : {}),
       ...(result.file
-        ? { unfold: { path: result.file.path, name: fileName(result.file.path), view: !!result.view, image: kind === "image" } }
+        ? {
+            unfold: {
+              path: result.file.path,
+              name: fileName(result.file.path),
+              view: !!result.view,
+              image: kind === "image",
+              mail: isMail(result.file.mediaType, result.file.path),
+            },
+          }
         : {}),
     };
     const group = turns.find((entry) => entry.key === `turn:${turn}`);
@@ -319,4 +332,27 @@ export const buildChatPanel = (snapshot: AssistantChatContextSnapshot, input: Ch
       more: Math.max(0, snapshot.sourceCount - snapshot.sources.length),
     },
   };
+};
+
+/** A mail file read for its preview: whom it goes to, its subject and its text (the head ends at the first blank line). */
+export const readMailFile = (text: string): { to: string; subject: string; body: string } => {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const blank = lines.indexOf("");
+  const head = blank === -1 ? lines : lines.slice(0, blank);
+  const fields = new Map<string, string>();
+  let last = "";
+  for (const line of head) {
+    // A folded field goes on in the next line, which starts with a space or a tab.
+    if (/^[ \t]/.test(line) && last) fields.set(last, `${fields.get(last)} ${line.trim()}`);
+    else {
+      const field = /^([!-9;-~]+):[ \t]*(.*)$/.exec(line);
+      if (!field) continue;
+      last = field[1]!.toLowerCase();
+      fields.set(last, field[2]!.trim());
+    }
+  }
+  // Without a head (a file that is only text), all of it is the text.
+  if (!fields.size) return { to: "", subject: "", body: text.trim() };
+  const body = blank === -1 ? "" : lines.slice(blank + 1).join("\n");
+  return { to: fields.get("to") ?? "", subject: fields.get("subject") ?? "", body: body.trim() };
 };

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AssistantChatContextSnapshot } from "../../chat-context";
 import { chatPanelMessages } from "./chat-panel-messages";
-import { buildChatPanel, PANEL_FILE_TILES, PANEL_LIVE_RESULTS } from "./chat-panel-model";
+import { buildChatPanel, PANEL_FILE_TILES, PANEL_LIVE_RESULTS, readMailFile } from "./chat-panel-model";
 import { parseChatPanelLayout, readChatPanelCookie, serializeChatPanelLayout } from "./chat-panel-state";
 
 const NOW = "2026-11-26T09:30:00.000Z";
@@ -124,6 +124,17 @@ describe("the chat's side panel (mockup v2-assistant-panel-tabs, variant B)", ()
     expect(model.live.groups[2]!.rows[0]!.act?.kind).toBe("download");
   });
 
+  test("a mail file reads as whom it goes to, its subject and its text; a folded field goes on, CRLF holds, a file without a head is all text", () => {
+    expect(
+      readMailFile("To: a@b.example\r\nSubject: Rückfrage\r\n zu Rechnung\r\nX-Note: 1\r\n\r\nGuten Tag,\r\n\r\nbis bald\r\n"),
+    ).toEqual({
+      to: "a@b.example",
+      subject: "Rückfrage zu Rechnung",
+      body: "Guten Tag,\n\nbis bald",
+    });
+    expect(readMailFile("nur Text ohne Kopf")).toEqual({ to: "", subject: "", body: "nur Text ohne Kopf" });
+  });
+
   test("a result with a file and the person's own files unfold in Now; a view as a view, an image as an image", () => {
     const model = build({
       results: [
@@ -140,10 +151,10 @@ describe("the chat's side panel (mockup v2-assistant-panel-tabs, variant B)", ()
     });
     const rows = model.live.groups.flatMap((group) => group.rows);
     expect(rows.map((row) => [row.title, row.unfold ?? null])).toEqual([
-      ["Ergebnis mail", { path: "/mail.eml", name: "mail.eml", view: false, image: false }],
-      ["Ergebnis chart", { path: "/chart.view.json", name: "chart.view.json", view: true, image: false }],
+      ["Ergebnis mail", { path: "/mail.eml", name: "mail.eml", view: false, image: false, mail: true }],
+      ["Ergebnis chart", { path: "/chart.view.json", name: "chart.view.json", view: true, image: false, mail: false }],
       ["Ergebnis link", null],
-      ["Foto.jpg", { path: "/Foto.jpg", name: "Foto.jpg", view: false, image: true }],
+      ["Foto.jpg", { path: "/Foto.jpg", name: "Foto.jpg", view: false, image: true, mail: false }],
       ["Buchhaltung 2026", null],
     ]);
   });

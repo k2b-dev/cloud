@@ -180,7 +180,7 @@ const WORKING = [
  */
 /** The mail draft Gustav delivered in the fixture's chat, as its file reads. */
 const FIXTURE_DRAFT_TEXT =
-  "An: einkauf@berger-kuechen.example\nBetreff: Rückfrage zu Rechnung 2026-118\n\nGuten Tag, die Montage ist mit 6 Stunden statt 5 berechnet.\n";
+  "To: einkauf@berger-kuechen.example\nSubject: Rückfrage zu Rechnung 2026-118\nContent-Type: text/plain; charset=utf-8\n\nGuten Tag, die Montage ist mit 6 Stunden statt 5 berechnet.\n";
 
 const contextOf = (chatId: string, results = false, alarms = false) => ({
   ...(alarms || results ? { wakeups: { limit: 20, paused: false, items: alarms ? [ALARM_NEXT, ALARM_MISSED] : [ALARM_NEXT] } } : {}),
@@ -1068,20 +1068,26 @@ describe("Assistant on v2", () => {
       expect(await row.getAttribute("aria-expanded")).toBe("true");
       const unfolded = panel.getByRole("listitem", { name: "Vorschau von Rückfrage an Berger Küchen" });
       expect(await row.getAttribute("aria-controls")).toBe(await unfolded.getAttribute("id"));
-      // The preview is the file itself, loaded once the row unfolds.
+      // The preview is the file itself, loaded once the row unfolds: a mail draft reads as a mail.
       await unfolded.getByText("Montage ist mit 6 Stunden").waitFor();
+      expect(await unfolded.locator(".gv-mailv__f").allInnerTexts()).toEqual([
+        "An\teinkauf@berger-kuechen.example",
+        "Betreff\tRückfrage zu Rechnung 2026-118",
+      ]);
       const download = unfolded.getByRole("link", { name: "Herunterladen" });
       expect(await download.getAttribute("download")).toBe("Rueckfrage-Berger-Kuechen.eml");
       expect(await download.getAttribute("href")).toContain("Rueckfrage-Berger-Kuechen.eml");
       await settled(page);
       await shoot(page, "1440-chat-panel-unfold");
       expect(await layoutProblems(page)).toEqual([]);
-      // "Groß öffnen" is the way a click on the row went before: the file opens as a tab beside the chat.
-      await unfolded.getByRole("button", { name: "Groß öffnen" }).click();
-      await until(() => (new URL(page.url()).searchParams.get("workspace") ?? "").includes("Rueckfrage-Berger-Kuechen.eml"));
+      // A second click folds it again; unfolded again, "Groß öffnen" is the way a click on the row went before: the file
+      // opens as a tab beside the chat.
       await row.click();
       expect(await row.getAttribute("aria-expanded")).toBe("false");
       expect(await unfolded.count()).toBe(0);
+      await row.click();
+      await unfolded.getByRole("button", { name: "Groß öffnen" }).click();
+      await until(() => (new URL(page.url()).searchParams.get("workspace") ?? "").includes("Rueckfrage-Berger-Kuechen.eml"));
       expect(errors).toEqual([]);
       expect(unanswered).toEqual([]);
     } finally {
