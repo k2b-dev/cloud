@@ -73,7 +73,7 @@ export const usePhone = () => {
  * them (rule 9). While the content scrolls, a hairline shows at the edge behind which more content lies. Focus stays
  * inside, Escape and the close button close it, focus returns to what opened it.
  */
-export const Dialog = (props: DialogProps) => {
+const DialogRoot = (props: DialogProps) => {
   const t = useUiMessages();
   const phone = usePhone();
   const dialog = useDialog(() => ({
@@ -362,4 +362,4 @@ const ConfirmSurface = (props: { question: Question<ConfirmOptions> }) => {
   );
 };
 
-Dialog.confirm = confirm;
+export const Dialog = /* @__PURE__ */ Object.assign(DialogRoot, { confirm });
