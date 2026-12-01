@@ -24,18 +24,19 @@ import { useRating } from "./behavior/controls";
 import { useFilePick } from "./behavior/files";
 import { usePopover } from "./behavior/overlays";
 import { useColor, useRange } from "./behavior/pickers";
-import { type ChoiceItem, useCombobox, useSelect } from "./behavior/select";
+import { type ChoiceItem, useCombobox } from "./behavior/select";
 import { hourCycleOf, readTime, timeExample } from "./behavior/time-text";
 import { ActionButton, Button } from "./button";
 import { useControlMessages } from "./control-messages";
 import { useDateMessages } from "./date-messages";
 import { DatePicker } from "./date-picker";
+import { Ends } from "./ends";
 import { Avatar, Chip, custom, Icon } from "./marks";
 import { useSettingMessages } from "./setting-messages";
 import { textEdge } from "./tokens";
 import type { Action, Person } from "./types";
 
-type FieldIds = {
+export type FieldIds = {
   /** The id of the one control the label names. */
   control: string;
   /** The id of the label line. */
@@ -610,98 +611,121 @@ export type SelectProps = {
  * typeahead and a check at the chosen option (the behaviour layer on the ui-sdk core). The list is at least as wide as
  * its field. The value reaches a form through core's form input: sent under the field's name, validated when the
  * field is required, put back by the form's reset, with a `change` event.
+ *
+ * The server and the first picture draw the trigger and the form input alone; the behaviour (`select-live.tsx`) loads
+ * when the pointer or the focus comes to the trigger and takes its place on the first press or key, which it then
+ * carries out. A page with selects so loads none of the list's code until someone opens one.
  */
-/**
- * A value in one line that keeps what tells it apart: an address like `Anna Berg <anna@werkstatt.example>` shows its
- * start and its domain, and gives way in its middle (`Anna Be…@werkstatt.example>`); any other value gives way at its
- * end. The whole value is its hint, and its words stay whole for assistive technology.
- */
-const Ends = (props: { text: string }) => {
-  const at = () => props.text.lastIndexOf("@");
-  return (
-    <Show when={at() > 0} fallback={props.text}>
-      {/* `dir="auto"`: an address keeps its own order (name, then domain) also in a right-to-left page */}
-      <span class="k2-ends" title={props.text} dir="auto">
-        {/* the two parts are boxes, which assistive technology would read with a space between: it reads the whole */}
-        <span class="k2-ends-start" data-start="" aria-hidden="true">
-          {props.text.slice(0, at())}
-        </span>
-        <span class="k2-ends-end" data-end="" aria-hidden="true">
-          {props.text.slice(at())}
-        </span>
-        <span class="k2-hidden-text">{props.text}</span>
-      </span>
-    </Show>
-  );
-};
-
 export const Select = (props: SelectProps) => {
   const field = useField();
-  let trigger: HTMLElement | undefined;
-  // the behaviour layer owns the trigger's id, so the field names it through aria-labelledby; its label focuses it
+  let trigger: HTMLButtonElement | undefined;
   field?.named(() => trigger?.focus());
-  const items = (): ChoiceItem[] => props.options.map((option) => (typeof option === "string" ? { value: option, label: option } : option));
-  // Without `onChange` core holds the choice (so a form's reset puts it back); the field only follows it.
-  const [chosen, setChosen] = createSignal<string | null>(props.value ?? null);
-  const value = () => (props.onChange ? (props.value ?? null) : chosen());
-  const select = useSelect(() => ({
-    items: items(),
-    ...(props.onChange ? { value: props.value ?? null } : { defaultValue: props.value ?? null }),
-    onValueChange: (next: string | null) => {
-      // a form's reset may put back "nothing chosen"; the caller hears only of a value
-      setChosen(next);
-      if (next !== null) props.onChange?.(next);
-    },
-    placeholder: props.placeholder,
-    disabled: props.disabled,
-    required: field?.required,
-    name: props.name ?? field?.name,
-  }));
+  const label = () => {
+    const chosen = props.options.find((option) => (typeof option === "string" ? option : option.value) === props.value);
+    return chosen === undefined ? undefined : typeof chosen === "string" ? chosen : chosen.label;
+  };
+  const placeholder = () => (label() === undefined ? "" : undefined);
+  const [Live, setLive] = createSignal<typeof import("./select-live").SelectLive>();
+  let wake: import("./select-live").SelectWake | undefined;
+  let loading = false;
+  const load = () => import("./select-live");
+  // what the person does before the behaviour is there is kept and done by it, in order
+  const reach = (step: (wake: import("./select-live").SelectWake) => void) => {
+    if (props.disabled) return;
+    wake ??= { press: false, keys: [] };
+    step(wake);
+    if (loading) return;
+    loading = true;
+    load().then(
+      (module) => setLive(() => module.SelectLive),
+      () => {
+        // the code did not arrive: the next press or key asks again
+        loading = false;
+        wake = undefined;
+      },
+    );
+  };
   return (
-    <>
-      <select.Trigger
-        ref={(element: HTMLElement) => {
-          trigger = element;
-        }}
-        class="k2-input"
-        data-k2-part="Select"
-        data-select=""
-        data-invalid={field?.invalid ? "" : undefined}
-        data-disabled={props.disabled ? "" : undefined}
-        aria-labelledby={field?.label}
-        aria-label={field ? undefined : props.label}
-        aria-describedby={field?.described}
-        aria-invalid={field?.invalid ? "true" : undefined}
-      >
-        <span class="k2-input-value" data-placeholder={value() === null ? "" : undefined}>
-          {/* the value part of core, with the chosen label in a form that keeps its start and its domain */}
-          <select.Value placeholder={props.placeholder ?? ""}>
-            <Show when={items().find((item) => item.value === value())} fallback={props.placeholder ?? ""}>
-              {(item) => <Ends text={item().label} />}
-            </Show>
-          </select.Value>
-        </span>
-        <Icon name="chevron-down" />
-      </select.Trigger>
-      {/* core's form input: sent, validated (`required`), reset with the form, and it fires `change` */}
-      <select.FormInput />
-      <select.Popup
-        class="k2-menu"
-        data-listbox=""
-        sideOffset={4}
-        collisionPadding={8}
-        option={(item: ChoiceItem) => (
-          <select.Item class="k2-mi" value={item.value} label={item.label} disabled={item.disabled}>
-            <span class="k2-mi-label">
-              <Ends text={item.label} />
+    <Show
+      when={Live()}
+      fallback={
+        <>
+          <button
+            ref={(element) => {
+              trigger = element;
+            }}
+            type="button"
+            class="k2-input"
+            data-k2-part="Select"
+            data-select=""
+            data-slot="select-trigger"
+            role="combobox"
+            aria-haspopup="listbox"
+            aria-expanded="false"
+            aria-labelledby={field?.label}
+            aria-label={field ? undefined : props.label}
+            aria-describedby={field?.described}
+            aria-invalid={field?.invalid ? "true" : undefined}
+            aria-required={field?.required ? "true" : undefined}
+            disabled={props.disabled}
+            data-placeholder={placeholder()}
+            data-closed=""
+            data-required={field?.required ? "" : undefined}
+            data-invalid={field?.invalid ? "" : undefined}
+            data-disabled={props.disabled ? "" : undefined}
+            onFocus={() => void load()}
+            onPointerEnter={() => void load()}
+            onPointerDown={(event) => {
+              if (event.button === 0 && event.pointerType !== "touch") reach((next) => (next.press = true));
+            }}
+            onClick={() => reach((next) => (next.press = true))}
+            onKeyDown={(event) => {
+              // Enter and Space press the button, which its click carries; arrows and letters are the list's keys
+              if (event.key === "Enter" || event.key === " " || event.key === "Tab" || event.key === "Escape") return;
+              if (event.ctrlKey || event.metaKey || event.altKey) return;
+              if (!event.key.startsWith("Arrow") && event.key !== "Home" && event.key !== "End" && event.key.length !== 1) return;
+              event.preventDefault();
+              const { key, code, shiftKey } = event;
+              reach((next) => next.keys.push({ key, code, shiftKey }));
+            }}
+          >
+            <span class="k2-input-value" data-placeholder={placeholder()}>
+              <span data-slot="select-value" data-placeholder={placeholder()}>
+                <Show when={label()} fallback={props.placeholder ?? ""}>
+                  {(text) => <Ends text={text()} />}
+                </Show>
+              </span>
             </span>
-            <select.ItemIndicator item={item.value} class="k2-mi-meta">
-              <Icon name="check" />
-            </select.ItemIndicator>
-          </select.Item>
-        )}
-      />
-    </>
+            <Icon name="chevron-down" />
+          </button>
+          {/* the form input core puts beside its trigger: sent under the name, required, and reset with the form */}
+          <input
+            data-slot="select-form-input"
+            name={props.name ?? field?.name}
+            value={props.value ?? ""}
+            required={field?.required}
+            disabled={props.disabled}
+            aria-hidden="true"
+            tabIndex={-1}
+            style={{
+              position: "absolute",
+              width: "1px",
+              height: "1px",
+              margin: "-1px",
+              padding: "0",
+              border: "0",
+              overflow: "hidden",
+              "clip-path": "inset(50%)",
+              "white-space": "nowrap",
+              opacity: "0",
+              "pointer-events": "none",
+            }}
+          />
+        </>
+      }
+    >
+      {(SelectLive) => <Dynamic component={SelectLive()} select={props} field={field} wake={wake ?? { press: false, keys: [] }} />}
+    </Show>
   );
 };
 
