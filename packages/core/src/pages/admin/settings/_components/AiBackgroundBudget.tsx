@@ -3,6 +3,7 @@ import type { AiQuotaConfig } from "@k2b/cloud/shared";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { Check, Facts, Field, Input, Notice, Section, Text, useLocale } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
+import { leavePage } from "../../../leave-page";
 import { aiAreaMessages } from "../../ai/messages";
 
 export type BackgroundCostState = { used: number; reserved: number; unknown: number; stoppedAt: string | null };
@@ -54,7 +55,7 @@ export default function AiBackgroundBudget(props: {
             response.status === 409 ? t().releaseBlocked : response.status === 403 ? t().releaseForbidden : t().releaseFailed,
           );
         // Release changes the configuration revision. Reload before editing again.
-        window.location.reload();
+        return leavePage(() => window.location.reload());
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         setError(failure instanceof Error ? failure.message : t().releaseFailed);

@@ -280,7 +280,7 @@ function SlotDetail(props: { slot: AiModelSlot; data: AiClassesData; appNames: R
           ),
           t().saveFailed,
         );
-        reloadAiArea();
+        return reloadAiArea();
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         const found = asAiConflict(failure, AiAssignmentSchema);

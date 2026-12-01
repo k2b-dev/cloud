@@ -4,6 +4,7 @@ import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Button, Check, Notice } from "@k2b/ui/v2";
 import { createSignal, createUniqueId, Show } from "solid-js";
+import { leavePage } from "../leave-page";
 import { VisitAction, VisitChangedDocs, VisitDocs, VisitGap, VisitMark, VisitQuiet, VisitTask } from "../visitor.port";
 import { authMessages } from "./messages";
 
@@ -53,8 +54,7 @@ export default function ConsentForm(props: {
       try {
         if (!accept) {
           await signOutBrowserSession(props.userId, t().consentFailed);
-          window.location.assign("/auth/login?signedOut=1");
-          return;
+          return leavePage(() => window.location.assign("/auth/login?signedOut=1"));
         }
         // Authentication and consent middleware also return 401/409 before the handler.
         const response: Pick<Response, "ok" | "status"> = await apiClient.auth["legal-consent"].$post(
@@ -69,12 +69,11 @@ export default function ConsentForm(props: {
             throw new Error(t().consentChanged);
           }
           if (response.status === 401) {
-            window.location.assign(`/auth/login?${new URLSearchParams({ redirectTo: props.redirectTo })}`);
-            return;
+            return leavePage(() => window.location.assign(`/auth/login?${new URLSearchParams({ redirectTo: props.redirectTo })}`));
           }
           throw new Error(t().consentFailed);
         }
-        window.location.assign(accept ? props.redirectTo : "/auth/login");
+        return leavePage(() => window.location.assign(accept ? props.redirectTo : "/auth/login"));
       } catch (cause) {
         if (abortSignal.aborted) throw cause;
         setError(cause instanceof Error ? cause.message : t().consentFailed);

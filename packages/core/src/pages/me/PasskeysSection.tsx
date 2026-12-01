@@ -125,14 +125,6 @@ export default function PasskeysSection(props: {
   };
   const removeMutation = mutation.create({
     mutation: async ([passkey]: [passkey: WebAuthnPasskey], { abortSignal }) => {
-      const agreed = await confirm({
-        title: t().deletePasskey,
-        description: t().deletePasskeyConfirm({ name: passkey.name }),
-        confirm: t().delete,
-        cancel: t().cancel,
-      });
-      if (!agreed) return;
-
       setDeleteError(null);
       try {
         const res = await apiClient.me.passkeys[":id"]
@@ -159,7 +151,15 @@ export default function PasskeysSection(props: {
       }
     },
   });
-  const remove = async (passkey: WebAuthnPasskey) => removeMutation.mutate([passkey]);
+  const remove = async (passkey: WebAuthnPasskey) => {
+    const agreed = await confirm({
+      title: t().deletePasskey,
+      description: t().deletePasskeyConfirm({ name: passkey.name }),
+      confirm: t().delete,
+      cancel: t().cancel,
+    });
+    if (agreed) return removeMutation.mutate([passkey]);
+  };
 
   const line = (passkey: WebAuthnPasskey) =>
     [

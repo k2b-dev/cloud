@@ -89,7 +89,7 @@ export default function ConnectionDetail(props: { provider: AiProvider; back: { 
             t().saveFailed,
           );
         toast(t().saved, { status: "ok" });
-        reloadAiArea();
+        return reloadAiArea();
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         const found = asAiConflict(failure, AiProviderDetailSchema);
@@ -110,7 +110,7 @@ export default function ConnectionDetail(props: { provider: AiProvider; back: { 
           t().loadFailed,
         );
         if (result.status === "ok") toast(t().testOkPlain({ time: `${Math.round(result.latencyMs ?? 0)} ms` }), { status: "ok" });
-        reloadAiArea();
+        return reloadAiArea();
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         setError(failure instanceof Error ? failure.message : t().loadFailed);
@@ -134,7 +134,7 @@ export default function ConnectionDetail(props: { provider: AiProvider; back: { 
           ),
           t().saveFailed,
         );
-        reloadAiArea();
+        return reloadAiArea();
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         const found = asAiConflict(failure, AiProviderDetailSchema);

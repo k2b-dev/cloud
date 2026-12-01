@@ -42,8 +42,7 @@ export const watchButtonFailures = (
         if (pressed && press.button !== me) return;
         reported.set(mutation, settledAt);
         const failed = props.failed;
-        const message =
-          typeof failed === "function" ? failed(mutation.error() ?? new Error(words().failed)) : (failed ?? words().failed);
+        const message = typeof failed === "function" ? failed(mutation.error() ?? new Error(words().failed)) : (failed ?? words().failed);
         const action = props.action;
         const retry = () => {
           // the retry is this button's press again, so it stays the one that is busy and reports

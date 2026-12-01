@@ -328,3 +328,23 @@ describe("account deeds on v2", () => {
     }
   }, 30_000);
 });
+
+test("a passkey deletion starts only after its question is accepted", async () => {
+  const { context, tab, seen, errors } = await open("security", "/me/security", {
+    "DELETE /api/me/passkeys/00000000-0000-4000-8000-000000000201": [{ status: 403, json: { code: "FORBIDDEN" } }],
+  });
+  try {
+    const remove = tab.getByRole("button", { name: "Delete Arbeitslaptop", exact: true });
+    await remove.click();
+    expect(await remove.getAttribute("aria-busy")).toBeNull();
+    await tab.getByRole("alertdialog").getByRole("button", { name: "Cancel", exact: true }).click();
+    expect(seen.filter((request) => request.method === "DELETE")).toHaveLength(0);
+    await remove.click();
+    await tab.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
+    await tab.getByText(/This sign-in cannot manage passkeys/).waitFor();
+    expect(seen.filter((request) => request.method === "DELETE")).toHaveLength(1);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});

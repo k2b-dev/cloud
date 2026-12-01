@@ -88,7 +88,7 @@ export default function BudgetsScreen(props: { nav: NavProps; data: AiBudgetsDat
         await api.$put({ json: plain({ ...intent.config, enabled }) }, { init: { signal: abortSignal } }),
         t().budgetsToggleFailed,
       );
-      reloadAiArea();
+      return reloadAiArea();
     },
     onError: (error, _context, run) => toast(error.message, { status: "bad", retry: () => void run.retry() }),
   });
@@ -303,7 +303,7 @@ function BudgetDetail(props: { config: AiBudgetConfig; rule: string; models: Mod
       try {
         await assertAiAdmin(await api.$put({ json: plain(intent.config) }, { init: { signal: abortSignal } }), t().saveFailed);
         toast(t().saved, { status: "ok" });
-        reloadAiArea(intent.isNew ? aiAreaHref({ sec: "budgets" }, { rule: intent.rule.scope }) : undefined);
+        return reloadAiArea(intent.isNew ? aiAreaHref({ sec: "budgets" }, { rule: intent.rule.scope }) : undefined);
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         const found = asAiConflict(failure, AiQuotaAdminConfigSchema);
@@ -326,7 +326,7 @@ function BudgetDetail(props: { config: AiBudgetConfig; rule: string; models: Mod
           ),
           t().saveFailed,
         );
-        reloadAiArea(aiAreaHref({ sec: "budgets" }));
+        return reloadAiArea(aiAreaHref({ sec: "budgets" }));
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         setError(failure instanceof Error ? failure.message : t().saveFailed);

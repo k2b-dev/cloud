@@ -279,7 +279,7 @@ export function AddProviderDialog(props: { open: boolean; onClose: () => void })
           setCreated(provider);
           setHeaders([]);
         }
-        reloadAiArea(aiAreaHref({ sec: "providers", p: provider.id }, { o: "models" }));
+        return reloadAiArea(aiAreaHref({ sec: "providers", p: provider.id }, { o: "models" }));
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         setError(failure instanceof Error ? failure.message : t().saveFailed);
@@ -577,7 +577,7 @@ export function AddModelsDialog(props: {
           t().saveFailed,
         );
         toast(t().addedToast({ p: created.models.length }), { status: "ok" });
-        reloadAiArea(aiAreaHref({ sec: "providers", p: props.providerId, m: created.models[0]?.id ?? "" }));
+        return reloadAiArea(aiAreaHref({ sec: "providers", p: props.providerId, m: created.models[0]?.id ?? "" }));
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         setError(failure instanceof AiAdminError || failure instanceof Error ? failure.message : t().saveFailed);

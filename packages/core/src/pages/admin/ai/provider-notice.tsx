@@ -33,7 +33,7 @@ export function AiProviderNotice(props: {
           await aiAdminApi.providers[":id"].test.$post({ param: { id: props.providerId } }, { init: { signal: abortSignal } }),
           t().loadFailed,
         );
-        reloadAiArea();
+        return reloadAiArea();
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         setError(failure instanceof Error ? failure.message : t().loadFailed);

@@ -3,6 +3,7 @@ import { AI_LOCAL_CLIENT_DEFAULT_INSTRUCTIONS, AI_PLATFORM_PROMPT_TEMPLATE, form
 import { mutation } from "@k2b/stdlib/solid";
 import { Button, Cells, Chip, Dialog, Empty, type NavProps, Prose, Row, Section, StatusRow, Text, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, For, type JSX, Show } from "solid-js";
+import { leavePage } from "../../leave-page";
 import AreaFrame from "../_area/AreaFrame";
 import RecentChanges from "../_area/RecentChanges";
 import RegistryForm from "../_area/RegistryForm";
@@ -26,7 +27,7 @@ function EnrichmentState(props: { t: Messages; locale: string; enrichment: AiEnr
       const body = (await response.json().catch(() => null)) as { ok?: boolean; message?: string } | null;
       if (!response.ok || !body?.ok) throw new Error(body?.message ?? t().enrichmentFailed);
       // The figures and runs above are the server's; the next load shows the run that just ended.
-      window.location.reload();
+      return leavePage(() => window.location.reload());
     },
     onError: (error, _context, run) => toast(error.message, { status: "bad", retry: () => void run.retry() }),
   });

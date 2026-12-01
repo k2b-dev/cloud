@@ -3,7 +3,7 @@ import { formatDateTime } from "@k2b/cloud/shared";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Chip, Dialog, Notice, Section, Table, useToast } from "@k2b/ui/v2";
-import { Show } from "solid-js";
+import { createEffect, createSignal, Show } from "solid-js";
 import { settingsMessages } from "../settings/_components/messages";
 
 /** A stored setting no app declares any more, as the server lists it. */
@@ -19,19 +19,23 @@ export default function LegacySection(props: { items: LegacyRow[] }) {
   const locale = useLocale();
   const t = () => settingsMessages.resolve([locale()]).t;
   const toast = useToast();
+  const [items, setItems] = createSignal(props.items);
   const snapshot = query.create({
     source: () => true,
     initial: { source: true, data: props.items },
     load: async (_, { abortSignal }) => {
       const response = await coreClient.admin.core.settings.legacy.$get(undefined, { init: { signal: abortSignal } });
-      if (!response.ok) throw new Error(t().cleanUpFailed);
+      if (!response.ok) throw new Error(t().loadLegacyFailed);
       return ((await response.json()) as LegacySetting[]).map((item) => ({
         ...item,
         updated: formatDateTime(item.updatedAt, { locale: locale() }),
       }));
     },
   });
-  const items = () => snapshot.data() ?? props.items;
+  createEffect(() => {
+    const current = snapshot.data();
+    if (current) setItems(current);
+  });
   const busy = () => cleanUpMutation.loading();
   const message = async (response: { json(): Promise<unknown> }, fallback: string) =>
     ((await response.json().catch(() => null)) as { message?: string } | null)?.message ?? fallback;
@@ -46,6 +50,7 @@ export default function LegacySection(props: { items: LegacyRow[] }) {
       const response = await coreClient.admin.core.settings.legacy.$delete(undefined, { init: { signal: abortSignal } });
       if (!response.ok) throw new Error(await message(response, t().cleanUpFailed));
       const { deleted } = (await response.json()) as { deleted: string[] };
+      setItems((current) => current.filter((item) => !deleted.includes(item.key)));
       toast(t().legacyDeleted({ count: deleted.length }), { status: "ok" });
       void snapshot.refresh();
     },

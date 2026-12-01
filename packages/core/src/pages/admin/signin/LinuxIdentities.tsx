@@ -45,8 +45,6 @@ export function useLinuxIdentities(props: { initial: LinuxOverview; state: Linux
   onCleanup(() => {
     disposed = true;
     stopRequested = true;
-    saveMutation.abort();
-    prepareMutation.abort();
   });
 
   const snapshot = query.create({

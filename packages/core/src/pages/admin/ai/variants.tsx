@@ -152,7 +152,7 @@ export function VariantDialog(props: {
             t().saveFailed,
           );
         toast(t().saved, { status: "ok" });
-        reloadAiArea();
+        return reloadAiArea();
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         const found = asAiConflict(failure, AiVariantSchema);

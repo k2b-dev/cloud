@@ -41,7 +41,10 @@ export default function DevicesSection(props: {
       ),
     getNextCursor: (page) => page.nextCursor,
   });
-  const page = () => ({ items: devices.pages().flatMap((page) => page.items), nextCursor: devices.pages().at(-1)?.nextCursor });
+  const page = () =>
+    devices.pages().length
+      ? { items: devices.pages().flatMap((page) => page.items), nextCursor: devices.pages().at(-1)?.nextCursor }
+      : undefined;
   const activeDevices = createMemo(() => page()?.items.filter((device) => !device.revokedAt) ?? []);
   const busy = () => devices.loading() || devices.refreshing() || devices.loadingMore() || renameMutation.loading();
   const [actionError, setError] = createSignal<unknown>();

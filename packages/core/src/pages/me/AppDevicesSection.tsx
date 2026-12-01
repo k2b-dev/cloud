@@ -279,23 +279,20 @@ export const useAppDevices = (props: { userId: string; initial: PwaDeviceView[];
 
   const removeMutation = mutation.create({
     mutation: async ([device]: [device: PwaDeviceView], { abortSignal }) => {
-      const accepted = await ask({
-        title: t().pwaRemoveTitle,
-        description: t().pwaRemoveConfirm({ name: device.name }),
-        confirm: t().pwaRemove,
-      });
-      if (!accepted || disposed) return;
-
       await checked(await pwaApi.devices[":id"].$delete({ param: { id: device.id } }, approvalRequestOptions(abortSignal)));
       if (disposed) return;
       setDevices((items) => items.filter((item) => item.id !== device.id));
       toast(t().pwaRemoved, { status: "ok" });
     },
-    onError: (_error, _context, run) => {
-      if (!disposed) toast(t().pwaFailedToast, { status: "bad", retry: () => void run.retry() });
-    },
   });
-  const remove = async (device: PwaDeviceView) => removeMutation.mutate([device]);
+  const remove = async (device: PwaDeviceView) => {
+    const accepted = await ask({
+      title: t().pwaRemoveTitle,
+      description: t().pwaRemoveConfirm({ name: device.name }),
+      confirm: t().pwaRemove,
+    });
+    if (accepted && !disposed) return removeMutation.mutate([device]);
+  };
 
   const reauthenticate = () => {
     remember(null);
@@ -590,7 +587,7 @@ export const useAppDevices = (props: { userId: string; initial: PwaDeviceView[];
                   label={t().pwaRemoveDevice({ name: device.name })}
                   disabled={removing()}
                   mutation={removeMutation}
-                  failed={false}
+                  failed={t().pwaFailedToast}
                   action={() => void remove(device)}
                 />
               }

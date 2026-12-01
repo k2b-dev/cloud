@@ -27,6 +27,7 @@ import {
   useToast,
 } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, type JSX, Match, Show, Switch } from "solid-js";
+import { leavePage } from "../../leave-page";
 import RegistryForm from "../_area/RegistryForm";
 import StateWord from "../_area/StateWord";
 import type { SettingFieldDef } from "../settings/_components/setting-field";
@@ -274,7 +275,7 @@ const BucketForm = (props: { t: StorageAreaMessages; bucket: AdminStorageBucket 
               );
         if (bucket.check.state === "ok") toast(stored === null ? t().createdOk({ name: bucket.name }) : t().saved, { status: "ok" });
         else toast(stored === null ? t().createdFailed({ name: bucket.name }) : t().saved, { status: stored === null ? "bad" : "ok" });
-        navigateTo(storageBucketHref(bucket.id));
+        return leavePage(() => navigateTo(storageBucketHref(bucket.id)));
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         fail(failure, t().saveFailed);
@@ -296,7 +297,7 @@ const BucketForm = (props: { t: StorageAreaMessages; bucket: AdminStorageBucket 
           t().testFailed,
         );
         if (bucket.check.state === "ok") toast(t().testOk, { status: "ok" });
-        navigateTo(storageBucketHref(bucket.id));
+        return leavePage(() => navigateTo(storageBucketHref(bucket.id)));
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         fail(failure, t().testFailed);
@@ -331,7 +332,7 @@ const BucketForm = (props: { t: StorageAreaMessages; bucket: AdminStorageBucket 
           t().saveFailed,
         );
         toast(t().removedOk({ name: stored.name }), { status: "ok" });
-        navigateTo(storageBucketHref(stored.id));
+        return leavePage(() => navigateTo(storageBucketHref(stored.id)));
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         fail(failure, t().saveFailed);
@@ -368,7 +369,7 @@ const BucketForm = (props: { t: StorageAreaMessages; bucket: AdminStorageBucket 
           t().saveFailed,
         );
         toast(t().restoredOk({ name: bucket.name }), { status: "ok" });
-        navigateTo(storageBucketHref(bucket.id));
+        return leavePage(() => navigateTo(storageBucketHref(bucket.id)));
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         fail(failure, t().saveFailed);

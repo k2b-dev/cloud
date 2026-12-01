@@ -4,6 +4,7 @@ import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Bar, Button, Check, Dialog, Field, Input, Notice, Section } from "@k2b/ui/v2";
 import { createMemo, createSignal, type JSX, Show } from "solid-js";
+import { leavePage } from "../../leave-page";
 import { outgoingMailMessages } from "./messages";
 import { api, failure, MB } from "./shared";
 
@@ -149,7 +150,7 @@ export default function ProfileForm(props: { profile?: AdminMailProfile; onSaved
         };
         const response = await api.profiles[":key"].$put({ param: { key: intent.key }, json }, { init: { signal: abortSignal } });
         if (!response.ok) throw await failure(response, t().saveFailed, t());
-        props.onSaved();
+        return leavePage(props.onSaved);
       } catch (failed) {
         if (abortSignal.aborted) throw failed;
         setError(failed instanceof Error ? failed.message : t().saveFailed);

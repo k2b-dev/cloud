@@ -159,3 +159,20 @@ test("the send log's old addresses keep their filters, and the retention saves b
   expect(sent("PUT", "/api/admin/core/outgoing-mail/retention")[0]?.body).toMatchObject({ contentDays: 60 });
   expect(errors).toEqual([]);
 }, 30_000);
+
+for (const label of ["Cancel mail", "Cancel batch"] as const) {
+  test(`${label} reports the server's reason once`, async () => {
+    await goto("/admin/outgoing-mail/log?message=aaaaaaaa-0000-4000-8000-000000000002");
+    await page.route("**/api/admin/core/outgoing-mail/**/cancel", (route) =>
+      route.fulfill({ status: 409, json: { message: "The sending worker already owns this mail." } }),
+    );
+    await button(label).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: label, exact: true }).click();
+    const reason = page
+      .getByRole("region", { name: "Notifications" })
+      .getByText("The sending worker already owns this mail.", { exact: true });
+    await reason.waitFor();
+    expect(await reason.count()).toBe(1);
+    expect(errors).toEqual([]);
+  });
+}

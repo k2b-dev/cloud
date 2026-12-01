@@ -20,6 +20,7 @@ import {
   useToast,
 } from "@k2b/ui/v2";
 import { onCleanup, Show } from "solid-js";
+import { leavePage } from "../../leave-page";
 import { StateDot } from "../_area/StateWord";
 import { settingsMessages } from "../settings/_components/messages";
 import { openProjectAccess, readError } from "./content-access";
@@ -42,14 +43,14 @@ export default function ProjectsScreen(props: { nav: NavProps; data: AiProjectsD
   const pages = () => Math.max(1, Math.ceil(data().total / data().perPage));
   const open = () => data().projects.find((project) => project.shortId === data().open);
   const listHref = () => contentHref({ ...address(), open: null });
-  const reload = () => navigateTo(window.location.pathname + window.location.search);
+  const reload = () => leavePage(() => navigateTo(window.location.pathname + window.location.search));
 
   const loading = new AbortController();
   onCleanup(() => loading.abort());
 
   const editAccessMutation = mutation.create({
     mutation: async ([project]: [project: AiProjectRow], { abortSignal }) => {
-      if (await openProjectAccess(project, locale(), AbortSignal.any([loading.signal, abortSignal]))) reload();
+      if (await openProjectAccess(project, locale(), AbortSignal.any([loading.signal, abortSignal]))) return reload();
     },
   });
   const editAccess = async (project: AiProjectRow) => editAccessMutation.mutate([project]);
@@ -68,7 +69,7 @@ export default function ProjectsScreen(props: { nav: NavProps; data: AiProjectsD
       const response = await coreClient.admin.core["ai-projects"][":projectId"]
         .$delete({ param: { projectId: project.shortId } }, { init: { signal: abortSignal } })
         .catch(() => null);
-      if (response?.ok) return navigateTo(intent.listHref);
+      if (response?.ok) return leavePage(() => navigateTo(intent.listHref));
 
       if (abortSignal.aborted) throw new DOMException("Aborted", "AbortError");
       const message = response ? await readError(response, s().deleteProjectFailed) : s().deleteProjectFailed;

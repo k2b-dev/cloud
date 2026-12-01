@@ -292,7 +292,7 @@ export default function LogScreen(props: LogScreenProps) {
                         icon="mail-x"
                         disabled={busy()}
                         mutation={cancelMutation}
-                        failed={t().cancelFailed}
+                        failed={(error) => error.message}
                         action={() => void cancel()}
                       >
                         {t().cancelMail}
@@ -304,7 +304,7 @@ export default function LogScreen(props: LogScreenProps) {
                           variant="text"
                           disabled={busy()}
                           mutation={cancelBatchMutation}
-                          failed={t().cancelBatchFailed}
+                          failed={(error) => error.message}
                           action={() => void cancelBatch(batchId())}
                         >
                           {t().cancelBatch}

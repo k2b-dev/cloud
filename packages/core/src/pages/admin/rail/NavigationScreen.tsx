@@ -25,6 +25,7 @@ import {
   useToast,
 } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
+import { leavePage } from "../../leave-page";
 import { adminToasts } from "../_area/toasts";
 import { railAdminMessages } from "./messages";
 
@@ -119,7 +120,7 @@ export default function NavigationScreen(props: NavigationScreenProps) {
       setError(null);
       try {
         setState(await persist(next, t(), abortSignal));
-        if (leave) navigateTo(NAVIGATION_PATH);
+        if (leave) return leavePage(() => navigateTo(NAVIGATION_PATH));
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         setError(failure instanceof Error ? failure.message : t().error);

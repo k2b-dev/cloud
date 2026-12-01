@@ -23,6 +23,7 @@ import {
   useToast,
 } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
+import { leavePage } from "../../leave-page";
 import CacheSection from "../_area/CacheSection";
 import StateWord from "../_area/StateWord";
 import { adminMessages } from "../messages";
@@ -185,7 +186,7 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
             );
         if (!response.ok) throw new Error(await message(response, current ? t().updateFailed : t().createFailed));
         toast(current ? t().updated : t().created, { status: "ok" });
-        navigateTo(ANNOUNCEMENTS_PATH);
+        return leavePage(() => navigateTo(ANNOUNCEMENTS_PATH));
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         setError(failure instanceof Error ? failure.message : t().updateFailed);
@@ -209,7 +210,7 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
         );
         if (!response.ok) throw new Error(await message(response, t().deleteFailed));
         toast(t().deleted, { status: "ok" });
-        navigateTo(ANNOUNCEMENTS_PATH);
+        return leavePage(() => navigateTo(ANNOUNCEMENTS_PATH));
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         setError(failure instanceof Error ? failure.message : t().deleteFailed);

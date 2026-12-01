@@ -28,6 +28,7 @@ import {
   useToast,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
+import { leavePage } from "../../leave-page";
 import StateWord from "../_area/StateWord";
 import { quotaMessages } from "../settings/_components/ai-quota-messages";
 import { AI_COLOR, aiAreaLink, aiSectionLabel } from "./frame";
@@ -144,7 +145,7 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
           throw new Error(typeof message === "string" ? message : t().error);
         }
         toast(t().resetDone, { status: "ok" });
-        window.location.reload();
+        return leavePage(() => window.location.reload());
       } catch (error) {
         if (abortSignal.aborted) throw error;
         setFailure(error instanceof Error ? error.message : t().error);

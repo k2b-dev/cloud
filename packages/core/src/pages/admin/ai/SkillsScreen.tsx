@@ -28,6 +28,7 @@ import {
   useToast,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { leavePage } from "../../leave-page";
 import { StateDot } from "../_area/StateWord";
 import { settingsMessages } from "../settings/_components/messages";
 import { diffSkillVersions } from "../settings/_components/skill-diff";
@@ -55,7 +56,7 @@ export default function SkillsScreen(props: { nav: NavProps; data: AiSkillsData 
   const appName = (source: { appId: string; appName: string }) => data().appNames[source.appId] ?? source.appName;
   const sourceApp = (skill: AiSkillRow) => (skill.source ? appName(skill.source) : "");
   const listHref = () => contentHref({ ...address(), open: null });
-  const reload = () => navigateTo(window.location.pathname + window.location.search);
+  const reload = () => leavePage(() => navigateTo(window.location.pathname + window.location.search));
 
   // A loading access list shows on its button; leaving the page drops the answer instead of opening a dialog over it.
   const loading = new AbortController();
@@ -63,7 +64,7 @@ export default function SkillsScreen(props: { nav: NavProps; data: AiSkillsData 
 
   const editAccessMutation = mutation.create({
     mutation: async ([skill]: [skill: AiSkillRow], { abortSignal }) => {
-      if (await openSkillAccess(skill, locale(), AbortSignal.any([loading.signal, abortSignal]))) reload();
+      if (await openSkillAccess(skill, locale(), AbortSignal.any([loading.signal, abortSignal]))) return reload();
     },
   });
   const editAccess = async (skill: AiSkillRow) => editAccessMutation.mutate([skill]);
@@ -84,7 +85,7 @@ export default function SkillsScreen(props: { nav: NavProps; data: AiSkillsData 
       const response = await coreClient.admin.core["ai-skills"][":skillId"]
         .$delete({ param: { skillId: skill.shortId } }, { init: { signal: abortSignal } })
         .catch(() => null);
-      if (response?.ok) return navigateTo(intent.listHref);
+      if (response?.ok) return leavePage(() => navigateTo(intent.listHref));
 
       if (abortSignal.aborted) throw new DOMException("Aborted", "AbortError");
       const message = response ? await readError(response, s().deleteSkillFailed) : s().deleteSkillFailed;
@@ -320,7 +321,7 @@ export default function SkillsScreen(props: { nav: NavProps; data: AiSkillsData 
 }
 
 /** The app Skills Cloud does not install again on its own, each with the way back where one exists. */
-function AppSkillIssues(props: { issues: AiAppSkillIssue[]; appName: (issue: AiAppSkillIssue) => string; reload: () => void }) {
+function AppSkillIssues(props: { issues: AiAppSkillIssue[]; appName: (issue: AiAppSkillIssue) => string; reload: () => Promise<never> }) {
   const locale = useLocale();
   const s = () => settingsMessages.resolve([locale()]).t;
   const t = () => aiContentMessages.resolve([locale()]).t;
@@ -413,7 +414,7 @@ function AppSkillIssues(props: { issues: AiAppSkillIssue[]; appName: (issue: AiA
 }
 
 /** The Skill beside its app's version: the differences per file, and the way back to the app's version. */
-function AppVersionDialog(props: { skill: AiSkillRow; appName: string; onClose: () => void; onReset: () => void }) {
+function AppVersionDialog(props: { skill: AiSkillRow; appName: string; onClose: () => void; onReset: () => Promise<never> }) {
   const locale = useLocale();
   const s = () => settingsMessages.resolve([locale()]).t;
   const t = () => aiContentMessages.resolve([locale()]).t;
@@ -473,7 +474,7 @@ function AppVersionDialog(props: { skill: AiSkillRow; appName: string; onClose: 
             {s().close}
           </Button>
           <Show when={props.skill.source?.status !== "current" && version.data()?.app}>
-            <Button variant="primary" icon="restore" mutation={resetMutation} failed={s().skillResetFailed} action={() => void reset()}>
+            <Button variant="primary" icon="restore" mutation={resetMutation} failed={(error) => error.message} action={() => void reset()}>
               {s().resetToApp}
             </Button>
           </Show>

@@ -181,7 +181,7 @@ export function DeleteDialog(props: { target: AiDeleteTarget | null; onClose: ()
 
   const confirmMutation = mutation.create({
     onBefore: () => ({
-      intent: { replacements: replacements(), retarget: retarget(), retargetTo: retargetTo(), data: catalog.data(), target: props.target },
+      intent: { replacements: replacements(), retarget: retarget(), retargetTo: retargetTo(), data: loaded(), target: props.target },
     }),
     mutation: async (_: void, { abortSignal, intent }) => {
       const data = intent.data;
@@ -209,7 +209,7 @@ export function DeleteDialog(props: { target: AiDeleteTarget | null; onClose: ()
               ? await aiAdminApi.models[":id"].$delete({ param: { id: target.model.id }, json }, { init: { signal: abortSignal } })
               : await aiAdminApi.variants[":id"].$delete({ param: { id: target.variant.id }, json }, { init: { signal: abortSignal } });
         await readAiAdmin(response, t().saveFailed);
-        reloadAiArea(
+        return reloadAiArea(
           target.kind === "provider"
             ? aiAreaHref({ sec: "providers" })
             : target.kind === "model"
@@ -226,7 +226,7 @@ export function DeleteDialog(props: { target: AiDeleteTarget | null; onClose: ()
   const confirm = async () => confirmMutation.mutate();
 
   const fact = (icon: string, text: string) => <Row icon={icon} lines={[text]} />;
-  const loaded = () => (!catalog.loading() && !catalog.error() ? catalog.data() : undefined);
+  const loaded = () => (catalog.loading() || catalog.refreshing() || catalog.stale() || catalog.error() ? undefined : catalog.data());
 
   return (
     <Dialog

@@ -279,7 +279,7 @@ export default function ModelDetail(props: {
           t().saveFailed,
         );
         toast(t().saved, { status: "ok" });
-        reloadAiArea();
+        return reloadAiArea();
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         const found = asAiConflict(failure, DetailSchema);
@@ -298,7 +298,7 @@ export default function ModelDetail(props: {
           await aiAdminApi.providers[":id"].test.$post({ param: { id: props.provider.id } }, { init: { signal: abortSignal } }),
           t().loadFailed,
         );
-        reloadAiArea();
+        return reloadAiArea();
       } catch (failure) {
         if (!abortSignal.aborted) setError(failure instanceof Error ? failure.message : t().loadFailed);
         throw failure;

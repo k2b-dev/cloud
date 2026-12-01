@@ -7,6 +7,7 @@ import { mutation } from "@k2b/stdlib/solid";
 import { Bar, Button, Dialog, Field, Input, List, Notice, Row, Text, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, For, type JSX, onMount, Show } from "solid-js";
 import { z } from "zod";
+import { leavePage } from "../leave-page";
 import { useAccountMessages } from "./AccountWorkspace";
 import { confirmIdentity, SignInNeededError, takeReturnIntent, throwIfSignInNeeded } from "./confirm-identity";
 
@@ -110,7 +111,7 @@ export const useProfileActions = (props: { user: ProfileActionsUser; appName: st
           )
           .catch(() => null);
         if (!res?.ok) throw new Error(t().failedToUpdateProfile);
-        window.location.reload();
+        return leavePage(() => window.location.reload());
       } catch (error) {
         if (abortSignal.aborted) throw error;
         setProfileError(error instanceof Error ? error.message : t().failedToUpdateProfile);
@@ -201,7 +202,7 @@ export const useProfileActions = (props: { user: ProfileActionsUser; appName: st
         );
         await throwIfSignInNeeded(res.clone());
         if (!res.ok) throw new Error(t().failedToUpdateDetails);
-        window.location.reload();
+        return leavePage(() => window.location.reload());
       } catch (error) {
         if (abortSignal.aborted) throw error;
 

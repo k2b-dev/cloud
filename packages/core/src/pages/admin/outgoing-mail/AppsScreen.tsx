@@ -5,6 +5,7 @@ import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Bar, Button, Check, Choice, Field, type NavProps, Notice, Pane, Section, Select, StatusRow, Table, Text } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
+import { leavePage } from "../../leave-page";
 import { outgoingMailMessages } from "./messages";
 import { OUTGOING_MAIL_HREF } from "./paths";
 import { type AccessMode, accessLabel, api, CORE_APP_ID, failure, logLabel } from "./shared";
@@ -46,7 +47,7 @@ const SendAccess = (props: { app: AdminMailApp; profiles: readonly AdminMailProf
             : { mode: "selected" as const, profiles: intent.mode === "none" ? [] : intent.selected };
         const response = await api.apps[":appId"].$put({ param: { appId: props.app.appId }, json }, { init: { signal: abortSignal } });
         if (!response.ok) throw await failure(response, t().accessFailed, t());
-        navigateTo(`${PATH}?app=${encodeURIComponent(props.app.appId)}`);
+        return leavePage(() => navigateTo(`${PATH}?app=${encodeURIComponent(props.app.appId)}`));
       } catch (failed) {
         if (abortSignal.aborted) throw failed;
         setError(failed instanceof Error ? failed.message : t().accessFailed);
@@ -136,7 +137,7 @@ const LogAccess = (props: { app: AdminMailApp; apps: readonly AdminMailApp[] }) 
           { init: { signal: abortSignal } },
         );
         if (!response.ok) throw await failure(response, t().logAccessFailed, t());
-        navigateTo(`${PATH}?app=${encodeURIComponent(props.app.appId)}`);
+        return leavePage(() => navigateTo(`${PATH}?app=${encodeURIComponent(props.app.appId)}`));
       } catch (failed) {
         if (abortSignal.aborted) throw failed;
         setError(failed instanceof Error ? failed.message : t().logAccessFailed);

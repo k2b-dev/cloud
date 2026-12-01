@@ -213,3 +213,18 @@ test("the PDF test reports in a toast and a failure in place; the legacy setting
   await page.getByText("Cache cleared", { exact: true }).waitFor();
   expect(errors).toEqual([]);
 }, 30_000);
+
+test("legacy cleanup stays successful when the follow-up read fails", async () => {
+  await goto("/admin/base?state=legacy");
+  await page.route("**/api/admin/core/settings/legacy", (route) =>
+    route.request().method() === "GET" ? route.fulfill({ status: 503 }) : route.fallback(),
+  );
+  await button("Clean up").click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Clean up", exact: true }).click();
+  await page.getByText("2 legacy settings deleted.", { exact: true }).waitFor();
+  await page.getByText("Could not load legacy settings.", { exact: true }).waitFor();
+  expect(await page.getByRole("table", { name: "Legacy settings" }).getByText("mail.old_relay_host").count()).toBe(0);
+  expect(await page.getByText("No legacy settings found.", { exact: true }).isVisible()).toBe(true);
+  expect(fixture.legacyDeletes()).toBe(1);
+  expect(errors).toEqual([]);
+});
