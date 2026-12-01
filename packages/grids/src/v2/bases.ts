@@ -428,7 +428,13 @@ export const openEngine = async (id: string): Promise<Result<GridsBase>> => {
 };
 
 /** Points of a restore a test can stop at: before it builds the next generation, after, and after the fence. */
-export type RestoreProbes = { started?: () => Promise<void>; built?: () => Promise<void>; fenced?: () => Promise<void> };
+export type RestoreProbes = {
+  started?: () => Promise<void>;
+  built?: () => Promise<void>;
+  fenced?: () => Promise<void>;
+  /** After the switch committed: a failure here is a commit whose answer never arrived. */
+  switched?: () => Promise<void>;
+};
 
 /**
  * Bring back the backup from before version `before`, the base's newest destructive change; Manage is required.
@@ -491,6 +497,7 @@ export const restoreBackup = async (
       );
       return ok({ schemaVersion: version });
     });
+    if (restored.ok) await probes.switched?.();
     if (restored.ok && attempt) remember(id, { generation: attempt.from.generation + 1, object: attempt.next });
     else if (attempt) await letGo(id, attempt, token);
     return restored;
@@ -538,13 +545,23 @@ export async function sweepOrphanObjects(limit = 20): Promise<number> {
  * object it built goes unless the directory names it (a base deleted meanwhile names nothing).
  */
 const letGo = async (id: string, attempt: { from: Placement; next: string }, token: string) => {
-  const now = await placementOf(id, true).catch(() => null);
+  let now: Placement;
   try {
-    if (now?.object === attempt.from.object) await unretire(await host.open(attempt.from.object), token);
+    now = await placementOf(id, true);
   } catch {
-    // A mark that stays is let go by the next reader that gets the base's lock.
+    // Not sure where the base is (its switch may have committed): nothing goes now; a cleanup with a sure read takes it.
+    return;
   }
-  if (now?.object !== attempt.next) await host.remove(attempt.next, { backup: false }).catch(() => undefined);
+  try {
+    if (now.object === attempt.from.object) {
+      // The directory still names the generation it came from, and this attempt's turn is over: it never switched and
+      // never will, so its copy is nobody's base or backup.
+      await unretire(await host.open(attempt.from.object), token);
+      await host.remove(attempt.next, { backup: false });
+    } else if ((await host.removable(id, now))(attempt.next)) await host.remove(attempt.next, { backup: false });
+  } catch {
+    // What stays is let go by the next reader that gets the base's lock, and taken by a later cleanup.
+  }
 };
 
 /** The directory row with its grants; a rerun after a partial failure finds nothing left to do. */

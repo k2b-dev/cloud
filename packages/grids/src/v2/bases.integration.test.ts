@@ -674,6 +674,34 @@ describe("Grids v2 base directory", () => {
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
   });
 
+  baseTest("a switch whose answer never arrived keeps the base it made, also once a later restore took it as its backup", async () => {
+    const { id, must, version, object, current, host, names } = await restorable("Antwort verloren");
+    const lost = async () => {
+      throw new GridsDbError("the answer to the commit never arrived", "unavailable");
+    };
+    // The switch commits, then its answer is lost: the restore reports a failure, but the directory names its copy.
+    const first = await restoreBackup(id, { version, before: version }, anna.caller, { switched: lost });
+    expect(first.ok ? 200 : first.error.status).toBe(503);
+    const made = await object();
+    expect(made).toStartWith(`${id}:g1.`);
+    expect(await host.copies(id)).toContain(made);
+    expect(await names(await current())).toEqual(["Mia"]);
+    // The same, but a later restore (undo) ran before the failed one cleaned up: its copy is that restore's backup now.
+    const undone = await restoreBackup(id, { version: version + 1, before: version + 1 }, anna.caller, {
+      switched: async () => {
+        must(await restoreBackup(id, { version: version + 2, before: version + 2 }, anna.caller));
+        await lost();
+      },
+    });
+    expect(undone.ok).toBe(false);
+    const second = await currentBackup(await current());
+    expect(second).toStartWith(`${id}:g2.`);
+    expect(await host.copies(id)).toContain(second!);
+    expect(await names(await host.open(second!))).toEqual(["Mia"]);
+    must(await createRecord(id, "kunden", { name: "weiter" }, anna.caller));
+    expect((await deleteBase(id, anna.caller)).ok).toBe(true);
+  });
+
   baseTest("deleting a base waits for a restore and then removes every object; an orphan without a directory row goes", async () => {
     const { id, must, version, host } = await restorable("Löschen");
     let release!: () => void;

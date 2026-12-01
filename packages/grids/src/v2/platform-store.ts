@@ -129,17 +129,22 @@ export class PlatformHost implements Host {
     const limit = opts.limit ?? 20;
     const listed = [id, ...(await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).objects(`${id}:`, { limit: 200, signal: opts.signal })))];
     await opts.paused?.();
-    // Right before removing anything: the base as the directory names it now, never an older view. Generations only
-    // grow, so a copy of a generation newer than the current one (a restore building it) is never removed.
-    const current = await now();
-    const keep = await currentBackup(await this.open(current.object, opts.signal));
-    const stale = listed
-      .filter((name) => name !== current.object && name !== keep && generationIn(id, name) <= current.generation)
-      .slice(0, limit);
+    const removable = await this.removable(id, await now(), opts.signal);
+    const stale = listed.filter(removable).slice(0, limit);
     for (const name of stale) {
       opts.signal?.throwIfAborted();
       await this.remove(name, { backup: false, signal: opts.signal });
     }
+  }
+
+  /**
+   * Which copies of a base may go, judged against `current`, the base as the directory names it right before
+   * anything is removed (never an older view): never the current object, never the backup its newest change names,
+   * and never a copy of a newer generation (a restore building it), since generations only grow.
+   */
+  async removable(id: string, current: { generation: number; object: string }, signal?: AbortSignal) {
+    const keep = await currentBackup(await this.open(current.object, signal));
+    return (name: string) => name !== current.object && name !== keep && generationIn(id, name) <= current.generation;
   }
 
   /**

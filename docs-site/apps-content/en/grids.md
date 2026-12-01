@@ -326,8 +326,9 @@ table's Versionen, **Zurückholen** brings that backup back; so does Undo in the
 message that confirms the change. Both ask first, because a restore resets the
 whole base, not one table: every table goes back to that state, and records
 changed since then go back too. What the base held until then stays as the new
-backup, so a restore can itself be undone. While a restore runs, changes to
-the base are refused with a request to try again in a moment.
+backup, so a restore can itself be undone. Records can be changed while the
+backup is copied; at the final switch there is a brief pause in which changes
+are refused with a request to try again in a moment.
 
 ### Control record changes
 
