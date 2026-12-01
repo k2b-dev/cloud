@@ -42,6 +42,7 @@ and such changes are not treated as breaking until then.
 | `@k2b/cloud/code/chat-run-wake` | Preview, platform-owned, server-only | NATS wakeups for the private chat mailbox and replies; [Code bridge](/en/docs/platform/code-bridge#one-off-chat-authority) |
 | `@k2b/cloud/code/chat-run` | Preview, platform-owned | Assistant chat-job payloads and tagged value codec; [Code bridge](/en/docs/platform/code-bridge#one-off-chat-authority) |
 | `@k2b/cloud/code/runner` | Preview, portable | Strict run/job protocol schemas and lease types; [Code runner](/en/docs/operations/code-runner) |
+| `@k2b/cloud/code/file-transport` | Preview, platform-owned, server-only | Private Core file-chunk requests and subscriptions on the process NATS connection; [Code runner](/en/docs/operations/code-runner) |
 | `@k2b/cloud/app-pwa` | Supported, server-only | [Paired devices and customer visits](/en/docs/identity/app-pwa-sessions), typed operations, opt-in staff push to registered devices (`registeredDevices`), registration visit summaries and renaming, and their closed router |
 | `@k2b/cloud/app-pwa/browser` | Supported, browser | Strict App-PWA QR parsing and fragment clearing |
 | `@k2b/ui` | Supported, SolidJS | Portable SolidJS components and interactions |

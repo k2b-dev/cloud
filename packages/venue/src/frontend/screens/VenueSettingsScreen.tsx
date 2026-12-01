@@ -1,5 +1,5 @@
-import { openAccessDialog, principalLabel, type ResourceApiKey } from "@k2b/cloud/access/ui";
-import { ResourceApiKeys } from "@k2b/cloud/access/v2";
+import { principalLabel, type ResourceApiKey } from "@k2b/cloud/access/ui";
+import { openAccessDialog, ResourceApiKeys } from "@k2b/cloud/access/v2";
 import type { AccessEntry, PermissionLevel, Principal } from "@k2b/cloud/contracts";
 import V2WorkspaceNavigation from "@k2b/cloud/ssr/V2WorkspaceNavigation";
 import { navigateTo } from "@k2b/ssr/nav";
@@ -472,7 +472,6 @@ function AccessArea(props: {
       wrote = true;
     };
     try {
-      // k2b-ui gap (#4207, openAccessDialog from @k2b/cloud/access/v2): the access dialog of the platform is not on v2 yet; it keeps its behaviour over this page.
       await openAccessDialog({
         target: { type: "venue.venue", id: currentVenue().id },
         resourceName: props.settings.venue.name,

@@ -16,6 +16,8 @@ const { Input } = await import("./controls");
 const { List, Row, Text } = await import("./content");
 const { Empty } = await import("./states");
 const { Heat } = await import("./heat");
+const { Section } = await import("./structure");
+const { SectionLevel } = await import("./section-level");
 
 const split = (more: JSX.Element) =>
   renderToString(() =>
@@ -534,4 +536,50 @@ test("a button with a person draws the avatar it was given in place of its symbo
   expect(markup).toContain(">MS<");
   // the person takes the symbol's place
   expect(markup).not.toContain("ti-user");
+});
+
+test("a section heads itself one level below the page's h1, one below a dialog's title, or at the level it is given", () => {
+  const heading = (markup: string) => /<(h[23])\b[^>]*>Termine</.exec(markup)?.[1];
+  expect(heading(renderToString(() => createComponent(Section, { title: "Termine" })))).toBe("h2");
+  expect(heading(renderToString(() => createComponent(Section, { title: "Termine", level: 3 })))).toBe("h3");
+  // a Dialog provides level 3 for what it holds, as its title is the h2
+  const inDialog = renderToString(() =>
+    createComponent(SectionLevel.Provider, {
+      value: 3,
+      get children() {
+        return createComponent(Section, { title: "Termine" });
+      },
+    }),
+  );
+  expect(heading(inDialog)).toBe("h3");
+});
+
+// A detail that opens as a sheet on the phone is one on the server's page already (v2.css draws it from these marks),
+// so nothing moves when the page wakes; its way back is no part `Back` a shell would take into its bar.
+test("a detail with phone sheet sends its marks on the server, and its way back is no part Back", () => {
+  const sheet = renderToString(() =>
+    createComponent(Pane, {
+      detail: true,
+      phone: "sheet",
+      label: "Details",
+      back: { label: "Notiz", href: "/note" },
+      get head() {
+        return createComponent(Text, { children: "Wareneingang" });
+      },
+      children: createComponent(Text, { children: "Inhalt" }),
+    }),
+  );
+  expect(sheet).toMatch(/data-phone="sheet"/);
+  expect(sheet).toMatch(/data-sheet-head/);
+  expect(sheet).not.toContain('data-k2-part="Back"');
+  const page = renderToString(() =>
+    createComponent(Pane, {
+      detail: true,
+      label: "Details",
+      back: { label: "Notiz", href: "/note" },
+      children: createComponent(Text, { children: "Inhalt" }),
+    }),
+  );
+  expect(page).not.toContain("data-phone");
+  expect(page).toContain('data-k2-part="Back"');
 });
