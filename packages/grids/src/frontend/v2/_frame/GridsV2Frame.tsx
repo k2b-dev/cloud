@@ -4,16 +4,20 @@ import { type Action, Canvas, Icon, Menu, type MenuEntry, Nav, type NavGroup, us
 import { createSignal, type JSX } from "solid-js";
 import type { BaseLink } from "../bases/api";
 import CreateBaseDialog from "../bases/CreateBaseDialog";
+import { baseColor } from "../bases/identity";
 import { basesMessages } from "../bases/messages";
 import { v2Messages } from "../messages";
 import type { Base } from "../model";
 import { v2Paths } from "../paths";
 
+/** The `current` of the base's home: its sidebar entry "Übersicht". */
+export const OVERVIEW = "__overview";
+
 export type GridsV2FrameProps = {
   base: Base;
   /** The bases the person may open, for the switcher; without them it offers the open base alone. */
   bases?: readonly BaseLink[];
-  /** The table or page open now, by id; its sidebar entry is the current one. */
+  /** The table or page open now, by id, or `OVERVIEW` on the base's home; its sidebar entry is the current one. */
   current?: string;
   /** The page's main action; on the phone it floats. */
   primary?: Action;
@@ -32,13 +36,25 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
   const locale = useLocale();
   const t = () => v2Messages.resolve([locale()]).t;
   const groups = (): NavGroup[] => [
-    // the base's own heading keeps the room the switcher stands over (k2b-ui gap, see the sidebar below)
-    { label: props.base.name, items: [] },
+    // the base's own heading keeps the room the switcher stands over (k2b-ui gap, see the sidebar below); under it the
+    // base's home, "Übersicht" (mockup w4-grids-home v3)
+    {
+      label: props.base.name,
+      items: [
+        {
+          label: basesMessages.resolve([locale()]).t.overview,
+          icon: "layout-dashboard",
+          href: v2Paths.base(props.base.id),
+          current: props.current === OVERVIEW,
+        },
+      ],
+    },
     ...props.base.groups.map((group) => ({
       label: group.label,
       items: group.places.map((place) => ({
         label: place.name,
         icon: place.icon,
+        color: place.color,
         count: place.count,
         href: v2Paths.table(props.base.id, place.id),
         current: props.current === place.id,
@@ -66,12 +82,12 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
     { label: t().pages, icon: "code", href: `${v2Paths.base(props.base.id)}?new=page` },
   ];
   const [creating, setCreating] = createSignal(false);
-  const others = () => props.bases ?? [{ id: props.base.id, name: props.base.name }];
+  const others = (): readonly BaseLink[] => props.bases ?? [{ id: props.base.id, name: props.base.name }];
   const search = () => openGlobalSearch({ query: "", scope: { appId: "grids", label: t().app, icon: "ti ti-table" } });
   return (
     <>
-      {/* the phone menu has no switcher drawn over it: the room-keeping heading stays out */}
-      <V2WorkspaceNavigation label={props.base.name} groups={groups().slice(1)} />
+      {/* on the phone the base's heading names the group of its home */}
+      <V2WorkspaceNavigation label={props.base.name} groups={groups()} />
       <Workspace
         sidebar={
           <>
@@ -88,7 +104,8 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
                       items: others().map((base) => ({
                         label: base.name,
                         value: base.id,
-                        icon: base.id === props.base.id ? props.base.icon : "database",
+                        icon: base.icon ?? props.base.icon,
+                        color: base.color ? baseColor(base.color) : props.base.color,
                       })),
                     },
                     "separator",

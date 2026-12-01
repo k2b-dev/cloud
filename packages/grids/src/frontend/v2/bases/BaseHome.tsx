@@ -1,11 +1,12 @@
 import { dates } from "@k2b/stdlib";
 import { Avatar, Button, Canvas, Icon, Menu, Pane, type Person, useLocale } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
-import GridsV2Frame from "../_frame/GridsV2Frame";
+import GridsV2Frame, { OVERVIEW } from "../_frame/GridsV2Frame";
 import { v2Paths } from "../paths";
 import type { BaseLink, BaseView } from "./api";
 import CreateTableDialog from "./CreateTableDialog";
 import { frameBase, tableGroups } from "./frame-base";
+import { baseColor } from "./identity";
 import { basesMessages } from "./messages";
 
 export type BaseHomeProps = {
@@ -48,27 +49,48 @@ export default function BaseHome(props: BaseHomeProps) {
   const number = (value: number) => value.toLocaleString(locale());
   const relative = (at: string) =>
     dates.formatDateTimeRelative(at, { locale: locale(), timeZone: props.timeZone, base: props.now, style: "short" });
+  const inLine = (words: string) => words.charAt(0).toLocaleLowerCase(locale()) + words.slice(1);
   const labelOf = (name: string) => props.base.tables.find((table) => table.name === name)?.label ?? name;
   const manages = () => props.base.permission === "admin";
 
+  const shortName = (doer: Doer) => (doer.kind === "user" ? (doer.name.split(/\s+/)[0] ?? doer.name) : doer.name);
   const signLabel = (doer: Doer) => (doer.kind === "code" ? t().codeAccount : t().machine);
   const signIcon = (doer: Doer) => (doer.kind === "code" ? "code" : "robot");
 
   return (
-    <GridsV2Frame base={frameBase(props.base, t().tables)} bases={props.bases}>
+    <GridsV2Frame
+      base={frameBase(props.base, t().tables)}
+      bases={props.bases}
+      current={OVERVIEW}
+      // on the phone the way to a new table floats, as the mockup's "Neu"; on a wide screen it is the sidebar's "Neu".
+      // An empty base has its own "Tabelle" in the middle, the page's one main action.
+      primary={
+        manages() && props.base.tables.length > 0 ? { label: t().newAction, icon: "plus", onClick: () => setCreating(true) } : undefined
+      }
+    >
       <Pane label={props.base.name} scrollKey={`grids-v2-home-${props.base.id}`}>
         <Canvas label={props.base.name} height="fill">
           <div class="gp-home">
             <div class="gp-ohead">
               <div class="gp-orow">
-                <span class="gp-mark gp-m40">
-                  <Icon name="database" />
+                {/* the base's own sign: its icon on a tint of its colour */}
+                <span class="gp-mark gp-m40" style={{ "--c": baseColor(props.base.color) }}>
+                  <Icon name={props.base.icon} />
                 </span>
                 <div class="gp-oname">
                   <h1>{props.base.name}</h1>
                   <p class="gp-ometa">{t().homeMeta({ tables: props.base.tables.length, members: props.members })}</p>
                 </div>
                 <div class="gp-acts2">
+                  {/* "Neu" as the mockup's head has it: what can be made in the base; an empty base has its own "Tabelle" */}
+                  <Show when={manages() && props.base.tables.length > 0}>
+                    {/* on the phone "Neu" floats instead (the Workspace's primary), so the head keeps only its menu */}
+                    <span class="gv-head-new">
+                      <Menu variant="primary" icon="plus" items={[{ label: t().table, icon: "table", onClick: () => setCreating(true) }]}>
+                        {t().newAction}
+                      </Menu>
+                    </span>
+                  </Show>
                   <Menu
                     label={t().moreActions}
                     items={[
@@ -166,11 +188,13 @@ export default function BaseHome(props: BaseHomeProps) {
                                                   <Avatar {...faceOf(doer())} decorative />
                                                 </span>
                                               </Show>
-                                              <span class="gp-who">{doer().name}</span>
                                             </>
                                           )}
                                         </Show>
-                                        <span>{relative(at())}</span>
+                                        {/* "Jonas · vor 12 Min.": a person by the first name, an account by its name */}
+                                        <span>
+                                          {table.changedBy ? `${shortName(table.changedBy)} · ${inLine(relative(at()))}` : relative(at())}
+                                        </span>
                                       </span>
                                     )}
                                   </Show>
@@ -205,16 +229,17 @@ export default function BaseHome(props: BaseHomeProps) {
                             </Show>
                             <div>
                               <p>
-                                <b>{change.by.name}</b> {t().beforeRecord({ op: change.op })}{" "}
-                                <Show when={change.op !== "delete"} fallback={t().recordNo({ record: change.record })}>
+                                <b>{shortName(change.by)}</b> {t().beforeRecord({ op: change.op })}{" "}
+                                <Show when={change.op !== "delete"} fallback={change.title ?? t().recordNo({ record: change.record })}>
                                   <a href={v2Paths.record(props.base.id, change.table, String(change.record))}>
-                                    {t().recordNo({ record: change.record })}
+                                    {change.title ?? t().recordNo({ record: change.record })}
                                   </a>
                                 </Show>
                                 <Show when={t().afterRecord({ op: change.op })}>{(after) => ` ${after()}`}</Show>
                               </p>
                               <small>
-                                {labelOf(change.table)} · {relative(change.at)}
+                                {/* mid-line, the time starts small: "Aufträge · vor 12 Min." */}
+                                {labelOf(change.table)} · {inLine(relative(change.at))}
                               </small>
                             </div>
                           </li>

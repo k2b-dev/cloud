@@ -18,6 +18,8 @@ const CODE = { id: "service_account:66666666-6666-4666-8666-666666666666", name:
 export const WERKSTATT_BASE: BaseView = {
   id: "0f6d3c1e-5b7a-4c2d-9e8f-1a2b3c4d5e6f",
   name: "Werkstatt",
+  icon: "tool",
+  color: "orange",
   permission: "admin",
   schemaVersion: 12,
   createdAt: "2026-11-02T08:00:00.000Z",
@@ -36,10 +38,10 @@ export const WERKSTATT_BASE: BaseView = {
     { name: "Lager und Planung", tables: ["ersatzteile", "termine"] },
   ],
   activity: [
-    { at: "2026-11-30T09:28:00.000Z", by: JONAS, table: "auftraege", record: 418, op: "update" },
-    { at: "2026-11-30T09:00:00.000Z", by: ANNA, table: "auftraege", record: 423, op: "insert" },
-    { at: "2026-11-30T08:09:00.000Z", by: CODE, table: "rechnungen", record: 182, op: "update" },
-    { at: "2026-11-29T15:40:00.000Z", by: SAMI, table: "kunden", record: 342, op: "insert" },
+    { at: "2026-11-30T09:28:00.000Z", by: JONAS, table: "auftraege", record: 418, op: "update", title: "A-0418 Inspektion, Licht hinten" },
+    { at: "2026-11-30T09:00:00.000Z", by: ANNA, table: "auftraege", record: 423, op: "insert", title: "A-0423 Kinderrad, Klingel" },
+    { at: "2026-11-30T08:09:00.000Z", by: CODE, table: "rechnungen", record: 182, op: "update", title: "RE-2026-0182" },
+    { at: "2026-11-29T15:40:00.000Z", by: SAMI, table: "kunden", record: 342, op: "insert", title: "Haus Bergmann" },
     { at: "2026-11-29T15:31:00.000Z", by: SAMI, table: "ersatzteile", record: 77, op: "delete" },
   ],
 };
@@ -47,6 +49,8 @@ export const WERKSTATT_BASE: BaseView = {
 export const EMPTY_BASE: BaseView = {
   id: "7a1c2e3f-4b5d-4e6f-8a9b-0c1d2e3f4a5b",
   name: "Lager",
+  icon: "box",
+  color: "cyan",
   permission: "admin",
   schemaVersion: 1,
   createdAt: "2026-11-30T07:50:00.000Z",
@@ -57,8 +61,8 @@ export const EMPTY_BASE: BaseView = {
 };
 
 export const SWITCHER: BaseLink[] = [
-  { id: EMPTY_BASE.id, name: EMPTY_BASE.name },
-  { id: WERKSTATT_BASE.id, name: WERKSTATT_BASE.name },
+  { id: EMPTY_BASE.id, name: EMPTY_BASE.name, icon: EMPTY_BASE.icon, color: EMPTY_BASE.color },
+  { id: WERKSTATT_BASE.id, name: WERKSTATT_BASE.name, icon: WERKSTATT_BASE.icon, color: WERKSTATT_BASE.color },
 ];
 
 const grant = (id: string, entry: Omit<AccessEntry, "id" | "createdAt">): AccessEntry => ({

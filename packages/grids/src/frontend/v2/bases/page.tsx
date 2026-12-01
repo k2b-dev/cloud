@@ -16,7 +16,9 @@ const SWITCHER_LIMIT = 1000;
 /** The bases of the switcher, by name; a failed read leaves the open base alone in it. */
 const switcherOf = async (caller: BaseCaller) => {
   const listed = await listBases(caller, { limit: SWITCHER_LIMIT });
-  return listed.ok ? listed.data.map(({ id, name }) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)) : [];
+  return listed.ok
+    ? listed.data.map(({ id, name, icon, color }) => ({ id, name, icon, color })).sort((a, b) => a.name.localeCompare(b.name))
+    : [];
 };
 
 /**
