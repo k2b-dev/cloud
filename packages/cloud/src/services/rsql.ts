@@ -1,4 +1,4 @@
-import { createRsqlClient } from "@k2b/rsql";
+import { createRsqlClient, type RsqlResult } from "@k2b/rsql";
 import { z } from "zod";
 import { sql } from "../runtime/clients";
 import { parseNetworkAllowlistEnv } from "../shared/network-address";
@@ -9,6 +9,20 @@ import { bulkRead } from "./settings/store";
 type ConnectionConfig = { url: string; token: string; allowedTargets: string[] };
 export type RsqlBudgets = { statementMs: number; resultBytes: number; exportMs: number };
 export type RsqlRequestOptions = { signal?: AbortSignal };
+
+/** Distinguish idempotent provisioning from temporary namespace contention and timeouts. */
+export function rsqlFailure(result: RsqlResult<unknown>): "exists" | "retryable" | null {
+  if (result.ok) return null;
+  const { error, message } = result.error;
+  if (error === "database_busy" || error === "sql_timeout") return "retryable";
+  // RSQL 1.2.1 shares the conflict code between reservations and existing names.
+  if (result.status !== 409 || error !== "conflict") return null;
+  if (message === "namespace already exists") return "exists";
+  if (message === "namespace name is busy; retry shortly" || message === "namespace was recreated during import; retry the upload")
+    return "retryable";
+  return null;
+}
+
 export class RsqlTransportError extends Error {
   constructor(readonly code: "rsql_unavailable" | "rsql_timeout" | "rsql_limit") {
     super(code);

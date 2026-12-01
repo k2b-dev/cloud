@@ -6,6 +6,8 @@ test("namespace reservations and checkpoint contention remain retryable across G
   for (const [status, error, message] of [
     [409, "conflict", "namespace name is busy; retry shortly"],
     [503, "database_busy", "namespace database is busy"],
+    [409, "conflict", "namespace was recreated during import; retry the upload"],
+    [408, "sql_timeout", "statement exceeded the namespace query_timeout"],
   ] as const) {
     let importing = false;
     const client = createRsqlClient({
