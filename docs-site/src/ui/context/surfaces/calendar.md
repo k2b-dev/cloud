@@ -15,6 +15,11 @@ On a v1 page the calendar is a card with its own edge and rounded corners. In
 a v2 screen, put it in a `Canvas`: there it lies flat, without an edge or
 corners of its own, so the lines of the structure around it stand once.
 
+Day groups and event details inherit the section heading level: `h2` on a
+page, `h3` inside a v2 `Dialog`. Set `headingLevel` (2–5) when the host places
+the calendar deeper in its outline. People and links in an event detail
+use the next level.
+
 ## Import
 
 ```tsx
@@ -64,7 +69,7 @@ same in every application:
 - `attendees` (`{ name, src?, status? }`) show as faces where there is room.
   A week or day band shows up to three and then "+n", and the day list shows
   one. The compact month shows none. The time always stays whole; faces give
-  way first. Without `src`, a face shows initials. The accessible name adds
+  way first. Without `src`, a face shows initials. The accessible description adds
   how many people there are.
 - `links` (`{ label, href, icon? }`) show only in the entry's detail, never
   inside the entry, which is a link or button itself. Week and day bands and
@@ -77,7 +82,7 @@ same in every application:
 
 `checked` marks a to-do or deadline in every view. `true` strikes the title
 through, also in the month. `false` turns the entry red once its time has
-passed, with a soft red fill and a red edge, and the accessible name says
+passed, with a soft red fill and a red edge, and the accessible description says
 "overdue". The day and week views with `dayHours` also draw the check.
 
 Without `onEventActivate`, activating an entry opens the calendar's own
@@ -96,7 +101,10 @@ plain surface with a dashed edge instead of a solid one; hover and selection
 tint it like an event. `href` or `getEventHref` makes an event a canonical
 link. Hover darkens the surface of an event that opens or links; it never
 moves the event or adds a shadow.
-`accessibleDetail` adds short text to the event's accessible name for state
+The visible content names each event, including custom content and its visible
+time format. Its accessible description adds the complete time or date range,
+people and link counts, and nonvisual state.
+`accessibleDetail` adds short text to that description for state
 that its content shows only visually, such as a priority flag in a custom
 `renderEvent` output.
 
@@ -309,7 +317,7 @@ row cuts the event off, the bar ends in a torn, zigzag edge. When the bar has
 room for its title and a date, the torn end names where the event continues,
 for example “until 13” and “from 7” (“bis 13.” and “seit 7.” in German), with
 the month when that day lies outside the shown month (“until Nov 3”); a
-narrow bar leaves the date out. A bar's accessible name names the whole
+narrow bar leaves the date out. A bar's accessible description names the whole
 range, for example “Fair setup, October 7 to October 13”. Pointing at one bar
 of an event highlights its bars in the other rows. One-day events stack below
 the bars of their day in start-time order and show the start time before the
@@ -821,15 +829,13 @@ detail and a click with a modifier still follow it.
 Canonical links remain available before mount. Date cells, navigation,
 events, and interaction handles have text or accessible labels. Color is
 supplementary to event title, time, and metadata.
-A timed event's accessible name combines its title and time range in the
-render locale, for example “Review, 09:00 to 10:00” or “Review, 09:00 bis
-10:00”; an all-day event uses its title alone. `accessibleDetail` follows
-after a comma, for example “Review, 09:00 to 10:00, Priority: High”. Before
-it, the name says “done” or “overdue” for `checked`, and how many people and
-links the entry has, for example “Review, 09:00 to 10:00, 3 people, 2 links”. The name
-replaces the event's visible content for screen readers, so custom
-`renderEvent` output that shows state only as an icon or color passes that
-state here.
+An event keeps its visible content as its accessible name. Its description adds
+the complete time or date range in the render locale, such as “Review, 09:00
+to 10:00” or “Review, 09:00 bis 10:00”, followed by done or overdue state,
+people and link counts, and `accessibleDetail`. Custom `renderEvent` output
+keeps its visible words in the name; state shown only through an icon or
+color belongs in `accessibleDetail`. Date cells and week headers likewise
+keep their visible text as their name and describe the complete date.
 
 The day and week views scroll to `startHour` once they mount: smoothly by
 default, and at once when the person prefers reduced motion. With `dayHours`
