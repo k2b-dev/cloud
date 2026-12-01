@@ -452,14 +452,14 @@ describe("Grids v2 base directory", () => {
     });
     await isLocked;
     const renaming = renameTable(id, "kunden", { version, name: "Kundschaft" }, ben.caller);
-    // Ben's change now waits for the base; meanwhile his Manage goes.
+    // Ben's change now waits for the base; meanwhile he is lowered to Read.
     const waiting = async () =>
       (
         await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity
           WHERE wait_event_type = 'Lock' AND query LIKE '%v2_bases%FOR UPDATE%'`
       )[0]!.n;
     while ((await waiting()) === 0) await Bun.sleep(20);
-    await sql`DELETE FROM auth.access WHERE id = ${grant.data.id}::uuid`;
+    await sql`UPDATE auth.access SET permission = 'read' WHERE id = ${grant.data.id}::uuid`;
     release();
     await held;
     const renamed = await renaming;
