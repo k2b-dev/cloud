@@ -5,25 +5,33 @@ import type { Browser } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 
-const css = readFileSync(resolve(import.meta.dir, "../../dist/styles.css"), "utf8") + readFileSync(resolve(import.meta.dir, "../v2/v2.css"), "utf8");
+const css =
+  readFileSync(resolve(import.meta.dir, "../../dist/styles.css"), "utf8") + readFileSync(resolve(import.meta.dir, "../v2/v2.css"), "utf8");
 let browser: Browser;
 let script: string;
 beforeAll(async () => {
   [browser, script] = await Promise.all([launchBrowser(), bundleV2Entry("calendar-toolbar-host.client.tsx", "dom")]);
 }, launchHookMs);
-afterAll(async () => { await browser?.close(); });
+afterAll(async () => {
+  await browser?.close();
+});
 
 for (const width of [390, 1024, 1440])
   test(`${width}: a host keeps the live week label, compact filters and shortcuts without shifting`, async () => {
     const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
     const errors = pageErrors(page);
     try {
+      await page.clock.setFixedTime(new Date("2026-12-01T10:00:00Z"));
       await page.goto("about:blank");
-      await page.setContent(`<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body class="k2b-ui" style="margin:0"><div id="root"></div></body></html>`);
+      await page.setContent(
+        `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body class="k2b-ui" style="margin:0"><div id="root"></div></body></html>`,
+      );
       await page.addScriptTag({ content: script });
       const week = page.locator("[data-week]");
       await week.waitFor();
-      await page.waitForFunction(() => document.querySelector("[data-week]")?.textContent === document.querySelector(".k2b-calendar-week__corner")?.textContent);
+      await page.waitForFunction(
+        () => document.querySelector("[data-week]")?.textContent === document.querySelector(".k2b-calendar-week__corner")?.textContent,
+      );
       expect(await week.textContent()).toBe("W 53");
       await settled(page);
       const before = (await week.boundingBox())!.x;
@@ -54,5 +62,7 @@ for (const width of [390, 1024, 1440])
         await page.getByRole("dialog").waitFor();
       }
       expect(errors).toEqual([]);
-    } finally { await page.close(); }
+    } finally {
+      await page.close();
+    }
   }, 60_000);
