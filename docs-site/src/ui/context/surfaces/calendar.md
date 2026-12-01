@@ -147,17 +147,6 @@ The head starts with "Today ‹ › title": the title comes last, so a longer
 month or week name never moves Today or the arrows. `toolbarContent` follows
 the title, and the views and `toolbarActions` end the row.
 
-`toolbarContent` can also be a function receiving `{ weekLabel }`: the localized
-ISO week label of the first visible day in week view, or `null` in other views.
-It follows the same live visible-day state as the grid corner, including a
-Sunday-first week. Keep the title's width reservation when placing it after the
-title, so paging across a year boundary leaves its position stable.
-
-For a host menu, set `shortcutsButton={false}` and use `onShortcutsReady` to receive
-the function that opens the existing shortcuts dialog. Focus the host menu's
-trigger before opening it so closing the dialog returns there. Existing calendar
-commands and their keys are unchanged; the host registers its own help key.
-
 Limit the switcher with `views`, or leave it out with `viewSwitcher={false}`
 when the page shows the views elsewhere, such as tabs in its head; the view
 commands stay. Below a 40 rem wide head, such as on a phone, the head is one
@@ -524,7 +513,57 @@ the number of entries it left out, keyed by `YYYY-MM-DD` like `dayBadges`.
 Month and mobile-month overflow counts add these to the supplied events that
 do not fit. A day with omitted entries shows "+N" even if every supplied
 event fits or none were supplied. Only positive integers count; other values
-are ignored. Day and week views still use the supplied events alone.
+are ignored. Day and week views show omitted counts beside the date heading,
+without assigning a time to entries the host has not sent. With `dayHours`,
+overlapping timed entries retain their own overflow buttons.
+
+`loadDay(dayKey, signal)` optionally supplies the full list behind every
+month, day, and week overflow opening. It replaces that list with the returned
+entries, including those absent from `events`; it does not change the grid.
+The popover shows list placeholders while loading and an error with Retry
+when loading fails. Long lists scroll inside the viewport while the date title
+stays visible. Tab reaches each entry; Escape returns to the overflow button
+that opened the list. Closing aborts the signal and discards late answers;
+opening again loads again, without a cache. The loader runs only in the
+browser when a list opens. Without it, overflow lists keep showing their
+supplied entries. Mobile-month keeps its link to the day agenda.
+
+Use `planCalendarSnapshot` on the server to bound the events you send. It
+shares the Calendar’s date normalization, spanning-bar layout, month fitting,
+and capped time-band layout. Pass the same date, range, timezone, week start,
+and `dayHours` as the Calendar. Its `shownIds` select the supplied snapshot;
+pass its `omittedByDay` straight through. An entry drawn on any included day
+stays in the snapshot on all its days. The returned counts exclude those
+retained entries, so they are not counted twice.
+
+```tsx
+const snapshot = planCalendarSnapshot({
+  view: "month", date, range, events: allEvents, timeZone: "Europe/Berlin",
+});
+const ids = new Set(snapshot.shownIds);
+<Calendar
+  view="month" date={date} range={range} timeZone="Europe/Berlin"
+  events={allEvents.filter((event) => ids.has(event.id))}
+  omittedByDay={snapshot.omittedByDay}
+  loadDay={loadFullDay}
+/>;
+```
+
+The planner keeps every entry that can appear in an initial month cell from
+one row up to `MONTH_MAX_LANES` (16), including the overflow lane. Hiding a high spanning
+bar in a shorter cell can reveal singles that the tallest cell hides, so
+planning only the tallest cell would change its overflow count. Time views
+keep `CALENDAR_TIME_MAX_LANES` (2) overlapping bands and count the rest.
+Shorter month cells choose their entries and counts from the same snapshot.
+
+Time planning requires `dayHours` and keeps the spans and markers alongside the capped bands. Its per-day
+omitted count appears beside the date; any supplied timed overlaps retain
+their own overflow buttons. The planner reads no viewport, current clock,
+Solid state, or DOM. Without `range`, it plans the month, week, or day of
+`date`; with `range`, it plans that range, including the month’s padding days.
+Supply the full set of overlapping events for that range. The constants are
+also public for callers that need to describe the limits; neither is a daily
+event limit.
 
 The day and week views mark their own scroller with `k2b-detail-trail`, so
 applications add nothing beside an
@@ -674,6 +713,32 @@ type CalendarEventTimeChange = {
 
 ```
 
+### Calendar lane limits
+
+```ts
+const MONTH_MAX_LANES = 16;
+const CALENDAR_TIME_MAX_LANES = 2;
+```
+
+Import these alongside `Calendar` and `planCalendarSnapshot` from `@k2b/ui`.
+
+### Snapshot planner
+
+```ts
+type CalendarSnapshotOptions = {
+  events: readonly CalendarEvent[];
+  date: Date | string;
+  dateConfig?: DateContext;
+  timeZone?: string;
+  firstDayOfWeek?: 0 | 1;
+  range?: CalendarRange;
+} & ({ view: "month" } | { view: "week" | "day"; dayHours: readonly [number, number] });
+
+type CalendarSnapshot = { shownIds: string[]; omittedByDay: Record<string, number> };
+
+function planCalendarSnapshot(options: CalendarSnapshotOptions): CalendarSnapshot;
+```
+
 ### Calendar props
 
 ```ts
@@ -687,6 +752,7 @@ type CalendarProps<V extends string = never> = {
   visibleEndHour?: number; allDayMaxHeightRem?: number; hideAllDay?: boolean; selectedDate?: Date | string;
   selectedEventId?: string; dayBadges?: Record<string, CalendarDayBadge>;
   omittedByDay?: Record<string, number>;
+  loadDay?: (dayKey: string, signal: AbortSignal) => Promise<CalendarEvent[]>;
   getViewHref?(view: CalendarView | V): string; getDateHref?(date: Date, view: CalendarView | V): string;
   getEventHref?: (event: CalendarEvent) => string | undefined;
   renderEvent?: (event: CalendarEvent, context: CalendarEventRenderContext) => JSX.Element;
@@ -701,9 +767,7 @@ type CalendarProps<V extends string = never> = {
   onSelectionChange?: (range: CalendarEventTimeChange | null) => void;
   selectionMenu?: (range: CalendarEventTimeChange, controls: CalendarSelectionControls) => readonly DropdownItem[];
   renderQuickCreate?: (range: CalendarEventTimeChange, controls: CalendarQuickCreateControls) => JSX.Element;
-  toolbarActions?: JSX.Element;
-  toolbarContent?: JSX.Element | ((state: { weekLabel: string | null }) => JSX.Element);
-  shortcutsButton?: boolean; onShortcutsReady?: (open: () => Promise<void>) => void;
+  toolbarActions?: JSX.Element; toolbarContent?: JSX.Element;
   commands?: readonly CalendarCommand[]; onCommandsChange?: (commands: readonly CalendarCommand[]) => void;
   controller?: (controller: CalendarController) => void; class?: string;
 };

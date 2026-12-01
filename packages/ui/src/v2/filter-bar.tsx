@@ -276,8 +276,6 @@ export type FilterBarViews = {
 };
 
 export type FilterBarProps<F extends Fields, S extends string, G extends string> = {
-  /** A compact row inside a host toolbar: no outer frame; the phone keeps `end` before an icon-only filter. */
-  variant?: "toolbar";
   /** The declaration from `defineListQuery`, the same one the server parses the address with. */
   query: ListQuery<F, S, G>;
   /** The state the server parsed from the address; the bar is controlled. */
@@ -616,22 +614,18 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     <div
       class="k2-fbar"
       data-k2-part="FilterBar"
-      data-variant={props.variant}
       data-tail={hasTail() ? "" : undefined}
       data-quiet={quiet() ? "" : undefined}
       data-view={props.display?.length ? "" : undefined}
       role="group"
       aria-label={t().filters}
     >
-      <Show when={props.variant !== "toolbar"}>
-        <Button variant="secondary" icon="adjustments-horizontal" onClick={() => openSheet({})}>
-          {t().filterCount}
-          <Show when={fieldCount() > 0}>
-            <span class="k2-fbar-n">{fieldCount()}</span>
-          </Show>
-        </Button>
-      </Show>
-      <Show when={props.variant === "toolbar" && quick()}>{quick()}</Show>
+      <Button variant="secondary" icon="adjustments-horizontal" onClick={() => openSheet({})}>
+        {t().filterCount}
+        <Show when={fieldCount() > 0}>
+          <span class="k2-fbar-n">{fieldCount()}</span>
+        </Show>
+      </Button>
       <div class="k2-fbar-flow" data-slot="statements">
         <For each={shown()}>
           {(key, index) => {
@@ -724,13 +718,11 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
       </Show>
       <Show when={hasTail()}>
         <div class="k2-fbar-tail" data-slot="end" ref={watchTail}>
-          <Show when={props.variant !== "toolbar" && quick()}>{(chip) => <span class="k2-fbar-quick">{chip()}</span>}</Show>
+          <Show when={quick()}>{(chip) => <span class="k2-fbar-quick">{chip()}</span>}</Show>
           <Show when={props.results}>
             <span class="k2-fbar-results">{props.results}</span>
           </Show>
-          <Show when={props.variant === "toolbar"} fallback={tail()}>
-            <span class="k2-fbar-host-end">{tail()}</span>
-          </Show>
+          {tail()}
           <For each={props.display}>
             {(section) => {
               const chosen = () => section.items.find((item) => item.value === section.choice);
@@ -770,14 +762,6 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
             />
           </div>
         )}
-      </Show>
-      <Show when={props.variant === "toolbar"}>
-        <span class="k2-fbar-phone-filter" data-active={fieldCount() > 0 ? "" : undefined}>
-          <Button variant="ghost" icon="filter" label={t().filterCount} onClick={() => openSheet({})} />
-          <Show when={fieldCount() > 0}>
-            <span class="k2-fbar-active" aria-hidden="true" />
-          </Show>
-        </span>
       </Show>
       <Sheet
         open={sheet() !== undefined}
