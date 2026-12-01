@@ -1,5 +1,17 @@
 import { type JSX, Show } from "solid-js";
 
+/** A required question keeps the mockup's red mark beside its readable label. */
+export function PublicQuestion(props: { label: string; required: boolean }) {
+  return (
+    <>
+      {props.label}
+      <Show when={props.required}>
+        <span class="gp-pub-req"> *</span>
+      </Show>
+    </>
+  );
+}
+
 /*
  * The drawing of the public form's reading column (mockup `p-pubform`, ported in `styles/public.port.css`): where its
  * head, fields, sections and foot stand. It stands in the Canvas of the public form page, inside `.gp-pub`; every

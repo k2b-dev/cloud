@@ -209,6 +209,22 @@ describe("the public pages of Grids on v2", () => {
             expect((await measureV2Layout(tab, { root: "[data-k2-workspace]" })).problems).toEqual([]);
           }
           expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(view.width);
+          if (name === "form") {
+            const required = tab.getByRole("textbox", { name: "Name *", exact: true });
+            expect(await required.getAttribute("required")).not.toBeNull();
+            const label = tab.locator('[data-grids-form-field="F1"] .gp-pub-req');
+            expect(await label.textContent()).toBe(" *");
+            expect(
+              await label.evaluate((mark) => {
+                const reference = document.createElement("span");
+                reference.style.color = "var(--k2-bad)";
+                mark.append(reference);
+                const matches = getComputedStyle(mark).color === getComputedStyle(reference).color;
+                reference.remove();
+                return matches;
+              }),
+            ).toBe(true);
+          }
           // a link that no longer works offers no download and no form
           if (name.endsWith("-gone")) expect(await tab.locator("a[href*='/download'], form").count()).toBe(0);
           expect(errors).toEqual([]);

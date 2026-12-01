@@ -9,7 +9,7 @@ import { formFieldError } from "./form-input-validation";
 import type { InlineCreateDraft, InlineCreateState } from "./form-submit-payload";
 import { gridsFormMessages } from "./messages";
 import { displayNumberInput, normalizeNumberInput } from "./number-input";
-import { PublicFieldCell, PublicFieldDeed, PublicFieldGrid, PublicFormLine, PublicInlineRecord } from "./public-form-parts";
+import { PublicFieldCell, PublicFieldDeed, PublicFieldGrid, PublicFormLine, PublicInlineRecord, PublicQuestion } from "./public-form-parts";
 
 type Props = {
   field: Pick<FrontendField, "id" | "name" | "type" | "config" | "required">;
@@ -58,13 +58,14 @@ export function PublicFormField(props: Props): JSX.Element {
   // the star of the mockup (k2b-ui gap: `Field required` shows no mark; it marks the optional fields instead)
   // k2b-ui gap: a long Field label stays on one line on the phone; keep its full accessible label on the shared control.
   const question = () => (required() ? `${label()} *` : label());
+  const markedQuestion = () => <PublicQuestion label={label()} required={required()} />;
   const hint = () => props.entry.helpText || undefined;
   const config = () => props.field.config as Record<string, unknown>;
   const zone = () => props.dateConfig?.timeZone ?? "UTC";
 
   // the control is made inside its Field, so it takes the Field's ids (label, hint, error) from its context
   const field = (control: () => JSX.Element, extra: { optional?: string; name?: string } = {}) => (
-    <Field label={question()} name={extra.name} hint={hint()} error={props.error} required={required()} optional={extra.optional}>
+    <Field label={markedQuestion()} name={extra.name} hint={hint()} error={props.error} required={required()} optional={extra.optional}>
       {control()}
     </Field>
   );
@@ -142,7 +143,12 @@ export function PublicFormField(props: Props): JSX.Element {
     case "boolean":
       return (
         <>
-          <Check label={question()} description={hint()} checked={props.value === true} onChange={(checked) => props.onChange(checked)} />
+          <Check
+            label={markedQuestion()}
+            description={hint()}
+            checked={props.value === true}
+            onChange={(checked) => props.onChange(checked)}
+          />
           <Show when={props.error}>{(message) => <PublicFormLine tone="bad">{message()}</PublicFormLine>}</Show>
         </>
       );
@@ -208,7 +214,7 @@ export function PublicFormField(props: Props): JSX.Element {
       ));
     }
     case "relation":
-      return <RelationField {...props} question={question()} hint={hint()} required={required()} />;
+      return <RelationField {...props} question={question()} label={label()} hint={hint()} required={required()} />;
     case "object_list":
     case "resource":
     case "principal":
@@ -223,7 +229,7 @@ export function PublicFormField(props: Props): JSX.Element {
  * A linked record: looked up while the person types (through the form's own lookup where its relation is filtered),
  * one or several; with inline create, a new record made together with the form.
  */
-function RelationField(props: Props & { question: string; hint?: string; required: boolean }) {
+function RelationField(props: Props & { question: string; label: string; hint?: string; required: boolean }) {
   const locale = useLocale();
   const t = () => gridsFormMessages.resolve([locale()]).t;
   const target = () => (props.field.config as { targetTableId?: unknown }).targetTableId;
@@ -249,7 +255,7 @@ function RelationField(props: Props & { question: string; hint?: string; require
     <Show
       when={typeof target() === "string" && (target() as string)}
       fallback={
-        <Field label={props.question} hint={t().relationMissingTarget}>
+        <Field label={<PublicQuestion label={props.label} required={props.required} />} hint={t().relationMissingTarget}>
           <Input value="" disabled />
         </Field>
       }
@@ -257,7 +263,12 @@ function RelationField(props: Props & { question: string; hint?: string; require
       {(tableId) => (
         <>
           <Show when={showLookup()}>
-            <Field label={props.question} hint={props.hint} error={props.error} required={props.required}>
+            <Field
+              label={<PublicQuestion label={props.label} required={props.required} />}
+              hint={props.hint}
+              error={props.error}
+              required={props.required}
+            >
               <Lookup
                 label={props.question}
                 value={picked()}
