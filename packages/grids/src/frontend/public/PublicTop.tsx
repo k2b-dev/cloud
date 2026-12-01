@@ -7,7 +7,6 @@ export type PublicOrg = { name: string; logo?: string };
 /**
  * The top of a page a visitor opens without an account: the installation's sign and name, no app bar and no
  * navigation (mockup `p-pubdoc`, `p-pubform`). `note` adds how it reached them, such as "· geteilt über Cloud".
- * k2b-ui gap: the shared Bar clips a long installation name without an ellipsis on a narrow screen.
  */
 export function PublicTop(props: { org: PublicOrg; note?: string }) {
   return (
@@ -15,7 +14,9 @@ export function PublicTop(props: { org: PublicOrg; note?: string }) {
       start={
         <Inline>
           <Mark icon="cloud" image={props.org.logo} />
-          <Text weight="medium">{props.org.name}</Text>
+          <Text weight="medium" title={props.org.name}>
+            {props.org.name}
+          </Text>
           <Show when={props.note}>{(note) => <Text muted>{note()}</Text>}</Show>
         </Inline>
       }

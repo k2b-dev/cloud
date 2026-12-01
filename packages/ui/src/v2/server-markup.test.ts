@@ -12,9 +12,9 @@ const root = mkdtempSync(resolve(tmpdir(), "k2-v2-server-markup-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { Pane, Tiles, Workspace } = await import("./layout");
-const { Check, Field, Input, Select } = await import("./controls");
+const { Check, Choice, Field, Input, Select } = await import("./controls");
 const { List, Row, Table, Text } = await import("./content");
-const { CodeFigure, Tabs } = await import("./components");
+const { CodeFigure, Nav, Tabs } = await import("./components");
 const { readWidthCookie, retainedWidth } = await import("./width-cookie");
 const { Button } = await import("./button");
 const { Empty } = await import("./states");
@@ -23,6 +23,31 @@ const { Section } = await import("./structure");
 const { SectionLevel } = await import("./section-level");
 const { Reactions } = await import("./reactions");
 const { checkReactionMessages } = await import("./reaction-messages");
+const { Demo: FieldOverflowDemo, MarkedLabel, longLabel } = await import("../../test/v2-field-overflow.demo");
+
+test("Nav sends hints as descriptions on places and closed folds with unique ids", () => {
+  const markup = renderToString(() =>
+    createComponent(Nav, {
+      title: "Mail",
+      icon: "mail",
+      groups: [
+        {
+          items: [
+            { label: "Inbox", spokenLabel: "Inbox for all mailboxes", hint: "New messages", icon: "inbox", href: "#inbox" },
+            { label: "More", hint: "Archived messages", items: [{ label: "Archive", icon: "archive", href: "#archive" }] },
+          ],
+        },
+      ],
+    }),
+  );
+  const ids = [...markup.matchAll(/aria-describedby="([^"]+)"/g)].map((match) => match[1]);
+  expect(ids).toHaveLength(2);
+  expect(new Set(ids).size).toBe(2);
+  for (const [index, hint] of ["New messages", "Archived messages"].entries())
+    expect(markup).toContain(`id="${ids[index]}" aria-hidden="true">${hint}</span>`);
+  expect(markup).toContain('aria-expanded="false"');
+  expect(markup).toContain('aria-label="Inbox for all mailboxes"');
+});
 
 test("persistent panes keep their own slots across conditional siblings", () => {
   const render = (optional: boolean, lastIndex?: number) =>
@@ -813,4 +838,49 @@ test("a detail with phone sheet sends its marks on the server, and its way back 
   );
   expect(page).not.toContain("data-phone");
   expect(page).toContain('data-k2-part="Back"');
+});
+
+test("inline required marks and string field labels send plain hints and complete label associations", () => {
+  const markup = renderToString(() => createComponent(FieldOverflowDemo, {}));
+  expect(markup).not.toContain("[object Object]");
+  const labels = [...markup.matchAll(/<label class="k2-field-label" id="([^"]+)" for="([^"]+)" title="([^"]+)">([\s\S]*?)<\/label>/g)];
+  const marked = labels.filter((label) => label[4]?.includes(" *</span>"));
+  expect(marked.length).toBe(2);
+  for (const label of marked) {
+    expect(label[3]).toBe(longLabel);
+    expect(label[4]).toContain(longLabel);
+    expect(markup).toMatch(new RegExp(`<input[^>]*id="${label[2]}"`));
+  }
+  expect(labels.some((label) => label[3] === longLabel && !label[4]?.includes(" *</span>"))).toBe(true);
+});
+
+test("inline labels name select triggers and choice groups by their rendered label", () => {
+  for (const grouped of [false, true]) {
+    for (const explicit of [false, true]) {
+      let renders = 0;
+      const markup = renderToString(() =>
+        createComponent(Field, {
+          get label() {
+            renders++;
+            return createComponent(MarkedLabel, {});
+          },
+          labelText: explicit ? longLabel : undefined,
+          get children() {
+            return grouped
+              ? createComponent(Choice, { name: "answer", options: ["Yes", "No"] })
+              : createComponent(Select, { options: ["Yes", "No"] });
+          },
+        }),
+      );
+      expect(renders).toBe(1);
+      const label = /<span class="k2-field-label" id="([^"]+)"/.exec(markup)?.[1];
+      expect(label).toBeDefined();
+      expect(markup).toContain(`aria-labelledby="${label}"`);
+      expect(markup).toContain(longLabel);
+      expect(markup).toContain(" *</span>");
+      expect(markup).not.toContain("[object Object]");
+      if (explicit) expect(markup).toContain(`title="${longLabel}"`);
+      else expect(markup).not.toContain("title=");
+    }
+  }
 });

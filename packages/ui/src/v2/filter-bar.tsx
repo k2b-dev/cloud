@@ -1009,7 +1009,9 @@ const Editor = (props: EditorProps) => {
     <div class="k2-fed" data-k2-part="FilterEditor">
       <Show when={!props.bare}>
         <div class="k2-fed-h">
-          <span class="k2-fed-t">{props.definition.label}</span>
+          <span class="k2-fed-t" title={props.definition.label}>
+            {props.definition.label}
+          </span>
           <Show when={saysIs(props.definition)}>
             <span class="k2-fed-op">{props.definition.op ?? t().is}</span>
           </Show>
