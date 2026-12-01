@@ -190,8 +190,23 @@ describe("Grids v2 base directory", () => {
     expect(await notes(first.backup!)).toEqual(["weg"]);
     await expect((await host.open(`${id}:backup:v${removeNote.version + 1}`)).query("SELECT 1")).rejects.toThrow();
 
-    // The change that goes through replaces the backup: the new one holds "neu", the one before is gone.
-    const second = await apply(base, removeNote);
+    // A change whose reply gets lost after the commit is done: it keeps its new backup, the one before goes.
+    const lostReply = await GridsBase.open(
+      {
+        name: real.name,
+        query: (sql, params) => real.query(sql, params),
+        exportFile: () => real.exportFile(),
+        duplicate: (target) => real.duplicate(target),
+        removeCopy: (name) => real.removeCopy!(name),
+        transaction: async (statements) => {
+          const results = await real.transaction(statements);
+          if (statements.some((s) => s.sql.includes("INSERT INTO grids_migrations"))) throw new GridsDbError("reply lost", "unavailable");
+          return results;
+        },
+      },
+      frozenClock(),
+    );
+    const second = await apply(lostReply, removeNote);
     expect(await notes(second.backup!)).toEqual(["neu"]);
     await expect((await host.open(first.backup!)).query("SELECT 1")).rejects.toThrow();
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
@@ -246,6 +261,12 @@ describe("Grids v2 base directory", () => {
       });
       expect(late.ok ? 200 : late.error.status).toBe(403);
       expect((await listBaseAccess(base.data.id)).some((entry) => entry.principal.type === "authenticated")).toBe(false);
+      // Nor does an expired account create a base: no row, no namespace, no grant.
+      const rows = async () => (await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM grids.v2_bases`)[0]!.n;
+      const before = await rows();
+      const stale = await createBase({ name: "Nach Ablauf" }, ben.caller);
+      expect(stale.ok ? 200 : stale.error.status).toBe(403);
+      expect(await rows()).toBe(before);
     } finally {
       await sql`UPDATE auth.users SET account_expires = NULL WHERE id = ${ben.user.id}::uuid`;
     }

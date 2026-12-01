@@ -199,6 +199,41 @@ export function schemaChangeSuite(host: Host) {
       expect((await base.get("price", 1))!.amount).toBe(1234);
     });
 
+    test("money keeps its currency, also in a list column; a removed list column takes a backup and respects finalised lists", async () => {
+      const base = await GridsBase.create(host, `sc${n++}`, invoicesSchema, frozenClock());
+      const customer = await base.insert(anna, "customer", { name: "Mia" });
+      const id = await base.insert(anna, "invoice", {
+        customer_id: customer,
+        issue_date: "2026-11-30",
+        kind: "invoice",
+        lines: sampleLines,
+      });
+      const invoice = base.schema.tables.find((t) => t.name === "invoice")!;
+      const swap = (fields: Field[]) => ({
+        ...base.schema,
+        tables: base.schema.tables.map((t) => (t.name === "invoice" ? { ...invoice, fields } : t)),
+      });
+      const money = invoice.fields.find((f) => f.type === "money" && !("formula" in f && f.formula))!;
+      const inUsd = invoice.fields.map((f) => (f === money ? { ...money, currency: "USD" } : f));
+      expect(await code(applySchema(base, anna, swap(inUsd), { expectVersion: base.schema.version, backupName: "usd" }))).toBe("schema");
+      const lines = invoice.fields.find((f) => f.type === "list")!;
+      if (lines.type !== "list") throw new Error("invoice lines");
+      const moneyColumn = lines.fields.find((x) => x.type === "money")!;
+      const columnInUsd = invoice.fields.map((f) =>
+        f === lines ? { ...lines, fields: lines.fields.map((x) => (x === moneyColumn ? { ...moneyColumn, currency: "USD" } : x)) } : f,
+      );
+      expect(await code(applySchema(base, anna, swap(columnInUsd), { expectVersion: base.schema.version, backupName: "usd2" }))).toBe(
+        "schema",
+      );
+      // A column nothing computes from goes with a backup; once a list is finalised, it is blocked.
+      const spare = lines.fields.find((x) => x.name === "vat_rate")!;
+      const without = invoice.fields.map((f) => (f === lines ? { ...lines, fields: lines.fields.filter((x) => x !== spare) } : f));
+      const preview = await previewSchema(base, swap(without));
+      expect(preview.destructive).toBe(true);
+      await base.finalise(ben, "invoice", id, { vat_total: 4055, gross_total: 25787, pdf: "file:a", einvoice: "file:b" });
+      expect((await previewSchema(base, swap(without))).blocked[0]).toMatchObject({ table: "invoice", field: lines.name });
+    });
+
     test("an empty table that finalises can be removed; its running number goes with it", async () => {
       const receipts: Table = {
         name: "receipt",
