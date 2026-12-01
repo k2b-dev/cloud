@@ -490,9 +490,10 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     }
   }, 60_000);
 
-  test("quick create uses v2 controls, stays in the viewport, and returns focus on Escape", async () => {
-    mkdirSync(shots, { recursive: true });
-    for (const view of [desktop, phone]) {
+  test.each([desktop, phone])(
+    "quick create uses v2 controls, stays in the viewport, and returns focus on Escape at %j",
+    async (view) => {
+      mkdirSync(shots, { recursive: true });
       const page = await open(view, { href: `${hrefOf(TODAY)}&tpl=1` });
       try {
         const trigger = page.locator(".k2b-calendar-days__day[data-today] .k2b-calendar-gap__button").filter({ hasText: "1 Std. 15 frei" });
@@ -541,8 +542,9 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       } finally {
         await page.context().close();
       }
-    }
-  }, 60_000);
+    },
+    60_000,
+  );
 
   test("show the days down the page from 06:00, with the night of the day before folded and empty days merged", async () => {
     mkdirSync(shots, { recursive: true });
