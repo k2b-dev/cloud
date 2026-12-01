@@ -32,7 +32,7 @@ describe("Tabelle", () => {
     const { context, tab, errors } = await openV2(wide, ALLE);
     try {
       await tab.getByRole("button", { name: "Rechnung", exact: true }).click();
-      await tab.getByText("Diese Vorschau zeigt Beispieldaten. Datensätze und Ansichten lassen sich hier noch nicht anlegen.").waitFor();
+      await tab.getByText("In dieser Vorschau mit Beispieldaten lassen sich noch keine Datensätze oder Ansichten anlegen.").waitFor();
       expect(new URL(tab.url()).pathname).toBe("/app/grids/v2/werkstatt/rechnungen");
       await tab.getByRole("button", { name: "Neue Ansicht", exact: true }).click();
       expect(new URL(tab.url()).searchParams.has("neue-ansicht")).toBe(false);
