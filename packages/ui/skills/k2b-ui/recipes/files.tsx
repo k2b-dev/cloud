@@ -8,7 +8,6 @@ import {
   FilterBar,
   Icon,
   ListOrder,
-  Menu,
   Nav,
   NavQuota,
   Pane,
@@ -244,6 +243,14 @@ export default function Folder(props: Props) {
     <Workspace
       sidebar={
         <Nav
+          primary={{
+            label: "Neu",
+            icon: "plus",
+            items: [
+              { label: "Hochladen", icon: "upload" },
+              { label: "Neuer Ordner", icon: "folder-plus" },
+            ],
+          }}
           title="Dateien"
           icon="folders"
           groups={[
@@ -278,20 +285,10 @@ export default function Folder(props: Props) {
               items={[{ label: "Werkstatt", href: "#werkstatt" }, { label: "Projekte", href: "#projekte" }, { label: "Küche Lindqvist" }]}
             />
           }
-          // the end of the head: the search as its symbol, and ONE way to create: "+" with the ways to make something
+          // the end of the head: the search in this folder as its symbol; creating stands as the Nav's "+" (Nav primary)
           end={
             <>
               <Button icon="search" label="In diesem Ordner suchen" />
-              <Menu
-                variant="primary"
-                floats
-                icon="plus"
-                label="Neu"
-                items={[
-                  { label: "Hochladen", icon: "upload" },
-                  { label: "Neuer Ordner", icon: "folder-plus" },
-                ]}
-              />
             </>
           }
         />
