@@ -10,7 +10,10 @@ type ConnectionConfig = { url: string; token: string; allowedTargets: string[] }
 export type RsqlBudgets = { statementMs: number; resultBytes: number; exportMs: number };
 export type RsqlRequestOptions = { signal?: AbortSignal };
 
-/** Distinguish idempotent provisioning from temporary namespace contention and timeouts. */
+/**
+ * Classify namespace lifecycle results (create, duplicate, import, delete).
+ * This is not a query retry policy: a query timeout can need a cheaper query or a larger budget.
+ */
 export function rsqlFailure(result: RsqlResult<unknown>): "exists" | "retryable" | null {
   if (result.ok) return null;
   const { error, message } = result.error;

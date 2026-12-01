@@ -54,14 +54,18 @@ placement. Repeated access to a cached placement performs no Postgres statements
 
 `database()` resolves placement without creating a database. `create()` commits
 placement before contacting RSQL, so retry after a lost response addresses the
-same database. Use `rsqlFailure(result)` to distinguish an existing database
+same database. For namespace lifecycle operations (create, duplicate, import
+and delete), use `rsqlFailure(result)` to distinguish an existing database
 (`"exists"`) from temporary contention or timeouts (`"retryable"`); success and
 other failures return `null`. Only 409 with `error: "conflict"` and message
 `"namespace already exists"` means the database already exists. A 409 alone
-does not prove successful provisioning. Retry namespace reservations,
-`database_busy` and `sql_timeout` failures shortly afterward. If an import's
+does not prove successful provisioning. For these lifecycle operations, retry
+namespace reservations, `database_busy` and `sql_timeout` failures shortly afterward. If an import's
 target was recreated during upload, retry the upload. A timeout can leave a
 write's outcome unknown; check that outcome before retrying the write.
+This classifier is not a query retry policy. A query that exceeds its deadline
+can need a cheaper query or a larger configured budget; repeating it unchanged
+does not resolve that limit.
 Use `configure(bytes, timeoutMs)` to enforce the current quota before execution.
 Quotas must be positive safe integers. Query timeouts must fit the connection's
 statement deadline. Namespaces use WAL, foreign keys and a busy timeout of at
