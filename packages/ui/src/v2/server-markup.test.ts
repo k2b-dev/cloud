@@ -538,6 +538,12 @@ test("a button with a person draws the avatar it was given in place of its symbo
   expect(markup).not.toContain("ti-user");
 });
 
+test("a field that takes the focus says so in the server's markup, so the first page already has it there", () => {
+  const markup = renderToString(() => createComponent(Input, { autofocus: true, value: "" }));
+  expect(markup).toMatch(/<input[^>]* autofocus[ >=]/);
+  expect(renderToString(() => createComponent(Input, { value: "" }))).not.toContain("autofocus");
+});
+
 test("a section heads itself one level below the page's h1, one below a dialog's title, or at the level it is given", () => {
   const heading = (markup: string) => /<(h[23])\b[^>]*>Termine</.exec(markup)?.[1];
   expect(heading(renderToString(() => createComponent(Section, { title: "Termine" })))).toBe("h2");
