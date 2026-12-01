@@ -24,10 +24,10 @@ Eine ganztägige Fälligkeit wird erst am Folgetag in deiner Zeitzone überfäll
 
 ## Mit einer Vorlage beginnen {icon="template"}
 
-Jedes **+** öffnet dasselbe Menü: oben im Kopf, der runde Knopf auf dem Telefon, **+ Aufgabe** unter einer Spalte, **Neue Aufgabe** in einer leeren Liste und **Neuer Termin** im Kalender. Oben steht **Leere Aufgabe** oder **Leerer Termin**, darunter stehen die Vorlagen mit Symbol und einer kurzen Zeile, was sie vorschlagen. Am Ende steht **Vorlage erstellen …**.
+Öffne das **Space-Menü** oder **+** im Kopf einer Board-Spalte, um eine Vorlage zu wählen. Oben steht **Leere Aufgabe** oder **Leerer Termin**, darunter stehen die Vorlagen mit Symbol und einer kurzen Zeile, was sie vorschlagen. Am Ende steht **Vorlage erstellen …**.
 
-- Drücke Enter auf **+**, dann noch einmal Enter. So legst du einen leeren Eintrag an. Die Taste N legt eine leere Aufgabe direkt an, im Kalender einen leeren Termin.
-- Ab acht Vorlagen hat das Menü ein Suchfeld. Passt keine Vorlage, legt Enter einen leeren Eintrag mit dem eingegebenen Text als Titel an.
+- **Neue Aufgabe** oder **Neuer Termin** in der Seitenleiste und der runde Knopf auf dem Telefon öffnen direkt einen leeren Eintrag. Die Taste N legt eine leere Aufgabe direkt an, im Kalender einen leeren Termin.
+- Das Space-Menü zeigt die Vorlagen ohne Suchfeld. In der mobilen App hat das Menü ab acht Vorlagen ein Suchfeld. Passt dort keine Vorlage, legt Enter eine leere Aufgabe mit dem eingegebenen Text als Titel an.
 - Eine Vorlage im Menü öffnet den Dialog mit dieser Vorlage. Die Zeile **Vorlage** im Dialog wechselt sie. Eine Aufgabe aus **+ Aufgabe** einer Spalte kommt in diese Spalte.
 - Im Kalender bietet das Schnellanlegen **Vorlage**. Die gewählte Zeit bleibt, die Vorlage füllt den Rest. Das Menü eines Tages zeigt die Vorlagen auch.
 
