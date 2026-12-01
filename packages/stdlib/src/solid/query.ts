@@ -589,7 +589,6 @@ const createInfinite = <TSource, TPage, TCursor, TInvalidation = void>(
     }
 
     const sourceGeneration = kernel.sourceGeneration();
-    if (!kernel.beginExternal(sourceGeneration)) return Promise.resolve();
     const source = kernel.currentSource();
     const cursor = snapshot.data.nextCursor;
     const controller = new AbortController();
@@ -635,11 +634,22 @@ const createInfinite = <TSource, TPage, TCursor, TInvalidation = void>(
       );
     };
 
-    // Start the page load even if a computation reading loadingMore() throws.
+    // Clearing the error and setting loadingMore() is one step, and the request is active before either, so a
+    // computation that reacts to the cleared error sees this load and joins it instead of starting another.
+    // Start the page load even if such a computation throws.
+    let started = false;
     try {
-      setLoadingMore(true);
+      batch(() => {
+        started = kernel.beginExternal(sourceGeneration);
+        if (started) setLoadingMore(true);
+      });
     } finally {
-      void run();
+      if (started) {
+        void run();
+      } else if (activeLoadMore === request) {
+        activeLoadMore = null;
+        resolve();
+      }
     }
 
     return promise;
