@@ -51,6 +51,8 @@ The one dialog: 480 px in the middle of the window (720 px with `wide`, for a li
 
 <Props of="ConfirmOptions" />
 
+A question opened from a native popover keeps that popover and its draft open; answering or Escape returns focus to the control inside it, and a second Escape closes the popover.
+
 ### Toast
 
 `const toast = useToast()` in the component, then `toast("„Regal Archiv“ gelöscht", { undo })`. One sentence for five seconds; `undo` adds "Rückgängig", `retry` adds "Erneut versuchen" for a deed that failed, `status` adds a sign, and `bad` is announced at once. `action` offers a deed in words of its own (`{ label: "Anzeigen", onClick }`) or a link to what the deed made (`{ label: "Zum Ziel", href }` after a move to another space). The link is a real link, so it opens in a new tab and shows its address. Pressing either closes the toast. A toast has one button: `retry` comes first, then `undo`, then `action`.

@@ -1193,10 +1193,10 @@ For a button whose only deed is its menu, use `Menu` with words or an
   press outside does nothing. Call it from a menu entry with `void`, so the
   menu closes while it asks. Opened while a modal `<dialog>` is open (a v1
   settings dialog), it stands inside that dialog, where it takes input.
+  From a native popover, it preserves the draft and returns focus there; Escape closes only the question.
 - `overlayParent()`: where an overlay that brings its own host mounts, such as
-  a dialog opened from code: the topmost open modal `<dialog>`, else `<body>`.
-  Everything outside a modal dialog is inert, so a host elsewhere takes no
-  input.
+  a dialog opened from code: the focused control's nearest open auto or hint popover within the current native modal, otherwise that modal, else `<body>`; temporary manual popovers such as menus are skipped.
+  Nesting keeps a native auto popover's draft open; staying inside the native modal keeps the overlay interactive.
 
 - `Menu`: `items`, the button's look like `Button` (`label`, `icon`,
   `variant`, `disabled`; children are the words). Without words it is the
