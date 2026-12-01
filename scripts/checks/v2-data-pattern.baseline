@@ -19,14 +19,7 @@ packages/core/src/pages/app-approval/Pairing.tsx | 1
 packages/core/src/pages/app-approval/RevokeDevice.tsx | 1
 packages/core/src/pages/auth/AppLoginForm.island.tsx | 2
 packages/core/src/pages/auth/ConsentForm.island.tsx | 1
-packages/core/src/pages/me/ApiKeysSection.tsx | 1
-packages/core/src/pages/me/AppDevicesSection.tsx | 2
-packages/core/src/pages/me/NotificationPreferencesSections.tsx | 1
-packages/core/src/pages/me/PasskeysSection.tsx | 2
-packages/core/src/pages/me/QuietTimeSection.tsx | 1
-packages/core/src/pages/me/SignInSection.tsx | 1
-packages/core/src/pages/me/freeipa-request.tsx | 1
-packages/core/src/pages/me/profile-actions.tsx | 2
+packages/core/src/pages/me/PasskeysSection.tsx | 1
 packages/dashboard/src/frontend/dashboard-home.tsx | 1
 packages/filesv2/src/frontend/PublicInbox.port.island.tsx | 1
 packages/filesv2/src/frontend/PublicShare.port.island.tsx | 2

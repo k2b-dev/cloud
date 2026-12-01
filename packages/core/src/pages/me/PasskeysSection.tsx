@@ -1,9 +1,10 @@
 import { apiClient } from "@k2b/cloud/clients/core";
 import type { WebAuthnPasskey } from "@k2b/cloud/contracts";
 import { dates } from "@k2b/stdlib";
+import { mutation, query } from "@k2b/stdlib/solid";
 import { Button, confirm, Dialog, Empty, Field, Input, Notice, Row, Section, useLocale } from "@k2b/ui/v2";
 import { browserSupportsWebAuthn, startRegistration } from "@simplewebauthn/browser";
-import { createSignal, For, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, onMount, Show } from "solid-js";
 import { useAccountMessages } from "./AccountWorkspace";
 import { confirmIdentity, SignInNeededError, takeReturnIntent, throwIfSignInNeeded } from "./confirm-identity";
 import { ACCOUNT_KINDS, transportWords } from "./kinds";
@@ -34,7 +35,7 @@ export default function PasskeysSection(props: {
   const [tried, setTried] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-  const [deleting, setDeleting] = createSignal(false);
+  const deleting = () => removeMutation.loading();
   // A deletion that failed stays a fact at the section (the passkey is still active), not a passing toast.
   const [deleteError, setDeleteError] = createSignal<string | null>(null);
   const base = new Date(props.now);
@@ -92,15 +93,22 @@ export default function PasskeysSection(props: {
   });
 
   /** Reloads the list from the server; keeps the current list when the reload itself fails. */
-  const reload = async (): Promise<boolean> => {
-    try {
-      const res = await apiClient.me.passkeys.$get();
-      if (!res.ok) return false;
-      setPasskeys((await res.json()).items);
-      return true;
-    } catch {
-      return false;
-    }
+  const snapshot = query.create({
+    source: () => true,
+    initial: { source: true, data: props.initialPasskeys },
+    load: async (_, { abortSignal }) => {
+      const response = await apiClient.me.passkeys.$get(undefined, { init: { signal: abortSignal } });
+      if (!response.ok) throw new Error(t().passkeyDeleteFailed);
+      return (await response.json()).items;
+    },
+  });
+  createEffect(() => {
+    const items = snapshot.data();
+    if (items) setPasskeys(items);
+  });
+  const reload = async () => {
+    await snapshot.refresh();
+    return snapshot.error() === null;
   };
   const dropLocally = (id: string) => setPasskeys(passkeys().filter((passkey) => passkey.id !== id));
   const deleteFailure = (status: number): string => {
@@ -109,38 +117,43 @@ export default function PasskeysSection(props: {
     if (status === 404) return t().passkeyDeleteNotFound;
     return t().passkeyDeleteFailed;
   };
-  const remove = async (passkey: WebAuthnPasskey) => {
-    const agreed = await confirm({
-      title: t().deletePasskey,
-      description: t().deletePasskeyConfirm({ name: passkey.name }),
-      confirm: t().delete,
-      cancel: t().cancel,
-    });
-    if (!agreed || deleting()) return;
-    setDeleting(true);
-    setDeleteError(null);
-    try {
-      const res = await apiClient.me.passkeys[":id"].$delete({ param: { id: passkey.id } }).catch(() => null);
-      if (!res) {
-        // No response: the deletion may or may not have happened, so show the server's state.
-        await reload();
-        throw new Error(t().passkeyDeleteUnconfirmed);
+  const removeMutation = mutation.create({
+    mutation: async ([passkey]: [passkey: WebAuthnPasskey], { abortSignal }) => {
+      const agreed = await confirm({
+        title: t().deletePasskey,
+        description: t().deletePasskeyConfirm({ name: passkey.name }),
+        confirm: t().delete,
+        cancel: t().cancel,
+      });
+      if (!agreed) return;
+
+      setDeleteError(null);
+      try {
+        const res = await apiClient.me.passkeys[":id"]
+          .$delete({ param: { id: passkey.id } }, { init: { signal: abortSignal } })
+          .catch(() => null);
+        if (!res) {
+          // No response: the deletion may or may not have happened, so show the server's state.
+          await reload();
+          throw new Error(t().passkeyDeleteUnconfirmed);
+        }
+        // After a confirmed deletion the server's list is the truth; fall back to the local list offline.
+        if (res.ok) {
+          if (!(await reload())) dropLocally(passkey.id);
+          return;
+        }
+        const code = await safeErrorCode(res);
+        // The delete is owner-scoped, so 404 means this account has no such passkey (any more).
+        if (res.status === 404 && !(await reload())) dropLocally(passkey.id);
+        throw new Error(`${deleteFailure(res.status)} ${t().errorCode({ code })}`);
+      } catch (cause) {
+        if (abortSignal.aborted) throw cause;
+        setDeleteError(cause instanceof Error ? cause.message : t().passkeyDeleteFailed);
+        throw cause;
       }
-      // After a confirmed deletion the server's list is the truth; fall back to the local list offline.
-      if (res.ok) {
-        if (!(await reload())) dropLocally(passkey.id);
-        return;
-      }
-      const code = await safeErrorCode(res);
-      // The delete is owner-scoped, so 404 means this account has no such passkey (any more).
-      if (res.status === 404 && !(await reload())) dropLocally(passkey.id);
-      throw new Error(`${deleteFailure(res.status)} ${t().errorCode({ code })}`);
-    } catch (cause) {
-      setDeleteError(cause instanceof Error ? cause.message : t().passkeyDeleteFailed);
-    } finally {
-      setDeleting(false);
-    }
-  };
+    },
+  });
+  const remove = async (passkey: WebAuthnPasskey) => removeMutation.mutate([passkey]);
 
   const line = (passkey: WebAuthnPasskey) =>
     [
@@ -177,7 +190,9 @@ export default function PasskeysSection(props: {
                     icon="trash"
                     label={t().deleteNamedPasskey({ name: passkey.name })}
                     disabled={deleting()}
-                    onClick={() => void remove(passkey)}
+                    mutation={removeMutation}
+                    failed={false}
+                    action={() => void remove(passkey)}
                   />
                 }
               />
