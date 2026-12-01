@@ -25,6 +25,7 @@ import { useFilePick } from "./behavior/files";
 import { usePopover } from "./behavior/overlays";
 import { useColor, useRange } from "./behavior/pickers";
 import { type ChoiceItem, useCombobox, useSelect } from "./behavior/select";
+import { hourCycleOf, readTime, timeExample } from "./behavior/time-text";
 import { ActionButton, Button } from "./button";
 import { useControlMessages } from "./control-messages";
 import { useDateMessages } from "./date-messages";
@@ -76,7 +77,7 @@ export type FieldProps = {
    * `href` it is a way elsewhere, such as "Passwort vergessen?", and reads as a link, in the link colour.
    */
   action?: Action;
-  /** The one control: `Input`, `Select`, `DateInput`, `Choice`, `Rating`, `TagsInput`, `ImageInput`, `CodeInput`, `Slider` or `ColorInput`. */
+  /** The one control: `Input`, `Select`, `DateInput`, `TimeInput`, `Choice`, `Rating`, `TagsInput`, `ImageInput`, `CodeInput`, `Slider` or `ColorInput`. */
   children: JSX.Element;
 };
 
@@ -113,7 +114,7 @@ export type SettingProps = Omit<FieldProps, "optional" | "required"> & {
 /**
  * One setting of a settings page: its name and a quiet hint on the left, the control beside them in a column of
  * 300 px, so the values stand in one line down the page and are read at a glance. On a narrow column the control
- * goes under the name. The control is the same as in a `Field`: `Input`, `Select`, `DateInput`, `Check` or `Choice`.
+ * goes under the name. The control is the same as in a `Field`: `Input`, `Select`, `DateInput`, `TimeInput`, `Check` or `Choice`.
  */
 export const Setting = (props: SettingProps) => {
   const t = useSettingMessages();
@@ -1471,6 +1472,200 @@ export const DateInput = (props: DateInputProps) => {
   );
 };
 
+export type TimeInputProps = {
+  /** The time of day as "HH:MM" on the 24-hour clock ("09:30"); "" or left out while there is none. */
+  value?: string;
+  /**
+   * A typed time as "HH:MM", or "" when the field was emptied. Typed text applies on Enter or when the field is left;
+   * an arrow key applies at once. Text that is no time marks the field and applies nothing.
+   */
+  onInput?: (value: string) => void;
+  /**
+   * The end of a span of a day, such as opening hours until midnight: "24" or "24:00" is the midnight that ends the
+   * day and applies as "24:00". Without it a time runs from 00:00 to 23:59.
+   */
+  dayEnd?: boolean;
+  /** The minutes the Up and Down keys move the time, on a grid of them; 15 by default. */
+  step?: number;
+  /** A quiet example time while the field is empty, such as "09:00". */
+  placeholder?: string;
+  /** The name a form sends the "HH:MM" value under; the field's name by default. */
+  name?: string;
+  /** A name when the time stands without a Field. */
+  label?: string;
+  disabled?: boolean;
+};
+
+const DAY_MINUTES = 24 * 60;
+const minutesOf = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
+const hhmm = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+/** "24", "24:00", "2400", "24 Uhr": the midnight that ends a day. */
+const dayEndText = /^24(?:\s*[:.h]?\s*0{1,2})?(?:\s*uhr)?$/i;
+
+/**
+ * A time of day: typed as people write it ("9", "930", "9:30", "14 Uhr", "2:30 pm"), shown as the locale writes it
+ * ("09:30", "9:30 AM"), sent as "HH:MM". Up and Down move it by `step` minutes. It has the metrics of `Input`, and the
+ * phone offers digits where the locale's clock needs none of its words.
+ */
+export const TimeInput = (props: TimeInputProps) => {
+  const field = useField();
+  const locale = useLocale();
+  const t = useDateMessages();
+  /** The "HH:MM" a text means, or `undefined` when it is no time. */
+  const keyOf = (text: string): string | undefined => {
+    const typed = text.trim();
+    if (!typed) return undefined;
+    if (props.dayEnd && dayEndText.test(typed)) return "24:00";
+    return readTime(typed, locale());
+  };
+  const shown = (value: string | undefined) => {
+    if (!value || !/^\d{2}:\d{2}$/.test(value)) return value ?? "";
+    if (value === "24:00") return value;
+    const [hour = 0, minute = 0] = value.split(":").map(Number);
+    return new Intl.DateTimeFormat(locale(), {
+      hour: hourCycleOf(locale()) === 12 ? "numeric" : "2-digit",
+      minute: "2-digit",
+      hourCycle: hourCycleOf(locale()) === 12 ? "h12" : "h23",
+      numberingSystem: "latn",
+      timeZone: "UTC",
+    }).format(Date.UTC(2000, 0, 1, hour, minute));
+  };
+  // Without `onInput` the field keeps what was typed itself, so it always shows the time it holds.
+  const [own, setOwn] = createSignal(props.value ?? "");
+  createRenderEffect(() => setOwn(props.value ?? ""));
+  const [text, setText] = createSignal(shown(props.value));
+  createRenderEffect(() => setText(shown(own())));
+  const [unreadable, setUnreadable] = createSignal(false);
+  let input: HTMLInputElement | undefined;
+  const take = (value: string) => {
+    setUnreadable(false);
+    setOwn(value);
+    setText(shown(value));
+    props.onInput?.(value);
+  };
+  const commit = (typed: string) => {
+    if (!typed.trim()) {
+      if (own()) take("");
+      setUnreadable(false);
+      return;
+    }
+    const value = keyOf(typed);
+    if (value === undefined) return setUnreadable(true);
+    if (value !== own()) take(value);
+    else {
+      setUnreadable(false);
+      setText(shown(value));
+    }
+  };
+  /** Up and Down: the next line of the grid of `step` minutes, within the day; the end of the day only with `dayEnd`. */
+  const move = (direction: 1 | -1) => {
+    const from = keyOf(text()) ?? (own() || undefined);
+    if (from === undefined) return;
+    const step = Math.max(1, props.step ?? 15);
+    const minutes = minutesOf(from);
+    const next = direction > 0 ? Math.floor(minutes / step) * step + step : Math.ceil(minutes / step) * step - step;
+    if (next < 0 || next > (props.dayEnd ? DAY_MINUTES : DAY_MINUTES - 1)) return;
+    take(hhmm(next));
+  };
+  const invalid = () => field?.invalid || unreadable();
+  // text that is no time makes the form invalid too, so it never sends the time the field held before
+  createRenderEffect(() => {
+    const message = unreadable() ? t().timeUnreadable({ example: timeExample(locale()) }) : "";
+    input?.setCustomValidity(message);
+  });
+  return (
+    <span
+      class="k2-input"
+      data-k2-part="TimeInput"
+      data-invalid={invalid() ? "" : undefined}
+      data-disabled={props.disabled ? "" : undefined}
+    >
+      <input
+        ref={input}
+        id={field?.control}
+        type="text"
+        // a 24-hour clock needs only digits; a 12-hour one also its "am" and "pm"
+        inputmode={hourCycleOf(locale()) === 12 ? "text" : "numeric"}
+        autocomplete="off"
+        value={text()}
+        placeholder={props.placeholder}
+        disabled={props.disabled}
+        aria-label={field ? undefined : props.label}
+        aria-invalid={invalid() ? "true" : undefined}
+        aria-describedby={field?.described}
+        title={unreadable() ? t().timeUnreadable({ example: timeExample(locale()) }) : undefined}
+        required={field?.required || undefined}
+        onInput={(event) => setText(event.currentTarget.value)}
+        onChange={(event) => commit(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.isComposing) return;
+          if (event.key === "Enter") commit(event.currentTarget.value);
+          if ((event.key === "ArrowUp" || event.key === "ArrowDown") && !event.altKey && !props.disabled) {
+            event.preventDefault();
+            move(event.key === "ArrowUp" ? 1 : -1);
+          }
+        }}
+      />
+      <Show when={props.name ?? field?.name}>{(name) => <input type="hidden" name={name()} value={own()} />}</Show>
+    </span>
+  );
+};
+
+export type DateTimeInputProps = {
+  /** The moment as a wall time "YYYY-MM-DDTHH:MM" ("2026-12-01T09:30"); "" or left out while there is none. */
+  value?: string;
+  /** The day and the time as "YYYY-MM-DDTHH:MM" once both are there, "" while one of them is missing. */
+  onInput?: (value: string) => void;
+  /** The zone that says which day "heute" is in the day's field; "UTC" by default, as for `DateInput`. */
+  timeZone?: string;
+  /** The name a form sends the "YYYY-MM-DDTHH:MM" value under; the field's name by default. */
+  name?: string;
+  /** A name when it stands without a Field. */
+  label?: string;
+};
+
+/**
+ * A moment as a day and a time side by side under one label, such as "Von" of a span: a `DateInput` and a `TimeInput`
+ * that the field's label names as one group ("Tag" and "Uhrzeit" name each part), also side by side on the phone.
+ */
+export const DateTimeInput = (props: DateTimeInputProps) => {
+  const field = useField();
+  field?.group();
+  const t = useDateMessages();
+  const split = (value: string | undefined) => {
+    const [date = "", time = ""] = (value ?? "").split("T");
+    return { date, time: time.slice(0, 5) };
+  };
+  const [parts, setParts] = createSignal(split(props.value));
+  const joined = () => (parts().date && parts().time ? `${parts().date}T${parts().time}` : "");
+  // a value from outside replaces the parts, but not the "" that only says one part is still missing
+  createRenderEffect(() => {
+    const value = props.value ?? "";
+    if (value !== untrack(joined)) setParts(split(value));
+  });
+  const set = (next: { date?: string; time?: string }) => {
+    setParts({ ...parts(), ...next });
+    props.onInput?.(joined());
+  };
+  return (
+    <span
+      class="k2-dtinput"
+      data-k2-part="DateTimeInput"
+      role="group"
+      aria-labelledby={field?.label}
+      aria-label={field ? undefined : props.label}
+      aria-describedby={field?.described}
+    >
+      {/* each part is named by its own word; the field's label names the pair */}
+      <FieldContext.Provider value={undefined}>
+        <DateInput value={parts().date} onInput={(date) => set({ date })} timeZone={props.timeZone} label={t().day} />
+        <TimeInput value={parts().time} onInput={(time) => set({ time })} label={t().time} />
+      </FieldContext.Provider>
+      <Show when={props.name ?? field?.name}>{(name) => <input type="hidden" name={name()} value={joined()} />}</Show>
+    </span>
+  );
+};
+
 export type CheckProps = {
   /** The words beside the box; they say what is turned on. */
   label: JSX.Element;
@@ -1598,7 +1793,15 @@ export const MarkCheck = (
 );
 
 /** An option of a `Choice`: words, or a value with its words and, for a person, their face before the words. */
-export type ChoiceOption = string | { value: string; label: string; person?: Person };
+export type ChoiceOption =
+  | string
+  | {
+      value: string;
+      label: string;
+      person?: Person;
+      /** The short form an `inline` choice shows, such as "Mo"; `label` still names the option ("Montag"). */
+      short?: string;
+    };
 
 export type ChoiceProps = {
   /** The name the choice is sent under in a form. */
@@ -1620,6 +1823,12 @@ export type ChoiceProps = {
   | {
       /** Several options may be chosen: boxes instead of points; the form sends one entry per chosen value. */
       multiple: true;
+      /**
+       * A few short options as one row of chips to press instead of a column of boxes, such as the days of a week:
+       * 36 px high like a field, a chosen one in the accent (tint and edge). The row wraps on a narrow column. Give each option its `short`
+       * form where its words are long.
+       */
+      inline?: boolean;
       /** The chosen values. */
       value?: readonly string[];
       /** Called with all chosen values after each change. */
@@ -1647,6 +1856,8 @@ const ChoiceGroup = (props: ChoiceProps) => {
   const field = useField();
   field?.group();
   const t = useControlMessages();
+  /** A row of chips instead of a column of boxes; only for several to choose. */
+  const inline = () => props.multiple === true && props.inline === true;
   const options = () => props.options.map((option) => (typeof option === "string" ? { value: option, label: option } : option));
   const given = (): readonly string[] => (props.multiple ? (props.value ?? []) : props.value === undefined ? [] : [props.value]);
   // the values the choice started with: a form's reset puts them back (the inputs' default, and what the choice holds)
@@ -1696,44 +1907,70 @@ const ChoiceGroup = (props: ChoiceProps) => {
       aria-labelledby={field?.label}
       aria-describedby={field?.described}
       aria-disabled={props.disabled ? "true" : undefined}
+      data-inline={inline() ? "" : undefined}
     >
       <For each={options()}>
         {(option, index) => {
           const on = () => chosen().includes(option.value);
+          const box = () => (
+            <input
+              class="k2-mark-input"
+              type={props.multiple ? "checkbox" : "radio"}
+              name={props.name}
+              value={option.value}
+              checked={on()}
+              // points: the group is required; boxes: while none is chosen the first one says "choose at least one",
+              // so the form asks for one, and no box sounds mandatory on its own
+              required={(field?.required && !props.multiple) || undefined}
+              ref={(input: HTMLInputElement) => {
+                input.defaultChecked = initial.includes(option.value);
+                // the box that is first now: options that change their order hand the sentence on
+                if (props.multiple)
+                  createRenderEffect(() =>
+                    input.setCustomValidity(index() === 0 && field?.required && chosen().length === 0 ? t().chooseOne : ""),
+                  );
+              }}
+              disabled={props.disabled}
+              onChange={(event) => choose(option.value, event.currentTarget.checked)}
+            />
+          );
           return (
-            <label class="k2-choice" data-disabled={props.disabled ? "" : undefined}>
-              <span class="k2-mark">
-                <input
-                  class="k2-mark-input"
-                  type={props.multiple ? "checkbox" : "radio"}
-                  name={props.name}
-                  value={option.value}
-                  checked={on()}
-                  // points: the group is required; boxes: while none is chosen the first one says "choose at least one",
-                  // so the form asks for one, and no box sounds mandatory on its own
-                  required={(field?.required && !props.multiple) || undefined}
-                  ref={(input: HTMLInputElement) => {
-                    input.defaultChecked = initial.includes(option.value);
-                    // the box that is first now: options that change their order hand the sentence on
-                    if (props.multiple)
-                      createRenderEffect(() =>
-                        input.setCustomValidity(index() === 0 && field?.required && chosen().length === 0 ? t().chooseOne : ""),
-                      );
-                  }}
-                  disabled={props.disabled}
-                  onChange={(event) => choose(option.value, event.currentTarget.checked)}
-                />
-                <Show when={props.multiple} fallback={<span class="k2-radio" data-checked={on() ? "" : undefined} data-k2-mark="" />}>
-                  <span class="k2-check" data-checked={on() ? "" : undefined} data-k2-mark="">
-                    <Show when={on()}>
-                      <Icon name="check" />
+            <Show
+              when={inline()}
+              fallback={
+                // biome-ignore lint/a11y/noLabelWithoutControl: box() renders the input inside the label
+                <label class="k2-choice" data-disabled={props.disabled ? "" : undefined}>
+                  <span class="k2-mark">
+                    {box()}
+                    <Show when={props.multiple} fallback={<span class="k2-radio" data-checked={on() ? "" : undefined} data-k2-mark="" />}>
+                      <span class="k2-check" data-checked={on() ? "" : undefined} data-k2-mark="">
+                        <Show when={on()}>
+                          <Icon name="check" />
+                        </Show>
+                      </span>
                     </Show>
                   </span>
-                </Show>
-              </span>
-              <Show when={"person" in option && option.person}>{(person) => <Avatar {...person()} decorative />}</Show>
-              <span class="k2-choice-text">{option.label}</span>
-            </label>
+                  <Show when={"person" in option && option.person}>{(person) => <Avatar {...person()} decorative />}</Show>
+                  <span class="k2-choice-text">{option.label}</span>
+                </label>
+              }
+            >
+              {/* a chip to press: the box lies over it unseen, so keys, the form and assistive technology keep the box */}
+              {/* biome-ignore lint/a11y/noLabelWithoutControl: box() renders the input inside the label */}
+              <label class="k2-choice-chip" data-disabled={props.disabled ? "" : undefined}>
+                {box()}
+                <span class="k2-chip" data-kind="control" data-pressed={on() ? "" : undefined}>
+                  <Show when={"short" in option && option.short} fallback={option.label}>
+                    {(short) => (
+                      <>
+                        <span aria-hidden="true">{short()}</span>
+                        <span class="k2-hidden-text">{option.label}</span>
+                      </>
+                    )}
+                  </Show>
+                </span>
+              </label>
+            </Show>
           );
         }}
       </For>

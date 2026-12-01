@@ -92,6 +92,8 @@ export {
   type ColorInputProps,
   DateInput,
   type DateInputProps,
+  DateTimeInput,
+  type DateTimeInputProps,
   Field,
   type FieldProps,
   ImageInput,
@@ -110,6 +112,8 @@ export {
   type SliderProps,
   TagsInput,
   type TagsInputProps,
+  TimeInput,
+  type TimeInputProps,
 } from "./controls";
 // The deeds of a page that cannot be taken back, framed at its end.
 export { type DangerItem, DangerZone, type DangerZoneProps } from "./danger-zone";

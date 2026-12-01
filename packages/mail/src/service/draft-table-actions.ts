@@ -43,7 +43,13 @@ export const applyDraftTableAction = async (params: {
     return await withDraftDocumentCommit(async (db) => {
       const locked = await lockDraftDocumentInTransaction({ ...params, db });
       if (!locked.ok) return locked;
-      const writable = await requireDraftContentWrite({ db, context: params.context, draftId: params.draftId, signal: params.signal });
+      const writable = await requireDraftContentWrite({
+        db,
+        context: params.context,
+        mailboxId: params.mailboxId,
+        draftId: params.draftId,
+        signal: params.signal,
+      });
       if (!writable.ok) return writable;
       if (locked.data.generation !== params.generation)
         return fail(err.conflict("Draft generation changed; reopen before editing the table"));

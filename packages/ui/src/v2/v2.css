@@ -4897,6 +4897,48 @@
   flex-direction: column;
   min-width: 0;
 }
+/* An inline choice: its options as one row of chips to press, 36 px high like a field, the row wraps on a narrow
+   column. A chosen chip stands in the accent, its tint and its edge, as a chosen value does. */
+.k2-ui .k2-choices[data-inline] {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.k2-ui .k2-choice-chip {
+  position: relative;
+  display: inline-flex;
+}
+.k2-ui .k2-choice-chip > .k2-mark-input {
+  cursor: pointer;
+}
+.k2-ui .k2-choice-chip > .k2-chip {
+  height: var(--k2-h-control);
+  min-width: 44px;
+  justify-content: center;
+  font: var(--k2-t-body);
+}
+.k2-ui .k2-choice-chip > .k2-chip[data-pressed] {
+  background: var(--k2-blue-tint);
+  border-color: var(--k2-blue);
+  color: var(--k2-blue-ink);
+}
+.k2-ui .k2-choice-chip > .k2-mark-input:focus-visible + .k2-chip {
+  border-color: var(--k2-blue);
+  box-shadow: 0 0 0 3px var(--k2-blue-ring);
+}
+.k2-ui .k2-choice-chip[data-disabled] {
+  opacity: 0.5;
+}
+/* A moment: its day and its time side by side under one label, also on the phone; the time takes what "23:45" needs */
+.k2-ui .k2-dtinput {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(96px, 120px);
+  gap: 8px;
+  min-width: 0;
+}
+.k2-ui .k2-choice-chip[data-disabled] > .k2-mark-input {
+  cursor: default;
+}
 .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > :is(.k2-choice, .k2-choices) {
   padding-inline: var(--k2-edge);
 }

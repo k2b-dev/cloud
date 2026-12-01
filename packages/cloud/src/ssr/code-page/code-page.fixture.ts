@@ -25,6 +25,14 @@ const L = (de: string, en: string) => (lang === "de" ? de : en);
 
 /** The page's clock: Saturday, 14.11.2026, 13:49 in Berlin. */
 const NOW = "2026-11-14T12:49:00.000Z";
+
+/** Runs per day of the 30 days up to NOW's day for the runs chart: a busy weekday rhythm, three failures, today begun. */
+export const fixtureRunDays = () =>
+  Array.from({ length: 30 }, (_, index) => {
+    const day = new Date(Date.parse(NOW) - (29 - index) * 86_400_000).toISOString().slice(0, 10);
+    const failed = index === 11 || index === 12 || index === 28 ? 1 : 0;
+    return { day, succeeded: index === 29 ? 2 : 1 + ((index * 7) % 4), failed };
+  });
 const minutesAgo = (minutes: number) => new Date(Date.parse(NOW) - minutes * 60_000).toISOString();
 const id = (group: number, index: number) => `00000000-0000-4000-8000-${String(group).padStart(4, "0")}${String(index).padStart(8, "0")}`;
 
@@ -464,6 +472,7 @@ const ready = (overrides: Partial<CodePageReady> = {}, words: Partial<CodePageWo
     secretNames: ["BUCHHALTUNG_TOKEN", "BANK_TOKEN"],
     secretOrigins: {},
     runFilter: "all",
+    runDays: fixtureRunDays(),
     words: {
       current: versionWords(4),
       proposal: null,

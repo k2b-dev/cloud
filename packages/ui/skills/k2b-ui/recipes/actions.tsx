@@ -81,6 +81,18 @@ export default function OfferActions(props: Props) {
       primary={{ label: "Neues Angebot", icon: "plus" }}
       sidebar={
         <Nav
+          primary={{
+            label: "Neues Angebot",
+            icon: "plus",
+            items: [
+              { label: "Leeres Angebot", icon: "file" },
+              {
+                label: "Aus Vorlage",
+                icon: "template",
+                items: [{ label: "Einbauschrank" }, { label: "Küchenfront" }, { label: "Reparatur" }],
+              },
+            ],
+          }}
           title="Werkstatt"
           icon="hammer"
           groups={[
@@ -122,21 +134,6 @@ export default function OfferActions(props: Props) {
                 Filter
               </Menu>
               <Menu label="Ansicht" icon="adjustments-horizontal" items={view()} />
-              <Menu
-                variant="primary"
-                floats
-                icon="plus"
-                items={[
-                  { label: "Leeres Angebot", icon: "file" },
-                  {
-                    label: "Aus Vorlage",
-                    icon: "template",
-                    items: [{ label: "Einbauschrank" }, { label: "Küchenfront" }, { label: "Reparatur" }],
-                  },
-                ]}
-              >
-                Neues Angebot
-              </Menu>
             </>
           }
         />

@@ -64,6 +64,8 @@ export class FixtureEngine implements RunnerEngine {
     this.executed.push(lease.runId);
     try {
       const response = await entrypoint(lease.input, { call: loaded.call });
+      if (lease.kind === "request" && response?.kind === "file" && response.body instanceof ReadableStream)
+        return { outcome: "succeeded" as const, response: CodeRouteResponseSchema.parse({ ...response, body: "" }), file: response.body };
       return lease.kind === "request"
         ? { outcome: "succeeded" as const, response: CodeRouteResponseSchema.parse(response) }
         : ("succeeded" as const);

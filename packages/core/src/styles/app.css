@@ -90,7 +90,7 @@
 }
 
 /* A Code page and its footer with the feat/code label (concept gustav-ui-neu v12, 3n). The host fills the page's
-   scroll area (the app card's Main, or the window on plain pages) and stacks the tree and the footer. The footer sticks
+   scroll area (the app card's Main, or the window on plain pages) and stacks the frame and the footer. The footer sticks
    to the bottom edge on the page's own surface: content runs behind it and fades out above it, and at the page's end
    every block sits above it. A short page keeps the footer at the bottom edge, not right under its content. The
    scroll area itself stays as it is. */
@@ -108,16 +108,16 @@ main > .code-page-host {
 .k2b-app-workspace__main > .code-page-host {
   --code-page-surface: var(--k2b-surface);
 }
-.code-page-host__tree {
+/* The page's sandboxed frame. It takes the host's free height until it knows its own, and draws no edge: the page
+   lies on the surface of the Cloud page around it. */
+.code-page-host__frame {
+  display: block;
   flex: 1 0 auto;
+  width: 100%;
   min-width: 0;
-  isolation: isolate;
-}
-/* A focused field or an anchor in the page scrolls into view above the footer and its fade, in either scroll area.
-   A margin on the page's elements rather than padding on the scroll area, so the pill in the footer never scrolls
-   the page when it takes the focus. */
-.code-page-host__tree * {
-  scroll-margin-bottom: 4.25rem;
+  min-height: 24rem;
+  border: 0;
+  background: transparent;
 }
 .code-page-provenance {
   position: sticky;
@@ -190,20 +190,22 @@ main > .code-page-host {
 .code-page-provenance__short {
   display: none;
 }
-/* The server decides the first paint (`data-form`); afterwards the tree decides, so a form that arrives or leaves later
-   brings or takes the part without a script of the label's own. */
-.code-page-provenance__password {
+/* Only on a page that runs its own scripts (its route's approved grant); the host page decides, never the frame. */
+.code-page-provenance__scripts {
   display: none;
   align-items: center;
   gap: 0.5625rem;
   min-width: 0;
 }
-.code-page-provenance__password[data-form],
-.code-page-host:has([data-code-block="Form"]) .code-page-provenance__password {
+.code-page-host[data-scripts] .code-page-provenance__scripts {
   display: inline-flex;
 }
-.code-page-host:has([data-code-page]):not(:has([data-code-block="Form"])) .code-page-provenance__password {
-  display: none;
+/* On every Code page: a page's script can draw a field at any time. */
+.code-page-provenance__password {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5625rem;
+  min-width: 0;
 }
 /* The card: HoverCard with actions above the pill. Title 14/600, entries 13/400, labels and meta 12/400 (6d). */
 .k2b-ui .code-page-provenance__card .k2b-hover-card__detail {
@@ -499,9 +501,6 @@ main > .code-page-host {
   }
   .code-page-host {
     padding-bottom: calc(2.5rem + env(safe-area-inset-bottom));
-  }
-  .code-page-host__tree * {
-    scroll-margin-bottom: calc(4rem + env(safe-area-inset-bottom));
   }
   .k2b-ui .k2b-hover-card-trigger.code-page-provenance__pill {
     gap: 0.4375rem;

@@ -3210,13 +3210,20 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     return assistantConversationHref("/app/assistant", chat.activeConversationId());
   };
   // "Create in chat" leaves the Code list for the chat first, so creation progress and errors show at the composer.
-  const createFromCodeView = () => {
+  // An example sentence from the empty Code view lands in the new chat's field, unsent, unless the person already typed.
+  const createFromCodeView = (prompt?: string) => {
     navigationRequest++;
     setMainView(null);
     const conversationId = chat.activeConversationId();
     if (conversationId) commitConversationUrl(conversationId);
     else navigate(basePath, { scroll: "manual", viewTransition: false });
-    void createAndFocusConversation();
+    void createAndFocusConversation().then(() => {
+      if (!prompt) return;
+      const key = composerSessionKey();
+      if (composerDraft(key).trim()) return;
+      setComposerDraft(key, prompt);
+      focusComposer();
+    });
   };
   const panelAttachDisabled = () =>
     (props.embedded && !workspaceMounted()) ||
