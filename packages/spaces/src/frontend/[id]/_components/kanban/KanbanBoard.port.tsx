@@ -25,7 +25,7 @@ import {
   type WormholeTransferResult,
 } from "@/contracts";
 import { hexColor } from "@/frontend/lib/color";
-import { deadlineDayKey, formatDeadline } from "@/presentation/deadline";
+import { deadlineDayKey, formatDeadline, formatDueDay } from "@/presentation/deadline";
 import { isTaskOverdue } from "@/task-overdue";
 import { spaceCommandMessages } from "../../../../commands";
 import { getDetailItemFromUrl, shouldHandleDetailClick, subscribeToDetailSelection } from "../../../lib/detail";
@@ -136,7 +136,7 @@ const cardWhen = (entry: SpaceItem, dateConfig: DateContext | undefined, allDay:
     return `${formatDeadline(entry.startsAt, dateConfig)}–${dates.formatTime(entry.endsAt, dateConfig)}`;
   }
   // a task's due date names its day only (design QA 01.12.: "Mon, Nov 30"); the time stands in the item's detail
-  return entry.deadline ? formatDeadline(deadlineDayKey(entry.deadline, dateConfig), dateConfig) : undefined;
+  return entry.deadline ? formatDueDay(entry.deadline, dateConfig) : undefined;
 };
 
 /** A card's people as faces: whoever works on it first, then the others assigned, as the list's rows show them. */

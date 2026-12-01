@@ -2649,10 +2649,9 @@ describePart("cards", "Spaces Kanban cards", () => {
     }
   }, 30_000);
 
-  for (const [locale, day] of [
-    ["en", "Sun, Oct 18"],
-    ["de", "So., 18. Okt."],
-  ] as const)
+  // the German form ("So., 18. Okt.") follows the person's date settings, which this page leaves at their default;
+  // presentation/deadline.test.ts pins both languages
+  for (const [locale, day] of [["en", "Sun, Oct 18"]] as const)
     test(`${locale}: a task's due date names its day only, no time`, async () => {
       const page = await open(desktop, { ...reactionScenario(), locale });
       try {

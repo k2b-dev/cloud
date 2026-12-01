@@ -247,7 +247,9 @@ const STATEMENTS = {
  * and each Space's colour once, for the port of the mockup, #4711), a Space's settings what deleting it takes away, and
  * the board each column's first page of KANBAN_PAGE_SIZE cards (the approved frame, part of #4690's cut). My work
  * carries its Activity's first page of MY_WORK_ACTIVITY_PAGE entries (the frame's seven); the seed has more of them. A Space view
- * carries no weather any more (the calendar shows none): 60 to 62 B less on each.
+ * carries no weather any more (the calendar shows none): 60 to 62 B less on each. The board's Overdue column lists the most
+ * urgent first (design QA 01.12.), so its first page holds other tasks than before: kanban +227 B (usual), +1,076 and
+ * +11 B (worst).
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
   usual: {
@@ -256,7 +258,7 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     "home upcoming": 16_291,
     list: 67_135,
     table: 66_560,
-    kanban: 55_067,
+    kanban: 55_294,
     "kanban filtered": 34_208,
     "kanban one column": 8_810,
     "kanban one column filtered": 5_925,
@@ -274,8 +276,8 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     "home upcoming": 27_008,
     list: 86_078,
     table: 89_489,
-    kanban: 77_996,
-    "kanban filtered": 63_532,
+    kanban: 79_072,
+    "kanban filtered": 63_543,
     "kanban one column": 12_609,
     "kanban one column filtered": 9_421,
     month: 808_119,
