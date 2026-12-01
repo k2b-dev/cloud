@@ -6,6 +6,7 @@ import { bindProcessApplicationId, clearProcessApplicationId } from "../_interna
 import { sql } from "../runtime/clients";
 import { connectRsql } from "./rsql";
 import { migrateCodeRsqlNamespaces, migrateRsqlSchema } from "./rsql-migration";
+import { placedObjectsQuery } from "./rsql-namespace";
 import { encryptValue } from "./settings/crypto";
 import { invalidateSettingsCache, writeKey } from "./settings/store";
 
@@ -112,6 +113,70 @@ suiteFor(
       await adopted.remove();
     } finally {
       await raw.namespaces.delete(legacy);
+    }
+  });
+  test("duplicate copies a database into a new object of the same app and refuses an existing target", async () => {
+    const app = connection("rsql-duplicate");
+    const source = await app.database(objectId);
+    const copyId = `${objectId}_copy`;
+    await source.create(104857600, 15000);
+    try {
+      expect((await source.query.exec({ sql: "CREATE TABLE t (v TEXT)", params: [] })).ok).toBe(true);
+      expect((await source.query.exec({ sql: "INSERT INTO t VALUES ('kept')", params: [] })).ok).toBe(true);
+      expect((await source.duplicate(copyId)).ok).toBe(true);
+      await source.query.exec({ sql: "UPDATE t SET v = 'changed'", params: [] });
+      const copy = await app.database(copyId);
+      expect(copy.name).not.toBe(source.name);
+      const read = await copy.query.run({ sql: "SELECT v FROM t", params: [] });
+      expect(read.ok && read.data.data).toEqual([{ v: "kept" }]);
+      expect((await source.duplicate(copyId)).ok).toBe(false);
+      // Another app reaches neither the copy nor its placement.
+      expect((await connection("rsql-duplicate-other").database(copyId)).name).not.toBe(copy.name);
+      await copy.remove();
+    } finally {
+      await source.remove();
+    }
+  });
+  test("objects lists an app's own placed objects by prefix, page by page, and forgets a removed one", async () => {
+    const app = connection("rsql-objects");
+    const prefix = `${objectId}:copy:`;
+    const names = Array.from({ length: 5 }, (_, n) => `${prefix}${n}`);
+    for (const name of names)
+      await sql`INSERT INTO rsql.namespaces(app_id,object_id,namespace,server_url) VALUES('rsql-objects',${name},${`objects_${name.length}_${names.indexOf(name)}`},'http://objects.test')`;
+    await sql`INSERT INTO rsql.namespaces(app_id,object_id,namespace,server_url) VALUES('rsql-objects-other',${names[0]},'objects_other','http://objects.test'),
+      ('rsql-objects',${`${objectId}:copyx`},'objects_near','http://objects.test')`;
+    const all: string[] = [];
+    for (
+      let page = await app.objects(prefix, { limit: 2 });
+      page.length;
+      page = await app.objects(prefix, { limit: 2, after: page.at(-1) })
+    )
+      all.push(...page);
+    expect(all).toEqual(names);
+    await sql`DELETE FROM rsql.namespaces WHERE app_id = 'rsql-objects' AND object_id = ${names[2]}`;
+    expect(await app.objects(prefix)).toEqual(names.filter((_, n) => n !== 2));
+    await sql`DELETE FROM rsql.namespaces WHERE app_id IN ('rsql-objects', 'rsql-objects-other')`;
+  });
+  test("objects reads only its prefix's range of the index, also under a database collation other than C", async () => {
+    const [db] = await sql<{ collation: string }[]>`SELECT datcollate AS collation FROM pg_database WHERE datname = current_database()`;
+    // The guard means something only where ids do not already compare as bytes; Cloud's test servers use en_US.utf8.
+    expect(db?.collation).not.toBe("C");
+    await sql`INSERT INTO rsql.namespaces(app_id,object_id,namespace,server_url)
+      SELECT 'rsql-plan', 'base_' || lpad(n::text, 6, '0') || ':backup:v1', 'plan_' || n, 'http://plan.test' FROM generate_series(1, 20000) n`;
+    await sql`ANALYZE rsql.namespaces`;
+    try {
+      for (const prefix of ["base_010000:", "nothing_here:"]) {
+        const plan = (await sql<{ "QUERY PLAN": string }[]>`EXPLAIN ${placedObjectsQuery("rsql-plan", prefix, "", 100)}`)
+          .map((row) => row["QUERY PLAN"])
+          .join("\n");
+        expect(plan).not.toContain("Seq Scan");
+        expect(plan).toContain("namespaces_app_object_c");
+        expect(plan).toMatch(/Index Cond: .*object_id/);
+      }
+      expect(await connection("rsql-plan").objects("base_010000:")).toEqual(["base_010000:backup:v1"]);
+      expect(await connection("rsql-plan").objects("nothing_here:")).toEqual([]);
+    } finally {
+      await sql`DELETE FROM rsql.namespaces WHERE app_id = 'rsql-plan'`;
     }
   });
   test("a reused handle observes setting invalidation and remove clears cached placement", async () => {

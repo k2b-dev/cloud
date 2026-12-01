@@ -3,7 +3,7 @@ import { z } from "zod";
 import { sql } from "../runtime/clients";
 import { parseNetworkAllowlistEnv } from "../shared/network-address";
 import { createAllowedNetworkFetch } from "./allowed-network-fetch";
-import { forgetRsqlNamespace, resolveRsqlNamespace, rsqlApplicationId } from "./rsql-namespace";
+import { forgetRsqlNamespace, placedObjectsQuery, resolveRsqlNamespace, rsqlApplicationId } from "./rsql-namespace";
 import { bulkRead } from "./settings/store";
 
 type ConnectionConfig = { url: string; token: string; allowedTargets: string[] };
@@ -118,6 +118,17 @@ function createConnection(config: ConnectionConfig, budgets: RsqlBudgets, appId:
           foreign_keys: true,
         };
       };
+      /** Records where an object lives before its namespace exists, and rechecks it after a concurrent intent. */
+      const place = async (id: string, physical: string) => {
+        try {
+          await sql`INSERT INTO rsql.namespaces(app_id,object_id,namespace,server_url) VALUES(${appId},${id},${physical},${config.url})
+          ON CONFLICT(app_id,object_id) DO NOTHING`;
+          forgetRsqlNamespace(appId, id);
+          if ((await resolveRsqlNamespace(appId, id, config.url)) !== physical) throw new RsqlTransportError("rsql_unavailable");
+        } catch {
+          throw new RsqlTransportError("rsql_unavailable");
+        }
+      };
       const { name, query, tables, table, changelog, overview } = client.ns(namespace);
       return {
         name,
@@ -128,16 +139,19 @@ function createConnection(config: ConnectionConfig, budgets: RsqlBudgets, appId:
         overview,
         async create(bytes: number, timeoutMs: number) {
           const settings = configuration(bytes, timeoutMs);
+          await place(objectId, namespace);
+          return client.namespaces.create({ name: namespace, config: settings });
+        },
+        /** Copies this database into a new object of the same app, for example a backup; the target must not exist yet. */
+        async duplicate(targetObjectId: string) {
+          let target: string;
           try {
-            await sql`INSERT INTO rsql.namespaces(app_id,object_id,namespace,server_url) VALUES(${appId},${objectId},${namespace},${config.url})
-            ON CONFLICT(app_id,object_id) DO NOTHING`;
-            // Recheck placement after a concurrent provisioning intent.
-            forgetRsqlNamespace(appId, objectId);
-            if ((await resolveRsqlNamespace(appId, objectId, config.url)) !== namespace) throw new RsqlTransportError("rsql_unavailable");
+            target = await resolveRsqlNamespace(appId, targetObjectId, config.url);
           } catch {
             throw new RsqlTransportError("rsql_unavailable");
           }
-          return client.namespaces.create({ name: namespace, config: settings });
+          await place(targetObjectId, target);
+          return client.namespaces.duplicate(namespace, target);
         },
         configure: (bytes: number, timeoutMs: number) => client.namespaces.update(namespace, configuration(bytes, timeoutMs)),
         export: () => client.namespaces.exportDb(namespace),
@@ -172,6 +186,21 @@ function createHandle(appId: string, budgets: RsqlBudgets) {
     snapshot,
     async database(objectId: string, options?: RsqlRequestOptions) {
       return (await snapshot()).database(objectId, options);
+    },
+    /**
+     * This app's objects whose id starts with `prefix`, in id order, one page after `after`. The platform records an
+     * object before its database exists and forgets it only once the database is gone, so the listing names every
+     * database the app may hold under that prefix, also one an interrupted operation left.
+     */
+    async objects(prefix: string, opts: { after?: string; limit?: number } = {}): Promise<string[]> {
+      if (!prefix) throw new TypeError("A prefix names the objects to list.");
+      const limit = Math.min(Math.max(1, Math.trunc(opts.limit ?? 100)), 1000);
+      try {
+        const rows = await placedObjectsQuery(appId, prefix, opts.after ?? "", limit);
+        return rows.map((row) => row.object_id);
+      } catch {
+        throw new RsqlTransportError("rsql_unavailable");
+      }
     },
   };
 }

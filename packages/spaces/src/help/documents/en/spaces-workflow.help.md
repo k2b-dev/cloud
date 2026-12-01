@@ -44,7 +44,7 @@ A template can propose dates:
 
 **Create template…** opens the form for a new template. **Save as template** in an item's **…** menu fills the form from the item. It leaves out the date, comments, attachments, links, and checked boxes. When the title names a week such as "CW 44" or a date, the form suggests a placeholder. It replaces the text only when you choose **Replace**.
 
-With **Edit** access, you also create, change, and delete templates in the Space settings under **Templates**: a name, an optional icon, the defaults, the date rule, and a due time or start time. **Assign to me** assigns whoever creates the item. Changing or deleting a template never changes items that were already created from it. Everyone who can create items can use the templates. Without an icon, the template uses the default for tasks or events.
+With **Edit** access, you also create, change, and delete templates in the Space settings under **Workflow → Templates**: a name, an optional icon, the defaults, the date rule, and a due time or start time. **Assign to me** assigns whoever creates the item. Changing or deleting a template never changes items that were already created from it. Everyone who can create items can use the templates. Without an icon, the template uses the default for tasks or events.
 
 ## Structure an item {icon="point"}
 

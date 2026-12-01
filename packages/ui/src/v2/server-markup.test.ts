@@ -13,7 +13,7 @@ registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { Pane, Tiles, Workspace } = await import("./layout");
 const { Input } = await import("./controls");
-const { List, Row, Text } = await import("./content");
+const { List, Row, Table, Text } = await import("./content");
 const { CodeFigure } = await import("./components");
 const { Button } = await import("./button");
 const { Empty } = await import("./states");
@@ -80,6 +80,24 @@ test("a centred pane and tiles that share a row are placed by the server's marku
   expect(tiles(-3)).toMatch(/--k2-per-row:\s*1;\s*--k2-per-row-half:\s*1"/);
   expect(tiles(undefined)).not.toContain("data-per-row");
   expect(tiles(undefined)).not.toContain("--k2-per-row");
+});
+
+test("a table with a phone form sends both forms from the server, so the first picture is right at any width", () => {
+  const markup = renderToString(() =>
+    createComponent(Table<{ id: string; name: string }>, {
+      label: "Anfragen",
+      rows: [
+        { id: "a", name: "Erste" },
+        { id: "b", name: "Zweite" },
+      ],
+      rowKey: (row) => row.id,
+      columns: [{ title: "Name", cell: (row) => row.name }],
+      phone: (row) => ({ lines: [row.name, row.id] }),
+    }),
+  );
+  const phone = markup.slice(markup.indexOf('class="k2-table-phone"'));
+  expect(markup).toContain('class="k2-table-scroll"');
+  expect(phone.match(/data-k2-part="Row"/g)?.length).toBe(2);
 });
 
 test("a multi-line field sends its value as the text of its textarea, leading blank lines too", () => {

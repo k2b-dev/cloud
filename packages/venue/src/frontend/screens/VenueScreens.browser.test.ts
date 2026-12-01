@@ -162,6 +162,7 @@ const answer = async (route: Route, calls: Call[]) => {
   if (call.path.endsWith("/public-preview")) return route.fulfill({ json: fixturePreview() });
   if (call.method === "PATCH" && call.path === "/api/venue/venues/Cafe01") return route.fulfill({ json: {} });
   if (call.method === "PATCH" && call.path.includes("/templates/")) return route.fulfill({ json: {} });
+  if (call.method === "POST" && call.path.endsWith("/opening-rules")) return route.fulfill({ status: 201, json: {} });
   if (call.method === "PUT" && call.path.endsWith("/sections/order")) return route.fulfill({ json: {} });
   if (call.method === "PATCH" && call.path.includes("/sections/")) return route.fulfill({ json: {} });
   if (call.path.endsWith("/calendar/my/renew"))
@@ -495,6 +496,61 @@ describe("Venue on v2", () => {
       await context.close();
     }
   }, 60_000);
+
+  test("opening hours are added in a v2 dialog: a typed time saves as HH:mm, the dialog closes and the settings are read again", async () => {
+    const { context, tab, errors, calls } = await open(desktop, "/app/venue/Cafe01/settings/schedule");
+    try {
+      await tab.getByRole("button", { name: "Zeiten", exact: true }).click();
+      const dialog = tab.getByRole("dialog", { name: "Öffnungszeiten hinzufügen" });
+      await dialog.waitFor({ state: "visible" });
+      expect(await dialog.getAttribute("data-k2-part")).toBe("Dialog");
+      const reads = calls.filter((call) => call.path.endsWith("/settings-context")).length;
+      await dialog.getByRole("textbox", { name: "Beginn" }).fill("930");
+      await dialog.getByRole("textbox", { name: "Ende" }).fill("24");
+      await dialog.getByRole("button", { name: "Hinzufügen" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      await settled(tab);
+      expect(writes(calls)).toEqual([
+        {
+          method: "POST",
+          path: "/api/venue/venues/Cafe01/opening-rules",
+          body: { weekday: 1, startTime: "09:30", endTime: "24:00", note: null },
+        },
+      ]);
+      expect(calls.filter((call) => call.path.endsWith("/settings-context")).length).toBeGreaterThan(reads);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("each schedule dialog is the v2 dialog on the desktop and its sheet on the phone, and Escape closes it", async () => {
+    for (const [view, width] of [
+      [desktop, 1440],
+      [phone, 390],
+    ] as const) {
+      const { context, tab, errors } = await open(view, "/app/venue/Cafe01/settings/schedule");
+      try {
+        for (const [button, name] of [
+          ["Zeiten", "opening"],
+          ["Abweichung", "exception"],
+          ["Schicht", "shift"],
+        ] as const) {
+          await tab.getByRole("button", { name: button, exact: true }).click();
+          const dialog = tab.getByRole("dialog");
+          await dialog.waitFor({ state: "visible" });
+          await settled(tab);
+          await shoot(tab, `dialog-${name}-${width}`);
+          expect(await dialog.getAttribute("data-k2-part")).toBe("Dialog");
+          await tab.keyboard.press("Escape");
+          await dialog.waitFor({ state: "hidden" });
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 90_000);
 
   test("a shift pauses from its menu; deleting the venue takes its typed name", async () => {
     const schedulePage = await open(desktop, "/app/venue/Cafe01/settings/schedule");

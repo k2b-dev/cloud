@@ -31,6 +31,13 @@ const globalBindings = (window: Window): Record<string, unknown> => ({
   HTMLFieldSetElement: window.HTMLFieldSetElement,
   // A v2 form control finds its native input by its class (a slider's range input), as in a browser.
   HTMLInputElement: window.HTMLInputElement,
+  // Core asks whether a control can be labelled natively (the items of a segmented control are not), as a browser lets it.
+  HTMLButtonElement: window.HTMLButtonElement,
+  HTMLSelectElement: window.HTMLSelectElement,
+  HTMLTextAreaElement: window.HTMLTextAreaElement,
+  HTMLMeterElement: window.HTMLMeterElement,
+  HTMLOutputElement: window.HTMLOutputElement,
+  HTMLProgressElement: window.HTMLProgressElement,
   SVGElement: window.SVGElement,
   DocumentFragment: window.DocumentFragment,
   ShadowRoot: window.ShadowRoot,

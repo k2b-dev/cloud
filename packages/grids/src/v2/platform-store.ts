@@ -1,5 +1,6 @@
 import { connectRsql, RsqlTransportError } from "@k2b/cloud/services/rsql";
 import { unwrap } from "../engine/rsql-store";
+import { currentBackup } from "../engine/schema-change";
 import { type BaseStore, GridsDbError, type Host, type Result, type Statement } from "../engine/store";
 
 /**
@@ -9,6 +10,13 @@ import { type BaseStore, GridsDbError, type Host, type Result, type Statement } 
 export const GRIDS_RSQL_BUDGETS = { statementMs: 30_000, resultBytes: 1_048_576, exportMs: 120_000 } as const;
 
 type Database = Awaited<ReturnType<ReturnType<typeof connectRsql>["database"]>>;
+
+/**
+ * A base keeps one backup: the state before its latest destructive schema change, under a name of its own per
+ * version. The engine removes the one before only after the change that made the new one committed, so for the
+ * length of a change a base holds up to three times its size.
+ */
+const backupOf = (id: string, version: string) => `${id}:backup:${version}`;
 
 /** Transport failures (unreachable, timeout, response over budget) become one Grids code; nothing hangs or leaks. */
 const transport = async <T>(work: () => Promise<T>): Promise<T> => {
@@ -25,6 +33,7 @@ class PlatformBase implements BaseStore {
   constructor(
     readonly name: string,
     private readonly db: Database,
+    private readonly host: PlatformHost,
   ) {}
   transaction(statements: Statement[]): Promise<Result[]> {
     return transport(async () => unwrap(await this.db.query.transaction(statements), "unavailable").results as Result[]);
@@ -37,9 +46,13 @@ class PlatformBase implements BaseStore {
   exportFile() {
     return transport(async () => new Uint8Array(await unwrap(await this.db.export(), "export").arrayBuffer()));
   }
-  /** Backups before a destructive schema change need a platform duplicate; slice 5b adds it to the platform API. */
-  async duplicate(): Promise<BaseStore> {
-    throw new GridsDbError("backups are not available yet", "unavailable");
+  /** The backup before a destructive schema change, named by the version it comes before. */
+  async duplicate(version: string): Promise<BaseStore> {
+    const id = backupOf(this.name, version);
+    // A copy an interrupted change left under this name is no backup anyone refers to.
+    await this.host.remove(id, { backup: false });
+    await transport(async () => unwrap(await this.db.duplicate(id), "unavailable"));
+    return this.host.open(id);
   }
 }
 
@@ -51,20 +64,49 @@ export class PlatformHost implements Host {
     return transport(() => connectRsql(GRIDS_RSQL_BUDGETS).database(id));
   }
   async open(id: string): Promise<BaseStore> {
-    return new PlatformBase(id, await this.database(id));
+    return new PlatformBase(id, await this.database(id), this);
   }
   async create(id: string): Promise<BaseStore> {
     const db = await this.database(id);
     const bytes = await this.bytes();
     await transport(async () => unwrap(await db.create(bytes, GRIDS_RSQL_BUDGETS.statementMs), "unavailable"));
-    return new PlatformBase(id, db);
+    return new PlatformBase(id, db, this);
   }
   /** Import arrives with slice 9; the platform API has no import yet. */
   async importFile(): Promise<BaseStore> {
     throw new GridsDbError("import is not available yet", "unavailable");
   }
-  /** Removes the namespace; a namespace that is already gone counts as removed. */
-  async remove(id: string): Promise<void> {
+  /** Removes the namespace and the base's backup; a namespace that is already gone counts as removed. */
+  /**
+   * Every copy of a base (its backups and what an interrupted change or restore left), complete and in order: the
+   * platform records each before it exists and forgets it once it is gone, so nothing is missed and nothing guessed.
+   */
+  async copies(id: string): Promise<string[]> {
+    const handle = connectRsql(GRIDS_RSQL_BUDGETS);
+    const all: string[] = [];
+    for (let page = await transport(() => handle.objects(`${id}:`)); page.length; ) {
+      all.push(...page);
+      page = await transport(() => handle.objects(`${id}:`, { after: page.at(-1) }));
+    }
+    return all;
+  }
+
+  /**
+   * Keeps one backup: every copy but the one the base's newest change names goes, at most `limit` per call, so a
+   * cleanup that missed some catches up on the next. A base it cannot read keeps everything: never guess.
+   */
+  async cleanBackups(id: string, limit = 20): Promise<void> {
+    const keep = await currentBackup(await this.open(id));
+    const stale = (await this.copies(id)).filter((name) => name !== keep).slice(0, limit);
+    for (const name of stale) await this.remove(name, { backup: false });
+  }
+
+  /**
+   * Removes a base with every copy of it; a namespace already gone counts as removed. Any copy that cannot go fails
+   * the whole removal, so the caller keeps the base's entry and tries again.
+   */
+  async remove(id: string, opts = { backup: true }): Promise<void> {
+    if (opts.backup) for (const name of await this.copies(id)) await this.remove(name, { backup: false });
     const db = await this.database(id);
     const result = await transport(() => db.remove());
     if (!result.ok && result.status !== 404) unwrap(result, "unavailable");
