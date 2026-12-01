@@ -455,10 +455,14 @@ universalSearch: {
 run: (input, context) => (input.refs ? lookupMessages(input.refs, context) : searchMessages(input, context)),
 ```
 
-Cloud sends `refs` only to a Query that declares `lookup`, and only references
-of that application; a direct invocation that breaks either rule fails with
-HTTP 400. A Query that declares `lookup` must use the current
-`UniversalSearchInputSchema`.
+At most one search Query per application declares `lookup`, so a lookup of an
+application's resources is one request; Cloud refuses to compile or register an
+application that declares more. Cloud sends `refs` only to that Query, and only
+references of its application; a direct invocation that breaks either rule
+fails with HTTP 400. A Query that declares `lookup` must use the current
+`UniversalSearchInputSchema`. Keep the cost of a lookup independent of the
+number of references: Mail runs its search once per mailbox, limited to the
+asked mails, and pins that with a statement-count test.
 
 ## Open search from an application
 

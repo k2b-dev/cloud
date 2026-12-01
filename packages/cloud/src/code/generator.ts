@@ -1,6 +1,12 @@
 import { z } from "zod";
-import { stableJsonValue } from "../_internal/capability-schemas";
-import { type CapabilityManifest, CLOUD_RESOURCE_ID_MAX_LENGTH, CloudResourceRefSchema } from "../contracts/capabilities";
+import { capabilityHash, projectSchema, stableJsonValue } from "../_internal/capability-schemas";
+import {
+  type CapabilityManifest,
+  CLOUD_RESOURCE_ID_MAX_LENGTH,
+  CloudResourceRefSchema,
+  UniversalSearchDataSchema,
+  UniversalSearchInputSchema,
+} from "../contracts/capabilities";
 import * as authoringTypes from "./authoring-types.ts" with { type: "text" };
 import { CODE_BOUND_CHAT_ID } from "./bound-chat";
 import { CODE_DATABASE_MESSAGES, CODE_KV_LIMITS } from "./database-contract";
@@ -173,6 +179,25 @@ export function generateCodeSdk(manifests: readonly CapabilityManifest[], option
       .map((part) => part[0]!.toUpperCase() + part.slice(1).replaceAll("-", "$h").replaceAll("_", "$u"))
       .join("_");
   const jsdoc = (text: string) => `/** ${text.replaceAll("*/", "* /").replace(/[\r\n]+/g, " ")} */`;
+  // Every Universal Search Query shares one input and one result list (#4971): they are declared once here and each
+  // search Query names them, so a hit's fields stand in the SDK once however many apps search. A Query that answers
+  // lookups takes `CodeSearchLookupInput`; the others take `CodeSearchInput`, without `refs`.
+  const searchSchemas = {
+    input: projectSchema(UniversalSearchInputSchema, "Universal Search input", "input"),
+    data: projectSchema(UniversalSearchDataSchema, "Universal Search data", "output"),
+  };
+  const searchHashes = { input: capabilityHash(searchSchemas.input), data: capabilityHash(searchSchemas.data) };
+  const searchInput = schemaTypes(searchSchemas.input, "CodeSearchInput", [], shapes);
+  const searchData = schemaTypes(searchSchemas.data, "CodeSearchResults", [], shapes);
+  declarations.push(
+    ...searchInput.declarations,
+    ...searchData.declarations,
+    jsdoc("Input of a search Query that answers lookups: refs names up to 20 of its app's resources to describe instead of searching."),
+    `export type CodeSearchLookupInput = ${searchInput.type};`,
+    jsdoc("Input of a search Query without lookups."),
+    `export type CodeSearchInput = Omit<CodeSearchLookupInput, "refs">;`,
+    `export type CodeSearchResults = ${searchData.type};`,
+  );
   for (const [index, op] of manifest.operations.entries()) {
     const fields = Object.entries(op.refs).map(([name, type]) => ({ name, type: `CodeHandle<${quote(type)}>`, required: true }));
     if (op.kind === "action")
@@ -205,8 +230,15 @@ export function generateCodeSdk(manifests: readonly CapabilityManifest[], option
       roots = new Map();
       rootsByApp.set(op.appId, roots);
     }
-    const input = schemaTypes(inputSchema, `Input${index}`, fields, shapes, { name: inputName, types: roots });
-    const output = schemaTypes(op.dataSchema, `Data${index}`, [], shapes, { name: dataName, types: roots });
+    const search = "universalSearch" in entry ? entry.universalSearch : undefined;
+    const input =
+      search && fields.length === 0 && capabilityHash(inputSchema) === searchHashes.input
+        ? { declarations: [], type: search.lookup ? "CodeSearchLookupInput" : "CodeSearchInput" }
+        : schemaTypes(inputSchema, `Input${index}`, fields, shapes, { name: inputName, types: roots });
+    const output =
+      search && capabilityHash(op.dataSchema) === searchHashes.data
+        ? { declarations: [], type: "CodeSearchResults" }
+        : schemaTypes(op.dataSchema, `Data${index}`, [], shapes, { name: dataName, types: roots });
     declarations.push(
       ...input.declarations,
       ...output.declarations,

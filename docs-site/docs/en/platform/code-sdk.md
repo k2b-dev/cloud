@@ -733,6 +733,12 @@ Hyphens and underscores in IDs are encoded as `$h` and `$u`.
 The numbered `InputN` and `DataN` declarations remain compatibility aliases;
 prefer the named types because numbers depend on the selected catalog.
 
+Every Universal Search Query shares three declared types instead of its own copy:
+`CodeSearchResults` for its hits, `CodeSearchLookupInput` for a search Query
+that answers lookups (`refs`), and `CodeSearchInput`, the same input without
+`refs`, for every other search Query. The input type of a search Query
+therefore tells whether it can describe known resources.
+
 ## Read query results and follow cursors
 
 Queries returning domain data resolve to `CodeQueryResult<T>`, with typed

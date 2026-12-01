@@ -648,18 +648,16 @@ export const CLOUD_RESOURCE_ACTIONS_MAX = 3;
  * target, `input` its input without the target. A search shows it beside the result's preview and runs it as the person
  * through the normal Action pipeline; its policy decides whether Cloud asks first.
  */
-// The result's Actions and place carry no schema descriptions: every Code SDK type that carries a result would repeat
-// them, and the Code chat's tool budget has no room for that. platform/search.md documents both.
 export const CloudResourceActionSchema = z
   .object({
-    action: CapabilityLocalIdSchema,
-    input: z.record(z.string(), z.unknown()),
-    label: z.string().trim().min(1).max(40).optional(),
+    action: CapabilityLocalIdSchema.describe("An own Action whose target is the result's type."),
+    input: z.record(z.string(), z.unknown()).describe("Its input; the result is the target."),
+    label: z.string().trim().min(1).max(40).optional().describe("Short words in the caller's locale; the Action's title by default."),
     icon: z
       .string()
       .regex(/^ti ti-[a-z0-9-]+$/)
       .optional(),
-    primary: z.boolean().optional(),
+    primary: z.boolean().optional().describe("The main Action, which Mod+Enter runs; one at most."),
   })
   .strict();
 
@@ -680,7 +678,8 @@ export const CloudResourceViewSchema = z
       .min(1)
       .max(200)
       .regex(/^[^\n\r]*$/, "One line")
-      .optional(),
+      .optional()
+      .describe("Where the resource lives, as the caller sees it, without a date: a mailbox, a base, a folder path."),
     priority: z.number().int().min(0).max(9).optional().describe("App-local relevance hint from zero to nine."),
     metadata: z.array(CloudResourceMetadataSchema).max(20).optional().describe("Small structured metadata shown with the result."),
     links: z.array(CapabilitySemanticLinkSchema).min(1).max(10).describe("Semantic links for the resource."),
@@ -688,7 +687,8 @@ export const CloudResourceViewSchema = z
       .array(CloudResourceActionSchema)
       .max(CLOUD_RESOURCE_ACTIONS_MAX)
       .refine((actions) => actions.filter((action) => action.primary).length <= 1, "At most one Action is primary")
-      .optional(),
+      .optional()
+      .describe("Up to three of the app's own Actions on the resource, shown beside its search preview."),
   })
   .strict();
 
@@ -705,7 +705,14 @@ export const UniversalSearchInputSchema = z
       "Optional resource containing the search results; must be an explicitly supported scope type.",
     ),
     limit: z.number().int().min(1).max(100).describe("Maximum number of results to return."),
-    refs: z.array(CloudResourceRefSchema).min(1).max(UNIVERSAL_SEARCH_LOOKUP_MAX).optional().describe("Lookup."),
+    refs: z
+      .array(CloudResourceRefSchema)
+      .min(1)
+      .max(UNIVERSAL_SEARCH_LOOKUP_MAX)
+      .optional()
+      .describe(
+        "Only for a Query that declares lookup: up to 20 of this app's resources to describe instead of searching; gone or unreadable ones are left out.",
+      ),
   })
   .strict();
 
