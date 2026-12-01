@@ -69,6 +69,7 @@ for (const width of [390, 1024, 1440])
       expect(await page.locator(".k2b-calendar-header__shortcuts").count()).toBe(0);
       const menu = page.getByRole("button", { name: "Page menu", exact: true });
       await menu.click();
+      await settled(page);
       await page.getByRole("menuitem", { name: "Keyboard shortcuts", exact: true }).click();
       await page.getByRole("dialog", { name: "Keyboard shortcuts", exact: true }).waitFor();
       await page.keyboard.press("Escape");
