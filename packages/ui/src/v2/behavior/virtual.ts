@@ -50,11 +50,12 @@ export const useVirtualPages = <T>(options: {
       const page = await paging.onLoadMore({ cursor: after, signal: active.signal });
       if (active.signal.aborted) return;
       // A server that makes no progress must not spin an unbounded load loop.
-      if (page.nextCursor !== null && (page.nextCursor === after || page.items.length === 0))
-        throw new Error("A virtual page must advance its cursor and contain items, or end the sequence");
+      // Permission-filtered pages can be empty while their opaque cursor still advances.
+      if (page.nextCursor !== null && page.nextCursor === after)
+        throw new Error("A virtual page must advance its cursor or end the sequence");
       setExtra((before) => [...before, ...page.items]);
       setCursor(page.nextCursor);
-      announce(options.loaded(page.items.length));
+      if (page.items.length > 0) announce(options.loaded(page.items.length));
     } catch {
       if (!active.signal.aborted) setFailed(true);
     } finally {

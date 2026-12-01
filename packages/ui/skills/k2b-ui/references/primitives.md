@@ -530,7 +530,7 @@ consecutive rows with sticky heads. Ordinary `List` loads none of the virtualiza
 Both take `paging: { cursor, onLoadMore({ cursor, signal }) }`: return `{ items, nextCursor }` or its promise;
 `nextCursor: null` ends loading. The component appends the page; do not append it to the first-page input as well.
 Replacing that input resets the sequence and aborts its request. Forward the signal to the transport. A non-final
-page must advance and contain rows. One request at a time, 600 px ahead, three placeholders of the real row shape,
+page must advance its cursor; permission-filtered pages may be empty. One request at a time, 600 px ahead, three placeholders of the real row shape,
 `Failed` with retry at the end on failure, a polite localized announcement on success. No load-more button.
 
 SSR sends the first page; hydration keeps its visible elements. Four overscan rows each side, one focused row and

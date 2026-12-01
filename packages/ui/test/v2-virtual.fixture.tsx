@@ -21,6 +21,7 @@ declare global {
       aborted: number;
       fail: boolean;
       invalid: boolean;
+      emptyPage: boolean;
       renderedCells: number;
       release: () => void;
       replace: (count: number) => void;
@@ -41,6 +42,7 @@ export const VirtualFixture = (props: VirtualScene) => {
     aborted: 0,
     fail: false,
     invalid: false,
+    emptyPage: false,
     renderedCells: 0,
     release: () => release(),
     replace: (count: number) => setRows(range(0, count)),
@@ -75,7 +77,9 @@ export const VirtualFixture = (props: VirtualScene) => {
                 return;
               }
               const end = Math.min(Number(cursor) + 30, props.total);
-              resolve({ items: range(Number(cursor), end), nextCursor: end < props.total ? String(end) : null });
+              const items = state.emptyPage ? [] : range(Number(cursor), end);
+              state.emptyPage = false;
+              resolve({ items, nextCursor: end < props.total ? String(end) : null });
             };
           });
         },

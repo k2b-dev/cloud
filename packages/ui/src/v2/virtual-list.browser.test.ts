@@ -125,6 +125,24 @@ test("unmount aborts a pending page", async () => {
   });
 });
 
+test("permission-filtered empty pages continue when their keyset cursor advances", async () => {
+  await withPage({ mode: "list", initial: 50, total: 110, paging: true }, async (page) => {
+    await scroll(page, 1000);
+    await page.waitForFunction(() => window.__virtual.calls === 1);
+    await page.evaluate(() => {
+      window.__virtual.emptyPage = true;
+      window.__virtual.release();
+    });
+    await page.waitForFunction(() => window.__virtual.calls === 2);
+    expect(await page.getByRole("button", { name: "Retry" }).count()).toBe(0);
+    await page.evaluate(() => window.__virtual.release());
+    await page.waitForFunction(() => !document.querySelector(".k2-virtual-end"));
+    await scroll(page, 100000);
+    expect(await page.getByText("Entry 109", { exact: true }).count()).toBe(1);
+    expect(await page.evaluate(() => window.__virtual.calls)).toBe(2);
+  });
+});
+
 test("a non-advancing page fails once; replacing the initial query cancels its pending page", async () => {
   await withPage({ mode: "list", initial: 20, total: 80, paging: true }, async (page) => {
     await page.waitForFunction(() => window.__virtual.calls === 1);
