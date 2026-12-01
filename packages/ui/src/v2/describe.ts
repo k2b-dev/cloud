@@ -118,7 +118,9 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
   const inFlow = (element: Element) => {
     const parent = parentOf(element);
     if (!parent) return false;
-    if (parent.classList.contains("k2-scroll") || parent.classList.contains("k2-ws-main") || parent.hasAttribute("data-slot")) return true;
+    // the places of a column; the FilterBar's statements and end are named for tests, inside the bar
+    const place = parent.hasAttribute("data-slot") && !parent.matches(".k2-fbar > [data-slot]");
+    if (parent.classList.contains("k2-scroll") || parent.classList.contains("k2-ws-main") || place) return true;
     // the content of an open folded group, and of an open disclosure, stands in their flow
     if (parent.classList.contains("k2-group-body") || parent.classList.contains("k2-disc-body")) return true;
     return flow.has(part(parent));
@@ -191,7 +193,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
         .map((step) => `${clip(step.querySelector(".k2-step-label")?.textContent ?? "", 20)} ${step.getAttribute("data-state")}`)
         .join(" → ")}`;
     if (name === "Toast") return `Toast ${quote(element.textContent)}`;
-    if (name === "Input" || name === "Select" || name === "DateInput") {
+    if (name === "Input" || name === "Select" || name === "DateInput" || name === "TimeInput") {
       const control = element.querySelector("input, textarea, select");
       // A select without a choice shows its placeholder in the value's place, marked `data-placeholder`.
       const shownValue = element.querySelector(".k2-input-value");
@@ -244,12 +246,15 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     if (name === "Choice") {
       const options = [...element.querySelectorAll("label")].map((label) => {
         const input = label.querySelector("input") as HTMLInputElement | null;
-        return `${clip(label.textContent ?? "", 20)}${input?.checked || input?.hasAttribute("checked") ? " ✓" : ""}`;
+        // a chip of an inline choice shows its short form and names the option in hidden text
+        const words = label.querySelector(".k2-hidden-text")?.textContent ?? label.textContent ?? "";
+        return `${clip(words, 20)}${input?.checked || input?.hasAttribute("checked") ? " ✓" : ""}`;
       });
+      const inline = element.hasAttribute("data-inline") ? " inline" : "";
       // A choice in a field is named by the field's label; alone it names itself.
       const label = element.getAttribute("aria-label");
       const disabled = element.getAttribute("aria-disabled") === "true" ? " disabled" : "";
-      return `Choice${label ? ` ${quote(label)}` : ""}${disabled}: ${options.join(", ")}`;
+      return `Choice${inline}${label ? ` ${quote(label)}` : ""}${disabled}: ${options.join(", ")}`;
     }
     if (name === "Inline") return words(element).join(" ");
     if (name === "Nav.Item" || name === "Digest.Entry" || name === "Cells.Cell") return quote(element.textContent);
@@ -361,7 +366,8 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       }
       case "Band": {
         const tone = element.getAttribute("data-tone");
-        return `Band${tone ? ` ${tone}` : ""}${label ? ` ${quote(label)}` : ""}${rest().length ? `: ${rest().join(" ")}` : ""}`;
+        const print = element.hasAttribute("data-print-region") ? " print" : "";
+        return `Band${tone ? ` ${tone}` : ""}${print}${label ? ` ${quote(label)}` : ""}${rest().length ? `: ${rest().join(" ")}` : ""}`;
       }
       case "Cells": {
         const cells = [...element.querySelectorAll("[data-k2-part='Cells.Cell']")].map(
@@ -523,13 +529,22 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       if (node.nodeType === 3 && node.textContent?.trim() && owner === "Band")
         problems.push(`loose text ${quote(node.textContent, 30)} in Band: put it in <Text>`);
       if (node.nodeType !== 1) continue;
-      const child = node as Element;
-      // the rule a primitive makes for itself (a split's context column): part of that primitive, not the screen's
-      if (ownedChild(child) || child.matches("style[data-k2-rule]")) continue;
-      problems.push(
-        `plain <${child.tagName.toLowerCase()}> in ${where} ${quote(child.textContent, 30)}: no primitive owns it; use Band, Section, Group, List, Table, Notice or Text`,
-      );
+      checkChild(node as Element, where);
     }
+  };
+  // On a laid-out page, an element that draws nothing at this width is no part of it (a form whose fields name it), and
+  // one without a box of its own (`display: contents`, such as the wrapper of an island) is looked through: its
+  // children stand in the container.
+  const checkChild = (child: Element, where: string) => {
+    // the rule a primitive makes for itself (a split's context column): part of that primitive, not the screen's
+    if (ownedChild(child) || child.matches("style[data-k2-rule]")) return;
+    if (options.layout && child.getClientRects().length === 0) {
+      if (getComputedStyle(child).display === "contents") for (const inner of child.children) checkChild(inner, where);
+      return;
+    }
+    problems.push(
+      `plain <${child.tagName.toLowerCase()}> in ${where} ${quote(child.textContent, 30)}: no primitive owns it; use Band, Section, Group, List, Table, Notice or Text`,
+    );
   };
 
   const visit = (element: Element, depth: number) => {

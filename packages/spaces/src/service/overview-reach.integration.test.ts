@@ -7,7 +7,8 @@ import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../scrip
 const database = testInfra.database ? await useMigratedDatabase("spaces_reach") : undefined;
 const { newShortId } = await import("../lib/short-id");
 const activity = await import("./activity");
-const { loadOverviewCounts, loadOverviewWork, loadReachableSpaces, loadSpacesSidebar } = await import("./overview");
+const { loadOverviewCounts, loadOverviewWork, loadSpacesSidebar } = await import("./overview");
+const { listReachableSpaceIds } = await import("./reach");
 
 const NOW = new Date("2026-11-27T12:00:00.000Z");
 const dateConfig = { locale: "en", timeZone: "UTC" };
@@ -66,9 +67,9 @@ afterAll(async () => {
 const suite = databaseSuite();
 
 suite("overview reads across the reachable Spaces", () => {
-  // With the grants checked per row, main spent 3 statements per view, 1 for the counts, 4 for the sidebar,
-  // 1 for the activity and 7 for the overview page. The resolution adds one statement to a read on its own
-  // and none to the page, whose sidebar listing is the resolution.
+  // With the grants checked per row, the reads spent 3 statements per view, 1 for the counts and 1 for the activity.
+  // The resolution adds one statement to a read on its own and one to the page, whose reads all filter by it. The
+  // sidebar is one bounded statement over the resolved ids, plus its "My work" count when the page has none.
   test("pin the statements per overview path", async () => {
     const userId = reader;
     const subject = { type: "user" as const, userId };
@@ -80,19 +81,20 @@ suite("overview reads across the reachable Spaces", () => {
       };
       for (const view of views) expect(await count(() => loadOverviewWork({ userId, view, dateConfig }))).toBe(4);
       expect(await count(() => loadOverviewCounts({ userId, dateConfig }))).toBe(2);
-      expect(await count(() => loadSpacesSidebar({ userId, dateConfig }))).toBe(4);
+      expect(await count(() => loadSpacesSidebar({ userId, dateConfig }))).toBe(3);
       expect(await count(() => activity.list({ subject, limit: 30 }))).toBe(2);
-      // The overview page: one resolution shared by work, sidebar and activity.
+      // The overview page as it runs: one resolution shared by work with its day, sidebar and activity.
       const page = async () => {
-        const spaces = loadReachableSpaces(userId);
-        const spaceIds = (await spaces).ids;
-        const work = await loadOverviewWork({ userId, view: "mine", dateConfig, spaceIds });
+        const spaceIds = await listReachableSpaceIds(subject);
+        const work = await loadOverviewWork({ userId, view: "mine", dateConfig, day: { now: NOW }, spaceIds });
         await Promise.all([
-          loadSpacesSidebar({ userId, dateConfig, spaces, myWorkCount: work.counts.mine }),
+          loadSpacesSidebar({ userId, dateConfig, spaceIds, myWorkCount: work.counts.mine }),
           activity.list({ subject, limit: 30, spaceIds }),
         ]);
       };
-      expect(await count(page)).toBe(7);
+      // The resolution 1, the work 3 (counts with the day, my work, writable Spaces: a row's status, people, claim, place
+      // and tags ride its own statement; no agenda or next entry since #4636), the sidebar 1, the activity 1.
+      expect(await count(page)).toBe(6);
     } finally {
       await meter.close();
     }
@@ -100,7 +102,8 @@ suite("overview reads across the reachable Spaces", () => {
 
   test("keep to direct and nested group grants, skip private and `none` Spaces, and empty on revocation", async () => {
     const subject = { type: "user" as const, userId: reader };
-    expect((await loadReachableSpaces(reader)).spaces.map((space) => space.name)).toEqual(["Direct", "Group"]);
+    expect(await listReachableSpaceIds(subject)).toHaveLength(2);
+    expect(await listReachableSpaceIds(subject)).toContain(direct.id);
     expect(await loadOverviewCounts({ userId: reader, dateConfig })).toEqual({ mine: 4, today: 2, upcoming: 4 });
     const lists = { mine: 4, today: 2, upcoming: 4 };
     for (const view of views) {
@@ -120,7 +123,7 @@ suite("overview reads across the reachable Spaces", () => {
 
     await sql`DELETE FROM auth.access WHERE id = ${direct.accessId}::uuid`;
     await sql`DELETE FROM auth.user_groups_v2 WHERE user_id = ${reader}::uuid`;
-    expect((await loadReachableSpaces(reader)).spaces).toEqual([]);
+    expect(await listReachableSpaceIds(subject)).toHaveLength(0);
     expect(await loadOverviewCounts({ userId: reader, dateConfig })).toEqual({ mine: 0, today: 0, upcoming: 0 });
     for (const view of views) expect((await loadOverviewWork({ userId: reader, view, dateConfig })).items).toEqual([]);
     expect(await loadSpacesSidebar({ userId: reader, dateConfig })).toMatchObject({ spaces: [], myWorkCount: 0 });

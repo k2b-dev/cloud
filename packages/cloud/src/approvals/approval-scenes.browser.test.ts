@@ -908,6 +908,10 @@ describe("Approval scenes", () => {
         );
         expect(looks.length).toBe(3);
         expect(new Set(looks).size).toBe(1);
+        // every place heads the card with the kind and the app, and says when the request expires at its end
+        const heads = await page.locator(".cloud-approval-frame .k2b-notice-card__eyebrow").allTextContents();
+        expect(heads.length).toBe(3);
+        for (const head of heads) expect(head).toMatch(/^Freigabe · \S.*Läuft ab in 9 Min\.$/);
         expect(await noOverflow(page)).toBe(0);
         await shot(page, `24-freigabe-ueberall-${theme}-${width}`);
       } finally {

@@ -95,7 +95,8 @@ export type Base = {
   id: string;
   name: string;
   icon: string;
-  color: string;
+  /** The base's own colour; without one its sign takes the app's colour. */
+  color?: string;
   groups: { label: string; places: Place[] }[];
   pages: Place[];
 };

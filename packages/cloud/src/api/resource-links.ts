@@ -20,10 +20,14 @@ import * as settings from "../services/settings";
 import { publicCloudOrigin } from "../shared/app-url";
 import { dispatchCapability } from "./capabilities";
 
-const readCloudResourceLink = async (
+/**
+ * Read one reference through its Type's reader under the caller's authority: the title and context the reader names
+ * for this caller, and the page they may open. Every failure, including no access, is `null`.
+ */
+export const readCloudResourceLink = async (
   params: { ref: CloudResourceRef; request: Request; authority: RequestAuthority; locale?: string },
   dependencies: { getCapability?: typeof getCapability; dispatch?: typeof dispatchCapability } = {},
-): Promise<ResolvedCloudResourceUrl | null> => {
+): Promise<(ResolvedCloudResourceUrl & { context?: string }) | null> => {
   const parsed = CloudResourceRefSchema.safeParse(params.ref);
   if (!parsed.success) return null;
   const ref = parsed.data;
@@ -56,7 +60,13 @@ const readCloudResourceLink = async (
   if (!type) return null;
   const reference = result.data.refs?.find((entry) => entry.type === ref.type && entry.id === ref.id);
   const icon = reference?.icon ?? type.icon;
-  return { ref, title: reference?.title ?? type.title, ...(icon ? { icon } : {}), href: link.data.href };
+  return {
+    ref,
+    title: reference?.title ?? type.title,
+    ...(icon ? { icon } : {}),
+    href: link.data.href,
+    ...(reference?.context ? { context: reference.context } : {}),
+  };
 };
 
 /** Resolve a known reference through its authorized reader. */
@@ -112,7 +122,10 @@ export const resolveCloudResourceUrl = async (
       });
       ref = matchCloudResourcePage(`${url.pathname}${url.search}`, pages);
     }
-    return ref ? await readCloudResourceLink({ ...params, ref }, dependencies) : null;
+    const resolved = ref ? await readCloudResourceLink({ ...params, ref }, dependencies) : null;
+    if (!resolved) return null;
+    const { context: _context, ...link } = resolved;
+    return link;
   } catch {
     // Never include a pasted URL, resource existence, or provider error in this result.
     return null;

@@ -154,6 +154,17 @@ changed.
 and each changed row with its old value struck through and its new value. Code keeps no history store
 of its own.
 
+## Public pages
+
+A Code route declared `{ public: true }` stands in the frame of the Cloud's
+visitor pages, the frame of the sign-in and shared files, for everyone who
+opens it, signed-in members included: the installation's logo
+(`/branding/logo`) and name (`app.name`) on top, the page as one card with its
+label as the top row, and the footer with the legal links, language and theme. It
+does not appear in the workspace. Routes with `{ layout: "plain" }` stand alone
+in the window, and members' routes stay in the workspace. Nothing needs
+configuring.
+
 ## Reported pages
 
 Every page a Code serves under `/code/<id>/…` carries a label with a card.

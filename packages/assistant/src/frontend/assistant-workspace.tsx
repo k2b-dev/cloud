@@ -2404,7 +2404,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     },
   });
 
-  const QueuePart = (partProps: { layout: "line" | "chip"; end?: JSX.Element }) => (
+  const QueuePart = (partProps: { layout: "line" | "chip" | "box"; end?: JSX.Element }) => (
     <Suspense>
       <AssistantQueue host={queueHost} entries={queueEntries()} layout={partProps.layout} timeZone={props.timeZone} end={partProps.end} />
     </Suspense>
@@ -2415,7 +2415,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
    * next queued message instead.
    */
   const WaitingRow = (rowProps: { queue?: boolean }) => {
-    const queued = () => Boolean(rowProps.queue) && queueEntries().length > 0;
+    // On the v2 page the queue is its own box between the plan and the field (mockup v24), not part of this row.
+    const queued = () => Boolean(rowProps.queue) && !v2Tabs() && queueEntries().length > 0;
     // Alarms share the one row (Gustav alarms v1, F1 A): alone as their own line, else as the chip at its end.
     const alarms = () => Boolean(rowProps.queue) && wakeupContext.items().length > 0;
     const waitingShown = () => waiting().total > 0 && !waitingQuiet();
@@ -2767,6 +2768,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                         }
                   }
                 />
+              </Show>
+              {/* v2: the queue's box under the plan, right above the field (mockup v2-assistant-panel-tabs v24). */}
+              <Show when={v2Tabs() && !projectComposer() && queueEntries().length > 0}>
+                <QueuePart layout="box" />
               </Show>
               <Show when={quotesFor(sessionKey()).length}>
                 <ChatComposerQuotes
@@ -3210,13 +3215,20 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     return assistantConversationHref("/app/assistant", chat.activeConversationId());
   };
   // "Create in chat" leaves the Code list for the chat first, so creation progress and errors show at the composer.
-  const createFromCodeView = () => {
+  // An example sentence from the empty Code view lands in the new chat's field, unsent, unless the person already typed.
+  const createFromCodeView = (prompt?: string) => {
     navigationRequest++;
     setMainView(null);
     const conversationId = chat.activeConversationId();
     if (conversationId) commitConversationUrl(conversationId);
     else navigate(basePath, { scroll: "manual", viewTransition: false });
-    void createAndFocusConversation();
+    void createAndFocusConversation().then(() => {
+      if (!prompt) return;
+      const key = composerSessionKey();
+      if (composerDraft(key).trim()) return;
+      setComposerDraft(key, prompt);
+      focusComposer();
+    });
   };
   const panelAttachDisabled = () =>
     (props.embedded && !workspaceMounted()) ||
@@ -3728,7 +3740,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
 
                   <Show when={!emptyChat()}>
                     <div class="assistant-chat-composer shrink-0 px-[var(--ui-space-section)] pb-[var(--ui-space-section)] pt-2">
-                      <div class="assistant-chat-composer__column mx-auto flex max-w-3xl flex-col gap-2">
+                      <div
+                        class="assistant-chat-composer__column mx-auto flex max-w-3xl flex-col gap-2"
+                        data-v2={v2Tabs() ? "" : undefined}
+                      >
                         {/* Right above everything over the field, under the thumb on phones. It lies over the
                             timeline's free end, so it comes and goes without moving the field or the chat. */}
                         <WaitingRow queue />

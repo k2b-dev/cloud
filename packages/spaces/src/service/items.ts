@@ -132,6 +132,7 @@ type DbCalendarItem = {
   recurrence_exdate: Date[] | null;
   recurring_event_id: string | null;
   recurrence_id: Date | null;
+  completed_at: Date | null;
 };
 
 type DbOverlapItem = {
@@ -909,6 +910,29 @@ const overdueMatch = (dateConfig?: DateContext) =>
   sql`((i.starts_at IS NULL OR i.ends_at IS NULL) AND COALESCE(${deadlineDaySql(deadlineTimeZone(dateConfig))} < ${deadlineWindow(dateConfig).todayKey}::date, false))`;
 
 /**
+ * Upcoming in SQL: what does not start today and is not past, neither a task whose due day has passed nor an event
+ * that ended before today. Completion is owned by the status filter. The count and the list read the same condition.
+ */
+const upcomingMatch = (dateConfig?: DateContext) => {
+  const { todayStart, tomorrowStart } = deadlineWindow(dateConfig);
+  return sql`((i.starts_at IS NULL OR i.starts_at < ${todayStart}::timestamptz OR i.starts_at >= ${tomorrowStart}::timestamptz)
+    AND NOT ${overdueMatch(dateConfig)} AND NOT COALESCE(i.ends_at < ${todayStart}::timestamptz, false))`;
+};
+
+/** For me in SQL: an open task (no time span, in no done column) assigned to the reader. The count and the list read it. */
+/**
+ * What a person's own list holds: "tasks" (the PWA's My tasks, the Start summary) are the open tasks assigned to them;
+ * "work" (For me on the web) adds the events assigned to them that have not ended before today. Each surface counts
+ * and lists with the same condition.
+ */
+export type WorkKinds = "tasks" | "work";
+
+const assignedOpenTaskMatch = (userId: string, kinds: WorkKinds = "tasks", dateConfig?: DateContext) =>
+  sql`(i.completed_at IS NULL AND c.is_done = false
+    AND ${kinds === "work" ? sql`((i.starts_at IS NULL OR i.ends_at IS NULL) OR i.ends_at >= ${deadlineWindow(dateConfig).todayStart}::timestamptz)` : sql`(i.starts_at IS NULL OR i.ends_at IS NULL)`}
+    AND EXISTS (SELECT 1 FROM spaces.item_assignees ia WHERE ia.item_id = i.id AND ia.user_id = ${userId}::uuid))`;
+
+/**
  * Dashboard widget query: today's events and the next deadlines, across
  * every space the user can reach (direct user grant, group grant,
  * authenticated_only, or fully public). One SQL roundtrip.
@@ -918,6 +942,51 @@ const overdueMatch = (dateConfig?: DateContext) =>
  * - "Next deadlines" = open items (not in is_done columns and not
  *   completed) ordered by deadline ASC NULLS LAST, then created_at.
  */
+/** Up to three people assigned to a row, by name, read in the row's own statement. */
+export type RowPerson = { id: string; name: string; avatarHash: string | null };
+/** The claim on a row as the reader saw it: its id, and the holder's name when it is someone else. */
+export type RowClaim = { id: string; by: string | null };
+/** How many people a row shows in its stack before "+n" counts the rest. */
+const ROW_PEOPLE = 3;
+/** How many tags a row names after its status (mockup v6, "Planned · offsite"). */
+const ROW_TAGS = 2;
+/**
+ * A row's status (its column's name), its first people and how many there are, its place and first tags, as columns of
+ * the row's own statement: bounded correlated reads on the assignees' and tags' primary keys, never a statement per row.
+ * Needs `i` and `c` in scope.
+ */
+const rowFacts = (userId: string) => sql`
+  c.name AS status_name,
+  (
+    SELECT COALESCE(json_agg(json_build_object('id', p.id, 'name', p.name, 'avatarHash', p.avatar_hash) ORDER BY p.name, p.id), '[]'::json)
+    FROM (
+      SELECT u.id, COALESCE(NULLIF(u.display_name, ''), u.uid) AS name, u.avatar_hash
+      FROM spaces.item_assignees ia JOIN auth.users u ON u.id = ia.user_id
+      WHERE ia.item_id = i.id
+      ORDER BY 2, u.id
+      LIMIT ${ROW_PEOPLE}
+    ) p
+  ) AS people,
+  (SELECT COUNT(*)::int FROM spaces.item_assignees ia WHERE ia.item_id = i.id) AS people_count,
+  i.location,
+  ARRAY(
+    SELECT tg.name FROM spaces.item_tags it JOIN spaces.tags tg ON tg.id = it.tag_id
+    WHERE it.item_id = i.id ORDER BY tg.name, tg.id LIMIT ${ROW_TAGS}
+  ) AS tags,
+  (
+    SELECT json_build_object(
+      'id', tw.claim->>'id',
+      'by', CASE
+        WHEN tw.claim->'actor'->>'kind' = 'user' AND tw.claim->'actor'->>'id' = ${userId} THEN NULL
+        ELSE COALESCE(NULLIF(u.display_name, ''), u.uid, sa.name,
+          CASE tw.claim->'actor'->>'kind' WHEN 'user' THEN 'Former user' ELSE 'Former service account' END)
+      END)
+    FROM spaces.task_work tw
+    LEFT JOIN auth.users u ON tw.claim->'actor'->>'kind' = 'user' AND u.id = (tw.claim->'actor'->>'id')::uuid
+    LEFT JOIN auth.service_accounts sa ON tw.claim->'actor'->>'kind' = 'service_account' AND sa.id = (tw.claim->'actor'->>'id')::uuid
+    WHERE tw.item_id = i.id AND tw.claim IS NOT NULL
+  ) AS claim`;
+
 export type DashboardItem = {
   id: string;
   shortId: string;
@@ -932,38 +1001,63 @@ export type DashboardItem = {
   endsAt: string | null;
   deadline: string | null;
   deadlineAllDay: boolean;
+  status: string;
+  people: RowPerson[];
+  peopleCount: number;
+  /** Where an event takes place, and the item's first tags by name. */
+  location: string | null;
+  tags: string[];
+  claim: RowClaim | null;
 };
 
 export const dashboardSnapshot = async (params: {
   userId: string;
+  /** What the reader's own count counts; tasks only by default. */
+  kinds?: WorkKinds;
   todoLimit: number;
   /** Limit all counts and lists to this internal Space id, preserving the access checks. */
   spaceId?: string;
   dateConfig?: DateContext;
   /** Omit for the dashboard widget; overview routes load only their selected list. */
   view?: "today" | "upcoming" | "counts";
-  /** The Spaces the user reaches, when the request resolved them already; omitted, they are resolved here. */
+  /** How many of today's entries to read; the dashboard widget shows the first five. */
+  eventLimit?: number;
+  /** Skip this many rows of the lists read, for the next page of one view. */
+  offset?: number;
+  /**
+   * The Spaces the user reaches, when the request resolved them already. Omitted, a read across Spaces resolves them
+   * here, and a read of one Space checks that Space's grants in its own statement.
+   */
   spaceIds?: ReachableSpaceIds;
 }): Promise<{
   openTodoCount: number;
   assignedToMeCount: number;
+  /** Open tasks assigned to the reader whose due day has passed (isTaskOverdue), counted with the other counts. */
+  assignedOverdueCount: number;
   urgentCount: number;
   todayCount: number;
   upcomingCount: number;
   events: DashboardItem[];
   todos: DashboardItem[];
 }> => {
-  const reachable = toPgUuidArray(
-    reachableIdsForSql(params.spaceIds ?? (await listReachableSpaceIds({ type: "user", userId: params.userId }))),
-  );
+  const subject = { type: "user" as const, userId: params.userId };
+  // A read across Spaces filters by the reachable ids, so it stays on the space_id indexes. A read of one Space (a
+  // widget for it) checks that Space's grants once in the same statement and needs no resolution.
+  const reach =
+    params.spaceId && !params.spaceIds
+      ? sql`EXISTS (
+          SELECT 1 FROM spaces.space_access sa JOIN auth.access a ON a.id = sa.access_id
+          WHERE sa.space_id = ${params.spaceId}::uuid AND a.permission <> 'none' AND ${buildSpacePrincipalCondition(subject)}
+        )`
+      : sql`i.space_id = ANY(${toPgUuidArray(reachableIdsForSql(params.spaceIds ?? (await listReachableSpaceIds(subject))))}::uuid[])`;
   const { todayStart, tomorrowStart } = deadlineWindow(params.dateConfig);
   const spaceFilter = params.spaceId ? sql`AND i.space_id = ${params.spaceId}::uuid` : sql``;
-
   // Counts and lists keep to the reachable Spaces, also when limited to one Space.
   const [agg] = await sql<
     {
       open_count: number;
       assigned_count: number;
+      assigned_overdue_count: number;
       urgent_count: number;
       today_count: number;
       upcoming_count: number;
@@ -971,10 +1065,11 @@ export const dashboardSnapshot = async (params: {
   >`
     SELECT
       COUNT(*) FILTER (WHERE i.completed_at IS NULL AND c.is_done = false)::int AS open_count,
+      COUNT(*) FILTER (WHERE ${assignedOpenTaskMatch(params.userId, params.kinds, params.dateConfig)})::int AS assigned_count,
       COUNT(*) FILTER (
-        WHERE i.completed_at IS NULL AND c.is_done = false
+        WHERE i.completed_at IS NULL AND c.is_done = false AND ${overdueMatch(params.dateConfig)}
           AND EXISTS (SELECT 1 FROM spaces.item_assignees ia WHERE ia.item_id = i.id AND ia.user_id = ${params.userId}::uuid)
-      )::int AS assigned_count,
+      )::int AS assigned_overdue_count,
       COUNT(*) FILTER (WHERE i.completed_at IS NULL AND c.is_done = false AND i.priority = 'urgent')::int AS urgent_count,
       COUNT(*) FILTER (
         WHERE i.completed_at IS NULL AND (
@@ -982,14 +1077,11 @@ export const dashboardSnapshot = async (params: {
           OR (${deadlineDaySql(deadlineTimeZone(params.dateConfig))} = ${deadlineWindow(params.dateConfig).todayKey}::date)
         )
       )::int AS today_count,
-      COUNT(*) FILTER (
-        WHERE i.completed_at IS NULL AND c.is_done = false
-          AND (i.starts_at IS NULL OR i.starts_at < ${todayStart}::timestamptz OR i.starts_at >= ${tomorrowStart}::timestamptz)
-      )::int AS upcoming_count
+      COUNT(*) FILTER (WHERE i.completed_at IS NULL AND c.is_done = false AND ${upcomingMatch(params.dateConfig)})::int AS upcoming_count
     FROM spaces.items i
     JOIN spaces.columns c ON c.id = i.column_id
     JOIN spaces.spaces s ON s.id = i.space_id
-    WHERE i.space_id = ANY(${reachable}::uuid[])
+    WHERE ${reach}
     ${spaceFilter}
   `;
 
@@ -1007,6 +1099,12 @@ export const dashboardSnapshot = async (params: {
     ends_at: string | null;
     deadline: string | null;
     deadline_date: string | null;
+    status_name: string;
+    people: RowPerson[];
+    people_count: number;
+    location: string | null;
+    tags: string[];
+    claim: RowClaim | null;
   };
 
   // Today's events: starts_at within today's window OR deadline within today.
@@ -1016,8 +1114,10 @@ export const dashboardSnapshot = async (params: {
       : await sql<DbWidget[]>`
     SELECT i.id, i.short_id, i.space_id, s.short_id AS space_short_id, s.name AS space_name, s.color AS space_color, s.ical_token AS space_ical,
            i.title, i.priority,
-           i.starts_at::text AS starts_at, i.ends_at::text AS ends_at, i.deadline::text AS deadline, i.deadline_date::text AS deadline_date
+           i.starts_at::text AS starts_at, i.ends_at::text AS ends_at, i.deadline::text AS deadline, i.deadline_date::text AS deadline_date,
+           ${rowFacts(params.userId)}
     FROM spaces.items i
+    JOIN spaces.columns c ON c.id = i.column_id
     JOIN spaces.spaces s ON s.id = i.space_id
     WHERE i.completed_at IS NULL
       ${spaceFilter}
@@ -1025,9 +1125,9 @@ export const dashboardSnapshot = async (params: {
         (i.starts_at IS NOT NULL AND i.starts_at >= ${todayStart}::timestamptz AND i.starts_at < ${tomorrowStart}::timestamptz)
         OR (${deadlineDaySql(deadlineTimeZone(params.dateConfig))} = ${deadlineWindow(params.dateConfig).todayKey}::date)
       )
-      AND i.space_id = ANY(${reachable}::uuid[])
-    ORDER BY COALESCE(i.starts_at, ${deadlineSortSql(deadlineTimeZone(params.dateConfig))}) ASC
-    LIMIT 5
+      AND ${reach}
+    ORDER BY COALESCE(i.starts_at, ${deadlineSortSql(deadlineTimeZone(params.dateConfig))}) ASC, i.id ASC
+    LIMIT ${params.eventLimit ?? 5} OFFSET ${params.offset ?? 0}
   `;
 
   // Next-up todos: open, not in is_done columns, ordered by deadline.
@@ -1037,17 +1137,18 @@ export const dashboardSnapshot = async (params: {
       : await sql<DbWidget[]>`
     SELECT i.id, i.short_id, i.space_id, s.short_id AS space_short_id, s.name AS space_name, s.color AS space_color, s.ical_token AS space_ical,
            i.title, i.priority,
-           i.starts_at::text AS starts_at, i.ends_at::text AS ends_at, i.deadline::text AS deadline, i.deadline_date::text AS deadline_date
+           i.starts_at::text AS starts_at, i.ends_at::text AS ends_at, i.deadline::text AS deadline, i.deadline_date::text AS deadline_date,
+           ${rowFacts(params.userId)}
     FROM spaces.items i
     JOIN spaces.columns c ON c.id = i.column_id
     JOIN spaces.spaces s ON s.id = i.space_id
     WHERE i.completed_at IS NULL
       ${spaceFilter}
       AND c.is_done = false
-      AND (i.starts_at IS NULL OR i.starts_at < ${todayStart}::timestamptz OR i.starts_at >= ${tomorrowStart}::timestamptz)
-      AND i.space_id = ANY(${reachable}::uuid[])
-    ORDER BY ${deadlineSortSql(deadlineTimeZone(params.dateConfig))} ASC NULLS LAST, i.created_at ASC
-    LIMIT ${params.todoLimit}
+      AND ${upcomingMatch(params.dateConfig)}
+      AND ${reach}
+    ORDER BY ${deadlineSortSql(deadlineTimeZone(params.dateConfig))} ASC NULLS LAST, i.created_at ASC, i.id ASC
+    LIMIT ${params.todoLimit} OFFSET ${params.offset ?? 0}
   `;
 
   const map = (r: DbWidget): DashboardItem => ({
@@ -1064,14 +1165,22 @@ export const dashboardSnapshot = async (params: {
     endsAt: r.ends_at,
     deadline: r.deadline_date ?? (r.deadline ? new Date(r.deadline).toISOString() : null),
     deadlineAllDay: r.deadline_date != null,
+    status: r.status_name,
+    people: r.people,
+    peopleCount: r.people_count,
+    location: r.location,
+    tags: r.tags,
+    claim: r.claim,
   });
 
   return {
     openTodoCount: agg?.open_count ?? 0,
     assignedToMeCount: agg?.assigned_count ?? 0,
+    assignedOverdueCount: agg?.assigned_overdue_count ?? 0,
     urgentCount: agg?.urgent_count ?? 0,
     todayCount: agg?.today_count ?? 0,
     upcomingCount: agg?.upcoming_count ?? 0,
+    // Postgres arrays arrive as typed arrays, which JSON would write as objects; the contract carries plain numbers.
     events: eventRows.map(map),
     todos: todoRows.map(map),
   };
@@ -1113,17 +1222,16 @@ export const list = async (params: { spaceId: string; includeCompleted?: boolean
   return hydrateRelations(rows.map(mapToItem), params.viewer);
 };
 
-/**
- * List items with full filtering, sorting, and pagination
- * Uses parameterized queries to prevent SQL injection
- */
-export const listFiltered = async (params: {
+type ItemListParams = {
   spaceId: string;
   filter: ItemFilter;
   viewer?: ReactionViewer;
   currentUserId?: string;
   dateConfig?: DateContext;
-}): Promise<ItemListResult> => {
+};
+
+/** The WHERE and ORDER BY of one filtered list, shared by a single list and the board's columns read together. */
+const itemListSql = (params: Omit<ItemListParams, "viewer">) => {
   const { spaceId, filter, currentUserId } = params;
   const {
     itemIds,
@@ -1141,8 +1249,6 @@ export const listFiltered = async (params: {
     sort,
     sortDesc,
     groupBy,
-    page,
-    pageSize,
   } = filter;
 
   // Build WHERE conditions as SQL fragments (safe from injection)
@@ -1320,6 +1426,16 @@ export const listFiltered = async (params: {
       break;
     }
   }
+  return { conditions, orderClause, sortClause, groupKey };
+};
+
+/**
+ * List items with full filtering, sorting, and pagination
+ * Uses parameterized queries to prevent SQL injection
+ */
+export const listFiltered = async (params: ItemListParams): Promise<ItemListResult> => {
+  const { groupBy, page, pageSize } = params.filter;
+  const { conditions, orderClause, sortClause, groupKey } = itemListSql(params);
 
   let groupCounts: Record<string, number> | undefined;
   if (groupBy !== "none") {
@@ -1384,6 +1500,70 @@ export const listFiltered = async (params: {
 };
 
 /**
+ * Several ungrouped lists of one Space at once, such as the board's columns. One statement counts every list (and,
+ * when asked, its size without the board's filter), one statement reads each list's page as its own windowed
+ * subquery, and one hydration covers all rows. Each list keeps listFiltered's WHERE, order and paging, so the cost no
+ * longer grows with the number of lists.
+ */
+export const listFilteredBatch = async (params: {
+  spaceId: string;
+  lists: { filter: ItemFilter; unfiltered?: ItemFilter }[];
+  viewer?: ReactionViewer;
+  currentUserId?: string;
+  dateConfig?: DateContext;
+}): Promise<{ result: ItemListResult; unfilteredTotal?: number }[]> => {
+  if (params.lists.length === 0) return [];
+  const context = { spaceId: params.spaceId, currentUserId: params.currentUserId, dateConfig: params.dateConfig };
+  const lists = params.lists.map((list) => ({
+    filter: list.filter,
+    query: itemListSql({ ...context, filter: list.filter }),
+    unfiltered: list.unfiltered ? itemListSql({ ...context, filter: list.unfiltered }).conditions : null,
+  }));
+  const counted = lists.flatMap((list) => (list.unfiltered ? [list.query.conditions, list.unfiltered] : [list.query.conditions]));
+  const [counts] = await sql<{ totals: number[] }[]>`
+    SELECT ARRAY[${counted
+      .map((conditions) => sql`COUNT(*) FILTER (WHERE ${conditions})::int`)
+      .reduce((acc, count) => sql`${acc}, ${count}`)}] AS totals
+    FROM spaces.items i
+    WHERE i.space_id = ${params.spaceId}
+  `;
+  const pages = lists.map(
+    ({ filter, query }, index) => sql`(
+      SELECT ${index}::int AS list, ROW_NUMBER() OVER (ORDER BY ${query.orderClause}) AS position, i.id
+      FROM spaces.items i
+      LEFT JOIN spaces.columns c ON i.column_id = c.id
+      WHERE ${query.conditions}
+      ORDER BY ${query.orderClause}
+      LIMIT ${filter.pageSize} OFFSET ${(filter.page - 1) * filter.pageSize}
+    )`,
+  );
+  const rows = await sql<(DbItem & { list: number })[]>`
+    SELECT page.list, i.id, i.space_id, i.column_id, i.title, i.description, i.location, i.url, i.starts_at, i.ends_at,
+           i.all_day, i.deadline, i.deadline_date::text AS deadline_date, i.estimated_duration_minutes, i.priority, i.recurrence_rrule, i.recurrence_dtstart, i.recurrence_exdate, i.recurring_event_id, i.recurrence_id,
+           i.rank::text AS rank,
+           i.completed_at,
+           i.created_by, i.created_by_workload, i.created_at, i.updated_at
+    FROM (${pages.reduce((acc, page) => sql`${acc} UNION ALL ${page}`)}) page
+    JOIN spaces.items i ON i.id = page.id
+    ORDER BY page.list, page.position
+  `;
+  const items = await hydrateRelations(rows.map(mapToItem), params.viewer);
+  const byList = lists.map((): SpaceItem[] => []);
+  rows.forEach((row, index) => byList[row.list]!.push(items[index]!));
+  const totals = Array.from(counts?.totals ?? [], Number);
+  let next = 0;
+  return lists.map((list, index) => {
+    const total = totals[next++] ?? 0;
+    const unfilteredTotal = list.unfiltered ? (totals[next++] ?? 0) : undefined;
+    const { page, pageSize } = list.filter;
+    return {
+      result: { items: byList[index]!, total, page, pageSize, totalPages: Math.ceil(total / pageSize) },
+      ...(unfilteredTotal === undefined ? {} : { unfilteredTotal }),
+    };
+  });
+};
+
+/**
  * Cross-space item search for the global search dialog.
  *
  * Single SQL query joining items to their parent space, scoped by the same
@@ -1429,6 +1609,8 @@ const mapCalendarRow = (r: DbCalendarItem, tags: SpaceTag[], assignees: SpaceIte
   recurrence: mapRecurrence(r),
   recurringEventId: r.recurring_event_id,
   recurrenceId: r.recurrence_id?.toISOString() ?? null,
+  // only a completed item carries the key (the page props keep an undefined one), so open ones add no bytes
+  ...(r.completed_at ? { completedAt: r.completed_at.toISOString() } : {}),
   tags,
   assignees,
   activeBlockerCount,
@@ -2924,6 +3106,11 @@ export const listCalendar = async (
     sourceRootIds?: string[];
     /** Cloud calendar source: intersect the caller selection inside the permission-aware query. */
     sourceSpaceIds?: string[];
+    /**
+     * Also what was completed in the range, as a Space's month and week draw it (struck through). A completed series
+     * stays out: only its own rows have dates, so the range bounds what this adds.
+     */
+    includeCompleted?: boolean;
   },
 ): Promise<CalendarItem[]> => {
   const { from, to } = params;
@@ -2944,6 +3131,9 @@ export const listCalendar = async (
   const sourceMatch = params.sourceRootIds
     ? sql`COALESCE(i.recurring_event_id, i.id) = ANY(${toPgUuidArray(params.sourceRootIds)}::uuid[])`
     : sql`true`;
+  const completedMatch = params.includeCompleted
+    ? sql`(i.completed_at IS NULL OR i.recurrence_rrule IS NULL)`
+    : sql`i.completed_at IS NULL`;
 
   // Use subquery to get accessible space IDs first, then query items
   const rows = await sql<DbCalendarItem[]>`
@@ -2959,11 +3149,11 @@ export const listCalendar = async (
     )
     SELECT i.id, i.space_id, i.column_id, s.name as space_name, s.color as space_color,
            i.title, i.description, i.location, i.url, i.starts_at, i.ends_at, i.all_day, i.deadline, i.deadline_date::text AS deadline_date, i.priority,
-           i.recurrence_rrule, i.recurrence_dtstart, i.recurrence_exdate, i.recurring_event_id, i.recurrence_id
+           i.recurrence_rrule, i.recurrence_dtstart, i.recurrence_exdate, i.recurring_event_id, i.recurrence_id, i.completed_at
     FROM spaces.items i
     JOIN spaces.spaces s ON i.space_id = s.id
     WHERE i.space_id IN (SELECT id FROM accessible_spaces)
-      AND i.completed_at IS NULL
+      AND ${completedMatch}
       AND ${typeMatch}
       AND ${priorityMatch}
       AND ${columnMatch}
@@ -3033,13 +3223,20 @@ export const listCalendar = async (
     if (params.sourceLimit !== undefined && completed.length > params.sourceLimit) {
       throw new CalendarReadLimitError("Calendar source limit exceeded; narrow the date range or select one Space.");
     }
+    // A completed replacement among the rows (with `includeCompleted`) takes its slot as an override itself.
+    const listed = new Set(
+      items.filter((item) => item.recurringEventId && item.recurrenceId).map((item) => `${item.recurringEventId}|${item.recurrenceId}`),
+    );
     for (const event of recurringEvents) {
       if (!event.recurrence) continue;
       event.recurrence = {
         ...event.recurrence,
         exdate: [
           ...(event.recurrence.exdate ?? []),
-          ...completed.filter((child) => child.recurring_event_id === event.id).map((child) => child.recurrence_id.toISOString()),
+          ...completed
+            .filter((child) => child.recurring_event_id === event.id)
+            .map((child) => child.recurrence_id.toISOString())
+            .filter((recurrenceId) => !listed.has(`${event.id}|${recurrenceId}`)),
         ],
       };
     }
@@ -3081,6 +3278,42 @@ export const listCalendar = async (
     const bTime = calendarSortTime(b, params.dateConfig);
     return aTime - bTime;
   });
+};
+
+/**
+ * The calendar's overdue line ("● 3 overdue"): how many open tasks of the calendar's filter are past their due day,
+ * and the title of the one due longest ago. One statement behind the calendar's own access; null while the filter
+ * shows only events, which are never overdue.
+ */
+export const countCalendarOverdue = async (
+  params: CalendarAccessParams & { dateConfig?: DateContext },
+): Promise<{ total: number; firstTitle: string | null } | null> => {
+  if (params.type === "event") return null;
+  if (!(await mayReadAcrossSpaces(params.subject, params.boundSpaceId))) return { total: 0, firstTitle: null };
+  const principalMatch = buildSpacePrincipalCondition(params.subject);
+  const bindingMatch =
+    params.subject.type === "service_account" && params.boundSpaceId ? sql`s.id = ${params.boundSpaceId}::uuid` : sql`true`;
+  const spaceMatch = params.spaceId ? sql`i.space_id = ${params.spaceId}::uuid` : sql`true`;
+  const [row] = await sql<{ title: string; total: number }[]>`
+    SELECT i.title, count(*) OVER ()::int AS total
+    FROM spaces.items i
+    JOIN spaces.spaces s ON s.id = i.space_id
+    WHERE EXISTS (
+        SELECT 1 FROM spaces.space_access sa JOIN auth.access a ON a.id = sa.access_id
+        WHERE sa.space_id = s.id AND a.permission <> 'none' AND ${principalMatch} AND ${bindingMatch}
+      )
+      AND ${spaceMatch}
+      AND i.completed_at IS NULL
+      AND ${calendarTypeMatch("task")}
+      AND ${overdueMatch(params.dateConfig)}
+      AND ${calendarPriorityMatch(params.priorities)}
+      AND ${calendarColumnMatch(params.columnIds)}
+      AND ${calendarTagMatch(params.tagIds)}
+      AND ${calendarAssignmentMatch(params.assignedTo, params.subject)}
+    ORDER BY ${deadlineSortSql(deadlineTimeZone(params.dateConfig))}, i.id
+    LIMIT 1
+  `;
+  return row ? { total: row.total, firstTitle: row.title } : { total: 0, firstTitle: null };
 };
 
 /** Agenda source pages keep a series and its overrides together; exhausted old series yield an empty continuable page. */
@@ -3134,15 +3367,30 @@ export type TaskItem = {
   deadline: string | null;
   deadlineAllDay: boolean;
   priority: Priority | null;
+  /** When the item runs: an event has both ends, a task neither. */
+  startsAt: string | null;
+  endsAt: string | null;
+  status: string;
+  people: RowPerson[];
+  peopleCount: number;
+  /** Where an event takes place, and the item's first tags by name. */
+  location: string | null;
+  tags: string[];
+  claim: RowClaim | null;
 };
 
 /**
- * List tasks assigned to a specific user (across all spaces they have access to)
+ * List the open tasks assigned to a specific user (across all spaces they have access to), with `kinds: "work"` also
+ * their events that have not ended: the rows the overview's For me count counts.
  */
 export const listMyTasks = async (params: {
   userId: string;
+  /** Tasks only (the default), or the reader's work: tasks and their events that have not ended. */
+  kinds?: WorkKinds;
   minPriority?: Priority;
   limit?: number;
+  /** Skip this many tasks, for the next page. */
+  offset?: number;
   dateConfig?: DateContext;
   /** The Spaces the user reaches, when the request resolved them already; omitted, they are resolved here. */
   spaceIds?: ReachableSpaceIds;
@@ -3173,19 +3421,24 @@ export const listMyTasks = async (params: {
       deadline: Date | null;
       deadline_date: string | null;
       priority: string | null;
+      starts_at: Date | null;
+      ends_at: Date | null;
+      status_name: string;
+      people: RowPerson[];
+      people_count: number;
+      location: string | null;
+      tags: string[];
+      claim: RowClaim | null;
     }[]
   >`
     SELECT i.id, i.short_id, i.space_id, s.short_id AS space_short_id, s.name as space_name, s.color as space_color,
-           i.title, i.deadline, i.deadline_date::text AS deadline_date, i.priority
+           i.title, i.deadline, i.deadline_date::text AS deadline_date, i.priority, i.starts_at, i.ends_at,
+           ${rowFacts(userId)}
     FROM spaces.items i
+    JOIN spaces.columns c ON c.id = i.column_id
     JOIN spaces.spaces s ON i.space_id = s.id
     WHERE i.space_id = ANY(${reachable}::uuid[])
-      AND i.completed_at IS NULL
-      AND (i.starts_at IS NULL OR i.ends_at IS NULL)
-      AND EXISTS (
-        SELECT 1 FROM spaces.item_assignees ia
-        WHERE ia.item_id = i.id AND ia.user_id = ${userId}
-      )
+      AND ${assignedOpenTaskMatch(userId, params.kinds, params.dateConfig)}
       ${priorityCondition}
     ORDER BY
       CASE i.priority
@@ -3196,8 +3449,9 @@ export const listMyTasks = async (params: {
         ELSE 5
       END,
       ${deadlineSortSql(deadlineTimeZone(params.dateConfig))} ASC NULLS LAST,
-      i.created_at DESC
-    LIMIT ${limit}
+      i.created_at DESC,
+      i.id ASC
+    LIMIT ${limit} OFFSET ${params.offset ?? 0}
   `;
 
   return rows.map((r) => ({
@@ -3211,6 +3465,14 @@ export const listMyTasks = async (params: {
     deadline: r.deadline_date ?? r.deadline?.toISOString() ?? null,
     deadlineAllDay: r.deadline_date != null,
     priority: (r.priority as Priority) ?? null,
+    startsAt: r.starts_at?.toISOString() ?? null,
+    endsAt: r.ends_at?.toISOString() ?? null,
+    status: r.status_name,
+    people: r.people,
+    peopleCount: r.people_count,
+    location: r.location,
+    tags: r.tags,
+    claim: r.claim,
   }));
 };
 

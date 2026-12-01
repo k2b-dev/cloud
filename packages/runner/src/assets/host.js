@@ -47,23 +47,42 @@ export default {
         "entry.js": `import {WorkerEntrypoint} from 'cloudflare:workers';
           import {createCodeConsole} from './console.js';
           export default class extends WorkerEntrypoint {
-            async run(name, input) {
+            async fetch(request) {
+              const { entrypoint: name, input } = await request.json();
               const output = ${outputLimits ? `createCodeConsole(this.env.cloud, ${JSON.stringify(outputLimits)})` : "null"};
               // Runtime adapters install their forwarding methods on this isolate-local copy.
               if (output) globalThis.console = { ...output.console };
+              let streaming = false;
               try {
                 const bundle = await import('./bundle.js');
                 if (typeof bundle[name] !== 'function') throw new Error('missing_entrypoint');
-                return await bundle[name](input, Object.freeze(Object.create(null, {
+                const result = await bundle[name](input, Object.freeze(Object.create(null, {
                   call: {value: (operation, input) => this.env.cloud.call(operation, input)},
                   logger: {value: output?.logger},
                 })));
+                if (result?.kind === 'file' && result.body instanceof ReadableStream) {
+                  streaming = true;
+                  const reader = result.body.getReader();
+                  let finished = false;
+                  const finish = async () => { if (!finished) { finished = true; await output?.finish(); } };
+                  return new Response(new ReadableStream({
+                    async pull(controller) {
+                      try {
+                        const part = await reader.read();
+                        if (part.done) { await finish(); controller.close(); }
+                        else controller.enqueue(part.value);
+                      } catch (error) { output?.error(error); await finish(); controller.error(error); }
+                    },
+                    async cancel() { try { await reader.cancel(); } finally { await finish(); } },
+                  }, { highWaterMark: 0 }), { headers: { 'X-Code-File': JSON.stringify({ ...result, body: '' }) } });
+                }
+                return Response.json(result ?? null);
               } catch (error) {
                 // Only sandbox-originated text goes to the separate, bounded output channel.
                 // The host's terminal HTTP response remains payload-free, even for exceptions.
                 output?.error(error);
                 throw error;
-              } finally { await output?.finish(); }
+              } finally { if (!streaming) await output?.finish(); }
             }
           }`,
       },
@@ -71,8 +90,9 @@ export default {
       globalOutbound: null,
     });
     try {
-      const result = await worker.getEntrypoint().run(entrypoint, input);
-      return Response.json(result ?? null);
+      return await worker
+        .getEntrypoint()
+        .fetch(new Request("http://code/run", { method: "POST", body: JSON.stringify({ entrypoint, input }) }));
     } catch {
       return new Response("{}", { status: 500 });
     }

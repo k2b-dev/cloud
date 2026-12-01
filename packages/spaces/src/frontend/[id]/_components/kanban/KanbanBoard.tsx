@@ -1,5 +1,5 @@
 import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
-import type { DateContext } from "@k2b/stdlib";
+import { type DateContext, dates } from "@k2b/stdlib";
 import {
   type DndBuildIntentContext,
   type DndDraggableSnapshot,
@@ -24,8 +24,7 @@ import {
   type WormholeTransferResult,
 } from "@/contracts";
 import { hexColor } from "@/frontend/lib/color";
-import { formatDeadline } from "@/presentation/deadline";
-import { descriptionPreview } from "@/presentation/description-preview";
+import { deadlineDayKey, formatDeadline } from "@/presentation/deadline";
 import { isTaskOverdue } from "@/task-overdue";
 import { spaceCommandMessages } from "../../../../commands";
 import { getDetailItemFromUrl, shouldHandleDetailClick, subscribeToDetailSelection } from "../../../lib/detail";
@@ -39,6 +38,7 @@ import { type ClaimFields, claimTask, releaseTask, resolveCompletionClaim, resol
 import { confirmCompletion, setItemCompleted } from "../shared/completion";
 import { isInactiveTask } from "../shared/item-activity";
 import ItemReactions, { createReactionPicker } from "../shared/reactions/ItemReactions";
+import ReactionCount from "../shared/reactions/ReactionCount";
 import { onReactionAnswer } from "../shared/reactions/reaction-queue";
 import CreateItemButton from "../sidebar/CreateItemButton";
 import {
@@ -127,11 +127,17 @@ const CARD_DRAG_DISTANCE = 6;
 
 const virtualColumnIcon = { blocked: "ti-lock", overdue: "ti-alert-triangle" } as const;
 
-const priorityMeta: Record<string, { icon: string; color: string }> = {
-  urgent: { icon: "ti-alert-circle", color: "text-red-500" },
-  high: { icon: "ti-arrow-up", color: "text-orange-500" },
-  medium: { icon: "ti-minus", color: "text-yellow-500" },
-  low: { icon: "ti-arrow-down", color: "text-blue-500" },
+/**
+ * When a card's item happens, in the deadline's words so every card of a board says a day alike: an event's day and
+ * hours ("Thu, Oct 15, 14:00–15:00", or its day and "All day"), or a task's deadline. Urgent and high priority stand
+ * beside it as a word; low and medium say nothing a card needs and stay in the detail.
+ */
+const cardWhen = (entry: SpaceItem, dateConfig: DateContext | undefined, allDay: string) => {
+  if (entry.startsAt && entry.endsAt) {
+    if (entry.allDay) return `${formatDeadline(deadlineDayKey(entry.startsAt, dateConfig), dateConfig)}, ${allDay}`;
+    return `${formatDeadline(entry.startsAt, dateConfig)}–${dates.formatTime(entry.endsAt, dateConfig)}`;
+  }
+  return entry.deadline ? formatDeadline(entry.deadline, dateConfig) : undefined;
 };
 
 const buildItemUrl = (baseUrl: string, itemId: string) => {
@@ -322,14 +328,21 @@ export default function KanbanBoard(props: Props) {
       return;
     }
     const doc = document as Document & {
-      startViewTransition?: (callback: () => void) => unknown;
+      startViewTransition?: (callback: () => void) => { ready?: Promise<unknown>; finished?: Promise<unknown> } | undefined;
     };
     if (!doc.startViewTransition) {
       update();
       return;
     }
-    doc.startViewTransition(() => {
+    const transition = doc.startViewTransition(() => {
       update();
+    });
+    // A newer transition skips this one (AbortError), or a hidden page cannot animate (InvalidStateError): then only the
+    // animation is lost, `ready` rejects, and the update still runs. Any other error, such as a failing update, stays
+    // loud; `finished` rejects only then and is left alone.
+    void transition?.ready?.catch((error: unknown) => {
+      if (error instanceof DOMException && (error.name === "AbortError" || error.name === "InvalidStateError")) return;
+      throw error;
     });
   };
   const boardScrollKey = () => `spaces-kanban-board-${props.spaceId}`;
@@ -745,9 +758,7 @@ export default function KanbanBoard(props: Props) {
       withBoardScrollPreserved(() => {
         withViewTransition(() => {
           setBuckets((current) => {
-            // A write omits reactions; keep the last summary if the card leaves the loaded pages.
-            const previous = current.flatMap((bucket) => bucket.items).find((item) => item.id === updated.id);
-            const item = { ...updated, reactions: updated.reactions ?? (previous ? cardReactions(previous) : undefined) };
+            // A write omits reactions; the card keeps showing the board's own copy of them (`cardReactions`).
             return current.map((bucket) => {
               const hadItem = bucket.items.some((item) => item.id === updated.id);
               const nextItems = bucket.items.filter((item) => item.id !== updated.id);
@@ -755,7 +766,7 @@ export default function KanbanBoard(props: Props) {
 
               if (bucket.key === ctx?.targetBucketKey) {
                 const insertIndex = clamp(ctx.targetIndex, 0, nextItems.length);
-                nextItems.splice(insertIndex, 0, item);
+                nextItems.splice(insertIndex, 0, updated);
                 delta += 1;
               }
 
@@ -915,16 +926,19 @@ export default function KanbanBoard(props: Props) {
    * column that shows no cards, that column's strip. The person's next focus change or click ends this, so a later
    * redraw never pulls the focus back.
    */
-  let dropFocus: { itemId: string; bucketKey: string } | null = null;
+  /** `handedBack`: where a closing question put the focus instead, which is no place the person chose. */
+  let dropFocus: { itemId: string; bucketKey: string; handedBack?: Element } | null = null;
+  // The dropped card's own link counts too: a question the drop asked hands the focus back to the card when it closes,
+  // and the card is drawn again while the move saves, so its grip still takes the focus after that.
   const isDropFocusTarget = (element: Element, focus: { itemId: string; bucketKey: string }) =>
     element.closest<HTMLElement>("[data-spaces-kanban-grip]")?.dataset.spacesKanbanGrip === focus.itemId ||
+    element.closest<HTMLElement>("[data-spaces-kanban-card]")?.dataset.itemId === focus.itemId ||
     element.closest<HTMLElement>("[data-spaces-kanban-fold]")?.dataset.spacesKanbanFold === focus.bucketKey;
-  const restoreDropFocus = () => {
-    const focus = dropFocus;
-    if (!focus) return;
+  const focusDropTarget = (focus: NonNullable<typeof dropFocus>) =>
     queueMicrotask(() => {
       // Only while focus fell to the page because the dropped card moved or its grip was drawn again.
-      const focusLost = !document.activeElement || document.activeElement === document.body;
+      const active = document.activeElement;
+      const focusLost = !active || active === document.body || active === focus.handedBack;
       if (dropFocus !== focus || !focusLost) return;
       const target =
         boardScrollContainer?.querySelector<HTMLElement>(`[data-spaces-kanban-grip="${CSS.escape(focus.itemId)}"]`) ??
@@ -935,6 +949,8 @@ export default function KanbanBoard(props: Props) {
       target.focus({ preventScroll: true });
       target.scrollIntoView({ block: "nearest", inline: "nearest" });
     });
+  const restoreDropFocus = () => {
+    if (dropFocus) focusDropTarget(dropFocus);
   };
   // Runs after each redraw that can take the focus: the optimistic move, which can come frames later inside a view
   // transition, the grip returning after the save, and the refresh.
@@ -1128,9 +1144,7 @@ export default function KanbanBoard(props: Props) {
       setBuckets((current) =>
         current.map((bucket) => ({
           ...bucket,
-          items: bucket.items.map((candidate) =>
-            candidate.id === item.id ? { ...item, reactions: item.reactions ?? cardReactions(candidate) } : candidate,
-          ),
+          items: bucket.items.map((candidate) => (candidate.id === item.id ? item : candidate)),
         })),
       );
       const refocus = () => focusCard(kanbanCards().find((card) => card.dataset.itemId === item.id));
@@ -1328,14 +1342,17 @@ export default function KanbanBoard(props: Props) {
     );
   };
   const ColumnCount = (countProps: { bucket: KanbanBucketInitial }) => (
-    <span class="shrink-0 text-xs tabular-nums text-dimmed" title={countLabel(countProps.bucket)}>
+    <em title={countLabel(countProps.bucket)}>
       <span aria-hidden="true">{countText(countProps.bucket)}</span>
       <span class="sr-only">{countLabel(countProps.bucket)}</span>
-    </span>
+    </em>
   );
 
   return (
-    <div class="flex h-full min-h-0 flex-col">
+    // MOCKUP PORT (spaces-v2-mockup v6, frame "kanban"): the board's markup as the mockup draws it, styled by
+    // styles/board.port.css (scope `.sp-board`); the behaviour (drag and drop, keys, menus) is the board's own.
+    // `data-port`: the v2 measurement treats the board as ported markup.
+    <div class="sp-board" data-port="">
       <p id={`spaces-kanban-shortcuts-${props.spaceId}`} class="sr-only">
         {props.canWrite ? t.kanbanKeyboardHelp : t.kanbanKeyboardHelpReadOnly}
       </p>
@@ -1356,7 +1373,16 @@ export default function KanbanBoard(props: Props) {
         onKeyDown={handleBoardKeyDown}
         onFocusIn={(event) => {
           setFocusedItemId(event.target.closest<HTMLElement>("[data-spaces-kanban-card]")?.dataset.itemId);
-          if (dropFocus && !isDropFocusTarget(event.target, dropFocus)) dropFocus = null;
+          if (dropFocus && !isDropFocusTarget(event.target, dropFocus)) {
+            // Focus from outside the board is a question the drop asked handing it back as it closes; when the dropped
+            // card has already left its place, the question picks the next card, so the dropped card's grip takes it.
+            // A focus change inside the board is the person's own and ends the restore.
+            if (event.relatedTarget instanceof Node && boardScrollContainer?.contains(event.relatedTarget)) dropFocus = null;
+            else {
+              dropFocus.handedBack = event.target;
+              focusDropTarget(dropFocus);
+            }
+          }
         }}
         onFocusOut={(event) => {
           // Focus that leaves the board for another control ends the drop's focus restore; a redrawn grip has none.
@@ -1371,10 +1397,10 @@ export default function KanbanBoard(props: Props) {
             }
           });
         }}
-        class="k2b-detail-trail k2b-quiet-scrollbar relative min-h-0 flex-1 overflow-x-auto overflow-y-hidden"
+        class="sp-scroll k2b-detail-trail k2b-quiet-scrollbar"
         data-scroll-preserve={`spaces-kanban-board-${props.spaceId}`}
       >
-        <div class="spaces-kanban-columns flex h-full min-w-max items-stretch">
+        <div class="sp-cols">
           <For each={bucketKeys()}>
             {(key, bucketIndex) => {
               const bucket = createMemo<KanbanBucketInitial>((previous) => getBucketByKey(key) ?? previous, getBucketByKey(key)!);
@@ -1387,6 +1413,11 @@ export default function KanbanBoard(props: Props) {
               const cardDropDisabled = () =>
                 !props.canWrite || (!canDropInBucket && !virtual) || moveMutation.loading() || transferMutation.loading();
               const refuseDrop = () => boardDnd.isDragging() && refusingBucketKey() === key;
+              /** What "Show n more" loads: the cards of the next page, at most a page. */
+              const moreLabel = () =>
+                bucket().total > bucket().items.length
+                  ? t.showMoreCount({ count: Math.min(bucket().total - bucket().items.length, props.pageSize) })
+                  : t.loadMore;
               const registerColumn = (element: HTMLElement, draggable: boolean) => {
                 columnDnd.droppable(element, () => ({
                   id: `drop:board-column:${key}`,
@@ -1430,12 +1461,9 @@ export default function KanbanBoard(props: Props) {
               );
               const ColumnMark = (markProps: { class?: string }) =>
                 virtual ? (
-                  <i class={`ti ${virtualColumnIcon[virtual]} shrink-0 text-xs text-dimmed ${markProps.class ?? ""}`} aria-hidden="true" />
+                  <i class={`ti ${virtualColumnIcon[virtual]} sp-cicon ${markProps.class ?? ""}`} aria-hidden="true" />
                 ) : (
-                  <span
-                    class={`h-2 w-2 shrink-0 rounded-full ${markProps.class ?? ""}`}
-                    style={`background-color:${bucketColor(bucket())}`}
-                  />
+                  <span class={`sp-sdot ${markProps.class ?? ""}`} style={{ "--sp-c": bucketColor(bucket()) }} />
                 );
 
               return (
@@ -1443,11 +1471,7 @@ export default function KanbanBoard(props: Props) {
                   when={!props.folded.has(key)}
                   fallback={
                     // A folded column stays a drop target: a card dropped on it lands at the top of the column.
-                    <section
-                      ref={(element) => registerColumn(element, false)}
-                      data-spaces-kanban-column={key}
-                      class="relative flex h-full w-10 shrink-0 flex-col"
-                    >
+                    <section ref={(element) => registerColumn(element, false)} data-spaces-kanban-column={key} class="sp-foldcol">
                       <ColumnDropLine />
                       <button
                         type="button"
@@ -1460,20 +1484,18 @@ export default function KanbanBoard(props: Props) {
                         }}
                         data-spaces-kanban-fold={key}
                         aria-expanded="false"
-                        aria-label={t.unfoldColumn({ column: bucket().label, count: countLabel(bucket()) })}
-                        title={t.unfoldColumn({ column: bucket().label, count: countLabel(bucket()) })}
+                        aria-label={t.unfoldColumn({ column: bucket().label, count: countText(bucket()) })}
+                        title={t.unfoldColumn({ column: bucket().label, count: countText(bucket()) })}
                         onClick={() => toggleFolded(key)}
-                        class={`focus-ui flex min-h-0 flex-1 flex-col items-center gap-2 rounded-[var(--ui-radius-control)] px-1 py-1.5 transition-[background-color] ${
-                          isColumnTargetActive(key) ? "bg-[var(--ui-selected)]" : "hover:bg-[var(--ui-hover)]"
-                        } ${refuseDrop() ? "cursor-not-allowed outline-1 outline-dashed outline-[var(--ui-border-strong)]" : ""}`}
+                        class="sp-fold"
+                        classList={{ "sp-target": isColumnTargetActive(key), "sp-bad": virtual === "overdue" }}
                         data-spaces-kanban-no-drop={refuseDrop() ? "" : undefined}
                       >
-                        <ColumnMark class="mt-1" />
-                        <span class="text-xs tabular-nums text-dimmed" aria-hidden="true">
-                          {countText(bucket())}
-                        </span>
-                        <span class="min-h-0 truncate text-sm font-semibold [writing-mode:vertical-rl]" aria-hidden="true">
-                          {bucket().label}
+                        <ColumnMark />
+                        <span class="sp-v" aria-hidden="true">
+                          <span class="sp-vn">{bucket().label}</span>
+                          {/* a space between name and count, so the strip reads "Done 318" as its name starts */}{" "}
+                          <em>{countText(bucket())}</em>
                         </span>
                       </button>
                     </section>
@@ -1483,16 +1505,17 @@ export default function KanbanBoard(props: Props) {
                     ref={(element) => registerColumn(element, true)}
                     data-spaces-kanban-column={key}
                     aria-labelledby={`spaces-kanban-column-${props.spaceId}-${key}`}
-                    class="spaces-kanban-column relative flex h-full shrink-0 flex-col"
+                    class="sp-col"
                   >
                     <ColumnDropLine />
-                    <header class="k2b-progressive-row flex h-10 items-center gap-1 pl-1.5 pr-1">
+                    <header class="sp-colh k2b-progressive-row" classList={{ "sp-bad": virtual === "overdue" }}>
                       {/* The title is the drag handle for people who may reorder the board; others get no affordance. A
                           touch on it still scrolls the board, so a swipe never reorders it for everyone: on touch
                           screens the ⋯ menu moves columns. */}
                       <div
                         data-spaces-kanban-column-handle={props.canWrite ? "" : undefined}
-                        class={`flex min-w-0 flex-1 items-center gap-2 ${props.canWrite ? "cursor-grab select-none active:cursor-grabbing" : ""}`}
+                        class="sp-colhandle"
+                        classList={{ "sp-grab": props.canWrite }}
                       >
                         <Show when={virtual} fallback={<ColumnMark />}>
                           {(kind) => (
@@ -1503,7 +1526,7 @@ export default function KanbanBoard(props: Props) {
                             </Tooltip.Anchor>
                           )}
                         </Show>
-                        <h3 id={`spaces-kanban-column-${props.spaceId}-${key}`} class="min-w-0 truncate text-sm font-semibold">
+                        <h3 id={`spaces-kanban-column-${props.spaceId}-${key}`} class="sp-cn">
                           {bucket().label}
                           <Show when={virtual}>
                             {(kind) => <span class="sr-only">. {kind() === "blocked" ? t.blockedColumnHelp : t.overdueColumnHelp}</span>}
@@ -1511,8 +1534,35 @@ export default function KanbanBoard(props: Props) {
                         </h3>
                         <ColumnCount bucket={bucket()} />
                       </div>
-                      {/* Quiet until the column is hovered or focused; touch screens always show them. */}
-                      <span class="k2b-progressive-action flex items-center">
+                      {/* Quiet until the column is hovered or focused; touch screens always show them. The column's own
+                          "+" stands here, not under its cards, so an empty column says one sentence and the head's
+                          New task stays the screen's one visible create action. */}
+                      <span class="sp-end">
+                        {/* Folding waits until the column is hovered or focused; at rest the head shows "+" and "⋯" (mockup v6). */}
+                        <IconButton
+                          label={t.foldColumn({ column: bucket().label })}
+                          size="xs"
+                          class="k2b-progressive-action sp-ib"
+                          data-spaces-kanban-fold={key}
+                          aria-expanded="true"
+                          onClick={() => toggleFolded(key)}
+                        >
+                          <i class="ti ti-viewport-narrow" aria-hidden="true" />
+                        </IconButton>
+                        <Show when={props.canWrite && bucket().columnId}>
+                          {(columnId) => (
+                            <CreateItemButton
+                              spaceId={props.spaceId}
+                              columns={props.columns}
+                              tags={props.tags}
+                              templates={props.templates}
+                              dateConfig={props.dateConfig}
+                              variant="column"
+                              defaultType="task"
+                              defaultColumnId={columnId()}
+                            />
+                          )}
+                        </Show>
                         <Show when={props.canWrite}>
                           <Dropdown.Root
                             position="bottom-left"
@@ -1541,28 +1591,18 @@ export default function KanbanBoard(props: Props) {
                               iconOnly
                               size="xs"
                               variant="ghost"
-                              class="h-6 w-6 text-dimmed"
+                              class="sp-ib"
                               label={t.columnActions({ column: bucket().label })}
                               data-spaces-kanban-column-menu={key}
                             >
-                              <i class="ti ti-dots text-sm" aria-hidden="true" />
+                              <i class="ti ti-dots" aria-hidden="true" />
                             </Dropdown.Trigger>
                           </Dropdown.Root>
                         </Show>
-                        <IconButton
-                          label={t.foldColumn({ column: bucket().label })}
-                          size="xs"
-                          class="h-6 w-6 text-dimmed"
-                          data-spaces-kanban-fold={key}
-                          aria-expanded="true"
-                          onClick={() => toggleFolded(key)}
-                        >
-                          <i class="ti ti-viewport-narrow text-sm" aria-hidden="true" />
-                        </IconButton>
                       </span>
                     </header>
 
-                    <div class="relative flex min-h-0 flex-1 flex-col">
+                    <div class="sp-colbody">
                       <Show when={refuseDrop()}>
                         <div
                           aria-hidden="true"
@@ -1583,9 +1623,8 @@ export default function KanbanBoard(props: Props) {
                         }}
                         // 6 px hold the cards' touch hit areas, which reach past a card's edge; less would let the column
                         // scroll sideways by the difference.
-                        class={`k2b-quiet-scrollbar flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto rounded-[var(--ui-radius-control)] p-1.5 transition-[background-color] ${
-                          isColumnTargetActive(key) ? "bg-[var(--ui-selected)]" : "bg-transparent"
-                        }`}
+                        class="sp-cards k2b-quiet-scrollbar"
+                        classList={{ "sp-target": isColumnTargetActive(key) }}
                         data-scroll-preserve={`spaces-kanban-column-${props.spaceId}-${key}`}
                       >
                         <Show
@@ -1593,7 +1632,7 @@ export default function KanbanBoard(props: Props) {
                           fallback={
                             <>
                               <DropLine bucketKey={key} index={0} />
-                              <p class="px-2 py-6 text-center text-xs text-dimmed">
+                              <p class="spaces-kanban-column-empty px-2.5 py-2">
                                 {bucket().unfilteredTotal
                                   ? t.noMatchingItems
                                   : virtual === "blocked"
@@ -1608,10 +1647,10 @@ export default function KanbanBoard(props: Props) {
                           <For each={itemIds()}>
                             {(id, itemIndex) => {
                               const item = createMemo<SpaceItem>((previous) => itemsById().get(id) ?? previous, itemsById().get(id)!);
-                              const priority = () => {
-                                const value = item().priority;
-                                return value ? priorityMeta[value] : null;
-                              };
+                              const urgency = () =>
+                                item().priority === "urgent" ? t.urgent : item().priority === "high" ? t.high : undefined;
+                              const when = () => cardWhen(item(), props.dateConfig, t.allDay);
+                              const overdue = () => !item().completedAt && isTaskOverdue(item(), props.dateConfig);
                               const isSelected = () => id === selectedItemId();
                               const firstTag = () => item().tags?.[0];
                               // Per column: a moved card's new element registers before its old one leaves, and an automatic
@@ -1653,14 +1692,13 @@ export default function KanbanBoard(props: Props) {
                                     data-card-index={itemIndex()}
                                     // On touch screens the grip's 44 px area ends 39 px below the card's top and the claim button's
                                     // starts 43 px above its bottom. A card with both is 82 px tall at least, so neither takes the other's taps.
-                                    // The card is an object, so it may be a rounded surface: its first tag tints it, and the tag's name
-                                    // stands in the footer, so the colour is never the only signal.
+                                    // The card is an object, so it is a rounded surface, always the same neutral one: colour on a
+                                    // card stands only in its dots (tag, status, urgency) and in an overdue deadline.
                                     data-spaces-kanban-card-state={
                                       isPickedUpThis() || heldItemId() === id ? "held" : isSelected() ? "selected" : undefined
                                     }
-                                    data-spaces-kanban-card-tint={firstTag() ? "" : undefined}
-                                    style={firstTag() ? { "--spaces-card-tag": firstTag()!.color } : undefined}
-                                    class={`spaces-kanban-card k2b-progressive-row relative rounded-[var(--ui-radius-control)] p-2.5 any-pointer-coarse:has-[[data-spaces-claim-action]]:min-h-[5.125rem] ${isDraggingThis() ? "opacity-40" : ""} ${props.canWrite ? "select-none [-webkit-touch-callout:none]" : ""}`}
+                                    class="sp-kc k2b-progressive-row"
+                                    classList={{ "sp-lifted": isDraggingThis(), "sp-write": props.canWrite }}
                                   >
                                     <Show when={props.canWrite}>
                                       <Show
@@ -1733,35 +1771,34 @@ export default function KanbanBoard(props: Props) {
                                       // The link spans the whole card through its ::after, which also carries the focus ring; the footer
                                       // lies above it and lets the pointer through to it except on reaction controls. On touch screens
                                       // the grip's area reaches 12 px past its box; the text ends before it, so a tap on it opens the item.
-                                      class={`block rounded-[var(--ui-radius-control)] outline-none after:absolute after:-inset-px after:rounded-[var(--ui-radius-control)] focus-visible:after:shadow-[var(--ui-focus)] ${props.canWrite ? "pr-5 any-pointer-coarse:pr-8" : ""}`}
+                                      class="sp-klink"
                                     >
-                                      <div class="flex items-start gap-2">
-                                        <Show when={priority()}>
-                                          <i class={`ti ${priority()!.icon} ${priority()!.color} mt-[0.1875rem] shrink-0 text-sm`} />
-                                        </Show>
-                                        <p
-                                          class={`spaces-kanban-card-title break-words text-sm font-medium leading-5 ${item().completedAt ? "line-through text-dimmed" : ""}`}
-                                        >
-                                          {item().title}
-                                        </p>
-                                      </div>
-
-                                      <Show when={descriptionPreview(item().description)}>
-                                        {(preview) => (
-                                          <p class="mt-1 line-clamp-3 break-words text-xs leading-4 text-dimmed">{preview()}</p>
-                                        )}
-                                      </Show>
+                                      {/* Two lines at most, so a long title does not make a tall card; the detail shows it whole. */}
+                                      <p class="sp-kt" classList={{ "sp-done": !!item().completedAt }}>
+                                        {item().title}
+                                      </p>
                                     </a>
 
                                     {/* A sibling of the link, because its reaction chips and "Add reaction" are buttons. For writers the
                                         row keeps the chips' height, so the first reaction does not grow a card whose row has room. */}
-                                    <div
-                                      data-spaces-kanban-card-footer
-                                      class={`pointer-events-none relative z-[1] mt-1.5 flex flex-wrap items-center gap-x-1 gap-y-1 ${props.canWrite ? "min-h-6 pr-6 any-pointer-coarse:pr-8" : ""}`}
-                                    >
+                                    <div data-spaces-kanban-card-footer class="sp-km">
                                       {/* The metadata lies outside the link, so it describes the link: a focused card still says its status,
-                                          deadline, and people. The reactions are their own controls and stay out of it. */}
-                                      <span id={cardMetaId(id)} class="contents">
+                                          deadline, and people. The reactions are their own controls and stay out of it. It is one line
+                                          that never wraps: a long tag name gives way first, so every card of a column keeps one height. */}
+                                      <span id={cardMetaId(id)} class="spaces-kanban-card-facts">
+                                        <Show when={urgency()}>
+                                          {(word) => (
+                                            <span
+                                              data-spaces-kanban-card-urgency={item().priority!}
+                                              class="spaces-kanban-card-fact inline-flex shrink-0 items-center gap-1"
+                                            >
+                                              {/* k2b-ui gap: the v2 `Dot` cannot stand in this v1 board (one v2 value import puts the whole
+                                                  file under v2-app-layout-css); owner DP, with the card surface. */}
+                                              <span class="spaces-kanban-card-urgency-dot" aria-hidden="true" />
+                                              {word()}
+                                            </span>
+                                          )}
+                                        </Show>
                                         {/* In an automatic column the status is no longer the column, so the card names it. */}
                                         <Show when={virtual && columnOf(item().columnId)}>
                                           {(column) => (
@@ -1785,75 +1822,110 @@ export default function KanbanBoard(props: Props) {
                                         <Show when={virtual === "blocked" && isTaskOverdue(item(), props.dateConfig)}>
                                           <span
                                             data-spaces-kanban-card-overdue
-                                            class="inline-flex items-center gap-1 text-xs text-red-700 dark:text-red-300"
+                                            class="spaces-kanban-card-fact inline-flex shrink-0 items-center gap-1 text-xs text-red-700 dark:text-red-300"
                                           >
                                             <i class="ti ti-alert-triangle text-xs" aria-hidden="true" />
                                             {t.overdue}
                                           </span>
                                         </Show>
                                         <Show when={item().createdByWorkload}>
-                                          <span class="spaces-kanban-card-meta inline-flex text-xs text-dimmed" title={t.createdByWorkload}>
+                                          <span
+                                            class="spaces-kanban-card-fact spaces-kanban-card-meta inline-flex shrink-0"
+                                            title={t.createdByWorkload}
+                                          >
                                             <i class="ti ti-code text-xs" role="img" aria-label={t.createdByWorkload} />
                                           </span>
                                         </Show>
-                                        <Show when={item().deadline}>
-                                          <span class="spaces-kanban-card-meta inline-flex items-center gap-1 text-xs tabular-nums text-dimmed">
-                                            <i class="ti ti-clock text-xs" aria-hidden="true" />
-                                            {formatDeadline(item().deadline!, props.dateConfig)}
-                                          </span>
-                                        </Show>
-                                        <Show when={firstTag()}>
-                                          {(tag) => (
-                                            // The tint and the dot carry the colour; the name stays in neutral text, so it reads at AA
-                                            // contrast for every tag colour in both themes.
-                                            <span data-spaces-kanban-card-tag class="inline-flex min-w-0 max-w-full items-center gap-1.5">
-                                              <span
-                                                class="h-2 w-2 shrink-0 rounded-full"
-                                                style={{ "background-color": hexColor(tag().color) }}
-                                                aria-hidden="true"
-                                              />
-                                              <span class="spaces-kanban-card-meta min-w-0 max-w-32 truncate text-xs text-dimmed">
-                                                {tag().name}
-                                              </span>
-                                              <Show when={(item().tags?.length ?? 0) > 1}>
-                                                <span class="spaces-kanban-card-meta text-xs text-dimmed">+{item().tags!.length - 1}</span>
-                                              </Show>
-                                            </span>
-                                          )}
-                                        </Show>
-                                        <AssigneeAvatars
-                                          assignees={item().assignees ?? []}
-                                          claim={item().claim}
-                                          currentUserId={props.currentUserId}
-                                          max={3}
-                                        />
                                         <Show when={isInactiveTask(item())}>
                                           <span
-                                            class="inline-flex items-center gap-1 text-xs text-amber-800 dark:text-amber-300"
+                                            class="spaces-kanban-card-fact inline-flex shrink-0 items-center gap-1 text-xs text-amber-800 dark:text-amber-300"
                                             title={t.inactiveFor({ days: INACTIVE_ITEM_DAYS })}
                                           >
                                             <i class="ti ti-clock-pause text-xs" aria-hidden="true" />
                                             {t.inactive}
                                           </span>
                                         </Show>
+                                        {/* What gives way stands in one box: the date whole or not at all, then the tag, whose name
+                                            may end in "…"; a part that does not fit whole leaves with its "·". */}
+                                        <Show when={when() || firstTag()}>
+                                          <span class="spaces-kanban-card-fit">
+                                            <Show when={when()}>
+                                              {(label) => (
+                                                // Red only when the deadline has passed; a date to come stays in the meta tone.
+                                                <span
+                                                  data-spaces-kanban-card-when
+                                                  data-overdue={overdue() ? "" : undefined}
+                                                  class="spaces-kanban-card-fact spaces-kanban-card-meta inline-flex shrink-0 items-center gap-1 tabular-nums"
+                                                >
+                                                  {/* An event says so by its calendar glyph; a task's date stands bare (mockup v6). */}
+                                                  <Show when={item().startsAt && item().endsAt}>
+                                                    <i class="ti ti-calendar-event shrink-0 text-xs" aria-hidden="true" />
+                                                  </Show>
+                                                  <span class="truncate">{label()}</span>
+                                                </span>
+                                              )}
+                                            </Show>
+                                            <Show when={firstTag()}>
+                                              {(tag) => (
+                                                // The dot carries the colour; the name stays in neutral text, so it reads at AA contrast for
+                                                // every tag colour in both themes. A long name gives way before the people do.
+                                                <span
+                                                  data-spaces-kanban-card-tag
+                                                  class="spaces-kanban-card-fact inline-flex min-w-0 items-center gap-1.5"
+                                                >
+                                                  <span
+                                                    class="h-2 w-2 shrink-0 rounded-full"
+                                                    style={{ "background-color": hexColor(tag().color) }}
+                                                    aria-hidden="true"
+                                                  />
+                                                  <span class="spaces-kanban-card-meta min-w-0 truncate">{tag().name}</span>
+                                                  <Show when={(item().tags?.length ?? 0) > 1}>
+                                                    <span class="spaces-kanban-card-meta shrink-0">+{item().tags!.length - 1}</span>
+                                                  </Show>
+                                                </span>
+                                              )}
+                                            </Show>
+                                          </span>
+                                        </Show>
+                                        {/* The people stand at the line's end; nobody assigned shows as an empty dashed face (mockup v6). */}
+                                        <Show
+                                          when={(item().assignees?.length ?? 0) > 0 || item().claim}
+                                          fallback={<span class="spaces-kanban-card-nobody" role="img" aria-label={t.nobodyAssigned} />}
+                                        >
+                                          <AssigneeAvatars
+                                            assignees={item().assignees ?? []}
+                                            claim={item().claim}
+                                            currentUserId={props.currentUserId}
+                                            max={3}
+                                            class="spaces-kanban-card-people shrink-0"
+                                          />
+                                        </Show>
                                       </span>
-                                      <Show when={props.canWrite || (cardReactions(item())?.length ?? 0) > 0}>
+                                      {/* The reactions as one count chip at the line's right edge (approved board, mockup v6); its room is
+                                          the line's own, so a first reaction never moves the card. */}
+                                      <ReactionCount spaceId={props.spaceId} itemId={id} reactions={cardReactions(item())} />
+                                    </div>
+                                    {/* "Add reaction" is an overlay in the card's top-right corner on hover and focus, beside the grip; it
+                                        takes no room on the card and stays clear of the grip's touch reach. The item's detail keeps the whole reactions row. */}
+                                    <Show when={props.canWrite}>
+                                      <div
+                                        data-spaces-kanban-card-react
+                                        class="spaces-kanban-card-react k2b-progressive-action absolute right-12 top-1.5 z-[2] flex"
+                                      >
                                         <ItemReactions
                                           spaceId={props.spaceId}
                                           itemId={id}
                                           reactions={cardReactions(item())}
-                                          canReact={props.canWrite}
+                                          canReact
+                                          chips={false}
                                           picker={reactionPicker}
                                           retryToast={retryToast}
                                           density="compact"
-                                          add="progressive"
-                                          max={3}
-                                          // A removed chip with nothing left to focus beside it, such as on touch without Add reaction.
+                                          add="always"
                                           focusFallback={() => cardLink}
-                                          class="spaces-card-reactions"
                                         />
-                                      </Show>
-                                    </div>
+                                      </div>
+                                    </Show>
                                   </article>
                                 </>
                               );
@@ -1863,16 +1935,18 @@ export default function KanbanBoard(props: Props) {
                         </Show>
 
                         <Show when={bucketQuery(key)?.hasMore()}>
-                          <IconButton
-                            label={t.loadMoreIn({ group: bucket().label })}
-                            size="sm"
+                          {/* The next page, as a quiet link under the cards (mockup v6): it names the cards it loads, at most
+                              a page, and its name starts with what it shows, then its column. */}
+                          <button
+                            type="button"
+                            class="sp-colmore"
+                            aria-label={t.moreInColumn({ more: moreLabel(), group: bucket().label })}
                             onClick={() => void bucketQuery(key)?.loadMore()}
                             disabled={bucketQuery(key)?.loadingMore()}
-                            class="mx-auto mt-1 h-7 w-7"
-                            title={t.loadMore}
+                            aria-busy={bucketQuery(key)?.loadingMore() ? "true" : undefined}
                           >
-                            <i class={`ti ${bucketQuery(key)?.loadingMore() ? "ti-loader-2 animate-spin" : "ti-arrow-down"} text-sm`} />
-                          </IconButton>
+                            {moreLabel()}
+                          </button>
                         </Show>
 
                         <Show when={bucketQuery(key)?.error()}>
@@ -1886,19 +1960,6 @@ export default function KanbanBoard(props: Props) {
                             </button>
                           )}
                         </Show>
-
-                        <Show when={props.canWrite && bucket().columnId}>
-                          <CreateItemButton
-                            spaceId={props.spaceId}
-                            columns={props.columns}
-                            tags={props.tags}
-                            templates={props.templates}
-                            dateConfig={props.dateConfig}
-                            variant="inline"
-                            defaultType="task"
-                            defaultColumnId={bucket().columnId!}
-                          />
-                        </Show>
                       </div>
                     </div>
                   </section>
@@ -1907,57 +1968,45 @@ export default function KanbanBoard(props: Props) {
             }}
           </For>
 
+          {/* Each wormhole is a dashed strip at the board's end, named by its Space and status (mockup v6, "Ideas · Inbox"):
+              a card dropped on it moves there. */}
           <Show when={showWormholes()}>
-            <section class="spaces-kanban-column flex h-full shrink-0 flex-col">
-              <header class="flex h-10 items-center gap-2 pl-1.5 pr-1">
-                <i class="ti ti-arrow-bounce shrink-0 text-sm text-dimmed" />
-                <h3 class="min-w-0 flex-1 truncate text-sm font-semibold">{t.wormholes}</h3>
-                <Tooltip.Anchor content={t.wormholesHelp}>
-                  <IconButton label={t.aboutWormholes} size="xs" class="h-5 w-5">
-                    <i class="ti ti-info-circle text-xs" />
-                  </IconButton>
-                </Tooltip.Anchor>
-              </header>
-
-              <div class="k2b-quiet-scrollbar flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto rounded-[var(--ui-radius-control)] p-1.5">
-                <For each={props.wormholes}>
-                  {(wormhole) => (
-                    <Show when={wormhole.target} keyed>
-                      {(target) => {
-                        const active = () => isWormholeTargetActive(wormhole.id);
-                        const dropLabel = t.moveItemTo({ spaceName: target.spaceName, columnName: target.columnName });
-
-                        return (
-                          <div
-                            ref={(element) => {
-                              boardDnd.droppable(element, () => ({
-                                id: `drop:wormhole:${wormhole.id}`,
-                                disabled: !props.canWrite || moveMutation.loading() || transferMutation.loading(),
-                                meta: { kind: "wormhole", wormholeId: wormhole.id },
-                              }));
-                            }}
-                            class={`flex h-36 shrink-0 flex-col items-center justify-center rounded-[var(--ui-radius-control)] border bg-[var(--ui-field)] px-5 py-4 text-center transition-[background-color,border-color,box-shadow] ${
-                              active() ? "bg-[var(--ui-selected)]" : ""
-                            }`}
-                            style={
-                              active()
-                                ? `border-color:${wormhole.color};box-shadow:var(--ui-focus)`
-                                : `border-color:color-mix(in srgb, ${wormhole.color} 30%, var(--ui-border))`
-                            }
-                            title={dropLabel}
-                          >
-                            <i class="ti ti-arrow-bounce text-2xl" style={`color:${hexColor(wormhole.color) ?? "currentColor"}`} />
-                            <p class="mt-2 max-w-full truncate text-xs font-medium text-primary">{target.spaceName}</p>
-                            <p class="mt-0.5 max-w-full truncate text-[11px] text-dimmed">{target.columnName}</p>
-                            <p class="mt-2 text-[11px] font-medium text-dimmed">{active() ? t.releaseToMove : t.dropItemHere}</p>
-                          </div>
-                        );
-                      }}
-                    </Show>
-                  )}
-                </For>
-              </div>
-            </section>
+            <For each={props.wormholes}>
+              {(wormhole) => (
+                <Show when={wormhole.target} keyed>
+                  {(target) => {
+                    const active = () => isWormholeTargetActive(wormhole.id);
+                    const dropLabel = t.moveItemTo({ spaceName: target.spaceName, columnName: target.columnName });
+                    return (
+                      <section class="sp-wormcol" aria-label={`${t.wormholes}: ${target.spaceName} · ${target.columnName}`}>
+                        <div
+                          ref={(element) => {
+                            boardDnd.droppable(element, () => ({
+                              id: `drop:wormhole:${wormhole.id}`,
+                              disabled: !props.canWrite || moveMutation.loading() || transferMutation.loading(),
+                              meta: { kind: "wormhole", wormholeId: wormhole.id },
+                            }));
+                          }}
+                          class="sp-fold sp-worm"
+                          classList={{ "sp-target": active() }}
+                          // the hovered target rings with the focus ring as its own shadow (no inner shade)
+                          style={{ "--sp-c": hexColor(wormhole.color), "box-shadow": active() ? "var(--ui-focus)" : undefined }}
+                          title={`${dropLabel}. ${t.wormholesHelp}`}
+                        >
+                          <i class="ti ti-arrow-bounce" aria-hidden="true" />
+                          <span class="sp-v">
+                            <span class="sp-vn">
+                              {target.spaceName} · {target.columnName}
+                            </span>
+                          </span>
+                          <span class="sr-only">{active() ? t.releaseToMove : t.dropItemHere}</span>
+                        </div>
+                      </section>
+                    );
+                  }}
+                </Show>
+              )}
+            </For>
           </Show>
         </div>
       </div>
