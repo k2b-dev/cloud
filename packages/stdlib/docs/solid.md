@@ -293,8 +293,8 @@ page items and does not observe the DOM for infinite scroll. A source change loa
 first page of the new source while keeping the old chain renderable until that page commits.
 Pausing through `enabled` aborts an active `loadMore()` without changing the last-good pages.
 A page whose next cursor is the cursor it was loaded with (compared with `Object.is`) fails
-with `error()` and keeps the last-good pages, so a server that makes no progress cannot loop.
-Empty pages are fine as long as their cursor advances.
+with `error()` and keeps the last-good pages, so that repeat cannot loop. Longer cycles such
+as A → B → A are not detected. Empty pages are fine as long as their cursor advances.
 
 ## timed
 
