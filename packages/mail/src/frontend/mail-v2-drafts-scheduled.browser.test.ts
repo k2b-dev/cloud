@@ -53,12 +53,11 @@ const openRowMenu = async (page: Page, text: string) => {
   await row.getByRole("button").last().click();
 };
 
-/** The views and the search filter conversations: Drafts and the Outbox show neither, only their place (as v1). */
-const expectOwnHead = async (page: Page, place: string) => {
+/** Every folder has the same head (mockup 05): the views and the search; the list's own head names the place, once. */
+const expectFolderHead = async (page: Page) => {
   const head = page.locator('.k2-ws-main > [data-slot="head"]');
-  expect(await head.locator('[data-k2-part="Tabs"]').count()).toBe(0);
-  expect(await head.locator('input[type="search"]').count()).toBe(0);
-  expect(await head.locator('[data-k2-part="Path"]').textContent()).toContain(place);
+  expect(await head.locator('[data-k2-part="Tabs"]').count()).toBe(1);
+  expect(await head.locator('[data-k2-part="Path"]').count()).toBe(0);
 };
 
 describe("Mail v2 Drafts and Outbox", () => {
@@ -66,8 +65,10 @@ describe("Mail v2 Drafts and Outbox", () => {
     const { page, errors } = await open("?folder=Drafts1");
     try {
       expect(await rows(page).count()).toBe(3);
-      expect(await page.locator('[data-k2-part="StatusRow"]').textContent()).toContain("3 Entwürfe");
-      await expectOwnHead(page, "Entwürfe");
+      expect(await page.locator('[data-k2-part="StatusRow"]').textContent()).toContain("Entwürfe · 3");
+      await expectFolderHead(page);
+      // each row shows the face of whom the draft goes to, as a message shows its sender's
+      expect(await rows(page).filter({ hasText: "Holzwerk Brandt" }).locator('[data-k2-part="Avatar"]').first().textContent()).toBe("HB");
       // a draft is no conversation: nothing to select
       expect(await page.locator('[data-k2-part="StatusRow"] input[type="checkbox"]').count()).toBe(0);
       const fresh = rows(page).filter({ hasText: "Architekturbüro Winter" });
@@ -116,7 +117,7 @@ describe("Mail v2 Drafts and Outbox", () => {
         await route.fulfill({ json: { disposition: "discard", draftId: "DemoDrS1" } });
       });
       expect(await page.locator('[data-k2-part="StatusRow"]').textContent()).toContain("3 Nachrichten warten auf die Zustellung");
-      await expectOwnHead(page, "Postausgang");
+      await expectFolderHead(page);
       expect(await page.locator('[data-k2-part="StatusRow"] input[type="checkbox"]').count()).toBe(0);
       expect(await rows(page).filter({ hasText: "Familie Oswald" }).textContent()).toContain("morgen, ");
       expect(await rows(page).filter({ hasText: "Stadtwerke Auental" }).textContent()).toContain("Wartet auf Anmeldung");

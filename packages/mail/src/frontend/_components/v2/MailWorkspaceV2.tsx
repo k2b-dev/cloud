@@ -15,7 +15,6 @@ import {
   type NavItem,
   type OnNavigate,
   Pane,
-  Path,
   StatusRow,
   type Tab,
   Tabs,
@@ -425,7 +424,6 @@ export default function MailWorkspaceV2(props: {
     ];
   });
   /** Drafts and the Outbox: entries of their own, not conversations. */
-  const ownList = () => c().data.draftsMode || c().data.scheduledMode;
   const composeHref = () => `/app/mail/compose?mailbox=${c().data.mailbox.id}&autostart=1`;
   // a new message starts in place, with the progress said for screen readers; the compose page is the way without script
   const startComposeHere = () => {
@@ -567,29 +565,21 @@ export default function MailWorkspaceV2(props: {
         sidebar={<Nav title="Mail" icon="mail" primary={newMessage()} groups={navGroups()} foot={navFoot()} />}
         head={
           <Bar
-            start={
-              // Drafts and the Outbox list their own entries: the views and the search filter conversations, so these
-              // two name their place instead and offer no search (as v1)
-              ownList() ? (
-                <Path label={c().data.listTitle} items={[{ label: c().data.listTitle }]} />
-              ) : (
-                <Tabs label={text().views} items={tabs()} />
-              )
-            }
+            // the same head in every folder (mockup 05: Drafts too): the views and the search lead on from here; the list's
+            // own head names the place, so the head never repeats it (head only with real value)
+            start={<Tabs label={text().views} items={tabs()} />}
             end={
               <>
-                <Show when={!ownList()}>
-                  <Input
-                    type="search"
-                    icon="search"
-                    label={text().search}
-                    placeholder={text().search}
-                    value={search()}
-                    onInput={setSearch}
-                    onKeyDown={searchKey}
-                    end={<Menu icon="adjustments-horizontal" label={filter.label()} items={mailV2MenuEntries(filter.items())} />}
-                  />
-                </Show>
+                <Input
+                  type="search"
+                  icon="search"
+                  label={text().search}
+                  placeholder={text().search}
+                  value={search()}
+                  onInput={setSearch}
+                  onKeyDown={searchKey}
+                  end={<Menu icon="adjustments-horizontal" label={filter.label()} items={mailV2MenuEntries(filter.items())} />}
+                />
                 <Menu items={mailboxMenu()} />
               </>
             }
@@ -630,11 +620,9 @@ export default function MailWorkspaceV2(props: {
                     : undefined
                 }
                 lead={
-                  // Drafts and the Outbox count their own entries, as v1's list head does
+                  // Drafts name their place and count once (mockup 05: "Entwürfe · 2"); the Outbox says what waits
                   c().data.draftsMode
-                    ? c()
-                        .conversationText()
-                        .draftCount({ count: c().data.draftsPage?.total ?? 0 })
+                    ? `${c().data.listTitle} · ${formatCount(c().data.draftsPage?.total ?? 0)}`
                     : c().data.scheduledMode
                       ? c()
                           .conversationText()
