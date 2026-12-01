@@ -50,6 +50,17 @@ describe("Tabelle", () => {
         await expectClean(tab);
         expect(await axeViolations(tab)).toEqual([]);
         expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        if (view === phone) {
+          expect(
+            await tab.locator(".gv-pamt").evaluateAll((amounts) =>
+              amounts.every((amount) => {
+                const box = amount.getBoundingClientRect();
+                return box.right <= innerWidth - 16 && amount.scrollWidth <= amount.clientWidth;
+              }),
+            ),
+          ).toBe(true);
+          expect(await table(tab).evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+        }
         expect(await table(tab).locator("tbody tr:not(.gv-grp, .gv-more)").count()).toBe(100);
         await shoot(tab, `table-worst-light-${view.name}`);
         expect(errors).toEqual([]);
