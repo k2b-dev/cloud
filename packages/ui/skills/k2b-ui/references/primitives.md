@@ -689,7 +689,7 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
   With `status`, `quiet` drops the tinted round: the dot in the colour of
   the state and its word, on the chip's height. A state that asks for
   nothing keeps its word in the ink of the text ("● Aktiv"); `warn` and
-  `bad` colour their word too, in 500 ("● Dringend"). Use it for a column of states in a dense table or list, where a
+  `bad` colour their word too, keeping the row's weight ("● Dringend"). Colour and mark carry the state. Use it for a column of states in a dense table or list, where a
   chip on every line is too loud. `amount="in"` / `"out"` is for one
   amount in a head or headline, never per table row: use a plain tabular
   number there. Both directions currently share AI plum, with different

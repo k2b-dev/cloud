@@ -292,7 +292,8 @@ The primitives draw two lines. Do not add your own.
 
 An OK state is a small dot and the plain word in normal ink, without a
 ground ("● Liefert"). A warning is an amber dot with its word in amber,
-weight 500; a failure a red dot with its word in red; a paused or empty
+in the row's weight; a failure a red dot with its word in red, also in the
+row's weight. Colour and mark carry the state; a paused or empty
 state a grey dot with a muted word. No green chips, no tinted pills for
 OK, no chip in every row.
 
