@@ -66,6 +66,7 @@ const ROW_CONSEQUENCE_EN: Record<CodePolicyRow, string> = {
     "Everything the automation may read, it can send to these addresses. The approval covers only the addresses this version names.",
   public_routes: "Anyone with the link opens the page without signing in and can send input.",
   owner_data: "Members see data with the owner's rights, also data they may not open themselves.",
+  page_scripts: "Its pages run their own scripts. Approved scripts can send data out.",
 };
 const ROW_CONSEQUENCE_DE: Record<CodePolicyRow, string> = {
   read: "Sie liest, was ihr Konto lesen darf, sonst nichts.",
@@ -86,6 +87,7 @@ const ROW_CONSEQUENCE_DE: Record<CodePolicyRow, string> = {
     "Alles, was die Automation lesen darf, kann sie an diese Adressen senden. Die Freigabe gilt nur für die Adressen, die die Version nennt.",
   public_routes: "Jeder mit dem Link öffnet die Seite ohne Anmeldung und kann Eingaben schicken.",
   owner_data: "Mitglieder sehen Daten mit den Rechten des Besitzers, auch solche, die sie selbst nicht öffnen dürfen.",
+  page_scripts: "Ihre Seiten führen eigene Skripte aus. Freigegebene Skripte können Daten nach außen senden.",
 };
 
 /** Words of one approval review in Administration › Code: list, head, tabs, approval, comments, and decisions. */
