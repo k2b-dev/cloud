@@ -144,9 +144,9 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
     .map((c) => `'${c.name.replace(/'/g, "''")}', ${c.kind === "json" ? `json(${q(c.name)})` : q(c.name)}`)
     .join(", ");
   const groups = group
-    ? `(SELECT json_group_array(json_object('key', g, 'count', n${numbers.map((c) => `, 's_${c.name}', ${q(`s_${c.name}`)}`).join("")}))
+    ? `json((SELECT json_group_array(json_object('key', g, 'count', n${numbers.map((c) => `, 's_${c.name}', ${q(`s_${c.name}`)}`).join("")}))
         FROM (SELECT ${q(group.name)} AS g, count(*) AS n${numbers.map((c) => `, coalesce(sum(${q(c.name)}), 0) AS ${q(`s_${c.name}`)}`).join("")}
-          FROM f GROUP BY g ORDER BY g))`
+          FROM f GROUP BY g ORDER BY g)))`
     : "json('[]')";
   // Titles of the records the page points to, for every reference field whose table has a title.
   const titles = t.fields.flatMap((f) => {
@@ -155,15 +155,18 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
     const title = target && titleField(target);
     if (!title) return [];
     const keys = group?.name === f.name ? ` UNION SELECT ${q(f.name)} FROM f` : "";
-    return [`'${f.name}', (SELECT json_group_object(id, ${q(title)}) FROM ${q(f.table)} WHERE id IN (SELECT ${q(f.name)} FROM pg${keys}))`];
+    return [
+      `'${f.name}', json((SELECT json_group_object(id, ${q(title)}) FROM ${q(f.table)} WHERE id IN (SELECT ${q(f.name)} FROM pg${keys})))`,
+    ];
   });
+  // rsql's SQLite drops the JSON mark of a value that comes out of a subquery; json(…) sets it again, so the parts nest.
   const sql = `WITH b AS (${base.selectSql(table)}), f AS (SELECT * FROM b${where.length ? ` WHERE ${where.join(" AND ")}` : ""}),
     pg AS (SELECT * FROM f ORDER BY ${order} LIMIT ${bind(limit)} OFFSET ${bind(offset)})
     SELECT json_object(
       'total', (SELECT count(*) FROM ${q(table)}),
       'matching', (SELECT count(*) FROM f),
       'groups', ${groups},
-      'rows', (SELECT json_group_array(json_object(${rowObject})) FROM pg),
+      'rows', json((SELECT json_group_array(json_object(${rowObject})) FROM pg)),
       'titles', json_object(${titles.join(", ")})
     ) AS page`;
   let raw: unknown;
