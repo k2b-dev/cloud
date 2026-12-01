@@ -393,6 +393,11 @@
   color: var(--k2-text);
 }
 
+/* a base's settings (v20, part 8 B; bases/BaseHead.tsx): the head on the pane's edge, as the v2 sections under it */
+.gv-cfg[data-kind="base"] .gv-ohead {
+  padding-inline: var(--k2-edge);
+}
+
 /* ---------- phone (part 4 F): tabs slide, a field opens as its own page, labels over the inputs ---------- */
 @container gv-cfg (max-width: 600px) {
   .gv-ohead {
@@ -415,6 +420,14 @@
   }
   .gv-cfg[data-open] .gv-ohead {
     display: none;
+  }
+  /* a base's settings keep its name on the phone: the platform's head says only "Grids" */
+  .gv-cfg[data-kind="base"] .gv-ohead {
+    padding-top: 14px;
+    background: var(--k2-app-tint);
+  }
+  .gv-cfg[data-kind="base"] .gv-orow {
+    display: flex;
   }
   .gv-tset,
   .gv-tset[data-open] {

@@ -1,15 +1,25 @@
 import { apiClient } from "@k2b/cloud/clients/core";
 import { cookies } from "@k2b/stdlib/browser";
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Button, NoticeCard, useLocale } from "@k2b/ui";
+import { useLocale } from "@k2b/ui";
+import { Button } from "@k2b/ui/v2";
 import { browserSupportsWebAuthn, startAuthentication } from "@simplewebauthn/browser";
+import { createEffect } from "solid-js";
 import { afterSignInHref, confirmationRequestOptions } from "./login-redirect";
 import { authMessages } from "./messages";
 
-export default function PasskeyLoginButton(props: {
+/**
+ * The passkey as another way in under a sign-in form: one button that asks the browser for a passkey and signs in with
+ * it. While the browser asks, the button turns and says it waits; `onWaiting` lets the task say so too.
+ */
+export function PasskeyButton(props: {
   redirectTo?: string;
   /** A shared workstation: the page does not remember the method. */
   forget?: boolean;
+  /** Called with true while the browser asks for the passkey, and with false after. */
+  onWaiting?: (waiting: boolean) => void;
+  /** Called with why the passkey did not sign in, and with undefined when it tries again. */
+  onFailure?: (message: string | undefined) => void;
 }) {
   const locale = useLocale();
   const t = () => authMessages.resolve([locale()]).t;
@@ -43,24 +53,11 @@ export default function PasskeyLoginButton(props: {
     },
   });
 
+  createEffect(() => props.onWaiting?.(mutation.loading()));
+  createEffect(() => props.onFailure?.(mutation.error()?.message));
   return (
-    <div class="auth-passkey flex flex-col gap-2">
-      <Button
-        type="button"
-        size="sm"
-        variant="text"
-        loading={mutation.loading()}
-        loadingLabel={t().signingIn}
-        onClick={() => mutation.mutate({})}
-      >
-        <i class="ti ti-key" />
-        {t().continueWithPasskey}
-      </Button>
-      {mutation.error() && (
-        <NoticeCard tone="danger">
-          <span>{mutation.error()?.message}</span>
-        </NoticeCard>
-      )}
-    </div>
+    <Button icon="key" busy={mutation.loading()} onClick={() => mutation.mutate({})}>
+      {mutation.loading() ? t().waitingForPasskey : t().withPasskey}
+    </Button>
   );
 }

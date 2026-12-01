@@ -1,13 +1,18 @@
 import { apiClient } from "@k2b/cloud/clients/core";
 import { cookies } from "@k2b/stdlib/browser";
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Button, NoticeCard, TextInput, useLocale } from "@k2b/ui";
-import { createSignal } from "solid-js";
+import { useLocale } from "@k2b/ui";
+import { Button, Field, Input } from "@k2b/ui/v2";
+import { createSignal, createUniqueId, Show } from "solid-js";
 import { FREEIPA_APP_SIGN_IN_COOKIE } from "../app-approval/availability";
+import { VisitAction, VisitFields, VisitGap, VisitInfo } from "../visitor.port";
 import { afterSignInHref, confirmationRequestOptions } from "./login-redirect";
-import { authMessages } from "./messages";
+import { authMessages, signInFailure } from "./messages";
+import { type SignInFrame, SignInTask } from "./SignInTask.port";
 
+/** Sign-in with a FreeIPA account: the name and the password; a wrong one is said at the password in the page's language. */
 export default function LoginForm(props: {
+  frame: SignInFrame;
   redirectTo?: string;
   showBanner?: boolean;
   defaultUsername?: string;
@@ -32,6 +37,7 @@ export default function LoginForm(props: {
       if (!res.ok) {
         const data = (await res.json().catch(() => null)) as {
           message?: string;
+          code?: string;
           passwordExpired?: boolean;
           ipaUid?: string;
         } | null;
@@ -41,7 +47,7 @@ export default function LoginForm(props: {
           window.location.href = `/auth/new-password?${params.toString()}`;
           throw new Error(t().passwordExpiredRedirect);
         }
-        throw new Error(data?.message ?? t().loginFailed({ status: res.status }));
+        throw new Error(signInFailure(t(), data?.code) ?? data?.message ?? t().loginFailed({ status: res.status }));
       }
     },
     onSuccess: () => {
@@ -57,54 +63,59 @@ export default function LoginForm(props: {
     return params.size > 0 ? `/auth/password-reset?${params.toString()}` : "/auth/password-reset";
   };
 
+  // the form stands apart and hidden; its fields and buttons name it, so no form box stands in the column
+  const formId = createUniqueId();
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        mutation.mutate({});
-      }}
-      class="flex flex-col gap-4"
-    >
-      {props.showBanner && <NoticeCard tone="info">{t().freeIpaBanner({ appName: props.appName || t().thisApp })}</NoticeCard>}
-
-      <TextInput
-        label={t().usernameOrEmail}
-        description={t().usernameDescription}
-        placeholder={t().usernamePlaceholder}
-        icon="ti ti-user"
-        value={username}
-        onValueChange={setUsername}
-        autocomplete={props.forget ? "off" : "username"}
+    <SignInTask frame={props.frame}>
+      <form
+        id={formId}
+        hidden
+        onSubmit={(e) => {
+          e.preventDefault();
+          mutation.mutate({});
+        }}
       />
-      <div class="flex flex-col gap-1">
-        <TextInput
-          label={t().password}
-          description={t().passwordDescription}
-          placeholder={t().freeIpaPassword}
-          icon="ti ti-lock"
-          password
-          value={password}
-          onValueChange={setPassword}
-          autocomplete="current-password"
-        />
-        <a
-          href={resetPasswordHref()}
-          class="auth-reset-link self-start text-xs font-medium text-blue-600 hover:text-blue-700 hover:underline dark:text-blue-400 dark:hover:text-blue-300"
-        >
-          {t().resetPassword}
-        </a>
-      </div>
-
-      {mutation.error() && (
-        <NoticeCard tone="danger">
-          <span>{mutation.error()?.message}</span>
-        </NoticeCard>
-      )}
-
-      <Button type="submit" size="lg" class="w-full justify-center" loading={mutation.loading()} loadingLabel={t().signingIn}>
-        <i class="ti ti-login-2" />
-        {t().signInWithFreeIpa}
-      </Button>
-    </form>
+      <Show when={props.showBanner}>
+        <VisitInfo icon="info-circle">{t().freeIpaBanner({ appName: props.appName || t().thisApp })}</VisitInfo>
+      </Show>
+      <VisitGap>
+        <VisitFields>
+          <Field label={t().usernameOrEmail}>
+            <Input
+              form={formId}
+              icon="user"
+              value={username()}
+              onInput={setUsername}
+              placeholder={t().usernamePlaceholder}
+              autocomplete={props.forget ? "off" : "username"}
+              autocapitalize="off"
+              spellcheck={false}
+              autofocus={!props.defaultUsername}
+            />
+          </Field>
+          <Field
+            label={t().password}
+            hint={t().passwordDescription}
+            error={mutation.error()?.message}
+            action={{ label: t().forgotPassword, href: resetPasswordHref() }}
+          >
+            <Input
+              form={formId}
+              icon="lock"
+              type="password"
+              value={password()}
+              onInput={setPassword}
+              autocomplete="current-password"
+              autofocus={!!props.defaultUsername}
+            />
+          </Field>
+        </VisitFields>
+      </VisitGap>
+      <VisitAction>
+        <Button variant="primary" type="submit" form={formId} busy={mutation.loading()}>
+          {t().signIn}
+        </Button>
+      </VisitAction>
+    </SignInTask>
   );
 }

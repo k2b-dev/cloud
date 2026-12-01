@@ -1077,6 +1077,24 @@ export const CORE_SETTINGS = {
     description: "External URL redirected to from /legal/terms when source = external.",
     placeholder: "https://example.org/terms",
   },
+  "legal.terms.changes": {
+    kind: "text",
+    label: "Terms of Service changes",
+    default: "",
+    description:
+      "What is new in the terms of service, one point per line. People who agreed before see it when they confirm the changed terms of service at their next sign-in.",
+    placeholder: "Groups get 50 GB of storage instead of 20 GB (section 4).",
+    presentation: {
+      translations: {
+        de: {
+          label: "Nutzungsbedingungen: Das ist neu",
+          description:
+            "Was sich in den Nutzungsbedingungen geändert hat, ein Punkt pro Zeile. Wer schon zugestimmt hat, sieht es bei der nächsten Anmeldung, wenn die Änderung zu bestätigen ist.",
+          placeholder: "Gruppen bekommen 50 GB Speicher statt 20 GB (Abschnitt 4).",
+        },
+      },
+    },
+  },
   "legal.privacy.mode": {
     kind: "enum",
     label: "Privacy Policy Source",
@@ -1100,6 +1118,24 @@ export const CORE_SETTINGS = {
     default: "",
     description: "External URL redirected to from /legal/privacy when source = external.",
     placeholder: "https://example.org/privacy",
+  },
+  "legal.privacy.changes": {
+    kind: "text",
+    label: "Privacy Policy changes",
+    default: "",
+    description:
+      "What is new in the privacy policy, one point per line. People who agreed before see it when they confirm the changed privacy policy at their next sign-in.",
+    placeholder: "Groups get 50 GB of storage instead of 20 GB (section 4).",
+    presentation: {
+      translations: {
+        de: {
+          label: "Datenschutzerklärung: Das ist neu",
+          description:
+            "Was sich in der Datenschutzerklärung geändert hat, ein Punkt pro Zeile. Wer schon zugestimmt hat, sieht es bei der nächsten Anmeldung, wenn die Änderung zu bestätigen ist.",
+          placeholder: "Gruppen bekommen 50 GB Speicher statt 20 GB (Abschnitt 4).",
+        },
+      },
+    },
   },
   "legal.imprint.mode": {
     kind: "enum",
