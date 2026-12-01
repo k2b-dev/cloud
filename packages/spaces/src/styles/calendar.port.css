@@ -299,6 +299,16 @@
 }
 
 /* one entry: an event is a tinted band, a task a ring in its colour */
+/* Keep the event hue as text on every tint (up to 22%), including past bands and the open day list. */
+.sp-cal[data-view] :is(.k2b-calendar-band, .k2b-calendar-month__segment > .k2b-calendar-event, .k2b-calendar-day-list__events li > .k2b-calendar-event) {
+  color: light-dark(
+    color-mix(in oklab, var(--k2b-calendar-accent, var(--k2-n500)) 45%, var(--k2-text)),
+    color-mix(in oklab, var(--k2b-calendar-accent, var(--k2-n500)) 35%, var(--k2-text))
+  );
+}
+.sp-cal[data-view] .k2b-calendar-event__hint {
+  opacity: 1;
+}
 .sp-cal[data-view] .k2b-calendar-month__segment {
   left: 4px;
   width: calc(var(--k2b-calendar-span) * 100% - 8px);
@@ -319,7 +329,6 @@
   padding: 0 6px;
   border: 0;
   border-radius: 5px;
-  color: var(--k2-text-2);
   background: color-mix(in srgb, var(--k2b-calendar-accent, var(--k2-n500)) 13%, var(--k2-surface));
   font-size: 12px;
 }
@@ -484,11 +493,9 @@
 .sp-cal[data-view] .k2b-calendar-band {
   --k2b-calendar-band-edge: 0 0 0 1px var(--k2-surface);
   border-radius: 6px;
-  color: var(--k2-text-2);
   background: color-mix(in srgb, var(--k2b-calendar-accent) 14%, var(--k2-surface));
 }
 .sp-cal[data-view] .k2b-calendar-band[data-past="true"] {
-  color: var(--k2-n600);
   background: color-mix(in srgb, var(--k2b-calendar-accent) 7%, var(--k2-surface));
 }
 .sp-cal[data-view] .k2b-calendar-marker__line {

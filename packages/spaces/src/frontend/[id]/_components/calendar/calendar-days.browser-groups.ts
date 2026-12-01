@@ -9,4 +9,5 @@ export const calendarDaysGroups = {
   taskPlanning: "task planning",
   commands: "commands",
   accessibility: "accessibility",
+  titleColors: "title colors",
 } as const;
