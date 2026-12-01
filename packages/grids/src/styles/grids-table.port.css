@@ -295,8 +295,10 @@
 
 /* the phone (part 1, phone): each record two lines, the face, the name, number and day, the amount at the end */
 @container gv-view (max-width: 600px) {
-  .gv-tbl {
-    table-layout: fixed;
+  .gv-tbl,
+  .gv-tbl tbody,
+  .gv-tbl tr {
+    display: block;
   }
   .gv-tbl thead,
   .gv-tbl td:not(.gv-c-kunde) {
@@ -304,11 +306,13 @@
   }
   .gv-tbl tr.gv-grp td,
   .gv-tbl tr.gv-more td:last-child {
-    display: table-cell;
+    display: block;
   }
   .gv-tbl tr.gv-grp td {
     background: var(--k2-n50);
-    padding: 0 16px;
+    height: auto;
+    min-height: 34px;
+    padding: 8px 16px;
     border-bottom: 0;
     white-space: normal;
   }
