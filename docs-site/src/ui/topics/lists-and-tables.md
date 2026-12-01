@@ -44,7 +44,14 @@ Files with its folder tree: the sidebar's `Nav` group takes a `tree`, the table 
 - They sort by a column, select many rows or group them.
 - On the phone it becomes two-line rows (`phone`).
 
-`Chip amount="in"` shows text on the surface, `amount="out"` secondary text on n100; both keep a neutral control border and direction arrow, with the sign supplied in the text, for one amount in a head or headline.
+`Chip amount="in"` shows text on the surface, `amount="out"` secondary text on n100; both keep a control border and a direction arrow. Supply the sign in the text. An app can set `--k2-amount-in` and `--k2-amount-out` on its scope to readable text colours; the badge derives a 10% tint from that ink on its neutral ground. Without those tokens the neutral colours stay. Supply theme-specific inks that keep at least 4.5:1 on the tint and surface; for example teal `#0f766e` in light / `#5eead4` in dark and violet `#6d28d9` / `#c4b5fd`.
+
+`variant="mark"` keeps only the arrow in a circle and the number, with a transparent outer ground. Both variants can stand in a table or list row and inherit the row's type, so the state adds no third type style. The arrow's accessible name says “incoming” or “outgoing” (German: “eingehend” or “ausgehend”) in the inherited locale.
+
+```tsx
+<Chip amount="in">+ 1.250,00 €</Chip>
+<Chip amount="out" variant="mark">− 532,30 €</Chip>
+```
 
 ## Parts
 
