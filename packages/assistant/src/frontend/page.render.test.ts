@@ -33,7 +33,6 @@ const { codePageFixture } = await import("@k2b/cloud/ssr/code-page/code-page.fix
 const { LocaleProvider } = await import("@k2b/ui");
 const { default: AssistantCodeView } = await import("./AssistantCodeView");
 const { default: AssistantAppsV2 } = await import("./v2/AssistantAppsV2");
-const { default: AssistantCodeDetail } = await import("./AssistantCodeDetail");
 
 /** Only for parsing the HTML: the SSR render itself runs without browser globals. */
 const parser = (() => {
@@ -60,7 +59,7 @@ const codeSeed = (html: string) => {
 /** The Code destinations load their code in the browser; the server renders their loading surface. */
 const codeLoading = '<div class="assistant-deferred-feedback">';
 /** The page's My apps & automations on v2: its pane stands and holds the rows' place while the view's code loads. */
-const appsLoading = /data-k2-part="Pane"[^>]*aria-label="My apps &amp; automations"[\s\S]*?data-k2-part="Loading"/;
+const appsLoading = /data-k2-part="Pane"[^>]*aria-label="Code"[\s\S]*?data-k2-part="Loading"/;
 /** What a loaded Code destination shows from its seed, rendered the way the browser does after the code arrives. */
 const renderSeeded = <P extends object>(component: (props: P) => import("solid-js").JSX.Element, props: P) =>
   renderToString(() =>
@@ -494,7 +493,6 @@ test("My apps & automations shows only for a person with Code, and ?code=1 seeds
     expect.objectContaining({ locale: "en" }),
   );
   expect(none).not.toContain('href="/app/assistant?code=1"');
-  expect(none).not.toContain("My apps &amp; automations");
 
   mockCodeQueries([codeItem]);
   const withCode = await (await request("https://cloud.example.test/app/assistant")).text();
@@ -845,16 +843,13 @@ test("a personal Code opens at its own address with the shared Code page; a malf
     canManageOwner: false,
   });
   const html = await response.text();
-  // A direct load shows the loading surface first; the shared Code page renders the seed once its code arrives.
-  expect(html).toContain(codeLoading);
-  expect(html).not.toContain('class="cloud-code"');
+  // v2: the server draws the Code project view itself (mockup code-projekte v21), no loading surface first.
+  expect(html).not.toContain(codeLoading);
+  expect(html).toMatch(/class="cp" data-tab="overview"/);
+  expect(html).toMatch(/<h1[^>]*>Weekly sales report<\/h1>/);
   const seed = codeSeed(html);
   expect(seed).toMatchObject({ open: true, detail: { href: "/app/assistant/code/c_woche1", owner: { title: "Weekly sales report" } } });
-  const detail = renderSeeded(AssistantCodeDetail, { data: seed!.detail! });
-  expect(detail).toContain("Weekly sales report");
-  // The shared Code page owns its words; the view hands it the seed.
-  expect(detail).toContain('class="cloud-code"');
-  // The sidebar marks My apps & automations while a Code is open.
+  // The sidebar marks Code while a Code is open.
   expect(html).toMatch(/href="\/app\/assistant\?code=1"[^>]*aria-current="page"|aria-current="page"[^>]*href="\/app\/assistant\?code=1"/);
   expect((await request("https://cloud.example.test/app/assistant/code/not-a-code")).status).toBe(404);
 });

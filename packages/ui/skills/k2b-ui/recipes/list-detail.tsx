@@ -25,6 +25,7 @@ export default function SourcesScreen(props: Props) {
       detailEmpty={{ icon: "activity", text: "Keine Quelle ausgewählt" }}
       sidebar={
         <Nav
+          primary={{ label: "Neue Quelle", icon: "plus" }}
           title="Pulse"
           icon="activity"
           groups={[
@@ -47,11 +48,6 @@ export default function SourcesScreen(props: Props) {
                 { label: "Gestört", count: 1 },
               ]}
             />
-          }
-          end={
-            <Button variant="primary" floats icon="plus">
-              Neue Quelle
-            </Button>
           }
         />
       }
