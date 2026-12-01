@@ -53,7 +53,7 @@ export function PublicNote(props: { who: string; text: string }) {
   );
 }
 
-/** The picture of a single file (its first page, or the image itself) on a quiet stage. */
+/** The picture of a single file (its first page, or the image itself) directly on the visitor frame’s wash. */
 export function PublicPreview(props: { label: string; picture: JSX.Element }) {
   return (
     <div class="fp-preview" role="img" aria-label={props.label}>
