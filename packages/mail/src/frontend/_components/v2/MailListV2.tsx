@@ -12,7 +12,7 @@ import type { MailV2Text } from "./mail-v2-messages";
 import { mailV2RowTime } from "./mail-v2-time";
 
 /**
- * The conversation list of Mail's v2 pilot: one `Row` of three lines per conversation, as in the mockup. Each row is
+ * The conversation list of Mail's v2: one `Row` of three lines per conversation, as in the mockup. Each row is
  * a real link to its conversation, which a plain click opens in place (`onOpen`).
  */
 export default function MailListV2(props: {

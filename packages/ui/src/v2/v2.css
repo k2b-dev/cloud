@@ -10033,6 +10033,68 @@
   color: var(--k2-app-text);
   font-weight: 600;
 }
+.k2-ui .k2-fbar[data-variant="toolbar"] {
+  padding: 0;
+  border: 0;
+  min-height: var(--k2-h-control-small);
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+}
+.k2-ui .k2-fbar[data-variant="toolbar"] > .k2-fbar-flow {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+}
+.k2-ui .k2-fbar[data-variant="toolbar"] > .k2-fbar-tail {
+  flex-wrap: nowrap;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.k2-ui .k2-fbar[data-variant="toolbar"] .k2-fbar-results {
+  flex: 0 1 14ch;
+  width: 14ch;
+}
+.k2-ui .k2-fbar[data-variant="toolbar"] > .k2-fbar-tail > :not(.k2-fbar-results) {
+  flex: none;
+}
+.k2-ui .k2-fbar-phone-filter {
+  display: none;
+  flex: none;
+  position: relative;
+}
+.k2-ui .k2-fbar-host-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.k2-ui .k2-fbar-active {
+  position: absolute;
+  right: 3px;
+  top: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--k2-app-text);
+  pointer-events: none;
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-fbar[data-variant="toolbar"] {
+    gap: 0;
+    overflow: visible;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .k2-ui .k2-fbar[data-variant="toolbar"] > .k2-fbar-flow,
+  .k2-ui .k2-fbar[data-variant="toolbar"] > .k2-fbar-tail > span.k2-fbar-results {
+    display: none;
+  }
+  .k2-ui .k2-fbar[data-variant="toolbar"] > .k2-fbar-tail,
+  .k2-ui .k2-fbar[data-variant="toolbar"] > .k2-fbar-phone-filter,
+  .k2-ui .k2-fbar[data-variant="toolbar"] > .k2-fbar-tail > .k2-fbar-host-end {
+    display: inline-flex;
+  }
+}
 
 /* Statement: ONE surface, tinted in the app colour: field · word · values, and a small round × inside it.
    rest: tint · hover: the whole statement a step stronger · pressed: one more · open (its editor): 1 px app line

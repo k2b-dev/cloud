@@ -332,7 +332,7 @@ const renderIntentPage = async (
     mailto?: string | null;
     /** A Command link the page opens with, as another app builds it. */
     commandLink?: string;
-    /** UI v2 (the pilot's): the same choice and start as a dialog over the mailbox, which opens the draft in place. */
+    /** UI v2: the same choice and start as a dialog over the mailbox, which opens the draft in place. */
     v2?: boolean;
   },
   api: { identities?: SenderIdentity[]; seedStatus?: number } = {},

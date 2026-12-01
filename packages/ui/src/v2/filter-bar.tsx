@@ -276,6 +276,8 @@ export type FilterBarViews = {
 };
 
 export type FilterBarProps<F extends Fields, S extends string, G extends string> = {
+  /** A compact row inside a host toolbar: no outer frame; the phone keeps `end` before an icon-only filter. */
+  variant?: "toolbar";
   /** The declaration from `defineListQuery`, the same one the server parses the address with. */
   query: ListQuery<F, S, G>;
   /** The state the server parsed from the address; the bar is controlled. */
@@ -573,6 +575,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
         return out && !child.classList.contains("k2-fbar-more") ? [] : [child];
       });
     const mark = () => {
+      if (!end.isConnected) return;
       const line = quiet() && end.closest('[data-block="line"]') !== null;
       const style = getComputedStyle(end);
       // where the end's one line in sight ends: a part that starts there or below has wrapped out of sight
@@ -580,13 +583,25 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
       const wrapped = (part: HTMLElement) => part.getClientRects().length > 0 && part.getBoundingClientRect().top >= below;
       const gap = end.querySelector<HTMLElement>(":scope > .k2-fbar-gap");
       const covered = gap !== null && gap.getClientRects().length > 0 && !wrapped(gap);
-      for (const part of parts(end)) {
-        const away = line && (part.classList.contains("k2-fbar-more") ? covered : wrapped(part));
+      const next = parts(end).map((part) => ({
+        part,
+        away: line && (part.classList.contains("k2-fbar-more") ? covered : wrapped(part)),
+      }));
+      for (const { part, away } of next) {
         part.toggleAttribute("data-k2-wrapped", away);
         part.inert = away;
       }
     };
-    const sizes = new ResizeObserver(mark);
+    // Hiding a part also makes it inert and can release its focus. Do not start that cascade inside a resize
+    // delivery: measure every part first, then write once in the next frame, as Tabs and Bar do (#5024).
+    let frame = 0;
+    const later = () => {
+      frame ||= requestAnimationFrame(() => {
+        frame = 0;
+        mark();
+      });
+    };
+    const sizes = new ResizeObserver(later);
     const watch = () => {
       sizes.disconnect();
       sizes.observe(end);
@@ -594,11 +609,15 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     };
     const content = new MutationObserver(() => {
       watch();
-      mark();
+      later();
     });
     watch();
     content.observe(end, { childList: true, subtree: true, characterData: true });
+    // The first frame must already hide wrapped parts, including the 4 px inside the tail's focus-ring padding.
+    // Mount runs after attachment and outside resize delivery; subsequent measurements stay in the next frame.
+    onMount(mark);
     onCleanup(() => {
+      cancelAnimationFrame(frame);
       sizes.disconnect();
       content.disconnect();
     });
@@ -614,18 +633,22 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     <div
       class="k2-fbar"
       data-k2-part="FilterBar"
+      data-variant={props.variant}
       data-tail={hasTail() ? "" : undefined}
       data-quiet={quiet() ? "" : undefined}
       data-view={props.display?.length ? "" : undefined}
       role="group"
       aria-label={t().filters}
     >
-      <Button variant="secondary" icon="adjustments-horizontal" onClick={() => openSheet({})}>
-        {t().filterCount}
-        <Show when={fieldCount() > 0}>
-          <span class="k2-fbar-n">{fieldCount()}</span>
-        </Show>
-      </Button>
+      <Show when={props.variant !== "toolbar"}>
+        <Button variant="secondary" icon="adjustments-horizontal" onClick={() => openSheet({})}>
+          {t().filterCount}
+          <Show when={fieldCount() > 0}>
+            <span class="k2-fbar-n">{fieldCount()}</span>
+          </Show>
+        </Button>
+      </Show>
+      <Show when={props.variant === "toolbar" && quick()}>{quick()}</Show>
       <div class="k2-fbar-flow" data-slot="statements">
         <For each={shown()}>
           {(key, index) => {
@@ -718,11 +741,13 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
       </Show>
       <Show when={hasTail()}>
         <div class="k2-fbar-tail" data-slot="end" ref={watchTail}>
-          <Show when={quick()}>{(chip) => <span class="k2-fbar-quick">{chip()}</span>}</Show>
+          <Show when={props.variant !== "toolbar" && quick()}>{(chip) => <span class="k2-fbar-quick">{chip()}</span>}</Show>
           <Show when={props.results}>
             <span class="k2-fbar-results">{props.results}</span>
           </Show>
-          {tail()}
+          <Show when={props.variant === "toolbar"} fallback={tail()}>
+            <span class="k2-fbar-host-end">{tail()}</span>
+          </Show>
           <For each={props.display}>
             {(section) => {
               const chosen = () => section.items.find((item) => item.value === section.choice);
@@ -762,6 +787,14 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
             />
           </div>
         )}
+      </Show>
+      <Show when={props.variant === "toolbar"}>
+        <span class="k2-fbar-phone-filter" data-active={fieldCount() > 0 ? "" : undefined}>
+          <Button variant="ghost" icon="filter" label={t().filterCount} onClick={() => openSheet({})} />
+          <Show when={fieldCount() > 0}>
+            <span class="k2-fbar-active" aria-hidden="true" />
+          </Show>
+        </span>
       </Show>
       <Sheet
         open={sheet() !== undefined}
