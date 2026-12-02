@@ -26,7 +26,15 @@ type Props = Parameters<typeof MinimalLayout>[0];
 type Reception = NonNullable<Props["reception"]>;
 
 const coreRoutes = spyOn(watcher, "registeredCoreRoutes").mockReturnValue(["/public/global.css", "/public/v2.css"]);
-const legalApp = { id: "legal-probe", routes: [], legalLinks: [{ label: "Impressum", href: "/impressum" }] };
+const legalApp = {
+  id: "legal-probe",
+  routes: [],
+  legalLinks: [
+    { label: "Impressum", href: "/impressum" },
+    { label: "Datenschutz", href: "/datenschutz" },
+    { label: "Nutzungsbedingungen", href: "/nutzungsbedingungen" },
+  ],
+};
 
 const render = (reception: Reception, operator = "Kulturhaus Cloud", preferences = true) => {
   const page: Record<string, unknown> = {};
@@ -92,7 +100,12 @@ beforeAll(async () => {
     const bytes = await Bun.file(resolve(import.meta.dir, "../../../ui/dist", path!.slice(1))).arrayBuffer();
     embeddedFonts = embeddedFonts.replaceAll(path!, `data:font/woff2;base64,${Buffer.from(bytes).toString("base64")}`);
   }
-  css = `${embeddedFonts}\n${css}`;
+  let icons = await Bun.file(resolve(import.meta.dir, "../../../ui/dist/tabler.css")).text();
+  for (const [, path] of icons.matchAll(/url\(\.\/([^)]+)\)/g)) {
+    const bytes = await Bun.file(resolve(import.meta.dir, "../../../ui/dist", path!)).arrayBuffer();
+    icons = icons.replaceAll(`./${path}`, `data:font/woff2;base64,${Buffer.from(bytes).toString("base64")}`);
+  }
+  css = `${embeddedFonts}\n${icons}\n${css}`;
   logo = `data:image/svg+xml;base64,${Buffer.from(await Bun.file(resolve(cloud, "public/logo.svg")).arrayBuffer()).toString("base64")}`;
   // Other SSR suites may compile this shared island first with a temporary root. Match that root's absolute ID
   // as well as this suite's package-relative ID so the real module mounts when suites share a Bun process.
@@ -114,6 +127,59 @@ afterAll(async () => {
 });
 
 describe("MinimalLayout reception", () => {
+  for (const [width, dark, touch] of [
+    [1440, false, false],
+    [1440, true, false],
+    [390, false, true],
+  ] as const)
+    test(`reception follow-up: footer ${dark ? "dark" : "light"} at ${width}`, async () => {
+      const tab = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch });
+      try {
+        // Box comparisons use the same loaded Plex face in both engines, rather than an optional first-frame fallback.
+        await tab.setContent(html(render({}), dark).replaceAll("font-display:optional", "font-display:block"));
+        await tab.evaluate(() =>
+          Promise.all([document.fonts.load('400 12px "IBM Plex Sans"'), document.fonts.load('500 12px "IBM Plex Sans"')]),
+        );
+        await tab.evaluate(() => document.fonts.ready);
+        await settled(tab);
+        const boxes = await tab.locator("footer").evaluate((footer) => ({
+          gap: getComputedStyle(footer).columnGap,
+          nav: footer.querySelector("nav")!.getBoundingClientRect().toJSON(),
+          preferences: footer.querySelector("[data-footer-preferences]")!.getBoundingClientRect().toJSON(),
+          preferencesGap: getComputedStyle(footer.querySelector("[data-footer-preferences]")!).columnGap,
+          buttons: [...footer.querySelectorAll("button")].map((button) => ({
+            box: button.getBoundingClientRect().toJSON(),
+            gap: getComputedStyle(button).gap,
+            padding: getComputedStyle(button).padding,
+            icons: [...button.querySelectorAll(".k2-icon")].map((icon) => ({
+              size: getComputedStyle(icon).fontSize,
+              box: icon.getBoundingClientRect().toJSON(),
+            })),
+          })),
+        }));
+        console.info("RECEPTION_FOOTER", width, dark, JSON.stringify(boxes));
+        if (shots) await tab.locator("footer").screenshot({ path: join(shots, `footer-${dark ? "dark" : "light"}-${width}.png`) });
+        expect(boxes.gap).toBe(width === 1440 ? "20px" : "8px");
+        expect(boxes.preferencesGap).toBe("4px");
+        if (!touch) {
+          expect(boxes.preferences.width).toBeCloseTo(231, 0);
+          expect(boxes.buttons[0]!.box.width).toBeCloseTo(101, 0);
+          expect(boxes.buttons[1]!.box.width).toBeCloseTo(126, 0);
+        }
+        for (const button of boxes.buttons) {
+          expect(button.box.height).toBe(touch ? 44 : 28);
+          if (!touch) {
+            expect(button.gap).toBe("6px");
+            expect(button.padding).toBe("0px 8px");
+            expect(button.icons.map((icon) => icon.size)).toEqual(["14px", "14px"]);
+          }
+        }
+        expect(await tab.locator('[data-footer-preferences] [data-name="device-desktop"]').count()).toBe(1);
+      } finally {
+        await tab.close();
+      }
+    }, 30_000);
+
   test("the server's markup holds the operator's plate and the column; a place's plate puts the operator in the footer", () => {
     const own = render({});
     expect(own).toContain('data-reception="form"');

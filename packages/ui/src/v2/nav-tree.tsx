@@ -318,7 +318,7 @@ const NavTreeView = (props: NavTree) => {
                 </parts.Link>
               )}
             </Show>
-            <Show when={entry.node.dot}>{(status) => <Dot status={status()} />}</Show>
+            <Show when={entry.node.dot}>{(status) => <Dot status={status() === "ok" ? "new" : status()} />}</Show>
             <Show when={entry.node.count !== undefined}>
               <span class="k2-ni-count">{entry.node.count}</span>
             </Show>

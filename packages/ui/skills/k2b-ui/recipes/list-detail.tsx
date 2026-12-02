@@ -114,7 +114,7 @@ function SourceDetail(props: { source: Source }) {
             { label: "Art", value: open.kind },
             {
               label: "Zustand",
-              // a state is a dot and its word; OK asks for nothing and stays grey
+              // a state on its own is a dot and its word; OK asks for nothing and stays grey (a chip with a ground keeps its green)
               value: (
                 <Chip status={open.state === "ok" ? "neutral" : open.state} quiet>
                   {stateLabel[open.state]}

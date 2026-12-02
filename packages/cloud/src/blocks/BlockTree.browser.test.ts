@@ -295,6 +295,58 @@ describe("BlockTree", () => {
       }
     });
 
+  for (const width of [1440, 390])
+    test(`at ${width} px a long place name wraps and stays whole, and a past appointment stays readable in light and dark`, async () => {
+      const tab = await open(scenes.find((entry) => entry.name === "11-tag-und-zustand")!, width);
+      try {
+        const places = await tab.evaluate(() => {
+          const line = document.querySelector<HTMLElement>(".cb-short")!;
+          const label = line.querySelector("a")!;
+          const read = (text: string) => {
+            label.lastChild!.textContent = text;
+            const box = line.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(label);
+            const words = range.getBoundingClientRect();
+            return { inside: words.right <= box.right + 1 && words.bottom <= box.bottom + 1, cut: line.scrollWidth > line.clientWidth + 1 };
+          };
+          return [read("Wochenplan für die Werkstatt und das Lager ".repeat(4)), read("W".repeat(200))];
+        });
+        for (const place of places) expect(place).toEqual({ inside: true, cut: false });
+        for (const theme of ["light", "dark"] as const) {
+          const ratios = await tab.evaluate((name) => {
+            document.documentElement.dataset.theme = name;
+            document.documentElement.classList.toggle("dark", name === "dark");
+            const row = document.querySelector<HTMLElement>('.cb-ev[data-state="past"]')!;
+            const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+            const rgb = (color: string) => {
+              canvas.clearRect(0, 0, 1, 1);
+              canvas.fillStyle = color;
+              canvas.fillRect(0, 0, 1, 1);
+              return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3);
+            };
+            const luminance = (color: string) =>
+              rgb(color)
+                .map((value) => value / 255)
+                .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4))
+                .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index]!, 0);
+            const surface = document.createElement("span");
+            surface.style.background = "var(--k2-surface)";
+            row.append(surface);
+            const ground = luminance(getComputedStyle(surface).backgroundColor);
+            surface.remove();
+            return [".nm", ".t"].map((part) => {
+              const ink = luminance(getComputedStyle(row.querySelector(part)!).color);
+              return (Math.max(ink, ground) + 0.05) / (Math.min(ink, ground) + 0.05);
+            });
+          }, theme);
+          for (const ratio of ratios) expect(ratio).toBeGreaterThanOrEqual(4.5);
+        }
+      } finally {
+        await tab.close();
+      }
+    });
+
   test("every fixture is a valid bound result view of its app", () => {
     for (const scene of scenes)
       expect(() => validateBlocks(scene.blocks, "result", { appId: scene.app.slice(1), appPrefixes: [scene.app] })).not.toThrow();
