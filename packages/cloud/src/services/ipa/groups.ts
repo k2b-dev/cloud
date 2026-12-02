@@ -1,23 +1,11 @@
 import type { BaseGroup, GroupMember, MutationResult } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
-import { logger } from "../logging";
 import { toPgUuidArray } from "../postgres";
 import { ensureFreeIpaMutationAvailable, getIpaUrl } from "./guard";
+import { updateProfileForAffectedUsers, updateUserIpaProfile } from "./profile";
 
 type DbRow = Record<string, unknown>;
-
-const syncLog = logger("auth:ipa:sync");
-const requestSync = (): void => {
-  // Load after the mutation: the scheduler itself imports the provider services.
-  void import("../account-lifecycle/scheduler")
-    .then(({ lifecycleJobs }) => lifecycleJobs.submitIpaSync())
-    .catch((error: unknown) => {
-      syncLog.warn("Could not request FreeIPA synchronization; the next scheduled run will retry", {
-        error: error instanceof Error ? error.message : String(error),
-      });
-    });
-};
 
 type IpaGroupRow = {
   id: string;
@@ -431,7 +419,6 @@ export const del = async (params: { ipaSession: string; id: string }): Promise<M
   if (response.error) return ipaMutationError(response);
 
   await sql`DELETE FROM auth.groups WHERE id = ${group.id}`;
-  requestSync();
   return { ok: true, data: undefined };
 };
 
@@ -508,27 +495,25 @@ export const addMember = async (params: {
   });
   if (response.error) return ipaMutationError(response);
 
-  const result: Record<string, unknown> | null = response.result;
+  const result = response.result?.result as Record<string, unknown> | undefined;
   const memberFailed = (result?.failed as Record<string, unknown> | undefined)?.member as Record<string, unknown> | undefined;
-  const userError =
-    userUid && Array.isArray(memberFailed?.user) && memberFailed.user.length > 0
-      ? (memberFailed.user[0] as [string, string])[1] || "Failed to add user to group"
-      : null;
-  const groupError =
-    childGroup && Array.isArray(memberFailed?.group) && memberFailed.group.length > 0
-      ? (memberFailed.group[0] as [string, string])[1] || "Failed to add group to group"
-      : null;
+  if (userUid && Array.isArray(memberFailed?.user) && memberFailed.user.length > 0) {
+    return { ok: false, error: (memberFailed.user[0] as [string, string])[1] || "Failed to add user to group", status: 400 };
+  }
+  if (childGroup && Array.isArray(memberFailed?.group) && memberFailed.group.length > 0) {
+    return { ok: false, error: (memberFailed.group[0] as [string, string])[1] || "Failed to add group to group", status: 400 };
+  }
 
-  if (params.user && !userError) {
+  if (params.user) {
     await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${params.user}, ${group.id}) ON CONFLICT DO NOTHING`;
+    await updateUserIpaProfile(params.user);
   }
-  if (childGroup && !groupError) {
+  if (childGroup) {
     await sql`INSERT INTO auth.group_groups_v2 (parent_group_id, child_group_id) VALUES (${group.id}, ${childGroup.id}) ON CONFLICT DO NOTHING`;
+    await updateProfileForAffectedUsers(childGroup.id);
   }
 
-  if ((params.user && !userError) || (childGroup && !groupError)) requestSync();
-  const error = userError ?? groupError;
-  return error ? { ok: false, error, status: 400 } : { ok: true, data: undefined };
+  return { ok: true, data: undefined };
 };
 
 export const removeMember = async (params: {
@@ -568,27 +553,40 @@ export const removeMember = async (params: {
   });
   if (response.error) return ipaMutationError(response);
 
-  const result: Record<string, unknown> | null = response.result;
+  const result = response.result?.result as Record<string, unknown> | undefined;
   const memberFailed = (result?.failed as Record<string, unknown> | undefined)?.member as Record<string, unknown> | undefined;
-  const userError =
-    userUid && Array.isArray(memberFailed?.user) && memberFailed.user.length > 0
-      ? (memberFailed.user[0] as [string, string])[1] || "Failed to remove user from group"
-      : null;
-  const groupError =
-    childGroup && Array.isArray(memberFailed?.group) && memberFailed.group.length > 0
-      ? (memberFailed.group[0] as [string, string])[1] || "Failed to remove group from group"
-      : null;
+  if (userUid && Array.isArray(memberFailed?.user) && memberFailed.user.length > 0) {
+    return { ok: false, error: (memberFailed.user[0] as [string, string])[1] || "Failed to remove user from group", status: 400 };
+  }
+  if (childGroup && Array.isArray(memberFailed?.group) && memberFailed.group.length > 0) {
+    return { ok: false, error: (memberFailed.group[0] as [string, string])[1] || "Failed to remove group from group", status: 400 };
+  }
 
-  if (params.user && !userError) {
+  if (params.user) {
     await sql`DELETE FROM auth.user_groups_v2 WHERE user_id = ${params.user} AND group_id = ${group.id}`;
+    await updateUserIpaProfile(params.user);
   }
-  if (childGroup && !groupError) {
+  if (childGroup) {
+    const affectedUsers = await sql<DbRow[]>`
+      WITH RECURSIVE child_groups AS (
+        SELECT ${childGroup.id}::uuid AS group_id
+        UNION
+        SELECT gg.child_group_id
+        FROM auth.group_groups_v2 gg
+        JOIN child_groups cg ON gg.parent_group_id = cg.group_id
+      )
+      SELECT DISTINCT ug.user_id
+      FROM auth.user_groups_v2 ug
+      JOIN child_groups cg ON ug.group_id = cg.group_id
+    `;
+
     await sql`DELETE FROM auth.group_groups_v2 WHERE parent_group_id = ${group.id} AND child_group_id = ${childGroup.id}`;
+    for (const row of affectedUsers) {
+      await updateUserIpaProfile(row.user_id as string);
+    }
   }
 
-  if ((params.user && !userError) || (childGroup && !groupError)) requestSync();
-  const error = userError ?? groupError;
-  return error ? { ok: false, error, status: 400 } : { ok: true, data: undefined };
+  return { ok: true, data: undefined };
 };
 
 export const addManager = async (params: {

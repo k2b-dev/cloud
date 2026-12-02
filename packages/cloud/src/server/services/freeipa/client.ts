@@ -4,8 +4,6 @@ import { FreeIpaTransportError, isFreeIpaUpstreamStatus, readFreeIpaErrorBody, w
 export type IpaRpcResult = {
   result?: unknown;
   count?: number;
-  completed?: number;
-  failed?: Record<string, unknown>;
   truncated?: boolean;
   summary?: string | null;
 };

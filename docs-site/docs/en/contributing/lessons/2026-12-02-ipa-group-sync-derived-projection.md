@@ -1,6 +1,0 @@
-### Request reconciliation when a derived projection changes
-
-- **What happened:** Cloud now requests a synchronization after a group change; before, this happened at the next scheduled one.
-- **Root cause:** Group edits updated the display mirror without requesting the ordinary synchronization that owns the effective-group projection. Sign-in could also derive a profile before waiting for a full sync's account lock. Manual demotion duplicated provider-transition cleanup, and policy readers did not consistently check the current provider.
-- **Error class:** A mutation and its readers use a derived projection without coordinating its reconciliation or reading it at the committed boundary.
-- **Guard:** `groups-sync.integration.test.ts` checks requests after committed edits, unchanged projections, failed submissions, broker coalescing, transition cleanup and the session SQL budget. `sync-identity.integration.test.ts` exercises a full sync committing while sign-in waits and the keep-profile transition after a group edit. `policy.integration.test.ts` checks provider filtering and single and batch SQL budgets. The scheduled synchronization remains the fallback when a request joins an older run or cannot be submitted.

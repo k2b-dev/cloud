@@ -2,7 +2,6 @@ import { afterAll, afterEach, beforeEach, expect, setSystemTime, spyOn, test } f
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
-import { lifecycleJobs } from "../account-lifecycle/scheduler";
 import * as settings from "../settings";
 import { preserveTestSettings } from "../settings/settings.test-fixture";
 import * as groups from "./groups";
@@ -184,24 +183,14 @@ suiteFor(
     await syncFromIpa();
     const user = await account("ada");
     const [group] = await sql<{ id: string }[]>`SELECT id FROM auth.groups WHERE name='cloud' AND provider='ipa'`;
-    const requested = Promise.withResolvers<void>();
-    const submit = spyOn(lifecycleJobs, "submitIpaSync").mockImplementation(async () => {
-      requested.resolve();
-      return "fixture-sync";
-    });
-    try {
-      rpc.mockResolvedValueOnce({ id: 0, error: null, result: { result: {} } });
-      expect((await groups.removeMember({ id: group!.id, user: user!.id, ipaSession: "fixture-session" })).ok).toBe(true);
-      await requested.promise;
-      expect((await sql<{ profile: string }[]>`SELECT profile FROM auth.users WHERE uid='ada'`)[0]?.profile).toBe("user");
-      directory = [];
-      await syncFromIpa();
-      expect(await sql<{ provider: string; profile: string }[]>`SELECT provider,profile FROM auth.users WHERE uid='ada'`).toEqual([
-        expect.objectContaining({ provider: "local", profile: "user" }),
-      ]);
-    } finally {
-      submit.mockRestore();
-    }
+    rpc.mockResolvedValueOnce({ id: 0, error: null, result: { result: {} } });
+    expect((await groups.removeMember({ id: group!.id, user: user!.id, ipaSession: "fixture-session" })).ok).toBe(true);
+    expect((await sql<{ profile: string }[]>`SELECT profile FROM auth.users WHERE uid='ada'`)[0]?.profile).toBe("user");
+    directory = [];
+    await syncFromIpa();
+    expect(await sql<{ provider: string; profile: string }[]>`SELECT provider,profile FROM auth.users WHERE uid='ada'`).toEqual([
+      expect.objectContaining({ provider: "local", profile: "user" }),
+    ]);
   });
 
   test("an existing account without a stored entry ID is bound by username", async () => {
