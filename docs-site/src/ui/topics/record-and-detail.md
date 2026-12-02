@@ -61,6 +61,8 @@ Two to four key statements side by side, with the area's colour; one under the o
 
 ### Figures
 
+`href` and `onNavigate` on `Figures` or a side figure link the number itself with a quiet “›”. A side figure with `status` keeps its state look and stays plain; `href` takes precedence over its separate `link`. Leave out `href` for a target already visible on this page, and link each target only once.
+
 The head of a page whose question is a number: how many server errors in the last 24 hours, how many accounts. One figure in the figure step (600 30px/34px) with its label and a quiet line under it, optionally its short history as bars beside it with what they count between their first and last time (`trend`: `label` "Serverfehler je Stunde", `from`, `to`; on the phone only the times), and up to three figures at the end with a line between them. A figure with a `status` takes the state's colour after its dot, and `link` adds a quiet way to what it counts ("prüfen ›"). The figures stand 24 px on each side of the line between them, their label 12/20 above their value 18/24, as the approved statements draw them. A figure marked `wide` leaves in a pane narrower than 1180 px, where the figures move to 16 px and the lines stay between the figures shown. In a pane narrower than 600 px (the phone, or a narrow column beside a sidebar) the others stand under the main figure in equal columns, and a unit that does not fit beside its value goes under it.
 
 `Figures.List` is the same figures on their own, for a statement that a screen ported from its mockup draws itself in a `Canvas` (its own main figure and words): place it at the end of the statement's row.
