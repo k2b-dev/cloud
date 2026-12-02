@@ -138,6 +138,9 @@ describe("upstream delivery", () => {
 describe("transport failure classification", () => {
   test("Code's header deadline answers 504 without a real four-minute wait", async () => {
     jest.useFakeTimers();
+    // Do not leave a future timestamp in the proxy's process-wide log throttle
+    // when the fake clock advances and real time is restored after this test.
+    const now = spyOn(Date, "now").mockReturnValue(0);
     const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
     const started = Promise.withResolvers<void>();
     const upstream = spyOn(globalThis, "fetch").mockImplementation(
@@ -165,6 +168,7 @@ describe("transport failure classification", () => {
       expect(telemetry).toHaveBeenCalledWith(expect.objectContaining({ status: 504, errorKind: "upstream_timeout" }));
       expect(jest.getTimerCount()).toBe(0);
     } finally {
+      now.mockRestore();
       jest.useRealTimers();
       upstream.mockRestore();
       telemetry.mockRestore();
