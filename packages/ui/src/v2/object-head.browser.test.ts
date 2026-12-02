@@ -168,9 +168,9 @@ test("on the phone a deed keeps its name as its symbol, and the close gives way 
   await withPage(390, async (page) => {
     const edit = page.getByRole("button", { name: "Bearbeiten" });
     expect((await edit.boundingBox())!.width).toBeLessThan(60);
-    expect(await page.getByRole("link", { name: "Schließen" }).isVisible()).toBe(false);
+    await page.getByRole("link", { name: "Schließen" }).waitFor({ state: "hidden" });
   });
   await withPage(1440, async (page) => {
-    expect(await page.getByRole("link", { name: "Schließen" }).isVisible()).toBe(true);
+    await page.getByRole("link", { name: "Schließen" }).waitFor({ state: "visible" });
   });
 });

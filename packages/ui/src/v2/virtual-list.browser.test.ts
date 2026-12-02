@@ -432,7 +432,7 @@ test("group heads stay at the top while their rows recycle", async () => {
 test("a group's head carries its one action", async () => {
   await withPage({ mode: "group", groupAction: true, initial: 200, total: 200 }, async (page) => {
     const action = page.getByRole("link", { name: "Show group 0" });
-    expect(await action.getAttribute("href")).toBe("#group-0");
+    expect(await action.getAttribute("href")).toBe("#show-group-0");
     // at the end of the head's line
     const gap = await action.evaluate((link) => {
       const head = link.closest(".k2-list-group")!;
@@ -441,6 +441,23 @@ test("a group's head carries its one action", async () => {
       );
     });
     expect(Math.abs(gap)).toBeLessThanOrEqual(1);
+  });
+});
+
+test("a group's action follows what the app says, and every entry counts in one sequence", async () => {
+  await withPage({ mode: "group", groupAction: true, initial: 20, total: 20 }, async (page) => {
+    await page.evaluate(() => (Reflect.get(window, "__virtualActionWord") as (word: string) => void)("Open group"));
+    const action = page.getByRole("link", { name: "Open group 0" });
+    await action.waitFor();
+    expect(await action.getAttribute("href")).toBe("#open-group-0");
+    // two heads and twenty rows: 22 entries, each saying where it stands among them
+    const items = await page
+      .getByRole("list", { name: "Entries" })
+      .getByRole("listitem")
+      .evaluateAll((entries) => entries.map((entry) => [entry.getAttribute("aria-posinset"), entry.getAttribute("aria-setsize")]));
+    expect(items.length).toBeGreaterThan(2);
+    expect(items.every(([, size]) => size === "22")).toBe(true);
+    expect(items.map(([position]) => Number(position))).toEqual(items.map((_, index) => index + 1));
   });
 });
 
