@@ -4,8 +4,8 @@ import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import * as settings from "../settings";
 import { preserveTestSettings } from "../settings/settings.test-fixture";
-import { add as addIpaGroup } from "./groups";
 import * as groups from "./groups";
+import { add as addIpaGroup } from "./groups";
 import { syncFromIpa, syncUser } from "./sync";
 
 // A full sync reconciles every FreeIPA account in the database, so this suite owns its database.
