@@ -367,7 +367,7 @@ export const add = async (params: {
       ${params.description ?? null}, ${gidnumber}, now())
     ON CONFLICT (provider, name) DO UPDATE
       SET cn = EXCLUDED.cn,
-          external_id = COALESCE(auth.groups.external_id, EXCLUDED.external_id),
+          external_id = COALESCE(EXCLUDED.external_id, auth.groups.external_id),
           description = EXCLUDED.description,
           gid_number = EXCLUDED.gid_number,
           synced_at = now()

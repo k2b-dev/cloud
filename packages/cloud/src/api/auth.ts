@@ -438,6 +438,7 @@ export const createAuthRoutes = (notificationSender: AuthNotificationSender) =>
           source = 'core',
           profile = 'user',
           admin = true
+        WHERE users.status = 'active'
         RETURNING id, (xmax = 0) AS inserted
       `;
           if (created?.inserted)

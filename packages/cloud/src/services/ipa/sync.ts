@@ -33,8 +33,8 @@ const observationStart = async (): Promise<string> =>
   (await sql<{ now: string }[]>`SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS now`)[0]!.now;
 
 /**
- * Records a FreeIPA lock observation (nsaccountlock); true when the account becomes locked. Account status keeps
- * the newest observation; the mirror's marker also protects older releases' unlocked snapshots.
+ * Records a FreeIPA lock observation (nsaccountlock); true when the account becomes locked. A lock is stamped
+ * when recorded; only an unlocked read that started later may lift it, including in older releases.
  * A new lock signs the account out everywhere
  * (sessions, user OAuth tokens, phones, sign-in devices) in the same transaction, so lifting it later revives nothing.
  * Takes the account row first: lock records and transitions of one account run one after another.
@@ -724,7 +724,7 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
         VALUES (gen_random_uuid(), ${g.cn}, ${g.cn}, 'freeipa', ${g.entryId}, ${g.description}, ${g.gidnumber}, now())
         ON CONFLICT (provider, name) DO UPDATE SET
           cn = EXCLUDED.cn,
-          external_id = COALESCE(auth.groups.external_id, EXCLUDED.external_id),
+          external_id = COALESCE(EXCLUDED.external_id, auth.groups.external_id),
           description = EXCLUDED.description,
           gid_number = EXCLUDED.gid_number,
           synced_at = now()`;

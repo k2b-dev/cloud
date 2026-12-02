@@ -326,6 +326,31 @@ suite("every successful web sign-in route remembers its browser", () => {
     },
   );
 
+  test("admin-login keeps a locked FreeIPA admin locked without taking over its source", async () => {
+    const originalToken = process.env.ADMIN_LOGIN_TOKEN;
+    const [before] = await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE uid='admin'`;
+    if (before) await sql`UPDATE auth.users SET uid=${`known-browser-saved-${before.id}`} WHERE id=${before.id}::uuid`;
+    process.env.ADMIN_LOGIN_TOKEN = "known-browser-locked-admin";
+    try {
+      await sql`UPDATE auth.users SET uid='admin' WHERE id=${userId}::uuid`;
+      await sql`INSERT INTO auth.user_ipa_data(user_id,locked_at) VALUES(${userId}::uuid,${NOW})`;
+      const response = await post("admin-login", { token: process.env.ADMIN_LOGIN_TOKEN }, newBrowserCookie());
+      expect(response.status).toBe(403);
+      expect((await sql`SELECT source,status,admin FROM auth.users WHERE id=${userId}::uuid`)[0]).toEqual({
+        source: "freeipa",
+        status: "locked",
+        admin: false,
+      });
+      expect((await sql`SELECT locked_at FROM auth.user_ipa_data WHERE user_id=${userId}::uuid`)[0]?.locked_at).not.toBeNull();
+      expect(await sql`SELECT sid FROM auth.session_families WHERE user_id=${userId}::uuid AND revoked_at IS NULL`).toHaveLength(0);
+    } finally {
+      await sql`UPDATE auth.users SET uid=${`browser-route-${userId}`} WHERE id=${userId}::uuid`;
+      if (before) await sql`UPDATE auth.users SET uid='admin' WHERE id=${before.id}::uuid`;
+      if (originalToken === undefined) delete process.env.ADMIN_LOGIN_TOKEN;
+      else process.env.ADMIN_LOGIN_TOKEN = originalToken;
+    }
+  });
+
   test("Cloud Login start for an unknown identifier stores no browser or country for any account", async () => {
     const [before] = await sql<{ browsers: number; countries: number }[]>`SELECT
       (SELECT count(*)::int FROM auth.known_browsers) AS browsers,

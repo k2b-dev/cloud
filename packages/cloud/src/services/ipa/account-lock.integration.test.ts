@@ -226,7 +226,7 @@ suiteFor(
     expect(await issues(id)).toBe(200);
   });
 
-  test("an older locked observation cannot overwrite a newer active observation", async () => {
+  test("a lock is recorded even when its read started before an unlocked read", async () => {
     remote.nsaccountlock = false;
     await syncFromIpa();
     const id = await userId();
@@ -246,10 +246,66 @@ suiteFor(
       release.resolve();
       await olderSync;
     }
-    expect(await isAccountLocked(id)).toBe(false);
-    expect((await sql`SELECT status FROM auth.users WHERE id=${id}::uuid`)[0]?.status).toBe("active");
-    expect((await sql`SELECT locked_at FROM auth.user_ipa_data WHERE user_id=${id}::uuid`)[0]?.locked_at).toBeNull();
+    expect(await isAccountLocked(id)).toBe(true);
+    expect((await sql`SELECT status FROM auth.users WHERE id=${id}::uuid`)[0]?.status).toBe("locked");
+    expect((await sql`SELECT locked_at FROM auth.user_ipa_data WHERE user_id=${id}::uuid`)[0]?.locked_at).not.toBeNull();
   });
+
+  test.each(["pending", "finished"] as const)(
+    "a full-sync lock supersedes an unlocked sign-in whose read is %s (S1/S2)",
+    async (signInState) => {
+      remote.nsaccountlock = false;
+      await syncFromIpa();
+      const id = await userId();
+      const token = await createTestSession(id);
+      const fullStarted = Promise.withResolvers<void>();
+      const releaseFull = Promise.withResolvers<void>();
+      const signInStarted = Promise.withResolvers<void>();
+      const releaseSignIn = Promise.withResolvers<void>();
+      rpc.mockImplementation(async ({ method }) => {
+        if (method === "user_find") {
+          fullStarted.resolve();
+          await releaseFull.promise;
+          return list([{ ...remote, nsaccountlock: true }]);
+        }
+        if (method === "group_find")
+          return list([
+            { cn: ["cloud"], member_user: [uid] },
+            { cn: ["people"], member_user: [uid] },
+          ]);
+        if (method === "user_show") {
+          signInStarted.resolve();
+          if (signInState === "pending") await releaseSignIn.promise;
+          return { id: 0, error: null, result: { result: { ...remote, nsaccountlock: false } } };
+        }
+        throw new Error(`Unexpected FreeIPA call ${method}`);
+      });
+      const fullSync = syncFromIpa();
+      let signIn: ReturnType<typeof syncUser> | undefined;
+      try {
+        await fullStarted.promise;
+        signIn = syncUser(uid);
+        await signInStarted.promise;
+        if (signInState === "finished") {
+          expect((await signIn).status).toBe("synced");
+          expect(await isAccountLocked(id)).toBe(false);
+        }
+        releaseFull.resolve();
+        await fullSync;
+        expect(await isAccountLocked(id)).toBe(true);
+        expect(await session.authenticate(token)).toBeNull();
+        releaseSignIn.resolve();
+        await signIn;
+        expect(await isAccountLocked(id)).toBe(true);
+        expect(await issues(id)).toBe(403);
+        expect((await sql`SELECT locked_at FROM auth.user_ipa_data WHERE user_id=${id}::uuid`)[0]?.locked_at).not.toBeNull();
+      } finally {
+        releaseFull.resolve();
+        releaseSignIn.resolve();
+        await Promise.allSettled([fullSync, ...(signIn ? [signIn] : [])]);
+      }
+    },
+  );
 
   test("a repeated old-writer lock survives an active observation started before it", async () => {
     remote.nsaccountlock = true;

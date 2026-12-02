@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { SQL } from "bun";
-import { createDisposableDatabase, databaseSuite } from "../../../../../scripts/fixtures/test-infra";
+import { createDisposableDatabase, createMigratedDatabase, databaseSuite } from "../../../../../scripts/fixtures/test-infra";
 import { migrateAccountSources } from "./account-sources";
+import { withoutRoomAccessBackfillEvents } from "./room-access-backfill";
 
 databaseSuite()("account source expansion on an old database copy", () => {
   let original: Awaited<ReturnType<typeof createDisposableDatabase>>;
@@ -71,7 +72,7 @@ databaseSuite()("account source expansion on an old database copy", () => {
   test("preserves identities and multi-parent groups, serializes upgrades and does no work on replay", async () => {
     const started = performance.now();
     await Promise.all([migrateAccountSources(db), migrateAccountSources(db)]);
-    console.log(`account source migration, realistic copy (exclusive lock upper bound): ${Math.ceil(performance.now() - started)} ms`);
+    console.log(`account source migration, old-schema data copy without access triggers: ${Math.ceil(performance.now() - started)} ms`);
     expect(await inventory(db)).toEqual(before);
     expect(
       await db<
@@ -169,12 +170,17 @@ databaseSuite()("account source expansion on an old database copy", () => {
     expect((await db`SELECT status FROM auth.users WHERE uid='old-local'`)[0]?.status).toBe("active");
   });
 
-  test("a busy old database times out without a partially installed migration", async () => {
+  test("a busy old database rolls the caller's bounded transaction back and can be retried", async () => {
     const old = new SQL(original.url);
     try {
       await old.begin(async (reader) => {
         await reader`LOCK TABLE auth.users IN ACCESS SHARE MODE`;
-        await expect(migrateAccountSources(old)).rejects.toMatchObject({ errno: "55P03" });
+        await expect(
+          old.begin(async (tx) => {
+            await tx`SET LOCAL lock_timeout = '50ms'`.simple();
+            await migrateAccountSources(tx);
+          }),
+        ).rejects.toMatchObject({ errno: "55P03" });
         expect(
           await reader`SELECT 1 FROM pg_attribute WHERE attrelid='auth.users'::regclass AND attname='source' AND NOT attisdropped`,
         ).toHaveLength(0);
@@ -185,4 +191,98 @@ databaseSuite()("account source expansion on an old database copy", () => {
       await old.close();
     }
   }, 15_000);
+});
+
+databaseSuite()("account source expansion with production access triggers", () => {
+  let database: Awaited<ReturnType<typeof createMigratedDatabase>>;
+  let db: SQL;
+  beforeAll(async () => {
+    database = await createMigratedDatabase("account_sources_triggers");
+    db = new SQL(database.url);
+    // Keep the installed access functions and group trigger, but reconstruct the pre-P2 columns.
+    await db`TRUNCATE auth.users, auth.groups, auth.service_accounts CASCADE`.simple();
+    await db`DROP TRIGGER account_source_compatibility ON auth.users;
+      DROP TRIGGER account_source_compatibility ON auth.groups;
+      DROP TRIGGER ipa_account_compatibility ON auth.user_ipa_data;
+      DROP FUNCTION auth.account_source_compatibility();
+      DROP FUNCTION auth.ipa_account_compatibility();
+      ALTER TABLE auth.users DROP COLUMN source CASCADE, DROP COLUMN external_id CASCADE,
+        DROP COLUMN status CASCADE, DROP COLUMN status_observed_at;
+      ALTER TABLE auth.groups DROP COLUMN source CASCADE, DROP COLUMN external_id CASCADE, DROP COLUMN status CASCADE;
+      ALTER TABLE auth.groups ALTER COLUMN provider SET DEFAULT 'ipa';
+      CREATE OR REPLACE TRIGGER room_account_changed AFTER UPDATE OF auth_epoch, account_expires, provider, profile, admin OR DELETE ON auth.users
+        FOR EACH ROW EXECUTE FUNCTION auth.enqueue_identity_access_changed();
+      INSERT INTO auth.users(uid,provider,profile)
+        SELECT 'person-'||n,CASE WHEN n<=290 THEN 'ipa' ELSE 'local' END,
+          CASE WHEN n<=236 THEN 'user' ELSE 'guest' END FROM generate_series(1,2292) n;
+      INSERT INTO auth.groups(cn,name,provider)
+        SELECT 'group-'||n,'group-'||n,'ipa' FROM generate_series(1,188) n;
+      INSERT INTO auth.groups(cn,name,provider) VALUES('local:core-team','core-team','local');
+      INSERT INTO auth.user_ipa_data(user_id,ipa_entry_id,locked_at)
+        SELECT id,'ipauniqueid:'||uid,CASE WHEN uid='person-1' THEN '2026-11-12T12:00:00Z'::timestamptz END
+        FROM auth.users WHERE provider='ipa';
+      INSERT INTO auth.user_posix(user_id,managed_by,uid_number,primary_gid_number)
+        SELECT id,'ipa',40000+row_number() OVER ()::integer,40000+row_number() OVER ()::integer
+        FROM auth.users WHERE provider='ipa' OR uid IN (SELECT uid FROM auth.users WHERE provider='local' ORDER BY uid LIMIT 82);
+      INSERT INTO auth.group_groups_v2(parent_group_id,child_group_id)
+        SELECT p.id,c.id FROM auth.groups p CROSS JOIN auth.groups c
+        WHERE p.name IN ('group-187','group-188') AND c.name IN (SELECT 'group-'||n FROM generate_series(1,83) n);
+      INSERT INTO auth.user_groups_v2(user_id,group_id)
+        SELECT u.id,g.id FROM auth.users u CROSS JOIN auth.groups g
+        WHERE u.provider='ipa' AND g.name IN (SELECT 'group-'||n FROM generate_series(1,10) n);
+      INSERT INTO auth.ipa_user_effective_groups(user_id,group_name)
+        SELECT ug.user_id,g.name FROM auth.user_groups_v2 ug JOIN auth.groups g ON g.id=ug.group_id;
+      INSERT INTO auth.service_accounts(name,kind) SELECT 'service-'||n,'standalone' FROM generate_series(1,300) n;
+      DELETE FROM events.outbox;
+    `.simple();
+  }, 120_000);
+  afterAll(async () => {
+    await db?.close();
+    await database?.drop();
+  });
+
+  test("backfills a complete installation without access fanout and restores the group trigger", async () => {
+    const inventory = async () => ({
+      users: await db`SELECT id,uid,provider,profile FROM auth.users ORDER BY uid`,
+      groups: await db`SELECT id,cn,name,provider FROM auth.groups ORDER BY cn`,
+      identities: await db`SELECT * FROM auth.user_posix ORDER BY user_id`,
+      parents: await db`SELECT * FROM auth.group_groups_v2 ORDER BY parent_group_id,child_group_id`,
+      members: await db`SELECT * FROM auth.user_groups_v2 ORDER BY user_id,group_id`,
+    });
+    const before = await inventory();
+    const started = performance.now();
+    await migrateAccountSources(db);
+    console.log(
+      `account source migration, full access triggers, 2292 users, 189 groups, 300 service accounts: ${Math.ceil(performance.now() - started)} ms`,
+    );
+    expect(await inventory()).toEqual(before);
+    expect(await db`SELECT id FROM events.outbox`).toHaveLength(0);
+    expect(
+      (await db`SELECT tgenabled FROM pg_trigger WHERE tgrelid='auth.groups'::regclass AND tgname='room_access_changed'`)[0]?.tgenabled,
+    ).toBe("O");
+    await db`UPDATE auth.groups SET description='changed' WHERE name='group-1'`;
+    expect(await db`SELECT id FROM events.outbox`).not.toHaveLength(0);
+  });
+
+  test.each(["ENABLE ALWAYS", "ENABLE REPLICA", "DISABLE"])("backfill preserves trigger mode %s and rolls back a failure", async (mode) => {
+    await db.unsafe(`ALTER TABLE auth.groups ${mode} TRIGGER room_access_changed`).simple();
+    const state = async () =>
+      (await db`SELECT tgenabled FROM pg_trigger WHERE tgrelid='auth.groups'::regclass AND tgname='room_access_changed'`)[0]?.tgenabled;
+    const before = await state();
+    await db.begin(async (tx) => {
+      await tx`LOCK TABLE auth.groups IN ACCESS EXCLUSIVE MODE`;
+      await withoutRoomAccessBackfillEvents(tx, "auth.groups", () => tx`UPDATE auth.groups SET description='backfill'`);
+    });
+    expect(await state()).toBe(before);
+    await expect(
+      db.begin(async (tx) => {
+        await tx`LOCK TABLE auth.groups IN ACCESS EXCLUSIVE MODE`;
+        await withoutRoomAccessBackfillEvents(tx, "auth.groups", async () => {
+          throw new Error("backfill failed");
+        });
+      }),
+    ).rejects.toThrow("backfill failed");
+    expect(await state()).toBe(before);
+    await db`ALTER TABLE auth.groups ENABLE TRIGGER room_access_changed`.simple();
+  });
 });

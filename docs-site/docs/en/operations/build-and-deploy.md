@@ -26,11 +26,15 @@ adds account and group source, external identity and status fields at startup.
 Core is the built-in source; FreeIPA remains connected and managed as before.
 No configuration change or manual data conversion is required.
 
-The migration briefly locks the account, group and FreeIPA mirror tables while
-it fills the new fields and installs compatibility triggers. Each statement
-has a ten-second timeout, and waiting for a lock is limited to five seconds.
-If startup reports a timeout, let the current account operation finish and
-restart Core. The migration rolls back as a whole and can be retried.
+The migration locks the account, group and FreeIPA mirror tables until its
+transaction commits. It pauses the existing group access-change trigger during
+the source backfill, then restores it before writers resume; filling these
+fields does not change memberships or grants. Each statement has a ten-second
+timeout. Lock acquisition waits at most two seconds per attempt, retries up to
+eight times with backoff, and logs the lock holders. If all attempts fail,
+resolve the blocking operation reported in the log and restart Core. The
+migration rolls back as a whole and can be retried. A restart after a successful
+upgrade skips the expansion without locking these tables.
 
 Older application versions can continue reading and writing `provider` and
 the FreeIPA mirror during a rolling upgrade. `provider` remains an ordinary

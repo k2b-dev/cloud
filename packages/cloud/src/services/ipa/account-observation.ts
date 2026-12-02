@@ -1,7 +1,7 @@
 import type { SQLQuery } from "bun";
 import { sql } from "../../runtime/clients";
 
-/** CTEs shared by mirror writes: serialize on the account and retain the newest directory observation. */
+/** Serialize on the account: record locks now; only unlocked reads compare their start against that marker. */
 export const accountObservationSql = (params: {
   userId: string;
   locked: boolean;
@@ -13,11 +13,12 @@ export const accountObservationSql = (params: {
     WHERE id = ${params.userId}::uuid AND source = 'freeipa' FOR UPDATE
   ), account_state AS (
     UPDATE auth.users u SET
-      status = CASE WHEN ${params.observedAt}::timestamptz < previous_state.status_observed_at
-          OR previous_state.status NOT IN ('active', 'locked')
-          OR (${params.observedAt}::timestamptz = previous_state.status_observed_at AND previous_state.status = 'locked')
-        THEN previous_state.status ELSE ${params.locked ? "locked" : "active"} END,
-      status_observed_at = GREATEST(previous_state.status_observed_at, ${params.observedAt}::timestamptz),
+      status = CASE WHEN previous_state.status NOT IN ('active', 'locked') THEN previous_state.status
+        WHEN ${params.locked} THEN 'locked'
+        WHEN ${params.observedAt}::timestamptz <= previous_state.status_observed_at THEN previous_state.status
+        ELSE 'active' END,
+      status_observed_at = GREATEST(previous_state.status_observed_at,
+        CASE WHEN ${params.locked} THEN clock_timestamp() ELSE ${params.observedAt}::timestamptz END),
       external_id = COALESCE(u.external_id, ${params.entryId ?? null})
     FROM previous_state WHERE u.id = previous_state.id
     RETURNING u.id, u.status, u.status_observed_at, previous_state.status AS previous_status

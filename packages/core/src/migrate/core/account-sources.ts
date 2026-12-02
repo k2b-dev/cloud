@@ -1,9 +1,10 @@
 import { sql } from "@k2b/cloud";
+import { withTableLock } from "@k2b/cloud/services/migration-ddl";
+import { withoutRoomAccessBackfillEvents } from "./room-access-backfill";
 
 /** Expand only: old releases may still write provider and the IPA mirror during rollout. */
 export const migrateAccountSources = async (db: typeof sql = sql): Promise<void> => {
-  await db.begin(async (tx) => {
-    await tx`SET LOCAL lock_timeout = '5s'`.simple();
+  await withTableLock(db, ["auth.users", "auth.groups", "auth.user_ipa_data"], async (tx) => {
     await tx`SET LOCAL statement_timeout = '10s'`.simple();
     await tx`SELECT pg_advisory_xact_lock(hashtextextended('core.auth.account_sources', 0))`;
     const [installed] = await tx`SELECT 1 FROM pg_attribute WHERE attrelid = 'auth.users'::regclass
@@ -24,7 +25,16 @@ export const migrateAccountSources = async (db: typeof sql = sql): Promise<void>
         status = CASE WHEN i.locked_at IS NULL THEN 'active' ELSE 'locked' END,
         status_observed_at = COALESCE(i.locked_at, '-infinity'::timestamptz)
       FROM auth.user_ipa_data i WHERE i.user_id = u.id;
-      UPDATE auth.groups SET source = CASE provider WHEN 'local' THEN 'core' WHEN 'ipa' THEN 'freeipa' END;
+    `.simple();
+    // The existing group trigger fans out to members and every service account, even for this bookkeeping update.
+    await withoutRoomAccessBackfillEvents(
+      tx,
+      "auth.groups",
+      () => tx`
+      UPDATE auth.groups SET source = CASE provider WHEN 'local' THEN 'core' WHEN 'ipa' THEN 'freeipa' END
+    `,
+    );
+    await tx`
       ALTER TABLE auth.users ALTER COLUMN source DROP DEFAULT,
         ADD CONSTRAINT users_source_provider_check CHECK (
           (source = 'core' AND provider = 'local') OR (source = 'freeipa' AND provider = 'ipa')),
