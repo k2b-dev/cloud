@@ -39,11 +39,11 @@ describe("the shared document page", () => {
     expect(response.headers.get("Cache-Control")).toBe("private, no-store");
     const html = await response.text();
     expect(html).toContain('href="/share/grids/documents/gdl_token/download"');
-    // the whole file name stands on the page, also where the head cuts it
+    // The full filename wraps in the heading, and the byline names only the public installation.
     expect(html).toContain(">Rechnung-2026-11-0042-Werkstatt-Nordhausen-Ersatzteile-Druckluftanlage-final-v3.pdf<");
     // Existing anonymous links must never publish an internal template name, including in their meta description.
     expect(html).not.toContain("Internal template with confidential context");
-    expect(html).not.toContain("shared by");
+    expect(html).toContain("Shared by Cloud");
   });
 
   test("a link that is gone is not stored either", async () => {

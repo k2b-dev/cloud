@@ -5522,18 +5522,23 @@
 .k2-ui .k2-input[data-invalid] {
   border-color: var(--k2-bad);
 }
+/* the field that has the focus says so, also while it is wrong: its message keeps saying what is */
+.k2-ui .k2-input[data-invalid]:focus-within {
+  border-color: var(--k2-blue);
+}
 /* A disabled field is a grey well with a light edge, also when it is invalid (its message stays), so it never reads
-   as one to fill; the outer size stays. */
-.k2-ui .k2-input[data-disabled] {
+   as one to fill; the outer size stays. A group that is locked as a whole (`<fieldset disabled>`) locks its fields. */
+.k2-ui :is(.k2-input[data-disabled], :disabled .k2-input) {
   background: var(--k2-n100);
   border-color: var(--k2-line);
 }
-.k2-ui .k2-input[data-disabled] > :is(input, textarea) {
+.k2-ui .k2-input[data-disabled] > :is(input, textarea),
+.k2-ui :disabled .k2-input > :is(input, textarea) {
   color: var(--k2-subtle);
   -webkit-text-fill-color: var(--k2-subtle);
 }
 /* a box, a switch or the options of a choice that cannot be changed now: dimmed like a disabled button */
-.k2-ui .k2-choice[data-disabled] {
+.k2-ui :is(.k2-choice[data-disabled], :disabled .k2-choice) {
   opacity: 0.5;
 }
 /* A few values side by side, one chosen (SegmentedControl): a grey track of a control's height, the values in it
@@ -5929,8 +5934,12 @@
   font: var(--k2-t-row);
   color: var(--k2-text);
 }
-.k2-ui .k2-input[data-select][data-disabled] {
+.k2-ui :is(.k2-input[data-disabled], :disabled .k2-input)[data-select] {
   color: var(--k2-subtle);
+}
+/* as the sign of a disabled date */
+.k2-ui :is(.k2-input[data-disabled], :disabled .k2-input)[data-select] > .k2-icon {
+  opacity: 0.5;
 }
 /* while its list loads for an opening, the field waits quietly; if the list cannot load, its sign says so and the field
    names why (Select in controls.tsx) */
@@ -10564,11 +10573,14 @@
 /* ── Input: a place at the end, such as the filter of a search (mail.html) ─────────────────────────────────────── */
 .k2-ui .k2-input-end {
   margin-left: auto;
-  margin-right: -8px;
   display: flex;
   align-items: center;
   flex: none;
   color: var(--k2-subtle);
+}
+/* a button's own room reaches into the field's edge; a unit or a symbol keeps the field's 12 px, as the value does */
+.k2-ui .k2-input-end:has(.k2-btn) {
+  margin-right: -8px;
 }
 .k2-ui .k2-input-end > .k2-btn {
   height: var(--k2-h-control-small);
@@ -10588,7 +10600,7 @@
 .k2-ui :is(:not(.k2-slot), [data-slot="status"]) > .k2-bar:not([data-status-row]) .k2-input-end > .k2-btn[data-icon-only] {
   width: 20px;
 }
-.k2-ui .k2-input-end > .k2-icon {
+.k2-ui .k2-input-end:has(.k2-btn) > .k2-icon {
   margin-right: 8px;
 }
 
