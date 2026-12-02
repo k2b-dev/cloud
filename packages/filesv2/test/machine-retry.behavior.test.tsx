@@ -261,33 +261,30 @@ describe("machine forms retry the current draft; revocations keep their confirme
     expect(calls).toHaveLength(1);
   });
 
-  test.skip.each(["grant", "create"])(
-    "#5201 platform refusal: cancelling a failed %s unmounts its button and refuses Retry",
-    async (kind) => {
-      const { dom, machines, setCreating } = await mount();
-      if (kind === "grant") machines.startGrant();
-      else setCreating(true);
-      await settle();
-      const picker = kind === "grant" ? pickers.find((entry) => entry.target?.id === "A")! : pickers.find((entry) => !entry.target)!;
-      picker.onChange([picked("principal-a")]);
-      await settle();
-      const dialog = [...dom.document.querySelectorAll<HTMLElement>('[role="dialog"]')].at(-1)!;
-      const submit = button(dialog, kind === "grant" ? "Grant access" : "Create storage");
-      submit.click();
-      await settle();
-      calls[0]!.resolve(Response.json({ code: "unavailable", message: "Offline" }, { status: 503 }));
-      await settle();
-      button(dialog, "Cancel").click();
-      await settle();
-      expect(submit.isConnected).toBe(false);
-      const retry = button(dom.document, "Try again");
-      expect(retry).toBeDefined();
-      retry.click();
-      await settle();
-      expect(calls).toHaveLength(1);
-      expect(dom.document.body.textContent).toContain("This cannot be tried again here now.");
-    },
-  );
+  test.each(["grant", "create"])("cancelling a failed %s unmounts its button and refuses Retry", async (kind) => {
+    const { dom, machines, setCreating } = await mount();
+    if (kind === "grant") machines.startGrant();
+    else setCreating(true);
+    await settle();
+    const picker = kind === "grant" ? pickers.find((entry) => entry.target?.id === "A")! : pickers.find((entry) => !entry.target)!;
+    picker.onChange([picked("principal-a")]);
+    await settle();
+    const dialog = [...dom.document.querySelectorAll<HTMLElement>('[role="dialog"]')].at(-1)!;
+    const submit = button(dialog, kind === "grant" ? "Grant access" : "Create storage");
+    submit.click();
+    await settle();
+    calls[0]!.resolve(Response.json({ code: "unavailable", message: "Offline" }, { status: 503 }));
+    await settle();
+    button(dialog, "Cancel").click();
+    await settle();
+    expect(submit.isConnected).toBe(false);
+    const retry = button(dom.document, "Try again");
+    expect(retry).toBeDefined();
+    retry.click();
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(dom.document.body.textContent).toContain("This cannot be tried again here now.");
+  });
 
   test("independent grant revocations both run and keep the first busy across another completion", async () => {
     const { dom, machines } = await mount();
