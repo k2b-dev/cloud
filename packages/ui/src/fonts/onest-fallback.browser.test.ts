@@ -4,8 +4,8 @@ import { resolve } from "node:path";
 import type { Browser } from "playwright";
 import { browserName, launchBrowser, launchHookMs } from "../../test/browser";
 
-// The local fallbacks of the Onest preset take the width and the line of the faces they stand in for, so a face that
-// arrives late (`font-display: swap`) does not move the text around it.
+// The local fallbacks of the Onest preset come close to the width and the line of the faces they stand in for, so a face
+// that arrives late (`font-display: swap`) moves the text around it less.
 
 const dist = resolve(import.meta.dir, "../../dist");
 const preset = readFileSync(resolve(dist, "onest.css"), "utf8").replace(

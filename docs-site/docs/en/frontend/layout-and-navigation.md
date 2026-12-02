@@ -347,7 +347,7 @@ first render, so the page head checks the first frame before it is painted,
 in Chromium and WebKit: if one of the three preloaded faces (Latin
 Onest at 400, 500 and 600, normal) is missing, the page takes the Onest
 faces out of its stylesheets and stays in the fallback, the faces that made
-the frame included. Every font stack then goes on to what follows Onest in it: first a local Arial with the width and line of Onest,
+the frame included. Every font stack then goes on to what follows Onest in it: first a local Arial sized close to Onest,
 so an app's own font stays as it is. Other faces are not checked. The next
 full page load finds the faces in the browser cache. A page that swaps
 its content in place, such as with `@k2b/ssr/nav` or the accounts page swap,

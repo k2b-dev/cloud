@@ -8,9 +8,9 @@
 @import "@fontsource/geist-mono/500.css";
 @import "@fontsource/geist-mono/600.css";
 
-/* The fallbacks take the width and the line of the faces they stand in for, so text does not move when a face arrives.
-   Measured on German interface text against Arial (the local faces share its metrics); onest-fallback.browser.test.ts
-   measures them in the browser. */
+/* The fallbacks come close to the width and the line of the faces they stand in for, so text moves less when a face
+   arrives. Measured on German interface text against Arial (the local faces share its metrics);
+   onest-fallback.browser.test.ts measures them in the browser. The mono has none: the system's monospace stands in. */
 @font-face {
   font-family: "Onest Fallback";
   font-weight: 400;
