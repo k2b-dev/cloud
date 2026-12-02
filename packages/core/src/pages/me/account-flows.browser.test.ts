@@ -176,6 +176,32 @@ describe("account deeds on v2", () => {
     expect(errors).toEqual([]);
   }, 30_000);
 
+  test("removing a phone failed: Retry removes exactly the confirmed phone, without a second question", async () => {
+    const path = (index: number) => `/api/auth/pwa/v1/devices/00000000-0000-4000-8000-00000000020${index}`;
+    const { context, tab, errors, seen } = await open("phones", "/me/security", {
+      [`DELETE ${path(0)}`]: [{ status: 503, json: { message: "Unavailable" } }, { json: {} }],
+    });
+    try {
+      await tab.getByRole("button", { name: "Remove Pixel" }).click();
+      await tab.getByRole("alertdialog").getByRole("button", { name: "Remove", exact: true }).click();
+      // another phone is asked about and left alone before the retry
+      const retry = tab.locator(".k2-toast").getByRole("button", { name: "Try again" });
+      await retry.waitFor();
+      await tab.getByRole("button", { name: "Remove iPhone" }).click();
+      await tab.getByRole("alertdialog").getByRole("button", { name: "Cancel", exact: true }).click();
+      await tab.getByRole("alertdialog").waitFor({ state: "detached" });
+      await retry.click();
+      await tab.getByText("Device removed").waitFor();
+      expect(await tab.getByRole("alertdialog").count()).toBe(0);
+      expect(seen.filter((call) => call.method === "DELETE").map((call) => call.path)).toEqual([path(0), path(0)]);
+      expect(await tab.getByRole("button", { name: "Remove iPhone" }).count()).toBe(1);
+      expect(await tab.getByRole("button", { name: "Remove Pixel" }).count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
   test("adding a passkey with an old sign-in asks to confirm the identity and comes back to the dialog with the name", async () => {
     const { context, tab, errors, seen, navigations } = await open("security", "/me/security", {
       "POST /api/me/passkeys/registration/start": [{ status: 403, json: { code: "REAUTHENTICATE", message: "Sign in again." } }],

@@ -17,15 +17,23 @@ import { Icon } from "./marks";
 import { ActionMenu } from "./menu";
 import type { Action, OnNavigate } from "./types";
 
-export type ButtonMutation = Pick<MutationResult<unknown, never>, "status" | "settledAt" | "retry" | "error">;
+/**
+ * What a Button reads of a mutation. `failure` is optional for an adapter over another mutation: without it the toast of
+ * a failure offers no Retry.
+ */
+export type ButtonMutation = Pick<MutationResult<unknown, never>, "status" | "settledAt" | "error"> &
+  Partial<Pick<MutationResult<unknown, never>, "failure">>;
 
 type ButtonBase = {
   /**
-   * The mutation this button reflects, including calls from a form or hotkey. Several buttons may share one, such as the
-   * delete of every row: only the pressed one turns busy and reports. Cancel calls its abort() itself.
+   * The mutation this button reflects, including calls from a form or hotkey. Several buttons may share one, such as a
+   * reorder: only the pressed one turns busy and reports. Cancel calls its abort() itself.
    */
   mutation?: ButtonMutation;
-  /** The press, usually () => save.mutate(vars). Runs alongside onClick unless disabled or busy. */
+  /**
+   * The press, usually () => save.mutate(vars). Runs alongside onClick unless disabled or busy. Pass what the deed is
+   * about as `vars`: the toast's Retry repeats the failed call with them and does not run `action` again.
+   */
   action?: () => unknown;
   /**
    * The final failure sentence, or one made from the error (`(error) => error.message` for the server's words); false
@@ -151,6 +159,7 @@ export const Button = (props: ButtonProps) => {
   // A bound button reports the failures of its mutation; the watcher loads after mount, so an island pays for it only
   // in the browser. It starts from the settle seen at mount and reports a failure that came while it loaded.
   let press: (() => void) | undefined;
+  let element: HTMLElement | undefined;
   // a press before the watcher has loaded (a quick first click): the settle it came after, handed over when it loads
   let early: [since: number | null] | undefined;
   if (props.mutation) {
@@ -162,7 +171,17 @@ export const Button = (props: ButtonProps) => {
     onMount(() => {
       const seen = props.mutation?.settledAt() ?? null;
       void import("./button-failure").then(({ watchButtonFailures }) => {
-        if (active) press = runWithOwner(owner, () => watchButtonFailures(props, seen, () => active, setElsewhere, early));
+        if (active)
+          press = runWithOwner(owner, () =>
+            watchButtonFailures(
+              props,
+              seen,
+              () => active,
+              () => (off() ? undefined : element),
+              setElsewhere,
+              early,
+            ),
+          );
       });
     });
   }
@@ -197,6 +216,9 @@ export const Button = (props: ButtonProps) => {
           props.action?.();
           props.onClick?.(event);
         }
+      }}
+      ref={(button: HTMLElement) => {
+        element = button;
       }}
       class="k2-btn"
       data-k2-part="Button"

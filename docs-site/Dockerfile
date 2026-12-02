@@ -1,5 +1,6 @@
 # syntax=ghcr.io/k2b-dev/mirror/docker/dockerfile:1.7-labs@sha256:b99fecfe00268a8b556fad7d9c37ee25d716ae08a5d7320e6d51c4dd83246894
 FROM --platform=$BUILDPLATFORM ghcr.io/k2b-dev/mirror/oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS build
+ARG INSTALL_LIMIT_SECONDS
 
 WORKDIR /workspace
 ARG CLOUD_DOCS_SITE_URL
@@ -9,10 +10,11 @@ ENV CLOUD_DOCS_SITE_URL=$CLOUD_DOCS_SITE_URL
 
 COPY package.json bun.lock bunfig.toml ./
 COPY patches/ patches/
+COPY scripts/ci-install.ts scripts/
 COPY --parents packages/*/package.json pwas/*/package.json fixtures/*/package.json docs-site/package.json ./
 COPY tsconfig.base.json ./
 COPY packages/ui/tsconfig.json packages/ui/tsconfig.build.json packages/ui/
-RUN bun install --frozen-lockfile --ignore-scripts --filter @k2b/cloud-docs
+RUN bun scripts/ci-install.ts --image --ignore-scripts --filter @k2b/cloud-docs
 
 COPY packages/cloud/tsconfig.json packages/cloud/
 COPY packages/cloud/src packages/cloud/src
