@@ -30,15 +30,18 @@ The migration locks the account, group and FreeIPA mirror tables until its
 transaction commits. It pauses the existing group access-change trigger during
 the source backfill, then restores it before writers resume; filling these
 fields does not change memberships or grants. Each statement has a ten-second
-timeout. Lock acquisition waits at most two seconds per attempt, retries up to
-eight times with backoff, and logs the lock holders. If all attempts fail,
-resolve the blocking operation reported in the log and restart Core. The
+timeout. Each lock wait is limited to two seconds; an attempt can wait up to six
+seconds for the three table locks, plus two seconds for the advisory lock. The
+migration retries up to eight times with backoff and logs the lock holders. If
+all attempts fail, resolve the blocking operation reported in the log and restart Core. The
 migration rolls back as a whole and can be retried. A restart after a successful
 upgrade skips the expansion without locking these tables.
 
 Older application versions can continue reading and writing `provider` and
 the FreeIPA mirror during a rolling upgrade. `provider` remains an ordinary
 compatibility column; database triggers keep it consistent with `source`.
+Use emergency sign-in after all Core instances are upgraded; an older Core can
+change a locked FreeIPA admin's source and status during rollout.
 Account IDs, group IDs, Linux identities and group relationships stay intact.
 Back up the database before upgrading through your normal deployment process.
 
