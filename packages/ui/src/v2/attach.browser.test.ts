@@ -907,7 +907,7 @@ test("without the chunk of its hints the rail shows its names as titles, and sti
     await page.setViewportSize({ width: 1440, height: 800 });
     await page.keyboard.press("Control+Alt+KeyS");
     await becomes(page, ".k2-ws-side", 248);
-    await page.waitForFunction(() => document.querySelector(".k2-ws-side a.k2-ni")?.getAttribute("title") === "");
+    await page.waitForFunction(() => document.querySelector(".k2-ws-side a.k2-ni")?.hasAttribute("title") === false);
     // the refused chunk is the page's own report
     expect(errors.filter((error) => !error.includes(built.liveChunk))).toEqual([]);
   } finally {
