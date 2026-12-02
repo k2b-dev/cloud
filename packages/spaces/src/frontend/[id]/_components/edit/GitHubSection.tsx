@@ -1,5 +1,5 @@
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Bar, Button, Chip, confirm, Input, useToast } from "@k2b/ui/v2";
+import { Button, Chip, confirm, Input, useToast } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { useSpaceMessages } from "../../messages";
@@ -68,27 +68,24 @@ export function GitHubSection(props: { spaceId: string; configured: boolean; onS
         label={m.githubToken}
         hint={m.githubTokenDescription}
         note={configured() ? <Chip status="ok">{m.githubTokenConfigured}</Chip> : <Chip>{m.githubTokenNotConfigured}</Chip>}
+        deeds={
+          <>
+            <Button
+              busy={saveMut.loading()}
+              disabled={busy() || token().trim().length === 0}
+              onClick={() => void saveMut.mutate(token().trim())}
+            >
+              {m.saveGithubToken}
+            </Button>
+            <Show when={configured()}>
+              <Button icon="trash" busy={removeMut.loading()} disabled={busy()} onClick={() => void confirmRemove()}>
+                {m.removeGithubToken}
+              </Button>
+            </Show>
+          </>
+        }
       >
         <Input name="github-token" label={m.githubToken} type="password" value={token()} disabled={busy()} onInput={setToken} />
-        {/* the form's deeds under its value, at the value column's start */}
-        <Bar
-          start={
-            <>
-              <Button
-                busy={saveMut.loading()}
-                disabled={busy() || token().trim().length === 0}
-                onClick={() => void saveMut.mutate(token().trim())}
-              >
-                {m.saveGithubToken}
-              </Button>
-              <Show when={configured()}>
-                <Button icon="trash" busy={removeMut.loading()} disabled={busy()} onClick={() => void confirmRemove()}>
-                  {m.removeGithubToken}
-                </Button>
-              </Show>
-            </>
-          }
-        />
       </PortRow>
     </PortSection>
   );

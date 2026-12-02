@@ -46,7 +46,7 @@ export default function IntakeGuide(props: Props) {
         ) : (
           <>
             <Band>
-              {/* k2b-ui gap: writing Markdown in place (the editor of @k2b/editor) has no v2 form yet; "Bearbeiten" opens it. */}
+              {/* "Bearbeiten" opens the Markdown editor of @k2b/editor in a Canvas, in place of this text */}
               <Prose markdown={text()} />
             </Band>
             <Section icon="key" title="Zugang für die Waage">
