@@ -309,14 +309,20 @@ postgresTest("a form's linked defaults come with the titles the visitor's own pi
       },
     });
     const fields = await listByTable(fixture.sourceTableId);
-    const anonymous = { userId: null, userGroups: [], serviceAccountId: null };
-    const labels = (filtered: boolean, viewer: { userId: string | null; userGroups: string[]; serviceAccountId: string | null }) =>
-      initialFormRelationLabels({ form: form(filtered), fields, viewer, timeZone: "UTC", untitledLabel: "Untitled record" });
+    // a viewer keeps what it read for its request, so each reading has its own
+    const labels = (filtered: boolean, reader: string | null) =>
+      initialFormRelationLabels({
+        form: form(filtered),
+        fields,
+        viewer: { userId: reader, userGroups: [], serviceAccountId: null },
+        timeZone: "UTC",
+        untitledLabel: "Untitled record",
+      });
     // the form's own filter opens its records to everyone with the link, and only those
-    expect(await labels(true, anonymous)).toEqual({ [shown.shortId]: "Public camera" });
+    expect(await labels(true, null)).toEqual({ [shown.shortId]: "Public camera" });
     // without one, a title needs read access to the linked table
-    expect(await labels(false, anonymous)).toEqual({});
-    expect(await labels(false, { ...anonymous, userId })).toEqual({});
+    expect(await labels(false, null)).toEqual({});
+    expect(await labels(false, userId)).toEqual({});
     await sql`
       INSERT INTO auth.users (id, uid, provider, profile, display_name, given_name, sn)
       VALUES (${userId}::uuid, ${`form-labels-${userId}`}, 'local', 'user', 'Form Label User', 'Form', 'User')
@@ -325,7 +331,7 @@ postgresTest("a form's linked defaults come with the titles the visitor's own pi
       INSERT INTO auth.access (user_id, permission) VALUES (${userId}::uuid, 'read') RETURNING id::text
     `;
     await sql`INSERT INTO grids.base_access (base_id, access_id) VALUES (${fixture.baseId}::uuid, ${access!.id}::uuid)`;
-    expect(await labels(false, { ...anonymous, userId })).toEqual({
+    expect(await labels(false, userId)).toEqual({
       [shown.shortId]: "Public camera",
       [hidden.shortId]: "Internal camera",
     });
