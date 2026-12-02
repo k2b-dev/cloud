@@ -58,28 +58,28 @@ const Panel = () => (
   </LocaleProvider>
 );
 const Page = () => (
-    <LocaleProvider locale={window.assistantV2Harness.locale}>
-      <ShellDataProvider data={shell} skipScript>
-        <div
-          class="cloud-app-canvas relative flex h-dvh w-full overflow-hidden"
-          data-app-id="assistant"
-          data-layout-full-page="true"
-          data-layout-authenticated="true"
-        >
-          <LayoutRail currentPath={location.pathname} name="Cloud" />
-          <div class="layout-shell-content flex min-h-0 min-w-0 flex-1 flex-col" data-cloud-app-area="">
-            <LayoutHeader authenticated launchpad title="Gustav" />
-            <main
-              class="layout-content-main min-h-0 min-w-0 flex-1 flex flex-col k2-ui"
-              // As Cloud's Layout ui="v2" with the rail: the shell's phone bar holds the page's one search.
-              data-k2-host-search=""
-            >
-              <AssistantWorkspace {...window.assistantV2Harness.props} />
-            </main>
-          </div>
+  <LocaleProvider locale={window.assistantV2Harness.locale}>
+    <ShellDataProvider data={shell} skipScript>
+      <div
+        class="cloud-app-canvas relative flex h-dvh w-full overflow-hidden"
+        data-app-id="assistant"
+        data-layout-full-page="true"
+        data-layout-authenticated="true"
+      >
+        <LayoutRail currentPath={location.pathname} name="Cloud" />
+        <div class="layout-shell-content flex min-h-0 min-w-0 flex-1 flex-col" data-cloud-app-area="">
+          <LayoutHeader authenticated launchpad title="Gustav" />
+          <main
+            class="layout-content-main min-h-0 min-w-0 flex-1 flex flex-col k2-ui"
+            // As Cloud's Layout ui="v2" with the rail: the shell's phone bar holds the page's one search.
+            data-k2-host-search=""
+          >
+            <AssistantWorkspace {...window.assistantV2Harness.props} />
+          </main>
         </div>
-      </ShellDataProvider>
-    </LocaleProvider>
+      </div>
+    </ShellDataProvider>
+  </LocaleProvider>
 );
 render(() => (location.pathname === "/app/assistant/panel" ? <Panel /> : <Page />), document.getElementById("root")!);
 document.body.dataset.ready = "true";

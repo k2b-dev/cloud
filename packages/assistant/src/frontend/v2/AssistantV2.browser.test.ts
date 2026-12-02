@@ -619,7 +619,10 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
   await page.route(`${ORIGIN}/**`, async (route: Route) => {
     const url = new URL(route.request().url());
     const method = route.request().method();
-    if (["/app/assistant", "/app/assistant/panel", "/app/assistant/code"].includes(url.pathname) || url.pathname.startsWith("/app/assistant/code/")) {
+    if (
+      ["/app/assistant", "/app/assistant/panel", "/app/assistant/code"].includes(url.pathname) ||
+      url.pathname.startsWith("/app/assistant/code/")
+    ) {
       const harness = { locale: "de", props: propsOf(scene, url) };
       const colors = [appAccentStyle(plum), appV2InkStyle(plum)].filter(Boolean).join(";");
       return route.fulfill({
