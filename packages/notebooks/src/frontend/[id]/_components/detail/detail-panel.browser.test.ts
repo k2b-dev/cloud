@@ -29,6 +29,114 @@ const activityPage = {
   })),
   nextCursor: null,
 };
+for (const width of [1440, 390]) {
+  test(`${width}: a later backlinks page shows loading in one place`, async () => {
+    const { page } = await open(width, false, "page-loading");
+    let release = () => {};
+    const gate = new Promise<void>((done) => {
+      release = done;
+    });
+    try {
+      await page.route("**/api/notebooks/book01/notes/note01/backlinks?*", async (route) => {
+        await gate;
+        if (!page.isClosed()) await route.fulfill({ json: { data: [], pagination: { total: 3, has_next: false } } });
+      });
+      const links = page.locator(section("Verlinkt von"));
+      const loaded = await links.locator(".nb-lrow").first().elementHandle();
+      const before = await links.locator(".nb-lrow").first().boundingBox();
+      await (await moreBacklinks(page)).click();
+      await links.locator('[data-k2-part="Loading"]').waitFor();
+      await settle(page);
+      expect(await visibleCount(links.getByRole("button"))).toBe(0);
+      expect(await loaded!.evaluate((element) => element.isConnected)).toBe(true);
+      expect(await links.locator(".nb-lrow").first().boundingBox()).toEqual(before);
+      console.info(
+        "backlinks row geometry",
+        width,
+        await links.evaluate((element) => ({
+          row: element.querySelector(".nb-lrow")!.getBoundingClientRect().height,
+          loading: [...element.querySelectorAll('[data-k2-part="Loading"] .k2-row')].map((row) => row.getBoundingClientRect().height),
+          lineWidths: [...element.querySelectorAll('[data-k2-part="Loading"] .k2-skel')].map((line) => line.getBoundingClientRect().width),
+        })),
+      );
+      if (process.env.QM_SCREENSHOTS === "1") await page.screenshot({ path: `notebooks-validation/backlinks-loading-light-${width}.png` });
+    } finally {
+      release();
+      await page.close();
+    }
+  }, 60_000);
+
+  test(`${width}: later backlink failure keeps its strip mounted during retry`, async () => {
+    const { page } = await open(width, false, "page-loading");
+    let release = () => {};
+    const gate = new Promise<void>((done) => {
+      release = done;
+    });
+    let attempt = 0;
+    try {
+      await page.route("**/api/notebooks/book01/notes/note01/backlinks?*", async (route) => {
+        if (++attempt === 1) return route.fulfill({ status: 503, json: { message: "Unavailable" } });
+        await gate;
+        if (!page.isClosed()) await route.fulfill({ json: { data: [], pagination: { total: 3, has_next: false } } });
+      });
+      const links = page.locator(section("Verlinkt von"));
+      await (await moreBacklinks(page)).click();
+      const notice = links.locator('[data-k2-part="Notice"]');
+      await notice.waitFor();
+      const strip = await notice.elementHandle();
+      const height = (await notice.boundingBox())!.height;
+      if (process.env.QM_SCREENSHOTS === "1") await page.screenshot({ path: `notebooks-validation/backlinks-failed-light-${width}.png` });
+      await notice.getByRole("button", { name: "Erneut versuchen" }).click();
+      await links.locator('[data-k2-part="Loading"]').waitFor();
+      expect(await strip!.evaluate((element) => element.isConnected)).toBe(true);
+      expect((await notice.boundingBox())!.height).toBe(height);
+      expect(await links.locator('[data-k2-part="Failed"]').count()).toBe(0);
+      expect(await visibleCount(links.locator('[data-k2-part="Loading"] .k2-row'))).toBe(4);
+      if (process.env.QM_SCREENSHOTS === "1") await page.screenshot({ path: `notebooks-validation/backlinks-retry-light-${width}.png` });
+      release();
+      await notice.waitFor({ state: "detached" });
+    } finally {
+      release();
+      await page.close();
+    }
+  }, 60_000);
+
+  test(`${width}: later activity loading reserves each avatar row and hides its control`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: "light" });
+    let release = () => {};
+    const gate = new Promise<void>((done) => {
+      release = done;
+    });
+    try {
+      await page.route("**/api/notebooks/overview/activity?*", async (route) => {
+        await gate;
+        if (!page.isClosed()) await route.fulfill({ json: { data: [], nextCursor: null } });
+      });
+      await page.goto(`${server.url}?state=standard&activity=older`);
+      const activity = page.locator(section("Aktivität"));
+      await activity.getByRole("button", { name: "Ältere laden" }).click();
+      const loading = activity.locator('[data-k2-part="Loading"]');
+      await loading.waitFor();
+      await settle(page);
+      const geometry = await activity.evaluate((element) => ({
+        rows: [...element.querySelectorAll(":scope > .k2-row")].map((row) => row.getBoundingClientRect().height),
+        loading: [...element.querySelectorAll('[data-k2-part="Loading"] .k2-row')].map((row) => row.getBoundingClientRect().height),
+        firstLineWidths: [...element.querySelectorAll('[data-k2-part="Loading"] .k2-row-l1 .k2-skel')].map(
+          (line) => line.getBoundingClientRect().width,
+        ),
+      }));
+      console.info("activity row geometry", width, geometry);
+      expect(geometry.rows.length).toBeGreaterThan(0);
+      expect(geometry.loading.every((height) => height === geometry.rows[0])).toBe(true);
+      expect(await activity.getByRole("button", { name: "Ältere laden" }).count()).toBe(0);
+      await loading.scrollIntoViewIfNeeded();
+      if (process.env.QM_SCREENSHOTS === "1") await page.screenshot({ path: `notebooks-validation/activity-loading-light-${width}.png` });
+    } finally {
+      release();
+      await page.close();
+    }
+  }, 60_000);
+}
 const accessMembers = [
   { principal: { type: "group", groupId: "00000000-0000-4000-8000-0000000000a1" }, permission: "write", displayName: "Lager-Team" },
   ...(
@@ -438,7 +546,7 @@ test("later backlinks append a full page of loading rows when enough links remai
     console.info("backlink loading geometry (100 rows)", heights);
     if (process.env.QM_SCREENSHOTS === "1")
       await page.screenshot({ path: "notebooks-validation/notebooks-backlinks-loading-light-1440.png" });
-    expect(await links.getByRole("button").last().getAttribute("aria-busy")).toBe("true");
+    expect(await visibleCount(links.getByRole("button"))).toBe(0);
     expect(await first?.evaluate((element) => element.isConnected)).toBe(true);
     release();
     await links.locator("[data-k2-part=Loading]").waitFor({ state: "detached" });

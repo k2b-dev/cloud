@@ -119,6 +119,42 @@ const viewports: { name: string; options: BrowserContextOptions }[] = [
   { name: "desktop", options: { viewport: { width: 1440, height: 900 }, colorScheme: "light" } },
   { name: "phone", options: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: "light" } },
 ];
+for (const width of [1440, 390])
+  test(`${width}: an older versions failure keeps the rows and a stable retry strip`, async () => {
+    const page = await open({ viewport: { width, height: 900 }, colorScheme: "light" }, "de", false, null, "paged");
+    let release = () => {};
+    const gate = new Promise<void>((done) => {
+      release = done;
+    });
+    let attempt = 0;
+    try {
+      await page.route("**/api/notebooks/Book01/notes/Note01/versions?*", async (route) => {
+        if (++attempt === 1) return route.fulfill({ status: 503, json: { message: "Unavailable" } });
+        await gate;
+        if (!page.isClosed())
+          await route.fulfill({ json: { data: [], pagination: { page: 2, per_page: 20, total: 3, total_pages: 1, has_next: false } } });
+      });
+      await page.getByRole("button", { name: "Mehr laden" }).click();
+      const notice = page.locator('[data-k2-part="Notice"][data-tone="bad"]');
+      await notice.waitFor();
+      const strip = await notice.elementHandle();
+      const height = (await notice.boundingBox())!.height;
+      expect(await page.locator(".nb-vr").count()).toBe(3);
+      if (process.env.QM_SCREENSHOTS === "1") await page.screenshot({ path: `notebooks-validation/versions-failed-light-${width}.png` });
+      await notice.getByRole("button", { name: "Erneut versuchen" }).click();
+      await page.locator('[data-k2-part="Loading"]').waitFor();
+      expect(await strip!.evaluate((element) => element.isConnected)).toBe(true);
+      expect((await notice.boundingBox())!.height).toBe(height);
+      expect(await page.locator('[data-k2-part="Failed"]').count()).toBe(0);
+      expect(await page.getByRole("button", { name: "Mehr laden" }).count()).toBe(0);
+      if (process.env.QM_SCREENSHOTS === "1") await page.screenshot({ path: `notebooks-validation/versions-retry-light-${width}.png` });
+      release();
+      await notice.waitFor({ state: "detached" });
+    } finally {
+      release();
+      await page.context().close();
+    }
+  }, 60_000);
 const labels = {
   en: { primary: "Restore this version", copy: "As new note", locked: "Locked", back: "Saved versions", note: "Note" },
   de: {

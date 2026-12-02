@@ -214,7 +214,7 @@ Der Wareneingang ist die erste Station im Lager. Hier prüfen wir jede Lieferung
                             occurrenceCount: 1,
                             lastOccurredAt: "2026-10-16T19:18:00.000Z",
                           })),
-                    nextCursor: null,
+                    nextCursor: params.get("activity") === "older" ? "older-page" : null,
                   }
             }
             mode={state === "readonly" ? "read" : "edit"}
@@ -248,35 +248,37 @@ Der Wareneingang ist die erste Station im Lager. Hier prüfen wir jede Lieferung
                   ]
                 : []
             }
-            backlinksTotal={linked ? 250 : many ? 3 : 0}
+            backlinksTotal={state === "page-loading" ? 7 : linked ? 250 : many ? 3 : 0}
             backlinks={
-              linked
-                ? Array.from({ length: 100 }, (_, index) => linkedFrom(index + 1))
-                : many
-                  ? [
-                      {
-                        noteId: "n2",
-                        title: "Onboarding",
-                        notebookId: "book01",
-                        notebookName: "Handbuch Logistik",
-                        updatedAt: minutesAgo(30),
-                      },
-                      {
-                        noteId: "n3",
-                        title: "Inventur 2026",
-                        notebookId: "book01",
-                        notebookName: "Handbuch Logistik",
-                        updatedAt: minutesAgo(30),
-                      },
-                      {
-                        noteId: "n4",
-                        title: "Retouren",
-                        notebookId: "book02",
-                        notebookName: "Handbuch Versand",
-                        updatedAt: minutesAgo(30),
-                      },
-                    ]
-                  : []
+              state === "page-loading"
+                ? ["Inventur 2026", "Onboarding", "Retouren"].map((title, index) => ({ ...linkedFrom(index + 1), title }))
+                : linked
+                  ? Array.from({ length: 100 }, (_, index) => linkedFrom(index + 1))
+                  : many
+                    ? [
+                        {
+                          noteId: "n2",
+                          title: "Onboarding",
+                          notebookId: "book01",
+                          notebookName: "Handbuch Logistik",
+                          updatedAt: minutesAgo(30),
+                        },
+                        {
+                          noteId: "n3",
+                          title: "Inventur 2026",
+                          notebookId: "book01",
+                          notebookName: "Handbuch Logistik",
+                          updatedAt: minutesAgo(30),
+                        },
+                        {
+                          noteId: "n4",
+                          title: "Retouren",
+                          notebookId: "book02",
+                          notebookName: "Handbuch Versand",
+                          updatedAt: minutesAgo(30),
+                        },
+                      ]
+                    : []
             }
             namedBlocks={
               many

@@ -16,6 +16,7 @@ import {
   Mark,
   Menu,
   type MenuEntry,
+  Notice,
   Pane,
   type Person,
   Tabs,
@@ -140,6 +141,11 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
   });
   const versions = createMemo(() => versionPages.pages().flatMap((page) => page.data));
   const pagination = createMemo(() => versionPages.pages().at(-1)?.pagination ?? null);
+  const olderVersionsFailed = createMemo<boolean>(
+    (failed) => Boolean(versionPages.error()) || (versionPages.loadingMore() && failed),
+    false,
+  );
+  const olderVersionsError = createMemo((message: string) => versionPages.error()?.message ?? message, t().versionsCouldNotLoad);
 
   const loadVersionData = async (source: string, abortSignal: AbortSignal): Promise<LoadedVersionData> => {
     if (source === CURRENT_ID) return { source, data: { contentMd: props.currentContentMd, yjsSnapshot: "" } };
@@ -479,17 +485,23 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
                 </div>
               </Canvas>
               {/* An older page that failed keeps the loaded versions and says so after them, with the retry. */}
-              <Show when={versionPages.error()}>
-                <Failed text={versionPages.error()!.message} onRetry={() => void versionPages.loadMore()} />
-              </Show>
-              <Show when={pagination()?.has_next && !versionPages.error()}>
-                <Bar
-                  end={
-                    <Button busy={versionPages.loadingMore()} onClick={() => void versionPages.loadMore()}>
-                      {t().loadMore}
-                    </Button>
-                  }
+              <Show when={versionPages.loadingMore()}>
+                <Loading
+                  rows={Math.max(1, Math.min(versionPages.pages().at(-1)?.data.length ?? 1, total() - versions().length))}
+                  lines={1}
+                  lead="avatar"
                 />
+              </Show>
+              <Show when={olderVersionsFailed()}>
+                <Notice
+                  tone="bad"
+                  actions={[{ label: t().retry, disabled: versionPages.loadingMore(), onClick: () => void versionPages.loadMore() }]}
+                >
+                  {olderVersionsError()}
+                </Notice>
+              </Show>
+              <Show when={pagination()?.has_next && !olderVersionsFailed() && !versionPages.loadingMore()}>
+                <Bar end={<Button onClick={() => void versionPages.loadMore()}>{t().loadMore}</Button>} />
               </Show>
             </Show>
           </Pane>

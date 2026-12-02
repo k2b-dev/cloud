@@ -267,7 +267,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
   });
   const backlinksTotal = () => currentBacklinkPages().at(-1)?.total ?? backlinksSnapshot().total;
   const backlinksLoading = () => backlinkPages.loadingMore();
-  const backlinksFailed = () => backlinkPages.error() && !backlinksLoading();
+  const backlinksFailed = createMemo<boolean>((failed) => Boolean(backlinkPages.error()) || (backlinkPages.loadingMore() && failed), false);
   const backlinksHasNext = () => backlinkPages.hasMore();
   const loadMoreBacklinks = () => backlinkPages.loadMore();
   const [relations, setRelations] = createSignal<NoteDetailRelations>(props.relations);
@@ -848,6 +848,10 @@ export default function NoteDetails(props: NoteDetailsProps) {
   /** Every entry is loaded and shown, so the timeline reaches its start: the note's creation. */
   const activityFailed = () =>
     !!noteActivity.error() || (activitySnapshot().page === null && activitySnapshot().retry === 0) || noteActivity.pages()[0] === null;
+  const activityRefreshFailed = createMemo<boolean>(
+    (failed) => activityFailed() || ((noteActivity.loadingMore() || noteActivity.refreshing()) && failed),
+    false,
+  );
   const activityComplete = () => !activityFailed() && !noteActivity.hasMore() && (activityExpanded() || hiddenActivity() === 0);
   const retryActivity = () => {
     if (activityRead === "older") void noteActivity.loadMore();
@@ -1131,15 +1135,21 @@ export default function NoteDetails(props: NoteDetailsProps) {
                     </For>
                   </div>
                   <Show when={backlinksLoading()}>
+                    {/* k2b-ui gap: Loading has no trailing time slot, and its first skeleton line can collapse in a grid (#5101). */}
                     <Loading rows={Math.max(1, Math.min(BACKLINKS_PAGE, backlinksTotal() - backlinks().length))} lines={1} />
                   </Show>
                   {/* A failed page keeps the loaded rows and says so with Retry. */}
                   <Show when={backlinksFailed()}>
-                    <Failed text={t().backlinksLoadShort} onRetry={() => void loadMoreBacklinks()} />
+                    <Notice
+                      tone="bad"
+                      actions={[{ label: t().retry, disabled: backlinksLoading(), onClick: () => void loadMoreBacklinks() }]}
+                    >
+                      {t().backlinksLoadShort}
+                    </Notice>
                   </Show>
-                  <Show when={backlinksHasNext() && !backlinksFailed()}>
+                  <Show when={backlinksHasNext() && !backlinksFailed() && !backlinksLoading()}>
                     <div class="nb-secend">
-                      <Button busy={backlinksLoading()} disabled={backlinksLoading()} onClick={() => void loadMoreBacklinks()}>
+                      <Button onClick={() => void loadMoreBacklinks()}>
                         {t().moreBacklinks({ shown: formatCount(backlinks().length), total: formatCount(backlinksTotal()) })}
                       </Button>
                     </div>
@@ -1360,17 +1370,19 @@ export default function NoteDetails(props: NoteDetailsProps) {
           level={3}
           title={t().activity}
           more={
-            !activityFailed() && noteActivity.hasMore() && (activityExpanded() || hiddenActivity() === 0)
+            !activityRefreshFailed() &&
+            !noteActivity.loadingMore() &&
+            noteActivity.hasMore() &&
+            (activityExpanded() || hiddenActivity() === 0)
               ? {
                   label: t().loadOlder,
-                  disabled: noteActivity.loadingMore(),
                   onClick: () => {
                     setActivityExpanded(true);
                     activityRead = "older";
                     void noteActivity.loadMore();
                   },
                 }
-              : activityExpanded() || hiddenActivity() > 0
+              : !noteActivity.loadingMore() && (activityExpanded() || hiddenActivity() > 0)
                 ? {
                     label: activityExpanded() ? t().showLess : t().showMore({ count: hiddenActivity() }),
                     onClick: () => setActivityExpanded(!activityExpanded()),
@@ -1383,7 +1395,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
           </Show>
           <Show
             when={!noteActivity.loading() && !(noteActivity.refreshing() && activityFailed() && activityItems().length === 0)}
-            fallback={<Loading rows={Math.max(1, visibleActivity().length)} lines={2} />}
+            fallback={<Loading rows={Math.max(1, visibleActivity().length)} lines={2} lead="avatar" />}
           >
             <Index each={visibleActivity()}>
               {(item) => (
@@ -1400,7 +1412,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
               )}
             </Index>
             <Show when={noteActivity.loadingMore()}>
-              <Loading rows={Math.max(1, noteActivity.pages().at(-1)?.data.length ?? 1)} lines={2} />
+              <Loading rows={Math.max(1, noteActivity.pages().at(-1)?.data.length ?? 1)} lines={2} lead="avatar" />
             </Show>
             <Show when={activityComplete()}>
               <Row
@@ -1411,8 +1423,11 @@ export default function NoteDetails(props: NoteDetailsProps) {
               />
             </Show>
           </Show>
-          <Show when={activityFailed() && activityItems().length > 0}>
-            <Notice tone="bad" actions={[{ label: t().reload, onClick: retryActivity }]}>
+          <Show when={activityRefreshFailed() && activityItems().length > 0}>
+            <Notice
+              tone="bad"
+              actions={[{ label: t().reload, disabled: noteActivity.loadingMore() || noteActivity.refreshing(), onClick: retryActivity }]}
+            >
               {t().activityLoadShort}
             </Notice>
           </Show>
