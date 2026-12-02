@@ -268,152 +268,178 @@ const views: Record<string, { title: string; headline?: string; blocks: unknown[
     title: "Heute",
     headline: "4 Termine heute",
     blocks: [
-        {
-          kind: "Timeline",
-          label: "Heute, 07 bis 20 Uhr: 5 Termine",
-          from: 7,
-          to: 20,
-          now: 10.6,
-          spans: [
-            { start: 8.5, end: 9.5, label: "Teamrunde Werkstatt", color: "#2563eb" },
-            { start: 10, end: 11.5, label: "Kundentermin Bäckerei Roth", color: "#c2410c" },
-            { start: 14, end: 15, label: "Lieferung Ersatzteile", color: "#16a34a" },
-            { start: 16.5, end: 17.25, label: "Rückblick Q4", color: "#7c3aed" },
-            { start: 18.5, end: 20, label: "Elternabend", color: "#db2777" },
-          ],
-        },
-        {
-          kind: "List",
-          row: { id: ["id"], title: ["title"], subtitle: ["place"], time: ["start"], color: ["color"], state: ["state"], people: ["people"] },
-          items: [
-            {
-              id: "e1",
-              title: "Teamrunde Werkstatt",
-              place: "Besprechungsraum 2",
-              start: "08:30",
-              color: "#2563eb",
-              state: "past",
-              people: ["Jonas Keller", "Mira Sander", "Tom Rieger", "Ute Lang"],
-            },
-            {
-              id: "e2",
-              title: "Kundentermin Bäckerei Roth",
-              place: "läuft · bis 11:30 · Hauptstraße 14",
-              start: "10:00",
-              color: "#c2410c",
-              state: "current",
-              people: ["Tilo Roth"],
-            },
-            { id: "e3", title: "Lieferung Ersatzteile", place: "Lager · 3 Paletten", start: "14:00", color: "#16a34a", people: ["Fabian Vogt"] },
-            {
-              id: "e4",
-              title: "Rückblick Q4",
-              place: "Video · 45 min",
-              start: "16:30",
-              color: "#7c3aed",
-              people: ["Mira Sander", "Jonas Keller", "Ada Lenz"],
-            },
-            { id: "e5", title: "Elternabend", place: "privat · Grundschule am Park", start: "18:30", color: "#db2777" },
-          ],
-        },
-      ],
+      {
+        kind: "Timeline",
+        label: "Heute, 07 bis 20 Uhr: 5 Termine",
+        from: 7,
+        to: 20,
+        now: 10.6,
+        spans: [
+          { start: 8.5, end: 9.5, label: "Teamrunde Werkstatt", color: "#2563eb" },
+          { start: 10, end: 11.5, label: "Kundentermin Bäckerei Roth", color: "#c2410c" },
+          { start: 14, end: 15, label: "Lieferung Ersatzteile", color: "#16a34a" },
+          { start: 16.5, end: 17.25, label: "Rückblick Q4", color: "#7c3aed" },
+          { start: 18.5, end: 20, label: "Elternabend", color: "#db2777" },
+        ],
+      },
+      {
+        kind: "List",
+        row: { id: ["id"], title: ["title"], subtitle: ["place"], time: ["start"], color: ["color"], state: ["state"], people: ["people"] },
+        items: [
+          {
+            id: "e1",
+            title: "Teamrunde Werkstatt",
+            place: "Besprechungsraum 2",
+            start: "08:30",
+            color: "#2563eb",
+            state: "past",
+            people: ["Jonas Keller", "Mira Sander", "Tom Rieger", "Ute Lang"],
+          },
+          {
+            id: "e2",
+            title: "Kundentermin Bäckerei Roth",
+            place: "läuft · bis 11:30 · Hauptstraße 14",
+            start: "10:00",
+            color: "#c2410c",
+            state: "current",
+            people: ["Tilo Roth"],
+          },
+          {
+            id: "e3",
+            title: "Lieferung Ersatzteile",
+            place: "Lager · 3 Paletten",
+            start: "14:00",
+            color: "#16a34a",
+            people: ["Fabian Vogt"],
+          },
+          {
+            id: "e4",
+            title: "Rückblick Q4",
+            place: "Video · 45 min",
+            start: "16:30",
+            color: "#7c3aed",
+            people: ["Mira Sander", "Jonas Keller", "Ada Lenz"],
+          },
+          { id: "e5", title: "Elternabend", place: "privat · Grundschule am Park", start: "18:30", color: "#db2777" },
+        ],
+      },
+    ],
   },
   "venue/today": {
     title: "Schichten heute",
     headline: "im Spätdienst fehlt eine Person",
     blocks: [
-        {
-          kind: "List",
-          row: { id: ["id"], title: ["name"], meta: ["hours"], units: ["staff"] },
-          items: [
-            { id: "early", name: "Frühdienst", hours: "07–15", staff: { filled: 4, total: 4 } },
-            { id: "late", name: "Spätdienst", hours: "15–23", staff: { filled: 3, total: 4 } },
-            { id: "night", name: "Nacht", hours: "23–07", staff: { filled: 2, total: 2 } },
-          ],
-        },
-      ],
+      {
+        kind: "List",
+        row: { id: ["id"], title: ["name"], meta: ["hours"], units: ["staff"] },
+        items: [
+          { id: "early", name: "Frühdienst", hours: "07–15", staff: { filled: 4, total: 4 } },
+          { id: "late", name: "Spätdienst", hours: "15–23", staff: { filled: 3, total: 4 } },
+          { id: "night", name: "Nacht", hours: "23–07", staff: { filled: 2, total: 2 } },
+        ],
+      },
+    ],
   },
   "weather/current": {
     title: "Wetter",
     blocks: [
-        {
-          kind: "Figure",
-          value: "8,4°",
-          icon: "ti ti-cloud",
-          text: "bewölkt · Regen ab 17:00",
-          range: {
-            min: -5,
-            max: 25,
-            low: 2.9,
-            high: 9.1,
-            label: "heute 2,9° bis 9,1°",
-            stops: [
-              { at: -5, color: "#0369a1" },
-              { at: 8, color: "#0f766e" },
-              { at: 25, color: "#15803d" },
-            ],
-          },
-          foot: "Ulm · 2,9° bis 9,1°",
+      {
+        kind: "Figure",
+        value: "8,4°",
+        icon: "ti ti-cloud",
+        text: "bewölkt · Regen ab 17:00",
+        range: {
+          min: -5,
+          max: 25,
+          low: 2.9,
+          high: 9.1,
+          label: "heute 2,9° bis 9,1°",
+          stops: [
+            { at: -5, color: "#0369a1" },
+            { at: 8, color: "#0f766e" },
+            { at: 25, color: "#15803d" },
+          ],
         },
-      ],
+        foot: "Ulm · 2,9° bis 9,1°",
+      },
+    ],
   },
   "gateway-ops/health": {
     title: "Plattform-Zustand",
     blocks: [
-        {
-          kind: "Status",
-          items: [
-            { tone: "ok", text: "14 Dienste antworten" },
-            { tone: "warning", text: "Mail langsam · 1,8 s" },
-          ],
-        },
-        {
-          kind: "Ticks",
-          label: "letzte 24 Stunden: 22 Stunden in Ordnung, 2 langsam",
-          slots: Array.from({ length: 24 }, (_, hour) => (hour === 19 || hour === 20 ? "warn" : "ok")),
-          foot: "letzte 24 Stunden",
-        },
-      ],
+      {
+        kind: "Status",
+        items: [
+          { tone: "ok", text: "14 Dienste antworten" },
+          { tone: "warning", text: "Mail langsam · 1,8 s" },
+        ],
+      },
+      {
+        kind: "Ticks",
+        label: "letzte 24 Stunden: 22 Stunden in Ordnung, 2 langsam",
+        slots: Array.from({ length: 24 }, (_, hour) => (hour === 19 || hour === 20 ? "warn" : "ok")),
+        foot: "letzte 24 Stunden",
+      },
+    ],
   },
   "notebooks/recent": {
     title: "Zuletzt bearbeitet",
     blocks: [
-        {
-          kind: "List",
-          row: { id: ["id"], title: ["title"], meta: ["edited"], icon: ["icon"], people: ["editors"] },
-          items: [
-            {
-              id: "n1",
-              title: "Angebot Bäckerei Roth",
-              edited: "vor 12 min",
-              icon: "ti ti-notebook",
-              editors: ["Ada Lenz", "Tilo Roth"],
-            },
-            {
-              id: "n2",
-              title: "Wochenplan KW 48",
-              edited: "heute 08:41",
-              icon: "ti ti-notebook",
-              editors: ["Jonas Keller", "Mira Sander", "Ute Lang"],
-            },
-            { id: "n3", title: "Protokoll Teamrunde", edited: "gestern", icon: "ti ti-notebook", editors: ["Mira Sander"] },
-          ],
-        },
-      ],
+      {
+        kind: "List",
+        row: { id: ["id"], title: ["title"], meta: ["edited"], icon: ["icon"], people: ["editors"] },
+        items: [
+          {
+            id: "n1",
+            title: "Angebot Bäckerei Roth",
+            edited: "vor 12 min",
+            icon: "ti ti-notebook",
+            editors: ["Ada Lenz", "Tilo Roth"],
+          },
+          {
+            id: "n2",
+            title: "Wochenplan KW 48",
+            edited: "heute 08:41",
+            icon: "ti ti-notebook",
+            editors: ["Jonas Keller", "Mira Sander", "Ute Lang"],
+          },
+          { id: "n3", title: "Protokoll Teamrunde", edited: "gestern", icon: "ti ti-notebook", editors: ["Mira Sander"] },
+        ],
+      },
+    ],
   },
   "accounts/admin-queue": {
     title: "Anfragen",
     blocks: [
-        {
-          kind: "List",
-          row: { id: ["id"], title: ["name"], meta: ["what"], person: ["person"], icon: ["icon"], action: { label: "Prüfen", href: ["review"] } },
-          items: [
-            { id: "r1", name: "Lena Brandt", what: "möchte ein Konto · vor 1 h", person: "Lena Brandt", review: "/app/accounts/requests/1" },
-            { id: "r2", name: "Paul Ostermann", what: "möchte ein Konto · gestern", person: "Paul Ostermann", review: "/app/accounts/requests/2" },
-            { id: "r3", name: "Werkstatt", what: "Gruppe wartet auf Freigabe", icon: "ti ti-users-group", review: "/app/accounts/requests/3" },
-          ],
+      {
+        kind: "List",
+        row: {
+          id: ["id"],
+          title: ["name"],
+          meta: ["what"],
+          person: ["person"],
+          icon: ["icon"],
+          action: { label: "Prüfen", href: ["review"] },
         },
-      ],
+        items: [
+          { id: "r1", name: "Lena Brandt", what: "möchte ein Konto · vor 1 h", person: "Lena Brandt", review: "/app/accounts/requests/1" },
+          {
+            id: "r2",
+            name: "Paul Ostermann",
+            what: "möchte ein Konto · gestern",
+            person: "Paul Ostermann",
+            review: "/app/accounts/requests/2",
+          },
+          {
+            id: "r3",
+            name: "Werkstatt",
+            what: "Gruppe wartet auf Freigabe",
+            icon: "ti ti-users-group",
+            review: "/app/accounts/requests/3",
+          },
+        ],
+      },
+    ],
   },
 };
 const view = (key: string, size: DashboardBoardEntry["size"]) => {
