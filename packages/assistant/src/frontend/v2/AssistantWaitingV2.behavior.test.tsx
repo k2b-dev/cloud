@@ -122,6 +122,49 @@ test("Load more crosses approval-only pages and focuses the first new entry", as
   expect(h.more()).toBeNull();
 });
 
+test("Load more that brings no new row moves the focus to the last row instead of dropping it", async () => {
+  const h = mount();
+  await waitFor(() => h.more() !== null);
+  const more = h.more()!;
+  more.focus();
+  // Elsewhere, the versions were switched on: only approvals are left, and the page's own list already shows those.
+  h.server.items = approvals;
+  more.click();
+  await waitFor(() => h.more() === null && h.loads.length === 2);
+  expect(h.row("Version 2")).toBeUndefined();
+  expect(h.document.activeElement === h.document.body).toBe(false);
+  expect(h.document.activeElement?.closest('[data-k2-part="Pane"]') === null).toBe(false);
+});
+
+test("a failed Load more hands the focus to the retry, and a successful retry to the first new row", async () => {
+  const h = mount();
+  await waitFor(() => h.more() !== null);
+  h.server.fails = true;
+  h.more()!.focus();
+  h.more()!.click();
+  await waitFor(() => h.failed() !== null);
+  const retry = h.failed()!.querySelector("button")!;
+  expect(h.document.activeElement === retry).toBe(true);
+  h.server.fails = false;
+  retry.click();
+  await waitFor(() => h.row("Version 2") !== undefined);
+  expect(h.document.activeElement === h.button(h.row("Version 2")!)).toBe(true);
+});
+
+test("a live change to the focused entry itself updates its row in place", async () => {
+  const h = mount();
+  // The entries of the first page, which the snapshot brings, and one loaded further down.
+  h.live([version, version3]);
+  await waitFor(() => h.row("Version 3") !== undefined);
+  const row = h.row("Version 3")!;
+  const button = h.button(row);
+  button.focus();
+  h.live([version, { ...version3, conversationTitle: "Wartung November" }]);
+  await waitFor(() => row.textContent?.includes("Wartung November") === true);
+  expect(h.row("Version 3") === row).toBe(true);
+  expect(h.document.activeElement === button).toBe(true);
+});
+
 test("a live change keeps the loaded rows and the focus, and takes a resolved entry out once the new read covers it", async () => {
   const h = mount();
   await waitFor(() => h.more() !== null);

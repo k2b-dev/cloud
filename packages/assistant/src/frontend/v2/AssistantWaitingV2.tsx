@@ -2,7 +2,7 @@ import type { AiOpenQuestion } from "@k2b/cloud/ai";
 import Approvals from "@k2b/cloud/approvals/list";
 import { useLocale } from "@k2b/ui";
 import { type Action, Band, Button, Canvas, Empty, Failed, List, Loading, Pane, Row, Section, StatusRow, useToast } from "@k2b/ui/v2";
-import { createSignal, For, type JSX, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, type JSX, onMount, Show } from "solid-js";
 import type { WaitingAutomation } from "../../waiting-automations";
 import { type AssistantApprovalsViewProps, createWaitingPage } from "../AssistantApprovalsView";
 import { automationMessages } from "../AssistantWaitingAutomations";
@@ -14,6 +14,10 @@ import { iconName } from "./assistant-nav";
 const EntryTitle = (props: { entry: { id: string; short: string } }) => (
   <span data-waiting-question={props.entry.id}>{props.entry.short}</span>
 );
+
+/** The entry of an id in a live list; while its row leaves, the last one it was. */
+const byId = <T extends { id: string }>(list: () => readonly T[], id: string): (() => T) =>
+  createMemo<T>((before) => list().find((item) => item.id === id) ?? before, list().find((item) => item.id === id)!);
 
 /**
  * Waiting for you on v2: one statement of how much waits, then the approvals, the secrets and the versions Gustav asks
@@ -59,19 +63,23 @@ export default function AssistantWaitingV2(
   // list anew and take the focus from its rows.
   const QuestionRows = (rows: { questions: readonly AiOpenQuestion[] }) => (
     <List label={t().waitingForYou}>
-      <For each={rows.questions}>
-        {(question) => (
-          <Row
-            icon={iconName(WAITING_KIND_ICON[question.kind], "alert-circle")}
-            lines={
-              question.conversationTitle
-                ? [<EntryTitle entry={question} />, t().waitingInChat({ title: question.conversationTitle })]
-                : [<EntryTitle entry={question} />]
-            }
-            onOpen={() => props.onJump(question)}
-            action={{ label: t().waitingView, onClick: () => props.onJump(question) }}
-          />
-        )}
+      {/* By id: an entry that changes (its chat's new title) is a new object, and its row stays the same row. */}
+      <For each={rows.questions.map((question) => question.id)}>
+        {(id) => {
+          const question = byId(() => rows.questions, id);
+          return (
+            <Row
+              icon={iconName(WAITING_KIND_ICON[question().kind], "alert-circle")}
+              lines={
+                question().conversationTitle
+                  ? [<EntryTitle entry={question()} />, t().waitingInChat({ title: question().conversationTitle! })]
+                  : [<EntryTitle entry={question()} />]
+              }
+              onOpen={() => props.onJump(question())}
+              action={{ label: t().waitingView, onClick: () => props.onJump(question()) }}
+            />
+          );
+        }}
       </For>
     </List>
   );
@@ -131,19 +139,25 @@ export default function AssistantWaitingV2(
                   <Show when={page.shownAutomations()} fallback={<Failed text={a().failed} onRetry={page.loadAutomations} />}>
                     {(entries) => (
                       <List label={a().heading}>
-                        <For each={entries()}>
-                          {(entry) => (
-                            <Row
-                              icon="alert-circle"
-                              lines={
-                                entry.reason
-                                  ? [<EntryTitle entry={entry} />, entry.archivedChat ? a().chat_missing_archived : a()[entry.reason]]
-                                  : [<EntryTitle entry={entry} />]
-                              }
-                              href={entry.archivedChat ? entry.href : undefined}
-                              action={automationAction(entry)}
-                            />
-                          )}
+                        <For each={entries().map((entry) => entry.id)}>
+                          {(id) => {
+                            const entry = byId(entries, id);
+                            return (
+                              <Row
+                                icon="alert-circle"
+                                lines={
+                                  entry().reason
+                                    ? [
+                                        <EntryTitle entry={entry()} />,
+                                        entry().archivedChat ? a().chat_missing_archived : a()[entry().reason!],
+                                      ]
+                                    : [<EntryTitle entry={entry()} />]
+                                }
+                                href={entry().archivedChat ? entry().href : undefined}
+                                action={automationAction(entry())}
+                              />
+                            );
+                          }}
                         </For>
                       </List>
                     )}
