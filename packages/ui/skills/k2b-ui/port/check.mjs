@@ -23,7 +23,7 @@ while (!root) {
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const entry = pkg.exports?.["./v2"];
 const types = typeof entry === "object" ? entry.types : undefined;
-if (!types) stop(`@k2b/ui ${pkg.version} has no @k2b/ui/v2 entry. The port needs a release after 0.66.0.`);
+if (!types) stop(`@k2b/ui ${pkg.version} has no @k2b/ui/v2 entry. The port needs 0.67.0 or later.`);
 
 // every declaration file of v2, read as text: the names the port step uses must be exported there
 const read = (dir) =>
@@ -42,7 +42,7 @@ if (!pkg.exports?.["./v2/list-query"]) missing.push("@k2b/ui/v2/list-query");
 if (missing.length)
   stop(
     `Not ready to port: @k2b/ui ${pkg.version} lacks ${missing.join(", ")}.\n` +
-      "The port step and the skill's recipes need the first @k2b/ui release after 0.66.0 that has them.\n" +
+      "The port step and the skill's recipes need @k2b/ui 0.67.0 or later.\n" +
       "The mockup phase works with this version: keep building and reviewing the mockup, and port once the app can upgrade.",
   );
 console.log(`Ready to port: @k2b/ui ${pkg.version} has every v2 part the port step and the recipes use.`);

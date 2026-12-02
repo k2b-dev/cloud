@@ -251,13 +251,12 @@ at every width, and three-line rows also reserve that column without a time,
 so marks and text never overlap. One-line rows and two-line rows without
 a time keep their deed under the text on the phone.
 
-A row chosen for pairing uses `Row select={{ selected, onChange }}`:
-`selected: true` gives the whole row `--k2-blue-tint`, with no added border
-or box around it. It is a selection, distinct from `current` (the open
-record in app tint) and `tick` (a completed task). The primitive also shows
-its selection checkbox; it has no tint-only, checkbox-free pairing prop.
-If the mockup omits that control, name the gap rather than claim `select`
-can hide it. Do not use `yours` to imitate selection.
+A row chosen for pairing uses `Row select={{ selected, mode: "tint" }}`:
+`selected: true` gives the whole row `--k2-blue-tint`, with no checkbox and
+no added border or box around it. It is a selection, distinct from `current`
+(the open record in app tint) and `tick` (a completed task). With `onChange`
+instead of `mode` the row shows its selection checkbox. Do not use `yours`
+to imitate selection.
 
 ### Loading without real content
 

@@ -5,3 +5,4 @@
 export type { BlockChoiceState, BlockDraftState, BlockTreeProps } from "./BlockTree";
 export { BlockTree } from "./BlockTree";
 export { BLOCK_PANEL_HEIGHTS, blockChartHeight, blockDescription, blockJson } from "./description";
+export { WidgetBlockTree, type WidgetBlockTreeProps } from "./WidgetBlockTree";
