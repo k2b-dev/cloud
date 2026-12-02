@@ -347,6 +347,8 @@ export async function baseAreaBrowserFixture(options: { port?: number } = {}) {
     c.set("settings", { app: { name: "Cloud", locale } });
     c.set("page", { title: "Linux", theme: "light" });
     if (url.searchParams.get("state") === "off") linux.config = { ...linux.config, enabled: false };
+    if (url.searchParams.get("state") === "empty") linux.items = [];
+    if (url.searchParams.get("state") === "pages") linux.nextCursor = "next-page";
     const screen = {
       nav: adminNavFixture("/admin/signin"),
       linux: { initial: structuredClone(linux), state: linuxQuery(locale).parse("").state, after: null },

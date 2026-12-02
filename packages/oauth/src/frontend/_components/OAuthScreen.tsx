@@ -1,5 +1,6 @@
 import { formatDate, groupDisplayName } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
   Avatar,
@@ -35,7 +36,7 @@ import {
   useToast,
 } from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
-import { createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { OAuthClient, OAuthScope } from "@/contracts";
 import type { ClientConnections, ConnectedPerson, ConnectionFigures } from "../../service/connections";
@@ -281,7 +282,7 @@ export default function OAuthScreen(props: OAuthScreenProps) {
   const [editing, setEditing] = createSignal<ClientRow | "new" | null>(null);
   const [draft, setDraft] = createSignal<Draft>(draftOf(null));
   const [failure, setFailure] = createSignal<string | null>(null);
-  const [busy, setBusy] = createSignal(false);
+  const busy = () => saveMutation.loading();
   /** A secret shown once: after creating a client or renewing its secret. */
   const [secret, setSecret] = createSignal<{ title: string; clientId: string | null; value: string | null; reload: boolean } | null>(null);
   const change = (values: Partial<Draft>) => setDraft({ ...draft(), ...values });
@@ -295,75 +296,93 @@ export default function OAuthScreen(props: OAuthScreenProps) {
     return target && target !== "new" ? target : null;
   };
   const canSave = () => (editing() !== "new" || draft().name.trim().length > 0) && (!draft().specific || draft().principals.length > 0);
-  const save = async () => {
-    const target = editing();
-    if (!target || !canSave() || busy()) return;
-    const values = draft();
-    const ids = (kind: "user" | "group") =>
-      values.principals.filter((value) => value.startsWith(`${kind}:`)).map((value) => value.slice(kind.length + 1));
-    const common = clientEditorUpdate({
-      description: values.description,
-      redirectUris: values.redirectUris,
-      logoutUri: values.logoutUri,
-      scopes: values.scopes,
-      allowedProfiles: profilesForChoice(values.profiles),
-      specific: values.specific,
-      allowedUserIds: ids("user"),
-      allowedGroupIds: ids("group"),
-      allowDeviceGrant: values.isPublic && values.allowDeviceGrant,
-    });
-    setBusy(true);
-    // a store that refuses names it; a lost connection is "not saved", never a browser's own error text
-    const response = await (target === "new"
-      ? apiClient.index.$post({
-          json: {
-            ...common,
-            description: common.description ?? undefined,
-            logoutUri: common.logoutUri ?? undefined,
-            name: values.name.trim(),
-            audiences: ["cloud"],
-            isPublic: values.isPublic,
-          },
-        })
-      : apiClient[":id"].$put({ param: { id: target.id }, json: common })
-    ).catch(() => null);
-    setBusy(false);
-    if (!response) return setFailure(t().notSaved);
-    if (!response.ok) return setFailure(target === "new" ? t().failedCreate : t().failedUpdate);
-    setEditing(null);
-    if (target !== "new") return location.reload();
-    const body = await response.json();
-    if ("clientId" in body) {
-      setSecret({
-        title: t().clientCreated,
-        clientId: body.clientId,
-        value: "clientSecret" in body ? body.clientSecret || null : null,
-        reload: true,
+  const saveMutation = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      const target = editing();
+      if (!target || !canSave()) return;
+      const values = draft();
+      const ids = (kind: "user" | "group") =>
+        values.principals.filter((value) => value.startsWith(`${kind}:`)).map((value) => value.slice(kind.length + 1));
+      const common = clientEditorUpdate({
+        description: values.description,
+        redirectUris: values.redirectUris,
+        logoutUri: values.logoutUri,
+        scopes: values.scopes,
+        allowedProfiles: profilesForChoice(values.profiles),
+        specific: values.specific,
+        allowedUserIds: ids("user"),
+        allowedGroupIds: ids("group"),
+        allowDeviceGrant: values.isPublic && values.allowDeviceGrant,
       });
-      // the list behind the dialog reads this page again from the same service, so the new client stands with all
-      // its data; the secret stays in the dialog until it is closed
-      await refreshList();
-    }
-  };
+      // a store that refuses names it; a lost connection is "not saved", never a browser's own error text
+      const response = await (target === "new"
+        ? apiClient.index.$post(
+            {
+              json: {
+                ...common,
+                description: common.description ?? undefined,
+                logoutUri: common.logoutUri ?? undefined,
+                name: values.name.trim(),
+                audiences: ["cloud"],
+                isPublic: values.isPublic,
+              },
+            },
+            { init: { signal: abortSignal } },
+          )
+        : apiClient[":id"].$put({ param: { id: target.id }, json: common }, { init: { signal: abortSignal } })
+      ).catch(() => null);
+      if (!response) throw new Error(t().notSaved);
+      if (!response.ok) throw new Error(target === "new" ? t().failedCreate : t().failedUpdate);
+      setEditing(null);
+      if (target !== "new") {
+        location.reload();
+        return new Promise<never>(() => {});
+      }
+      const body = await response.json().catch(() => null);
+      if (!body || typeof body !== "object" || !("clientId" in body)) throw new Error(t().failedCreate);
+      if ("clientId" in body) {
+        setSecret({
+          title: t().clientCreated,
+          clientId: body.clientId,
+          value: "clientSecret" in body ? body.clientSecret || null : null,
+          reload: true,
+        });
+        // the list behind the dialog reads this page again from the same service, so the new client stands with all
+        // its data; the secret stays in the dialog until it is closed
+        await listRead.refresh();
+      }
+    },
+    onError: (error) => setFailure(error.message),
+  });
 
   // ── The list as the server has it now ─────────────────────────────────────────────────────────────────────────
-  const [listed, setListed] = createSignal<{ clients: ClientRow[]; total: number } | null>(null);
-  const rows = () => listed()?.clients ?? props.clients;
-  const total = () => listed()?.total ?? props.figures.total;
-  const refreshList = async () => {
-    const response = await apiClient.index
-      .$get({
-        query: { page: String(props.paging.page), per_page: String(CLIENTS_PER_PAGE), ...(props.search ? { search: props.search } : {}) },
-      })
-      .catch(() => null);
-    // a list that cannot be read keeps what the page showed; closing the dialog reloads the page anyway
-    if (!response?.ok) return;
-    const body = await response.json();
-    setListed({
-      clients: body.clients.map((client) => ({ ...client, created: formatDate(client.createdAt, { locale: locale() }) })),
-      total: body.pagination.total,
-    });
-  };
+  const listSource = new URLSearchParams({
+    page: String(props.paging.page),
+    per_page: String(CLIENTS_PER_PAGE),
+    ...(props.search ? { search: props.search } : {}),
+  }).toString();
+  const listRead = query.create({
+    source: () => listSource,
+    initial: { source: listSource, data: { clients: props.clients, total: props.figures.total } },
+    load: async (_source, { abortSignal }) => {
+      const response = await apiClient.index.$get(
+        {
+          query: { page: String(props.paging.page), per_page: String(CLIENTS_PER_PAGE), ...(props.search ? { search: props.search } : {}) },
+        },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) throw new Error(t().listLoadFailed);
+      const body = await response.json();
+      return {
+        clients: body.clients.map((client) => ({ ...client, created: formatDate(client.createdAt, { locale: locale() }) })),
+        total: body.pagination.total,
+      };
+    },
+  });
+  const rows = () => listRead.data()?.clients ?? props.clients;
+  const total = () => listRead.data()?.total ?? props.figures.total;
+  const listRefreshFailed = createMemo<boolean>((failed) => Boolean(listRead.error()) || (listRead.refreshing() && failed), false);
+  const retryList = () => listRead.refresh();
 
   // ── Deeds on an open client ───────────────────────────────────────────────────────────────────────────────────
   // A retry repeats what the person already agreed to; it does not ask again.
@@ -377,29 +396,48 @@ export default function OAuthScreen(props: OAuthScreenProps) {
     });
     if (agreed) await removeNow(client);
   };
-  const removeNow = async (client: ClientRow) => {
-    const response = await apiClient[":id"].$delete({ param: { id: client.id } }).catch(() => null);
-    if (!response?.ok) {
-      toast(client.registrationKind === "dynamic" ? t().notRevoked : t().notDeleted, {
-        status: "bad",
-        retry: () => void removeNow(client),
-      });
-      return;
+  const createRemoval = (client: ClientRow) =>
+    mutation.create({
+      mutation: async (_: void, { abortSignal }) => {
+        const response = await apiClient[":id"].$delete({ param: { id: client.id } }, { init: { signal: abortSignal } });
+        if (!response.ok) throw new Error(client.registrationKind === "dynamic" ? t().notRevoked : t().notDeleted);
+        location.assign(list());
+        return new Promise<never>(() => {});
+      },
+      // Menu and Notice actions have no bound Button.
+      onError: (error, _context, call) => toast(error.message, { status: "bad", retry: () => void call.retry() }),
+    });
+  const removals = new Map<string, ReturnType<typeof createRemoval>>();
+  const removeNow = (client: ClientRow) => {
+    let action = removals.get(client.id);
+    if (!action) {
+      action = createRemoval(client);
+      removals.set(client.id, action);
     }
-    location.assign(list());
+    return action.mutate();
   };
   const regenerate = async (client: ClientRow) => {
     const agreed = await confirm({ title: t().regenerateSecret, description: t().regenerateWarning, confirm: t().regenerate });
     if (agreed) await regenerateNow(client);
   };
-  const regenerateNow = async (client: ClientRow) => {
-    const response = await apiClient[":id"]["regenerate-secret"].$post({ param: { id: client.id } }).catch(() => null);
-    const body = response?.ok ? await response.json() : null;
-    if (!body || !("clientSecret" in body)) {
-      toast(t().notRegenerated, { status: "bad", retry: () => void regenerateNow(client) });
-      return;
+  const createRegeneration = (id: string) =>
+    mutation.create({
+      mutation: async (_: void, { abortSignal }) => {
+        const response = await apiClient[":id"]["regenerate-secret"].$post({ param: { id } }, { init: { signal: abortSignal } });
+        const body = response.ok ? await response.json() : null;
+        if (!body || !("clientSecret" in body)) throw new Error(t().notRegenerated);
+        setSecret({ title: t().secretRegenerated, clientId: null, value: body.clientSecret, reload: false });
+      },
+      onError: (_error, _context, call) => toast(t().notRegenerated, { status: "bad", retry: () => void call.retry() }),
+    });
+  const regenerations = new Map<string, ReturnType<typeof createRegeneration>>();
+  const regenerateNow = (client: ClientRow) => {
+    let action = regenerations.get(client.id);
+    if (!action) {
+      action = createRegeneration(client.id);
+      regenerations.set(client.id, action);
     }
-    setSecret({ title: t().secretRegenerated, clientId: null, value: body.clientSecret, reload: false });
+    return action.mutate();
   };
   const closeSecret = () => {
     const shown = secret();
@@ -622,6 +660,12 @@ export default function OAuthScreen(props: OAuthScreenProps) {
   const clients = () => (
     <Pane label={t().clients} scrollKey="oauth-clients" width={props.open ? { min: 480, default: 640 } : undefined}>
       <Show when={!nothingYet()}>{hero()}</Show>
+      <Show when={!editing() && failure()}>{(text) => <Notice tone="bad">{text()}</Notice>}</Show>
+      <Show when={listRefreshFailed() && !secret()}>
+        <Notice tone="bad" actions={[{ label: t().retryList, icon: "refresh", onClick: () => void retryList() }]}>
+          {t().listLoadFailed}
+        </Notice>
+      </Show>
       {/* one line per client: its mark, name and badge; who is connected; its 30 days; when it was used last */}
       <Table
         label={t().clients}
@@ -854,7 +898,14 @@ export default function OAuthScreen(props: OAuthScreenProps) {
             <Button onClick={() => setEditing(null)} disabled={busy()}>
               {t().cancel}
             </Button>
-            <Button variant="primary" icon="check" busy={busy()} disabled={!canSave()} onClick={() => void save()}>
+            <Button
+              variant="primary"
+              icon="check"
+              mutation={saveMutation}
+              failed={false}
+              disabled={!canSave()}
+              action={() => void saveMutation.mutate()}
+            >
               {editing() === "new" ? t().create : t().save}
             </Button>
           </>
@@ -978,6 +1029,11 @@ export default function OAuthScreen(props: OAuthScreenProps) {
         dismissible={false}
         foot={<Button onClick={closeSecret}>{t().close}</Button>}
       >
+        <Show when={secret()?.reload && listRefreshFailed()}>
+          <Notice tone="bad" actions={[{ label: t().retryList, icon: "refresh", onClick: () => void retryList() }]}>
+            {t().listLoadFailed}
+          </Notice>
+        </Show>
         <Show when={secret()?.reload}>
           <Text>
             <Icon name="circle-check" tone="ok" label={t().clientCreated} /> {t().createdReady}
