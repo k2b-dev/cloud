@@ -1,5 +1,5 @@
 import { Link } from "@k2b/ssr/nav";
-import { Button, Empty, Menu, type MenuEntry, Notice, type OnNavigate, SegmentedControl } from "@k2b/ui/v2";
+import type { OnNavigate } from "@k2b/ui/v2";
 import { children, createMemo, createSignal, For, Index, type JSX, Show } from "solid-js";
 import { methodColors } from "../tools-colors";
 import type { WebhookMessages } from "./webhook-messages";
@@ -8,8 +8,8 @@ import { durationOf, flatten, parseJsonLike, pathOf, rawText, sizeOf, summaryOf 
 
 /**
  * PORT of the approved mockup cloud-dev/u2-tools-mockup v1, screens webhooks, webhooks-open and webhooks-sent
- * (MOCKUP-PORT STANDARD): the mockup's own markup, styled by `styles/webhook-tester.port.css` under `.wht`. Menus, the
- * segmented choice and the failures come from @k2b/ui; everything here is layout.
+ * (MOCKUP-PORT STANDARD): the mockup's own markup, styled by `styles/webhook-tester.port.css` under `.wht`. This
+ * module draws only: what behaves (menus, the segmented choice, buttons, notices) comes in as slots, built with @k2b/ui.
  */
 
 type Sign = { icon: string; color?: string };
@@ -145,11 +145,9 @@ export type WebhookEndpointCell = {
   href: string;
   onNavigate: OnNavigate;
   copy: () => void;
-  menuLabel: string;
-  menu: readonly MenuEntry[];
 };
 
-const EndpointCell = (props: { cell: WebhookEndpointCell; t: WebhookMessages }) => (
+const EndpointCell = (props: { cell: WebhookEndpointCell; menu: JSX.Element; t: WebhookMessages }) => (
   <li class="wht-ep" data-current={props.cell.current ? "" : undefined}>
     <div class="wht-top">
       <Mark sign={props.cell.sign} size="24" />
@@ -162,9 +160,7 @@ const EndpointCell = (props: { cell: WebhookEndpointCell; t: WebhookMessages }) 
       >
         {props.cell.name}
       </Link>
-      <span class="wht-more">
-        <Menu label={props.cell.menuLabel} items={props.cell.menu} />
-      </span>
+      <span class="wht-more">{props.menu}</span>
     </div>
     <div class="wht-bot">
       <span class="wht-addr">{props.cell.address}</span>
@@ -179,6 +175,7 @@ const EndpointCell = (props: { cell: WebhookEndpointCell; t: WebhookMessages }) 
 const EndpointStrip = (props: {
   endpoints: readonly Endpoint[];
   cell: (endpoint: Endpoint) => WebhookEndpointCell;
+  menu: (endpoint: Endpoint) => JSX.Element;
   waiting: boolean;
   t: WebhookMessages;
 }) => (
@@ -200,7 +197,7 @@ const EndpointStrip = (props: {
       <For each={props.endpoints}>
         {(endpoint) => {
           const cell = createMemo(() => props.cell(endpoint));
-          return <EndpointCell cell={cell()} t={props.t} />;
+          return <EndpointCell cell={cell()} menu={props.menu(endpoint)} t={props.t} />;
         }}
       </For>
     </Show>
@@ -373,6 +370,8 @@ export const WebhookList = (
     /** The person's endpoints; none on the sent view and beside an open request. */
     endpoints?: readonly Endpoint[];
     cell?: (endpoint: Endpoint) => WebhookEndpointCell;
+    /** An endpoint's "…". */
+    menu?: (endpoint: Endpoint) => JSX.Element;
     endpointsWaiting?: boolean;
     /** In place of the strip: no endpoints yet, or they could not be read. */
     endpointsState?: JSX.Element;
@@ -397,6 +396,7 @@ export const WebhookList = (
                 <EndpointStrip
                   endpoints={props.endpoints ?? []}
                   cell={(endpoint) => cell()(endpoint)}
+                  menu={(endpoint) => props.menu?.(endpoint)}
                   waiting={props.endpointsWaiting ?? false}
                   t={props.t}
                 />
@@ -435,6 +435,9 @@ const CopyButton = (props: { label: string; onClick: () => void }) => (
   </button>
 );
 
+/** The choice of how a body stands: its fields or its raw text. */
+export type ViewChoice = (raw: () => boolean, set: (raw: boolean) => void) => JSX.Element;
+
 /** A body or the headers of a request: its fields in two columns or the raw text, and the way to copy it. */
 const Part = (props: {
   title: string;
@@ -442,7 +445,8 @@ const Part = (props: {
   value: unknown;
   t: WebhookMessages;
   copy: (text: string) => void;
-  fields?: boolean;
+  /** The choice between its fields and its raw text. */
+  view?: ViewChoice;
 }) => {
   const [raw, setRaw] = createSignal(false);
   const parsed = () => parseJsonLike(props.value);
@@ -458,17 +462,7 @@ const Part = (props: {
         {props.title}
         <Show when={props.meta}>{(meta) => <em>{meta()}</em>}</Show>
         <span class="wht-end">
-          <Show when={props.fields && text() && parsed().ok}>
-            <SegmentedControl
-              label={props.t.viewAs}
-              value={raw() ? "raw" : "fields"}
-              onChange={(value) => setRaw(value === "raw")}
-              options={[
-                { value: "fields", label: props.t.fields },
-                { value: "raw", label: props.t.raw },
-              ]}
-            />
-          </Show>
+          <Show when={text() && parsed().ok && props.view}>{(view) => view()(raw, setRaw)}</Show>
           <Show when={text()}>
             <CopyButton label={props.t.copyPart({ part: props.title })} onClick={() => props.copy(text())} />
           </Show>
@@ -482,7 +476,7 @@ const Part = (props: {
                 <>
                   <dt title={name}>{name}</dt>
                   <dd>
-                    <Show when={props.fields} fallback={String(value)}>
+                    <Show when={props.view} fallback={String(value)}>
                       <Value value={value} />
                     </Show>
                   </dd>
@@ -500,34 +494,30 @@ const Part = (props: {
 export const WebhookDetail = (props: {
   log: WebhookLog | undefined;
   waiting: boolean;
-  notice?: { text: string; onRetry: () => void };
+  /** A read beside the request failed: its strip. */
+  notice?: JSX.Element;
+  /** In place of a request that is no longer in the list. */
+  gone: JSX.Element;
+  /** Why no answer came, above the parts. */
+  failure?: JSX.Element;
+  /** The head's deeds: the whole request as JSON, and the way back to the list. */
+  copyJson: JSX.Element;
+  close: JSX.Element;
+  view: ViewChoice;
   title: string;
   sign: Sign;
   /** Where it came in (or went) and when. */
   meta: string;
   locale: string;
   t: WebhookMessages;
-  closeHref: string;
-  onClose: OnNavigate;
   copy: (text: string) => void;
 }) => (
   <div class="wht-rq" data-port="">
-    <Show when={props.notice}>
-      {(notice) => (
-        <Notice tone="bad" actions={[{ label: props.t.retry, icon: "refresh", onClick: notice().onRetry }]}>
-          {notice().text}
-        </Notice>
-      )}
-    </Show>
+    {props.notice}
     <Show
       when={props.log}
       fallback={
-        <Show
-          when={props.waiting}
-          fallback={
-            <Empty icon="file-off" text={props.t.requestGone} action={{ label: props.t.close, icon: "x", href: props.closeHref }} />
-          }
-        >
+        <Show when={props.waiting} fallback={props.gone}>
           <div class="wht-dhead" data-loading="" aria-hidden="true">
             <span class="wht-sk" data-w="title" />
             <span class="wht-sk" data-w="meta" />
@@ -548,15 +538,8 @@ export const WebhookDetail = (props: {
                 <p>{props.meta}</p>
               </div>
               <span class="wht-dacts">
-                <Button
-                  variant="secondary"
-                  icon="braces"
-                  label={props.t.copyJson}
-                  onClick={() => props.copy(JSON.stringify(log(), null, 2))}
-                />
-                <span class="wht-close">
-                  <Button variant="ghost" icon="x" label={props.t.close} href={props.closeHref} onNavigate={props.onClose} />
-                </span>
+                {props.copyJson}
+                <span class="wht-close">{props.close}</span>
               </span>
             </div>
             <dl class="wht-dfacts">
@@ -579,23 +562,17 @@ export const WebhookDetail = (props: {
             </dl>
           </header>
           <div class="wht-parts">
-            <Show when={log().error}>
-              {(reason) => (
-                <Notice tone="bad" title={props.t.noAnswer}>
-                  {reason()}
-                </Notice>
-              )}
-            </Show>
+            {props.failure}
             <Part
               title={props.t.contentLabel}
               meta={log().requestContentType?.split(";")[0]}
               value={log().requestBody}
               t={props.t}
               copy={props.copy}
-              fields
+              view={props.view}
             />
             <Show when={log().direction === "outgoing"}>
-              <Part title={props.t.responseBody} value={log().responseBody} t={props.t} copy={props.copy} fields />
+              <Part title={props.t.responseBody} value={log().responseBody} t={props.t} copy={props.copy} view={props.view} />
             </Show>
             <Part
               title={props.t.headersCount}

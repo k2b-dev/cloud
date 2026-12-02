@@ -15,6 +15,7 @@ import {
   Notice,
   type OnNavigate,
   Pane,
+  SegmentedControl,
   Select,
   Tabs,
   Text,
@@ -339,8 +340,6 @@ function Received(props: { data: WebhookTesterData }) {
       href: filtered ? addressOf("receive", query().serialize(filtered), null) : href(null),
       onNavigate: filtered ? applyFilter(filtered) : show(null),
       copy: () => copy(urlOf(endpoint)),
-      menuLabel: t().endpointActions({ name: endpoint.name }),
-      menu: deeds(endpoint),
     };
   };
   const openLog = () => {
@@ -419,6 +418,7 @@ function Received(props: { data: WebhookTesterData }) {
               // with a request open the list is only the requests: the request beside it says where it came from
               endpoints={open() ? undefined : endpoints()}
               cell={cell}
+              menu={(endpoint) => <Menu label={t().endpointActions({ name: endpoint.name })} items={deeds(endpoint)} />}
               endpointsWaiting={queries.endpoints.state.waiting()}
               endpointsState={
                 open() ? undefined : endpointsFailed() ? (
@@ -582,14 +582,50 @@ const RequestPane = (props: {
       <WebhookDetail
         log={props.log}
         waiting={props.waiting}
-        notice={props.notice}
+        notice={
+          <Show when={props.notice}>
+            {(notice) => (
+              <Notice tone="bad" actions={[{ label: props.t.retry, icon: "refresh", onClick: notice().onRetry }]}>
+                {notice().text}
+              </Notice>
+            )}
+          </Show>
+        }
+        gone={<Empty icon="file-off" text={props.t.requestGone} action={{ label: props.t.close, icon: "x", href: props.closeHref }} />}
+        failure={
+          <Show when={props.log?.error}>
+            {(reason) => (
+              <Notice tone="bad" title={props.t.noAnswer}>
+                {reason()}
+              </Notice>
+            )}
+          </Show>
+        }
+        copyJson={
+          <Button
+            variant="secondary"
+            icon="braces"
+            label={props.t.copyJson}
+            onClick={() => props.copy(JSON.stringify(props.log, null, 2))}
+          />
+        }
+        close={<Button variant="ghost" icon="x" label={props.t.close} href={props.closeHref} onNavigate={props.onClose} />}
+        view={(raw, set) => (
+          <SegmentedControl
+            label={props.t.viewAs}
+            value={raw() ? "raw" : "fields"}
+            onChange={(value) => set(value === "raw")}
+            options={[
+              { value: "fields", label: props.t.fields },
+              { value: "raw", label: props.t.raw },
+            ]}
+          />
+        )}
         title={props.title}
         sign={props.sign}
         meta={[props.where, props.log && props.times.exact(props.log.createdAt)].filter(Boolean).join(" · ")}
         locale={props.locale}
         t={props.t}
-        closeHref={props.closeHref}
-        onClose={props.onClose}
         copy={props.copy}
       />
     </Canvas>
