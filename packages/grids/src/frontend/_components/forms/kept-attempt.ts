@@ -17,7 +17,7 @@ export type KeptAttempt = z.infer<typeof KeptAttemptSchema>;
  * Only a reload or a way back brings it up again, for the same visitor (`scope`). Opening the form anew starts empty,
  * and a copied tab leaves it to the tab that holds it.
  */
-export const createKeptAttempt = (scope: string, restore: (attempt: KeptAttempt) => void) => {
+export const createKeptAttempt = (scope: string, restore: (attempt: KeptAttempt) => unknown) => {
   const storageKey = `grids.form-attempt:${scope}`;
   let release: (() => void) | undefined;
 

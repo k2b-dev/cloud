@@ -689,6 +689,20 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
       await tab.getByRole("button", { name: "Verwerfen" }).click();
       expect(await name(tab).evaluate((input) => input === document.activeElement)).toBe(true);
       await startsOver(tab);
+      // it can be taken back: the same answers, locked, with the same key, and kept again
+      await tab.getByRole("button", { name: "Rückgängig" }).click();
+      await retry(tab).waitFor();
+      expect(await name(tab).inputValue()).toBe("Ada Renz");
+      expect(await tab.locator(".gp-pub-fields:disabled").count()).toBe(1);
+      expect(await stored(tab)).toHaveLength(1);
+      submitAnswer = { status: 500, json: { message: "Internal Server Error" } };
+      const answered = tab.waitForResponse((response) => response.url().endsWith("/submit"));
+      await retry(tab).click();
+      await answered;
+      expect(submissions[1]).toEqual(submissions[0]);
+      await tab.locator(".gp-pub-fields:not([inert])").waitFor();
+      await tab.getByRole("button", { name: "Verwerfen" }).click();
+      await startsOver(tab);
       submitAnswer = { status: 422, json: { message: "Diese Anzahl ist nicht verfügbar." } };
       await tab.getByRole("button", { name: "Absenden", exact: true }).click();
       await tab.getByText("Diese Anzahl ist nicht verfügbar.").waitFor();
@@ -703,6 +717,26 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
       await context.close();
     }
   }, 60_000);
+
+  test("20-verworfen: discarding says so and offers to take it back, light/dark, 1440/1024/390", async () => {
+    for (const view of views)
+      for (const theme of ["light", "dark"] as const) {
+        const { context, tab } = await open(view, "/share/grids/forms/frm_test", theme, false);
+        try {
+          await unconfirmed(tab);
+          await tab.getByRole("button", { name: "Verwerfen" }).click();
+          const toast = tab.locator(".k2-toast");
+          await toast.waitFor();
+          await settled(tab);
+          expect(await toast.innerText()).toContain("Angaben verworfen");
+          await shoot(tab, `20-verworfen-${theme}-${view.name}`);
+          expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(view.width);
+        } finally {
+          submitAnswer = { status: 200, json: {} };
+          await context.close();
+        }
+      }
+  }, 120_000);
 
   test("an unconfirmed send shows to nobody else: not when the form is opened anew, to another visitor, or in a copied tab", async () => {
     const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test?visitor=ada", "light", false);

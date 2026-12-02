@@ -1,5 +1,5 @@
 import { type DateContext, dates } from "@k2b/stdlib";
-import { Button, Notice, useLocale } from "@k2b/ui/v2";
+import { Button, Notice, useLocale, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { PublicRenderableForm } from "../../../service/forms";
@@ -9,7 +9,7 @@ import { FormComputedSummary } from "./FormComputedSummary";
 import { createFormSections, focusFormField } from "./FormSections";
 import { buildFormSubmitPayload, buildInitialValues, type FrontendField, type InlineCreateState, userInputEntriesOf } from "./form-fields";
 import { formValidationFailures } from "./form-validation-failures";
-import { createKeptAttempt } from "./kept-attempt";
+import { createKeptAttempt, type KeptAttempt } from "./kept-attempt";
 import { gridsFormMessages } from "./messages";
 import { normalizeNumberInput } from "./number-input";
 import { PublicFormField } from "./PublicFormField";
@@ -118,8 +118,8 @@ export default function PublicForm(props: PublicFormProps) {
     setDirty(true);
   };
   // a send nobody confirmed comes back after a reload as it stood: locked, with its retry
-  const kept = createKeptAttempt(`${props.publicToken}:${props.visitor ?? ""}`, (attempt) => {
-    if (pending()) return;
+  const bringBack = (attempt: KeptAttempt): boolean => {
+    if (pending()) return false;
     setValues(attempt.values);
     setInlineCreates(attempt.inlineCreates);
     setRelationLabels((current) => ({ ...current, ...attempt.relationLabels }));
@@ -127,7 +127,10 @@ export default function PublicForm(props: PublicFormProps) {
     setLocked(true);
     setRefusal({ title: p().notConfirmed });
     setDirty(true);
-  });
+    return true;
+  };
+  const kept = createKeptAttempt(`${props.publicToken}:${props.visitor ?? ""}`, bringBack);
+  const toast = useToast();
   const again = () => {
     messageFrame(false);
     kept.drop();
@@ -142,8 +145,26 @@ export default function PublicForm(props: PublicFormProps) {
     setReceipt([]);
     setRelationLabels(props.relationLabels ?? {});
   };
+  /** Starts the form over. The answers may not have arrived, so the deed can be taken back. */
   const discard = () => {
+    const payload = pending();
+    const key = payload?.idempotencyKey;
+    const attempt =
+      payload && typeof key === "string"
+        ? {
+            payload: { ...payload, idempotencyKey: key },
+            values: values(),
+            inlineCreates: inlineCreates(),
+            relationLabels: relationLabels(),
+          }
+        : undefined;
     again();
+    if (attempt)
+      toast(p().discarded, {
+        undo: () => {
+          if (bringBack(attempt)) kept.keep(attempt);
+        },
+      });
     const first = entries[0];
     if (first) focusFormField(formRef, first.fieldId, sections);
   };

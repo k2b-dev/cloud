@@ -714,7 +714,8 @@ says that sending is not confirmed, locks the fields, and **Try again** sends th
 same answers once more. They are recorded only once. The unconfirmed answers stay
 in this browser tab, so a reload shows the locked form again. They are removed
 when sending is confirmed or refused, with **Discard**, and when the form is
-opened anew or the tab is closed.
+opened anew or the tab is closed. **Discard** starts the form over; **Undo** brings
+the same unconfirmed answers back.
 
 After a successful send, the confirmation shows **Your answers**, including the
 choice labels, formatted dates and amounts, and linked record titles. Empty
