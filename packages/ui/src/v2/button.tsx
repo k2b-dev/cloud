@@ -12,7 +12,6 @@ import {
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
-import { buttonPresses } from "./button-press";
 import { linkOr } from "./link";
 import { Icon } from "./marks";
 import { ActionMenu } from "./menu";
