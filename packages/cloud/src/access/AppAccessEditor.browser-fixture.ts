@@ -230,12 +230,12 @@ export async function appAccessBrowserFixture() {
   if (!styles.success) throw new AggregateError(styles.logs, "App-access stylesheet build failed");
   const css = await styles.outputs[0]!.text();
   // Serve the standalone UI presets directly, as the MinimalLayout browser fixture does.
-  const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css")));
+  const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
   const icons = await Bun.file(resolve(uiDist, "tabler.css")).text();
   const iconFont = /tabler-icons-[\w-]+\.woff2/.exec(icons)?.[0];
   if (!iconFont) throw new Error("Tabler preset is missing its font asset");
   const stylesheets: Record<string, string> = {
-    "/public/fonts.css": (await Bun.file(resolve(uiDist, "plex.css")).text()).replaceAll("./fonts/", "/public/fonts/"),
+    "/public/fonts.css": (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "/public/fonts/"),
     "/public/tabler-icons.css": icons.replace(/\.\/tabler-icons-[\w-]+\.woff2(\?[^)]*)?/, "/public/tabler-icons.woff2"),
   };
   const pages = new Hono<{

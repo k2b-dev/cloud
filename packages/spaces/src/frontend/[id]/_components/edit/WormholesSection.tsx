@@ -244,7 +244,7 @@ export function WormholesSection(props: {
       }
     >
       <Show when={readFailed()}>
-        {/* k2b-ui gap: Notice inset adds another edge inside the padded PortSection; use a band on the section's text edges. */}
+        {/* a read that failed is a band across the section's column */}
         <Notice tone="bad" actions={[{ label: m.retry, icon: "refresh", onClick: () => void wormholesQuery.refresh() }]}>
           {m.wormholesUnavailable}
         </Notice>
@@ -261,7 +261,7 @@ export function WormholesSection(props: {
         <Failed text={`${m.destinationsUnavailable}. ${m.destinationsUnavailableDescription}`} onRetry={retryDestinations} />
       </Show>
       <Show when={!destinationsQuery.loading() && destinationsQuery.data() !== undefined && destinations().length === 0}>
-        {/* A card on the inset of the column, where its facts and its empty state start too. */}
+        {/* A card on the column's edge, where its facts and its empty state start too. */}
         <Notice inset tone="note">
           {m.noWormholeDestination}
         </Notice>

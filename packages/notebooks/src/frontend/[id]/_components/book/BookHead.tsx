@@ -110,8 +110,7 @@ export default function BookHead(props: BookHeadProps) {
     <Bar
       start={
         // Readers stay in Book: only writers get the way into the workspace, as the note's head offers it.
-        // k2b-ui gap: the notebook's name in the head while the sidebar is hidden (Workspace collapse state, lane Z2);
-        // the switcher names it while the sidebar shows, the shell's title row on the phone.
+        // The sidebar's switcher names the notebook, on the phone the shell's title row does.
         <>
           <Show when={shown().canWrite}>
             <Tabs

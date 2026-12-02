@@ -918,7 +918,7 @@
     "pwas/notes": {
       "name": "@k2b/notes-site",
       "dependencies": {
-        "@fontsource/ibm-plex-sans": "5.3.0",
+        "@fontsource/onest": "5.3.1",
         "@k2b/cloud": "workspace:*",
         "@k2b/editor": "workspace:*",
         "@k2b/stdlib": "workspace:*",

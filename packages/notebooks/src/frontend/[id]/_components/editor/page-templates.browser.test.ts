@@ -163,8 +163,8 @@ const handleApi = async (request: Request, path: string): Promise<Response> => {
   return Response.json({ message: "Not found" }, { status: 404 });
 };
 
-const fonts = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css")));
-const fontCss = await Bun.file(resolve(fonts, "plex.css")).text();
+const fonts = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
+const fontCss = await Bun.file(resolve(fonts, "onest.css")).text();
 const iconCss = await Bun.file(resolve(fonts, "tabler.css")).text();
 const iconFile = /tabler-icons-[\w-]+\.woff2/.exec(iconCss)?.[0];
 const harness = await buildHarness();
@@ -179,7 +179,7 @@ const server = Bun.serve({
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/notebooks/Book01/")) return handleApi(request, url.pathname.slice("/api/notebooks/Book01/".length));
     if (url.pathname.startsWith("/api/")) return Response.json({ data: [], pagination: { page: 1, per_page: 20, total: 0 } });
-    if (url.pathname === "/plex.css") return new Response(fontCss, { headers: { "content-type": "text/css" } });
+    if (url.pathname === "/onest.css") return new Response(fontCss, { headers: { "content-type": "text/css" } });
     if (url.pathname === "/tabler.css") return new Response(iconCss, { headers: { "content-type": "text/css" } });
     if (iconFile && url.pathname === `/${iconFile}`) return new Response(Bun.file(resolve(fonts, iconFile)));
     if (url.pathname.startsWith("/fonts/")) return new Response(Bun.file(resolve(fonts, "fonts", basename(url.pathname))));
@@ -187,7 +187,7 @@ const server = Bun.serve({
     if (url.pathname === "/styles.css") return new Response(css, { headers: { "content-type": "text/css; charset=utf-8" } });
     return new Response(
       '<!doctype html><html class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
-        '<link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><link rel="stylesheet" href="/styles.css"></head>' +
+        '<link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><link rel="stylesheet" href="/styles.css"></head>' +
         '<body class="k2b-ui" style="margin:0;height:100vh;display:flex;flex-direction:column">' +
         '<div id="root" style="display:flex;flex:1;min-height:0"></div><script src="/harness.js"></script></body></html>',
       { headers: { "content-type": "text/html" } },

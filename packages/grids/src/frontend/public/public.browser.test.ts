@@ -89,7 +89,7 @@ beforeAll(async () => {
   const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
   if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
   icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
-  const plexCss = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css"));
+  const plexCss = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
   plex = { css: (await Bun.file(plexCss).text()).replaceAll("./fonts/", "/fonts/"), dir: join(plexCss, "..", "fonts") };
   receptionCss = [
     "@layer properties, theme, base, components, utilities;",
@@ -111,7 +111,7 @@ const views: View[] = [
   { width: 390, height: 844, touch: true, name: "390" },
 ];
 const page = (address: string, theme: "light" | "dark") =>
-  `<!doctype html><html lang="de" class="${theme}"><head><meta charset="utf-8"><title>Auftrag annehmen</title><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler-icons.css"><style>${receptionCss}</style></head><body class="k2b-ui k2-ui app-accent-scope" style="${appAccent}">${reception(address)}<script type="module" src="${harness.entry}"></script></body></html>`;
+  `<!doctype html><html lang="de" class="${theme}"><head><meta charset="utf-8"><title>Auftrag annehmen</title><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler-icons.css"><style>${receptionCss}</style></head><body class="k2b-ui k2-ui app-accent-scope" style="${appAccent}">${reception(address)}<script type="module" src="${harness.entry}"></script></body></html>`;
 
 let submitAnswer: { status: number; json: unknown } = { status: 200, json: {} };
 /** Holds the answer to a send, so the sending state can be looked at. */
@@ -126,7 +126,7 @@ const serve = async (route: Route, theme: "light" | "dark") => {
   if (script !== undefined) return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: script });
   if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
   if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
-  if (url.pathname === "/plex.css") return route.fulfill({ contentType: "text/css", body: plex.css });
+  if (url.pathname === "/onest.css") return route.fulfill({ contentType: "text/css", body: plex.css });
   if (url.pathname.startsWith("/fonts/")) return route.fulfill({ path: join(plex.dir, url.pathname.slice("/fonts/".length)) });
   if (url.pathname === "/api/grids/forms/public/frm_test/submit" && route.request().method() === "POST") {
     submissions.push(route.request().postDataJSON());
