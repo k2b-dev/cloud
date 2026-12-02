@@ -56,7 +56,10 @@ for (const width of [1440, 390])
         await settled(page);
         if (shots) await page.screenshot({ path: resolve(shots, `${kind}-failed-light-${width}.png`) });
         if (kind === "document-markdown") {
-          const recovery = page.locator('[data-k2-part="Notice"]').getByRole("button", { name: "Dokument wählen" });
+          const stripPicker = page.locator('[data-k2-part="Notice"]').getByRole("button", { name: "Dokument wählen" });
+          expect(await stripPicker.count()).toBe(width < 768 ? 0 : 1);
+          if (width < 768) expect(await page.getByRole("button", { name: "Dokument wählen" }).count()).toBe(1);
+          const recovery = width < 768 ? page.getByRole("button", { name: "Dokument wählen" }) : stripPicker;
           await recovery.waitFor();
           await page.unroute("**/tools/api/**");
           await page.route("**/tools/api/documents/markdown", (route) =>

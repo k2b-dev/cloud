@@ -115,6 +115,7 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
   const [selectedFilename, setSelectedFilename] = createSignal(props.initialResult?.filename ?? "");
   const [result, setResult] = createSignal<DocumentMarkdownResult | null>(props.initialResult ?? null);
   const [error, setError] = createSignal(props.initialError ?? "");
+  const [phone, setPhone] = createSignal(false);
   const busy = () => conversion.loading();
   // a drop that is not converted says so: one while another runs, or the others of several at once
   const [refusal, setRefusal] = createSignal<{ title: string; text: string } | null>(null);
@@ -163,6 +164,11 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
   // k2b-ui gap: v2 has no file drop target; the page takes a dropped document itself and the status row says so.
   const [dragging, setDragging] = createSignal(false);
   onMount(() => {
+    const desktop = matchMedia("(min-width: 768px)");
+    const updatePhone = () => setPhone(!desktop.matches);
+    updatePhone();
+    desktop.addEventListener("change", updatePhone);
+    onCleanup(() => desktop.removeEventListener("change", updatePhone));
     let depth = 0;
     const carriesFiles = (event: DragEvent) => Boolean(event.dataTransfer?.types.includes("Files"));
     const enter = (event: DragEvent) => {
@@ -242,7 +248,7 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
             <Notice
               tone="bad"
               title={t().conversionFailedTitle}
-              actions={[{ label: t().chooseDocument, icon: "file-upload", onClick: choose }]}
+              actions={phone() ? undefined : [{ label: t().chooseDocument, icon: "file-upload", onClick: choose }]}
             >
               {message()}
             </Notice>
