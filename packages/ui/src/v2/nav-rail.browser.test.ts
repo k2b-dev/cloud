@@ -113,6 +113,12 @@ test("the rail: 44 px cells in a column of 56 px, the app's mark, then the main 
   });
 });
 
+test("a hint changes nothing of its symbol but the browser's own title: a link stays a link", async () => {
+  await withPage(async (page) => {
+    expect(await page.getByRole("link", { name: /^Kunden/ }).getAttribute("type")).toBeNull();
+  });
+});
+
 test("a count is a mark of 6 px, not a number; it stays in the symbol's name, and a state stands in its place", async () => {
   await withPage(async (page) => {
     const messages = page.getByRole("link", { name: /^Nachrichten\s*7$/ });
@@ -154,7 +160,7 @@ test("a symbol shows its name and count beside it, under the pointer and with th
     await page.locator('.k2-nav-primary > .k2-btn[title="Im Auftrag suchen"]').waitFor({ state: "attached" });
     await messages.hover();
     await settled(page);
-    expect(await hint(page).isVisible()).toBe(false);
+    await hint(page).waitFor({ state: "hidden" });
   });
 });
 

@@ -88,7 +88,7 @@ afterAll(async () => {
 /**
  * The Workspace's markup without what no one sees: made ids and what names them, hydration keys, the order of classes
  * and attributes, its own style rule, and what comes once the page is live (the most its grip may take, the grip's
- * place, the live parts' host, a symbol's own title).
+ * place, the live parts' host, a symbol's own title and its hint's slot).
  */
 const markup = (tab: Tab) =>
   tab.evaluate(() => {
@@ -99,7 +99,7 @@ const markup = (tab: Tab) =>
       if (!(node instanceof HTMLElement) || node.localName === "style" || node.dataset.k2WsLive !== undefined) return "";
       const attributes = [...node.attributes]
         // a symbol of the rail names itself in a hint once the page is live, in place of the browser's own
-        .filter(({ name }) => !unseen.test(name) && !(name === "title" && node.matches(".k2-ws-side .k2-btn")))
+        .filter(({ name }) => !unseen.test(name) && !(/^(title|data-slot)$/.test(name) && node.matches(".k2-ws-side :is(.k2-btn, .k2-ni)")))
         .map(({ name, value }) => {
           if (name === "class") return `class=${value.split(/\s+/).filter(Boolean).sort().join(" ")}`;
           if (name !== "style") return `${name}=${value}`;
