@@ -135,6 +135,13 @@ permission, and actions still require their normal CLI confirmation.
 
 ## Upgrade note
 
+After updating the Assistant CLI module, restart your editors. Terminal and
+editor sessions now share local execution claims and undelivered results in
+the OS user's state folder. Keep that folder when recovering a chat. An older
+`cld` process running alongside the new version does not use these claims and
+can still repeat a local call. See [Assistant in editors](/en/docs/ai/editors#continue-a-session)
+for recovery limits and unknown outcomes.
+
 Update Core, OAuth, Gateway Ops and the affected applications together, then
 update the installed CLI modules with `cld plugins update --all`. Existing
 normal logins retain their scopes and gain the corrected administrator read
