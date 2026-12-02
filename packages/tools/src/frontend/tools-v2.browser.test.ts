@@ -751,7 +751,11 @@ test("the event's start opens a calendar with its time", async () => {
 
 // ── Webhook tester: the main paths on the invented fixture ──
 
-const webhooks = (page: Page, address: string) => page.goto(new URL(address, server.url).href);
+const webhooks = (page: Page, address: string) => {
+  // below the test's own limit, so a step that hangs names itself in the log
+  page.setDefaultTimeout(10_000);
+  return page.goto(new URL(address, server.url).href);
+};
 // the head of the requests: their count and the statement of what matters now
 const status = (page: Page) => page.locator('[data-slot="statement"]').first().textContent();
 // the open request: its pane beside the list, named by what the request is about

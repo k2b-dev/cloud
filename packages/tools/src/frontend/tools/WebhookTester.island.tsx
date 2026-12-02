@@ -123,7 +123,7 @@ const SearchInput = (props: { t: WebhookMessages; value: string; onSearch: (text
 
 /**
  * The webhook tester on v2. Received: the person's endpoints with their addresses, then every request that came in;
- * Send: a request to any public address, then what was sent. Both lists filter by the address (FilterBar), open a
+ * Send: a request to any public address, then what was sent. Both lists filter by the address, open a
  * request beside the list, and start with the rows the server loaded.
  */
 export default function WebhookTester(props: { data: WebhookTesterData }) {
