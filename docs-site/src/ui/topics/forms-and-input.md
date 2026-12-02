@@ -34,6 +34,12 @@ The sign-in settings of an app: a field that goes back to its default through th
 
 <Example recipe="settings" height="760" />
 
+## Rows of several fields
+
+The positions of an offer: each row is one box in field height, quiet vertical lines part its fields, and space parts the rows. A state (filled by AI, missing, wrong, locked) stands on its cell; a long text makes its cell grow. Tab goes from cell to cell, Enter in the last cell of the last row adds a row, and Alt+Up or Alt+Down moves a row. The editor follows the width of its column. Use it for two or more fields per row that people add and move; one value per row is a `Field`, and data to read is a `Table`. Until v2 has this part, the recipe draws it in a `Canvas` with the real `Input` and `Select`.
+
+<Example recipe="row-box" height="480" default="Positions" />
+
 ## Errors, conflicts and saving
 
 - **At the field:** a server error or "Pflichtfeld." goes into the `error` of its field. It replaces the hint and marks the control.
@@ -98,7 +104,9 @@ Compact buttons keep their 28 px size. Text-entry fields in bars and filter edit
 
 A text field of one line or several (`multiline`), a number, an address or a search. A field of several lines shows `rows` lines at least (3 by default) and grows with its words up to ten lines, then it scrolls. `autofocus` gives the focus to the one field a page is for, such as the code on a page of its own: the server's markup carries it, and a field rendered anew in the browser takes the focus itself without scrolling, unless the person already put it elsewhere. Never in a dialog or beside other content.
 
-Use `align="end"` for an amount with tabular figures at the end of the field, and `end="€"` for a quiet unit beside it; ordinary inputs keep their usual alignment.
+Use `align="end"` for an amount with tabular figures at the end of the field, and `end="€"` for a quiet unit beside it; a unit or symbol at the end keeps the field's own room there, a button reaches into it; ordinary inputs keep their usual alignment.
+
+Fields and choices in a `<fieldset disabled>` look disabled like fields that are `disabled` themselves. Use it while a whole form is locked, not for a short save: there `busy` on the button is enough.
 
 <Props of="Input" />
 

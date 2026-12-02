@@ -28,6 +28,14 @@ const { StatusRow } = await import("./components");
 const { Reactions } = await import("./reactions");
 const { checkReactionMessages } = await import("./reaction-messages");
 const { Demo: FieldOverflowDemo, MarkedLabel, longLabel } = await import("../../test/v2-field-overflow.demo");
+const { Demo: PhoneNavDemo } = await import("../../test/v2-phone-nav.demo");
+
+test("standalone Workspace sends its sidebar room and phone trigger without a Cloud shell", () => {
+  const markup = renderToString(() => createComponent(PhoneNavDemo, {}));
+  expect(markup).toMatch(/data-k2-room="[1-9]\d*"/);
+  expect(markup).toContain("k2-ws-toggle");
+  expect(markup).not.toContain("data-k2-host-navigation");
+});
 
 test("busy actions send their state, original name and spinner without native disabling", () => {
   const action = { label: "Try again", icon: "refresh", busy: true, onClick: () => undefined };
@@ -117,6 +125,27 @@ test("a current cell sends its state, link and zero count before JavaScript", ()
   const other = renderToString(() => createComponent(Cells.Cell, { icon: "check", label: "Paid", value: 12, current: false }));
   expect(other).not.toContain("aria-current");
   expect(other).not.toContain("data-current");
+});
+
+test("unavailable row selections have distinct descriptions before JavaScript", () => {
+  const reason = "Already part of payment run 1042";
+  const markup = renderToString(() => [
+    createComponent(Row, { lines: ["Invoice 1042"], select: { selected: false, unavailable: reason, onChange: () => {} } }),
+    createComponent(Table<{ id: string }>, {
+      rows: [{ id: "1042" }],
+      rowKey: (row) => row.id,
+      columns: [{ title: "Invoice", cell: (row) => row.id }],
+      select: { selected: [], onChange: () => {}, all: "All invoices", row: (row) => row.id, unavailable: () => reason },
+    }),
+  ]);
+  const ids = [...markup.matchAll(/aria-describedby="([^"]+)"/g)].map((match) => match[1]);
+  expect(ids).toHaveLength(2);
+  expect(new Set(ids).size).toBe(2);
+  // Both row boxes keep the focus for their reason; select-all has nothing to choose or clear.
+  expect(markup.match(/ aria-disabled="true"/g)).toHaveLength(2);
+  expect(markup.match(/ disabled/g)).toHaveLength(1);
+  for (const id of ids) expect(markup).toContain(`id="${id}">${reason}</span>`);
+  expect(markup.match(/title="Already part of payment run 1042"/g)).toHaveLength(2);
 });
 
 test("a real mutation result binds without a cast and renders loading on the server", async () => {

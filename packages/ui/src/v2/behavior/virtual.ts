@@ -113,6 +113,8 @@ export type VirtualOptions = {
 /** Solid adapter for ui-sdk's one virtualizer; adds restoration, sticky heads and fixed-distance paging. */
 export const useVirtualRows = (options: {
   count: () => number;
+  /** Stable item identity lets a focused row move without losing its retained place outside the window. */
+  key?: (index: number) => unknown;
   height: (index: number) => number;
   /** A persistent continuation row follows the recycled data, with its own estimate in the same engine. */
   endHeight?: () => number;
@@ -132,7 +134,16 @@ export const useVirtualRows = (options: {
   const [mounted, setMounted] = createSignal(false);
   const [visible, setVisible] = createSignal(false);
   const [view, setView] = createSignal({ top: 0, height: 0 });
-  const [focus, setFocus] = createSignal<number>();
+  const [focus, setFocus] = createSignal<{ index: number; key: unknown }>();
+  const positions = createMemo(() => {
+    const keys = new Map<unknown, number>();
+    if (options.key) for (let index = 0; index < options.count(); index++) keys.set(options.key(index), index);
+    return keys;
+  });
+  const focusIndex = createMemo(() => {
+    const active = focus();
+    return active ? (options.key ? positions().get(active.key) : active.index) : undefined;
+  });
   const [snapshot, setSnapshot] = createSignal<VirtualItem[]>([]);
   const [restore, setRestore] = createSignal<{ offset: number; count: number }>();
   const enabled = () => options.enabled?.() !== false;
@@ -200,11 +211,14 @@ export const useVirtualRows = (options: {
     if (!enabled() || !mounted()) return Array.from({ length: options.count() }, (_, index) => index);
     // A shrinking query/tree updates its rows before the SDK refresh effect. Never expose stale tail indices.
     const count = options.count();
-    return visible()
-      ? snapshot()
-          .filter((item) => item.index < count)
-          .map((item) => item.index)
-      : [];
+    if (!visible()) return [];
+    const indices = snapshot()
+      .filter((item) => item.index < count)
+      .map((item) => item.index);
+    // Keep the new position synchronously, before the SDK refresh effect replaces the previous snapshot.
+    const focused = focusIndex();
+    if (focused !== undefined && focused < count && !indices.includes(focused)) indices.push(focused);
+    return indices.sort((a, b) => a - b);
   });
   const gaps = createMemo(() => {
     const result = new Map<number, number>();
@@ -277,7 +291,7 @@ export const useVirtualRows = (options: {
             get scrollMargin() {
               return origin;
             },
-            keep: () => [focus(), sticky()].filter((index): index is number => index !== undefined),
+            keep: () => [focusIndex(), sticky()].filter((index): index is number => index !== undefined),
           })
         : undefined;
       let disconnect: (() => void) | undefined;
@@ -286,8 +300,7 @@ export const useVirtualRows = (options: {
         if (target === window) scroller?.dispatchEvent(new Event("scroll"));
         schedule();
       };
-      const connect = () => {
-        const next = chooseScroller();
+      const connect = (next: HTMLElement) => {
         if (next === scroller) return;
         disconnect?.();
         target?.removeEventListener("scroll", onScroll);
@@ -298,8 +311,7 @@ export const useVirtualRows = (options: {
         target.addEventListener("scroll", onScroll, { passive: true });
         target.addEventListener("scrollend", save);
       };
-      const measure = () => {
-        connect();
+      const place = () => {
         const shown = root.getClientRects().length > 0;
         setVisible(shown);
         if (!shown || !scroller) return;
@@ -310,6 +322,10 @@ export const useVirtualRows = (options: {
           (scroller === document.documentElement ? 0 : scroller.getBoundingClientRect().top);
         core?.refresh();
         read();
+      };
+      const measure = () => {
+        connect(chooseScroller());
+        place();
       };
       const key = options.restoreKey?.();
       if (key) {
@@ -339,16 +355,31 @@ export const useVirtualRows = (options: {
       window.addEventListener("pagehide", save);
       window.addEventListener("resize", measure);
       document.addEventListener("click", save, true);
-      const observer = new ResizeObserver(measure);
+      // Connecting observes the new scroller. Begun inside a delivery, a scroller above the delivered boxes stays
+      // undelivered ("ResizeObserver loop completed with undelivered notifications"), so it waits for the next frame.
+      // Until then the window, the saved offset and a pending restore stay as they are: nothing reads the old scroller.
+      let reconnect = 0;
+      const observer = new ResizeObserver(() => {
+        if (chooseScroller() === scroller) return place();
+        cancelAnimationFrame(reconnect);
+        reconnect = requestAnimationFrame(measure);
+      });
       // Observe ancestors too: opening a contextual panel can change the owning scrollport without changing row height.
       for (let element: HTMLElement | null = root; element; element = element.parentElement) observer.observe(element);
       const focusIn = (event: FocusEvent) => {
         if (!(event.target instanceof Element)) return;
         const row = event.target.closest<HTMLElement>("[data-virtual-index]");
-        if (row && root.contains(row)) setFocus(Number(row.dataset.virtualIndex));
+        if (row && root.contains(row)) {
+          const index = Number(row.dataset.virtualIndex);
+          setFocus({ index, key: options.key?.(index) });
+        }
       };
       const focusOut = (event: FocusEvent) => {
-        if (!recycling && !(event.relatedTarget instanceof Node && root.contains(event.relatedTarget))) setFocus(undefined);
+        if (recycling || (event.relatedTarget instanceof Node && root.contains(event.relatedTarget))) return;
+        // A keyed move can blur a still-mounted control. Let its owner restore it before dropping the focus pin.
+        queueMicrotask(() => {
+          if (!root.contains(document.activeElement)) setFocus(undefined);
+        });
       };
       root.addEventListener("focusin", focusIn);
       root.addEventListener("focusout", focusOut);
@@ -360,6 +391,7 @@ export const useVirtualRows = (options: {
         setVisible(false);
         save();
         if (frame) cancelAnimationFrame(frame);
+        cancelAnimationFrame(reconnect);
         observer.disconnect();
         disconnect?.();
         stop?.();
@@ -386,7 +418,7 @@ export const useVirtualRows = (options: {
     });
   });
   createEffect(() => {
-    focus();
+    focusIndex();
     sticky();
     if (mounted()) untrack(sync);
   });

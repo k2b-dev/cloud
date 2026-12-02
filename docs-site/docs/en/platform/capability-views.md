@@ -5,7 +5,7 @@ section: Platform services
 order: 553
 description: Show a capability result, an approval's details, and a search preview with the same declarative blocks.
 tags: [capabilities, views, blocks, approvals, search]
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 
 # Capability views
@@ -28,6 +28,7 @@ sees it.
 | Result of a Query or Action | `CapabilityResult.view` | The origin line "App · Title", **Open large**, and the data toggle |
 | Approval of an Action | `review.view` of the Action's review | Head, sentence, reason, expiry, answers, and outcome line ([Approvals](#approvals)) |
 | Preview of a search hit | The `view` of the result of the Type's `reader` | App, title, and **Open in App** ([Search previews](#search-previews)) |
+| Dashboard widget | The `view` of a Query declaring `widget` | Tile title, size, settings and local loading or failure states ([Dashboard widgets](/en/docs/platform/dashboard-widgets)) |
 
 There is no third contract field. The search preview calls the reader of the
 active hit, so the reader's permission check applies.
@@ -90,16 +91,16 @@ locale.
 
 ## Blocks by place
 
-| Block | Result | Approval | Search preview |
-| --- | --- | --- | --- |
-| `Section`, `Text`, `Heading`, `Notice` | yes | yes | yes |
-| `Stats`, `Table`, `Detail`, `Chart` | yes | yes | yes |
-| `Cards`, `Image`, `Explorer` | yes | yes | yes |
-| `Timeline`, `List`, `Figure`, `Ticks`, `Status`, `Links` (view level 2) | yes | no | yes |
-| `Link` | Cloud paths of the app, resource links, `https:` | Cloud paths | Cloud paths |
-| `Form` | yes | no | yes |
-| `Choice` | yes | no | no |
-| `Draft` | no | yes | no |
+| Block | Result | Approval | Search preview | Widget |
+| --- | --- | --- | --- | --- |
+| `Section`, `Text`, `Heading`, `Notice` | yes | yes | yes | yes |
+| `Stats`, `Table`, `Detail`, `Chart` | yes | yes | yes | yes |
+| `Cards`, `Image`, `Explorer` | yes | yes | yes | yes, no `Cards.choose` |
+| `Timeline`, `List`, `Figure`, `Ticks`, `Status`, `Links` (view level 2) | yes | no | yes | yes |
+| `Link` | Cloud paths of the app, resource links, `https:` | Cloud paths | Cloud paths | same as Result |
+| `Form` | yes | no | yes | contract only |
+| `Choice` | yes | no | no | no |
+| `Draft` | no | yes | no | no |
 
 New and changed blocks:
 
@@ -185,7 +186,7 @@ level existed; level 2 adds `Timeline`, `List`, `Figure`, `Ticks`, `Status` and
 - **An app declares nothing.** It returns the blocks it wants; the `@k2b/cloud`
   it is built with knows each kind's level.
 - **The caller names its level** in the `x-cloud-view-level` header: Core for
-  what it draws itself (Gustav, choices, MCP, search previews), the capability
+  what it draws itself (Gustav, choices, MCP, search previews, dashboard tiles), the capability
   client for a page. Core never asks for more than it knows, and passes on the
   level of any other caller.
 - **A caller of a lower level gets text.** The app sends a newer block as a
@@ -245,6 +246,19 @@ its `cause` lists each rule with its place, such as
 `{ path: ["views", 0, "y"], message: "Unknown column id; …" }`.
 
 ## Limits
+
+Dashboard views use the `widget` place. Its tile budget overrides the general
+node, row, column and form field limits below:
+
+| Widget size | Nodes | Total Table rows, Cards items and List items | Table columns | Form fields |
+| --- | --- | --- | --- | --- |
+| `small` | 6 | 3 | 2 | 2 |
+| `medium` | 8 | 3 | 4 | 3 |
+| `large` | 16 | 8 | 6 | 6 |
+
+A widget may declare one view Form; submission follows in a later release.
+Choice, Draft, Button, page Forms and `Cards.choose` are forbidden. Links use
+the result place's rules. A limit violation throws `blocks_limit`.
 
 | Limit | Value |
 | --- | --- |
@@ -465,5 +479,5 @@ messages.
   the view as text.
 
 `bindView`, `validateBlocks`, `checkFormValues`, `formInput`, `blocksText`, `blocksSummary`, `untitledBlockReferences`, and `nameBlockReferences` come from
-`@k2b/cloud/blocks`; the renderer `BlockTree` comes from
-`@k2b/cloud/blocks/ui`.
+`@k2b/cloud/blocks`; the renderers `BlockTree` and, for a
+dashboard tile, `WidgetBlockTree` come from `@k2b/cloud/blocks/ui`.

@@ -124,27 +124,85 @@ export function connectWaitingQuestions(
       },
     ),
   );
+  /** The first new row, or a place to go on from when the pressed button is gone, so a press never drops the focus. */
+  const placeFocus = (pressed: Element | null, place: Element | null, added: ReadonlySet<string>) => {
+    // On the body the focus fell, with the button that rendering removed; or the person went there (`watchLeaving`).
+    if (document.activeElement !== pressed && document.activeElement !== document.body) return;
+    // The v2 view gives no element: its Pane and Row take no ref, so the page is searched.
+    const root = state.element() ?? document.body;
+    const entries = [...(root.querySelectorAll<HTMLElement>("[data-waiting-question]") ?? [])];
+    const focusEntry = (entry: HTMLElement) => {
+      // The v1 view marks the row itself, the v2 view the title in its `Row`.
+      const row = entry.closest<HTMLElement>('[data-k2-part="Row"]') ?? entry;
+      (row.querySelector<HTMLElement>("button, a[href]") ?? row).focus();
+    };
+    const entry = entries.find((element) => added.has(element.dataset.waitingQuestion ?? ""));
+    if (entry) return focusEntry(entry);
+    if (pressed?.isConnected) return;
+    const retry = paging().failed ? [...(place?.querySelectorAll<HTMLElement>('[data-k2-part="Failed"] button') ?? [])].at(-1) : undefined;
+    if (retry) return retry.focus();
+    const last = entries.at(-1);
+    if (last) return focusEntry(last);
+    // Only approvals, or nothing, is left: a card takes the focus itself, never one of its answers, or the page does.
+    const card = [...(place?.querySelectorAll<HTMLElement>(".cloud-approval [data-approval-frame]") ?? [])].at(-1);
+    card?.focus();
+    // A card whose answers are not armed yet is inert and takes no focus.
+    if (card && document.activeElement === card) return;
+    if (place instanceof HTMLElement) {
+      place.tabIndex = -1;
+      place.focus({ preventScroll: true });
+    }
+  };
+  /** Whether the person goes elsewhere while a read runs: a press or a key outside the button, or Tab. */
+  const watchLeaving = (pressed: Element | null) => {
+    const watch = new AbortController();
+    let left = false;
+    const note = (event: Event) => {
+      if (
+        (event instanceof KeyboardEvent && event.key === "Tab") ||
+        !(event.target instanceof Node && pressed !== document.body && pressed?.contains(event.target))
+      )
+        left = true;
+    };
+    for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, note, { capture: true, signal: watch.signal });
+    return () => {
+      watch.abort();
+      return left;
+    };
+  };
   const loadMore = async () => {
-    if (refresh) return refreshPages();
+    const pressed = document.activeElement;
+    const place = pressed?.closest('[data-k2-part="Pane"]') ?? null;
+    const stopWatching = watchLeaving(pressed);
+    let added: ReadonlySet<string> | undefined;
+    let left = true;
+    try {
+      added = await readMore();
+    } finally {
+      left = stopWatching();
+    }
+    if (!left && added) placeFocus(pressed, place, added);
+  };
+  /** Reads on and answers with the new rows; undefined when a later change of the page took over. */
+  const readMore = async (): Promise<ReadonlySet<string> | undefined> => {
+    if (refresh) {
+      await refreshPages();
+      return new Set();
+    }
     const current = paging();
     const first = props.questionsPage?.();
     if (!current.cursor || !first) return;
     const signal = pageController.signal;
-    const focused = document.activeElement;
     try {
       const next = await readPages(first, current, signal);
       if (!next || signal.aborted) return;
       const known = new Set([...props.questions(), ...current.items, ...(automations() ?? [])].map((item) => item.id));
-      const added = new Set(next.items.filter((item) => item.kind !== "approval" && !known.has(item.id)).map((item) => item.id));
       setPaging(next);
-      if (document.activeElement === focused || document.activeElement === document.body) {
-        const row = [...(state.element()?.querySelectorAll<HTMLElement>("[data-waiting-question]") ?? [])].find((element) =>
-          added.has(element.dataset.waitingQuestion ?? ""),
-        );
-        (row?.querySelector<HTMLElement>("button, a[href]") ?? row)?.focus();
-      }
+      return new Set(next.items.filter((item) => item.kind !== "approval" && !known.has(item.id)).map((item) => item.id));
     } catch {
-      if (!signal.aborted) setPaging({ ...current, loading: false, failed: true });
+      if (signal.aborted) return;
+      setPaging({ ...current, loading: false, failed: true });
+      return new Set();
     }
   };
   const loadApprovals = async () => {
