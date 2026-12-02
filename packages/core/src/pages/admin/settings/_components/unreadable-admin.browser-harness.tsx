@@ -20,7 +20,7 @@ render(
     <LocaleProvider locale={locale}>
       {surface === "linux" && (
         // Linux identities are a v2 screen: the v2 scope around it, as AdminLayout ui="v2" puts it on the main area.
-        <main class="k2-ui">
+        <main class="k2-ui" data-k2-host-navigation="">
           <LinuxScreen
             nav={adminNavFixture("/admin/signin")}
             linux={{ initial: views.linux, state: linuxQuery(locale).parse("").state, after: null }}
@@ -36,7 +36,7 @@ render(
         )}
         {surface === "logs" && (
           // The log retention stands in the v2 screen of operations settings, beside the health check; its head saves.
-          <div class="k2-ui">
+          <div class="k2-ui" data-k2-host-navigation="">
             <SettingsFormScreen
               nav={adminNavFixture("/admin/observability/settings/general")}
               values={{ schedule: "*/5 * * * *", targets: [], logs: views.logs.retentionDays, events: 14, rollups: 90 }}
