@@ -211,6 +211,17 @@ describe("Files administration on UI v2", () => {
     await settle();
     buttonNamed(lastDialog(dom), "Revoke")!.click();
     await settle();
+    const detail = dom.root.querySelector(".fa-det")!;
+    const closeButton = detail.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!;
+    closeButton.focus();
+    setData({ ...data(), shares: { ...initial.shares, items: initial.shares.items.map((share) => ({ ...share })) } });
+    await settle();
+    expect(dom.root.querySelector(".fa-det")).toBe(detail);
+    expect(dom.document.activeElement).toBe(closeButton);
+    expect(buttonNamed(detail, "Revoke link")!.getAttribute("aria-busy")).toBe("true");
+    setData({ ...data(), location: { ...initial.location, open: shares[1]!.id } });
+    await settle();
+    expect(buttonNamed(dom.root.querySelector(".fa-det")!, "Revoke link")!.getAttribute("aria-busy")).not.toBe("true");
     requests[0]!.resolve(Response.json({ code: "unavailable", message: "Offline" }, { status: 503 }));
     await settle();
     setData({ ...initial, location: { ...initial.location, open: undefined } });
@@ -544,6 +555,43 @@ describe("Files administration on UI v2", () => {
     close();
     await flush();
     expect(requests[1]!.signal.aborted).toBe(true);
+  });
+
+  test.each([false, true])("closing versions before a successful delete or its retry never waits for a paused read (%s)", async (retry) => {
+    const { dom, close, open } = await versions();
+    const version = { id: "version-a", created: "2026-09-19T12:00:00Z", size: 42, pinned: false, comment: "A", author: "Alice" };
+    requests[0]!.resolve(Response.json([version]));
+    await settle();
+    const dialog = lastDialog(dom);
+    dialog.querySelector<HTMLButtonElement>('button[aria-label^="Delete the version of"]')!.click();
+    await settle();
+    const input = dialog.querySelector<HTMLInputElement>("input")!;
+    input.value = "home/alice/report.txt";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    buttonNamed(dialog, "Delete for good")!.click();
+    await settle();
+    if (retry) {
+      requests[1]!.resolve(Response.json({ code: "unavailable", message: "Deletion offline" }, { status: 503 }));
+      await settle();
+    }
+    close();
+    await settle();
+    if (retry) {
+      buttonNamed(dom.document, "Try again")!.click();
+      await settle();
+      expect(requests[2]!.input).toEqual(requests[1]!.input);
+    }
+    requests.at(-1)!.resolve(Response.json({ deleted: true }));
+    await settle();
+    expect(buttonNamed(dom.document, "Try again")).toBeUndefined();
+    expect(requests.map((request) => request.kind)).toEqual(
+      retry ? ["versions", "delete-version", "delete-version"] : ["versions", "delete-version"],
+    );
+    open(report);
+    await settle();
+    requests.at(-1)!.resolve(Response.json([version]));
+    await settle();
+    expect(lastDialog(dom).querySelector<HTMLButtonElement>('button[aria-label^="Delete the version of"]')!.disabled).toBe(false);
   });
 
   test("a saved version deletion keeps rows mounted during its quiet refresh and reports a failed refresh", async () => {

@@ -150,4 +150,37 @@ describe("machine mutation retries keep their original intent", () => {
     await Promise.all(running);
     await settle();
   });
+
+  test.each(["grant", "create"])("a failed %s stays retryable when another change is running", async (kind) => {
+    const { dom, machines, setCreating } = await mount();
+    if (kind === "grant") machines.startGrant();
+    else setCreating(true);
+    await settle();
+    const picker = kind === "grant" ? pickers.find((entry) => entry.target?.id === "A")! : pickers.find((entry) => !entry.target)!;
+    const dialog = () => [...dom.document.querySelectorAll<HTMLElement>('[role="dialog"]')].at(-1)!;
+    const submit = () => button(dialog(), kind === "grant" ? "Grant access" : "Create storage");
+    picker.onChange([picked("principal-a")]);
+    await settle();
+    submit().click();
+    await settle();
+    const agreed = calls[0]!.input;
+    calls[0]!.resolve(Response.json({ code: "unavailable", message: "Offline" }, { status: 503 }));
+    await settle();
+    picker.onChange([picked("principal-b")]);
+    await settle();
+    submit().click();
+    await settle();
+    button(dom.document, "Try again").click();
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(button(dom.document, "Try again")).toBeDefined();
+    calls[1]!.resolve(Response.json({}));
+    await settle();
+    button(dom.document, "Try again").click();
+    await settle();
+    expect(calls).toHaveLength(3);
+    expect(calls[2]!.input).toEqual(agreed);
+    calls[2]!.resolve(Response.json({}));
+    await settle();
+  });
 });

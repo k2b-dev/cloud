@@ -53,12 +53,18 @@ export default function Versions(props: {
   const path = () => (props.entry ? fullPath(props.browse, props.entry) : "");
   const removal = mutation.create({
     // The confirmation belongs to this invocation, even after another target opens or this dialog closes.
-    onError: (error, _context, run) => toast(error.message, { status: "bad", retry: run.retry }),
+    onError: (error, _context, run) => {
+      const retry = async () => {
+        if ((await run.retry()) === "dropped") toast(error.message, { status: "bad", retry });
+      };
+      toast(error.message, { status: "bad", retry });
+    },
     mutation: async (input: ReturnType<typeof locator> & { id: string; confirmPath: string }, { abortSignal }) => {
       await read(await apiClient.admin.versions.$delete({ json: input }, { init: { signal: abortSignal } }), t().failed);
       if (deleteTarget()?.id === input.id) setDeleteTarget(undefined);
       toast(t().done, { status: "ok" });
-      await versions.refresh();
+      // A closed dialog pauses its query; reopening reads its new source.
+      if (props.entry) await versions.refresh();
     },
   });
   const remove = async (version: FileVersion) => {

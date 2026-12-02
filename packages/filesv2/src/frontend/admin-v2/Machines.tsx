@@ -52,7 +52,12 @@ export const createMachines = (props: {
     | { kind: "grant"; id: string; principal: MachineGrant["principal"]; path: string; permission: Level };
   const change = mutation.create({
     // Dialog values can change after failure; the retry repeats the captured call, not the current form.
-    onError: (error, _context, run) => toast(error.message, { status: "bad", retry: run.retry }),
+    onError: (error, _context, run) => {
+      const retry = async () => {
+        if ((await run.retry()) === "dropped") toast(error.message, { status: "bad", retry });
+      };
+      toast(error.message, { status: "bad", retry });
+    },
     mutation: async (input: Change, { abortSignal }) => {
       const options = { init: { signal: abortSignal } };
       if (input.kind === "create")
