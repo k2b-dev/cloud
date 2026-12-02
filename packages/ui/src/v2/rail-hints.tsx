@@ -3,7 +3,7 @@ import { render } from "solid-js/web";
 import { RAIL_PX } from "./behavior/resize";
 import { useTip } from "./behavior/tip";
 
-// The hints of a sidebar's rail (`Workspace collapsible`). `attachWorkspace` loads this module for such a sidebar only, so
+// The hints of a sidebar's rail (`Workspace collapsible`). `rail-base.ts` loads this module for such a sidebar only, so
 // no other page carries it; without it the symbols show their names as titles.
 
 /** Each symbol of the rail says its name beside it; the name is the symbol's own already, so the hint only shows it. */

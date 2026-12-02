@@ -3,7 +3,7 @@ import { useLocale } from "../intl/locale";
 import type { RailFold, RailLook } from "./columns-context";
 import { countIn, type NavItem } from "./components";
 import { type MenuItem, RailMenu } from "./menu";
-import { keepSidebar } from "./sidebar-mark";
+import { keepSidebar } from "./rail-base";
 import type { Action } from "./types";
 
 /** Where `attachWorkspace` keeps the way to narrow or open a workspace's sidebar (also in attach.tsx). */

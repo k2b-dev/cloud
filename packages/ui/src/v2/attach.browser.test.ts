@@ -881,7 +881,7 @@ test("without the chunk of its hints the rail shows its names as titles, and sti
   const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
   page.setDefaultTimeout(4000);
   const errors = pageErrors(page);
-  const built = await splitBuild("frame", "rail-live.tsx");
+  const built = await splitBuild("frame", "rail-hints.tsx");
   try {
     await page.route("https://k2.test/**", async (route) => {
       const name = new URL(route.request().url()).pathname.slice(1);
