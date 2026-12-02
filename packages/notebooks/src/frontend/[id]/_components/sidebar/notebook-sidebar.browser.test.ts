@@ -1,8 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { appAccentStyle } from "@k2b/cloud/ssr/app-appearance";
-import { appColors } from "@k2b/cloud/ssr/app-color";
-import type { Browser, BrowserContextOptions, Page } from "playwright";
+import type { Browser, BrowserContextOptions, Locator, Page } from "playwright";
 import { launchBrowser, settled } from "../../../../../../ui/test/browser";
 import { compareNoteOrder } from "../../../../lib/note-order";
 import type { SidebarLevel, SidebarNote, SidebarTreeState } from "../../../../lib/sidebar-tree";
@@ -405,7 +403,7 @@ describe("Notebook sidebar homepage in the tree", () => {
   }, 30_000);
 });
 
-describe("One notebook sidebar with quick filters", () => {
+describe("One notebook sidebar with its views", () => {
   const LONG_TAG = "project/garden-renovation-2026";
   const filtered = (): NotebookContext => {
     const base = ctx();
@@ -426,78 +424,17 @@ describe("One notebook sidebar with quick filters", () => {
     api.requests = [];
     return { ...base, sidebarTree: stateOf(tree), favoriteNoteIds: [...api.favoriteNoteIds], tags: [...api.tags] };
   };
-  const rgb = (hex: string) => `rgb(${[1, 3, 5].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16)).join(", ")})`;
-  for (const viewport of [
-    { width: 1440, height: 900 },
-    { width: 390, height: 844 },
-  ]) {
-    test(`pressed sidebar chips use the selected edge and fill in the notebook ink at ${viewport.width}px`, async () => {
-      const page = await open({ viewport, reducedMotion: "reduce" }, filtered());
-      try {
-        await page.clock.setFixedTime(new Date("2026-10-01T12:00:00Z"));
-        await page.evaluate((style) => {
-          const root = document.querySelector<HTMLElement>("#root")!;
-          root.classList.add("app-accent-scope");
-          root.style.cssText += `;${style}`;
-          const old = document.createElement("span");
-          old.id = "old-chip";
-          old.style.cssText = "background:color-mix(in srgb,var(--app-accent) 14%,var(--k2b-surface))";
-          root.append(old);
-        }, appAccentStyle("#eab308")!);
-        // The sidebar remains in the DOM on phones, as the source of the shared phone navigation.
-        await page
-          .locator(".notebook-sidebar-chip")
-          .filter({ hasText: "Favorites" })
-          .evaluate((button) => (button as HTMLButtonElement).click());
-        for (const theme of ["light", "dark"] as const) {
-          await page.evaluate((theme) => {
-            document.documentElement.className = theme;
-          }, theme);
-          await settled(page);
-          const colors = await page.evaluate(() => {
-            const pressed = document.querySelector<HTMLElement>('.notebook-sidebar-chip[aria-pressed="true"]')!;
-            const chip = getComputedStyle(pressed);
-            const old = getComputedStyle(document.querySelector("#old-chip")!);
-            // The selected edge and fill mix the notebook ink in the chip's own scope.
-            const probe = document.createElement("span");
-            pressed.parentElement!.append(probe);
-            const mix = (share: string) => {
-              probe.style.backgroundColor = `color-mix(in srgb, var(--k2b-app-workspace-active) var(${share}), var(--k2b-surface))`;
-              return getComputedStyle(probe).backgroundColor;
-            };
-            const result = {
-              fill: chip.backgroundColor,
-              edge: chip.borderTopColor,
-              edgeWidth: chip.borderTopWidth,
-              shadow: chip.boxShadow,
-              ink: chip.color,
-              oldFill: old.backgroundColor,
-              selectedFill: mix("--k2b-edge-selected-fill"),
-              selectedEdge: mix("--k2b-edge-selected-share"),
-            };
-            probe.remove();
-            return result;
-          });
-          expect(colors.fill, theme).toBe(colors.selectedFill);
-          expect(colors.edge, theme).toBe(colors.selectedEdge);
-          // One 1 px border is the whole edge; no inset beside it, and the focus ring rests transparent.
-          expect(colors.edgeWidth, theme).toBe("1px");
-          expect(colors.shadow, theme).toBe("rgba(0, 0, 0, 0) 0px 0px 0px 3px");
-          expect(colors.ink, theme).toBe(rgb(appColors("#eab308")[theme].ink));
-          expect(colors.fill).not.toBe(colors.oldFill);
-        }
-      } finally {
-        await page.context().close();
-      }
-    }, 30_000);
-  }
-
-  /** Top of the scrolling note area and the height of the chips row: neither may move when a filter changes. */
+  /** Top of the scrolling note area and the box of every view row above the tree: none may move when a filter changes. */
   const frame = (page: Page) =>
     page.evaluate(() => ({
       body: document.querySelector(".k2b-app-workspace__sidebar-body")!.getBoundingClientRect().top,
-      chips: document.querySelector(".notebook-sidebar-chips")!.getBoundingClientRect().height,
+      views: Array.from(document.querySelectorAll(".notebook-sidebar-views .k2b-app-workspace__sidebar-item"), (row) => {
+        const box = row.getBoundingClientRect();
+        return [box.top, box.left, box.width, box.height];
+      }),
     }));
+  /** Whether a view row shows as the chosen one. */
+  const chosen = (row: Locator) => row.evaluate((element) => element.classList.contains("is-active"));
   /** The rows once the filter's list has arrived from the server. */
   const listed = async (page: Page) => {
     await page.waitForFunction(() => !document.querySelector('[role="tree"] [data-k2b-nav-tree-id^="loading:"]'));
@@ -510,7 +447,7 @@ describe("One notebook sidebar with quick filters", () => {
   };
 
   for (const theme of ["light", "dark"] as const) {
-    test(`chips turn the tree into a list newest first and back, and nothing above the list moves (${theme})`, async () => {
+    test(`the view rows turn the tree into a list newest first and back, and nothing above the list moves (${theme})`, async () => {
       const page = await open(desktop, filtered(), "en", theme);
       try {
         const before = await frame(page);
@@ -518,8 +455,8 @@ describe("One notebook sidebar with quick filters", () => {
         await settled(page);
         const idle = await favorites.evaluate((element) => getComputedStyle(element).backgroundColor);
         await favorites.click();
-        expect(await favorites.getAttribute("aria-pressed")).toBe("true");
-        // The chip fades its fill in; a read during the fade sees the idle fill.
+        expect(await chosen(favorites)).toBe(true);
+        // The row fades its fill in; a read during the fade sees the idle fill.
         await settled(page);
         expect(await favorites.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe(idle);
         expect((await listed(page)).map((row) => row.id)).toEqual(["Reels1", "Exam01"]);
@@ -530,10 +467,10 @@ describe("One notebook sidebar with quick filters", () => {
 
         await page.getByRole("button", { name: "Tags" }).click();
         await page.getByRole("menuitemradio", { name: new RegExp(LONG_TAG) }).click();
-        expect(await page.getByRole("button", { name: `Tags: ${LONG_TAG}` }).getAttribute("aria-current")).toBe("true");
-        expect(await favorites.getAttribute("aria-pressed")).toBe("false");
+        expect(await chosen(page.getByRole("button", { name: `Tags: ${LONG_TAG}` }))).toBe(true);
+        expect(await chosen(favorites)).toBe(false);
         expect((await listed(page)).map((row) => row.id)).toEqual(["Lang01", "Exam01"]);
-        // A long tag in the chip neither wraps the row nor moves the list.
+        // A long tag in its row neither wraps the row nor moves another row or the list.
         expect(await frame(page)).toEqual(before);
 
         await page.getByRole("button", { name: "Clear filter" }).click();

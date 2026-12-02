@@ -19,6 +19,7 @@ import { buildVisibleMailFolderTree, excludeMailFolderTreeRoles, flattenMailFold
 import { mailboxHealthPresentation, mailboxOverviewSubtitle } from "./mail-health-presentation";
 import { createMailboxManagement } from "./mail-mailbox-management";
 import { type MailboxPreferences, orderMailboxes } from "./mail-mailbox-preferences";
+import { mailSearchFilters } from "./mail-search-scope";
 import { mailSidebarMessages } from "./mail-sidebar-messages";
 
 /** A mailbox as the sidebar lists it. */
@@ -152,6 +153,24 @@ export default function MailSidebar(
         previous?.mailboxId === next?.mailboxId && previous?.mailboxName === next?.mailboxName && previous?.canCompose === next?.canCompose,
     },
   );
+  // The mailboxes the search offers beside the open one; only a change of the list itself registers the command anew.
+  const searchFilters = createMemo(
+    () => {
+      const open = commandMailbox();
+      return open
+        ? mailSearchFilters(
+            visibleMailboxes().map((mailbox) => ({ id: mailbox.id, name: mailboxName(mailbox) })),
+            open,
+          )
+        : [];
+    },
+    [],
+    {
+      equals: (previous, next) =>
+        previous.length === next.length &&
+        previous.every((chip, index) => chip.ref.id === next[index]?.ref.id && chip.label === next[index]?.label),
+    },
+  );
   createEffect(() => {
     const open = commandMailbox();
     if (!open) return;
@@ -164,7 +183,16 @@ export default function MailSidebar(
         icon: "ti ti-search",
         shortcut: "mod+shift+k",
         action: {
-          search: { scope: { ref: { type: "mail.mailbox", id: open.mailboxId }, label: open.mailboxName, icon: "ti ti-inbox" } },
+          search: {
+            // all of Mail, its mailboxes as chips that filter the rows by where they live (approved mockup)
+            scope: {
+              appId: "mail",
+              label: "Mail",
+              icon: "ti ti-mail",
+              filters: searchFilters(),
+              filtersLabel: messages().mailbox,
+            },
+          },
         },
       }),
     );

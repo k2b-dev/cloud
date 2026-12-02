@@ -12,7 +12,9 @@
   },
   "scripts": {
     "typecheck": "tsc --checkers 2 -p tsconfig.json --noEmit --pretty false",
-    "test": "bun test --path-ignore-patterns '**/*.behavior.test.*'"
+    "test": "bun test --path-ignore-patterns '**/*.behavior.test.*'",
+    "test:part:calendar": "bun test --path-ignore-patterns '**/*.behavior.test.*' _components/calendar/",
+    "test:part:rest": "bun test --path-ignore-patterns '**/*.behavior.test.*' --path-ignore-patterns '**/_components/calendar/**'"
   },
   "dependencies": {
     "@k2b/ssr": "workspace:*",
@@ -29,6 +31,7 @@
   "devDependencies": {
     "@nats-io/transport-node": "catalog:",
     "@types/bun": "catalog:",
+    "axe-core": "catalog:",
     "bun-plugin-tailwind": "catalog:",
     "playwright": "catalog:",
     "typescript": "catalog:"

@@ -11,12 +11,8 @@ test("publishes the actual input schema, not the normalized output contract", ()
   });
 });
 
-test("documents every block and option in both Help locales and the CLI skill", async () => {
-  const documents = await Promise.all([
-    Bun.file(new URL("../help/documents/en/grids-custom-app-api.help.md", import.meta.url)).text(),
-    Bun.file(new URL("../help/documents/de/grids-custom-app-api.help.md", import.meta.url)).text(),
-    Bun.file(new URL("../cli-references/index.md", import.meta.url)).text(),
-  ]);
+test("documents every block and option in the CLI skill", async () => {
+  const documents = await Promise.all([Bun.file(new URL("../cli-references/index.md", import.meta.url)).text()]);
   const object = z.record(z.string(), z.unknown());
   const blocks = new Map<string, Record<string, unknown>>();
   const visit = (value: unknown): void => {

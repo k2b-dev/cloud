@@ -33,6 +33,10 @@ export type MenuItem = {
   label: string;
   /** A Tabler icon name without the `ti-` prefix. */
   icon?: string;
+  /** A quiet decorative Tabler icon after the words and metadata. */
+  endIcon?: string;
+  /** Extra words for assistive technology when `endIcon` carries meaning; appended to the entry's name. */
+  iconLabel?: string;
   /**
    * The data colour of the thing the entry stands for, such as an area or a calendar: a dot before its words where
    * the entry has no icon, else its icon in that colour (a hex colour kept at 3:1 on the menu, light and dark). It goes
@@ -52,6 +56,11 @@ export type MenuItem = {
   disabled?: boolean;
   /** A quiet hint at the end, such as the key that does the same ("⌘ D"). */
   meta?: string;
+  /**
+   * One quiet sentence under the words that says what the entry means, such as what a level of access allows
+   * ("Sieht den Inhalt."), or why a disabled entry cannot be chosen now. The entry grows to two lines.
+   */
+  description?: string;
   /**
    * The value set now through this entry's submenu or panel, such as the time a reminder is due: it stands at the end
    * in the app's colour, as a filter shows a bound that is set, and is part of the entry's name. It takes the place
@@ -343,12 +352,29 @@ export const EntryFace = (props: { item: MenuItem; lead: boolean; end?: JSX.Elem
           </Show>
         </span>
       </Show>
-      <span class="k2-mi-label">{props.item.label}</span>
+      <Show when={props.item.description} fallback={<span class="k2-mi-label">{props.item.label}</span>}>
+        {(description) => (
+          <span class="k2-mi-text">
+            <span class="k2-mi-label">{props.item.label}</span>
+            <span class="k2-mi-desc">{description()}</span>
+          </span>
+        )}
+      </Show>
       <Show when={props.item.current ?? props.item.meta}>
         {(meta) => (
           <span class="k2-mi-meta" data-set={props.item.current ? "" : undefined}>
             {meta()}
           </span>
+        )}
+      </Show>
+      <Show when={props.item.endIcon}>
+        {(name) => (
+          <>
+            <Show when={props.item.iconLabel}>{(label) => <span class="k2-hidden-text">{`, ${label()}`}</span>}</Show>
+            <span data-end="">
+              <Icon name={name()} />
+            </span>
+          </>
         )}
       </Show>
       {props.end}
@@ -489,6 +515,10 @@ const MenuRoot = (props: MenuRootProps) => {
           if (props.folds) submenus.set(element, () => props.items);
         }}
         disabled={props.disabled}
+        onPointerDown={(event: PointerEvent) => {
+          // A sheet can cover its trigger before release; open on click so that release cannot dismiss it.
+          if (phone() && event.button === 0 && event.pointerType !== "touch") event.preventDefault();
+        }}
         class="k2-btn"
         data-k2-part="Button"
         data-variant={(props.variant ?? (iconOnly() ? "ghost" : "secondary")) === "secondary" ? undefined : (props.variant ?? "ghost")}
@@ -546,6 +576,9 @@ export const MenuTab = (props: {
       <level.Trigger
         ref={(element: HTMLElement) => {
           trigger = element;
+        }}
+        onPointerDown={(event: PointerEvent) => {
+          if (phone() && event.button === 0 && event.pointerType !== "touch") event.preventDefault();
         }}
         class="k2-tab"
         data-menu=""

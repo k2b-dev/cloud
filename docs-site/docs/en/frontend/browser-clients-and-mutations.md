@@ -146,7 +146,11 @@ another call:
 if ((await update.mutate(values)) === "success") close();
 ```
 
-Release a local busy flag set before `mutate()` in `finally` after awaiting the
+In a v2 island, bind the mutation to its button instead of keeping a busy flag:
+`<Button mutation={archive} action={() => archive.mutate(vars)}>` is busy while
+the call runs and reports its failure (see
+[The one pattern for v2 islands](/en/docs/frontend/server-backed-island-state#the-one-pattern-for-v2-islands)).
+Where a local busy flag remains, release it in `finally` after awaiting the
 call, because a dropped call runs no hook. Errors thrown by abort hooks reject
 the call's Promise; `abort()` itself returns synchronously without throwing them.
 
@@ -197,6 +201,20 @@ restores the captured state at once, so keep that context until the Undo
 notice closes. Treat Undo as its own mutation: reconcile with the server after
 it, and if the reversal is refused or fails, show the state the server kept
 and an error with the reason.
+
+`optimistic.create()` from `@k2b/stdlib/solid` implements these rules for
+changes to fields of server items. Read the server snapshot through
+`overlay.apply(items)` or `overlay.item(item)`, and start each change with
+`overlay.change(key, patch, action)`. The overlay works as follows:
+
+- Each field belongs to the newest change that set it.
+- It sends the changes to one item one after another.
+- A saved change stays until a snapshot confirms it, at most 30 seconds.
+- A failed change rolls back at once and then calls the required `onError`,
+  where the toast names the reason and offers `failure.retry()`.
+- `cancel()` takes a change back before the server answers.
+
+Spaces completes and reopens a task in the detail panel this way.
 
 The server remains authoritative. Reconcile the returned resource or reload
 the affected server-backed view after success. If that refresh fails, keep

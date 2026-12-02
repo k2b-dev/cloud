@@ -1,0 +1,1200 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import {
+  emptyDashboard,
+  FIXTURE_NOW,
+  fixtureDashboard,
+  fixturePreview,
+  fixtureSettings,
+  fixtureVenues,
+  lunch,
+  SHIFT_DAY,
+  worstDashboard,
+} from "./fixtures";
+import { type Crumb, renderVenueShell } from "./venue-shell.browser-fixture";
+
+// The main paths of Venue on v2: find and create a venue, open a shift from the calendar, join it with the following
+// weeks, remove someone as an admin, Back and Forward over the selection, sign up from the dialog, leave one of my
+// shifts, renew the calendar link, plus the layout rules at 1920, 1440, 1024 and 390 px, the worst case and 1,000 venues.
+// The harness renders each page from its address; this test answers the APIs with invented data.
+type Browser = Awaited<ReturnType<typeof launchBrowser>>;
+type BrowserContext = Awaited<ReturnType<Browser["newContext"]>>;
+type Page = Awaited<ReturnType<BrowserContext["newPage"]>>;
+type Route = Parameters<Extract<Parameters<Page["route"]>[1], (...args: never[]) => unknown>>[0];
+
+const ui = resolve(import.meta.dir, "../../../../ui");
+const origin = "https://cloud.example.test";
+const shots = process.env.CLOUD_VENUE_V2_SHOTS;
+const schedule = `/app/venue/Cafe01/shifts?cv=week&cd=${SHIFT_DAY}`;
+const lunchId = `Temp01:${SHIFT_DAY}`;
+
+const buildHarness = async (): Promise<string> => {
+  const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
+  const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
+  const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
+  const build = await Bun.build({
+    entrypoints: [resolve(import.meta.dir, "VenueScreens.browser-harness.tsx")],
+    target: "browser",
+    format: "iife",
+    conditions: ["browser"],
+    plugins: [
+      {
+        name: "solid-venue-screens-test",
+        setup(builder) {
+          builder.onLoad({ filter: /\.tsx$/ }, async ({ path }) => {
+            const result = await transformAsync(await Bun.file(path).text(), {
+              filename: path,
+              babelrc: false,
+              configFile: false,
+              presets: [typescript, [solid, { generate: "dom", hydratable: false }]],
+            });
+            return { contents: result.code, loader: "js" };
+          });
+        },
+      },
+    ],
+  });
+  if (!build.success) throw new AggregateError(build.logs, "Venue screens harness build failed");
+  return build.outputs[0]!.text();
+};
+
+let browser: Browser;
+let css: string;
+let harness: string;
+let icons: { css: string; font: string };
+// Pictures show the screen inside the real Cloud shell; the tests without pictures keep the bare page.
+let shell: Awaited<ReturnType<typeof renderVenueShell>> | undefined;
+beforeAll(async () => {
+  if (shots) shell = await renderVenueShell();
+  harness = await buildHarness();
+  const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
+  const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
+  const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
+  if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
+  icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
+  // A Cloud page loads the v1 sheet and then v2.css; the calendar (a rich v1 component) needs the first.
+  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", ui))).default;
+  const styles = [resolve(import.meta.dir, "../../styles/app.css"), resolve(import.meta.dir, "../../../../../styles.css")];
+  const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
+  for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
+  const [appCss, globalCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));
+  const v2Css = readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css")), "utf8");
+  css = ["@layer properties, theme, base, components, utilities;", appCss, globalCss, v2Css].join("\n");
+  if (shots) mkdirSync(shots, { recursive: true });
+  browser = await launchBrowser();
+}, launchHookMs);
+afterAll(async () => {
+  shell?.restore();
+  await browser?.close();
+});
+
+const head = () =>
+  `<link rel="stylesheet" href="${origin}/ui/plex.css"><link rel="stylesheet" href="${origin}/tabler-icons.css"><style>${css}</style>`;
+/** The title each Venue page gives its layout: Start, Standorte, then the open venue and its settings where they apply. */
+const pageTitle = (address: string): Crumb[] => {
+  const [, , , id, view] = new URL(address, origin).pathname.split("/");
+  const crumbs: Crumb[] = [
+    { title: "Start", href: "/" },
+    { title: "Standorte", href: "/app/venue" },
+  ];
+  const venue = fixtureVenues.find((entry) => entry.id === id);
+  if (!venue) return crumbs;
+  crumbs.push({ title: venue.name, href: `/app/venue/${venue.id}` });
+  return view === "settings" ? [...crumbs, { title: "Standorteinstellungen" }] : crumbs;
+};
+const page = async (variant: string, permission: string, address: string) => {
+  if (shell)
+    return (await shell.page(address, pageTitle(address)))
+      .replace("<html", `<html data-variant="${variant}" data-permission="${permission}"`)
+      .replace("</head>", `${head()}</head>`)
+      .replace("</body>", '<script src="/harness.js"></script></body>');
+  return (
+    `<!doctype html><html lang="de" class="light" data-variant="${variant}" data-permission="${permission}"><head><meta charset="utf-8">` +
+    `<meta name="viewport" content="width=device-width, initial-scale=1">${head()}` +
+    `<style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
+    `<body class="k2b-ui k2-ui"><div id="root"></div><script src="/harness.js"></script></body></html>`
+  );
+};
+
+/** Pins only Date in the page, flowing from the fixture instant; timers and frames stay real. */
+const pinPageClock = (at: number) => {
+  const RealDate = Date;
+  const offset = at - RealDate.now(); // real clock: the page's distance to the pinned instant
+  class PinnedDate extends RealDate {
+    constructor(...args: ConstructorParameters<DateConstructor> | []) {
+      if (args.length === 0)
+        super(RealDate.now() + offset); // real clock: flows from the pinned instant
+      else super(...(args as ConstructorParameters<DateConstructor>));
+    }
+    static override now() {
+      return RealDate.now() + offset; // real clock: flows from the pinned instant
+    }
+  }
+  globalThis.Date = PinnedDate as DateConstructor;
+};
+
+type View = { width: number; height: number; touch: boolean };
+const desktop: View = { width: 1440, height: 900, touch: false };
+const tablet: View = { width: 1024, height: 768, touch: true };
+const phone: View = { width: 390, height: 844, touch: true };
+// large screens are a target of their own: the brief plans their room, the layout rules hold there too
+const wide: View = { width: 1920, height: 1080, touch: false };
+
+type Call = { method: string; path: string; body: unknown };
+const answer = async (route: Route, calls: Call[]) => {
+  const request = route.request();
+  const url = new URL(request.url());
+  const call: Call = { method: request.method(), path: url.pathname, body: request.postData() ? JSON.parse(request.postData()!) : null };
+  calls.push(call);
+  if (call.method === "POST" && call.path === "/api/venue/venues") return route.fulfill({ status: 201, json: { id: "New001" } });
+  if (call.method === "POST" && call.path.startsWith("/api/venue/templates/"))
+    return route.fulfill({ status: 201, json: { id: "New002" } });
+  if (call.path.endsWith("/dashboard"))
+    return route.fulfill({ json: variant === "worst" ? worstDashboard() : variant === "empty" ? emptyDashboard() : fixtureDashboard() });
+  if (call.method === "POST" && call.path.includes("/signup-weeks")) return route.fulfill({ status: 201, json: [{}, {}, {}] });
+  if (call.method === "POST" && call.path.endsWith("/signup")) return route.fulfill({ status: 201, json: {} });
+  if (call.method === "DELETE") return route.fulfill({ json: { message: "Shift cancelled" } });
+  if (call.path.endsWith("/settings-context")) return route.fulfill({ json: fixtureSettings() });
+  if (call.path.endsWith("/public-preview")) return route.fulfill({ json: fixturePreview() });
+  if (call.method === "PATCH" && call.path === "/api/venue/venues/Cafe01") return route.fulfill({ json: {} });
+  if (call.method === "PATCH" && call.path.includes("/templates/")) return route.fulfill({ json: {} });
+  if (call.method === "POST" && call.path.endsWith("/opening-rules")) return route.fulfill({ status: 201, json: {} });
+  if (call.method === "PUT" && call.path.endsWith("/sections/order")) return route.fulfill({ json: {} });
+  if (call.method === "PATCH" && call.path.includes("/sections/")) return route.fulfill({ json: {} });
+  if (call.path.endsWith("/calendar/my/renew"))
+    return route.fulfill({ json: { href: "https://cloud.example.test/api/venue/calendar/new-token.ics" } });
+  return route.fulfill({ status: 404, json: { message: "Not found" } });
+};
+
+/** The data the API answers with: the page's variant decides, as the harness does for the first picture. */
+let variant = "normal";
+const open = async (view: View, address: string, options: { variant?: string; permission?: string } = {}) => {
+  variant = options.variant ?? "normal";
+  const context: BrowserContext = await browser.newContext({
+    viewport: { width: view.width, height: view.height },
+    deviceScaleFactor: 1,
+    isMobile: view.touch,
+    hasTouch: view.touch,
+    reducedMotion: "reduce",
+    colorScheme: "light",
+    // the person works where the venue is, so times need no note about another zone
+    timezoneId: "Europe/Berlin",
+  });
+  const tab = await context.newPage();
+  tab.setDefaultTimeout(10_000);
+  const errors = pageErrors(tab);
+  const calls: Call[] = [];
+  await context.addInitScript(pinPageClock, Date.parse(FIXTURE_NOW));
+  await tab.route(`${origin}/**`, async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
+    if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
+    if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
+    if (url.pathname === "/branding/logo") return route.fulfill({ path: resolve(ui, "../cloud/public/logo.svg") });
+    if (url.pathname.startsWith("/ui/")) return route.fulfill({ path: resolve(ui, "dist", url.pathname.slice(4)) });
+    if (url.pathname.startsWith("/api/")) return answer(route, calls);
+    // the shell's own assets (its scripts and sheets) are not part of these pictures
+    if (/\.[a-z0-9]+$/.test(url.pathname)) return route.fulfill({ status: 404, body: "" });
+    return route.fulfill({
+      contentType: "text/html; charset=utf-8",
+      body: await page(options.variant ?? "normal", options.permission ?? "admin", `${url.pathname}${url.search}`),
+    });
+  });
+  await tab.goto(`${origin}${address}`);
+  await tab.waitForSelector('body[data-ready="true"]');
+  const ready = Number(await tab.locator("body").getAttribute("data-ready-at"));
+  await tab.evaluate(() => window.document.fonts.ready);
+  await settled(tab);
+  return { context, tab, errors, calls, ready };
+};
+
+const shoot = async (tab: Page, name: string) => {
+  if (shots) await tab.screenshot({ path: join(shots, `${name}.png`) });
+};
+const writes = (calls: Call[]) => calls.filter((call) => call.method !== "GET");
+const detail = (tab: Page) => tab.locator('[data-k2-part="Pane"][data-detail]');
+const shiftInUrl = (tab: Page) => new URL(tab.url()).searchParams.get("shift");
+
+describe("Venue on v2", () => {
+  test("creating a venue stays busy after document navigation starts", async () => {
+    const { context, tab, errors, calls } = await open(desktop, "/app/venue");
+    try {
+      // A no-content destination keeps this document present after navigation started.
+      await tab.route("**/app/venue/New001", (route) => route.fulfill({ status: 204 }));
+      await tab.getByRole("button", { name: "Neuer Standort" }).click();
+      const dialog = tab.getByRole("dialog");
+      await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Neues Café");
+      const button = dialog.getByRole("button", { name: "Erstellen", exact: true });
+      const navigation = tab.waitForResponse("**/app/venue/New001");
+      await button.click({ noWaitAfter: true });
+      await navigation;
+      expect(await button.getAttribute("aria-busy")).toBe("true");
+      expect(await dialog.getByRole("button", { name: "Abbrechen" }).isDisabled()).toBe(true);
+      await button.dispatchEvent("click");
+      expect(writes(calls)).toHaveLength(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("server snapshots, including a failed preview, never fetch again on mount", async () => {
+    for (const address of ["/app/venue", "/app/venue/Cafe01/settings", "/app/venue/Cafe01/public"]) {
+      const { context, tab, calls, errors } = await open(desktop, address);
+      try {
+        expect(calls.filter((call) => call.method === "GET")).toEqual([]);
+        expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+    const { context, tab, calls, errors } = await open(desktop, "/app/venue/Cafe01/public", { variant: "preview-failed" });
+    try {
+      const failed = tab.locator('[data-k2-part="Failed"]');
+      await failed.waitFor();
+      expect(calls).toEqual([]);
+      await failed.getByRole("button", { name: "Erneut versuchen" }).click();
+      await failed.waitFor({ state: "detached" });
+      expect(calls.filter((call) => call.path.endsWith("/public-preview"))).toHaveLength(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("loading more shifts appends known row placeholders and a failed page can be retried without losing the list", async () => {
+    for (const view of [desktop, phone]) {
+      const { context, tab, errors } = await open(view, schedule, { permission: "write" });
+      let release: (() => void) | undefined;
+      try {
+        await tab.getByRole("button", { name: "Eintragen" }).first().click();
+        const dialog = tab.getByRole("dialog");
+        const rows = dialog.locator('[data-k2-part="Row"]');
+        await rows.first().waitFor();
+        const firstPageCount = await rows.count();
+        // A shorter second page proves the next placeholders follow that page, not the combined list.
+        await tab.route("**/api/venue/venues/Cafe01/dashboard?*", (route) =>
+          route.fulfill({
+            json: fixtureDashboard({
+              slots: [
+                {
+                  ...lunch,
+                  date: "2026-12-10",
+                  startsAt: "2026-12-10T10:00:00.000Z",
+                  endsAt: "2026-12-10T13:00:00.000Z",
+                },
+              ],
+            }),
+          }),
+        );
+        const secondPage = tab.waitForResponse("**/api/venue/venues/Cafe01/dashboard?*");
+        await dialog.getByRole("button", { name: "Weitere Schichten laden" }).click();
+        await secondPage;
+        await tab.waitForFunction(
+          (count) => document.querySelectorAll('[role="dialog"] [data-k2-part="Row"]').length === count,
+          firstPageCount + 1,
+        );
+        const count = await rows.count();
+        await tab.unroute("**/api/venue/venues/Cafe01/dashboard?*");
+        const first = await rows.first().elementHandle();
+        const rowHeight = await rows.first().evaluate((element) => element.getBoundingClientRect().height);
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await tab.route("**/api/venue/venues/Cafe01/dashboard?*", async (route) => {
+          await held;
+          await route.fulfill({ status: 503, json: { message: "Unavailable" } });
+        });
+        await dialog.getByRole("button", { name: "Weitere Schichten laden" }).click();
+        const loading = dialog.locator('[data-k2-part="Loading"]');
+        await loading.waitFor();
+        await settled(tab);
+        expect(await rows.count()).toBe(count);
+        expect(await visibleCount(loading.locator(".k2-row"))).toBe(1);
+        expect(await first!.evaluate((element) => element.isConnected)).toBe(true);
+        expect(await loading.evaluate((element) => element.previousElementSibling?.getAttribute("data-k2-part"))).toBe("Section");
+        const placeholderHeight = await loading
+          .locator(".k2-row")
+          .first()
+          .evaluate((element) => element.getBoundingClientRect().height);
+        // The shared Loading/Row shape gap is measured rather than hidden behind guessed padding.
+        console.info(`Venue signup ${view.width}: row ${rowHeight}px, placeholder ${placeholderHeight}px`);
+        if (shots) {
+          await loading.scrollIntoViewIfNeeded();
+          await settled(tab);
+        }
+        await shoot(tab, `data-pattern-more-${view.width}`);
+        release!();
+        const failed = dialog.locator('[data-k2-part="Notice"]').filter({ has: tab.getByRole("button", { name: "Erneut versuchen" }) });
+        await failed.waitFor();
+        expect(await dialog.locator('[data-k2-part="Failed"]').count()).toBe(0);
+        expect(await first!.evaluate((element) => element.isConnected)).toBe(true);
+        if (shots) {
+          await failed.scrollIntoViewIfNeeded();
+          await settled(tab);
+        }
+        await shoot(tab, `data-pattern-failed-${view.width}`);
+        await tab.unroute("**/api/venue/venues/Cafe01/dashboard?*");
+        const retryHeld = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await tab.route("**/api/venue/venues/Cafe01/dashboard?*", async (route) => {
+          await retryHeld;
+          await route.fulfill({ json: fixtureDashboard({ slots: [] }) });
+        });
+        await failed.getByRole("button", { name: "Erneut versuchen" }).click();
+        await loading.waitFor();
+        expect(await visibleCount(loading.locator(".k2-row"))).toBe(1);
+        release!();
+        await loading.waitFor({ state: "detached" });
+        await failed.waitFor({ state: "detached" });
+        expect(await rows.count()).toBe(count);
+        expect(errors).toEqual([]);
+      } finally {
+        release?.();
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("a quiet settings read keeps the form and focus; its failure leaves a retry without repeating the save", async () => {
+    const { context, tab, calls, errors } = await open(desktop, "/app/venue/Cafe01/settings");
+    let release: (() => void) | undefined;
+    try {
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await tab.route("**/api/venue/venues/Cafe01/settings-context", async (route) => {
+        await held;
+        await route.fulfill({ status: 503, json: { message: "Unavailable" } });
+      });
+      const input = tab.getByRole("textbox", { name: "Name", exact: true });
+      const original = await input.elementHandle();
+      await input.fill("Campus-Café Süd");
+      const save = tab.getByRole("button", { name: "Speichern" });
+      await save.click();
+      await tab.waitForFunction(() => document.querySelector('[aria-busy="true"]') !== null);
+      await input.focus();
+      expect(await original!.evaluate((element) => element.isConnected && element === document.activeElement)).toBe(true);
+      expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
+      await shoot(tab, "data-pattern-busy-1440");
+      release!();
+      const failed = tab
+        .locator('[data-k2-part="Notice"]')
+        .filter({ hasText: "Die Standorteinstellungen konnten nicht aktualisiert werden" });
+      await failed.waitFor();
+      expect(await tab.locator('[data-k2-part="Failed"]').count()).toBe(0);
+      expect(await input.inputValue()).toBe("Campus-Café Süd");
+      expect(writes(calls)).toHaveLength(1);
+      await tab.unroute("**/api/venue/venues/Cafe01/settings-context");
+      const retryHeld = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await tab.route("**/api/venue/venues/Cafe01/settings-context", async (route) => {
+        await retryHeld;
+        await route.fulfill({ json: fixtureSettings() });
+      });
+      await settled(tab);
+      const height = (await failed.boundingBox())?.height;
+      await failed.getByRole("button", { name: "Erneut versuchen" }).click();
+      // the strip keeps its height through the retry and no loading row is added: the fields do not move
+      expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
+      await settled(tab);
+      expect((await failed.boundingBox())?.height).toBe(height);
+      expect(await original!.evaluate((element) => element.isConnected)).toBe(true);
+      expect(await input.inputValue()).toBe("Campus-Café Süd");
+      release!();
+      await failed.waitFor({ state: "detached" });
+      expect(writes(calls)).toHaveLength(1);
+      expect(await input.inputValue()).toBe("Campus-Café Süd");
+      expect(errors).toEqual([]);
+    } finally {
+      release?.();
+      await context.close();
+    }
+  }, 60_000);
+
+  test("failed settings menu actions report the error without offering a stale retry", async () => {
+    const { context, tab, errors } = await open(desktop, "/app/venue/Cafe01/settings/schedule");
+    try {
+      await tab.route("**/api/venue/venues/Cafe01/templates/Temp01", (route) =>
+        route.fulfill({ status: 503, json: { message: "Shift update unavailable" } }),
+      );
+      await tab
+        .getByRole("button", { name: /Mittagstheke/ })
+        .first()
+        .click();
+      await tab.getByRole("menuitem", { name: /pausieren/i }).click();
+      await tab.getByText("Shift update unavailable", { exact: true }).waitFor();
+      expect(await tab.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("failed public previews keep placeholders during retry even without enabled sections", async () => {
+    for (const variant of ["preview-failed", "preview-failed-empty"]) {
+      const { context, tab, errors } = await open(desktop, "/app/venue/Cafe01/public", { variant });
+      let release: (() => void) | undefined;
+      try {
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await tab.route("**/api/venue/venues/Cafe01/public-preview", async (route) => {
+          await held;
+          await route.fulfill({ json: fixturePreview() });
+        });
+        const failed = tab.locator('[data-k2-part="Failed"]');
+        await failed.getByRole("button", { name: "Erneut versuchen" }).click();
+        const loading = tab.locator('[data-k2-part="Loading"]');
+        await loading.waitFor();
+        expect(await visibleCount(loading.locator(".k2-row"))).toBeGreaterThan(0);
+        expect(await failed.count()).toBe(0);
+        release!();
+        await loading.waitFor({ state: "detached" });
+        expect(await failed.count()).toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        release?.();
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("a failed confirming signup read is a compact strip that stays through its retry and keeps the rows", async () => {
+    const { context, tab, errors } = await open(desktop, schedule, { permission: "write" });
+    let release: (() => void) | undefined;
+    try {
+      await tab.getByRole("button", { name: "Eintragen" }).first().click();
+      const dialog = tab.getByRole("dialog");
+      const rows = dialog.locator('[data-k2-part="Row"]');
+      await rows.first().waitFor();
+      const count = await rows.count();
+      const first = await rows.first().elementHandle();
+      await tab.route("**/api/venue/venues/Cafe01/dashboard?*", (route) =>
+        route.fulfill({ status: 503, json: { message: "Unavailable" } }),
+      );
+      await dialog.getByRole("button", { name: "Austreten" }).first().click();
+      await tab.getByRole("alertdialog").getByRole("button", { name: "Austreten" }).click();
+      const failed = dialog.locator('[data-k2-part="Notice"]').filter({ has: tab.getByRole("button", { name: "Erneut versuchen" }) });
+      await failed.waitFor();
+      expect(await dialog.locator('[data-k2-part="Failed"]').count()).toBe(0);
+      await tab.unroute("**/api/venue/venues/Cafe01/dashboard?*");
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await tab.route("**/api/venue/venues/Cafe01/dashboard?*", async (route) => {
+        await held;
+        await route.fulfill({ json: fixtureDashboard() });
+      });
+      await failed.getByRole("button", { name: "Erneut versuchen" }).click();
+      // the retry runs with the strip still there, so nothing moves and no loading rows stand under the kept rows
+      await tab.waitForFunction(() => document.querySelector('[data-k2-part="Dialog"]') !== null);
+      expect(await failed.count()).toBe(1);
+      expect(await dialog.locator('[data-k2-part="Loading"]').count()).toBe(0);
+      expect(await first!.evaluate((element) => element.isConnected)).toBe(true);
+      release!();
+      await failed.waitFor({ state: "detached" });
+      expect(await rows.count()).toBe(count);
+      expect(errors).toEqual([]);
+    } finally {
+      release?.();
+      await context.close();
+    }
+  }, 60_000);
+
+  test("the overview lists the next shifts by day and the venues with how they stand; a shift opens in its schedule", async () => {
+    const { context, tab, errors } = await open(desktop, "/app/venue");
+    try {
+      await tab.getByText("5 Schichten in den nächsten 14 Tagen").waitFor({ state: "visible" });
+      // the sentence under the title, as in the mockup: how much there is, and where
+      await tab.getByText("5 Schichten in den nächsten 14 Tagen, an 4 Standorten", { exact: true }).waitFor({ state: "visible" });
+      // Wednesday 25 Nov is today: tonight's bar, tomorrow's lunch, then the days by name with their date
+      const day = (name: string) => tab.getByRole("region", { name, exact: true });
+      expect(await day("Heute").innerText()).toContain("Mi., 25. Nov.");
+      await day("Heute").getByRole("link", { name: "Theke" }).waitFor({ state: "visible" });
+      // one line per shift: its time, its sign, its name, its venue quiet after it, the faces at the end
+      expect((await day("Heute").getByRole("link", { name: "Theke" }).innerText()).replace(/\s+/g, " ")).toContain(
+        "20:00–00:00 Theke Kellerbar",
+      );
+      expect(await day("Morgen").innerText()).toContain("Mittagstheke");
+      expect(await day("Mittwoch").innerText()).toContain("2. Dez.");
+      expect(await day("Samstag").innerText()).toContain("Freier Zeitraum");
+      // four of six faces have names; the stack counts all of them
+      expect(
+        await day("Samstag").getByRole("img", { name: "Mit Anna Roth, Ben Ito, Clara Weber, Deniz Aydın und 2 weiteren" }).count(),
+      ).toBe(1);
+      const venues = tab.getByRole("region", { name: "Standorte", exact: true });
+      for (const words of ["Geöffnet bis 16:00", "Öffnet heute um 20:00", "Öffnet Sa. um 10:00", "Heute geschlossen"])
+        expect(await venues.getByText(words).count()).toBe(1);
+      expect(await venues.getByRole("link", { name: "Kellerbar" }).getAttribute("href")).toBe("/app/venue/Bar002");
+      await day("Heute").getByRole("link", { name: "Theke" }).click();
+      await tab.waitForURL(`${origin}/app/venue/Bar002/shifts?cd=2026-11-25&shift=a:Mine10`);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("“Neuer Standort” in the venues' head creates a blank venue or one from a template", async () => {
+    const { context, tab, errors, calls } = await open(desktop, "/app/venue");
+    try {
+      const venues = tab.getByRole("region", { name: "Standorte", exact: true });
+      await venues.getByRole("button", { name: "Neuer Standort" }).click();
+      const dialog = tab.getByRole("dialog");
+      await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Mensa Süd");
+      await dialog.getByRole("button", { name: "Erstellen" }).click();
+      await tab.waitForURL(`${origin}/app/venue/New001`);
+      expect(writes(calls)[0]).toMatchObject({ method: "POST", path: "/api/venue/venues", body: { name: "Mensa Süd", slug: "mensa-sud" } });
+      await tab.goto(`${origin}/app/venue`);
+      await tab.waitForSelector('body[data-ready="true"]');
+      await tab.getByRole("region", { name: "Standorte", exact: true }).getByRole("button", { name: "Neuer Standort" }).click();
+      await tab.getByRole("dialog").getByRole("combobox", { name: "Vorlage" }).click();
+      await tab.getByRole("option", { name: "Café" }).click();
+      await tab.getByRole("dialog").getByRole("button", { name: "Erstellen" }).click();
+      await tab.waitForURL(`${origin}/app/venue/New002`);
+      expect(writes(calls)[1]).toMatchObject({ method: "POST", path: "/api/venue/templates/cafe", body: { slug: "cafe" } });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("the search symbol opens Cloud's search for venues; `?q=` still searches all venues on the server; no match and no shifts each say so with a way on", async () => {
+    const { context, tab, errors } = await open(desktop, "/app/venue");
+    try {
+      // the shell's search host answers the request: here the test takes it and keeps what it asked for
+      await tab.evaluate(() => {
+        window.addEventListener("cloud.search.open", (event) => {
+          const detail = (event as CustomEvent<{ options: unknown; accepted: boolean }>).detail;
+          detail.accepted = true;
+          (window as unknown as { searched?: unknown }).searched = detail.options;
+        });
+      });
+      // head rule: the search is a symbol at the top of the sidebar beside the app's name, not a field
+      expect(await tab.getByRole("searchbox").count()).toBe(0);
+      await tab.getByRole("button", { name: "Standorte durchsuchen" }).click();
+      await tab.waitForFunction(() => (window as unknown as { searched?: unknown }).searched !== undefined);
+      expect(await tab.evaluate(() => (window as unknown as { searched?: unknown }).searched)).toEqual({
+        query: "",
+        scope: { appId: "venue", tag: "venue", label: "Standorte", icon: "ti ti-coffee" },
+      });
+      // a link with `?q=` keeps its search: the server looks through all venues, a page of 50 at a time
+      await tab.goto(`${origin}/app/venue?q=nichts`);
+      await tab.waitForSelector('body[data-ready="true"]');
+      await tab.getByText("Keine passenden Standorte").waitFor({ state: "visible" });
+      expect(await tab.getByRole("link", { name: "Suche löschen" }).getAttribute("href")).toBe("/app/venue");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+    const quiet = await open(desktop, "/app/venue", { variant: "noshifts" });
+    try {
+      await quiet.tab.getByText("Keine Schicht in den nächsten 14 Tagen").waitFor({ state: "visible" });
+      expect(await quiet.tab.getByRole("link", { name: "Zum Schichtplan" }).getAttribute("href")).toBe("/app/venue/Cafe01/shifts");
+      expect(quiet.errors).toEqual([]);
+    } finally {
+      await quiet.context.close();
+    }
+    const first = await open(desktop, "/app/venue", { variant: "empty" });
+    try {
+      await first.tab.getByText("Noch keine Standorte").waitFor({ state: "visible" });
+      await first.tab.getByRole("button", { name: "Neuer Standort" }).click();
+      await first.tab.getByRole("dialog").waitFor({ state: "visible" });
+      expect(first.errors).toEqual([]);
+    } finally {
+      await first.context.close();
+    }
+  }, 90_000);
+
+  test("a shift opens beside the calendar from one click, Back closes it and Forward opens it again", async () => {
+    const { context, tab, errors } = await open(desktop, schedule);
+    try {
+      expect(await detail(tab).count()).toBe(0);
+      await tab.locator("[data-calendar-event]", { hasText: "Mittagstheke" }).first().click();
+      await detail(tab).waitFor();
+      expect(shiftInUrl(tab)).toBe(lunchId);
+      expect(await detail(tab).innerText()).toContain("Sam Beispiel");
+      await shoot(tab, "shift-open-1440");
+      expect((await measureV2Layout(tab, { root: "#root" })).problems).toEqual([]);
+      await tab.goBack();
+      await tab.waitForFunction(() => !location.search.includes("shift="));
+      await detail(tab).waitFor({ state: "detached" });
+      await tab.goForward();
+      await detail(tab).waitFor();
+      expect(shiftInUrl(tab)).toBe(lunchId);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("staff join a shift with the following weeks; admins remove someone after a question", async () => {
+    const staff = await open(desktop, `${schedule}&shift=${lunchId}`, { permission: "write" });
+    try {
+      // staff remove nobody; the reload after the join answers as an admin, so this is read before it
+      expect(
+        await detail(staff.tab)
+          .getByRole("button", { name: /Kim Muster entfernen/ })
+          .count(),
+      ).toBe(0);
+      await detail(staff.tab)
+        .getByRole("checkbox", { name: /nächsten 4 Wochen|next 4 weeks/ })
+        .click();
+      await detail(staff.tab).getByRole("button", { name: "Schicht übernehmen" }).click();
+      await staff.tab.waitForFunction(() => document.body.innerText.length > 0);
+      await settled(staff.tab);
+      expect(writes(staff.calls)).toEqual([
+        { method: "POST", path: "/api/venue/venues/Cafe01/templates/Temp01/signup-weeks", body: { date: SHIFT_DAY, weeks: 5 } },
+      ]);
+      expect(staff.errors).toEqual([]);
+    } finally {
+      await staff.context.close();
+    }
+    const admin = await open(desktop, `${schedule}&shift=${lunchId}`);
+    try {
+      await detail(admin.tab).getByRole("button", { name: "Sam Beispiel entfernen" }).click();
+      await admin.tab.getByRole("menuitem", { name: "Entfernen" }).click();
+      const question = admin.tab.getByRole("alertdialog");
+      expect(await question.innerText()).toContain("Mittagstheke");
+      await question.getByRole("button", { name: "Entfernen" }).click();
+      await admin.tab.waitForFunction(() => document.querySelector('[role="alertdialog"]') === null);
+      await settled(admin.tab);
+      expect(writes(admin.calls)).toEqual([{ method: "DELETE", path: "/api/venue/venues/Cafe01/assignments/Asg002", body: null }]);
+      expect(admin.errors).toEqual([]);
+    } finally {
+      await admin.context.close();
+    }
+  }, 60_000);
+
+  test("on the phone a tap on a shift opens it as the page, with its name and the way back to the schedule", async () => {
+    const { context, tab, errors } = await open(phone, `/app/venue/Cafe01/shifts?cv=mobile-month&cd=${SHIFT_DAY}`);
+    try {
+      // a tap on the day's shift, as a finger opens it
+      await tab.locator(".k2b-calendar-mobile-month__agenda").getByText("Mittagstheke").first().tap();
+      await tab.waitForFunction(() => new URLSearchParams(location.search).has("shift"));
+      await settled(tab);
+      expect(await tab.locator(':text-is("Mittagstheke"):visible').count()).toBeGreaterThan(0);
+      const back = tab.getByRole("link", { name: "Schichtplan" }).first();
+      await back.waitFor({ state: "visible" });
+      expect((await measureV2Layout(tab, { root: "#root" })).problems).toEqual([]);
+      // the way back is a tap too, and closes the shift
+      await back.tap();
+      await tab.waitForFunction(() => !new URLSearchParams(location.search).has("shift"));
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("free time and a new menu section ask in v2 fields: a day and a time each, and a section per menu item", async () => {
+    for (const [view, width] of [
+      [desktop, 1440],
+      [phone, 390],
+    ] as const) {
+      const schedulePage = await open(view, schedule, { permission: "write" });
+      try {
+        await schedulePage.tab.getByRole("button", { name: "Eintragen" }).first().click();
+        const dialog = schedulePage.tab.getByRole("dialog");
+        await dialog.getByText("Freier Zeitraum", { exact: true }).click();
+        const from = dialog.getByRole("group", { name: "Von" });
+        const until = dialog.getByRole("group", { name: "Bis" });
+        await from.getByRole("textbox", { name: "Uhrzeit" }).waitFor({ state: "visible" });
+        await settled(schedulePage.tab);
+        await shoot(schedulePage.tab, `signup-free-${width}`);
+        const start = await from.getByRole("textbox", { name: "Uhrzeit" }).inputValue();
+        // one label per row: "Von", "Dauer", "Bis"; a length sets the end and shows as chosen
+        await dialog.getByRole("radio", { name: "4 Std." }).click();
+        expect(await dialog.getByRole("radio", { name: "4 Std." }).getAttribute("aria-checked")).toBe("true");
+        const hours = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+        expect((hours(await until.getByRole("textbox", { name: "Uhrzeit" }).inputValue()) - hours(start) + 1440) % 1440).toBe(240);
+        expect(await dialog.locator('[data-k2-part="TimeInput"]').count()).toBe(2);
+        expect(schedulePage.errors).toEqual([]);
+      } finally {
+        await schedulePage.context.close();
+      }
+      const publicPage = await open(view, "/app/venue/Cafe01/public");
+      try {
+        await publicPage.tab.getByRole("button", { name: "Abschnitt hinzufügen" }).first().click();
+        const dialog = publicPage.tab.getByRole("dialog");
+        await dialog.getByText("Speisekarte", { exact: true }).click();
+        await dialog.getByRole("textbox", { name: "Preis" }).waitFor({ state: "visible" });
+        await settled(publicPage.tab);
+        await shoot(publicPage.tab, `section-menu-${width}`);
+        expect(await dialog.getAttribute("data-k2-part")).toBe("Dialog");
+        await publicPage.tab.keyboard.press("Escape");
+        await dialog.waitFor({ state: "hidden" });
+        expect(publicPage.errors).toEqual([]);
+      } finally {
+        await publicPage.context.close();
+      }
+    }
+  }, 90_000);
+
+  test("the sign-up dialog lists the open shifts by day and takes one", async () => {
+    const { context, tab, errors, calls } = await open(desktop, schedule, { permission: "write" });
+    try {
+      await tab.getByRole("button", { name: "Eintragen" }).first().click();
+      const dialog = tab.getByRole("dialog");
+      await dialog.getByText("Mittagstheke").first().waitFor();
+      // the full evening shift is the viewer's own, so it stays listed with Leave
+      expect(await dialog.getByText("Abendschicht").count()).toBeGreaterThan(0);
+      await dialog.getByRole("button", { name: "Schicht übernehmen" }).first().click();
+      await dialog.waitFor({ state: "detached" });
+      expect(writes(calls)).toEqual([
+        { method: "POST", path: "/api/venue/venues/Cafe01/templates/Temp01/signup", body: { date: lunch.date } },
+      ]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("leaving one of my shifts asks first; the calendar link renews after a question", async () => {
+    const { context, tab, errors, calls } = await open(desktop, "/app/venue/Cafe01/my-shifts", { permission: "write" });
+    try {
+      await shoot(tab, "my-shifts-1440");
+      // the row opens the shift in the schedule; leaving stands in its head
+      await tab.locator('[data-k2-part="Table"]').getByRole("link", { name: "Inventur" }).first().click();
+      await tab.waitForURL(/shift=/);
+      await tab.getByRole("button", { name: "Austreten" }).first().click();
+      await tab.getByRole("alertdialog").getByRole("button", { name: "Austreten" }).click();
+      await tab.waitForFunction(() => document.querySelector('[role="alertdialog"]') === null);
+      await settled(tab);
+      expect(writes(calls)).toEqual([
+        // the first of my shifts is today's stocktaking
+        { method: "DELETE", path: "/api/venue/venues/Cafe01/assignments/Asg006", body: null },
+      ]);
+      // back to my shifts, where the calendar subscription stands
+      await tab
+        .getByRole("link", { name: /^Meine Schichten/ })
+        .first()
+        .click();
+      await tab.waitForURL(/\/my-shifts/);
+      await tab.getByRole("button", { name: "Kalender abonnieren" }).click();
+      const dialog = tab.getByRole("dialog");
+      await dialog.getByRole("button", { name: "Link erneuern" }).click();
+      await tab.getByRole("alertdialog").getByRole("button", { name: "Link erneuern" }).click();
+      await dialog.getByText("new-token.ics").waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("access that nobody has yet says so once, and lists people with faces and groups with their symbol", async () => {
+    const alone = await open(desktop, "/app/venue/Cafe01/settings/access", { variant: "alone" });
+    try {
+      await alone.tab.getByText("Noch niemand hat Zugriff.").waitFor({ state: "visible" });
+      expect(alone.errors).toEqual([]);
+    } finally {
+      await alone.context.close();
+    }
+    const team = await open(desktop, "/app/venue/Cafe01/settings/access");
+    try {
+      expect(await team.tab.getByText("Noch niemand hat Zugriff.").count()).toBe(0);
+      expect(await team.tab.locator('[data-k2-part="Avatar"]').count()).toBeGreaterThanOrEqual(3);
+      expect(
+        await team.tab
+          .locator('[data-k2-part="Mark"]')
+          .filter({ has: team.tab.locator(".ti-users-group") })
+          .count(),
+      ).toBe(1);
+    } finally {
+      await team.context.close();
+    }
+  }, 60_000);
+
+  test("settings save the general fields once and read the settings again", async () => {
+    const { context, tab, errors, calls } = await open(desktop, "/app/venue/Cafe01/settings");
+    try {
+      await tab.getByRole("textbox", { name: "Name", exact: true }).fill("Campus-Café Süd");
+      await tab.getByRole("button", { name: "Speichern" }).click();
+      await tab.waitForFunction(() => document.body.innerText.includes("gespeichert") || document.body.innerText.includes("Gespeichert"));
+      expect(writes(calls)).toHaveLength(1);
+      expect(writes(calls)[0]).toMatchObject({
+        method: "PATCH",
+        path: "/api/venue/venues/Cafe01",
+        body: { name: "Campus-Café Süd", slug: "campus-cafe" },
+      });
+      expect(calls.some((call) => call.path.endsWith("/settings-context"))).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("opening hours are added in a v2 dialog: a typed time saves as HH:mm, the dialog closes and the settings are read again", async () => {
+    const { context, tab, errors, calls } = await open(desktop, "/app/venue/Cafe01/settings/schedule");
+    try {
+      await tab.getByRole("button", { name: "Zeiten", exact: true }).click();
+      const dialog = tab.getByRole("dialog", { name: "Öffnungszeiten hinzufügen" });
+      await dialog.waitFor({ state: "visible" });
+      expect(await dialog.getAttribute("data-k2-part")).toBe("Dialog");
+      const reads = calls.filter((call) => call.path.endsWith("/settings-context")).length;
+      await dialog.getByRole("textbox", { name: "Beginn" }).fill("930");
+      await dialog.getByRole("textbox", { name: "Ende" }).fill("24");
+      await dialog.getByRole("button", { name: "Hinzufügen" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      await settled(tab);
+      expect(writes(calls)).toEqual([
+        {
+          method: "POST",
+          path: "/api/venue/venues/Cafe01/opening-rules",
+          body: { weekday: 1, startTime: "09:30", endTime: "24:00", note: null },
+        },
+      ]);
+      expect(calls.filter((call) => call.path.endsWith("/settings-context")).length).toBeGreaterThan(reads);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("each schedule dialog is the v2 dialog on the desktop and its sheet on the phone, and Escape closes it", async () => {
+    for (const [view, width] of [
+      [desktop, 1440],
+      [phone, 390],
+    ] as const) {
+      const { context, tab, errors } = await open(view, "/app/venue/Cafe01/settings/schedule");
+      try {
+        for (const [button, name] of [
+          ["Zeiten", "opening"],
+          ["Abweichung", "exception"],
+          ["Schicht", "shift"],
+        ] as const) {
+          await tab.getByRole("button", { name: button, exact: true }).click();
+          const dialog = tab.getByRole("dialog");
+          await dialog.waitFor({ state: "visible" });
+          await settled(tab);
+          await shoot(tab, `dialog-${name}-${width}`);
+          expect(await dialog.getAttribute("data-k2-part")).toBe("Dialog");
+          await tab.keyboard.press("Escape");
+          await dialog.waitFor({ state: "hidden" });
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 90_000);
+
+  test("a shift pauses from its menu; deleting the venue takes its typed name", async () => {
+    const schedulePage = await open(desktop, "/app/venue/Cafe01/settings/schedule");
+    try {
+      await schedulePage.tab
+        .getByRole("button", { name: /Mittagstheke/ })
+        .first()
+        .click();
+      await schedulePage.tab.getByRole("menuitem", { name: /pausieren/i }).click();
+      await schedulePage.tab.waitForFunction(() => document.body.innerText.length > 0);
+      await settled(schedulePage.tab);
+      const pause = writes(schedulePage.calls).find((call) => call.method === "PATCH");
+      expect(pause).toMatchObject({ path: "/api/venue/venues/Cafe01/templates/Temp01", body: { active: false, title: "Mittagstheke" } });
+      expect(schedulePage.errors).toEqual([]);
+    } finally {
+      await schedulePage.context.close();
+    }
+    const danger = await open(desktop, "/app/venue/Cafe01/settings/danger");
+    try {
+      await danger.tab.getByRole("button", { name: "Standort löschen" }).first().click();
+      const dialog = danger.tab.getByRole("dialog");
+      const confirm = dialog.getByRole("button", { name: "Standort löschen" });
+      expect(await confirm.isDisabled()).toBe(true);
+      await dialog.getByRole("textbox").fill("Campus-Café Nord");
+      await confirm.click();
+      await danger.tab.waitForURL(`${origin}/app/venue`);
+      expect(writes(danger.calls)).toEqual([{ method: "DELETE", path: "/api/venue/venues/Cafe01", body: null }]);
+      expect(danger.errors).toEqual([]);
+    } finally {
+      await danger.context.close();
+    }
+  }, 90_000);
+
+  test("public page: a section moves with its button and keeps focus, its switch saves only the visibility", async () => {
+    const { context, tab, errors, calls } = await open(desktop, "/app/venue/Cafe01/public");
+    try {
+      const down = tab.getByRole("button", { name: "Nach unten: Kuchen und Getränke" });
+      await down.focus();
+      await tab.keyboard.press("Enter");
+      await tab.waitForFunction(() =>
+        document.querySelector('[role="status"][aria-live="polite"]')?.textContent?.includes("Kuchen und Getränke"),
+      );
+      await settled(tab);
+      expect(writes(calls)[0]).toEqual({
+        method: "PUT",
+        path: "/api/venue/venues/Cafe01/sections/order",
+        body: { sectionIds: ["Sec002", "Sec001"] },
+      });
+      expect(await tab.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toContain("Kuchen und Getränke");
+      await tab
+        .getByRole("button", { name: /Heute Lesung/ })
+        .last()
+        .click();
+      await tab.getByRole("menuitemcheckbox", { name: "Auf der öffentlichen Seite zeigen" }).click();
+      await tab.waitForFunction(() => document.body.innerText.length > 0);
+      await settled(tab);
+      expect(writes(calls).find((call) => call.method === "PATCH")).toEqual({
+        method: "PATCH",
+        path: "/api/venue/venues/Cafe01/sections/Sec002",
+        body: { enabled: true },
+      });
+      // The public page switch reads the venue fresh and saves it with only the switch changed.
+      const before = calls.length;
+      // the switch input itself is drawn by its label, so the label takes the click
+      await tab.getByText("Öffentliche Seite an", { exact: true }).click();
+      await tab.waitForFunction(() => document.body.innerText.length > 0);
+      await settled(tab);
+      const after = calls.slice(before).filter((call) => !call.path.endsWith("/dashboard") && !call.path.endsWith("/public-preview"));
+      expect(after.map((call) => `${call.method} ${call.path}`)).toEqual([
+        "GET /api/venue/venues/Cafe01/settings-context",
+        "PATCH /api/venue/venues/Cafe01",
+      ]);
+      expect(after[1]?.body).toMatchObject({ publicEnabled: false, name: "Campus-Café Nord", slug: "campus-cafe" });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("feedback filters are statements in the filter bar and live in the address", async () => {
+    const { context, tab, errors } = await open(desktop, "/app/venue/Cafe01/feedback");
+    try {
+      await tab
+        .getByRole("button", { name: /Zeitraum/ })
+        .first()
+        .click();
+      await tab.getByRole("option", { name: /7 Tage/ }).click();
+      await tab.waitForURL(/days=7/);
+      expect(new URL(tab.url()).pathname).toBe("/app/venue/Cafe01/feedback");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("every page keeps the layout rules at 1920, 1440, 1024 and 390 px", async () => {
+    const addresses = [
+      "/app/venue",
+      schedule,
+      `${schedule}&shift=${lunchId}`,
+      "/app/venue/Cafe01/my-shifts",
+      "/app/venue/Cafe01/feedback",
+      "/app/venue/Cafe01/public",
+      "/app/venue/Cafe01/settings",
+      "/app/venue/Cafe01/settings/access",
+      "/app/venue/Cafe01/settings/schedule",
+      "/app/venue/Cafe01/settings/danger",
+    ];
+    const found: string[] = [];
+    for (const view of [wide, desktop, tablet, phone])
+      for (const address of addresses) {
+        const { context, tab, errors } = await open(view, address);
+        try {
+          const name = `${address.replace(/^\/app\/venue\/?/, "").replace(/[^a-z0-9]+/gi, "-") || "venues"}-${view.width}`;
+          await shoot(tab, name);
+          for (const problem of (await measureV2Layout(tab, { root: "#root" })).problems) found.push(`${name}: ${problem}`);
+          found.push(...errors.map((error) => `${name}: ${error}`));
+        } finally {
+          await context.close();
+        }
+      }
+    expect(found).toEqual([]);
+  }, 300_000);
+
+  test("worst-case names keep their rows and break nothing (break-ui)", async () => {
+    const found: string[] = [];
+    // the worst names and counts, and a new venue (and none at all) without shifts, sign-ups or feedback
+    for (const view of [desktop, phone])
+      for (const [variant, address] of [
+        ["worst", "/app/venue"],
+        ["worst", `${schedule}&shift=${lunchId}`],
+        ["empty", "/app/venue"],
+        ["noshifts", "/app/venue"],
+        ["empty", schedule],
+        ["empty", "/app/venue/Cafe01/my-shifts"],
+        ["empty", "/app/venue/Cafe01/feedback"],
+      ] as const) {
+        const { context, tab, errors } = await open(view, address, { variant });
+        try {
+          const name = `${variant}-${address.replace(/[^a-z0-9]+/gi, "-")}-${view.width}`;
+          await shoot(tab, name);
+          for (const problem of (await measureV2Layout(tab, { root: "#root" })).problems) found.push(`${name}: ${problem}`);
+          if (await tab.evaluate(() => document.documentElement.scrollWidth > window.innerWidth))
+            found.push(`${name}: the page scrolls sideways`);
+          found.push(...errors.map((error) => `${name}: ${error}`));
+        } finally {
+          await context.close();
+        }
+      }
+    expect(found).toEqual([]);
+  }, 180_000);
+
+  test("1,000 venues are ready in time, 50 to a page", async () => {
+    const { context, tab, errors, ready } = await open(desktop, "/app/venue", { variant: "huge" });
+    try {
+      const nodes = await tab.evaluate(() => document.querySelectorAll("*").length);
+      console.log(`[scale] /app/venue: ready ${ready} ms, ${nodes} elements`);
+      expect(ready).toBeLessThan(1500);
+      // the server sends a page of 50 by name; the next page is one link away
+      const venues = tab.getByRole("region", { name: "Standorte", exact: true });
+      expect(await venues.getByRole("listitem").count()).toBe(50);
+      expect(await venues.getByRole("link", { name: "Weitere Standorte" }).getAttribute("href")).toBe("/app/venue?page=2");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 120_000);
+});
+
+/** axe-core as @k2b/ui's browser tests load it (resolved from there, so Venue takes on no dependency). */
+const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", ui), "utf8");
+
+/** The rule violations axe finds on the page as it stands (WCAG 2.0/2.1 A and AA, and best practice). */
+const violations = async (tab: Page) => {
+  await tab.addScriptTag({ content: axeSource });
+  return tab.evaluate(async () => {
+    type Found = { id: string; nodes: { target: string[] }[] };
+    const axe = (window as unknown as { axe: { run: (context: Document, options: object) => Promise<{ violations: Found[] }> } }).axe;
+    const result = await axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa", "best-practice"] } });
+    // the bare test page has no layout around the screen (no main landmark, no title: Layout gives both); its parts are
+    // named regions
+    return result.violations
+      .filter((found) => !["region", "landmark-one-main", "document-title"].includes(found.id))
+      .map((found) => `${found.id}: ${found.nodes.map((node) => node.target.join(" ")).join(", ")}`);
+  });
+};
+
+/** The elements the page moved while it loaded, where the browser reports layout shifts (Chromium); none elsewhere. */
+const layoutShifts = (tab: Page) =>
+  tab.evaluate(
+    () =>
+      new Promise<string[]>((done) => {
+        if (!PerformanceObserver.supportedEntryTypes.includes("layout-shift")) return done([]);
+        type Shift = PerformanceEntry & { sources?: { node?: Node | null }[] };
+        const named = (node: Node | null | undefined) =>
+          node instanceof Element
+            ? `${node.tagName.toLowerCase()}.${[...node.classList].join(".")} ${node.textContent?.slice(0, 24) ?? ""}`
+            : "?";
+        new PerformanceObserver((list, observer) => {
+          observer.disconnect();
+          // a font that arrives re-sets every text (the test page routes its requests, which keeps the browser from caching
+          // them): a shift in the frames right after a font arrived is the font swap, not the screen
+          const fonts = performance
+            .getEntriesByType("resource")
+            .filter((font) => /\.woff2?\b|plex/.test(font.name))
+            .map((font) => (font as PerformanceResourceTiming).responseEnd);
+          const swap = (at: number) => fonts.some((end) => at >= end && at - end < 250);
+          const inScreen = (node: Node | null | undefined) => !!node && !!document.getElementById("root")?.contains(node);
+          done(
+            list
+              .getEntries()
+              .filter((entry) => !swap(entry.startTime))
+              // only the screen: the shell around it is drawn by the server around an empty root in this test, and its
+              // row for the page title gives way (by CSS) once a workspace stands in the root, which a real page brings
+              // with its first picture
+              .flatMap((entry) =>
+                ((entry as Shift).sources ?? []).filter((source) => inScreen(source.node)).map((source) => named(source.node)),
+              ),
+          );
+        }).observe({ type: "layout-shift", buffered: true });
+        // no entry at all is no shift: the observer stays silent, so the next frame answers
+        requestAnimationFrame(() => requestAnimationFrame(() => done([])));
+      }),
+  );
+
+describe("Venue overview: the port of the approved mockup", () => {
+  test("days stand in a column beside their shifts, venues in two columns, and the phone stacks both", async () => {
+    for (const [view, columns] of [
+      [desktop, 2],
+      [tablet, 2],
+      [phone, 1],
+    ] as const) {
+      const { context, tab, errors } = await open(view, "/app/venue");
+      try {
+        const box = (selector: string) =>
+          tab
+            .locator(selector)
+            .first()
+            .evaluate((element) => element.getBoundingClientRect().toJSON());
+        const name = await box(".vo-day .vo-d");
+        const shift = await box(".vo-day .vo-shift");
+        // the day's name beside its first shift on a wide pane, above it on the phone
+        if (columns === 2) expect(Math.round(shift.left - name.left)).toBe(130);
+        else expect(shift.top).toBeGreaterThan(name.top + name.height - 1);
+        const lefts = await tab
+          .locator(".vo-vrow")
+          .evaluateAll((rows) => [...new Set(rows.map((row) => Math.round(row.getBoundingClientRect().left)))]);
+        expect(lefts).toHaveLength(columns);
+        // one line per shift, whatever its words
+        expect(Math.round(shift.height)).toBeLessThanOrEqual(30);
+        expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(view.width);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 90_000);
+
+  test("the first picture is final: no layout shift, axe finds nothing in light and dark, and the keys reach every shift", async () => {
+    // the ported screens: the overview, and the settings' head with the schedule tab (the other tabs are built from v2
+    // parts and not ported; see the PR)
+    for (const address of ["/app/venue", "/app/venue/Cafe01/settings/schedule"])
+      for (const view of [desktop, tablet, phone]) {
+        const { context, tab, errors } = await open(view, address);
+        try {
+          expect({ address, width: view.width, moved: await layoutShifts(tab) }).toEqual({ address, width: view.width, moved: [] });
+          for (const theme of ["light", "dark"] as const) {
+            await tab.emulateMedia({ colorScheme: theme });
+            await tab.evaluate((next) => {
+              document.documentElement.classList.remove("light", "dark");
+              document.documentElement.classList.add(next);
+            }, theme);
+            await settled(tab);
+            expect({ address, width: view.width, theme, found: await violations(tab) }).toEqual({
+              address,
+              width: view.width,
+              theme,
+              found: [],
+            });
+          }
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+    const { context, tab, errors } = await open(desktop, "/app/venue");
+    try {
+      const theke = tab.getByRole("region", { name: "Heute", exact: true }).getByRole("link", { name: "Theke" });
+      // Tab walks the page in its order until the first shift has the focus; Enter opens it in its schedule
+      for (let step = 0; step < 40 && !(await theke.evaluate((link) => link === document.activeElement)); step += 1)
+        await tab.keyboard.press("Tab");
+      expect(await theke.evaluate((link) => link === document.activeElement)).toBe(true);
+      await tab.keyboard.press("Enter");
+      await tab.waitForURL(`${origin}/app/venue/Bar002/shifts?cd=2026-11-25&shift=a:Mine10`);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+    const settingsPage = await open(desktop, "/app/venue/Cafe01/settings/schedule");
+    try {
+      const access = settingsPage.tab.getByRole("navigation", { name: "Einstellungen" }).getByRole("link", { name: "Zugriff" });
+      expect(await settingsPage.tab.getByRole("link", { name: "Zeiten und Schichten" }).getAttribute("aria-current")).toBe("page");
+      // the settings' areas are links in the head: Tab reaches them, Enter opens one
+      for (let step = 0; step < 40 && !(await access.evaluate((link) => link === document.activeElement)); step += 1)
+        await settingsPage.tab.keyboard.press("Tab");
+      expect(await access.evaluate((link) => link === document.activeElement)).toBe(true);
+      await settingsPage.tab.keyboard.press("Enter");
+      await settingsPage.tab.waitForURL(`${origin}/app/venue/Cafe01/settings/access`);
+      expect(settingsPage.errors).toEqual([]);
+    } finally {
+      await settingsPage.context.close();
+    }
+  }, 120_000);
+});

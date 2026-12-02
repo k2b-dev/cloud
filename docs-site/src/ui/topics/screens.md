@@ -10,6 +10,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 <Example recipe="list-detail" height="560" default="Open" />
 
+## Details as a sheet on the phone
+
+<Example recipe="detail-sheet" height="560" />
+
 ## An overview of things
 
 <Example recipe="overview" height="720" default="Bases" />
@@ -90,6 +94,10 @@ colour and its state in colour, sign and word. The `kiosk` state is the same pag
 on a wall screen. With `measure="page"` the page stands as one centred card of at
 most 1200 px on a large screen, and with `measure="task"` a page of one task,
 such as a feedback form, at most 560 px; on the phone it keeps the full width.
+Every page before or outside the Cloud (sign-in, consent, a share, a place's
+guest page) stands in the Empfang frame instead: `reception` puts the plate of
+who runs the door on top and one calm column of 360, 480, 640 or 960 px in the
+middle of the window, under a faint wash of the house colour.
 
 <Example recipe="public-page" height="720" default="Programm" />
 

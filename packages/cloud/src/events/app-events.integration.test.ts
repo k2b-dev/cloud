@@ -16,7 +16,7 @@ import type { AppEventEnvelope } from "../contracts/app-events";
 import { defineCapabilities } from "../contracts/capabilities";
 import { sql } from "../runtime/clients";
 import { appEventFromOutbox, appEventOutbox, appEventTopicConfig } from "./app-event-delivery";
-import { appEvents, bindAppEvents } from "./app-events";
+import { appEvents, bindAppEvents, scopedAppEventId } from "./app-events";
 
 let database: Awaited<ReturnType<typeof useFreshDatabase>> | undefined;
 let db: SQL;
@@ -67,6 +67,44 @@ suiteFor("database")("transactional app event publisher", () => {
     ).rejects.toThrow("4096");
     const [unchanged] = await db<{ count: number }[]>`SELECT count(*)::int AS count FROM events.outbox`;
     expect(unchanged?.count).toBe(1);
+  });
+
+  test("a supplied event ID is unique per app: a retry adds nothing, another app with the same ID publishes its own", async () => {
+    const declare = () =>
+      defineCapabilities({
+        protocolVersion: 2,
+        types: { item: { title: "Item", description: "An item." } },
+        events: {
+          changed: {
+            version: 1,
+            title: "Item changed",
+            description: "An item changed.",
+            subject: "item",
+            schema: z.strictObject({ value: z.string().max(100) }),
+          },
+        },
+      });
+    const [first, second] = [declare(), declare()];
+    bindAppEvents("named-a", first);
+    bindAppEvents("named-b", second);
+    const supplied = "change-17";
+    const publish = (definitions: typeof first) =>
+      db.begin((tx) => appEvents(definitions).publish(tx, "changed", { subject: "s", data: { value: "v" } }, { id: supplied }));
+    const a = await publish(first);
+    const retried = await publish(first);
+    const b = await publish(second);
+    expect(retried.id).toBe(a.id);
+    expect(a.id).toBe(scopedAppEventId("named-a", supplied));
+    expect(b.id).toBe(scopedAppEventId("named-b", supplied));
+    expect(b.id).not.toBe(a.id);
+    // The outbox holds each app's event once; acceptance, which keys on the envelope ID, keeps both apart as well.
+    const rows = await db<{ id: string; app_id: string }[]>`
+      SELECT id::text AS id, app_id FROM events.outbox WHERE app_id IN ('named-a', 'named-b') ORDER BY app_id`;
+    expect(rows).toEqual([
+      { id: a.id, app_id: "named-a" },
+      { id: b.id, app_id: "named-b" },
+    ]);
+    await db`DELETE FROM events.outbox WHERE app_id IN ('named-a', 'named-b')`;
   });
 
   test("byte accounting agrees with PostgreSQL jsonb text, including exponent expansion", async () => {

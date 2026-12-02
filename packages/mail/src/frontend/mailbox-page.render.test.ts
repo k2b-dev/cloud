@@ -6,7 +6,6 @@ import * as ai from "@k2b/cloud/ai";
 import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import { type AuthContext, REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
-import * as layoutHelp from "@k2b/cloud/ssr/help";
 import { err, fail } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { stubRailSnapshot } from "../../../../tests/fixtures/rail-snapshot";
@@ -23,7 +22,6 @@ import type { MailboxPageData } from "../service/workspace";
 import * as workspace from "../service/workspace";
 import * as composeData from "./compose-intent-data";
 import * as sidebarData from "./mail-sidebar-data";
-import * as pilot from "./mail-v2-pilot";
 
 const root = mkdtempSync(join(tmpdir(), "mailbox-page-tests-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
@@ -60,8 +58,6 @@ afterEach(() => {
 });
 beforeEach(() => {
   spies.push(stubRailSnapshot());
-  // Nobody is in the v2 pilot unless a test lists them.
-  spies.push(spyOn(pilot, "readMailV2Pilot").mockReturnValue([]));
   spies.push(spyOn(access, "requireMailboxAccess").mockResolvedValue({ ok: true, data: { scope: "mailbox", permission: "read" } }));
   spies.push(
     spyOn(sidebarData, "loadMailSidebarData").mockResolvedValue({
@@ -71,7 +67,6 @@ beforeEach(() => {
       focusNoticeOpen: false,
     }),
   );
-  spies.push(spyOn(layoutHelp, "preloadLayoutHelp").mockResolvedValue(null));
   spies.push(spyOn(services.coreSettings, "get").mockResolvedValue("https://cloud.example.test"));
   spies.push(spyOn(services, "get").mockResolvedValue("https://cloud.example.test"));
   // The inline draft offers dictation; its availability reads AI settings, which these renders do not start.
@@ -128,7 +123,7 @@ test("missing or deleted active mailbox renders shared HTML 404 before loading w
   expect(response.headers.get("cache-control")).toBe("private, no-store");
   expect(response.headers.get("location")).toBeNull();
   const html = await response.text();
-  expect(html).toContain("Page not found");
+  expect(html).toContain("This page does not exist");
   expect(html).toContain("Go to home page");
   expect(html).not.toContain("MailWorkspace");
 });
@@ -227,7 +222,7 @@ test("an active mailbox the caller may not read answers the shared no-store 404 
   expect(response.headers.get("cache-control")).toBe("private, no-store");
   expect(response.headers.get("location")).toBeNull();
   const html = await response.text();
-  expect(html).toContain("Page not found");
+  expect(html).toContain("This page does not exist");
   expect(html).toContain("Go to home page");
   expect(html).not.toContain("Internal mailbox permission details");
   expect(html).not.toContain(mailboxId);
@@ -365,11 +360,12 @@ test("mailbox scope uses the public ID and Mail's page without a mailbox has no 
   const shell = JSON.parse(html.match(/id="cloud-shell-data" type="application\/json">([^<]*)/)![1]!);
   expect(shell.panel.context.scope).toEqual({ type: "mail.mailbox", id: mailboxShortId });
   expect(shell.panel.context.scope.id).not.toBe(mailboxId);
-  // The keyed session must publish the open mailbox before the outer sidebar's first SSR render.
-  expect(await selectHtml(html, ".mail-workspace")).toHaveLength(1);
-  expect(await selectHtml(html, ".mail-workspace .k2b-app-workspace__head")).toHaveLength(1);
-  expect(await selectHtml(html, ".mail-workspace .mail-sidebar")).toHaveLength(1);
-  expect((await selectHtml(html, `[data-mailbox="${mailboxShortId}"]`))[0]?.attributes["data-open"]).toBe("true");
+  // The keyed session must publish the open mailbox before the sidebar's first SSR render: on v2 its row is in the
+  // server's HTML and the page's current view is marked there (v2 never marks the mailbox row itself; its folder or
+  // view is current).
+  expect(await selectHtml(html, "main.k2-ui [data-k2-workspace]")).toHaveLength(1);
+  expect(await selectHtml(html, `a[data-k2-part="Nav.Item"][href="/app/mail/${mailboxShortId}"]`)).toHaveLength(1);
+  expect(await selectHtml(html, `a[aria-current="page"][href^="/app/mail/${mailboxShortId}"]`)).not.toHaveLength(0);
   spies.push(
     spyOn(mailboxes, "listMailboxes").mockResolvedValue({ ok: true, data: [] }),
     spyOn(mailboxPreferences, "listMailboxPreferences").mockResolvedValue({ pinnedMailboxIds: [], hiddenMailboxIds: [] }),
@@ -382,7 +378,7 @@ test("mailbox scope uses the public ID and Mail's page without a mailbox has no 
   expect(landingShell.panel.context?.scope).toBeUndefined();
 });
 
-test("only a person in the v2 pilot gets the mailbox on @k2b/ui v2; everyone else keeps v1", async () => {
+test("Mail always renders the mailbox on UI v2 without a settings snapshot", async () => {
   spies.push(
     spyOn(publicResources, "resolveActiveMailboxId").mockResolvedValue(mailboxId),
     spyOn(publicResources, "publicIds").mockResolvedValue(new Map([[mailboxId, mailboxShortId]])),
@@ -394,19 +390,9 @@ test("only a person in the v2 pilot gets the mailbox on @k2b/ui v2; everyone els
       context: false,
     }),
   );
-  const listed = spyOn(pilot, "readMailV2Pilot");
-  spies.push(listed);
-  for (const [list, v2] of [
-    [[], false],
-    [["someone@example.test"], false],
-    [[" Reader@Example.test "], true],
-    [["*"], true],
-  ] as const) {
-    listed.mockReturnValue(list);
-    const html = await (await request()).text();
-    expect({ list, v1: (await selectHtml(html, ".mail-workspace")).length }).toEqual({ list, v1: v2 ? 0 : 1 });
-    expect({ list, v2: (await selectHtml(html, "main.k2-ui [data-k2-workspace]")).length }).toEqual({ list, v2: v2 ? 1 : 0 });
-  }
+  const html = await (await request()).text();
+  expect(await selectHtml(html, "main.k2-ui [data-k2-workspace]")).toHaveLength(1);
+  expect(await selectHtml(html, ".mail-workspace")).toHaveLength(0);
 });
 
 test("on UI v2 `?compose=1` reads what New message's dialog starts from, with this mailbox under it; nothing else does", async () => {
@@ -431,14 +417,10 @@ test("on UI v2 `?compose=1` reads what New message's dialog starts from, with th
     currentUserEmail: user.mail,
     currentUserId: user.id,
   });
-  const listed = spyOn(pilot, "readMailV2Pilot");
-  spies.push(compose, listed);
-  listed.mockReturnValue(["*"]);
+  spies.push(compose);
   expect((await request("?compose=1")).status).toBe(200);
   expect(compose).toHaveBeenCalledTimes(1);
   expect(compose.mock.calls[0]!.slice(2)).toEqual([expect.objectContaining({ id: user.id }), mailboxShortId]);
   expect((await request()).status).toBe(200);
-  listed.mockReturnValue([]);
-  expect((await request("?compose=1")).status).toBe(200);
   expect(compose).toHaveBeenCalledTimes(1);
 });

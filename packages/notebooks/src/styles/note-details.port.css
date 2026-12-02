@@ -1,0 +1,228 @@
+/* Ported from cloud-dev/notebooks-v2-mockup v1, screen 2 (Notiz mit Details): the details' tinted head (notebooks.css
+   `.dpane .phead`, taste.css `.mark.m32`, `.ib`) and its sections from Inhalt to Tags (notebooks.css `.dsec`,
+   `.lrows`, `.lrow`, `.secend`, `.chips`, `.prog`), nearly 1:1. Values map to @k2b/ui v2 tokens where one exists.
+   Scopes: `.nb-dhead` (the head's Canvas) and `.nb-details` (the sections' Canvas).
+
+   Calmer than the mockup (maintainer, 29.11.): no line between the rows of a section, and none under the tinted head,
+   whose ground already parts it from what follows; one line parts one section from the next.
+
+   Mockup values without a token (kept as numbers):
+   - head 14 px above and below, 16 px at its end, 12 px between sign, name and actions; the sign 32 px, radius 9,
+     symbol 18; the name 15/600 on 22 px, the meta line 1 px under it; the actions 2 px apart (they keep v2's size,
+     36 px, where the mockup draws 30: an app stylesheet does not restyle v2's buttons);
+   - section 16 px above, 14 px below; title 15/600 with the count 13 px; 6 px under the title;
+   - row 36 px, the person's dot 18 px; the progress bar 4 px, radius 2;
+   - chip 20 px, radius 6, padding 7 px. */
+
+.nb-dhead {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px 14px var(--k2-edge);
+  background: var(--k2-app-tint);
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+/* the note's sign: its symbol on 13 % of the app's colour (the blue of v2 where the page has none) */
+.nb-dhead .nb-sign {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 13%, var(--k2-surface));
+  color: var(--k2-app-text);
+  font-size: 18px;
+}
+.nb-dhead .nb-oname {
+  flex: 1;
+  min-width: 0;
+}
+.nb-dhead h2 {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--k2-n950);
+}
+/* the meta line keeps one line of 16 px in every state: offline, its reconnect stands beside it at the same height */
+.nb-dhead .nb-ometa {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 16px;
+  margin: 1px 0 0;
+  font: var(--k2-t-meta);
+  color: var(--k2-n600);
+}
+.nb-dhead .nb-ometa > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nb-dhead .nb-ometa[data-tone="bad"] > span {
+  color: var(--k2-bad);
+}
+.nb-dhead .nb-x {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+/* on the phone the details are a page of their own with the way back above them (the pane's Back): the head's close
+   x leaves, as `Button closes` does in a head bar */
+@media not all and (min-width: 768px) {
+  .nb-dhead .nb-x [data-closes] {
+    display: none;
+  }
+}
+
+/* the drawn sections end on one line, as a v2 section does, before the v2 sections that follow them */
+.nb-details {
+  border-bottom: 1px solid var(--k2-line);
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.nb-details :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.nb-details :where(h3, p) {
+  margin: 0;
+}
+.nb-details :focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+.nb-details .nb-dsec {
+  padding: 16px var(--k2-edge) 14px;
+  border-top: 1px solid var(--k2-line);
+}
+.nb-details .nb-dsec:first-child {
+  border-top: 0;
+}
+/* An inset notice owns its edge, so its frame spans the section's full width. */
+.nb-details .nb-notice-frame {
+  margin-inline: calc(-1 * var(--k2-edge));
+}
+/* The outline is a v2 List (tree lines, #4759) whose rows carry the pane's edge themselves; the section already
+   does, so its frame steps out by one edge and the rows' text starts on the section's text edge. */
+.nb-details .nb-tree {
+  margin-inline: calc(-1 * var(--k2-edge));
+}
+.nb-details .nb-dsec h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--k2-n950);
+}
+.nb-details .nb-dsec h3 em {
+  font-style: normal;
+  font-weight: 400;
+  font-size: 13px;
+  color: var(--k2-n500);
+}
+.nb-details .nb-lrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  min-width: 0;
+}
+.nb-details .nb-lrow .nb-nm {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--k2-n950);
+}
+.nb-details .nb-lrow .nb-meta {
+  margin-left: auto;
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+/* Later backlink pages keep the port rows geometry, including the two text baselines. */
+.nb-details .nb-lrow-loading .nb-nm {
+  width: 55%;
+}
+.nb-details .nb-lrow-loading .nb-meta {
+  width: 48px;
+}
+.nb-details .nb-link-bar {
+  display: block;
+  height: 1lh;
+  background: linear-gradient(var(--k2-n100) 0 0) left center / 100% 12px no-repeat;
+}
+.nb-details a.nb-lrow:hover .nb-nm,
+.nb-details button.nb-lrow:hover .nb-nm {
+  text-decoration: underline;
+  text-decoration-color: var(--k2-n300);
+  text-underline-offset: 3px;
+}
+.nb-details button.nb-lrow {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.nb-details .nb-secend {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.nb-details .nb-quiet {
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+.nb-details .nb-prog {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--k2-n100);
+  overflow: hidden;
+  margin-top: 4px;
+}
+.nb-details .nb-prog > i {
+  display: block;
+  height: 100%;
+  background: var(--k2-app, var(--k2-blue));
+}
+.nb-details .nb-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.nb-details .nb-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--k2-n100);
+  color: var(--k2-n600);
+  font: var(--k2-t-meta);
+}
+.nb-details .nb-chip:hover {
+  background: var(--k2-n200);
+}

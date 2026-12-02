@@ -1,6 +1,6 @@
 import { i18n } from "@k2b/stdlib";
 
-/** The words of Mail's v2 pilot that no v1 catalog already has. Provisional with the pilot. */
+/** The words of Mail's v2 that no v1 catalog already has. */
 export const mailV2Messages = i18n.define({
   baseLocale: "en",
   messages: {
@@ -67,6 +67,7 @@ export const mailV2Messages = i18n.define({
       messageText: "Message",
       bodyLoading: "The message is still being fetched from the mailbox.",
       hidden: ({ count }: { count: number }) => `Hidden (${count})`,
+      codeOf: ({ name }: { name: string }) => `Code · ${name}`,
       to: "To",
       from: ({ name }: { name: string }) => `from ${name}`,
       replyTo: ({ name }: { name: string }) => `Reply to ${name}`,
@@ -162,6 +163,7 @@ export const mailV2Messages = i18n.define({
       messageText: "Nachricht",
       bodyLoading: "Die Nachricht wird noch aus dem Postfach geholt.",
       hidden: ({ count }: { count: number }) => `Ausgeblendet (${count})`,
+      codeOf: ({ name }: { name: string }) => `Code · ${name}`,
       to: "An",
       from: ({ name }: { name: string }) => `von ${name}`,
       replyTo: ({ name }: { name: string }) => `Antwort an ${name}`,

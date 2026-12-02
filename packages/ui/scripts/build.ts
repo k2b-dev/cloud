@@ -4,8 +4,8 @@ import { type PresetItem, transformAsync } from "@babel/core";
 import tsPreset from "@babel/preset-typescript";
 import solidPreset from "babel-preset-solid";
 import tailwind from "bun-plugin-tailwind";
+import { buildFontPreset } from "./font-presets";
 import { indexClassGroups } from "./index-class-groups";
-import { buildPlexFonts } from "./plex-fonts";
 import { buildTablerPreset } from "./tabler-fonts";
 import { shippedV2Css } from "./v2-island-css";
 
@@ -20,6 +20,8 @@ await mkdir(resolve(dist, "licenses"));
 for (const [dependency, name] of [
   ["@fontsource/ibm-plex-sans", "ibm-plex-sans"],
   ["@fontsource/ibm-plex-mono", "ibm-plex-mono"],
+  ["@fontsource/onest", "onest"],
+  ["@fontsource/geist-mono", "geist-mono"],
   ["@tabler/icons-webfont", "tabler-icons"],
   ["emojibase-data", "emojibase-data"],
 ] as const) {
@@ -153,7 +155,8 @@ for (const build of builds) {
 const stylesheet = resolve(dist, "styles.css");
 await writeFile(stylesheet, indexClassGroups(await readFile(stylesheet, "utf8")));
 
-await buildPlexFonts(dist);
+await buildFontPreset(dist, "plex");
+await buildFontPreset(dist, "onest");
 await buildTablerPreset(dist);
 
 // The classless page stylesheet ships as written: it targets current engines and stays readable.

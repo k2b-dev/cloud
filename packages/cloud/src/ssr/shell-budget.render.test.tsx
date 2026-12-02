@@ -12,7 +12,6 @@ import type { RuntimeAppMeta } from "../contracts/app";
 import type { RailSnapshot } from "../contracts/rail-preferences";
 import type { User } from "../contracts/shared";
 import type { LayoutAnnouncementsState } from "../server/middleware/settings";
-import type { HelpDocumentManifest } from "../shared/help";
 import { registerPageSwap } from "./page-swap";
 import type { RuntimeContext } from "./runtime";
 
@@ -25,7 +24,6 @@ const { defineApp } = await import("../_internal/define-app");
 const { person } = await import("../_internal/define-app.test-fixture");
 const railSnapshot = await import("../services/rail-snapshot");
 const settingsMiddleware = await import("../server/middleware/settings");
-const help = await import("./help");
 const { defaultRailPreferences } = await import("../contracts/rail-preferences");
 const { default: Layout } = await import("./Layout");
 const { default: AdminLayout } = await import("./AdminLayout");
@@ -60,15 +58,6 @@ const apps: RuntimeAppMeta[] = Array.from({ length: 12 }, (_, index) => ({
         ],
       }
     : {}),
-}));
-const documents: HelpDocumentManifest[] = Array.from({ length: 8 }, (_, index) => ({
-  id: `app-0-topic-${index}`,
-  title: `Help topic ${index}`,
-  description: "Learn how to organize and share your team's work.",
-  order: index,
-  icon: "ti ti-help",
-  searchUrl: "/api/help/apps/app-0/search",
-  url: `/api/help/apps/app-0/documents/topic-${index}`,
 }));
 const banner: AnnouncementDisplayEntry = {
   id: "22222222-2222-4222-8222-222222222222",
@@ -141,12 +130,6 @@ for (const path of [
     const spies = [
       spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
       spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-      spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
-      spyOn(help, "getLayoutHelp").mockReturnValue(
-        path.includes("signed=true")
-          ? { documents, pageBase: "/help/apps/app-0", baseLocale: "en", locale: "en", manifestHash: "fixture-help" }
-          : null,
-      ),
     ];
     try {
       const response = await server.request(path);

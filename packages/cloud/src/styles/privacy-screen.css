@@ -1,18 +1,20 @@
-/* Privacy screen: the whole screen blurs, app bar, navigation, content, dialogs and toasts alike; only the hint and
-   the islands stay sharp. Blur and inert never change layout: positions, sizes and scroll stay as they were. The hint
-   is a floating card (layer 3) over the middle of the app area. `browser/privacy-screen.tsx` owns the attributes. */
+/* Privacy screen: one opaque veil in the top layer covers the whole screen, app bar, navigation, content, dialogs and
+   toasts alike, in a soft wash of the app's colour that fades into the surface; only the hint and the islands show.
+   Nothing of the page shines through: no blurred edges or cards. `browser/privacy-screen.tsx` owns the attributes; the veil and the hint carry their own
+   v2 scope, so they look the same over a v1 and a v2 page, in light and dark. */
+
+/* Every covered part blurs as well. Under the opaque veil that shows nowhere; it counts where the veil is cut open for an
+   island: whatever stacks above the island there (a window, a menu, a part that would tell too much) shows only as a
+   blur. Covering never changes layout. */
 [data-cloud-privacy-covered] {
   filter: blur(14px) saturate(0.7);
   opacity: 0.66;
-  transition:
-    filter 160ms ease-out,
-    opacity 160ms ease-out;
 }
 
 /* The veil lies over all of it in the top layer, above every stacking context, sticky bar and dialog that opened
-   before it: a tint and a blur of what is behind hide every pixel the same, also parts that carry no blur of their
-   own, such as the fill of a selected row whose children cover in its place. It takes no input, so clicks and keys
-   reach the page's own handling as before; the runtime cuts the islands out of it. */
+   before it, and hides every pixel: a wash of the app's colour at the top start that fades into the surface, opaque
+   from edge to edge. It takes no input, so clicks and keys reach the page's own handling as before; the runtime cuts
+   the islands out of it. */
 .cloud-privacy-veil {
   position: fixed;
   inset: 0;
@@ -24,9 +26,12 @@
   padding: 0;
   border: 0;
   overflow: hidden;
-  background: color-mix(in srgb, var(--k2b-surface-canvas) 55%, transparent);
-  -webkit-backdrop-filter: blur(24px) saturate(0.7);
-  backdrop-filter: blur(24px) saturate(0.7);
+  background-color: var(--k2-surface);
+  background-image: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--k2-app, var(--k2-blue)) 14%, var(--k2-surface)) 0%,
+    var(--k2-surface) 75%
+  );
   pointer-events: none;
 }
 
@@ -35,6 +40,7 @@
   --cloud-privacy-rest: 1;
 }
 
+/* The hint: a v2 overlay card in the middle of the app area, above the veil. */
 .cloud-privacy-hint {
   --cloud-privacy-hint-x: 50vw;
   --cloud-privacy-hint-y: 50vh;
@@ -52,11 +58,14 @@
   width: min(22.5rem, calc(100vw - 2rem));
   flex-direction: column;
   align-items: center;
-  padding: 1.125rem 1.125rem 1rem;
-  border-radius: var(--k2b-radius-dialog);
-  background: var(--k2b-surface);
-  box-shadow: var(--k2b-shadow-float);
-  color: var(--k2b-text-secondary);
+  padding: 24px 24px 20px;
+  border-radius: var(--k2-r-overlay);
+  background: var(--k2-surface);
+  /* the edge of a v2 card: in dark the float alone would melt into the dark wash */
+  box-shadow:
+    0 0 0 1px var(--k2-card-edge),
+    var(--k2-float-large);
+  color: var(--k2-text-2);
   text-align: center;
   transform: translate(-50%, -50%);
   transition: box-shadow 160ms ease-out;
@@ -70,42 +79,49 @@
 /* A mouse movement, a scroll, or a right click lights the hint up: the way back is a click or a key. */
 .cloud-privacy-hint[data-wake] {
   box-shadow:
-    var(--k2b-shadow-float),
-    0 0 0 3px color-mix(in srgb, var(--k2b-focus-ring) 30%, transparent);
+    0 0 0 1px var(--k2-card-edge),
+    var(--k2-float-large),
+    0 0 0 3px var(--k2-blue-ring);
 }
 
+/* the sign of what it does, on a tint of the app's colour */
 .cloud-privacy-hint__icon {
   display: grid;
-  width: 2.5rem;
-  height: 2.5rem;
-  margin-bottom: 0.625rem;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 12px;
   place-items: center;
-  border-radius: var(--k2b-radius-control);
-  background: var(--k2b-surface-muted);
-  font-size: 1.3125rem;
+  border-radius: var(--k2-r-control);
+  background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 12%, var(--k2-surface));
+  color: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 70%, var(--k2-text));
+  font-size: 20px;
 }
 
 .cloud-privacy-hint__title {
   margin: 0;
-  color: var(--k2b-text);
-  font-size: 1rem;
-  font-weight: 600;
+  font: var(--k2-t-lead);
+  color: var(--k2-text);
 }
 
 .cloud-privacy-hint__body {
-  margin: 0.25rem 0 0.875rem;
-  color: var(--k2b-text-muted);
-  font-size: 0.8125rem;
-  line-height: 1.45;
+  margin: 4px 0 16px;
+  font: var(--k2-t-row);
+  color: var(--k2-text-2);
+}
+
+/* the deed over the card's whole width */
+.cloud-privacy-hint__action {
+  display: grid;
+  align-self: stretch;
 }
 
 .cloud-privacy-hint__note {
   display: flex;
-  margin: 0.75rem 0 0;
+  margin: 12px 0 0;
   align-items: center;
-  gap: 0.375rem;
-  color: var(--k2b-text-muted);
-  font-size: 0.75rem;
+  gap: 6px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
 }
 
 /* The countdown before the timer covers the content: a fixed place above the profile, only while the timer is on,
@@ -257,7 +273,7 @@
 
 @media (forced-colors: active) {
   [data-cloud-privacy-covered] {
-    /* Where the system colours replace the blur's look, an opaque ground still hides the content. */
+    /* Where the system colours replace the fallback blur's look, an opaque ground still hides the content. */
     background: Canvas;
   }
   .cloud-privacy-veil {

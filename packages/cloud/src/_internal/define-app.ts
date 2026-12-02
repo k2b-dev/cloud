@@ -1,4 +1,5 @@
 import { type AppSkillDefinition, appSkillManifestHash, registerAppSkills, validateAppSkillCatalog } from "../ai/app-skills";
+import { aiConfigRequestScope } from "../ai/config-reads";
 import { createOwnedAppAccessRoutes } from "../api/app-access";
 import { createAppEventDeliveryRoutes } from "../api/app-event-delivery";
 import { APP_MIGRATION_TRIGGER_PATH, createAppMigrationTriggerRoutes } from "../api/app-migration-trigger";
@@ -12,8 +13,7 @@ import { bindAppEvents } from "../events/app-events";
 import { startLiveOutbox } from "../events/live";
 import { sql } from "../runtime/clients";
 import { appCatalogExists, usesLegacyCatalogRenewal } from "../services/app-catalog-store";
-import { registerHelp } from "../services/help";
-import { preloadLayoutHelp } from "../ssr/help";
+import { nextGeneration, sessionGeneration } from "../services/session/generation";
 import { assertPageSwapPaths, matchPageSwapScope, registerPageSwap } from "../ssr/page-swap";
 import { preloadPanelConsent } from "../ssr/panel-consent";
 import { appAccessManagementPath } from "./app-access-path";
@@ -64,6 +64,7 @@ import {
   type CapabilityDefinitions,
   CapabilityOriginSchema,
 } from "../contracts/capabilities";
+import { capabilityViewLevel } from "../contracts/capability-view-level";
 import { type AppInstallable, installableContains, validateInstallable } from "../contracts/installable";
 import { type BoundNotificationMap, bindNotificationDefinitions, type NotificationDefinitionMap } from "../contracts/notification-types";
 import { type PlatformPermission, PlatformPermissionSchema } from "../contracts/outgoing-mail";
@@ -73,7 +74,6 @@ import type { AppRegistryEntry } from "../contracts/registry";
 import type { ScreenPreferences } from "../contracts/screen-preferences";
 import type { AppSettingsMap, KindToType } from "../contracts/settings-types";
 import type { Role } from "../contracts/shared";
-import type { HelpDefinition } from "../server/help";
 import { getLocale, resolveLocale } from "../server/locale";
 import { requireAppAccess, stopAppAccessConnections } from "../server/middleware/app-access";
 import { type AuthContext, auth } from "../server/middleware/auth";
@@ -116,6 +116,7 @@ import { normalizeLocale } from "../shared/locale";
 import { escapeHtml } from "../shared/markdown/shared";
 import { type CloudThemePreference, readThemePreferenceFromCookieHeader, themeBootstrapScript } from "../shared/theme";
 import { appAccentStyle, appV2InkStyle } from "../ssr/app-appearance";
+import { deferShellData } from "../ssr/shell-preload";
 import { validateAppAppearance } from "./app-appearance";
 import { appFaviconHref } from "./app-favicon";
 import { compileAppPresentation } from "./app-presentation";
@@ -126,7 +127,6 @@ import { catalogIslandVariants } from "./catalog-variants";
 import { cliPluginRoutePrefixes, createCliPluginRoutes, validateAppCliModules } from "./cli-plugins";
 import { FONT_FALLBACK_HEAD, FONT_PRELOAD_LINKS } from "./font-preloads";
 import { createHeartbeat, createRegistryMembership } from "./heartbeat";
-import { compileHelp } from "./help";
 import { createHttpDrain } from "./http-drain";
 import { createInstallableRoutes } from "./installable-assets";
 import { installableHead, installableThemeScript } from "./installable-head";
@@ -404,7 +404,6 @@ export type StartOptions = {
    * compatibility paths during the rolling migration.
    */
   widgets?: Readonly<Record<string, Handler<AuthContext>>>;
-  help?: HelpDefinition;
   port?: number;
   skipSetup?: boolean;
 };
@@ -511,13 +510,6 @@ const validateAppPanel = (opts: Pick<AppOptions, "id" | "routes" | "basePath" | 
   if (!panel || typeof panel !== "object" || Array.isArray(panel)) throw new Error(`App "${opts.id}" declares panel; it must be an object`);
   if (typeof panel.href !== "string" || !isOwnAppPath(panel.href, opts.routes)) {
     throw new Error(`App "${opts.id}" declares panel.href "${panel.href}"; it must be a same-origin path below one of its routes`);
-  }
-  const pageBase = `${opts.basePath?.replace(/\/$/, "") ?? ""}/help`;
-  const path = new URL(panel.href, "https://cloud.invalid").pathname;
-  if (path === pageBase || path.startsWith(`${pageBase}/`)) {
-    throw new Error(
-      `App "${opts.id}" declares panel.href "${panel.href}"; it must not be at or below its Help path "${pageBase}", which the framework uses for Help`,
-    );
   }
   for (const field of ["label", "icon"] as const) {
     if (typeof panel[field] !== "string" || !panel[field].trim())
@@ -718,9 +710,11 @@ export const defineApp = <
       c.get("page").lang = getLocale(c);
       c.get("page").themePreference = readThemePreferenceFromCookieHeader(c.req.header("Cookie"));
       const user = c.get("user");
+      // A session from before the generation cookie existed gets one now, so its page swaps can compare it.
+      if (user && !sessionGeneration(c)) nextGeneration(c);
       c.get("page").performanceRoute =
         user && c.get("settings")?.observability?.web_vitals?.enabled === true ? (matchedRouteTemplate(c) ?? undefined) : undefined;
-      // Pages of the mobile app render in PwaLayout, which shows no announcements, Help, or rail; reading them would
+      // Pages of the mobile app render in PwaLayout, which shows no announcements or rail; reading them would
       // only delay every tab switch. Core's pages below /pwa/_auth, such as its not-found page, keep the web layout.
       if (isAppPagePath(c.req.path)) {
         c.get("page").pwaOwner = opts.id;
@@ -730,20 +724,22 @@ export const defineApp = <
         return;
       }
       if (c.get("page").installable) return;
-      await Promise.all([
-        preloadLayoutAnnouncements(c),
-        preloadLayoutHelp(c),
-        user ? preloadPanelConsent(c) : undefined,
-        user ? readRailSnapshot(user).then((snapshot) => c.set("railPreferences", snapshot)) : undefined,
-        user ? preloadAdminCodeApprovals(c) : undefined,
-        // An unreadable preference keeps the page: Layout then applies the default, the privacy screen after two minutes.
-        user
-          ? screenPreferences.get(user.id).then(
-              (screen) => (c.get("page").screen = screen),
-              () => undefined,
-            )
-          : undefined,
-      ]);
+      // read only when the page shows the shell: `Layout` asks for it, a page without the shell reads none of it (#4889)
+      deferShellData(c, () =>
+        Promise.all([
+          preloadLayoutAnnouncements(c),
+          user ? preloadPanelConsent(c) : undefined,
+          user ? readRailSnapshot(user).then((snapshot) => c.set("railPreferences", snapshot)) : undefined,
+          user ? preloadAdminCodeApprovals(c) : undefined,
+          // An unreadable preference keeps the page: Layout then applies the default, the privacy screen after two minutes.
+          user
+            ? screenPreferences.get(user.id).then(
+                (screen) => (c.get("page").screen = screen),
+                () => undefined,
+              )
+            : undefined,
+        ]),
+      );
     }),
     createPageResponses(html, opts.id, (c) => ({ installable: requestInstallable(c.req.path) })),
   );
@@ -855,14 +851,6 @@ export const defineApp = <
         assertAssistantPlaceSkills(compiledCapabilities.manifest, available);
       }
       if (startOpts.capabilities) bindAppEvents(meta.id, startOpts.capabilities, compiledCapabilities);
-      const compiledHelp = startOpts.help
-        ? compileHelp({
-            appId: meta.id,
-            basePath: opts.basePath,
-            definition: startOpts.help,
-          })
-        : undefined;
-
       // Registry entry
       const entry: AppRegistryEntry = {
         package: packageName,
@@ -902,7 +890,6 @@ export const defineApp = <
               manifestHash: compiledCapabilities.manifest.manifestHash,
             }
           : undefined,
-        help: compiledHelp?.summary,
         skills: skillsManifestHash ? { manifestHash: skillsManifestHash } : undefined,
         legalLinks: meta.legalLinks ? meta.legalLinks.map((l) => ({ ...l })) : undefined,
         searchLinks: meta.searchLinks,
@@ -941,7 +928,6 @@ export const defineApp = <
         startedAt: entry.startedAt,
         bootstrap: connections().bootstrap,
       });
-      const publishHelp = createCatalogPublication();
       const publishSkills = createCatalogPublication();
       // Heartbeat
       const heartbeat = createHeartbeat(meta.id, entry, {
@@ -949,15 +935,6 @@ export const defineApp = <
         membership,
         beforeWrite: async (force = false) => {
           const current = force ? null : await getApp(meta.id);
-          if (compiledHelp)
-            await publishHelp(compiledHelp.corpus.manifestHash, () => registerHelp(compiledHelp.corpus), {
-              force: force || usesLegacyCatalogRenewal("help.corpora"),
-              verify:
-                current?.help?.manifestHash === compiledHelp.corpus.manifestHash
-                  ? () => appCatalogExists("help.corpora", meta.id, compiledHelp.corpus.manifestHash)
-                  : undefined,
-              onMissing: () => log.warn("Published Help catalog is missing; republishing", { appId: meta.id }),
-            });
           if (appSkills && skillsManifestHash)
             await publishSkills(skillsManifestHash, () => registerAppSkills(meta.id, appSkills, skillsManifestHash), {
               force: force || usesLegacyCatalogRenewal("ai.app_skill_catalogs"),
@@ -1040,6 +1017,8 @@ export const defineApp = <
       let pwaAssets: ReturnType<typeof readPwaStaticAssets> | undefined;
       const server = new Hono<AuthContext>()
         .use("*", sessionOriginGuard(opts.sessionlessRoutes))
+        // A GET reads the AI configuration once, however many of its parts ask (`readAiConfigOnce`).
+        .use("*", aiConfigRequestScope)
         .all(PUBLIC_SURFACE_PREFIX, publicSurface)
         .all(`${PUBLIC_SURFACE_PREFIX}/*`, publicSurface)
         .use("*", routeTemplate)
@@ -1149,6 +1128,8 @@ export const defineApp = <
             const serialized = serializeCapabilityProviderResult(result, {
               review: kind === "review",
               nonIdempotentAction: kind === "action" && operation?.manifest.idempotency === "none",
+              viewLevel: capabilityViewLevel(c.req.raw.headers),
+              locale: requestLocale,
             });
             return new Response(serialized.body, {
               status: serialized.status,
@@ -1266,13 +1247,6 @@ export const defineApp = <
       );
 
       if (opts.cli && cliModules.length > 0) server.route(CLOUD_CLI_PLUGIN_ROUTE, createCliPluginRoutes(meta.id, opts.cli));
-
-      if (compiledHelp) {
-        const pageBase = compiledHelp.summary.pageBase;
-        const centralPageBase = `/help/apps/${encodeURIComponent(meta.id)}`;
-        server.get(pageBase, (c) => c.redirect(centralPageBase, 302));
-        server.get(`${pageBase}/:topic`, (c) => c.redirect(`${centralPageBase}/${encodeURIComponent(c.req.param("topic"))}`, 302));
-      }
 
       // OpenAPI spec mount. Registered on the framework server (before the
       // user-fetch catch-all below) so it bypasses any auth / rate-limit

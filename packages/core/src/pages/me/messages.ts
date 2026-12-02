@@ -142,7 +142,7 @@ export const accountMessages = i18n.define({
       pwaRemoveTitle: "Remove device",
       pwaRemoveConfirm: ({ name }: { name: string }) => `Remove ${name}? The app on that device is signed out at once.`,
       pwaRemoved: "Device removed",
-      cloudMcpDescription: "Connect agents to the live Capabilities and registered Help of this Cloud instance.",
+      cloudMcpDescription: "Connect agents to the live Capabilities of this Cloud instance.",
       mcpOauthNotice:
         "Browser login registers a public OAuth client automatically. Review the client name, requested scopes, callback host, and this Cloud resource before allowing access.",
       mcpApiKeyBefore: "If your MCP client does not support browser login, create an API key below and set it as",
@@ -345,6 +345,7 @@ export const accountMessages = i18n.define({
       quietDaysRequired: "Choose at least one day.",
       quietHoursSaved: "Quiet hours saved.",
       quietHoursSaveFailed: "Quiet hours could not be saved.",
+      quietHoursLoadFailed: "Quiet hours could not be loaded. Cloud will try again.",
       noConfigurableNotifications: "No configurable notifications are registered.",
       notificationTypeCount: ({ count }: { count: number }) =>
         i18n.plural(count, "en", { one: `${count} notification type`, other: `${count} notification types` }),
@@ -669,7 +670,7 @@ export const accountMessages = i18n.define({
       pwaRemoveTitle: "Gerät entfernen",
       pwaRemoveConfirm: ({ name }: { name: string }) => `${name} entfernen? Die App auf diesem Gerät wird sofort abgemeldet.`,
       pwaRemoved: "Gerät entfernt",
-      cloudMcpDescription: "Verbinde Agenten mit den aktuellen Capabilities und der registrierten Hilfe dieser Cloud-Instanz.",
+      cloudMcpDescription: "Verbinde Agenten mit den aktuellen Capabilities dieser Cloud-Instanz.",
       mcpOauthNotice:
         "Bei der Browser-Anmeldung wird automatisch ein öffentlicher OAuth-Client registriert. Prüfe vor der Freigabe den Clientnamen, die angeforderten Berechtigungen, den Callback-Host und diese Cloud-Ressource.",
       mcpApiKeyBefore:
@@ -881,6 +882,7 @@ export const accountMessages = i18n.define({
       quietDaysRequired: "Wähle mindestens einen Tag.",
       quietHoursSaved: "Ruhezeiten gespeichert.",
       quietHoursSaveFailed: "Die Ruhezeiten konnten nicht gespeichert werden.",
+      quietHoursLoadFailed: "Die Ruhezeiten konnten nicht geladen werden. Cloud versucht es erneut.",
       noConfigurableNotifications: "Es sind keine konfigurierbaren Benachrichtigungen registriert.",
       notificationTypeCount: ({ count }) =>
         i18n.plural(count, "de", { one: `${count} Benachrichtigungstyp`, other: `${count} Benachrichtigungstypen` }),

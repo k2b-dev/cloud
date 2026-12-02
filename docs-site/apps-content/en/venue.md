@@ -5,7 +5,7 @@ section: Everyday
 order: 200
 description: Opening hours, staffing shifts, public pages, calendars, and visitor feedback for staffed places.
 tags: [venues, shifts, schedules, public-pages, cli]
-updated: 2026-11-28
+updated: 2026-12-02
 ---
 
 # Venues
@@ -34,6 +34,10 @@ across different places.
   subscribe to your own shifts in a calendar app.
 - Get a reminder before your shifts; admins also hear about cancellations and
   about shifts that start within 24 hours and still miss people.
+
+The shift sign-up dialog keeps loaded shifts visible while it loads more. If
+the next page fails, choose **Retry** to load that page again; the shifts
+already on screen stay available.
 
 Every time in a venue uses the venue's time zone and a 24-hour clock, so
 people who open the venue from another time zone see the same times as the
@@ -210,12 +214,11 @@ HTTP 422 with code `MALFORMED_IMAGE`. Other formats stay unchanged. See
 Venues owns schedules, assignments, opening status, public content, feedback,
 and its application API. Cloud supplies actors and access subjects, resource
 authorization, resource-bound API keys, dashboard widgets, application
-discovery, and the shared Help surface.
+discovery.
 
-## Find detailed product help
+## Related developer documentation
 
-Open **Help** inside Venues for setup, schedules, shift signup, public sections,
-feedback, calendar links, permissions, and troubleshooting. Developers can
+Developers can
 read [Resource authorization](/en/docs/identity/authorization),
 [Resource API keys](/en/docs/identity/resource-api-keys), and
 [Dashboard widgets](/en/docs/platform/dashboard-widgets) for the shared

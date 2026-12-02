@@ -26,6 +26,8 @@ export const BLOCK_LIMITS = Object.freeze({
 const text = z.string().max(BLOCK_LIMITS.bytes);
 const contentText = z.string().max(CAPABILITY_MAX_REVIEW_CONTENT_BYTES);
 const label = z.string().min(1).max(200);
+/** A name or a line of words in a block, such as a row's subtitle or a person's name. */
+export const blockLabel = label;
 const ownPath = z.string().min(1).max(CODE_REQUEST_LIMITS.urlBytes);
 const scalar = z.union([text, z.number().finite(), z.boolean(), z.null()]);
 const fieldName = z
@@ -77,6 +79,98 @@ const height = z.enum(["sm", "md", "lg"]).optional();
 /** Titles and labels as the shared description panels hold them. */
 const panelTitle = z.string().min(1).max(160).regex(/\S/);
 export const blockShortLabel = z.string().min(1).max(80).regex(/\S/);
+const formField = { name: fieldName, label, required: z.boolean().optional(), hint: label.optional() };
+export const ViewFormFieldSchema = z
+  .discriminatedUnion("kind", [
+    z.strictObject({
+      ...formField,
+      kind: z.literal("text"),
+      /** Use the shared matcher. Never pass this raw to HTML input.pattern: its v-flag semantics differ. */
+      pattern: z.string().max(200).optional(),
+      /** String lengths count UTF-16 code units, as HTML maxlength does. */
+      minLength: z.number().int().min(0).max(200).optional(),
+      /** UTF-16 code units, as HTML maxlength. */
+      maxLength: z.number().int().min(0).max(200).optional(),
+      placeholder: label.optional(),
+      value: z.string().max(200).optional(),
+    }),
+    z.strictObject({
+      ...formField,
+      kind: z.literal("multiline"),
+      /** UTF-16 code units, as HTML maxlength. */
+      maxLength: z.number().int().min(0).max(10_000).optional(),
+      value: z.string().max(10_000).optional(),
+    }),
+    z.strictObject({
+      ...formField,
+      kind: z.literal("markdown"),
+      /** UTF-16 code units, as HTML maxlength. */
+      maxLength: z.number().int().min(0).max(10_000).optional(),
+      value: z.string().max(10_000).optional(),
+    }),
+    z.strictObject({
+      ...formField,
+      kind: z.literal("number"),
+      min: z.number().finite().optional(),
+      max: z.number().finite().optional(),
+      step: z.number().finite().positive().optional(),
+      unit: blockShortLabel.optional(),
+      value: z.number().finite().optional(),
+    }),
+    z.strictObject({
+      ...formField,
+      kind: z.literal("choice"),
+      mode: z.enum(["one", "many"]),
+      options: z
+        .array(z.strictObject({ value: text, label }))
+        .min(1)
+        .max(BLOCK_LIMITS.rows),
+      value: z.union([text, z.array(text).max(BLOCK_LIMITS.rows)]).optional(),
+    }),
+  ])
+  .superRefine((field, ctx) => {
+    if (field.kind === "text" && (field.minLength ?? 0) > (field.maxLength ?? 200))
+      ctx.addIssue({ code: "custom", path: ["minLength"], message: "Minimum length exceeds maximum length" });
+    if (field.kind === "number" && field.min !== undefined && field.max !== undefined && field.min > field.max)
+      ctx.addIssue({ code: "custom", path: ["min"], message: "Minimum exceeds maximum" });
+    if (field.kind === "choice" && new Set(field.options.map((option) => option.value)).size !== field.options.length)
+      ctx.addIssue({ code: "custom", path: ["options"], message: "Option values must be unique" });
+  });
+export type ViewFormField = z.infer<typeof ViewFormFieldSchema>;
+export const ViewFormSchema = z
+  .strictObject({
+    kind: z.literal("Form"),
+    id: fieldName,
+    title: label,
+    description: text.optional(),
+    fields: z.array(ViewFormFieldSchema).min(1).max(BLOCK_LIMITS.fields),
+    submit: label,
+    then: z.union([
+      z.strictObject({
+        query: z
+          .string()
+          .max(280)
+          .regex(/^[a-z][a-z0-9-]*\.query\.[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/),
+      }),
+      z.strictObject({
+        action: z
+          .string()
+          .max(280)
+          .regex(/^[a-z][a-z0-9-]*\.action\.[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/),
+      }),
+    ]),
+    input: z.record(fieldName, z.unknown()).optional(),
+  })
+  .superRefine((form, ctx) => {
+    const names = new Set<string>();
+    for (const [index, field] of form.fields.entries()) {
+      if (names.has(field.name)) ctx.addIssue({ code: "custom", path: ["fields", index, "name"], message: "Duplicate field name" });
+      names.add(field.name);
+      if (form.input && Object.hasOwn(form.input, field.name))
+        ctx.addIssue({ code: "custom", path: ["input", field.name], message: "Fixed input overlaps a form field" });
+    }
+  });
+export type ViewForm = z.infer<typeof ViewFormSchema>;
 /** A table's number format; units belong in the column label, as the shared tables show them. */
 const tableFormat = z
   .strictObject({
@@ -312,6 +406,137 @@ const draft = z.strictObject({
     .min(1)
     .max(BLOCK_LIMITS.fields),
 });
+/** A data colour as `#rrggbb`, such as the colour of a calendar; meaning stays with `blockColor` and states. */
+export const blockDataColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+/** A short word or figure, such as "08:30", "3/4" or "8,4°". */
+export const blockShort = z.string().min(1).max(24).regex(/\S/);
+/** A day as a bar over whole hours: each span at its time and in its colour, `now` as a line. */
+const timeline = z
+  .strictObject({
+    kind: z.literal("Timeline"),
+    /** What the bar shows, in one sentence for a person who cannot see it. */
+    label,
+    from: z.number().int().min(0).max(23),
+    to: z.number().int().min(1).max(24),
+    /** Now in hours with a fraction, from the server, so the first picture and the browser agree. */
+    now: z.number().min(0).max(24).optional(),
+    spans: z
+      .array(
+        z
+          .strictObject({
+            start: z.number().min(0).max(24),
+            end: z.number().min(0).max(24),
+            label,
+            color: blockDataColor.optional(),
+          })
+          .refine((span) => span.start < span.end, "A span starts before it ends"),
+      )
+      .max(48),
+  })
+  .refine((block) => block.from < block.to, "from must be before to");
+/** The kinds for widgets: they stand in results and search previews, not in approvals or Code pages. */
+export const WIDGET_BLOCK_KINDS: ReadonlySet<string> = new Set(["Timeline", "List", "Figure", "Ticks", "Status", "Links"]);
+/** The fields each form of a list draws beside `id` and `title`; the mapping decides the form. */
+const LIST_FORMS = {
+  units: ["meta", "units", "href"],
+  time: ["subtitle", "time", "color", "state", "people", "href"],
+  rows: ["subtitle", "meta", "icon", "color", "person", "people", "href", "action"],
+} as const;
+/**
+ * Rows of things, each with its title and, by what the mapping names, a lead (symbol, colour or face), a time in
+ * front, a quiet note, people, filled units or one link-deed. Mappings are paths relative to each item, as in `Cards`.
+ * A field its form does not draw is rejected.
+ */
+const list = z.strictObject({
+  kind: z.literal("List"),
+  title: panelTitle.optional(),
+  items: collection,
+  row: z
+    .strictObject({
+      id: BlockPathSchema,
+      title: BlockPathSchema,
+      subtitle: BlockPathSchema.optional(),
+      /** A quiet note after the title, such as "vor 12 min". */
+      meta: BlockPathSchema.optional(),
+      /** A time in front of the row, such as "08:30": the row reads as an agenda entry. */
+      time: BlockPathSchema.optional(),
+      /** A Tabler icon class (`ti ti-notebook`) for the row's mark. */
+      icon: BlockPathSchema.optional(),
+      /** The item's data colour (`#rrggbb`), such as its calendar's. */
+      color: BlockPathSchema.optional(),
+      /** Beside `time` only: `past` is quieter, `current` (running now) is tinted. */
+      state: BlockPathSchema.optional(),
+      /** The name of the person the row is about: the row leads with their face. */
+      person: BlockPathSchema.optional(),
+      /** The names of the row's people, at most 8: a stack of faces at the end. */
+      people: BlockPathSchema.optional(),
+      /** `{ filled, total }` whole units, such as the staff of a shift: ticks and "3/4". */
+      units: BlockPathSchema.optional(),
+      href: BlockPathSchema.optional(),
+      /** The one deed of each row: a framed link at its end, such as "Prüfen". */
+      action: z.strictObject({ label: blockShort, href: BlockPathSchema }).optional(),
+    })
+    .superRefine((row, ctx) => {
+      const form = row.units ? "units" : row.time ? "time" : "rows";
+      const drawn: readonly string[] = ["id", "title", ...LIST_FORMS[form]];
+      for (const [field, path] of Object.entries(row))
+        if (path !== undefined && !drawn.includes(field))
+          ctx.addIssue({ code: "custom", path: [field], message: `A list drawn by its ${form} does not show ${field}` });
+    }),
+  empty: label.optional(),
+});
+/** One figure that answers the question, big, with a symbol, a line of words, a range on its scale and a quiet foot. */
+const figure = z.strictObject({
+  kind: z.literal("Figure"),
+  value: blockShort,
+  icon: blockIcon.optional(),
+  text: label.optional(),
+  range: z
+    .strictObject({
+      min: z.number().finite(),
+      max: z.number().finite(),
+      low: z.number().finite(),
+      high: z.number().finite(),
+      label,
+      /** Colours along the scale, such as blue when cold and green when mild. */
+      stops: z
+        .array(z.strictObject({ at: z.number().finite(), color: blockDataColor }))
+        .max(8)
+        .optional(),
+    })
+    .refine((range) => range.min < range.max, "min must be below max")
+    // a share of the scale is computed from its length, so the length is a number too
+    .refine((range) => Number.isFinite(range.max - range.min), "The scale is too long")
+    .optional(),
+  foot: label.optional(),
+});
+/** A history in equal slots, oldest first, such as the last 24 hours of a service. */
+const ticks = z.strictObject({
+  kind: z.literal("Ticks"),
+  label,
+  slots: z
+    .array(z.enum(["ok", "warn", "bad", "none"]))
+    .min(1)
+    .max(96),
+  foot: label.optional(),
+});
+/** One or a few states as a dot and words, such as "14 Dienste antworten". */
+const status = z.strictObject({
+  kind: z.literal("Status"),
+  items: z
+    .array(z.strictObject({ tone: z.enum(["ok", "warning", "error", "neutral"]), text: label }))
+    .min(1)
+    .max(BLOCK_LIMITS.stats),
+});
+/** A quiet line of places, each with its tinted mark, such as a person's shortcuts. */
+const links = z.strictObject({
+  kind: z.literal("Links"),
+  label,
+  items: z
+    .array(z.strictObject({ label, href: ownPath, icon: blockIcon.optional(), color: blockDataColor.optional() }))
+    .min(1)
+    .max(24),
+});
 /** A column id of an explorer: free text as Gustav writes it, never a prototype key. */
 const explorerId = z
   .string()
@@ -359,6 +584,11 @@ const explorer = z.strictObject({
   controls: z.strictObject({ filter: explorerId.optional(), step: explorerId.optional(), compare: z.boolean().optional() }).optional(),
 });
 const sharedLeaves = [
+  timeline,
+  figure,
+  ticks,
+  status,
+  links,
   pageLeaf.options[0].extend({ text: contentText }),
   pageLeaf.options[1],
   pageLeaf.options[3],
@@ -375,11 +605,13 @@ const image = z.strictObject({
 });
 const boundLeaf = z.union([
   ...sharedLeaves,
+  ViewFormSchema,
   table,
   detail,
   pageLeaf.options[5],
   pageLeaf.options[6],
   cards,
+  list,
   explorer,
   image,
   choice,
@@ -422,10 +654,12 @@ type Bindable<T> = T extends readonly (infer V)[]
 export type BindableChartDescription = Bindable<CodeChartDescription>;
 const inputLeaf = z.union([
   ...sharedLeaves,
+  ViewFormSchema,
   table.extend({ rows: z.union([table.shape.rows, BlockBindingSchema]) }),
   detail.extend({ items: z.union([detail.shape.items, BlockBindingSchema]) }),
   pageLeaf.options[6].extend({ items: z.union([pageLeaf.options[6].shape.items, BlockBindingSchema]) }),
   cards.extend({ items: z.union([collection, BlockBindingSchema]) }),
+  list.extend({ items: z.union([collection, BlockBindingSchema]) }),
   explorer.extend({ rows: z.union([explorer.shape.rows, BlockBindingSchema]) }),
   image,
   choice.extend({ options: z.union([choice.shape.options, BlockBindingSchema]) }),

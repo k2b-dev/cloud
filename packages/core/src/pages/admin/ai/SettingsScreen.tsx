@@ -1,7 +1,9 @@
 import { coreClient } from "@k2b/cloud/clients/core";
 import { AI_LOCAL_CLIENT_DEFAULT_INSTRUCTIONS, AI_PLATFORM_PROMPT_TEMPLATE, formatDurationMs, formatPercent } from "@k2b/cloud/shared";
+import { mutation } from "@k2b/stdlib/solid";
 import { Button, Cells, Chip, Dialog, Empty, type NavProps, Prose, Row, Section, StatusRow, Text, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, For, type JSX, Show } from "solid-js";
+import { leavePage } from "../../leave-page";
 import AreaFrame from "../_area/AreaFrame";
 import RecentChanges from "../_area/RecentChanges";
 import RegistryForm from "../_area/RegistryForm";
@@ -17,21 +19,19 @@ type Reading = { title: string; description: string; texts: { heading?: string; 
 /** The enrichment of chats as it runs now: failures, error rate and run time, the latest runs, a run by hand. */
 function EnrichmentState(props: { t: Messages; locale: string; enrichment: AiEnrichmentView; showJobsLink: boolean }) {
   const toast = useToast();
-  const [running, setRunning] = createSignal(false);
+  const running = () => runMutation.loading();
   const t = () => props.t;
-  const run = async () => {
-    setRunning(true);
-    try {
-      const response = await coreClient.admin.core.settings["run-ai-enrichment"].$post();
+  const runMutation = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      const response = await coreClient.admin.core.settings["run-ai-enrichment"].$post(undefined, { init: { signal: abortSignal } });
       const body = (await response.json().catch(() => null)) as { ok?: boolean; message?: string } | null;
       if (!response.ok || !body?.ok) throw new Error(body?.message ?? t().enrichmentFailed);
       // The figures and runs above are the server's; the next load shows the run that just ended.
-      window.location.reload();
-    } catch (error) {
-      toast(error instanceof Error ? error.message : t().enrichmentFailed, { status: "bad" });
-      setRunning(false);
-    }
-  };
+      return leavePage(() => window.location.reload());
+    },
+    onError: (error, _context, run) => toast(error.message, { status: "bad", retry: () => void run.retry() }),
+  });
+  const run = async () => runMutation.mutate();
   const enrichment = () => props.enrichment;
   return (
     <>

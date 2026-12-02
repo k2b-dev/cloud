@@ -105,6 +105,9 @@ export const fixtureEntries = (state: BaseFixtureState): SettingFieldDef[] => [
   }),
   entry("app", "app.documentation_url", "url", "https://docs.example.org", { label: "Documentation website" }),
   entry("app", "app.cleanup_schedule", "cron", "0 3 * * *", { label: "Cleanup schedule", isCustom: false, valueSource: "default" }),
+  entry("rsql", "rsql.url", "string", "http://rsql:8080", { label: "Datenbankserver für Apps" }),
+  entry("rsql", "rsql.api_token", "secret", "", { label: "Datenbanktoken für Apps" }),
+  entry("rsql", "rsql.allowed_targets", "string_list", ["rsql"], { label: "Erlaubte Datenbankziele für Apps" }),
   entry("cli", "cli.plugins.access", "enum", "full_users", {
     label: "Who may install cld plugins",
     options: [
@@ -344,6 +347,8 @@ export async function baseAreaBrowserFixture(options: { port?: number } = {}) {
     c.set("settings", { app: { name: "Cloud", locale } });
     c.set("page", { title: "Linux", theme: "light" });
     if (url.searchParams.get("state") === "off") linux.config = { ...linux.config, enabled: false };
+    if (url.searchParams.get("state") === "empty") linux.items = [];
+    if (url.searchParams.get("state") === "pages") linux.nextCursor = "next-page";
     const screen = {
       nav: adminNavFixture("/admin/signin"),
       linux: { initial: structuredClone(linux), state: linuxQuery(locale).parse("").state, after: null },
@@ -364,7 +369,7 @@ export async function baseAreaBrowserFixture(options: { port?: number } = {}) {
   });
   pages.get("/admin/signin", renderSignin("signin", "user"));
   pages.get("/admin/signin/freeipa", renderSignin("freeipa", "freeipa"));
-  pages.get("/admin/base", render("general", ["app"]));
+  pages.get("/admin/base", render("general", ["app", "rsql"]));
   pages.get("/admin/base/pdf", render("pdf", ["gotenberg"]));
   pages.get("/admin/base/cli", render("cli", ["cli"]));
 

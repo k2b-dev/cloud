@@ -1,0 +1,392 @@
+/* MOCKUP PORT (30.11.): Administration › Code › Freigaben from the approved mockup cloud-dev/code-admin v13 (`#approvals`,
+   `#decided`, `#approval` on the phone; mock `.lrow`, `.ask`, `.q`, `.qsub`, `.btabs`, `.sec`, `.risk`, `.facts`,
+   `.deck`, `.empty`), ported nearly 1:1. Values map to @k2b/ui v2 tokens where one exists; the rest keep the mockup's
+   number: 18 px question, 22 px tab gap, 180 px fact labels, 12/16/24 px row padding, 28 px avatars in a row.
+   It reads tokens only and never names a v2 class. Scope: `.ca` inside the screen's Canvas. */
+
+.ca {
+  --ca-app: var(--k2-app, var(--k2-blue));
+  --ca-tint2: color-mix(in srgb, var(--ca-app) 10%, var(--k2-surface));
+  --ca-ink: var(--k2-app-text, var(--k2-blue-ink));
+  --ca-n700: color-mix(in srgb, var(--k2-n600) 50%, var(--k2-n800));
+  --ca-mono: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.ca :where(h1, h2, h3, p, dl, dd, ul) {
+  margin: 0;
+  padding: 0;
+}
+.ca :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.ca :focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+.ca i.ti {
+  font-style: normal;
+  line-height: 1;
+}
+.ca-mono {
+  font-family: var(--ca-mono);
+  font-size: 12px;
+}
+.ca-muted {
+  color: var(--k2-n500);
+}
+.ca-sp {
+  flex: 1;
+}
+
+/* ── list: one entry per version, the person who submitted it, whose it is and what it asks for ── */
+.ca-lead {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 8px 24px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  color: var(--k2-n500);
+}
+.ca-lrow {
+  display: flex;
+  gap: 12px;
+  padding: 12px 16px 12px 24px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  align-items: flex-start;
+}
+.ca-lrow:last-child {
+  border-bottom: 0;
+}
+a.ca-lrow:hover {
+  background: var(--k2-n50);
+}
+.ca-lrow[aria-current="page"] {
+  background: var(--ca-tint2);
+}
+.ca-lrow .ca-body {
+  flex: 1;
+  min-width: 0;
+}
+.ca-page {
+  height: 100%;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+.ca-page > .ca-deck {
+  margin-top: auto;
+}
+.ca-lrow .ca-t1,
+.ca-lrow .ca-t2 {
+  display: block;
+}
+.ca-lrow .ca-t1 {
+  font-weight: 500;
+  color: var(--k2-n950);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ca-lrow .ca-t2 {
+  color: var(--k2-n600);
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+.ca-lrow .ca-t3 {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.ca-lrow .ca-end {
+  color: var(--k2-n500);
+  font: var(--k2-t-meta);
+  white-space: nowrap;
+}
+.ca-ask {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: var(--k2-t-meta);
+  color: var(--ca-n700);
+  margin-right: 10px;
+}
+.ca-ask i {
+  font-size: 13px;
+  color: var(--k2-n500);
+}
+.ca-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--k2-line-control);
+  border-radius: 6px;
+  font: var(--k2-t-meta);
+  color: var(--ca-n700);
+  white-space: nowrap;
+  background: var(--k2-surface);
+  vertical-align: middle;
+}
+.ca-chip i {
+  font-size: 13px;
+}
+
+/* ── the open review: the question, its views, the sections and the decisions at its foot ── */
+.ca-qhead {
+  padding: 20px 24px 8px;
+}
+.ca-q {
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.ca-q a {
+  color: var(--ca-ink);
+}
+.ca-qsub {
+  color: var(--k2-n600);
+  margin-top: 4px;
+}
+.ca-tabbar {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--k2-line);
+}
+.ca-btabs {
+  display: flex;
+  gap: 22px;
+  align-self: stretch;
+  margin-bottom: -1px;
+}
+.ca-btabs a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--k2-n600);
+  font-weight: 500;
+  border-bottom: 2px solid transparent;
+  padding-top: 2px;
+}
+.ca-btabs a[aria-current="page"] {
+  color: var(--k2-n950);
+  border-bottom-color: var(--ca-app);
+}
+.ca-btabs .ca-c {
+  color: var(--k2-n500);
+  font-weight: 400;
+}
+.ca-pos {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--k2-n500);
+}
+.ca-ib {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--k2-r-control);
+  display: inline-grid;
+  place-items: center;
+  color: var(--k2-n600);
+  font-size: 16px;
+}
+.ca-ib:hover {
+  background: var(--k2-n100);
+}
+.ca-ib[aria-disabled="true"] {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.ca-sec {
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--k2-line);
+}
+.ca-sec:last-child {
+  border-bottom: 0;
+}
+.ca-sec h2 {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  margin: 0 0 4px;
+  color: var(--k2-n950);
+}
+.ca-sec .ca-leadtext {
+  color: var(--k2-n600);
+  margin: 0 0 4px;
+  max-width: 720px;
+}
+.ca-text {
+  max-width: 680px;
+  color: var(--k2-n800);
+}
+.ca-risk {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 4px 10px;
+}
+.ca-risk:last-child {
+  border-bottom: 0;
+}
+.ca-risk > i {
+  font-size: 17px;
+  color: var(--k2-warn-ink);
+  margin-top: 1px;
+}
+.ca-risk .ca-r1 {
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.ca-risk .ca-r2 {
+  color: var(--ca-n700);
+}
+.ca-risk .ca-r3 {
+  color: var(--k2-n600);
+  font: var(--k2-t-meta);
+  margin-top: 4px;
+}
+.ca-facts {
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  gap: 8px 16px;
+  margin-top: 12px;
+}
+.ca-facts dt {
+  color: var(--k2-n500);
+}
+.ca-facts dd {
+  margin: 0;
+  color: var(--k2-text);
+}
+.ca-facts dd + dd {
+  grid-column: 2;
+}
+.ca-aibtn,
+.ca-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--k2-line-control);
+  border-radius: var(--k2-r-control);
+  background: var(--k2-surface);
+  color: var(--k2-text);
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ca-btn[data-primary] {
+  background: var(--k2-blue);
+  border-color: var(--k2-blue);
+  color: var(--k2-white, #fff);
+}
+.ca-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ca-aibtn {
+  margin-top: 8px;
+}
+/* mockup `.danger`: the one place that takes something back, a quiet frame with the red action */
+.ca-danger {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--k2-line);
+  border-radius: var(--k2-r-control);
+}
+.ca-danger .ca-dt {
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.ca-danger .ca-dx {
+  color: var(--ca-n700);
+  margin-top: 2px;
+}
+.ca-btn[data-danger] {
+  color: var(--k2-bad);
+  border-color: color-mix(in srgb, var(--k2-bad) 35%, var(--k2-surface));
+}
+.ca-deck {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 14px 24px;
+  border-top: 1px solid var(--k2-line);
+  position: sticky;
+  bottom: 0;
+  background: var(--k2-surface);
+}
+.ca-why {
+  color: var(--k2-n500);
+}
+.ca-empty {
+  padding: 56px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 520px;
+}
+.ca-empty .ca-ic {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--k2-n100);
+  display: grid;
+  place-items: center;
+  font-size: 19px;
+  color: var(--ca-n700);
+}
+.ca-empty .ca-t1 {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--k2-n950);
+}
+
+@container (max-width: 640px) {
+  .ca-lrow,
+  .ca-lead {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .ca-qhead,
+  .ca-sec {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .ca-tabbar {
+    padding: 0 16px;
+  }
+  .ca-pos {
+    display: none;
+  }
+  .ca-facts {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+  .ca-facts dd {
+    margin-bottom: 8px;
+  }
+  .ca-facts dd + dd {
+    grid-column: 1;
+  }
+  .ca-deck {
+    padding: 12px 16px;
+  }
+}

@@ -41,19 +41,31 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 As the `head` of a record's pane, `RecordHead` is the record's own head: on the app's tint, its sign of 40 px, the name in 18/600 with one quiet line under it, its deeds at the end, up to four facts with their label over their value (no box, no line between them), the record's one problem, and its tabs as the last line of the head, standing on its bottom edge. What follows the name starts where the name starts. On the phone the facts stand two by two and deeds with a symbol keep only the symbol. This is the default for a record's page; put no strip of figures under it.
 
-In the head `Bar start`, such as a record opened beside a list, it is the identity in the bar's line: picture, name, kinds and identifiers that give way when room is short. A person leads with a round `avatar`; a place or thing, such as a venue, with a square `mark`: its symbol on its colour, or its logo. On the phone, picture, name and the head's actions stay in one row and the name is cut with "…". With `wrap`, for a page whose name is its whole identity such as a place's visitor page, a name too long for one line takes a second line on the phone, then it is cut with "…". Loading never moves the head, but with `wrap` renaming a record from a name of one line to one of two moves the content below by 16 px. Kinds sum up; whatever a kind says also stands in the facts, because on the phone kinds give way to the name: a kind that finds no room beside the name leaves the head.
+In the head `Bar start`, such as a record opened beside a list, it is the identity in the bar's line: picture, name, kinds and identifiers that give way when room is short. A person leads with a round `avatar`; a place or thing, such as a venue, with a square `mark`: its symbol on its colour, or its logo. On the phone, picture, name and the head's actions stay in one row and the name is cut with "…". With `wrap`, a page whose name is its whole identity shows the full name on desktop and phone. The name breaks between words; a token breaks only when it cannot fit on a line. The head grows with the name, including in the server markup, so mounting does not move the content below. Renaming to a longer name can increase the head height. Kinds sum up; whatever a kind says also stands in the facts, because on the phone kinds give way to the name: a kind that finds no room beside the name leaves the head.
 
 <Props of="RecordHead RecordFact RecordId" />
+
+### PaneName
+
+The name of an open object in its pane's head: while the object's own head (the first part of the pane) is in sight, the place shows what it holds, such as "4 von 12"; once that head scrolled away, the object's name stands there, cut with "…". Both share one place, so the head never moves. Put it in the head `Bar`'s `start` of a `Pane detail`.
+
+<Props of="PaneName" />
 
 ### Cells
 
 Two to four key statements side by side, with the area's colour; one under the other on the phone.
 
+`Cells.Cell current` marks the current view with app tint and `aria-current`, with or without `href`. A short `count` shares the label row and reserves its room before the link chevron. Keep two to four key statements in `Cells`; put further figures in a named `Section` with `Facts` so the strip stays readable.
+
 <Props of="Cells Cells.Cell" />
 
 ### Figures
 
-The head of a page whose question is a number: how many server errors in the last 24 hours, how many accounts. One figure in the figure step (600 30px/34px) with its label and a quiet line under it, optionally its short history as bars beside it with what they count between their first and last time (`trend`: `label` "Serverfehler je Stunde", `from`, `to`; on the phone only the times), and up to three figures at the end with a line between them. A figure with a `status` takes the state's colour after its dot, and `link` adds a quiet way to what it counts ("prüfen ›"). On the phone the three stand side by side under the main figure, without their quiet units.
+`href` and `onNavigate` on `Figures` or a side figure link the number itself with a quiet “›”. A side figure with `status` keeps its state look and stays plain; `href` takes precedence over its separate `link`. Leave out `href` for a target already visible on this page, and link each target only once.
+
+The head of a page whose question is a number: how many server errors in the last 24 hours, how many accounts. One figure in the figure step (600 30px/34px) with its label and a quiet line under it, optionally its short history as bars beside it with what they count between their first and last time (`trend`: `label` "Serverfehler je Stunde", `from`, `to`; on the phone only the times), and up to three figures at the end with a line between them. A figure with a `status` takes the state's colour after its dot, and `link` adds a quiet way to what it counts ("prüfen ›"). The figures stand 24 px on each side of the line between them, their label 12/20 above their value 18/24, as the approved statements draw them. A figure marked `wide` leaves in a pane narrower than 1180 px, where the figures move to 16 px and the lines stay between the figures shown. In a pane narrower than 600 px (the phone, or a narrow column beside a sidebar) the others stand under the main figure in equal columns, and a unit that does not fit beside its value goes under it.
+
+`Figures.List` is the same figures on their own, for a statement that a screen ported from its mockup draws itself in a `Canvas` (its own main figure and words): place it at the end of the statement's row.
 
 Use it only where the figure answers the question the page is for, once per screen, at its top. It is never decoration: a page without such a question starts with its `Section`s, and the key statements of a record are `Cells`.
 
@@ -85,7 +97,7 @@ Labels with their values; `copy` for what people paste elsewhere, `mono` for key
 
 ### Steps
 
-The way of a thing in a few steps: done, the one running now, and those still to come.
+The way of a thing in a few steps: done, the one running now, and those still to come. A late or overdue step uses `state: "late"` with a required `reason`, such as “14 days overdue”. It shows an amber warning instead of a completion tick. The reason is visible text, also read by assistive technology. Only `now` marks the current step.
 
 <Props of="Steps Step" />
 

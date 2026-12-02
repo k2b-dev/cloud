@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { HtmlFn } from "@k2b/ssr";
 import { Hono } from "hono";
+import { nextGeneration } from "../services/session/generation";
 import { createStatusPreservingSsrHandler } from "./status-preserving-ssr";
 
 type Page = { title?: string };
@@ -83,4 +84,22 @@ test("rendered documents default to private, no-store so Back revalidates signed
   expect((await app.request("/page")).headers.get("cache-control")).toBe("private, no-store");
   expect((await app.request("/own")).headers.get("cache-control")).toBe("public, max-age=60");
   expect((await app.request("/old")).headers.get("cache-control")).toBeNull();
+});
+
+test("a rendered page names the session generation its request carried, and a page without one names none", async () => {
+  const app = new Hono().get("/", ...ssr(() => () => "Page")).get(
+    "/signed-in",
+    ...ssr((context) => {
+      // A sign-in during this request starts a new generation; the page still names the one it was requested under.
+      nextGeneration(context);
+      return () => "Welcome";
+    }),
+  );
+  expect((await app.request("/", { headers: { Cookie: "cloud_sg=g1" } })).headers.get("nav-generation")).toBe("g1");
+  expect((await app.request("/")).headers.has("nav-generation")).toBe(false);
+  const signedIn = await app.request("/signed-in", { headers: { Cookie: "cloud_sg=g1" } });
+  const fresh = signedIn.headers.get("set-cookie")?.match(/cloud_sg=([^;]+)/)?.[1];
+  expect(fresh).toMatch(/^[a-f0-9]{32}$/);
+  expect(signedIn.headers.get("nav-generation")).toBe("g1");
+  expect(fresh).not.toBe("g1");
 });

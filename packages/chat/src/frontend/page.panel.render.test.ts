@@ -8,7 +8,6 @@ import { PANEL_CONTEXT_PARAM } from "@k2b/cloud/contracts";
 import { type AuthContext, fail, ok } from "@k2b/cloud/server";
 import { announcements } from "@k2b/cloud/services/announcements";
 import { session } from "@k2b/cloud/services/session";
-import * as help from "@k2b/cloud/ssr/help";
 import { Hono } from "hono";
 import { stubRailSnapshot } from "../../../../tests/fixtures/rail-snapshot";
 import { createDomTestHarness } from "../../../ui/test/dom";
@@ -73,7 +72,6 @@ const spies = [
     data: { userId: person.id, sid: "test", authEpoch: 0, kind: "web", expiresAt: "2099-01-01T00:00:00Z" },
   }),
   stubRailSnapshot(),
-  spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
   spyOn(announcements.active, "forState").mockResolvedValue({ banners: [], announcements: [], latestAnnouncementVersion: 0 }),
 ];
 afterEach(() => {

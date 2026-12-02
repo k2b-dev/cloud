@@ -100,7 +100,7 @@
   gap: 24px;
   margin-top: 16px;
 }
-.gp-tabs > button {
+.gp-tabs > :is(button, a) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -111,10 +111,10 @@
   color: var(--k2-n600);
   white-space: nowrap;
 }
-.gp-tabs > button > .ti {
+.gp-tabs > :is(button, a) > .ti {
   font-size: 15px;
 }
-.gp-tabs > button[aria-current="page"] {
+.gp-tabs > :is(button, a)[aria-current="page"] {
   color: var(--k2-n950);
   border-color: var(--k2-app, var(--k2-blue));
 }
@@ -400,8 +400,134 @@
   }
 }
 
+/* ── the view "Einstellungen" (mockup screen 5: taste.css .sec/.shead/.desc/.field/.rows/.r/.av/.btn): sections with
+   their words in a 232 px column on the left and their fields on the right, 48 px apart, 28/26 px above and below ── */
+.gp .gp-body--settings {
+  padding-bottom: 96px;
+}
+.gs-sec {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: 48px;
+  max-width: 1040px;
+  padding: 28px 0 26px;
+  border-top: 1px solid var(--k2-line);
+}
+.gs-sec:first-child {
+  border-top: 0;
+}
+.gs-shead h2 {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--k2-n950);
+}
+.gs-shead h2 em {
+  margin-left: 6px;
+  font-style: normal;
+  font-weight: 400;
+  color: var(--k2-n500);
+}
+.gs-desc {
+  margin: 3px 0 14px;
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--k2-n600);
+}
+.gs-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 560px;
+  min-width: 0;
+}
+.gs-fields.gs-wide {
+  max-width: 760px;
+}
+.gs-hint,
+.gs-none {
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+.gp .gs-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--k2-line-control);
+  border-radius: var(--k2-r-control);
+  background: var(--k2-surface);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--k2-n950);
+}
+.gp .gs-btn > .ti {
+  font-size: 15px;
+  color: var(--k2-n600);
+}
+.gp .gs-link {
+  font-weight: 500;
+  color: var(--k2-blue-ink);
+}
+.gs-rows {
+  display: flex;
+  flex-direction: column;
+}
+.gs-r {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  padding: 7px 0;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.gs-rows > .gs-r:first-child {
+  border-top: 0;
+}
+.gs-av {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 50%;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 84%, var(--k2-ink-mix));
+  background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 13%, var(--k2-surface));
+}
+.gs-main {
+  flex: 1;
+  min-width: 0;
+}
+.gs-nm {
+  display: block;
+  font-weight: 500;
+  color: var(--k2-n950);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gs-role {
+  flex: none;
+  min-width: 124px;
+  padding-left: 10px;
+  font-size: 13px;
+  color: var(--k2-n600);
+}
+
 /* ── phone (mockup 390: no facts, no head button, no side column; a row's meta goes under its name) ── */
 @container gp (max-width: 600px) {
+  .gs-sec {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 20px 0;
+  }
+  .gs-role {
+    min-width: 0;
+  }
   .gp-ohead {
     padding: 16px 16px 0;
   }
@@ -409,8 +535,11 @@
   .gp-tabs__end {
     display: none;
   }
+  /* more views than the phone's width: the row scrolls sideways, never wraps or cuts a view */
   .gp-tabs {
     gap: 20px;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
   .gp-body {
     padding: 0 16px 24px;

@@ -32,7 +32,7 @@ describe("editor toolbar phone viewport and menus", () => {
     let flowBottom = 844;
     const originalRect = HTMLElement.prototype.getBoundingClientRect;
     const rectangles = spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      if (!this.classList.contains("notebooks-editor-toolbar")) return originalRect.call(this);
+      if (!this.classList.contains("nb-pill")) return originalRect.call(this);
       return new dom.window.DOMRect(0, flowBottom - Number.parseFloat(this.style.marginBottom || "0") - 44, 390, 44);
     });
     const { EditorState } = await import("@codemirror/state");
@@ -66,7 +66,7 @@ describe("editor toolbar phone viewport and menus", () => {
       ),
       dom.root,
     );
-    const toolbar = dom.root.querySelector<HTMLDivElement>(".notebooks-editor-toolbar");
+    const toolbar = dom.root.querySelector<HTMLDivElement>(".nb-pill");
     if (!toolbar) throw new Error("Missing toolbar");
     // Happy DOM has no native popovers. Keep the shim on these menu elements only.
     for (const menu of toolbar.querySelectorAll<HTMLElement>("[popover]")) {
@@ -297,62 +297,6 @@ describe("editor toolbar pointer and keyboard focus", () => {
   });
 });
 
-describe("editor toolbar navigation toggle", () => {
-  if (isServer) {
-    test.skip("runs with browser export conditions", () => {});
-    return;
-  }
-
-  test("the first toolbar button is the workspace's navigation button and keeps focus in the note", async () => {
-    const dom = createDomTestHarness();
-    const { LocaleProvider } = await import("@k2b/ui");
-    const { default: EditorToolbar } = await import("./EditorToolbar");
-    const dispose = render(
-      () => (
-        <LocaleProvider locale="de">
-          <EditorToolbar
-            connected
-            editor={editorFor()}
-            notebookId="notebook-1"
-            noteId="note-1"
-            format={{
-              bold: false,
-              italic: false,
-              strikethrough: false,
-              highlight: false,
-              list: null,
-              heading: 0,
-              indent: false,
-              outdent: false,
-            }}
-            onUndo={() => {}}
-            onRedo={() => {}}
-          />
-        </LocaleProvider>
-      ),
-      dom.root,
-    );
-
-    try {
-      const buttons = Array.from(dom.document.querySelectorAll<HTMLButtonElement>(".notebooks-editor-toolbar .k2b-icon-button"));
-      const toggle = buttons[0]!;
-      // Navigation stays outside the formatting toolbar. The shared workspace controller shows, hides or opens the
-      // navigation and states it in aria-expanded (packages/ui workspace-app-toggles.browser.test.ts).
-      expect(toggle.getAttribute("aria-label")).toBe("Navigation");
-      expect(toggle.getAttribute("aria-controls")).toBe("notebook-navigation");
-      expect(toggle.hasAttribute("data-app-workspace-sidebar-toggle")).toBe(true);
-      expect(toggle.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }))).toBe(false);
-      // The Details button belongs to the workspace in the same way.
-      const details = buttons.find((button) => button.getAttribute("aria-label") === "Detailbereich")!;
-      expect(details.getAttribute("aria-controls")).toBe("k2b-workspace-detail-notebook-detail");
-      expect(details.hasAttribute("data-app-workspace-detail-toggle")).toBe(true);
-    } finally {
-      dispose();
-      dom.cleanup();
-    }
-  });
-});
-
 describe("editor toolbar formats and shortcuts", () => {
   if (isServer) {
     test.skip("needs browser export conditions", () => {});
@@ -412,13 +356,11 @@ describe("editor toolbar formats and shortcuts", () => {
       view.focus();
     };
     try {
+      // the pill's own toggles; strikethrough, highlight and the numbered list stand in its "⋮" on a fine pointer
       for (const [doc, label, head] of [
         ["**b**", "Bold", 3],
         ["*i*", "Italic", 2],
-        ["~~s~~", "Strikethrough", 3],
-        ["==h==", "Highlight", 3],
         ["- item", "Bullet list", 4],
-        ["1. item", "Numbered list", 4],
         ["- [ ] item", "Checklist", 8],
       ] as const) {
         load(doc, head);
@@ -452,12 +394,11 @@ describe("editor toolbar formats and shortcuts", () => {
       view.contentDOM.dispatchEvent(highlight);
       expect(highlight.defaultPrevented).toBe(true);
       expect(view.state.doc.toString()).toBe("==word==");
-      expect(button("Highlight").getAttribute("aria-pressed")).toBe("true");
       expect(button("Bold").getAttribute("aria-keyshortcuts")).toBe("Control+B");
       // The tooltip names the keys with the shared formatter of @k2b/ui.
       const tooltips = Array.from(dom.root.querySelectorAll('[role="tooltip"]'), (surface) => surface.textContent);
       expect(tooltips).toContain("Bold (Ctrl+B)");
-      expect(tooltips).toContain("Highlight (Ctrl+Shift+H)");
+      expect(tooltips).toContain("Checklist (Ctrl+Shift+9)");
       for (const control of dom.root.querySelectorAll(".notebooks-editor-toolbar button, .notebooks-editor-toolbar a")) {
         const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
         control.dispatchEvent(down);

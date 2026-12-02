@@ -1,11 +1,3 @@
-import {
-  HELP_SHORTCUT_DESCRIPTION_MAX_LENGTH,
-  HELP_SHORTCUT_ID_MAX_LENGTH,
-  HELP_SHORTCUT_KEYS_MAX_LENGTH,
-  HELP_SHORTCUT_TITLE_MAX_LENGTH,
-  HELP_START_SHORTCUT_LIMIT,
-  type HelpShortcut,
-} from "../ssr/layout-help-start";
 import type { PanelContextMessage, PanelPageContext } from "./panel-context";
 
 /**
@@ -33,7 +25,6 @@ export function withPanelContext(href: string, context: PanelPageContext | null)
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
-const HELP_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const APP_ID = /^[a-z][a-z0-9-]*$/;
 const QUALIFIED_ID = /^[a-z][a-z0-9-]*\.[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/;
 // RFC 9562 versions 1 to 8 with the RFC variant; the shell always uses crypto.randomUUID().
@@ -51,8 +42,8 @@ const text = (value: unknown, min: number, max: number, pattern?: RegExp): value
   typeof value === "string" && value.length >= min && value.length <= max && (!pattern || pattern.test(value));
 
 export function isPanelPageContext(value: unknown): value is PanelPageContext {
-  if (!exactKeys(value, ["v", "seq", "pageId", "app"], ["scope", "help"])) return false;
-  const { v, seq, pageId, app, scope, help } = value;
+  if (!exactKeys(value, ["v", "seq", "pageId", "app"], ["scope"])) return false;
+  const { v, seq, pageId, app, scope } = value;
   return (
     v === 1 &&
     typeof seq === "number" &&
@@ -60,40 +51,15 @@ export function isPanelPageContext(value: unknown): value is PanelPageContext {
     seq >= 0 &&
     text(pageId, 36, 36, PAGE_ID) &&
     text(app, 1, 80, APP_ID) &&
-    (scope === undefined || (exactKeys(scope, ["type", "id"]) && text(scope.type, 3, 180, QUALIFIED_ID) && text(scope.id, 1, 512))) &&
-    (help === undefined ||
-      // Index by index: `every` skips the holes of a sparse array, which the schema rejects.
-      (Array.isArray(help) &&
-        help.length >= 1 &&
-        help.length <= 3 &&
-        Array.from({ length: help.length }, (_, index) => index).every((index) => index in help && text(help[index], 0, 180, HELP_ID))))
-  );
-}
-
-export function isPanelShortcut(value: unknown): value is HelpShortcut {
-  return (
-    exactKeys(value, ["id", "title", "shortcut"], ["description", "scope"]) &&
-    text(value.id, 1, HELP_SHORTCUT_ID_MAX_LENGTH) &&
-    text(value.title, 1, HELP_SHORTCUT_TITLE_MAX_LENGTH) &&
-    (value.description === undefined || text(value.description, 0, HELP_SHORTCUT_DESCRIPTION_MAX_LENGTH)) &&
-    text(value.shortcut, 1, HELP_SHORTCUT_KEYS_MAX_LENGTH) &&
-    (value.scope === undefined || value.scope === "selection" || value.scope === "page")
+    (scope === undefined || (exactKeys(scope, ["type", "id"]) && text(scope.type, 3, 180, QUALIFIED_ID) && text(scope.id, 1, 512)))
   );
 }
 
 export function isPanelContextMessage(value: unknown): value is PanelContextMessage {
-  if (!exactKeys(value, ["type", "v", "context"], ["shortcuts"])) return false;
-  const { shortcuts } = value;
   return (
+    exactKeys(value, ["type", "v", "context"]) &&
     value.type === "cloud.panel.context" &&
     value.v === 1 &&
-    (value.context === null || isPanelPageContext(value.context)) &&
-    (shortcuts === undefined ||
-      (value.context !== null &&
-        Array.isArray(shortcuts) &&
-        shortcuts.length <= HELP_START_SHORTCUT_LIMIT &&
-        Array.from({ length: shortcuts.length }, (_, index) => index).every(
-          (index) => index in shortcuts && isPanelShortcut(shortcuts[index]),
-        )))
+    (value.context === null || isPanelPageContext(value.context))
   );
 }

@@ -21,6 +21,7 @@ const [
   { codeReadModelFixture },
   { default: VersionCard },
   { AssistantLiveProvider, createAssistantLiveHub },
+  { default: CodeProject },
 ] = await Promise.all([
   import("../../packages/ui/src/index"),
   import("../../packages/cloud/src/ssr/code-page/CodePage"),
@@ -33,6 +34,7 @@ const [
   import("../../packages/core/src/code/read-model/fixtures"),
   import("../../packages/assistant/src/frontend/AssistantCodeVersionCard"),
   import("../../packages/assistant/src/frontend/assistant-live"),
+  import("../../packages/cloud/src/ssr/code-page/v2/CodeProject"),
 ]);
 const fixtures: { file: string; name: string; text: string }[] = [];
 function collect(file: string, name: string, locale: string, render: Parameters<typeof renderToString>[0]) {
@@ -106,6 +108,14 @@ for (const locale of ["de", "en"] as const) {
     collect("packages/cloud/src/ssr/code-page/CodePage.tsx", `page/${state}`, locale, () =>
       createComponent(CodePage, { data: codePageFixture(state, locale) }),
     );
+  // The v2 project view as a reader sees it; the Code ID and pull command for editors are its one deliberate exception.
+  for (const state of ["overview", "paused", "waiting", "runs", "run-failed", "reader", "empty", "no-access", "error"] as const)
+    collect("packages/cloud/src/ssr/code-page/v2/CodeProject.tsx", `project/${state}`, locale, () => {
+      const data = codePageFixture(state, locale);
+      return createComponent(CodeProject, {
+        data: data.state.kind === "ready" ? { ...data, state: { ...data.state, permission: "reader" as const } } : data,
+      });
+    });
   const queries: Record<string, string>[] = [
     {},
     { sec: "approvals" },

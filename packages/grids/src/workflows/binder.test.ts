@@ -1023,6 +1023,23 @@ steps:
     }
   });
 
+  test("persists the normalized cron spacing and time zone in the bound schedule", async () => {
+    const result = await bindGridsWorkflow(
+      await compile(`triggers:
+  schedule:
+    cron: " 0   8 * * * "
+    timezone: " UTC "
+steps:
+  - succeed:
+      message: done
+`),
+      catalog(),
+    );
+    expect(result.ok).toBeTrue();
+    if (!result.ok) throw new Error("Schedule binding failed");
+    expect(result.plan.triggers[0]?.config).toMatchObject({ cron: "0 8 * * *", timezone: "UTC" });
+  });
+
   test.each([
     ["61 8 * * *", "UTC", "cron minute field is invalid"],
     ["0 8 * * *", "Mars/Olympus", "timezone must be an IANA timezone"],
