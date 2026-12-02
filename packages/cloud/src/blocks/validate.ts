@@ -85,6 +85,11 @@ const mapped = (item: unknown, path: string[], required = false): unknown => {
 
 const LIST_STATES = new Set(["past", "current"]);
 const LIST_PEOPLE = 8;
+/** A row's or a place's link stays in Cloud: it has no room to name another host, as a `Link` block does. */
+function validateCloudLink(href: string, host: BlockHost, ctx: BlockContext): void {
+  if (href.startsWith("https://")) throw new Error("blocks_foreign_path");
+  validateBlockLink(href, host, ctx);
+}
 /** Each row's mapped values have the shape the renderer draws; links follow the host's rules. */
 function checkList(node: Extract<Block, { kind: "List" }>, host: BlockHost, ctx: BlockContext): void {
   const optional = (value: unknown, ok: (value: unknown) => boolean) => {
@@ -95,7 +100,7 @@ function checkList(node: Extract<Block, { kind: "List" }>, host: BlockHost, ctx:
   const short = (value: unknown) => blockShort.safeParse(value).success;
   const link = (value: unknown) => {
     if (typeof value !== "string") return false;
-    validateBlockLink(value, host, ctx);
+    validateCloudLink(value, host, ctx);
     return true;
   };
   const row = node.row;
@@ -195,7 +200,7 @@ export function validateBlocks(value: unknown, host: BlockHost, ctx: BlockContex
     if (node.kind === "Section") node.children.forEach((child) => check(child, depth + 1));
     // The widget kinds belong to results, approvals and search previews; a Code page draws its own panels.
     if (host === "page" && ["Timeline", "List", "Figure", "Ticks", "Status", "Links"].includes(node.kind)) throw new Error("blocks_host");
-    if (node.kind === "Links") node.items.forEach((item) => validateBlockLink(item.href, host, ctx));
+    if (node.kind === "Links") node.items.forEach((item) => validateCloudLink(item.href, host, ctx));
     if (node.kind === "List") checkList(node, host, ctx);
     if (node.kind === "Explorer") {
       // Code pages draw their own panels; an explorer is a view of a result, an approval or a search preview.

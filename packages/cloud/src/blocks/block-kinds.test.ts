@@ -116,6 +116,9 @@ describe("the shared block kinds for widgets", () => {
     expect(bad({ h: "/app/mail/1" }, { href: ["h"] })).toThrow("blocks_foreign_path");
     expect(bad({ h: "javascript:alert(1)" }, { action: { label: "Prüfen", href: ["h"] } })).toThrow("blocks_foreign_path");
     expect(bad({ h: "/open/spaces.space/~s1" }, { href: ["h"] })).not.toThrow();
+    // a row has no room to name the host of a link that leaves Cloud, so it never leaves Cloud
+    expect(bad({ h: "https://pay.example.net/inv/17" }, { href: ["h"] })).toThrow("blocks_foreign_path");
+    expect(bad({ h: "https://pay.example.net/inv/17" }, { action: { label: "Prüfen", href: ["h"] } })).toThrow("blocks_foreign_path");
   });
 
   test("the drawn values stay within their contract", () => {
@@ -129,6 +132,7 @@ describe("the shared block kinds for widgets", () => {
     expect(fails({ ...ticks, slots: Array.from({ length: 97 }, () => "ok") })).toThrow();
     expect(fails({ ...status, items: [{ tone: "red", text: "A" }] })).toThrow();
     expect(fails({ ...links, items: [{ label: "Mail", href: "/app/mail" }] })).toThrow("blocks_foreign_path");
+    expect(fails({ ...links, items: [{ label: "Mail", href: "https://mail.example.net/" }] })).toThrow("blocks_foreign_path");
   });
 
   test("terminals, MCP and the model read the same things", () => {
