@@ -104,9 +104,6 @@
 .k2b-ui .nb-book .notebook-book-content .k2b-callout > .k2b-notice-card__title + .k2b-notice-card__body {
   margin-top: 2px;
 }
-.k2b-ui .nb-book .notebook-book-content .k2b-callout > .k2b-notice-card__body :is(p, li) {
-  color: inherit;
-}
 
 /* Below the mockup's heading (19 px) the next levels step down to the text's size. */
 .nb-book .notebook-book-content h3 {
@@ -135,13 +132,14 @@
   color: inherit;
 }
 
-/* Tasks, as the mockup draws them in a note (`.task`, `.cb`): the box stands on the text edge instead of a bullet, a
-   done one is quiet and struck through (an entry with further entries below it is only quiet). */
+/* Tasks, as the mockup draws them in a note (`.task`, `.cb`): the box stands on the text edge instead of a bullet, the
+   words on the bullets' words. A finished task's own words are grey and struck; what is nested below it keeps its own
+   state (an inline block takes no strike from the text around it). */
 .nb-book .notebook-book-content li:has(> input[type="checkbox"]),
 .nb-book .notebook-book-content li:has(> p:first-child > input[type="checkbox"]:first-child) {
   position: relative;
   margin-left: -1.5rem;
-  padding-left: 26px;
+  padding-left: 1.5rem;
   list-style: none;
 }
 .nb-book .notebook-book-content li input[type="checkbox"] {
@@ -159,14 +157,32 @@
   border-color: var(--k2-blue);
   background: var(--k2-blue);
 }
-.nb-book .notebook-book-content li:has(> input[type="checkbox"]:checked) {
+.nb-book .notebook-book-content li:has(> input[type="checkbox"]:checked),
+.nb-book .notebook-book-content li > p:first-child:has(> input[type="checkbox"]:checked) {
   color: var(--k2-n500);
-}
-.nb-book .notebook-book-content li:has(> input[type="checkbox"]:checked):not(:has(ul, ol)) {
   text-decoration: line-through;
 }
-.nb-book .notebook-book-content .k2b-callout li:has(> input[type="checkbox"]:checked) {
-  color: var(--k2-n600);
+.nb-book .notebook-book-content li > input[type="checkbox"]:checked ~ :is(ul, ol) {
+  display: inline-block;
+  width: 100%;
+  vertical-align: top;
+}
+
+/* A reference moves to the next line as one and wraps inside its fill only when it is wider than the line, so its sign
+   never stands alone: the sign has its own place at the start, beside the first word. */
+.k2b-ui .nb-book .k2b-reference {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  padding-inline-start: 1.675em;
+  line-height: 1.3;
+}
+.k2b-ui .nb-book .k2b-reference__icon {
+  position: absolute;
+  inset-block-start: 0.275em;
+  inset-inline-start: 0.375em;
+  margin: 0;
+  line-height: 1;
 }
 
 /* Code in the colours of every other code block of Cloud, in one type: a colour span would take the reading font. */

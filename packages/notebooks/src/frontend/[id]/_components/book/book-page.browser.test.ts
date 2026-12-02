@@ -169,7 +169,9 @@ const SAMPLES: Record<string, Sample> = {
       "## Zwei",
       "### Drei",
       "#### Vier",
-      "- [ ] Offen\n- [x] Erledigt",
+      "- [ ] Offen\n- [x] Erledigt\n- [x] Mit Unterpunkten\n  - [ ] Darin offen\n  - [x] Darin erledigt",
+      ":::info\nEin Satz.\n\n- Punkt\n- [x] Im Kasten erledigt\n- [ ] Im Kasten offen\n:::",
+      `${"Langer Satz ".repeat(5)}mit [Wareneingang und Prüfung](note://note02) ${"und ".repeat(4)}[Ablauf der Kühlkette](note://note03#ablauf) sowie [Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft](note://note02).`,
       "```ts\nexport const a = 1; // zwei\n```",
     ]),
     noteTitle: "Blöcke",
@@ -562,6 +564,11 @@ for (const width of [1440, 390])
         const grounds = [...article.querySelectorAll<HTMLElement>(".k2b-callout")].map((box) => getComputedStyle(box).backgroundColor);
         const titled = article.querySelectorAll<HTMLElement>(".k2b-callout")[1]!;
         const size = (selector: string) => Number.parseFloat(getComputedStyle(article.querySelector(selector)!).fontSize);
+        const probe = article.appendChild(document.createElement("span"));
+        probe.style.color = "var(--k2-n500)";
+        const quiet = getComputedStyle(probe).color;
+        probe.remove();
+        const ownWords = (entry: HTMLElement) => [...entry.childNodes].find((node) => node.nodeType === 3 && node.textContent!.trim())!;
         const boxAt = (index: number) => article.querySelectorAll<HTMLElement>("li")[index]!;
         return {
           boxes,
@@ -569,11 +576,40 @@ for (const width of [1440, 390])
           title: getComputedStyle(titled.querySelector(".k2b-notice-card__title")!).color,
           sign: getComputedStyle(titled.querySelector(".k2b-callout__icon")!).color,
           headings: ["h1", "h2", "h3", "h4"].map(size),
-          task: [
-            boxAt(0).querySelector("input")!.getBoundingClientRect().left - edge,
-            getComputedStyle(boxAt(0)).listStyleType,
-            getComputedStyle(boxAt(1)).textDecorationLine,
-          ],
+          task: [boxAt(0).querySelector("input")!.getBoundingClientRect().left - edge, getComputedStyle(boxAt(0)).listStyleType],
+          // each entry's own words: struck and quiet by its own state, never by the entry above it
+          states: [...article.querySelectorAll<HTMLElement>("li")]
+            .filter((entry) => entry.querySelector(":scope > input"))
+            .map((entry) => {
+              const list = entry.parentElement!;
+              const inherits = list.parentElement!.matches("li") && getComputedStyle(list).display !== "inline-block";
+              return [
+                ownWords(entry).textContent!.trim(),
+                getComputedStyle(entry).textDecorationLine,
+                getComputedStyle(entry).color === quiet ? "quiet" : "text",
+                inherits,
+              ];
+            }),
+          // the words of a bullet and of a task share one column, also in a box
+          columns: [...article.querySelectorAll<HTMLElement>(".k2b-callout li")].map((entry) => {
+            const own = ownWords(entry);
+            const range = document.createRange();
+            range.setStart(own, own.textContent!.length - own.textContent!.trimStart().length);
+            range.setEnd(own, own.textContent!.length);
+            return Math.round(range.getBoundingClientRect().left - entry.closest(".k2b-notice-card__body")!.getBoundingClientRect().left);
+          }),
+          references: [...article.querySelectorAll<HTMLElement>(".k2b-reference")].map((reference) => {
+            const sign = reference.querySelector(".k2b-reference__icon")!.getBoundingClientRect();
+            const words = document.createRange();
+            words.selectNodeContents(reference);
+            words.setStartAfter(reference.querySelector(".k2b-reference__icon")!);
+            const first = words.getClientRects()[0]!;
+            return {
+              pieces: reference.getClientRects().length,
+              beside: sign.right <= first.left + 0.5 && Math.abs(sign.top + sign.height / 2 - (first.top + first.height / 2)) <= 2,
+              inLine: reference.getBoundingClientRect().right <= reference.closest("p")!.getBoundingClientRect().right + 0.5,
+            };
+          }),
           code: [...article.querySelectorAll("pre code *")].every(
             (part) => getComputedStyle(part).fontFamily === getComputedStyle(article.querySelector("pre code")!).fontFamily,
           ),
@@ -590,12 +626,27 @@ for (const width of [1440, 390])
           icon: 18,
           gap: 10,
         });
-      expect(measured.boxes).toHaveLength(6);
+      expect(measured.boxes).toHaveLength(7);
       // five types, each with its own ground
       expect(measured.tones).toBe(5);
       expect(measured.title).toBe(measured.sign);
       expect(measured.headings).toEqual([width === 390 ? 26 : 30, 19, 17, 16]);
-      expect(measured.task).toEqual([0, "none", "line-through"]);
+      expect(measured.task).toEqual([0, "none"]);
+      const opened = ["none", "text", false];
+      const done = ["line-through", "quiet", false];
+      expect(measured.states).toEqual([
+        ["Offen", ...opened],
+        ["Erledigt", ...done],
+        ["Mit Unterpunkten", ...done],
+        ["Darin offen", ...opened],
+        ["Darin erledigt", ...done],
+        ["Im Kasten erledigt", ...done],
+        ["Im Kasten offen", ...opened],
+      ]);
+      // three entries of the box, one column
+      expect(measured.columns).toHaveLength(3);
+      expect(new Set(measured.columns).size).toBe(1);
+      expect(measured.references).toEqual(Array(3).fill({ pieces: 1, beside: true, inLine: true }));
       expect(measured.code).toBe(true);
     } finally {
       await close(page);
@@ -657,11 +708,11 @@ test("scrolling keeps the reading position in the entry at most every 150 ms, an
   const page = await open(1440);
   try {
     await page.evaluate(() => {
-      const counts = { writes: 0, styles: 0 };
+      const counts = { writes: [] as number[], styles: 0 };
       (window as Window & { counts?: typeof counts }).counts = counts;
       const replace = history.replaceState.bind(history);
       history.replaceState = (...args: Parameters<History["replaceState"]>) => {
-        counts.writes++;
+        counts.writes.push(performance.now());
         replace(...args);
       };
       const style = window.getComputedStyle.bind(window);
@@ -680,9 +731,11 @@ test("scrolling keeps the reading position in the entry at most every 150 ms, an
     await page.waitForFunction(
       () => (history.state as { notebooksBookScroll?: { top: number } } | null)?.notebooksBookScroll?.top === 1200,
     );
-    const counts = await page.evaluate(() => (window as Window & { counts?: { writes: number; styles: number } }).counts!);
-    // browsers limit history writes (WebKit throws after about 100 in a row)
-    expect(counts.writes).toBeLessThanOrEqual(12);
+    const counts = await page.evaluate(() => (window as Window & { counts?: { writes: number[]; styles: number } }).counts!);
+    // browsers limit history writes (WebKit throws after about 100 in a row); a slow machine takes longer for the sixty
+    // frames and so writes more often, but never closer together
+    expect(counts.writes.length).toBeGreaterThan(0);
+    for (const [index, at] of counts.writes.slice(1).entries()) expect(at - counts.writes[index]!).toBeGreaterThanOrEqual(145);
     // the position is read once a frame, from the children at the port's edge, not from all of the note's
     expect(counts.styles).toBeLessThanOrEqual(60 * 4);
   } finally {
