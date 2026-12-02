@@ -108,8 +108,8 @@ for (const width of [390, 1200])
         };
       });
       expect(face).toEqual({ family: "Geist Mono", smaller: true, mono: true });
-      // N4-l127-schrift, mockup v31 `abgelehnt · cron · 390`: the head line is set in the page's small step, so on a
-      // phone the sentence and "· Kennung" share line 1 and the handle with Copy moves below; on desktop it is one line.
+      // N4-l127-schrift: the head line is set in the page's small step. The separator stays on the sentence's line, the
+      // label may stand there or move down, and the handle never splits: one line on desktop, two on a phone.
       await settled(page);
       const natural = await page.evaluate(() => {
         const lead = document.querySelector<HTMLElement>(".cloud-code__lead")!;
@@ -123,17 +123,29 @@ for (const width of [390, 1200])
         const label = document.createRange();
         label.selectNodeContents(labelNode);
         const middle = (box: DOMRect) => box.top + box.height / 2;
-        const [end, mark, code] = [
+        const handle = document.querySelector<HTMLElement>("[data-code-handle]")!;
+        const [end, mark, separator, code, button] = [
           quote.getBoundingClientRect(),
           label.getBoundingClientRect(),
-          document.querySelector<HTMLElement>("[data-code-handle]")!.getBoundingClientRect(),
+          lead.querySelector('[aria-hidden="true"]')!.getBoundingClientRect(),
+          handle.getBoundingClientRect(),
+          lead.querySelector("button")!.getBoundingClientRect(),
         ];
         return {
-          labelOnSentenceLine: Math.abs(middle(end) - middle(mark)) < 6,
+          separatorOnSentenceLine: Math.abs(middle(end) - middle(separator)) < 6,
+          labelNotAboveHandle: mark.top <= code.bottom,
           handleOnSentenceLine: Math.abs(middle(end) - middle(code)) < 6,
+          handleBesideCopy: Math.abs(middle(code) - middle(button)) < 6,
+          handleOneLine: handle.getClientRects().length === 1,
         };
       });
-      expect(natural).toEqual({ labelOnSentenceLine: true, handleOnSentenceLine: width >= 600 });
+      expect(natural).toEqual({
+        separatorOnSentenceLine: true,
+        labelNotAboveHandle: true,
+        handleOnSentenceLine: width >= 600,
+        handleBesideCopy: true,
+        handleOneLine: true,
+      });
       // The head line and its handle read in the muted text colour, as the mockup's note does.
       const tone = await page.evaluate(() => {
         const lead = document.querySelector<HTMLElement>(".cloud-code__lead")!;
@@ -159,7 +171,7 @@ for (const width of [390, 1200])
         text.selectNodeContents(sentence);
         const probe = document.createElement("span");
         probe.style.whiteSpace = "pre";
-        probe.textContent = " · Kennung";
+        probe.textContent = "\u00a0· Kennung";
         lead.append(probe);
         lead.style.width = `${Math.ceil(text.getBoundingClientRect().width + probe.getBoundingClientRect().width) + 12}px`;
         probe.remove();

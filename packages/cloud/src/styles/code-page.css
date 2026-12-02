@@ -78,6 +78,11 @@
   line-height: 16px;
   font-variant-numeric: tabular-nums;
 }
+.cloud-code__meta[data-one-line] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .cloud-code__meta-link {
   margin-left: auto;
   color: var(--k2b-action);
@@ -1178,6 +1183,13 @@ a.cloud-code__row-main:focus-visible {
   height: 34px;
 }
 @container cloud-code (width < 760px) {
+  /* The sentence takes three lines on a phone, so the loaded island and its placeholder reserve three. */
+  .cloud-code__may .cloud-code__foot {
+    min-height: 51px;
+  }
+  .cloud-code__skeleton .cloud-code__foot .k2b-skeleton {
+    height: 51px;
+  }
   .cloud-code__head-actions {
     min-width: 0;
     flex-wrap: nowrap;
