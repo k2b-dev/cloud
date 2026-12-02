@@ -10,13 +10,52 @@ const BUSY =
   /busy|saving|loading|pending|submitting|sending|working|deleting|removing|creating|updating|running|importing|exporting|uploading|refreshing|fetching/i;
 const TRANSPORT = new Set(["$get", "$post", "$put", "$patch", "$delete"]);
 
-/** One finding per busy signal, only when the same file also calls a raw transport. */
-export const handMadeBusySignals = (file: string, source: string): Finding[] => {
+const QUERY_MODULE = "@k2b/stdlib/solid";
+const QUERY_CALLS = new Set(["create", "createInfinite"]);
+
+/**
+ * One finding per busy signal, only when the same file also calls a raw transport; and one per `query.create` or
+ * `query.createInfinite` that has neither `initial` (the server's data for the first picture) nor `enabled` (a load
+ * that waits for an interaction, such as a dialog opening): the first picture never waits for a client fetch (#5101).
+ */
+export const dataPatternFindings = (file: string, source: string): Finding[] => {
   const { sourceFile, findings } = parseSource(file, source);
   if (findings.length) return findings;
   let transport: string | undefined;
   const signals: { name: string; line: number }[] = [];
+  const queries: { call: string; line: number }[] = [];
+  // the local names `query` from stdlib goes by in this file (`import { query as queries }`)
+  const queryNames = new Set<string>();
+  for (const statement of sourceFile.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+    if (statement.moduleSpecifier.text !== QUERY_MODULE) continue;
+    const bindings = statement.importClause?.namedBindings;
+    if (!bindings || !ts.isNamedImports(bindings)) continue;
+    for (const element of bindings.elements)
+      if ((element.propertyName ?? element.name).text === "query" && !element.isTypeOnly) queryNames.add(element.name.text);
+  }
+  const lineOf = (node: ts.Node) => sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
   const visit = (node: ts.Node) => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ts.isIdentifier(node.expression.expression) &&
+      queryNames.has(node.expression.expression.text) &&
+      QUERY_CALLS.has(node.expression.name.text)
+    ) {
+      const options = node.arguments[0];
+      // options built elsewhere (a variable, a spread) cannot be read here and pass
+      if (options && ts.isObjectLiteralExpression(options)) {
+        const named = new Set(
+          options.properties.flatMap((property) =>
+            property.name && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) ? [property.name.text] : [],
+          ),
+        );
+        const spreads = options.properties.some(ts.isSpreadAssignment);
+        if (!spreads && !named.has("initial") && !named.has("enabled"))
+          queries.push({ call: `query.${node.expression.name.text}`, line: lineOf(node) });
+      }
+    }
     if (ts.isCallExpression(node)) {
       const call = node.expression;
       if (ts.isIdentifier(call) && call.text === "fetch") transport ??= "fetch";
@@ -40,30 +79,38 @@ export const handMadeBusySignals = (file: string, source: string): Finding[] => 
         .slice(0, 2)
         .flatMap((element) => (ts.isBindingElement(element) && ts.isIdentifier(element.name) ? [element.name.text] : []))
         .find((name) => BUSY.test(name));
-      if (name) signals.push({ name, line: sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1 });
+      if (name) signals.push({ name, line: lineOf(node) });
     }
     ts.forEachChild(node, visit);
   };
   visit(sourceFile);
-  if (!transport) return [];
-  return signals.map(({ name, line }) => ({
+  const first = queries.map(({ call, line }) => ({
     file,
     line,
-    message: `${name} is a hand-made busy signal beside a raw ${transport}: load with query.create/createInfinite and change with mutation.create bound to Button mutation (docs: /en/docs/frontend/server-backed-island-state)`,
+    message: `${call} has no initial: render the first picture from the server's data (initial), or tie a load that waits for an interaction to enabled; never a client fetch on first paint (#5101)`,
   }));
+  if (!transport) return first;
+  return [
+    ...signals.map(({ name, line }) => ({
+      file,
+      line,
+      message: `${name} is a hand-made busy signal beside a raw ${transport}: load with query.create/createInfinite and change with mutation.create bound to Button mutation (docs: /en/docs/frontend/server-backed-island-state)`,
+    })),
+    ...first,
+  ].sort((left, right) => left.line - right.line);
 };
 
 export const collectV2DataPatternFindings = (workspaceRoot: string): Map<string, Finding[]> => {
   const byFile = new Map<string, Finding[]>();
   for (const { file, source } of v2Screens(workspaceRoot)) {
-    const findings = handMadeBusySignals(file, source);
+    const findings = dataPatternFindings(file, source);
     if (findings.length) byFile.set(file, findings);
   }
   return byFile;
 };
 
 const BASELINE_HEADER = [
-  "# v2 screens with hand-made busy signals beside raw transports: <file> | <count>.",
+  "# v2 screens with hand-made busy signals beside raw transports, or queries without server data (#5101): <file> | <count>.",
   "# This list only shrinks and must be empty to close #5080.",
   "# The rule never raises counts or adds entries.",
   "# `bun scripts/check.ts v2-data-pattern --fix` lowers or removes entries whose findings are gone.",
@@ -85,7 +132,8 @@ const readBaseline = (path: string): Map<string, number> => {
 
 export const rule: Rule = {
   name: "v2-data-pattern",
-  description: "v2 islands use queries and mutations instead of hand-made busy signals beside raw transports",
+  description:
+    "v2 islands load through queries that start from server data and change through mutations, not hand-made busy signals beside raw transports",
   run: async ({ workspaceRoot, fix }) => {
     const baselinePath = join(workspaceRoot, BASELINE);
     const baseline = readBaseline(baselinePath);
