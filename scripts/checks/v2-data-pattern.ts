@@ -1,11 +1,13 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "@typescript/typescript6";
 import { parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 import { v2Screens } from "./v2-native-form-controls";
 
+/** One file per package, so migrations of different packages never touch the same lines. */
 const BASELINE = "scripts/checks/v2-data-pattern.baseline";
+const packageOf = (file: string) => file.split("/")[1]!;
 const BUSY =
   /busy|saving|loading|pending|submitting|sending|working|deleting|removing|creating|updating|running|importing|exporting|uploading|refreshing|fetching/i;
 const TRANSPORT = new Set(["$get", "$post", "$put", "$patch", "$delete"]);
@@ -111,21 +113,23 @@ export const collectV2DataPatternFindings = (workspaceRoot: string): Map<string,
 
 const BASELINE_HEADER = [
   "# v2 screens with hand-made busy signals beside raw transports, or queries without server data (#5101): <file> | <count>.",
-  "# This list only shrinks and must be empty to close #5080.",
+  "# Every package has its own list. The lists only shrink and must be gone to close #5080.",
   "# The rule never raises counts or adds entries.",
   "# `bun scripts/check.ts v2-data-pattern --fix` lowers or removes entries whose findings are gone.",
 ];
 export const formatBaseline = (counts: ReadonlyMap<string, number>): string =>
   `${[...BASELINE_HEADER, ...[...counts].map(([file, count]) => `${file} | ${count}`).sort()].join("\n")}\n`;
 
-const readBaseline = (path: string): Map<string, number> => {
+const readBaseline = (directory: string): Map<string, number> => {
   const counts = new Map<string, number>();
-  if (!existsSync(path)) return counts;
-  for (const line of readFileSync(path, "utf8").split("\n")) {
-    if (!line.trim() || line.startsWith("#")) continue;
-    const match = /^(.+) \| ([1-9]\d*)$/.exec(line);
-    if (!match) throw new Error(`Invalid v2-data-pattern baseline entry: ${line}`);
-    counts.set(match[1]!, Number(match[2]));
+  if (!existsSync(directory)) return counts;
+  for (const name of readdirSync(directory).sort()) {
+    for (const line of readFileSync(join(directory, name), "utf8").split("\n")) {
+      if (!line.trim() || line.startsWith("#")) continue;
+      const match = /^(.+) \| ([1-9]\d*)$/.exec(line);
+      if (!match || packageOf(match[1]!) !== name) throw new Error(`Invalid v2-data-pattern baseline entry in ${name}: ${line}`);
+      counts.set(match[1]!, Number(match[2]));
+    }
   }
   return counts;
 };
@@ -135,27 +139,31 @@ export const rule: Rule = {
   description:
     "v2 islands load through queries that start from server data and change through mutations, not hand-made busy signals beside raw transports",
   run: async ({ workspaceRoot, fix }) => {
-    const baselinePath = join(workspaceRoot, BASELINE);
-    const baseline = readBaseline(baselinePath);
+    const directory = join(workspaceRoot, BASELINE);
+    const baseline = readBaseline(directory);
     const byFile = collectV2DataPatternFindings(workspaceRoot);
     const failures: Finding[] = [];
     for (const [file, findings] of byFile) if (findings.length > (baseline.get(file) ?? 0)) failures.push(...findings);
-    let lowered = false;
+    const lowered = new Set<string>();
     for (const [file, count] of baseline) {
       const actual = byFile.get(file)?.length ?? 0;
       if (actual >= count) continue;
       if (fix) {
         if (actual === 0) baseline.delete(file);
         else baseline.set(file, actual);
-        lowered = true;
+        lowered.add(packageOf(file));
       } else {
         failures.push({
-          file: BASELINE,
+          file: `${BASELINE}/${packageOf(file)}`,
           message: `${file} has ${actual} finding(s), below its baseline of ${count}; lower the entry (bun scripts/check.ts v2-data-pattern --fix).`,
         });
       }
     }
-    if (lowered) writeFileSync(baselinePath, formatBaseline(baseline));
+    for (const name of lowered) {
+      const left = new Map([...baseline].filter(([file]) => packageOf(file) === name));
+      if (left.size) writeFileSync(join(directory, name), formatBaseline(left));
+      else rmSync(join(directory, name));
+    }
     return failures;
   },
 };

@@ -243,13 +243,11 @@ line, so choose fewer lines where a title must stay whole.
 
 In multi-line rows an amount (`time`) and its action keep separate aligned
 columns, beside the title on desktop and phone; neither stacks under the
-other. Reserve their widths from the largest real values. **Row columns
-port gap (#5059 item 35):** with two or three lines and `time`, `action`
-stands below the time, then takes a line of its own on the phone. Until
-fixed, a one-line row with meta in the detail keeps desktop columns (its
-phone action still moves below); use a `Table` with separate columns when
-both widths need them, keeping those columns in its phone rendering too.
-Name the difference from the mockup.
+other. Reserve their widths from the largest real values. `Row` does that:
+a two-line row with a time or amount keeps its action in its own column
+at every width, and three-line rows also reserve that column without a time,
+so marks and text never overlap. One-line rows and two-line rows without
+a time keep their deed under the text on the phone.
 
 A row chosen for pairing uses `Row select={{ selected, onChange }}`:
 `selected: true` gives the whole row `--k2-blue-tint`, with no added border
@@ -277,6 +275,9 @@ For later loads, choose from the request's purpose:
   after them. Existing rows keep their position and size.
 - **Empty stays empty** while it loads again, including after a filter
   change or explicit reload. Keep the empty result; never guess row placeholders.
+
+Retry above means data that never loaded. The retry of a failed refresh keeps
+the content: [failed loads](data.md#failed-loads).
 
 In a result area being replaced, draw the shape that will arrive, with no
 visible real labels, numbers, buttons, "N of M · Load more", or group heads.
@@ -392,7 +393,7 @@ The primitives draw two lines. Do not add your own.
 
 ### 7. Colour only for problems
 
-An OK state is a small dot and the plain word in normal ink, without a
+An OK state is normal: a small grey dot and the plain word in normal ink, without a
 ground ("● Liefert"). A warning is an amber dot with its word in amber,
 in the row's weight; a failure a red dot with its word in red, also in the
 row's weight. Colour and mark carry the state; a paused or empty

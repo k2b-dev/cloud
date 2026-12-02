@@ -97,7 +97,7 @@ decides.
    edge, no gradient. The state colours (green, amber, red) only for
    state, the filled blue only for the one primary action, the app colour
    only for identity (point 3):
-   OK is a grey dot and its word, a problem a coloured dot with its word in
+   OK is normal: a quiet grey dot and its word; a problem has a coloured dot with its word in
    that colour (a state column in a table is fine as dot and word, a pill in
    every row is not). Only the open row is tinted.
 7. **Nothing moves.** Within a state nothing jumps: a loaded image, an
