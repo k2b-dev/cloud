@@ -1,5 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import { createMemo, createSignal, For, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createMemo, createSignal, Index, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import type { ConversationContentSummary } from "../../../service/conversation-summary";
 import type { MailSummaryGenerateMode } from "../MailConversationSummaryCard";
 import { mailSummaryMessages } from "../mail-summary-messages";
@@ -26,7 +26,6 @@ export default function MailSummaryV2(props: {
   /** The reader's own word for editing, as its other deeds are named ("Bearbeiten"). */
   editLabel: string;
   canEdit: boolean;
-  editing: boolean;
   generating: boolean;
   onEdit: () => void;
   onGenerate: (mode: MailSummaryGenerateMode) => void;
@@ -46,7 +45,7 @@ export default function MailSummaryV2(props: {
     const remind = props.onRemind;
     // at most two show: editing first, then the reminder of a next step with a date, then writing it anew
     return [
-      ...(props.canEdit ? [{ label: props.editLabel, disabled: props.editing, onClick: props.onEdit }] : []),
+      ...(props.canEdit ? [{ label: props.editLabel, onClick: props.onEdit }] : []),
       ...(next?.due && remind ? [{ label: t().remind, onClick: () => remind(next.due!) }] : []),
       ...(props.state.canGenerate ? [{ label: t().rewrite, disabled: props.generating, onClick: () => props.onGenerate("replace") }] : []),
     ];
@@ -154,13 +153,15 @@ function Brief(props: {
         </Show>
         <Show when={props.deeds.length > 0 || props.primary}>
           <span class="deeds">
-            <For each={props.deeds}>
+            {/* by position: a deed's button keeps its element (and the focus a dialog gives back) when the deeds are
+                built anew */}
+            <Index each={props.deeds}>
               {(deed) => (
-                <button type="button" disabled={deed.disabled} onClick={() => deed.onClick()}>
-                  {deed.label}
+                <button type="button" disabled={deed().disabled} onClick={() => deed().onClick()}>
+                  {deed().label}
                 </button>
               )}
-            </For>
+            </Index>
             <Show when={props.primary}>
               {(primary) => (
                 <button type="button" class="primary" disabled={primary().disabled} onClick={() => primary().onClick()}>

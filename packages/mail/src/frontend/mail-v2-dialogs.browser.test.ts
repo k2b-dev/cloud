@@ -339,4 +339,76 @@ describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
       await page.close();
     }
   }, 60_000);
+
+  // Review of #4213: the summary's "Bearbeiten" keeps its element while the dialog is open, so the dialog gives the
+  // focus back to it on Abbrechen and on Escape.
+  test("closing the summary dialog gives the focus back to the summary's Bearbeiten", async () => {
+    const { page, errors } = await open();
+    try {
+      const edit = reader(page).locator('[role="note"][aria-label="Kurz gesagt"]').getByRole("button", { name: "Bearbeiten" });
+      const focusedEdit = () =>
+        page.evaluate(() => {
+          const focused = document.activeElement;
+          return focused?.textContent === "Bearbeiten" && Boolean(focused.closest('[role="note"][aria-label="Kurz gesagt"]'));
+        });
+      await edit.focus();
+      await page.keyboard.press("Enter");
+      await dialog(page).waitFor();
+      await dialog(page).getByRole("button", { name: "Abbrechen" }).click();
+      await dialog(page).waitFor({ state: "detached" });
+      await settled(page);
+      expect(await focusedEdit()).toBe(true);
+      await page.keyboard.press("Enter");
+      await dialog(page).waitFor();
+      await page.keyboard.press("Escape");
+      await dialog(page).waitFor({ state: "detached" });
+      await settled(page);
+      expect(await focusedEdit()).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // Review of #4213: the dialog saves against the revision it opened with. A colleague's save that a live refresh brings
+  // in meanwhile is a conflict the person sees, never something the retry overwrites. Last in the file: the live mail it
+  // sends stays in the shared server's list.
+  test("a retry after a colleague's save meanwhile sends the revision the dialog opened with, and the conflict shows", async () => {
+    const { page, errors } = await open();
+    try {
+      const puts: { summary: string; expectedSummaryRevision: number }[] = [];
+      await page.route("**/api/mail/mailboxes/Box001/conversations/Demo01/summary", async (route) => {
+        const body = route.request().postDataJSON() as { summary: string; expectedSummaryRevision: number };
+        puts.push(body);
+        if (puts.length === 1) return route.fulfill({ status: 503, json: { message: "Der Dienst antwortet gerade nicht." } });
+        // as Mail's server: only the stored revision (now the colleague's 2) may be written over
+        if (body.expectedSummaryRevision !== 2)
+          return route.fulfill({ status: 409, json: { message: "Die Zusammenfassung wurde inzwischen geändert." } });
+        return route.fulfill({ json: summaryState({ summary: body.summary, summaryRevision: 3, source: "person" }) });
+      });
+      await reader(page).locator('[role="note"][aria-label="Kurz gesagt"]').getByRole("button", { name: "Bearbeiten" }).click();
+      const text = dialog(page).getByRole("textbox", { name: "Zusammenfassung" });
+      await text.fill("Mein Stand von vorhin");
+      const save = dialog(page).getByRole("button", { name: "Zusammenfassung speichern" });
+      await save.click();
+      await dialog(page).getByText("Der Dienst antwortet gerade nicht.").waitFor();
+      // a colleague saves revision 2; the live refresh brings it into the open conversation behind the dialog
+      await page.route(/\/workspace-route(\?.*)?$/, async (route) => {
+        const response = await route.fetch();
+        const json = (await response.json()) as { conversationSummary: Record<string, unknown> | null };
+        if (json.conversationSummary)
+          json.conversationSummary = { ...json.conversationSummary, summary: "Lieferung auf KW 51 verschoben.", summaryRevision: 2 };
+        await route.fulfill({ response, json });
+      });
+      server.arrive();
+      await reader(page).getByText("Lieferung auf KW 51 verschoben.").waitFor();
+      await save.click();
+      await dialog(page).getByText("Die Zusammenfassung wurde inzwischen geändert.").waitFor();
+      expect(puts.map((put) => put.expectedSummaryRevision)).toEqual([1, 1]);
+      expect(await text.inputValue()).toBe("Mein Stand von vorhin");
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
 });

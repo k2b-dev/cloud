@@ -568,7 +568,6 @@ export default function MailReaderV2(props: {
                 title={props.text.shortly}
                 editLabel={props.text.edit}
                 canEdit={c().canWrite()}
-                editing={menus.summary.target() !== null}
                 generating={menus.summaryGenerate.generating()}
                 onEdit={menus.summary.edit}
                 onGenerate={menus.summaryGenerate.generate}

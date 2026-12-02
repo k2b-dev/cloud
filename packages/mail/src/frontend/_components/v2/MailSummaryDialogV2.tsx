@@ -6,8 +6,12 @@ import type { ConversationContentSummary } from "../../../service/conversation-s
 import { readApiError } from "../api-response";
 import { mailConversationUiMessages } from "../mail-conversation-ui-messages";
 
-/** The conversation whose summary is written, as it was when the dialog opened. */
-export type MailSummaryTarget = { mailboxId: string; conversationId: string; summary: ConversationContentSummary };
+/**
+ * The conversation whose summary is written, with its text and revision as they were when the dialog opened: plain values,
+ * never the workspace's store, which a live refresh changes in place. A save meanwhile is then a conflict the server
+ * refuses, which stands at the field.
+ */
+export type MailSummaryTarget = { mailboxId: string; conversationId: string; text: string | null; revision: number };
 
 /**
  * A person writes a conversation's summary; an empty text removes it. Only a save the server took closes the dialog: a
@@ -22,15 +26,15 @@ export function MailSummaryDialogV2(props: {
 }) {
   const t = mailConversationUiMessages.resolve([useLocale()()]).t;
   const target = props.target;
-  const exists = Boolean(target.summary.summary);
-  const [text, setText] = createSignal(target.summary.summary ?? "");
+  const exists = Boolean(target.text);
+  const [text, setText] = createSignal(target.text ?? "");
   let field: HTMLElement | undefined;
   const saving = mutation.create<ConversationContentSummary, void>({
     mutation: async (_, { abortSignal }) => {
       const response = await apiClient.mailboxes[":mailboxId"].conversations[":conversationId"].summary.$put(
         {
           param: { mailboxId: target.mailboxId, conversationId: target.conversationId },
-          json: { expectedSummaryRevision: target.summary.summaryRevision, summary: text() },
+          json: { expectedSummaryRevision: target.revision, summary: text() },
         },
         { init: { signal: abortSignal } },
       );

@@ -51,7 +51,8 @@ export function createMailV2ReaderMenus(props: {
   const editSummary = () => {
     const conversationId = data().selectedConversationId;
     const summary = data().conversationSummary;
-    if (conversationId && summary) setSummaryTarget({ mailboxId: data().mailbox.id, conversationId, summary });
+    if (conversationId && summary)
+      setSummaryTarget({ mailboxId: data().mailbox.id, conversationId, text: summary.summary, revision: summary.summaryRevision });
   };
   const retryToasts = createRetryToasts();
   /** The summary is stored; only the view can still fail to show it, so Retry repeats the update and not the save. */
