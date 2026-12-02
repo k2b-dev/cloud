@@ -439,21 +439,31 @@ describe("the note details on v2: recovery and pagination", () => {
   });
 
   test("a sparse activity page with a cursor can load older rows and expands to show them", async () => {
-    answer = (url) =>
-      url.searchParams.has("cursor")
+    let release = () => {};
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    answer = async (url) => {
+      if (url.searchParams.has("cursor")) await pending;
+      return url.searchParams.has("cursor")
         ? Response.json({ data: [activity(4), activity(5)], nextCursor: null })
         : Response.json({ data: Array.from({ length: 4 }, (_, i) => activity(i)), nextCursor: "older" });
+    };
     const dispose = await renderPanel();
     try {
       await until(() => authors().length === 4);
       expect(button("Ältere laden")).toBeDefined();
       button("Ältere laden")!.click();
+      expect(button("Ältere laden")?.hasAttribute("disabled")).toBe(true);
+      expect(authors()).toHaveLength(4);
+      release();
       await until(() => authors().length === 6);
       expect(authors()).toEqual(["Author 0", "Author 1", "Author 2", "Author 3", "Author 4", "Author 5"]);
       expect(button("Weniger anzeigen")).toBeDefined();
       expect(requests.map((url) => url.searchParams.get("cursor"))).toEqual(["older"]);
       expect(button("Ältere laden")).toBeUndefined();
     } finally {
+      release();
       dispose();
     }
   });

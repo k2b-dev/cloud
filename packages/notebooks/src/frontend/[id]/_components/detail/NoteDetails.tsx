@@ -1362,6 +1362,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
             !activityFailed() && noteActivity.hasMore() && (activityExpanded() || hiddenActivity() === 0)
               ? {
                   label: t().loadOlder,
+                  disabled: noteActivity.loadingMore(),
                   onClick: () => {
                     setActivityExpanded(true);
                     activityRead = "older";
