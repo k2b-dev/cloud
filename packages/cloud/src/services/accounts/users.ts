@@ -1,3 +1,6 @@
+import { remoteAdminMutation } from "./admin-remote";
+import { setAccountAdmin } from "./admins";
+export { setAccountLocked as setLocked } from "./admins";
 import type { SQL } from "bun";
 import type { BaseUser, MutationResult, PaginationResponse, Role, User, UserProfile, UserProvider } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
@@ -13,6 +16,7 @@ import { session } from "../session";
 import * as settings from "../settings";
 import { buildRoles } from "./authz";
 import { buildBaseUser, resolveProviderProfile } from "./base-user";
+import { findAccountsByEmail } from "./email-write";
 import { managedGroupIdsSubquery, managedGroupsNamesSubquery, recursiveGroupIdsSubquery, recursiveUserGroupsSubquery } from "./group-sql";
 import { adminSql, type EmergencyIdentityRow, hasReservedEmergencyUid } from "./identity";
 import { buildIpaUserData, emptyIpaUserData, userIpaDataColumns, userIpaDataJoin } from "./ipa-data";
@@ -451,19 +455,30 @@ export const create = async (params: {
   const serviceSession = await getServiceIpaSession();
   if (!serviceSession.ok) return serviceSession;
 
-  const created = await providers.ipa.users.create({
-    ipaSession: serviceSession.data,
-    profile: params.data.profile,
-    accountExpires,
-    data: {
-      email,
-      givenname: params.data.givenname,
-      sn: params.data.sn,
-      displayName: params.data.displayName,
-      autoSendNotification: params.data.autoSendNotification,
-      requestId: params.data.requestId,
-    },
-  });
+  const createDirectoryUser = () =>
+    providers.ipa.users.create({
+      ipaSession: serviceSession.data,
+      profile: params.data.profile,
+      accountExpires,
+      data: {
+        email,
+        givenname: params.data.givenname,
+        sn: params.data.sn,
+        displayName: params.data.displayName,
+        autoSendNotification: params.data.autoSendNotification,
+        requestId: params.data.requestId,
+      },
+    });
+  // Match addIpa's existing promotion selection. New directory accounts retain their existing flow.
+  const locals = (await findAccountsByEmail(sql, email)).filter((row) => row.provider === "local");
+  const local = locals.find((row) => row.mail === email) ?? (locals.length === 1 ? locals[0] : undefined);
+  const created = local
+    ? await remoteAdminMutation(
+        { id: local.id, source: "core", operation: "switch_provider", rejectAdmin: true, removesUsable: true, actor: params.actor },
+        createDirectoryUser,
+        async (_tx, data) => ({ ok: true, data }),
+      )
+    : await createDirectoryUser();
   if (!created.ok) return created;
   const user = await get({ id: created.data.id });
   if (!user) return { ok: false, error: "Created user not found", status: 500 };
@@ -519,22 +534,7 @@ export const setProfile = async (params: { id: string; profile: UserProfile; act
   });
 };
 
-export const setAdmin = async (params: { id: string; admin: boolean }): Promise<MutationResult<void>> => {
-  const user = await getMinimal({ id: params.id });
-  if (!user) return { ok: false, error: "User not found", status: 404 };
-  if (!canPersistStoredAdmin(user.provider, user.profile)) {
-    return {
-      ok: false,
-      error:
-        user.provider === "ipa"
-          ? "FreeIPA admin access is managed through FreeIPA groups"
-          : "Guest accounts cannot be granted admin access",
-      status: 400,
-    };
-  }
-
-  return providers.local.users.setAdmin(params);
-};
+export const setAdmin = setAccountAdmin;
 
 export const setExpiry = async (params: {
   actor?: { userId: string; uid: string; roles: string[] };
@@ -687,51 +687,58 @@ export const switchProvider = async (params: { id: string; provider: UserProvide
   if (!serviceSession.ok) return serviceSession;
 
   if (params.provider === "ipa") {
-    if (!user.mail) {
+    const email = user.mail;
+    if (!email) {
       return { ok: false, error: "A local account needs an email address before it can be switched to IPA", status: 400 };
     }
 
-    const result = await providers.ipa.users.create({
-      ipaSession: serviceSession.data,
-      profile: currentProfile,
-      accountExpires: currentExpiry,
-      data: {
-        email: user.mail,
-        givenname: user.givenname,
-        sn: user.sn,
-        displayName: user.displayName || undefined,
-        autoSendNotification: false,
+    return remoteAdminMutation(
+      { id: params.id, source: "core", operation: "switch_provider", rejectAdmin: true, removesUsable: true },
+      async () => {
+        const result = await providers.ipa.users.create({
+          ipaSession: serviceSession.data,
+          profile: currentProfile,
+          accountExpires: currentExpiry,
+          data: {
+            email,
+            givenname: user.givenname,
+            sn: user.sn,
+            displayName: user.displayName || undefined,
+            autoSendNotification: false,
+          },
+        });
+        if (!result.ok) return result;
+        return { ok: true, data: undefined };
       },
-    });
-    if (!result.ok) return result;
-    return { ok: true, data: undefined };
+      async () => ({ ok: true, data: undefined }),
+    );
   }
 
-  const response = await freeipa.client.call({
-    url: freeIpaConfig.url,
-    ipaSession: serviceSession.data,
-    method: "user_del",
-    args: [user.uid],
-    options: {},
-  });
-  const ipaDeleteMessage = (response.error?.message ?? "").toLowerCase();
-  const ipaDeleteNotFound = ipaDeleteMessage.includes("not found") || ipaDeleteMessage.includes("does not exist");
-  if (response.error && !ipaDeleteNotFound) {
-    return {
-      ok: false,
-      error: response.error.message ?? "Failed to delete user from FreeIPA",
-      status: freeipa.util.mapIpaErrorCode(response.error.code),
-    };
-  }
-
-  await sql.begin(async (tx) => {
-    await transitionIpaUserToLocal({
-      userId: params.id,
-      targetProfile: currentProfile,
-      accountExpires: currentExpiry,
-      db: tx,
-    });
-  });
+  const result = await remoteAdminMutation(
+    { id: params.id, source: "freeipa", operation: "switch_provider", rejectAdmin: true, removesUsable: true },
+    async () => {
+      const response = await freeipa.client.call({
+        url: freeIpaConfig.url,
+        ipaSession: serviceSession.data,
+        method: "user_del",
+        args: [user.uid],
+        options: {},
+      });
+      const message = (response.error?.message ?? "").toLowerCase();
+      if (response.error && !message.includes("not found") && !message.includes("does not exist"))
+        return {
+          ok: false,
+          error: response.error.message ?? "Failed to delete user from FreeIPA",
+          status: freeipa.util.mapIpaErrorCode(response.error.code),
+        };
+      return { ok: true, data: undefined };
+    },
+    async (tx) => {
+      await transitionIpaUserToLocal({ userId: params.id, targetProfile: currentProfile, accountExpires: currentExpiry, db: tx });
+      return { ok: true, data: undefined };
+    },
+  );
+  if (!result.ok) return result;
 
   await session.revokeAllForUser(params.id);
 

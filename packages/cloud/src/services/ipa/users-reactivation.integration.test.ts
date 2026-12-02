@@ -175,8 +175,9 @@ suite("FreeIPA guest reactivation through the real account services", () => {
     expect([...(await sql`SELECT provider,uid,emergency_admin FROM auth.users WHERE id=${id}::uuid`)]).toMatchObject([
       { provider: "ipa", uid: "admin", emergency_admin: false },
     ]);
-    await settings.set("freeipa.admin_groups", ["cloud-users"]);
     await sql`INSERT INTO auth.ipa_user_effective_groups(user_id,group_name) VALUES(${id}::uuid,'cloud-users')`;
+    expect(await hasOtherApprovalAdmin(sql, authorId)).toBe(false);
+    await sql`UPDATE auth.users SET is_admin=true WHERE id=${id}::uuid`;
     expect(await hasOtherApprovalAdmin(sql, authorId)).toBe(true);
   });
 

@@ -1,3 +1,4 @@
+import { AdminGuardError, type AdminChange, withAdminTransaction } from "./admin-guard";
 import {
   DEFAULT_LINUX_IDENTITY_CONFIGURATION,
   isPosixName,
@@ -255,9 +256,10 @@ export const createPosixRuntime = (injectedDb?: typeof sql, readRanges = readIpa
   const writeLocalAccount = async (
     write: (tx: typeof sql) => Promise<MutationResult<{ id: string; assignIdentity?: boolean }>>,
     actor?: AuditActor,
+    adminChange?: AdminChange,
   ): Promise<MutationResult<{ id: string }>> => {
     try {
-      return await db().begin(async (tx) => {
+      const run = async (tx: typeof sql): Promise<MutationResult<{ id: string }>> => {
         await lock(tx);
         const result = await write(tx);
         if (!result.ok) return result;
@@ -269,8 +271,10 @@ export const createPosixRuntime = (injectedDb?: typeof sql, readRanges = readIpa
           if (config.enabled) await assign(tx, result.data.id, config, actor);
         }
         return { ok: true, data: { id: result.data.id } };
-      });
+      };
+      return adminChange ? await withAdminTransaction(adminChange, run, db()) : await db().begin(run);
     } catch (error) {
+      if (error instanceof AdminGuardError) return { ok: false, error: error.message, code: error.code, status: error.status };
       if (error instanceof PosixError) return { ok: false, error: `Linux identity assignment failed: ${error.code}`, status: error.status };
       throw error;
     }

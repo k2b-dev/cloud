@@ -138,13 +138,13 @@ const avatarHeaders = (avatarHash: string, contentType: string, byteLength: numb
   ...(contentType === "image/svg+xml" ? { "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox" } : {}),
 });
 
-const logLocalAdminMutation = (params: {
+const logAdminMutation = (params: {
   actor: { id: string; uid: string };
   target: { id: string; uid: string; provider: string; profile: string; storedAdmin: boolean };
   nextAdmin: boolean;
   reason: string;
 }) => {
-  log.warn(params.nextAdmin ? "Local admin granted" : "Local admin revoked", {
+  log.warn(params.nextAdmin ? "Administrator access granted" : "Administrator access revoked", {
     actorUserId: params.actor.id,
     actorUid: params.actor.uid,
     targetUserId: params.target.id,
@@ -504,8 +504,9 @@ const app = new Hono<AuthContext>()
     "/:id/admin",
     describeRoute({
       tags: ["Users"],
-      summary: "Set local admin access",
-      description: "Grant or revoke admin access for a local full account.",
+      summary: "Set account administrator access",
+      description:
+        "Grant or revoke administrator access when Core owns the decision. Guest accounts and source-managed authority are refused.",
       ...requiresAdmin,
       responses: {
         200: jsonResponse(MessageResponseSchema, "Admin access updated"),
@@ -525,13 +526,13 @@ const app = new Hono<AuthContext>()
         const { admin } = c.req.valid("json");
         const result = await accountsService.user.setAdmin({ actor: toAccountsActor(actor), id, admin });
         if (!result.ok) return result;
-        logLocalAdminMutation({
+        logAdminMutation({
           actor,
           target: targetUser,
           nextAdmin: admin,
           reason: "manual_set_admin",
         });
-        return ok({ message: admin ? "Local admin granted." : "Local admin revoked." });
+        return ok({ message: admin ? "Administrator access granted." : "Administrator access revoked." });
       });
     },
   )
@@ -566,7 +567,7 @@ const app = new Hono<AuthContext>()
         });
         if (!result.ok) return result;
         if (provider === "ipa" && targetUser.provider === "local" && targetUser.storedAdmin) {
-          logLocalAdminMutation({
+          logAdminMutation({
             actor,
             target: targetUser,
             nextAdmin: false,
@@ -646,7 +647,7 @@ const app = new Hono<AuthContext>()
         });
         if (!result.ok) return result;
         if (profile === "guest" && targetUser.provider === "local" && targetUser.storedAdmin) {
-          logLocalAdminMutation({
+          logAdminMutation({
             actor,
             target: targetUser,
             nextAdmin: false,

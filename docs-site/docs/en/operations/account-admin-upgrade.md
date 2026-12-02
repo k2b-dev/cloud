@@ -16,6 +16,9 @@ including locked and expired accounts whose separate access restrictions still
 apply. An unreadable FreeIPA administrator-group setting stops the upgrade;
 restore a readable setting before restarting Core. An existing `cloud:admin`
 group or membership also stops the upgrade; resolve the name conflict first.
+The schema step commits before this check: if the population step fails, Core
+does not start, new readers retain Core administrators but see no FreeIPA
+administrators, and older readers retain their previous directory population.
 
 The existing FreeIPA administrator-group mapping moves to
 `freeipa.admin_groups`. Leave `freeipa.groups.admin` at its reserved
@@ -35,6 +38,18 @@ for six minutes after the migration. Source reports continue during that wait.
 A delayed, older report cannot restore authority removed by a newer report.
 Use Operations to verify that synchronization succeeds; a failed sync or a
 longer configured schedule extends the convergence window.
+
+Before removing administrator authority, locking or deleting an account, setting
+an expiry date, or removing its last sign-in method, keep another active
+administrator with no expiry date and a configured sign-in method. The emergency
+account does not count. Directory locks and expiry, and signing out everywhere,
+still take effect; the audit records when no usable administrator remains.
+
+Before switching a Core account to FreeIPA, or deleting or returning a FreeIPA
+account, remove its administrator authority through its current owner. Cloud
+checks this before contacting the directory. A grant made while the directory
+operation runs cannot reverse that operation; the audit records a resulting
+loss of the last usable administrator.
 
 Rolling back applications retains the account fields and compatibility
 projection. Older applications keep the last stored administrator population.

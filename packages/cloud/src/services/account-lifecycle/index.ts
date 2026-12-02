@@ -1,3 +1,4 @@
+import { listUsableAdmins, withAdminTransaction } from "../accounts/admin-guard";
 import type { User } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { err, fail, freeipa, ok, type Result } from "../../server/services";
@@ -377,46 +378,52 @@ export const accountLifecycle = {
 
       try {
         if (transitionPolicy === "delete") {
-          await sql.begin(async (tx) => {
-            await writeDeletedAccountAudit({
-              db: tx,
-              userId,
-              uid,
-              mail: (row.mail as string) ?? null,
-              displayName: (row.display_name as string) ?? null,
-              previousProvider: "ipa",
-              previousProfile,
-              reason: "ipa_expired_deleted",
-              meta: {
-                reason: "ipa_account_expired",
-              },
-            });
-            await tx`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
-          });
+          await withAdminTransaction(
+            { action: "accounts.lifecycle.expire", target: { type: "user", id: userId }, forced: true },
+            async (tx) => {
+              await writeDeletedAccountAudit({
+                db: tx,
+                userId,
+                uid,
+                mail: (row.mail as string) ?? null,
+                displayName: (row.display_name as string) ?? null,
+                previousProvider: "ipa",
+                previousProfile,
+                reason: "ipa_expired_deleted",
+                meta: {
+                  reason: "ipa_account_expired",
+                },
+              });
+              await tx`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
+            },
+          );
         } else {
-          await sql.begin(async (tx) => {
-            const target = await applyIpaAccountTransitionPolicy({
-              userId,
-              currentProfile: previousProfile,
-              policy: transitionPolicy,
-              db: tx,
-            });
-            await writeDeletedAccountAudit({
-              db: tx,
-              userId,
-              uid,
-              mail: (row.mail as string) ?? null,
-              displayName: (row.display_name as string) ?? null,
-              previousProvider: "ipa",
-              previousProfile,
-              reason: "ipa_expired_demoted",
-              meta: {
-                accountExpiresAt: target.accountExpires?.toISOString() ?? null,
-                targetProfile: target.targetProfile,
+          await withAdminTransaction(
+            { action: "accounts.lifecycle.expire", target: { type: "user", id: userId }, forced: true },
+            async (tx) => {
+              const target = await applyIpaAccountTransitionPolicy({
+                userId,
+                currentProfile: previousProfile,
                 policy: transitionPolicy,
-              },
-            });
-          });
+                db: tx,
+              });
+              await writeDeletedAccountAudit({
+                db: tx,
+                userId,
+                uid,
+                mail: (row.mail as string) ?? null,
+                displayName: (row.display_name as string) ?? null,
+                previousProvider: "ipa",
+                previousProfile,
+                reason: "ipa_expired_demoted",
+                meta: {
+                  accountExpiresAt: target.accountExpires?.toISOString() ?? null,
+                  targetProfile: target.targetProfile,
+                  policy: transitionPolicy,
+                },
+              });
+            },
+          );
         }
         summary.changed += 1;
       } catch (error) {
@@ -454,19 +461,22 @@ export const accountLifecycle = {
       const userId = row.id as string;
       const uid = row.uid as string;
       try {
-        await sql.begin(async (tx) => {
-          await writeDeletedAccountAudit({
-            db: tx,
-            userId,
-            uid,
-            mail: (row.mail as string) ?? null,
-            displayName: (row.display_name as string) ?? null,
-            previousProvider: "local",
-            previousProfile: "guest",
-            reason: "guest_expired_deleted",
-          });
-          await tx`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
-        });
+        await withAdminTransaction(
+          { action: "accounts.lifecycle.expire", target: { type: "user", id: userId }, forced: true },
+          async (tx) => {
+            await writeDeletedAccountAudit({
+              db: tx,
+              userId,
+              uid,
+              mail: (row.mail as string) ?? null,
+              displayName: (row.display_name as string) ?? null,
+              previousProvider: "local",
+              previousProfile: "guest",
+              reason: "guest_expired_deleted",
+            });
+            await tx`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
+          },
+        );
         summary.changed += 1;
       } catch (error) {
         summary.failed += 1;
@@ -503,19 +513,22 @@ export const accountLifecycle = {
       const userId = row.id as string;
       const uid = row.uid as string;
       try {
-        await sql.begin(async (tx) => {
-          await writeDeletedAccountAudit({
-            db: tx,
-            userId,
-            uid,
-            mail: (row.mail as string) ?? null,
-            displayName: (row.display_name as string) ?? null,
-            previousProvider: "local",
-            previousProfile: "user",
-            reason: "local_user_expired_deleted",
-          });
-          await tx`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
-        });
+        await withAdminTransaction(
+          { action: "accounts.lifecycle.expire", target: { type: "user", id: userId }, forced: true },
+          async (tx) => {
+            await writeDeletedAccountAudit({
+              db: tx,
+              userId,
+              uid,
+              mail: (row.mail as string) ?? null,
+              displayName: (row.display_name as string) ?? null,
+              previousProvider: "local",
+              previousProfile: "user",
+              reason: "local_user_expired_deleted",
+            });
+            await tx`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
+          },
+        );
         summary.changed += 1;
       } catch (error) {
         summary.failed += 1;
@@ -637,14 +650,15 @@ export const accountLifecycle = {
     const days = Math.max(configuredDays, 7);
     const target = new Date(Date.now() + days * DAY_MS);
 
-    const rows = await sql<DbRow[]>`
-      UPDATE auth.users
-      SET account_expires = ${target}
-      WHERE provider = 'local'
-        AND profile = 'user'
-        AND (account_expires IS NULL OR account_expires < ${target})
-      RETURNING id
-    `;
+    const rows = await withAdminTransaction({ action: "accounts.lifecycle.backfill" }, async (tx) => {
+      const permanent = (await listUsableAdmins(tx)).filter((row) => row.account_expires === null);
+      // Preserve every affected permanent admin if no other source supplies one. Never choose a survivor.
+      const protectedIds = permanent.every((row) => row.source === "core") ? permanent.map((row) => row.id) : [];
+      return tx<DbRow[]>`UPDATE auth.users SET account_expires=${target}
+        WHERE provider=${"local"} AND profile=${"user"}
+          AND NOT (id=ANY(${tx.array(protectedIds, "uuid")}))
+          AND (account_expires IS NULL OR account_expires<${target}) RETURNING id`;
+    });
 
     return {
       scanned: rows.length,

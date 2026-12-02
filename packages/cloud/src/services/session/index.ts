@@ -1,3 +1,4 @@
+import { withAdminTransaction } from "../accounts/admin-guard";
 import type { SQL } from "bun";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -804,7 +805,10 @@ export const session = {
 
   /** Signs the account out everywhere: every session, every paired sign-in device and every paired phone, audited per device.
    * Returns the new authentication epoch so a following sign-in can stay bound to this sign-out. */
-  revokeAllForUser: (userId: string): Promise<number> => sql.begin((tx) => session.revokeAllForUserInTransaction(tx, userId)),
+  revokeAllForUser: (userId: string): Promise<number> =>
+    withAdminTransaction({ action: "auth.session.sign_out_everywhere", target: { type: "user", id: userId }, forced: true }, (tx) =>
+      session.revokeAllForUserInTransaction(tx, userId),
+    ),
 
   /** `revokeAllForUser` inside the caller's transaction, so the sign-out commits together with the change that needs it. */
   revokeAllForUserInTransaction: async (tx: SQL, userId: string): Promise<number> => {

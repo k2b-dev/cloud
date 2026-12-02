@@ -1,3 +1,4 @@
+import { AdminGuardError, withAdminTransaction } from "./accounts/admin-guard";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import {
   type AuthenticationResponseJSON,
@@ -369,22 +370,30 @@ export const finishAuthentication = async (params: {
 export const deleteForUser = async (params: { user: User; id: string }): Promise<Result<void>> => {
   if (!UUID_PATTERN.test(params.id)) return fail(err.notFound("Passkey"));
 
-  return sql.begin(async (tx) => {
-    const [row] = await tx<Pick<DbPasskeyRow, "id" | "name">[]>`
+  try {
+    return await withAdminTransaction(
+      { action: "webauthn_credential.delete", actor: actorForUser(params.user), target: { type: "user", id: params.user.id } },
+      async (tx) => {
+        const [row] = await tx<Pick<DbPasskeyRow, "id" | "name">[]>`
       DELETE FROM auth.webauthn_credentials
       WHERE id = ${params.id}::uuid
         AND user_id = ${params.user.id}::uuid
       RETURNING id, name
     `;
-    const result = row ? ok() : fail(err.notFound("Passkey"));
-    return audit.recordResult({
-      action: "webauthn_credential.delete",
-      actor: actorForUser(params.user),
-      target: { type: "webauthn_credential", id: params.id, label: row?.name ?? null },
-      result,
-      db: tx,
-    });
-  });
+        const result = row ? ok() : fail(err.notFound("Passkey"));
+        return audit.recordResult({
+          action: "webauthn_credential.delete",
+          actor: actorForUser(params.user),
+          target: { type: "webauthn_credential", id: params.id, label: row?.name ?? null },
+          result,
+          db: tx,
+        });
+      },
+    );
+  } catch (error) {
+    if (error instanceof AdminGuardError) return fail({ code: error.code, message: error.message, status: error.status });
+    throw error;
+  }
 };
 
 export const webauthn = {

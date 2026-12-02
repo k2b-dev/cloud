@@ -1,3 +1,4 @@
+import { AdminGuardError, touchesAdminSignIn, withAdminTransaction } from "../services/accounts/admin-guard";
 /**
  * Admin API for platform-wide runtime settings.
  *
@@ -298,6 +299,7 @@ const app = new Hono<AuthContext>()
           ownership[key] = `Setting "${key}" cannot be updated and reset in the same save`;
         }
       }
+      if (keys.includes("freeipa.groups.admin")) ownership["freeipa.groups.admin"] = "Reserved administrator compatibility setting";
       if (keys.includes(GEO_KEY)) ownership[GEO_KEY] = GEO_KEY_DEDICATED;
       if (Object.keys(ownership).length > 0) {
         return c.json({ message: "Invalid keys", errors: ownership }, 400);
@@ -341,7 +343,13 @@ const app = new Hono<AuthContext>()
       try {
         // Every settings and AI credential write runs on the transaction's own
         // connection, so a failure rolls the whole save back.
-        await sql.begin(async (tx) => {
+        await (touchesAdminSignIn(keys)
+          ? (write: (tx: typeof sql) => Promise<void>) =>
+              withAdminTransaction(
+                { action: "settings.update", actor: { userId: c.get("user").id }, target: { type: "settings", id: "core" } },
+                write,
+              )
+          : (write: (tx: typeof sql) => Promise<void>) => sql.begin(write))(async (tx) => {
           // A save that changes a legal document holds all of them first, before any other setting's lock, whatever
           // versions it sends, as every change of a document and every acceptance do.
           if (touchesLegalDocuments([...Object.keys(validatedValues), ...resets])) await lockLegalDocuments(tx);
@@ -398,6 +406,7 @@ const app = new Hono<AuthContext>()
             );
         });
       } catch (error) {
+        if (error instanceof AdminGuardError) return c.json({ message: error.message, code: error.code }, 409);
         if (error instanceof settings.SettingUnreadableError) {
           return c.json(
             {
@@ -436,10 +445,17 @@ const app = new Hono<AuthContext>()
     if (!isKnownSetting(key)) {
       return c.json({ message: `Unknown setting "${key}"` }, 400);
     }
+    if (key === "freeipa.groups.admin") return c.json({ message: "Reserved administrator compatibility setting" }, 400);
     if (key === GEO_KEY) return c.json({ message: GEO_KEY_DEDICATED, errors: { [GEO_KEY]: GEO_KEY_DEDICATED } }, 400);
 
     try {
-      await sql.begin(async (tx) => {
+      await (touchesAdminSignIn([key])
+        ? (write: (tx: typeof sql) => Promise<void>) =>
+            withAdminTransaction(
+              { action: "settings.reset", actor: { userId: c.get("user").id }, target: { type: "setting", id: key } },
+              write,
+            )
+        : (write: (tx: typeof sql) => Promise<void>) => sql.begin(write))(async (tx) => {
         await settings.remove(key, tx);
         await audit.record(
           { action: "settings.reset", outcome: "allowed", actor: { userId: c.get("user").id }, target: { type: "setting", id: key } },
@@ -458,6 +474,7 @@ const app = new Hono<AuthContext>()
           );
       });
     } catch (error) {
+      if (error instanceof AdminGuardError) return c.json({ message: error.message, code: error.code }, 409);
       if (error instanceof settings.SettingUnreadableError) return error.getResponse();
       console.error(`[settings] failed to reset "${key}"`, error);
       return c.json({ message: "Reset failed" }, 500);

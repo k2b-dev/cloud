@@ -1,3 +1,5 @@
+import { remoteAdminMutation } from "../accounts/admin-remote";
+import { adminMutation } from "../accounts/admin-guard";
 import { password } from "@k2b/stdlib";
 import type { MutationResult, UserProfile } from "../../contracts/shared";
 import { coreUserEventPublisher } from "../../events/core-user-created";
@@ -740,79 +742,46 @@ export const resetPassword = async (params: {
 /**
  * Set or remove account expiration date.
  */
-export const setExpiry = async (params: {
-  ipaSession: string;
-  /** User ID (database UUID) */
-  id: string;
-  expiryDate: string | null;
-}): Promise<MutationResult<void>> => {
+export const setExpiry = async (params: { ipaSession: string; id: string; expiryDate: string | null }): Promise<MutationResult<void>> => {
   const unavailable = await ensureFreeIpaMutationAvailable();
   if (unavailable) return unavailable;
-  const { ipaSession, id, expiryDate } = params;
-
-  // Look up uid from database
-  const userRows: DbRow[] = await sql`SELECT uid, provider, profile FROM auth.users WHERE id = ${id}`;
-  if (userRows.length === 0) {
-    return { ok: false, error: "User not found", status: 404 };
-  }
-  const uid = userRows[0]!.uid as string;
-  const { provider, profile } = resolveProviderProfile(userRows[0]!);
-
-  if (provider === "local" && profile === "guest") {
-    const guestExpiry = expiryDate ? new Date(expiryDate) : null;
-    if (guestExpiry) guestExpiry.setUTCHours(23, 59, 59, 0);
-    await sql`
-      UPDATE auth.users
-      SET account_expires = ${guestExpiry}
-      WHERE id = ${id}
-    `;
-    return { ok: true, data: undefined };
-  }
-
-  let dbExpiry: Date | null = null;
-  const response = await (async () => {
-    if (expiryDate) {
-      const date = new Date(expiryDate);
-      date.setUTCHours(23, 59, 59, 0);
-      const ipaExpiry = date.toISOString().replace(/[-:T]/g, "").slice(0, 14) + "Z";
-      dbExpiry = date;
-      return freeipa.client.call({
-        url: await getIpaUrl(),
-        ipaSession,
-        method: "user_mod",
-        args: [uid],
-        options: { krbprincipalexpiration: ipaExpiry },
-      });
-    }
-    return freeipa.client.call({
-      url: await getIpaUrl(),
-      ipaSession,
-      method: "user_mod",
-      args: [uid],
-      options: { krbprincipalexpiration: null },
+  const [user] = await sql<{ uid: string; source: string }[]>`SELECT uid,source FROM auth.users WHERE id=${params.id}::uuid`;
+  if (!user) return { ok: false, error: "User not found", status: 404 };
+  const expires = params.expiryDate ? new Date(params.expiryDate) : null;
+  if (expires && !Number.isFinite(expires.getTime())) return { ok: false, error: "Invalid account expiry", status: 400 };
+  expires?.setUTCHours(23, 59, 59, 0);
+  if (user.source === "core")
+    return adminMutation({ action: "accounts.user.set_expiry", target: { type: "user", id: params.id } }, async (tx) => {
+      await tx`UPDATE auth.users SET account_expires=${expires} WHERE id=${params.id}::uuid`;
+      return { ok: true, data: undefined };
     });
-  })();
-
-  if (response.error) {
-    return {
-      ok: false,
-      error: response.error.message ?? "Failed to update account expiry",
-      status: freeipa.util.mapIpaErrorCode(response.error.code),
-    };
-  }
-
-  await sql`
-    UPDATE auth.users
-    SET account_expires = ${dbExpiry}
-    WHERE id = ${id}
-  `;
-  await sql`
-    INSERT INTO auth.user_ipa_data (user_id, synced_at)
-    VALUES (${id}, now())
-    ON CONFLICT (user_id) DO UPDATE SET synced_at = EXCLUDED.synced_at
-  `;
-
-  return { ok: true, data: undefined };
+  const url = await getIpaUrl();
+  return remoteAdminMutation(
+    { id: params.id, source: "freeipa", operation: "set_expiry", rejectAdmin: false, removesUsable: expires !== null },
+    async () => {
+      const response = await freeipa.client.call({
+        url,
+        ipaSession: params.ipaSession,
+        method: "user_mod",
+        args: [user.uid],
+        options: { krbprincipalexpiration: expires ? freeipa.util.toGeneralizedTime(expires) : null },
+      });
+      return response.error
+        ? {
+            ok: false,
+            error: response.error.message ?? "Failed to update account expiry",
+            status: freeipa.util.mapIpaErrorCode(response.error.code),
+          }
+        : { ok: true, data: undefined };
+    },
+    async (tx, _data, observedAt) => {
+      await tx`UPDATE auth.users SET account_expires=${expires},admin_observed_at=${observedAt}::timestamptz
+      WHERE id=${params.id}::uuid AND source='freeipa' AND admin_observed_at<=${observedAt}::timestamptz`;
+      await tx`INSERT INTO auth.user_ipa_data(user_id,synced_at) VALUES (${params.id}::uuid,now())
+      ON CONFLICT(user_id) DO UPDATE SET synced_at=EXCLUDED.synced_at`;
+      return { ok: true, data: undefined };
+    },
+  );
 };
 
 // ==========================
@@ -851,21 +820,23 @@ export const demoteToGuest = async (params: {
   const guestExpiresDays = await settings.get<number | null>("user.account.local_guest_expires_days");
   const accountExpires = guestExpiresDays && guestExpiresDays > 0 ? new Date(Date.now() + guestExpiresDays * 24 * 60 * 60 * 1000) : null;
 
-  log.warn("About to delete IPA user, this cannot be undone", { uid, userId: id });
-  const response = await freeipa.client.call({ url: await getIpaUrl(), ipaSession, method: "user_del", args: [uid], options: {} });
-  const ipaDeleteMessage = (response.error?.message ?? "").toLowerCase();
-  const ipaDeleteNotFound = ipaDeleteMessage.includes("not found") || ipaDeleteMessage.includes("does not exist");
-  if (response.error && !ipaDeleteNotFound) {
-    return {
-      ok: false,
-      error: response.error.message ?? "Failed to delete user from FreeIPA",
-      status: freeipa.util.mapIpaErrorCode(response.error.code),
-    };
-  }
-
-  log.info("FreeIPA user deleted, updating local DB", { uid, userId: id });
-  try {
-    await sql.begin(async (tx) => {
+  const directoryUrl = await getIpaUrl();
+  let ipaDeleteNotFound = false;
+  const result = await remoteAdminMutation(
+    { id, source: "freeipa", operation: "demote_to_guest", rejectAdmin: true, removesUsable: true, actor },
+    async () => {
+      const response = await freeipa.client.call({ url: directoryUrl, ipaSession, method: "user_del", args: [uid], options: {} });
+      const message = (response.error?.message ?? "").toLowerCase();
+      ipaDeleteNotFound = message.includes("not found") || message.includes("does not exist");
+      if (response.error && !ipaDeleteNotFound)
+        return {
+          ok: false,
+          error: response.error.message ?? "Failed to delete user from FreeIPA",
+          status: freeipa.util.mapIpaErrorCode(response.error.code),
+        };
+      return { ok: true, data: undefined };
+    },
+    async (tx) => {
       await tx`
         UPDATE auth.users
         SET ${ordinaryAccountIdentity({ source: "core", profile: "guest" })}, admin = false,
@@ -900,16 +871,10 @@ export const demoteToGuest = async (params: {
           freeIpaUserAlreadyMissing: ipaDeleteNotFound,
         },
       });
-    });
-  } catch (dbError) {
-    log.error("CRITICAL: FreeIPA user was deleted but local DB update failed. Manual reconciliation needed.", {
-      uid,
-      userId: id,
-      mail,
-      error: dbError instanceof Error ? dbError.message : String(dbError),
-    });
-    throw dbError;
-  }
+      return { ok: true, data: undefined };
+    },
+  );
+  if (!result.ok) return result;
   await session.revokeAllForUser(id);
 
   return { ok: true, data: undefined };
@@ -947,58 +912,50 @@ export const deleteUser = async (params: {
   if (provider === "ipa") {
     const unavailable = await ensureFreeIpaMutationAvailable();
     if (unavailable) return unavailable;
-    if (!ipaSession) {
-      return {
-        ok: false,
-        error: "IPA session required to delete IPA user",
-        status: 400,
-      };
-    }
-    log.warn("About to delete IPA user, this cannot be undone", { uid, userId: id });
-    const response = await freeipa.client.call({ url: await getIpaUrl(), ipaSession, method: "user_del", args: [uid], options: {} });
-    const ipaDeleteMessage = (response.error?.message ?? "").toLowerCase();
-    ipaDeleteNotFound = ipaDeleteMessage.includes("not found") || ipaDeleteMessage.includes("does not exist");
-    if (response.error && !ipaDeleteNotFound) {
-      return {
-        ok: false,
-        error: response.error.message ?? "Failed to delete user from FreeIPA",
-        status: freeipa.util.mapIpaErrorCode(response.error.code),
-      };
-    }
-    log.info("FreeIPA user deleted, updating local DB", { uid, userId: id });
+    if (!ipaSession) return { ok: false, error: "IPA session required to delete IPA user", status: 400 };
   }
-
-  try {
-    await sql.begin(async (tx) => {
-      await writeDeletedAccountAudit({
-        db: tx,
-        userId: id,
-        uid,
-        mail,
-        displayName,
-        previousProvider: provider,
-        previousProfile: profile,
-        reason: "manual_delete",
-        meta: {
-          actorUserId: actor.userId,
-          actorUid: actor.uid,
-          deletedFromFreeIpa: provider === "ipa",
-          freeIpaUserAlreadyMissing: provider === "ipa" ? ipaDeleteNotFound : false,
-        },
-      });
-      await tx`DELETE FROM auth.users WHERE id = ${id}`;
-    });
-  } catch (dbError) {
-    log.error("CRITICAL: FreeIPA user was deleted but local DB update failed. Manual reconciliation needed.", {
-      uid,
+  const directoryUrl = provider === "ipa" ? await getIpaUrl() : "";
+  const commit = async (tx: typeof sql): Promise<MutationResult<void>> => {
+    await writeDeletedAccountAudit({
+      db: tx,
       userId: id,
+      uid,
       mail,
-      provider,
-      error: dbError instanceof Error ? dbError.message : String(dbError),
+      displayName,
+      previousProvider: provider,
+      previousProfile: profile,
+      reason: "manual_delete",
+      meta: {
+        actorUserId: actor.userId,
+        actorUid: actor.uid,
+        deletedFromFreeIpa: provider === "ipa",
+        freeIpaUserAlreadyMissing: provider === "ipa" ? ipaDeleteNotFound : false,
+      },
     });
-    throw dbError;
-  }
-  // Deleting the row invalidates every session; no epoch bump is possible or needed.
-
-  return { ok: true, data: undefined };
+    await tx`DELETE FROM auth.users WHERE id = ${id}`;
+    return { ok: true, data: undefined };
+  };
+  if (provider !== "ipa") return adminMutation({ action: "accounts.user.delete", actor, target: { type: "user", id } }, commit);
+  return remoteAdminMutation(
+    { id, source: "freeipa", operation: "remove", rejectAdmin: true, removesUsable: true, actor },
+    async () => {
+      const response = await freeipa.client.call({
+        url: directoryUrl,
+        ipaSession: ipaSession!,
+        method: "user_del",
+        args: [uid],
+        options: {},
+      });
+      const message = (response.error?.message ?? "").toLowerCase();
+      ipaDeleteNotFound = message.includes("not found") || message.includes("does not exist");
+      if (response.error && !ipaDeleteNotFound)
+        return {
+          ok: false,
+          error: response.error.message ?? "Failed to delete user from FreeIPA",
+          status: freeipa.util.mapIpaErrorCode(response.error.code),
+        };
+      return { ok: true, data: undefined };
+    },
+    commit,
+  );
 };

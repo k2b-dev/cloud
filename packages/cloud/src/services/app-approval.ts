@@ -1,8 +1,10 @@
+import { AdminGuardError, withAdminTransaction } from "./accounts/admin-guard";
+import { AppApprovalError, type AppApprovalConfig, readAppApprovalConfig } from "./app-approval-config";
+export { AppApprovalError, readAppApprovalConfig, type AppApprovalConfig } from "./app-approval-config";
 import type { SQL } from "bun";
 import type { z } from "zod";
 import { lazySync } from "../_internal/process-sync";
 import { aiApprovalUnwatched } from "../ai/conversation-watchers";
-import { env } from "../config/env";
 import { type AccountCategory, accountCategory } from "../contracts/account-categories";
 import {
   APP_ACTION_LIMITS,
@@ -28,7 +30,6 @@ import {
 } from "../contracts/app-approval";
 import { sql } from "../runtime/clients";
 import { addressPrefix } from "../server/request-context/address";
-import { publicCloudOrigin } from "../shared/app-url";
 import { isAccountAllowed } from "./account-category-policy";
 import { appApprovalText } from "./approvals/device";
 import { audit } from "./audit";
@@ -40,77 +41,25 @@ import { pairingSecret } from "./pairing-secret";
 import { toPgTextArray } from "./postgres";
 import { requireEligibleAccount, requireRecentWebSession } from "./session/recent";
 import { sharedWorkstationIdleSeconds, withinIdleLimit } from "./session/shared-workstation";
-import { CORE_SETTINGS } from "./settings/core-settings";
-import { decryptValue } from "./settings/crypto";
 
-export class AppApprovalError extends Error {
-  constructor(
-    public code: "UNAVAILABLE" | "FORBIDDEN" | "REAUTHENTICATE" | "INVALID_REQUEST" | "CONFLICT" | "LIMIT_REACHED",
-    public status: 400 | 403 | 404 | 409 | 429 | 503,
-  ) {
-    super(code);
+const guardDeviceChange = async <T>(
+  change: Parameters<typeof withAdminTransaction>[0],
+  write: (tx: SQL) => Promise<T>,
+  connection: SQL,
+): Promise<T> => {
+  try {
+    return await withAdminTransaction(change, write, connection);
+  } catch (error) {
+    if (error instanceof AdminGuardError) throw new AppApprovalError("LAST_ADMIN", 409);
+    throw error;
   }
-}
+};
 const reject = (code: AppApprovalError["code"], status: AppApprovalError["status"]): never => {
   throw new AppApprovalError(code, status);
 };
 const { create: secret, hash, matches, code: comparison } = pairingSecret;
 const iso = (value: Date | string) => new Date(value).toISOString();
 const future = (seconds: number) => new Date(Date.now() + seconds * 1000);
-
-export type AppApprovalConfig = { issuer: string; appOrigin: string; enabled: boolean; adminPairing: boolean; label?: string };
-export const readAppApprovalConfig = async (db: SQL = sql, requireAppOrigin = true): Promise<AppApprovalConfig> => {
-  const rows = await db<
-    { key: string; value: string }[]
-  >`SELECT key, value FROM settings.entries WHERE key IN ('app.url','app.name','user.app_approval.label','user.app_approval.enabled','user.app_approval.origin','user.app_approval.admin_pairing')`;
-  const values = new Map(await Promise.all(rows.map(async (row) => [row.key, await decryptValue(row.value)] as const)));
-  const enabled = values.get("user.app_approval.enabled") ?? false;
-  const adminPairing = values.get("user.app_approval.admin_pairing") ?? false;
-  if (typeof enabled !== "boolean" || typeof adminPairing !== "boolean") return reject("UNAVAILABLE", 503);
-  // The issuer is the operator's canonical URL, never the request Host header.
-  const rawIssuer = values.get("app.url") ?? env.APP_URL ?? "localhost:3000";
-  const rawOrigin = values.get("user.app_approval.origin") ?? CORE_SETTINGS["user.app_approval.origin"].default;
-  const origin = (value: unknown) => {
-    if (typeof value !== "string") return reject("UNAVAILABLE", 503);
-    try {
-      const url = new URL(value);
-      const development = env.NODE_ENV !== "production" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-      if (
-        (url.protocol !== "https:" && !(url.protocol === "http:" && development)) ||
-        url.username ||
-        url.password ||
-        url.search ||
-        url.hash ||
-        url.pathname !== "/"
-      )
-        return reject("UNAVAILABLE", 503);
-      return url.origin;
-    } catch {
-      return reject("UNAVAILABLE", 503);
-    }
-  };
-  if (typeof rawIssuer !== "string") return reject("UNAVAILABLE", 503);
-  let issuer: string;
-  try {
-    issuer = origin(publicCloudOrigin(rawIssuer));
-  } catch {
-    return reject("UNAVAILABLE", 503);
-  }
-  const label = [values.get("user.app_approval.label"), values.get("app.name"), CORE_SETTINGS["app.name"].default]
-    .find((value): value is string => typeof value === "string" && !!value.trim())!
-    .trim()
-    .slice(0, 80);
-  if (!enabled) return { issuer, appOrigin: "", enabled: false, adminPairing };
-  let appOrigin = "";
-  try {
-    appOrigin = origin(rawOrigin);
-  } catch (error) {
-    // Missing setup must not prevent same-origin device inspection/revocation.
-    // Pairing, discovery and sign-in still require a valid trusted origin.
-    if (requireAppOrigin) throw error;
-  }
-  return { issuer, appOrigin, enabled, adminPairing, label };
-};
 
 type AccountRow = {
   id: string;
@@ -750,16 +699,20 @@ export const createAppApprovalService = (
     revokeUserDevice: async (actor: AppDeviceAdministrator, userId: string, id: string) => {
       if (!actor.admin) return reject("FORBIDDEN", 403);
       const cfg = await config(false);
-      return db().begin(async (tx) => {
-        const [device] = await tx<
-          DeviceRow[]
-        >`SELECT * FROM auth.app_devices WHERE id=${id}::uuid AND issuer=${cfg.issuer} AND user_id=${userId}::uuid FOR UPDATE`;
-        if (!device) return reject("UNAVAILABLE", 404);
-        if (device.revoked_at) return { device: view(device), revoked: false };
-        const [row] = await tx<DeviceRow[]>`UPDATE auth.app_devices SET revoked_at=now() WHERE id=${id}::uuid RETURNING *`;
-        await record(tx, "device.revoke", actor.userId, id, { targetUserId: userId });
-        return { device: view(row!), revoked: true };
-      });
+      return guardDeviceChange(
+        { action: "auth.app.device.revoke", actor: { userId: actor.userId }, target: { type: "user", id: userId } },
+        async (tx) => {
+          const [device] = await tx<
+            DeviceRow[]
+          >`SELECT * FROM auth.app_devices WHERE id=${id}::uuid AND issuer=${cfg.issuer} AND user_id=${userId}::uuid FOR UPDATE`;
+          if (!device) return reject("UNAVAILABLE", 404);
+          if (device.revoked_at) return { device: view(device), revoked: false };
+          const [row] = await tx<DeviceRow[]>`UPDATE auth.app_devices SET revoked_at=now() WHERE id=${id}::uuid RETURNING *`;
+          await record(tx, "device.revoke", actor.userId, id, { targetUserId: userId });
+          return { device: view(row!), revoked: true };
+        },
+        db(),
+      );
     },
     startLogin: async (identifier: string, category: AccountCategory, request?: AppLoginRequestContext) => {
       const cfg = await config();
@@ -847,7 +800,7 @@ export const createAppApprovalService = (
         return reject("FORBIDDEN", 403);
       await cleanup();
       let decidedBrowserId: string | undefined;
-      const outcome = await db().begin(async (tx) => {
+      const run = async (tx: SQL) => {
         let changeUserId: string | undefined;
         if (proof.command.operation === "change") {
           const [snapshot] = await tx<
@@ -1074,7 +1027,11 @@ export const createAppApprovalService = (
         });
         if (row.kind === "browser") decidedBrowserId = row.id;
         return { state };
-      });
+      };
+      const outcome =
+        proof.command.operation === "revoke" || proof.command.operation === "change"
+          ? await guardDeviceChange({ action: "auth.app.device.revoke", target: { type: "app_device", id: proof.deviceId } }, run, db())
+          : await db().begin(run);
       if (outcome.operation !== undefined) {
         const command = proof.command;
         const input = { userId: outcome.userId, issuer: cfg.issuer };

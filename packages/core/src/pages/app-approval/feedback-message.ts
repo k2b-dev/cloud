@@ -11,6 +11,7 @@ export const isRecentSignInRequired = (error: unknown): boolean =>
 export const approvalErrorMessage = (error: unknown, t: Messages): string => {
   if (isRecentSignInRequired(error)) return t.recent;
   const code = error instanceof ApprovalError ? error.code : "UNKNOWN";
+  if (code === "LAST_ADMIN") return t.lastAdmin;
   return code === "ACCOUNT_MISMATCH"
     ? t.accountMismatch
     : code === "FORBIDDEN"
