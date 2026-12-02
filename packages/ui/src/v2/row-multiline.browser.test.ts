@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import type { Browser } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
+import { heights, textEdge } from "./tokens";
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const dist = resolve(import.meta.dir, "../../dist");
@@ -44,6 +45,7 @@ for (const width of [1440, 1024, 390])
             return {
               row: row.getBoundingClientRect().height,
               hairline: Number.parseFloat(getComputedStyle(row).borderBottomWidth),
+              lines: Number(row.getAttribute("data-lines")),
               action: box(".k2-row-end"),
               time: row.hasAttribute("data-time") ? box(".k2-row-time") : null,
               marks: box(".k2-row-marks"),
@@ -69,7 +71,18 @@ for (const width of [1440, 1024, 390])
           if (text.top < found.marks.bottom && text.bottom > found.marks.top) expect(text.right).toBeLessThanOrEqual(found.marks.left);
         }
         // Compare the content shape: a following fixture adds the list's hairline to this row.
-        expect(found.row - found.hairline).toBeLessThanOrEqual(74);
+        const content = found.row - found.hairline;
+        expect(content).toBeLessThanOrEqual(74);
+        if (found.lines === 2) {
+          // Two lines with marks and an action keep the two-line height: the marks share line 2, and the text block and
+          // the button share one centre (the lead's place per line count is the approved mockup's own rule).
+          // the phone's rows are 60 px high
+          expect(content).toBeLessThanOrEqual(width < textEdge.phoneBelow ? 60 : heights.row2);
+          const line2 = found.text[1]!;
+          const middle = (box: { top: number; bottom: number }) => (box.top + box.bottom) / 2;
+          expect(Math.abs(middle(found.marks) - middle(line2))).toBeLessThanOrEqual(1);
+          expect(Math.abs(middle(found.action) - (found.text[0]!.top + line2.bottom) / 2)).toBeLessThanOrEqual(1);
+        }
       }
       await page.addScriptTag({ content: client });
       await page.waitForFunction(() => window.__mounted === true);

@@ -3044,7 +3044,22 @@
   grid-area: end;
   align-self: center;
 }
-.k2-ui .k2-row[data-action]:is([data-lines="3"], [data-lines="2"][data-time]) > .k2-row-l2,
+/* Marks of a two-line row stand on its second line, as without an action, so the row keeps its two lines; line 2
+   then ends before them. */
+.k2-ui .k2-row[data-action][data-lines="2"][data-time] {
+  grid-template-areas: "lead l1 time end" "lead l2 marks end";
+}
+.k2-ui .k2-row[data-action][data-lines="2"][data-time]:not(:has(> .k2-row-lead > *)):not(.k2-list:has(> .k2-row > .k2-row-lead > *) > .k2-row) {
+  grid-template-areas: "l1 time end" "l2 marks end";
+}
+.k2-ui .k2-row[data-action][data-lines="2"][data-time] > .k2-row-marks {
+  align-self: center; /* symbols have no text baseline to share; they would push the second line down */
+}
+.k2-ui .k2-row[data-action][data-lines="2"][data-time]:has(> .k2-row-marks) > .k2-row-l2 {
+  grid-column-end: auto;
+}
+.k2-ui .k2-row[data-action][data-lines="3"] > .k2-row-l2,
+.k2-ui .k2-row[data-action][data-lines="2"][data-time]:not(:has(> .k2-row-marks)) > .k2-row-l2,
 .k2-ui .k2-row[data-action][data-lines="3"]:not(:has(> .k2-row-marks)) > .k2-row-l3 {
   grid-column-end: end-start;
 }

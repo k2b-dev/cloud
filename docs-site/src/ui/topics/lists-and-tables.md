@@ -73,7 +73,7 @@ A long list in parts of one kind, such as an activity by day or the members of a
 
 One entry: one to three lines, a lead, a time, marks and one action; `current`, `unread` and `yours` mark it. `level` sets an entry 1 to 6 levels deep in a flat list, such as the headings of a note, without folding. With `treeLines` on the `List`, lines join each entry to the level above it, as a tree, and end at the last entry of each level. A symbol in the lead takes the data colour of what the row belongs to with `iconColor`, such as a date in its place's green, without the tile of a `mark`. A run or a job leads with the dot of its `state` (failed, waiting, done, running) instead of a tile, named for assistive technology. A task leads with its round `tick`: a click or Space ticks it off without opening the row, and a done task stays in its place, filled and struck through. The tick is not the square box of a selection; a row has one or the other.
 
-In two-line rows with a time or amount and in three-line rows, `action` keeps its own column at every width. Marks stay before the action, without covering the text. One-line rows and two-line rows without a time keep their action under the text on the phone. The action keeps a 44 px touch target.
+In two-line rows with a time or amount and in three-line rows, `action` keeps its own column at every width. Marks of a two-line row stand at the end of its second line, marks of a three-line row at the end of its third, always before the action and never over the text. One-line rows and two-line rows without a time keep their action under the text on the phone. The action keeps a 44 px touch target.
 
 <Props of="Row" />
 
