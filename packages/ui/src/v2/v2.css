@@ -3058,6 +3058,8 @@
 .k2-ui .k2-row[data-action][data-lines="2"][data-time]:has(> .k2-row-marks) > .k2-row-l2 {
   grid-column-end: auto;
 }
+/* Without a time the title also takes the room above the marks. */
+.k2-ui .k2-row[data-action][data-lines="3"]:not([data-time]) > .k2-row-l1,
 .k2-ui .k2-row[data-action][data-lines="3"] > .k2-row-l2,
 .k2-ui .k2-row[data-action][data-lines="2"][data-time]:not(:has(> .k2-row-marks)) > .k2-row-l2,
 .k2-ui .k2-row[data-action][data-lines="3"]:not(:has(> .k2-row-marks)) > .k2-row-l3 {
@@ -9488,6 +9490,25 @@
   .k2-ui .k2-row,
   .k2-ui .k2-row[data-mark][data-lines="1"] {
     min-height: 60px;
+  }
+  /* Worded marks (chips) leave no room beside three lines on the phone, so they stand under the lines, whole. */
+  .k2-ui .k2-row[data-action][data-lines="3"]:has(> .k2-row-marks > .k2-chip) {
+    grid-template-areas: "lead l1 time end" "lead l2 spare end" "lead l3 spare2 end" "lead marks marks marks";
+  }
+  .k2-ui .k2-row[data-action][data-lines="3"]:has(> .k2-row-marks > .k2-chip):not(:has(> .k2-row-lead > *)):not(.k2-list:has(> .k2-row > .k2-row-lead > *) > .k2-row) {
+    grid-template-areas: "l1 time end" "l2 spare end" "l3 spare2 end" "marks marks marks";
+  }
+  .k2-ui .k2-row[data-action][data-lines="3"]:has(> .k2-row-marks > .k2-chip) > .k2-row-l3 {
+    grid-column-end: end-start;
+  }
+  .k2-ui .k2-row[data-action][data-lines="3"] > .k2-row-marks:has(> .k2-chip) {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    height: auto;
+    padding: 6px 0 0;
+  }
+  .k2-ui .k2-row[data-action][data-lines="3"] > .k2-row-marks:has(> .k2-chip) > .k2-chip {
+    margin-block: 0;
   }
   .k2-ui .k2-row[data-action]:is([data-lines="1"], [data-lines="2"]:not([data-time])) {
     grid-template-areas: "lead l1" "lead l2" "lead time";

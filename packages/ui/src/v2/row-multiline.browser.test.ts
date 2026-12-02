@@ -49,6 +49,11 @@ for (const width of [1440, 1024, 390])
               action: box(".k2-row-end"),
               time: row.hasAttribute("data-time") ? box(".k2-row-time") : null,
               marks: box(".k2-row-marks"),
+              chips: row.querySelector(".k2-row-marks > .k2-chip") !== null,
+              title: (() => {
+                const title = row.querySelector(".k2-row-title")!;
+                return title.scrollWidth - title.clientWidth;
+              })(),
               text: [...row.querySelectorAll(".k2-row-l1, .k2-row-l2, .k2-row-l3")].map((part) => ({
                 right: part.getBoundingClientRect().right,
                 top: part.getBoundingClientRect().top,
@@ -58,21 +63,27 @@ for (const width of [1440, 1024, 390])
           }),
         );
       const sent = await shape();
-      expect(sent).toHaveLength(6);
+      expect(sent).toHaveLength(8);
       for (const found of sent) {
         if (found.time) {
           expect(found.action.left).toBeGreaterThanOrEqual(found.time.right);
           expect(found.action.bottom).toBeGreaterThan(found.time.top);
           expect(found.action.top).toBeLessThan(found.time.bottom);
         }
-        expect(found.action.left).toBeGreaterThanOrEqual(found.marks.right);
+        // The name is never cut; worded marks stand under the lines on the phone instead of taking its room.
+        expect(found.title).toBeLessThanOrEqual(0);
+        const under = found.chips && width < textEdge.phoneBelow;
+        if (under) {
+          for (const text of found.text) expect(found.marks.top).toBeGreaterThanOrEqual(text.bottom);
+          expect(found.marks.right).toBeLessThanOrEqual(width);
+        } else expect(found.action.left).toBeGreaterThanOrEqual(found.marks.right);
         for (const text of found.text) {
           expect(text.right).toBeLessThanOrEqual(found.action.left);
           if (text.top < found.marks.bottom && text.bottom > found.marks.top) expect(text.right).toBeLessThanOrEqual(found.marks.left);
         }
         // Compare the content shape: a following fixture adds the list's hairline to this row.
         const content = found.row - found.hairline;
-        expect(content).toBeLessThanOrEqual(74);
+        if (!under) expect(content).toBeLessThanOrEqual(74);
         if (found.lines === 2) {
           // Two lines with marks and an action keep the two-line height: the marks share line 2, and the text block and
           // the button share one centre (the lead's place per line count is the approved mockup's own rule).
