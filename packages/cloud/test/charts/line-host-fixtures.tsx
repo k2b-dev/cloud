@@ -5,7 +5,6 @@ import { TimeChart } from "../../../core/src/pages/admin/ai/insight-chart";
 import { chartKinds } from "../../../editor/src/charts";
 import { renderNotebookChartFigure } from "../../../editor/src/markdown/lib/chart-blocks";
 import { enhanceNotebookCharts } from "../../../editor/src/markdown/notebook-charts";
-import ObservabilityChart from "../../../gateway-ops/src/frontend/ObservabilityChart.island";
 import { sqlResultChart } from "../../../pulse/src/frontend/workspace/sql-result-chart";
 import { lineForecastFixture } from "../../../ui/test/line-forecast-fixture";
 import { CloudChartBlock } from "../../src/ai/chat/chart-block";
@@ -71,30 +70,6 @@ export function LineHostFixtures() {
             axis={(at) => new Date(at).toISOString().slice(5, 10)}
           />
         </div>
-      </section>
-      <section class="line-forecast-panel" data-line-host="gateway">
-        <h2>Gateway Ops · Network traffic</h2>
-        <ObservabilityChart
-          kind="line"
-          legend
-          yFormat="bytes"
-          series={[
-            {
-              label: "Received",
-              data: [
-                { x: 1, y: 1024 },
-                { x: 2, y: 2048 },
-              ],
-            },
-            {
-              label: "Sent",
-              data: [
-                { x: 1, y: 4096 },
-                { x: 2, y: 8192 },
-              ],
-            },
-          ]}
-        />
       </section>
       <section class="line-forecast-panel" data-line-host="chat">
         <h2>Chat · Chart tool</h2>

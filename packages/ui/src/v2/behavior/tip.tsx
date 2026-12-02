@@ -21,11 +21,20 @@ let triggers = 0;
 
 /**
  * `visual`: the tip only shows what its triggers already say in their own names (a day of a `Heat`), so it neither
- * names nor describes them; without it the tip names or describes its trigger, as a `Popover` tip does.
+ * names nor describes them, and a trigger that is a link keeps no button type; without it the tip names or describes its trigger, as a `Popover` tip does.
  */
-export function useTip(options: () => { onPayloadChange?: (payload: unknown) => void } = () => ({}), mode?: "visual"): TipParts {
+export function useTip(
+  options: () => {
+    onPayloadChange?: (payload: unknown) => void;
+    open?: boolean;
+    onOpenChange?: (open: boolean) => void;
+    /** `false`: a press on the trigger leaves the tip as it is. */
+    closeOnPress?: boolean;
+  } = () => ({}),
+  mode?: "visual",
+): TipParts {
   const handle = usePrimitive(tooltipPrimitive, options);
-  const omit = mode === "visual" ? ["aria-describedby", "aria-labelledby"] : [];
+  const omit = mode === "visual" ? ["aria-describedby", "aria-labelledby", "type"] : [];
   return {
     bindTrigger: (element, payload) => {
       triggers += 1;

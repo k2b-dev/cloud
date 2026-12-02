@@ -56,17 +56,14 @@ export type AssignmentReviewChange = {
   grantedTotal: number;
   removedTotal: number;
 };
-/** One bounded response for up to 50 conversations, including nested-group grants.
- * Only removals that actually end assigned-only access are reported as removed.
- */
-export const loadAssignmentReviewChange = async (params: {
+export const assignmentReviewChangeQuery = (params: {
   mailboxId: string;
   conversationIds: readonly string[];
   assigneeUserIds: readonly string[];
   mode: "add" | "remove" | "replace";
   actorUserId: string | null;
-}): Promise<AssignmentReviewChange> => {
-  const [row] = await sql<
+}) =>
+  sql<
     {
       requested: CapabilityPerson[];
       added: CapabilityPerson[];
@@ -96,17 +93,19 @@ export const loadAssignmentReviewChange = async (params: {
     ), memberships(user_id, group_id) AS (
       SELECT ug.user_id, ug.group_id FROM auth.user_groups_v2 ug JOIN changes c ON c.user_id = ug.user_id
       UNION SELECT m.user_id, gg.parent_group_id FROM memberships m JOIN auth.group_groups_v2 gg ON gg.child_group_id = m.group_id
+    ), member_groups AS (
+      SELECT user_id, array_agg(group_id) AS group_ids FROM memberships GROUP BY user_id
     ), grants AS (
       SELECT c.*, EXISTS (
         SELECT 1 FROM mail.mailbox_access ma JOIN auth.access a ON a.id = ma.access_id
         WHERE ma.mailbox_id = ${params.mailboxId}::uuid AND a.permission IN ('read','write','admin') AND
-          ((NOT c.is_user AND a.service_account_id = c.user_id) OR (c.is_user AND (a.user_id = c.user_id OR a.group_id IN (SELECT group_id FROM memberships WHERE user_id = c.user_id)
+          ((NOT c.is_user AND a.service_account_id = c.user_id) OR (c.is_user AND (a.user_id = c.user_id OR a.group_id = ANY(m.group_ids)
             OR a.authenticated_only OR (a.user_id IS NULL AND a.group_id IS NULL AND a.service_account_id IS NULL))))
       ) AS full_access, EXISTS (
         SELECT 1 FROM mail.mailbox_assigned_access ma JOIN auth.access a ON a.id = ma.access_id
         WHERE ma.mailbox_id = ${params.mailboxId}::uuid AND a.permission IN ('read','write','admin') AND
-          ((NOT c.is_user AND a.service_account_id = c.user_id) OR (c.is_user AND (a.user_id = c.user_id OR a.group_id IN (SELECT group_id FROM memberships WHERE user_id = c.user_id))))
-      ) AS assigned_access FROM changes c
+          ((NOT c.is_user AND a.service_account_id = c.user_id) OR (c.is_user AND (a.user_id = c.user_id OR a.group_id = ANY(m.group_ids))))
+      ) AS assigned_access FROM changes c LEFT JOIN member_groups m ON m.user_id = c.user_id
     ), added AS (SELECT * FROM grants WHERE added AND is_user ORDER BY user_id),
     granted AS (SELECT * FROM grants WHERE added AND NOT is_user AND assigned_access AND NOT full_access ORDER BY user_id),
     removed AS (SELECT * FROM grants WHERE removed AND assigned_access AND NOT full_access ORDER BY user_id)
@@ -120,6 +119,14 @@ export const loadAssignmentReviewChange = async (params: {
       (SELECT count(*)::int FROM granted) AS granted_total,
       (SELECT count(*)::int FROM added) AS added_total, (SELECT count(*)::int FROM removed) AS removed_total
   `;
+
+/** One bounded response for up to 50 conversations, including nested-group grants.
+ * Only removals that actually end assigned-only access are reported as removed.
+ */
+export const loadAssignmentReviewChange = async (
+  params: Parameters<typeof assignmentReviewChangeQuery>[0],
+): Promise<AssignmentReviewChange> => {
+  const [row] = await assignmentReviewChangeQuery(params);
   return {
     requested: row?.requested ?? [],
     added: row?.added ?? [],

@@ -52,7 +52,13 @@ export const RunsScreenFixture = (props: { search: string; locale?: string; data
         tab={address.tab}
         ignored={address.issues.length ? address.issues.map((issue) => `${issue.param}=${issue.value}`).join(", ") : null}
         list={address.tab === "runs" ? fixtureList(props.search, address.page, props.data) : null}
-        minutes={address.tab === "minutes" ? { minutes: fixtureMinutes(address.page, props.data), error: null } : null}
+        minutes={
+          address.tab === "minutes"
+            ? props.data === "storefailed"
+              ? { minutes: null, error: "unavailable" }
+              : { minutes: fixtureMinutes(address.page, props.data), error: null }
+            : null
+        }
         record={address.run ? { record: address.run.kind === "job" ? fixtureJobRecord : null, error: null } : null}
         names={
           address.state.filters.workflow
