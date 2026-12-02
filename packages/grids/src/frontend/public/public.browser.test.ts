@@ -391,21 +391,24 @@ describe("the public pages of Grids on v2", () => {
         await send.scrollIntoViewIfNeeded();
         await shoot(tab, `grids-data-public-failed-light-${view.name}`);
         requestReached = Promise.withResolvers<void>();
+        // the redirect after success is the page leaving on purpose: no "leave this page?" question may block it
+        const dialogs: string[] = [];
+        tab.on("dialog", (dialog) => {
+          dialogs.push(dialog.type());
+          void dialog.dismiss();
+        });
+        await tab.route(`${origin}/answer-received`, (route) => route.fulfill({ contentType: "text/html", body: "<p>Angekommen</p>" }));
         await send.click();
         await tab.locator('button[aria-busy="true"]').waitFor();
-        const navigation = tab.waitForEvent("dialog");
         await requestReached.promise;
+        // until the answer comes, the form stays locked
+        expect(await send.getAttribute("aria-busy")).toBe("true");
+        expect(await name.isDisabled()).toBe(true);
         await answer();
-        const leaving = await navigation;
-        expect(leaving.type()).toBe("beforeunload");
-        await leaving.dismiss();
-        await settled(tab);
+        await tab.waitForURL(`${origin}/answer-received`);
+        expect(dialogs).toEqual([]);
         expect(attempts).toHaveLength(2);
         expect(attempts[1]).toEqual(attempts[0]);
-        expect(await send.getAttribute("aria-busy")).toBe("true");
-        expect(await send.isDisabled()).toBe(true);
-        expect(await name.isDisabled()).toBe(true);
-        expect(await tab.getByText("Danke, deine Angaben sind angekommen.").count()).toBe(0);
       } finally {
         await context.close();
       }

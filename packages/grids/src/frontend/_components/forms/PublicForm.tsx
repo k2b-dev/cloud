@@ -107,7 +107,8 @@ export default function PublicForm(props: PublicFormProps) {
   onMount(() => {
     setClientReady(true);
     const warn = (event: BeforeUnloadEvent) => {
-      if (dirty() || send.loading()) {
+      // the redirect after a successful submission is the page leaving on purpose, not a loss to warn about
+      if (!leaving && (dirty() || send.loading())) {
         event.preventDefault();
         event.returnValue = "";
       }
@@ -127,6 +128,7 @@ export default function PublicForm(props: PublicFormProps) {
     return filled;
   };
 
+  let leaving = false;
   const send = mutation.create({
     mutation: async (_: void, { abortSignal }) => {
       const fields = entries
@@ -149,6 +151,7 @@ export default function PublicForm(props: PublicFormProps) {
       setDirty(false);
       const redirect = props.form.config.redirectUrl;
       if (redirect) {
+        leaving = true;
         window.location.href = redirect;
         return new Promise<never>(() => {});
       }
