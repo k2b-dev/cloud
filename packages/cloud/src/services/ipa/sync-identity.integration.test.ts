@@ -138,6 +138,47 @@ suiteFor(
     }
     expect(checkpoints).toBeGreaterThan(3);
   });
+  test("a successful full sync waits for its durable group freshness evidence", async () => {
+    directory = [{ uid: "freshness", mail: "freshness@example.test", entry: "entry-freshness" }];
+    await sql.unsafe(`CREATE FUNCTION logging.test_hold_completion() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN IF NEW.source='auth:ipa:sync' AND NEW.message='Sync complete' THEN PERFORM pg_advisory_xact_lock(48193,37); END IF; RETURN NEW; END $$;
+      CREATE TRIGGER test_hold_completion BEFORE INSERT ON logging.entries FOR EACH ROW EXECUTE FUNCTION logging.test_hold_completion()`);
+    const ready = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    const blocker = sql.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(48193,37)`;
+      ready.resolve();
+      await release.promise;
+    });
+    await ready.promise;
+    let completed = false;
+    const run = syncFromIpa().then(() => {
+      completed = true;
+    });
+    try {
+      let waiting = false;
+      for (let attempt = 0; attempt < 200; attempt++) {
+        const [row] = await sql<{ waiting: boolean }[]>`SELECT EXISTS (SELECT 1 FROM pg_locks
+          WHERE locktype='advisory' AND classid=48193 AND objid=37 AND NOT granted
+          AND database=(SELECT oid FROM pg_database WHERE datname=current_database())) AS waiting`;
+        if (row?.waiting) {
+          waiting = true;
+          break;
+        }
+        await Bun.sleep(10);
+      }
+      expect(waiting).toBe(true);
+      expect(completed).toBe(false);
+    } finally {
+      release.resolve();
+      await blocker;
+      await run;
+      await sql.unsafe("DROP TRIGGER test_hold_completion ON logging.entries; DROP FUNCTION logging.test_hold_completion()");
+    }
+    expect(
+      await sql`SELECT 1 FROM logging.entries WHERE source='auth:ipa:sync' AND message='Sync complete' AND metadata->>'groupSnapshotAt' IS NOT NULL`,
+    ).not.toHaveLength(0);
+  });
   test("an ordinary login sync does not wait on the global administrator lock and has a fixed SQL budget", async () => {
     directory = [{ uid: "sync-ordinary", mail: "ordinary@example.test", entry: "entry-ordinary" }];
     await syncFromIpa();

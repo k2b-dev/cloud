@@ -307,7 +307,7 @@ export const resetChangedSettings = async (
         return null;
       }
     };
-    if (previous.stored === "unreadable" || (host(previous.value) && host(previous.value) !== host(value))) {
+    if (previous.stored === "unreadable" || host(previous.value) !== host(value)) {
       const [column] = await tx`SELECT pg_get_expr(d.adbin,d.adrelid) AS default_value FROM pg_attribute a
         LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
         WHERE a.attrelid=to_regclass('auth.webauthn_credentials') AND a.attname='rp_id' AND NOT a.attisdropped`;

@@ -53,11 +53,12 @@ audit records when no usable administrator remains.
 Passkeys count as a sign-in method only for their registered RP hostname. Core
 marks existing passkeys with the current `app.url` hostname during the upgrade
 and revisits unmarked keys from older registration processes at each start.
-At a hostname change, unmarked keys become unknown; keys subsequently written
-by older processes also remain unknown. They do not count as a usable
-administrator sign-in method. Register a passkey on the new hostname to use it
-there. Changing that hostname requires another working sign-in method; keys for
-the previous hostname do not protect a later removal of the replacement method.
+When the hostname changes or is first configured, unmarked keys become unknown;
+keys subsequently written by older processes also remain unknown. They do not
+count as a usable administrator sign-in method. Register a passkey on the new
+hostname to use it there. Changing that hostname requires another working
+sign-in method; keys for the previous hostname do not protect a later removal
+of the replacement method.
 
 Before switching a Core account to FreeIPA, or deleting, returning or removing
 realm or synchronization-scope membership from a FreeIPA administrator, remove
@@ -74,6 +75,17 @@ retry. Changes to the realm and synchronization-scope settings follow the same
 rule: first remove administrator authority from every affected usable account,
 even when another administrator or another scope path remains. Otherwise the
 change returns `ADMIN_REMOVE_FIRST` and names the affected accounts.
+
+After the upgrade, `ADMIN_SCOPE_UNCERTAIN` blocks directory group removals
+and deletions while usable FreeIPA administrators exist, even for apparently
+unrelated groups, until a full sync commits its `groupSnapshotAt` evidence.
+A disabled or failing sync leaves that block in place until a successful full
+sync supplies the evidence. A complete sync cannot resolve a missing scope
+path when an administrator's only path passes through a group in
+`freeipa.groups.excluded`: the block persists while that
+path stays excluded. Include the groups needed to establish scope in the
+mirror and run a full sync, or remove administrator authority through its
+owner before changing directory scope.
 
 While FreeIPA determines administrators, changing `freeipa.admin_groups`
 requires the same recent browser sign-in and confirmed preview as changing

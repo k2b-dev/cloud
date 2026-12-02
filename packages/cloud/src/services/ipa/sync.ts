@@ -910,7 +910,7 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
   });
   const transactionDurationMs = Date.now() - transactionStartedAt;
 
-  log.info("Sync complete", {
+  const completed = {
     groupSnapshotAt,
     durationMs: Date.now() - startedAt,
     snapshotFetchDurationMs,
@@ -947,7 +947,11 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
     destructiveGroupDeletions: guard.groupDeletions,
     destructiveGroupDeletionPercent: guard.groupDeletionPercent,
     destructionGuardLimits: guard.limits,
-  });
+  };
+  // This row is also the group mirror's freshness evidence; completion must await its commit.
+  await sql`INSERT INTO logging.entries(level,source,message,metadata)
+    VALUES ('info','auth:ipa:sync','Sync complete',${JSON.stringify(completed)}::text::jsonb)`;
+  console.info("[auth:ipa:sync] Sync complete", completed);
 };
 
 /**

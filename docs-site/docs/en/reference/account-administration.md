@@ -74,6 +74,12 @@ administrator authority through its owner first, even if another administrator
 or scope path remains. The refusal includes `affectedAccounts` with each
 account's `id`, `uid` and nullable `displayName`; no setting in the save changes.
 
+Core settings writes use the protected bulk
+`PUT /api/admin/core/settings` with an `updates` object. The environment repair
+route refuses `PUT /api/admin/core/settings/env/core/:key` with
+`400 CORE_SETTINGS_REQUIRED`; internal settings operations also refuse
+sign-in and administrator mapping keys with that code.
+
 `cld admin accounts sources list` reads the same state; JSON output includes
 the individual protected reports and warnings. It does not change ownership.
 For rollout timing and recovery, see

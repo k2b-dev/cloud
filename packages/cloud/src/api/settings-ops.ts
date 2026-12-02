@@ -7,6 +7,7 @@ import { readAdminSettingsCatalog } from "../services/settings/admin-catalog";
 import { settingsService } from "../services/settings/app";
 import { SETTINGS_MAP } from "../services/settings/defaults";
 import { readEnvSettingsStatus } from "../services/settings/env-status";
+import { touchesAdminSignIn } from "../services/accounts/admin-guard";
 
 export const settingsInvocationOperation = (method: string, key: string) => {
   try {
@@ -31,6 +32,11 @@ export const createSettingsOpsRoutes = (keys: readonly string[]) =>
       const key = c.req.param("key") ?? "";
       const def = SETTINGS_MAP.get(key);
       if (!keys.includes(key) || !def) return c.json({ message: "Unknown application setting" }, 400);
+      if (key === "freeipa.groups.admin" || touchesAdminSignIn([key]))
+        return c.json(
+          { code: "CORE_SETTINGS_REQUIRED", message: "Use PUT /api/admin/core/settings with an updates object for Core settings." },
+          400,
+        );
       if (def.adminWrite === "application") return c.json({ message: "This setting must be changed through its application API" }, 400);
       const body = c.req.valid("json");
       const result = await settingsService.entry.update({

@@ -14,6 +14,7 @@ import { lockAdmins } from "./admin-guard";
 import { listAdminSources, previewSourceAdminOwner, requireAdminMappingConfirmation } from "./admin-sources";
 import type { RequestAuthority } from "../../server/middleware/auth";
 import { providers } from "../providers";
+import { encryptValue } from "../settings/crypto";
 
 let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
 afterAll(async () => {
@@ -237,13 +238,17 @@ suiteFor("database", "valkey")("administrator scope and mapping review", () => {
     ]);
     expect(body.message).toContain("Second person (second-admin)");
   });
-  test("removing a configured scope contribution requires admin removal even with another path", async () => {
-    await settings.set("freeipa.groups.base_sync", ["cloud", "alternate-cloud"]);
-    await sql`INSERT INTO auth.ipa_user_effective_groups(user_id,group_name) VALUES (${id}::uuid,'alternate-cloud')`;
-    const response = await save({ "freeipa.groups.base_sync": ["alternate-cloud"] });
-    expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ code: "ADMIN_REMOVE_FIRST" });
-  });
+  test.each(["base_sync", "base_ipa_realm"])(
+    "removing a configured %s group requires admin removal even with another path",
+    async (scope) => {
+      const original = scope === "base_sync" ? "cloud" : "people";
+      await settings.set(`freeipa.groups.${scope}`, [original, "alternate-cloud"]);
+      await sql`INSERT INTO auth.ipa_user_effective_groups(user_id,group_name) VALUES (${id}::uuid,'alternate-cloud')`;
+      const response = await save({ [`freeipa.groups.${scope}`]: ["alternate-cloud"] });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ code: "ADMIN_REMOVE_FIRST" });
+    },
+  );
   test("adding scope and removing an unused configured group preserve administrators", async () => {
     expect((await save({ "freeipa.groups.base_sync": ["cloud", "unused"] })).status).toBe(204);
     expect((await save({ "freeipa.groups.base_sync": ["cloud"] })).status).toBe(204);
@@ -318,5 +323,23 @@ suiteFor("database", "valkey")("administrator scope and mapping review", () => {
       { rp_id: "" },
       { rp_id: "" },
     ]);
+  });
+  test.each(["", "http://untrusted.example.test"])(
+    "setting a host after an invalid RP keeps unmarked keys unknown (%s)",
+    async (previous) => {
+      await sql`UPDATE settings.entries SET value=${await encryptValue(previous)} WHERE key='app.url'`;
+      await sql`INSERT INTO auth.webauthn_credentials(user_id,name,credential_id,public_key,rp_id)
+      VALUES (${id}::uuid,'Unmarked','no-old-host',${new Uint8Array([1])},NULL)`;
+      expect((await save({ "app.url": "https://new-rp.example.test" })).status).toBe(204);
+      await migratePasskeyRpIds();
+      expect((await sql`SELECT rp_id FROM auth.webauthn_credentials WHERE credential_id='no-old-host'`)[0]?.rp_id).toBe("");
+    },
+  );
+  test.each(["freeipa.admin_groups", "freeipa.groups.base_sync"])("the env route cannot change source-owned Core %s", async (key) => {
+    await sql`UPDATE auth.sources SET may_set_admin=true WHERE id='freeipa'`;
+    const response = await routes.request(`/env/core/${key}`, { method: "PUT", headers, body: JSON.stringify({ value: ["other"] }) });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: "CORE_SETTINGS_REQUIRED" });
+    expect(await settings.get<string[]>(key)).toEqual([key.endsWith("base_sync") ? "cloud" : "admins"]);
   });
 });
