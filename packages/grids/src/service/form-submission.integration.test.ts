@@ -508,6 +508,40 @@ describe("form submission integration", () => {
     }
   });
 
+  postgresTest("a retry the changed form refuses may have arrived the first time: only its key keeps a second record away", async () => {
+    const item = fixture();
+    try {
+      await insertFixture(item);
+      const form = formFor(item);
+      const submission = { idempotencyKey: "arrived-first", data: { [item.sourceNameFieldId]: "ORDER" }, inlineCreates: {} };
+      expect((await submitForm({ form, actorId: null, dateConfig: {}, submission })).ok).toBe(true);
+      // the author makes another question required before the visitor's retry arrives
+      const changed = {
+        ...form,
+        config: {
+          ...form.config,
+          fields: [...form.config.fields, { kind: "user_input" as const, fieldId: item.startFieldId, required: true }],
+        },
+      };
+      const retry = await submitForm({ form: changed, actorId: null, dateConfig: {}, submission });
+      expect(retry.ok).toBe(false);
+      const records = () =>
+        sql<{ count: number }[]>`SELECT count(*)::int AS count FROM grids.records WHERE table_id = ${item.sourceTableId}::uuid`;
+      expect((await records())[0]?.count).toBe(1);
+      // what follows if the browser forgets the key: the same answers, completed, make a second record
+      const anew = await submitForm({
+        form: changed,
+        actorId: null,
+        dateConfig: {},
+        submission: { ...submission, idempotencyKey: "new-key", data: { ...submission.data, [item.startFieldId]: "2026-12-04" } },
+      });
+      expect(anew.ok).toBe(true);
+      expect((await records())[0]?.count).toBe(2);
+    } finally {
+      await cleanup(item);
+    }
+  });
+
   postgresTest("a rejected submission does not consume its retry key", async () => {
     const item = fixture();
     try {

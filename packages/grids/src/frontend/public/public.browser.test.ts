@@ -603,7 +603,7 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
     await retry(tab).waitFor();
   };
   const name = (tab: Page) => tab.getByRole("textbox", { name: "Name", exact: true });
-  const stored = (tab: Page) => tab.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith("grids.form-attempt:")));
+  const stored = (tab: Page) => tab.evaluate(() => Object.keys(sessionStorage).filter((key) => key.includes("grids.form-attempt:")));
   /** The form as it starts: nothing kept, every field open. */
   const startsOver = async (tab: Page) => {
     await settled(tab);
@@ -808,24 +808,108 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
       }
   }, 120_000);
 
-  test("answers the server refuses are open to change, also on a retry: no locked dead end", async () => {
+  test("a refused first send opens the answers; a refused retry keeps them and their key, with Verwerfen as the way out", async () => {
     submissions.length = 0;
     const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test", "light", false);
     try {
-      for (const [index, status] of [400, 409, 422].entries()) {
+      for (const status of [400, 409, 422]) {
         submitAnswer = { status: 500, json: { message: "Internal Server Error" } };
         await tab.locator(".gp-pub-foot button[type=submit]").click();
         await retry(tab).waitFor();
         submitAnswer = { status, json: { message: `Das Feld gibt es nicht mehr (${status}).` } };
+        const answered = tab.waitForResponse((response) => response.url().endsWith("/submit"));
         await retry(tab).click();
+        await answered;
         await tab.getByText(`Das Feld gibt es nicht mehr (${status}).`).waitFor();
-        expect(await tab.locator(".gp-pub-foot [data-k2-part=Notice]").innerText()).toContain(
-          "Ob das Formular angekommen ist, ist nicht bestätigt.",
-        );
-        expect(await tab.locator(".gp-pub-fields:disabled").count()).toBe(0);
-        expect(await stored(tab)).toEqual([]);
-        expect(submissions).toHaveLength((index + 1) * 2);
+        const notice = tab.locator(".gp-pub-foot [data-k2-part=Notice]");
+        expect(await notice.innerText()).toContain("Ob das Formular angekommen ist, ist nicht bestätigt.");
+        // the first send may have arrived: the same answers stay locked under their key, kept for a reload
+        expect(await tab.locator(".gp-pub-fields:disabled").count()).toBe(1);
+        expect(await stored(tab)).toHaveLength(1);
+        const [first, second] = submissions.slice(-2) as { idempotencyKey: string }[];
+        expect(second!.idempotencyKey).toBe(first!.idempotencyKey);
+        await tab.getByRole("button", { name: "Verwerfen" }).click();
+        await startsOver(tab);
       }
+      // a first send the form refuses has made nothing: the answers are open to change
+      submitAnswer = { status: 422, json: { message: "Diese Anzahl ist nicht verfügbar." } };
+      await tab.locator(".gp-pub-foot button[type=submit]").click();
+      await tab.getByText("Diese Anzahl ist nicht verfügbar.").waitFor();
+      expect(await tab.locator(".gp-pub-fields:disabled").count()).toBe(0);
+      expect(await stored(tab)).toEqual([]);
+    } finally {
+      submitAnswer = { status: 200, json: {} };
+      await context.close();
+    }
+  }, 60_000);
+
+  test("signing out anywhere removes a kept send of the account from every open tab, also one that left the form", async () => {
+    const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test?visitor=ada", "light", false);
+    try {
+      await unconfirmed(tab);
+      expect(await stored(tab)).toHaveLength(1);
+      // the tab leaves the form; another tab signs the account out
+      await tab.goto(`${origin}/share/grids/documents/gdl_test`);
+      await settled(tab);
+      expect(await stored(tab)).toHaveLength(1);
+      const other = await context.newPage();
+      await other.route(`${origin}/**`, (route) => serve(route, "light"));
+      await other.goto(`${origin}/share/grids/documents/gdl_test`);
+      await other.evaluate(() => localStorage.setItem("cloud:user-epoch:ada", crypto.randomUUID()));
+      await tab.waitForFunction(() => !Object.keys(sessionStorage).some((key) => key.includes("grids.form-attempt:")));
+      await other.close();
+      // and a page whose own sign-out runs here
+      await tab.goto(`${origin}/share/grids/forms/frm_test?visitor=ada`);
+      await unconfirmed(tab);
+      await tab.goto(`${origin}/share/grids/documents/gdl_test`);
+      await tab.evaluate(() => {
+        localStorage.setItem("cloud:user-epoch:ada", crypto.randomUUID());
+        window.dispatchEvent(new CustomEvent("cloud:user-storage-invalidated", { detail: { userId: "ada" } }));
+      });
+      expect(await stored(tab)).toEqual([]);
+    } finally {
+      submitAnswer = { status: 200, json: {} };
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a page the browser keeps whole and shows again after Back keeps nothing of an unconfirmed send", async () => {
+    const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test", "light", false);
+    try {
+      const start = await answers(tab);
+      await unconfirmed(tab);
+      // what the browser fires when it shows a page from its back-forward cache
+      await tab.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+      await startsOver(tab);
+      expect(await answers(tab)).toEqual(start);
+      expect(await tab.locator(".gp-pub-foot [data-k2-part=Notice]").count()).toBe(0);
+    } finally {
+      submitAnswer = { status: 200, json: {} };
+      await context.close();
+    }
+  }, 60_000);
+
+  test("an old Undo does nothing once a new send has started", async () => {
+    submissions.length = 0;
+    const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test", "light", false);
+    try {
+      await unconfirmed(tab);
+      await tab.getByRole("button", { name: "Verwerfen" }).click();
+      const undo = tab.getByRole("button", { name: "Rückgängig" });
+      await undo.waitFor();
+      await undo.hover();
+      // a new send that arrives at once, then the old toast's Undo
+      submitAnswer = { status: 201, json: { recordId: "REC009" } };
+      await name(tab).fill("Ben Ott");
+      await tab.locator(".gp-pub-foot button[type=submit]").click();
+      await tab.getByRole("button", { name: "Noch eine Antwort senden" }).waitFor();
+      await undo.click();
+      await settled(tab);
+      expect(await stored(tab)).toEqual([]);
+      await tab.getByRole("button", { name: "Noch eine Antwort senden" }).click();
+      await startsOver(tab);
+      await tab.reload();
+      await startsOver(tab);
     } finally {
       submitAnswer = { status: 200, json: {} };
       await context.close();
