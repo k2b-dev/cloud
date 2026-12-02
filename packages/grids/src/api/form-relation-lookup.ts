@@ -63,19 +63,16 @@ export const lookupFilteredFormRelation = async (context: Context<AuthContext>, 
   return context.json({ items: result.items.map((item) => ({ id: ids.get(item.id)!, label: item.label })) });
 };
 
-/** One title query reads at most this many records; `lookupRecords` takes no more than 50. */
-const LABEL_BATCH = 500;
-const LOOKUP_BATCH = 50;
-const batches = <T>(items: T[], size: number): T[][] =>
-  Array.from({ length: Math.ceil(items.length / size) }, (_, index) => items.slice(index * size, (index + 1) * size));
+/** `lookupRecords` answers at most this many records. */
+const LOOKUP_LIMIT = 50;
 
 const RECORD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * The titles of the linked records a Form starts with, by public record ID, so an answer nobody looked up still has a
  * name. They follow the Form's own picker: a filtered relation names only records inside its filter, any other only
- * with read access to the linked table. The unfiltered ones share their queries; a filtered one has a query of its own
- * (its filter), and these run one after another, since a Form may have any number of them and its page is public.
+ * with read access to the linked table. A Form may have any number of relations and its page is public, so each record
+ * is read once: all unfiltered relations together, and one after another for each filter on a table.
  */
 export const initialFormRelationLabels = async (params: {
   form: Pick<Form, "config" | "tableId">;
@@ -95,24 +92,32 @@ export const initialFormRelationLabels = async (params: {
   });
   if (relations.length === 0) return {};
   const labels = new Map<string, string>();
-  const open = relations.filter((relation) => !relation.filtered);
-  const openIds = open.flatMap(({ tableId, recordIds }) => recordIds.map((id) => ({ tableId, id })));
-  for (const batch of batches(openIds, LABEL_BATCH)) {
-    const idsByTable = new Map<string, Set<string>>();
-    for (const { tableId, id } of batch) idsByTable.set(tableId, (idsByTable.get(tableId) ?? new Set()).add(id));
-    const found = await buildRelationLabelCacheForIds(idsByTable, params.viewer, undefined, undefined, params.untitledLabel);
+  const openIds = new Map<string, Set<string>>();
+  for (const { tableId, recordIds, filtered } of relations)
+    if (!filtered) openIds.set(tableId, new Set([...(openIds.get(tableId) ?? []), ...recordIds]));
+  if (openIds.size) {
+    const found = await buildRelationLabelCacheForIds(openIds, params.viewer, undefined, undefined, params.untitledLabel);
     for (const [id, label] of Object.entries(found)) labels.set(id, label);
   }
   const filtered = relations.filter((relation) => relation.filtered);
   const scope = filtered.length ? await customAppFormRelationScope(params.form, params.fields, []) : null;
+  // relations with the same filter on the same table read the same records
+  const lookups = new Map<string, { target: NonNullable<typeof scope>["targets"][number]; ids: Set<string> }>();
   for (const { field, recordIds } of filtered) {
     const target = scope?.targets.find((target) => target.field.id === field.id && target.filter);
     if (!target) continue;
-    for (const batch of batches(recordIds, LOOKUP_BATCH)) {
+    const key = JSON.stringify([target.tableId, target.filter]);
+    const lookup = lookups.get(key) ?? { target, ids: new Set<string>() };
+    for (const id of recordIds) lookup.ids.add(id);
+    lookups.set(key, lookup);
+  }
+  for (const { target, ids } of lookups.values()) {
+    const recordIds = [...ids];
+    for (let start = 0; start < recordIds.length; start += LOOKUP_LIMIT) {
       const { items } = await lookupRecords({
         targetTableId: target.tableId,
-        recordIds: batch,
-        limit: batch.length,
+        recordIds: recordIds.slice(start, start + LOOKUP_LIMIT),
+        limit: LOOKUP_LIMIT,
         filter: target.filter,
         timeZone: params.timeZone,
         labelSnapshot: {
