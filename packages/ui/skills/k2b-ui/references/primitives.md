@@ -1198,7 +1198,10 @@ screens. Compact buttons keep 28 px.
   framed in its tone, rounded; such as "Kurz gesagt" or an internal note
   above a conversation; `icon={false}` drops the sign, its words then start
   at the inner edge, as the internal note). Use it for errors with a way out instead of
-  "try again" buttons of your own.
+  "try again" buttons of your own. Without a title its sign and adjacent
+  deeds centre on the first text line, even when the message wraps. A
+  phone deed under the text leaves the sign at that first line; a short
+  band stays vertically centred.
 - `Digest`: the newest few without lines: `items: { icon, color?, date,
   title, state: { icon, label, tone? }, text, href? }[]`, or `activity`:
   who did what, `{ person, text, time, place?, href?, onNavigate? }[]`
