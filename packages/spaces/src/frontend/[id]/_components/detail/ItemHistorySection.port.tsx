@@ -108,7 +108,7 @@ export default function ItemHistorySection(props: Props) {
             )}
           </For>
           <Show when={history.pages().length > 0 && readFailed()}>
-            <div style={{ "margin-inline": "calc(-1 * var(--k2-edge))" }}>
+            <div class="it-read-notice">
               <Notice inset tone="bad" actions={[{ label: t.retry, icon: "refresh", onClick: () => void retry() }]}>
                 {t.historyFailed}
               </Notice>

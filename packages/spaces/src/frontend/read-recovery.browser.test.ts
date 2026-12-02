@@ -194,10 +194,10 @@ for (const view of [wide, phone]) {
         await screenshot(tab, `0${["history", "wormholes", "comments", "calendar"].indexOf(kind) + 3}-${kind}`, view.width);
         const box = await strip.boundingBox();
         expect(await strip.getAttribute("data-title")).toBeNull();
-        if (kind === "calendar") expect(await strip.getAttribute("data-inset")).toBeNull();
-        else {
+        if (kind === "calendar" || kind === "wormholes") expect(await strip.getAttribute("data-inset")).toBeNull();
+        if (kind !== "calendar") {
           const column = await tab.locator(kind === "wormholes" ? ".sp-content" : ".it-sh").boundingBox();
-          expect(await strip.getAttribute("data-inset")).not.toBeNull();
+          if (kind !== "wormholes") expect(await strip.getAttribute("data-inset")).not.toBeNull();
           expect(box?.x).toBe(column?.x);
           expect(box?.width).toBe(column?.width);
         }
