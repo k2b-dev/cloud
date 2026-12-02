@@ -55,13 +55,13 @@ export const migrateAiConversationOwners = async (db: SQL): Promise<void> => {
   }
   // Validate outside the strong lock that adds a constraint. A large history
   // can be scanned while ordinary readers and writers keep using the table.
-  const pending = await db<{ table_name: "ai.conversations" | "ai.conversation_creations"; name: string }[]>`
-    SELECT conrelid::regclass::text AS table_name, conname AS name FROM pg_constraint
+  const pending = await db<{ name: string }[]>`
+    SELECT conname AS name FROM pg_constraint
     WHERE (conrelid='ai.conversations'::regclass AND conname='ai_conversations_typed_owner'
       OR conrelid='ai.conversation_creations'::regclass AND conname='ai_conversation_creations_typed_owner')
       AND NOT convalidated`;
   for (const constraint of pending) {
-    if (constraint.table_name === "ai.conversations") {
+    if (constraint.name === "ai_conversations_typed_owner") {
       await withTableLock(db, "ai.conversations", (tx) =>
         tx`ALTER TABLE ai.conversations VALIDATE CONSTRAINT ai_conversations_typed_owner`.simple(),
       );
