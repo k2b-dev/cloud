@@ -143,10 +143,17 @@ const createKernel = <TSource, TData, TInvalidation = void>(
   }
 
   const sameSource = options.isSameSource ?? Object.is;
-  const initialSource = options.source();
-  const initialMatches = options.initial !== undefined && sameSource(options.initial.source, initialSource);
-  const initialData = initialMatches ? options.initial?.data() : undefined;
-  const initiallyEnabled = options.enabled?.() ?? true;
+  // Creation reads the start state without subscribing a surrounding computation; the effect below tracks changes.
+  const { initialSource, initialMatches, initialData, initiallyEnabled } = untrack(() => {
+    const source = options.source();
+    const matches = options.initial !== undefined && sameSource(options.initial.source, source);
+    return {
+      initialSource: source,
+      initialMatches: matches,
+      initialData: matches ? options.initial?.data() : undefined,
+      initiallyEnabled: options.enabled?.() ?? true,
+    };
+  });
 
   const [data, setData] = createSignal<TData | undefined>(initialData);
   const [error, setError] = createSignal<Error | null>(null);
