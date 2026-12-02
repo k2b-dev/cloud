@@ -141,7 +141,7 @@ describe("the runs list on the server", () => {
       "",
     );
     const body = parser.parseFromString(html, "text/html").body;
-    const notice = [...body.querySelectorAll('[data-k2-part="Failed"]')].find((element) =>
+    const notice = [...body.querySelectorAll('[data-k2-part="Notice"][data-tone="bad"]')].find((element) =>
       element.textContent?.includes("Zustellungen waren nicht lesbar"),
     );
     expect(notice?.getAttribute("role")).toBe("alert");

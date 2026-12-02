@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
+import { describeV2Page, measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../ui/test/browser";
@@ -156,7 +156,7 @@ describe("the log list on v2", () => {
     const { context, tab, errors, calls } = await open(desktop, "/admin/observability/logs?time=last-15m", { state: "loadfail" });
     try {
       expect(calls).toEqual([]);
-      expect(await tab.locator('[data-k2-part="Failed"]').isVisible()).toBe(true);
+      await tab.locator('[data-k2-part="Failed"]').waitFor({ state: "visible" });
       expect(await tab.locator('[data-k2-part="Empty"]').count()).toBe(0);
       await tab.clock.install();
       await tab.clock.fastForward(6_000);
@@ -196,7 +196,7 @@ describe("the log list on v2", () => {
         await search.press("Enter");
         await tab.getByText("1 of 1 entries").waitFor();
         await tab.waitForFunction(() => !window.document.querySelector('[aria-busy="true"]'));
-        expect(await tab.getByRole("row", { name: /Greylisting/ }).count()).toBe(0);
+        expect(await visibleCount(tab.getByRole("row", { name: /Greylisting/ }))).toBe(0);
         expect(calls).toHaveLength(2);
         expect(errors).toEqual([]);
       } finally {
@@ -282,7 +282,7 @@ describe("the log list on v2", () => {
       const requested = tab.waitForRequest(listRequest);
       await search.press("Enter");
       await requested;
-      expect(await tab.getByText("No entries match these filters.").isVisible()).toBe(true);
+      await tab.getByText("No entries match these filters.").waitFor({ state: "visible" });
       expect(await tab.locator('tr[data-loading], [data-k2-part="Loading"]').count()).toBe(0);
       await tab.getByText("3 of 3 entries").waitFor();
       expect(errors).toEqual([]);
@@ -313,8 +313,8 @@ describe("the log list on v2", () => {
   }, 60_000);
 
   test("a confirmed cleanup stays successful when its quiet confirming read fails", async () => {
-    const { context, tab, errors } = await open(desktop, "/admin/observability/logs?time=last-15m&live=off", {
-      answer: () => ({ status: 503 }),
+    const { context, tab, errors, calls } = await open(desktop, "/admin/observability/logs?time=last-15m&live=off", {
+      answer: (call) => (call === 1 ? { status: 503 } : { delay: 1_000 }),
     });
     try {
       await tab.route(`${origin}/api/logging/cleanup?**`, (route) => route.fulfill({ json: { deleted: 2 } }));
@@ -322,12 +322,60 @@ describe("the log list on v2", () => {
       await tab.getByRole("menuitem", { name: "Clean up old entries…" }).click();
       await tab.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
       await tab.getByText("Deleted 2 entries").waitFor();
-      await tab.locator('[data-k2-part="Failed"]').waitFor();
-      expect(await tab.getByRole("row", { name: /Upstream mail: Zeitüberschreitung nach 30 s/ }).isVisible()).toBe(true);
+      const failure = tab.locator('[data-k2-part="Notice"][data-tone="bad"]');
+      await failure.waitFor({ state: "visible" });
+      const original = await tab.getByRole("row", { name: /Upstream mail: Zeitüberschreitung nach 30 s/ }).elementHandle();
+      const strip = await failure.elementHandle();
+      const height = (await failure.boundingBox())!.height;
+      expect(await tab.locator('[data-k2-part="Failed"]').count()).toBe(0);
       expect(await tab.getByRole("dialog").count()).toBe(0);
+      const requested = tab.waitForRequest(listRequest);
+      await failure.getByRole("button", { name: "Retry" }).click();
+      await requested;
+      expect(await strip!.evaluate((element) => element.isConnected)).toBe(true);
+      // settled: the deliberately held retry must preserve the strip height before its response.
+      expect((await failure.boundingBox())!.height).toBe(height);
+      expect(await original!.evaluate((element) => element.isConnected)).toBe(true);
+      expect(await tab.locator('tr[data-loading], [data-k2-part="Loading"]').count()).toBe(0);
+      await failure.waitFor({ state: "detached" });
+      expect(calls).toHaveLength(2);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
+    }
+  }, 60_000);
+
+  test("a failed filter read keeps the last result beside a stable retry strip", async () => {
+    for (const view of [desktop, { width: 390, height: 844, touch: true }]) {
+      const { context, tab, errors, calls } = await open(view, "/admin/observability/logs?time=last-15m&live=off", {
+        answer: (call) => (call === 1 ? { status: 503 } : { delay: 1_000 }),
+      });
+      try {
+        const search = tab.getByRole("searchbox", { name: "Search messages" });
+        await search.fill("Greylisting");
+        await search.press("Enter");
+        const failure = tab.locator('[data-k2-part="Notice"][data-tone="bad"]');
+        await failure.waitFor({ state: "visible" });
+        const row = tab.locator('[data-k2-part="Table"] tbody tr, .k2-table-phone [data-k2-part="Row"]').filter({ visible: true }).first();
+        const original = await row.elementHandle();
+        const strip = await failure.elementHandle();
+        const height = (await failure.boundingBox())!.height;
+        expect(await tab.locator('[data-k2-part="Failed"]').count()).toBe(0);
+        const requested = tab.waitForRequest(listRequest);
+        await failure.getByRole("button", { name: "Retry" }).click();
+        await requested;
+        expect(await strip!.evaluate((element) => element.isConnected)).toBe(true);
+        // settled: the deliberately held retry must preserve the strip height before its response.
+        expect((await failure.boundingBox())!.height).toBe(height);
+        expect(await original!.evaluate((element) => element.isConnected)).toBe(true);
+        expect(await tab.locator('tr[data-loading], [data-k2-part="Loading"]').count()).toBe(0);
+        await failure.waitFor({ state: "detached" });
+        await tab.getByText("3 of 3 entries").waitFor({ state: "visible" });
+        expect(calls).toHaveLength(2);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
     }
   }, 60_000);
 

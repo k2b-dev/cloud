@@ -133,9 +133,11 @@ export default function LogsScreen(props: LogsScreenProps) {
   const data = () => snapshot.data()?.value;
   const rows = createMemo(() => (data()?.entries ?? []).map((entry) => format().row(entry, props.today)));
   const active = () => snapshot.loading() || snapshot.refreshing();
-  const refreshing = () => readMode() === "replace" && (active() || (!snapshot.error() && snapshot.data()?.source !== source()));
-  const error = () => (!data() && snapshot.data()?.error) || (!refreshing() && readMode() === "replace" && snapshot.error());
-  const liveFailed = () => Boolean(data()) && readMode() === "quiet" && snapshot.error() !== null;
+  const readFailed = createMemo<boolean>((failed) => Boolean(snapshot.error()) || (snapshot.refreshing() && failed), false);
+  const refreshing = () =>
+    readMode() === "replace" && !readFailed() && (active() || (!snapshot.error() && snapshot.data()?.source !== source()));
+  const error = () => !data() && (snapshot.data()?.error || readFailed());
+  const liveFailed = () => Boolean(data()) && readMode() === "quiet" && readFailed();
   const load = async (next: LogsState, quiet = false): Promise<boolean> => {
     // A timer never interrupts a person's read, and a failed SSR read waits for their retry.
     if (quiet && (active() || !data() || snapshot.data()?.source !== source())) return true;
@@ -406,8 +408,10 @@ export default function LogsScreen(props: LogsScreenProps) {
               </Notice>
             )}
           </Show>
-          <Show when={data() && readMode() === "quiet" && snapshot.error() && !live()}>
-            <Failed text={t().storeUnavailable} onRetry={() => void load(state())} />
+          <Show when={data() && readFailed() && (readMode() !== "quiet" || !live())}>
+            <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void snapshot.refresh() }]}>
+              {t().storeUnavailable}
+            </Notice>
           </Show>
           <Show when={!error()} fallback={<Failed text={t().storeUnavailable} onRetry={() => void load(state())} />}>
             <Table
