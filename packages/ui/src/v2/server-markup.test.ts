@@ -26,6 +26,14 @@ const { SectionLevel } = await import("./section-level");
 const { Reactions } = await import("./reactions");
 const { checkReactionMessages } = await import("./reaction-messages");
 const { Demo: FieldOverflowDemo, MarkedLabel, longLabel } = await import("../../test/v2-field-overflow.demo");
+const { Demo: PhoneNavDemo } = await import("../../test/v2-phone-nav.demo");
+
+test("standalone Workspace sends its sidebar room and phone trigger without a Cloud shell", () => {
+  const markup = renderToString(() => createComponent(PhoneNavDemo, {}));
+  expect(markup).toMatch(/data-k2-room="[1-9]\d*"/);
+  expect(markup).toContain("k2-ws-toggle");
+  expect(markup).not.toContain("data-k2-host-navigation");
+});
 
 test("a real mutation result binds without a cast and renders loading on the server", async () => {
   const result = Promise.withResolvers<{ name: string }>();

@@ -26,7 +26,8 @@ The working surface of an app: one per screen.
 
 - `sidebar` (usually `Nav`), `sidebarWidth` (default 200–248), `sidebarLabel`
   (name of its grip).
-- `head`: a `Bar` across the main column (56 px).
+- `head`: a `Bar` across the main column (56 px; a standalone phone
+  navigation row with a sidebar is 44 px).
 - `top`: the page as a whole across every column, under the head and
   above a list and its open detail alike (a mirror's figure, its last sync
   and its exceptions; a `Band` or a port's `Canvas`). It keeps its place
@@ -70,7 +71,16 @@ The working surface of an app: one per screen.
   whole, such as a `Heat` with a line that sums it up.
 - Tablet: where the sidebar at its default does not fit beside every column
   at its minimum, it becomes a drawer with a button at the start of the head.
-- Phone (< 768 px): the sidebar leaves, every head action stays; only the
+- Phone (< 768 px): a standalone workspace with a sidebar shows its menu
+  button beside the location and views in one 44 px head. It opens the
+  sidebar in the existing navigation sheet; Escape, a swipe or picking an
+  entry closes it. Search, folds and scroll keep their state. A host that
+  supplies phone navigation marks the v2 scope with
+  `data-k2-host-navigation`, so workspaces inside it, including nested
+  `k2-ui` scopes, add no second menu button. The server already sends the
+  sidebar room and trigger; the phone head has its final height before
+  the browser attaches its behaviour.
+  The sidebar column leaves, every head action stays; only the
   `floats` twin of `primary` leaves the head. In a head narrower than
   600 px, an action with a symbol and words keeps only its symbol (its
   words stay its name), a worded `Menu` with a symbol too, without its

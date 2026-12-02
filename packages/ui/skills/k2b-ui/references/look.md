@@ -354,11 +354,13 @@ stacked one under the other.
   the views take the remaining width and overflow through `Tabs`, not a
   second row. There is one search place. The supported composition is a
   `Bar` with location and `Tabs` in an `Inline` in `start`, controls in
-  `end`; do not add a separate `Pane head` for views. Current port gap:
-  `Workspace head` makes that `Bar` 56 px, with no 44 px prop, and its
-  drawer trigger is tablet-only. A host's phone bar must own the single
-  row and navigation menu; a standalone port must report this gap rather
-  than claim the frame supplies a 44 px phone menu bar.
+  `end`; do not add a separate `Pane head` for views. A standalone
+  `Workspace` with a sidebar supplies the menu button and this 44 px row.
+  The menu opens the sidebar as the existing navigation sheet, keeping its
+  nodes and state. A host that already owns phone navigation marks the v2
+  scope with `data-k2-host-navigation`; its own bar remains the single menu,
+  including inside nested `k2-ui` scopes. The server sends the standalone
+  head at its final height before any client script runs.
   While a detail is open, its back/location takes the same bar and the
   list's views give way (`Pane back`), as the starter's `#detail` shows.
 - The main action floats at the bottom right (48 px high); the end of
