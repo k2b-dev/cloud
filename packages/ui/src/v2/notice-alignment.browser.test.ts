@@ -70,6 +70,9 @@ for (const kind of ["untitled", "titled"] as const)
         for (const found of metrics) {
           if (found.titled !== (kind === "titled")) continue;
           if (found.titled) {
+            // the sign stands on the title's first line, also when the title wraps (#5238)
+            if (found.icon)
+              expect(Math.abs(found.icon.y + found.icon.height / 2 - (found.title!.y + found.titleLine! / 2))).toBeLessThanOrEqual(0.5);
             if (found.end) {
               if (width >= 768) {
                 for (const deed of found.deeds)

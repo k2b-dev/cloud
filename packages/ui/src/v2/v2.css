@@ -7692,9 +7692,12 @@
   grid-row: 1 / span 2;
   justify-self: center;
 }
-/* with a title the sign stands beside the title, with or without deeds at the end */
+/* with a title the sign stands beside the title's first line, with or without deeds at the end, also when the title
+   wraps (its line is 20 px, as the deeds read it below) */
 .k2-ui .k2-notice[data-title] > .k2-icon {
   grid-row: 1;
+  align-self: start;
+  margin-top: 2px;
 }
 .k2-ui .k2-notice-title {
   font-weight: 600;
@@ -11554,6 +11557,18 @@
 }
 .k2-ui .k2-lookup-skel > .k2-skel:nth-child(3) {
   width: 70%;
+}
+
+/* In a dialog the lookup stands on the dialog's text edge, as its title and its buttons: the search field's box, the
+   words of the heads, rows and states, and the hint; a row's hover keeps its 8 px around the words. */
+.k2-ui .k2-dialog-body > .k2-lookup > .k2-lookup-search {
+  margin-inline: var(--k2-edge);
+}
+.k2-ui .k2-dialog-body > .k2-lookup :is(.k2-lookup-list, .k2-lookup-state) {
+  padding-inline: calc(var(--k2-edge) - 8px);
+}
+.k2-ui .k2-dialog-body > .k2-lookup > .k2-lookup-hint {
+  padding-inline: var(--k2-edge);
 }
 
 /* Sort and group in the status row: framed menu buttons in words; a fixed sort is quiet text */
