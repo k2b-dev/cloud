@@ -141,9 +141,10 @@ export const VirtualList = <T,>(props: VirtualListProps<T>) => {
                 data-group={group() ? "" : undefined}
                 aria-posinset={row() ? row()!.position + 1 : undefined}
                 aria-setsize={row() ? (continuation()?.hasMore() ? -1 : props.items.length) : undefined}
-                tabindex={-1}
+                // a group's head takes no focus: a focusable element keeps no presentation role, and a list may not own it then
+                tabindex={group() ? undefined : -1}
               >
-                <Show when={group()}>{(head) => <ListGroup label={head().label} count={head().count} />}</Show>
+                <Show when={group()}>{(head) => <ListGroup label={head().label} count={head().count} action={head().action} />}</Show>
                 <Show when={row()} keyed>
                   {(entry) => props.children(entry.row, entry.position)}
                 </Show>
@@ -158,7 +159,7 @@ export const VirtualList = <T,>(props: VirtualListProps<T>) => {
       <Show when={continuation()?.hasMore()}>
         <div
           class="k2-virtual-end"
-          role="presentation"
+          role="listitem"
           data-virtual-index={entries().length}
           style={{ height: `${windowed.size(entries().length)}px` }}
           aria-busy={continuation()?.loadingMore() ? "true" : undefined}

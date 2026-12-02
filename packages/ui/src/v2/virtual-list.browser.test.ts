@@ -416,6 +416,12 @@ test("group heads stay at the top while their rows recycle", async () => {
       .locator(".k2-virtual-item[data-group]")
       .evaluateAll((heads) => Math.min(...heads.map((head) => head.getBoundingClientRect().top)));
     expect(top).toBe(before!.y);
+    // a focusable head keeps no presentation role, and the list would own it beside its items
+    expect(
+      await page
+        .locator(".k2-virtual-item[data-group]")
+        .evaluateAll((heads) => heads.filter((head) => head.hasAttribute("tabindex")).length),
+    ).toBe(0);
     // all-forms: the virtualization budget includes every mounted row, including focus pins.
     expect(await page.locator(".k2-virtual-item").count()).toBeLessThanOrEqual(31);
   });
