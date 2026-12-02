@@ -68,13 +68,16 @@ A local folder named `project` or `skills` lands below `/local/`, because
 Cloud reserves those chat folders: `project/Rechnung.pdf` goes to
 `/local/project/`.
 Uploads remain there until the chat is deleted. `local_download` saves a chat
-file, and `local_write` creates, appends, or replaces text. Creating never
-replaces a file that appears meanwhile. Replacement reviews the current size
-and modification time, then writes a temporary file before replacing the old
-one. Appending checks for edits since review and uses the filesystem's append
-mode so simultaneous appends do not overwrite each other. Network filesystems
-may not provide that guarantee.
-`local_move` reviews the whole batch, stays inside the start folder, and
+file, and `local_write` creates, appends, or replaces text. New files appear at
+their chosen path only after the write finishes. A failed download leaves no
+partial file at that path. Creating never replaces a file that appears
+meanwhile. Creating requires a filesystem that supports hard links; if the
+folder does not support them, choose another folder. Replacement reviews the
+current size and modification time, then writes a temporary file before
+replacing the old one. Appending checks for edits since review and uses the
+filesystem's append mode so simultaneous appends do not overwrite each other.
+Network filesystems may not provide that guarantee. `local_move` reviews the
+whole batch, stays inside the start folder, and
 reports conflicts and partial progress. No tool deletes local files; Bash can
 delete them only after its command is approved. Every local tool except Bash
 stops after 120 seconds of work; time spent on a question does not count.
