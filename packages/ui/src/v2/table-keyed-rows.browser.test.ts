@@ -53,8 +53,8 @@ for (const width of [1440, 390])
         await settled(page);
         expect(await original.evaluate((element) => element.isConnected)).toBe(true);
         expect(await control.evaluate((element) => element === document.activeElement)).toBe(true);
-        const trigger = row.getByRole("button", { name: "Actions r1" });
-        await trigger.click();
+        // The context menu belongs to the stable row surface, outside the app's rebuilt cell contents.
+        await row.dispatchEvent("contextmenu", { clientX: 60, clientY: 100 });
         const menu = page.getByRole("menu");
         await menu.waitFor();
         const opened = await menu.elementHandle();
@@ -73,8 +73,57 @@ for (const width of [1440, 390])
         expect(await row.textContent()).toContain("Updated entry");
         expect(await row.textContent()).toContain("101");
         expect(await control.evaluate((element) => element === document.activeElement)).toBe(true);
-        await trigger.click();
+        await row.getByRole("button", { name: "Actions r1" }).click();
         await page.getByRole("menuitem", { name: "Inspect Updated entry" }).waitFor();
+      });
+    });
+
+    test(`keyed Table at ${width}, virtual=${virtual}: callbacks receive current app objects and unchanged rows skip cell rendering`, async () => {
+      await withPage(width, virtual, true, async (page) => {
+        const identity = () =>
+          page.evaluate((phone) => {
+            const state = window.__keyedTable;
+            const seen = phone ? state.phoneRows : state.cellRows;
+            const links = document.querySelectorAll<HTMLAnchorElement>(phone ? ".k2-table-phone a.k2-row-open" : "tbody a.k2-row-open");
+            return (
+              links.length > 0 &&
+              [...links].every((link) => {
+                const row = state.rows().find((row) => `#${row.id}` === link.getAttribute("href"));
+                return row !== undefined && seen.get(row.id) === row;
+              })
+            );
+          }, width === 390);
+        expect(await identity()).toBe(true);
+        const renders = () =>
+          page.evaluate((phone) => [...(phone ? window.__keyedTable.phoneRendered : window.__keyedTable.rendered)], width === 390);
+        const counts = await renders();
+        await page.evaluate(() => window.__keyedTable.replace([...window.__keyedTable.rows()]));
+        await settled(page);
+        expect(await renders()).toEqual(counts);
+        await page.evaluate(() =>
+          window.__keyedTable.replace(window.__keyedTable.rows().map((row) => (row.id === "r1" ? { ...row } : row))),
+        );
+        await settled(page);
+        expect(await renders()).toEqual(counts.map(([id, count]) => [id, count + (id === "r1" ? 1 : 0)]));
+        await page.evaluate(() => window.__keyedTable.replace(window.__keyedTable.rows().map((row) => ({ ...row }))));
+        await settled(page);
+        expect(await identity()).toBe(true);
+      });
+    });
+
+    test(`keyed Table at ${width}, virtual=${virtual}: replacing a row rebuilds its app-owned cell controls`, async () => {
+      await withPage(width, virtual, true, async (page) => {
+        const row = page.locator(`${root} ${rowSelector}`).filter({ has: page.locator('a[href="#r1"]') });
+        const original = await row.elementHandle();
+        const control = await row.getByRole("button", { name: "Edit r1" }).elementHandle();
+        await control?.focus();
+        await page.evaluate(() =>
+          window.__keyedTable.replace(window.__keyedTable.rows().map((row) => (row.id === "r1" ? { ...row, name: "Edited" } : row))),
+        );
+        await settled(page);
+        expect(await original?.evaluate((element) => element.isConnected)).toBe(true);
+        expect(await control?.evaluate((element) => element.isConnected)).toBe(false);
+        expect(await row.getByRole("button", { name: "Edit r1" }).textContent()).toBe("Edited");
       });
     });
 
@@ -142,6 +191,47 @@ for (const width of [1440, 390])
       });
     });
   }
+
+for (const width of [1440, 390])
+  test(`keyed Table at ${width}: paging and virtual can toggle in both directions`, async () => {
+    await withPage(width, false, true, async (page) => {
+      const root = width === 390 ? ".k2-table-phone" : "tbody";
+      const row = page.locator(`${root} ${width === 390 ? ".k2-row" : "tr"}`).filter({ has: page.locator('a[href="#r1"]') });
+      for (const mode of ["virtual", "plain", "paging", "plain"] as const) {
+        await page.evaluate((mode) => window.__keyedTable.mode(mode), mode);
+        await settled(page);
+        const original = await row.elementHandle();
+        await page.evaluate(
+          (mode) =>
+            window.__keyedTable.replace(
+              window.__keyedTable.rows().map((entry) => (entry.id === "r1" ? { ...entry, name: `Mode ${mode}` } : entry)),
+            ),
+          mode,
+        );
+        await settled(page);
+        expect(await original?.evaluate((element) => element.isConnected)).toBe(true);
+        expect(await row.textContent()).toContain(`Mode ${mode}`);
+      }
+    });
+  });
+
+test("duplicate row keys warn once per table in development", async () => {
+  await withPage(1440, false, true, async (page) => {
+    const warnings: string[] = [];
+    page.on("console", (message) => {
+      if (message.type() === "warning") warnings.push(message.text());
+    });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await page.evaluate(() => {
+        const first = window.__keyedTable.rows()[0]!;
+        window.__keyedTable.replace([first, { ...first }]);
+      });
+      await settled(page);
+    }
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("r0");
+  });
+});
 
 test("Table without rowKey remounts rows on replacement", async () => {
   await withPage(1440, false, false, async (page) => {

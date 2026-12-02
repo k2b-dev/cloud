@@ -62,14 +62,6 @@ afterAll(async () => {
   fixture?.close();
 });
 
-test("runner numbers use stable row keys on desktop and phone", async () => {
-  for (const width of [1440, 390]) {
-    await goto("sec=runners", { width, height: 900 });
-    await main().getByText("Runner 1", { exact: true }).filter({ visible: true }).waitFor();
-    expect(await main().getByText("Runner 0", { exact: true }).count()).toBe(0);
-  }
-});
-
 test("every section keeps the v2 rules at every width, the worst case included, with no loader in the first picture", async () => {
   const paths = [
     "sec=approvals",

@@ -90,6 +90,7 @@ export default function SqlScreen(props: SqlScreenProps) {
   const band = () => c.statusBand();
   const missing = createMemo(c.missingParameter);
   const result = () => (c.state().kind === "ok" ? c.lastResult() : null);
+  const rowKeys = createMemo(() => new Map((result()?.rows ?? []).map((row, index) => [row, String(index)])));
   // The last result's chart stays while a new run is under way, so nothing below it moves.
   const chart = createMemo(() => {
     const value = c.state().kind === "ok" || running() ? c.lastResult() : null;
@@ -436,7 +437,7 @@ export default function SqlScreen(props: SqlScreenProps) {
             <Table
               label={t().sqlResultTable}
               rows={running() ? [] : (result()?.rows.slice(0, visibleRows()) ?? [])}
-              rowKey={(row) => String((result()?.rows ?? []).indexOf(row))}
+              rowKey={(row) => rowKeys().get(row)!}
               sticky
               loading={running() ? { rows: Math.min(8, Math.max(3, result()?.rows.length ?? 5)) } : undefined}
               empty={{ icon: "table", text: t().sqlNoRows }}

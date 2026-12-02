@@ -527,9 +527,9 @@ the number as `meta`, the state chip in `end`, the deed as `action`.
 
 ### Table
 
-Use `rowKey={(row) => row.id}` for quiet refreshes. New row objects with matching keys keep their mounted rows, focus and open menus; cell values update in place. A reorder moves existing rows; new keys mount and removed keys unmount. The desktop, phone form and mounted virtual rows share this behavior. Rows outside the virtual window still recycle unless focused. Without `rowKey`, replacing row objects remounts the rows.
+Use `rowKey={(row) => row.id}` for quiet refreshes. New row objects with matching keys keep their mounted rows, selection and the table's row-opening control. A reorder moves existing rows; new keys mount and removed keys unmount. The desktop, phone form and mounted virtual rows share this behavior. Rows outside the virtual window still recycle unless focused. Without `rowKey`, replacing row objects remounts the rows.
 
-With `rowKey`, cell and phone renderers read a live view of record fields. Compare rows by key; use `rows.findIndex((entry) => entry.id === row.id)` instead of `rows.indexOf(row)`.
+Cell and `phone` callbacks receive the app's current object, preserving identity for `===`, `Set` and `indexOf`. Only a changed row object rerenders that row's callback contents during a refresh. The row-opening control keeps focus, but a rebuilt app-owned cell control can lose focus, and a menu created in the callback can close. Keep a context menu outside the callbacks when it must survive refreshes.
 
 Unbounded rows use `VirtualList` for a list, or `Table virtual={{ restoreKey, lines? }}` for a table. Both use the same
 ui-sdk virtualizer. `VirtualList` replaces `List`/`For`: `items` is the app's flattened rows, including the server page, `rowKey` is stable,

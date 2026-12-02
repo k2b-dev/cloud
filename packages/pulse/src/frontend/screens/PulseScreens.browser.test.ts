@@ -520,12 +520,22 @@ describe("Pulse on v2", () => {
     const address = `/app/pulse/${baseId}/sql?sql=${encodeURIComponent("SELECT ts AS time, count() AS events FROM events WHERE kind = :kind")}&params=${encodeURIComponent('{"kind":"order"}')}`;
     const { context, tab, errors, calls } = await open(desktop, address);
     try {
+      await tab.evaluate(() => {
+        const indexOf = Array.prototype.indexOf;
+        let scans = 0;
+        Object.defineProperty(window, "__sqlRowScans", { get: () => scans });
+        Array.prototype.indexOf = function (this: unknown[], row: unknown, fromIndex?: number) {
+          if (Array.isArray(row) && typeof row[0] === "string" && row[0].startsWith("2026-11-25")) scans++;
+          return indexOf.call(this, row, fromIndex);
+        };
+      });
       await tab.getByRole("button", { name: "Ausführen" }).click();
       await tab.getByText("3 Zeilen", { exact: false }).first().waitFor();
       await settled(tab);
       const run = writes(calls).find((call) => call.path.endsWith("/sql"));
       expect(run?.body).toMatchObject({ params: { kind: "order" } });
       await tab.locator('[data-k2-part="Table"]').getByText("30").waitFor({ state: "visible" });
+      expect(await tab.evaluate(() => Reflect.get(window, "__sqlRowScans"))).toBe(0);
       expect(await tab.locator('[data-k2-part="Canvas"][aria-label="Diagramm"]').count()).toBe(1);
       await shoot(tab, "sql-result-1440");
       expect(errors).toEqual([]);

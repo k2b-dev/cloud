@@ -7,15 +7,14 @@ import {
   createSelector,
   createSignal,
   createUniqueId,
+  DEV,
   For,
-  getOwner,
   type JSX,
   mapArray,
   on,
   onCleanup,
   onMount,
   children as resolveChildren,
-  runWithOwner,
   Show,
   sharedConfig,
   untrack,
@@ -799,7 +798,7 @@ export type CellValue = JSX.Element | CellLines;
 export type Column<T> = {
   /** The head of the column. */
   title: string;
-  /** What a cell shows: one line, or two lines named as such. Keyed record fields stay live; compare rows by key. */
+  /** What a cell shows: one line, or two lines named as such. Receives the app's current row object. */
   cell: (row: T) => CellValue;
   /** Numbers and amounts stand at the end. */
   align?: "start" | "end";
@@ -891,7 +890,7 @@ type TableBase<T> = {
 
 /** A table whose rows are told apart: selection, the open row and groups need the stable key of a row. */
 type KeyedTable<T> = {
-  /** The stable key of a row. Required for quiet refreshes: matching rows keep their elements, focus and menus. */
+  /** The stable key of a row. Matching rows keep their elements and row actions; changed objects rebuild cell contents. */
   rowKey: (row: T) => string;
   /**
    * A large table (Grids): a box column to select rows. The status row shows what can be done with them
@@ -1006,33 +1005,6 @@ export type TableGroup = {
 type TreePlace = { level: number; parent: string | null; position: number; size: number; branch: boolean; expanded: boolean };
 
 type TableItem<T> = { group: TableGroup } | { row: T; index: number; tree?: TreePlace } | { more: MoreRow };
-
-/** A mounted cell reads current fields without rebuilding its controls when a refetch replaces the row object. */
-const tableRow = <T,>(read: () => T): (() => T) => {
-  const initial = untrack(read);
-  if (typeof initial !== "object" || initial === null) return read;
-  // Class instances retain their own method receivers. A copy keeps proxy invariants valid for frozen records.
-  if (Object.getPrototypeOf(initial) !== Object.prototype && Object.getPrototypeOf(initial) !== null) return read;
-  const owner = getOwner();
-  const fields = new Map<PropertyKey, () => unknown>();
-  const row = new Proxy(Object.assign({}, initial), {
-    get: (_, property) => {
-      let field = fields.get(property);
-      if (!field) {
-        field = runWithOwner(owner, () => createMemo<unknown>(() => Reflect.get(Object(read()), property)))!;
-        fields.set(property, field);
-      }
-      return field();
-    },
-    has: (_, property) => Reflect.has(Object(read()), property),
-    ownKeys: () => Reflect.ownKeys(Object(read())),
-    getOwnPropertyDescriptor: (_, property) => {
-      const descriptor = Reflect.getOwnPropertyDescriptor(Object(read()), property);
-      return descriptor ? { ...descriptor, configurable: true } : undefined;
-    },
-  });
-  return () => row;
-};
 
 /** The "Weitere laden" row of a level: where it stands, how many are still to come, the size of its level. */
 type MoreRow = { parent: string | null; level: number; count: true | number; position: number; size: number };
@@ -1197,6 +1169,7 @@ export const Table = <T,>(props: TableProps<T>) => {
   let body: HTMLTableSectionElement | undefined;
   let phoneBody: HTMLDivElement | undefined;
   let lastItems = new Map<string, TableItem<T>>();
+  let warnedDuplicate = false;
   const items = createMemo((): TableItem<T>[] => {
     // insertBefore moves existing keyed elements but browsers can blur their focused descendant. Restore only
     // that surviving control, and only if focus fell back to the body rather than moving to another control.
@@ -1229,6 +1202,10 @@ export const Table = <T,>(props: TableProps<T>) => {
       const place = entry.tree;
       if (props.rowKey) {
         const rowKey = key(row, index);
+        if (DEV && kept.has(rowKey) && !warnedDuplicate) {
+          warnedDuplicate = true;
+          console.warn(`Table: duplicate rowKey "${rowKey}". Row keys must be unique.`);
+        }
         const before = lastItems.get(rowKey);
         // A row keeps its element (and the focus in it) for as long as its key stays, also when the app hands a new
         // object for it (a refetch): the item reads its row by key, its place from `places`.
@@ -1248,7 +1225,8 @@ export const Table = <T,>(props: TableProps<T>) => {
     return out;
   });
   const cellsFor = (item: { row: T }) => {
-    const row = props.rowKey ? tableRow(() => item.row) : () => item.row;
+    // The map changes on every refresh; only a changed object should rerun this row's callbacks.
+    const row = createMemo(() => item.row);
     const cells = mapArray(
       () => props.columns,
       (column) => createMemo(() => column.cell(row())),
@@ -1959,7 +1937,9 @@ export const Table = <T,>(props: TableProps<T>) => {
                       (() => {
                         // read again when the row's object changes (a refetch hands a new one for the same key)
                         const target = createMemo(() => props.open?.(item.row));
-                        const rowCells = virtualized() ? cellsFor(item) : () => values().get(item)!;
+                        // Paging or virtual can change while the keyed row stays mounted. Dispose the old mode's
+                        // cell computations and read the current mode's cache without retaining the initial choice.
+                        const rowCells = createMemo(() => (virtualized() ? cellsFor(item) : () => values().get(item)!));
                         const rowKey = key(item.row, item.index);
                         // in a tree: the row's place now, read by its key (the element stays while the row stays)
                         const inTree = item.tree !== undefined;
@@ -2033,7 +2013,7 @@ export const Table = <T,>(props: TableProps<T>) => {
                                   </Show>
                                   {cell(
                                     column,
-                                    () => rowCells()[columnIndex()]!,
+                                    () => rowCells()()[columnIndex()]!,
                                     () => (columnIndex() === 0 ? target() : undefined),
                                     () => item.row,
                                     inTree,
@@ -2130,7 +2110,7 @@ export const Table = <T,>(props: TableProps<T>) => {
                           ) : (
                             (() => {
                               // read again when the row's object changes (a refetch hands a new one for the same key)
-                              const currentRow = props.rowKey ? tableRow(() => item.row) : () => item.row;
+                              const currentRow = createMemo(() => item.row);
                               const form = createMemo(() => phone()(currentRow()));
                               const target = createMemo(() => props.open?.(item.row));
                               const row = () => (
