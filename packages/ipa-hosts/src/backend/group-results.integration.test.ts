@@ -2,8 +2,8 @@ import { afterAll, afterEach, beforeEach, expect, setSystemTime, spyOn, test } f
 import { sql } from "@k2b/cloud";
 import { freeipa } from "@k2b/cloud/server/services";
 import { settings } from "@k2b/cloud/services";
+import { preserveTestSettings } from "@k2b/cloud/services/settings/settings.test-fixture";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
-import { preserveTestSettings } from "../../../cloud/src/services/settings/settings.test-fixture";
 import { migrate } from "../migrate";
 import { hostAddToGroup, hostRemoveFromGroup } from "./provider";
 
