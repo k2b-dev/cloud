@@ -7856,6 +7856,22 @@
 .k2-ui .k2-step[data-state="now"] > .k2-step-label {
   font-weight: 600;
 }
+.k2-ui .k2-step[data-state="late"] > .k2-step-mark {
+  flex: none;
+  border-color: var(--k2-warn-dot);
+  background: var(--k2-warn-tint);
+  color: var(--k2-warn-ink);
+}
+.k2-ui .k2-step[data-state="late"] > .k2-step-mark > .k2-icon {
+  font-size: 14px; /* the mark's strokes are thin: at the tick's 12 px they read as a dot */
+}
+.k2-ui .k2-step[data-state="late"] > .k2-step-label {
+  color: var(--k2-warn-ink);
+}
+.k2-ui .k2-step[data-state="late"] > .k2-t-meta {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 
 /* ── Overlays: they float above the content; 8 px, the one shadow. Behaviour (focus, Escape, placement) comes from
    the behaviour layer; these are their shapes. ── */

@@ -1193,8 +1193,11 @@ screens. Compact buttons keep 28 px.
   head itself is hidden unless it holds a search, which stays as its symbol.
   In an `Inline` with a chip (a folder's sharing) the path behaves the same,
   and on the phone it gives way there too while the chip stays.
-- `Steps`: `label`, `items: { label, meta?, state: "done" | "now" | "next"
+- `Steps`: `label`, `items: { label, meta?, state: "done" | "now" | "next" | "late"
   }[]`; a way of a few steps, such as a delivery's way inside its `Group`.
+  A `late` step requires `reason`: visible words such as “14 days overdue”,
+  also read by assistive technology. Its mark is an amber warning, never a
+  completion tick; only `now` has `aria-current="step"`.
   Measures and picture: [Steps in the look](look.md#steps-a-things-way).
 - `Notice`: `tone` `note`, `ai`, `bad`, `warn`; `title`, `meta`, `icon`,
   `actions` (≤ 2 text buttons; `disabled` on one that cannot be taken
