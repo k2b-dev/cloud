@@ -1003,7 +1003,8 @@ for (const mode of ["list", "table"] as const)
       });
       expect(Object.values(await stored()).toSorted((left, right) => left - right)).toEqual([1500, 2000]);
     });
-  });
+    // four page loads
+  }, 30_000);
 
 test("a Table whose scroller changes draws every frame's window and keeps its saved offset", async () => {
   await withPage({ mode: "table", initial: 100, total: 100 }, async (page) => {
