@@ -77,7 +77,7 @@ To choose the assets yourself, replace it with these individual imports:
 
 ```ts
 import "@k2b/ui/styles.css";
-import "@k2b/ui/fonts/plex.css";   // Optional font preset
+import "@k2b/ui/fonts/plex.css";   // Optional font preset, or fonts/onest.css
 import "@k2b/ui/icons/tabler.css"; // Icon preset used by built-in controls
 ```
 

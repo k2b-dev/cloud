@@ -1168,54 +1168,57 @@ export type CellProps = {
 };
 
 /** Two to four equal cells side by side with a line between them; one under the other on the phone. */
-export const Cells = (props: {
-  /** Two to four `Cells.Cell`. */
-  children: JSX.Element;
-}) => (
-  <div class="k2-cells" data-k2-part="Cells">
-    {props.children}
-  </div>
-);
-
-Cells.Cell = (props: CellProps) => {
-  const meta = resolveChildren(() => props.meta);
-  return (
-    // a cell that leads somewhere: its label is the link, stretched over the cell, so a value may hold its own controls
-    <div
-      class="k2-cell"
-      data-k2-part="Cells.Cell"
-      data-open={props.href !== undefined ? "" : undefined}
-      data-current={props.current ? "" : undefined}
-      aria-current={props.current ? "true" : undefined}
-      aria-busy={props.loading ? "true" : undefined}
-      style={custom({ "--k2-c": props.color })}
-    >
-      <Icon name={props.icon} />
-      <span class="k2-cell-label">
-        <RowOpen href={props.href}>{props.label}</RowOpen>
-        <Show when={props.count !== undefined}>
-          <span class="k2-cell-count">{props.count}</span>
-        </Show>
-      </span>
-      <Show when={props.href} fallback={<span />}>
-        <i class="ti ti-chevron-right k2-icon k2-cell-go" aria-hidden="true" />
-      </Show>
-      <span class="k2-cell-value">
-        <Show when={!props.loading} fallback={<PlaceholderValue>{props.value}</PlaceholderValue>}>
-          {props.value}
-        </Show>
-        <Show when={props.trend}>{(trend) => <Spark {...trend()} />}</Show>
-      </span>
-      <Show when={meta() !== undefined}>
-        <span class="k2-cell-meta">
-          <Show when={!props.loading} fallback={<PlaceholderValue said={false}>{meta()}</PlaceholderValue>}>
-            {meta()}
-          </Show>
-        </span>
-      </Show>
+export const Cells = /* @__PURE__ */ Object.assign(
+  (props: {
+    /** Two to four `Cells.Cell`. */
+    children: JSX.Element;
+  }) => (
+    <div class="k2-cells" data-k2-part="Cells">
+      {props.children}
     </div>
-  );
-};
+  ),
+  {
+    Cell: (props: CellProps) => {
+      const meta = resolveChildren(() => props.meta);
+      return (
+        // a cell that leads somewhere: its label is the link, stretched over the cell, so a value may hold its own controls
+        <div
+          class="k2-cell"
+          data-k2-part="Cells.Cell"
+          data-open={props.href !== undefined ? "" : undefined}
+          data-current={props.current ? "" : undefined}
+          aria-current={props.current ? "true" : undefined}
+          aria-busy={props.loading ? "true" : undefined}
+          style={custom({ "--k2-c": props.color })}
+        >
+          <Icon name={props.icon} />
+          <span class="k2-cell-label">
+            <RowOpen href={props.href}>{props.label}</RowOpen>
+            <Show when={props.count !== undefined}>
+              <span class="k2-cell-count">{props.count}</span>
+            </Show>
+          </span>
+          <Show when={props.href} fallback={<span />}>
+            <i class="ti ti-chevron-right k2-icon k2-cell-go" aria-hidden="true" />
+          </Show>
+          <span class="k2-cell-value">
+            <Show when={!props.loading} fallback={<PlaceholderValue>{props.value}</PlaceholderValue>}>
+              {props.value}
+            </Show>
+            <Show when={props.trend}>{(trend) => <Spark {...trend()} />}</Show>
+          </span>
+          <Show when={meta() !== undefined}>
+            <span class="k2-cell-meta">
+              <Show when={!props.loading} fallback={<PlaceholderValue said={false}>{meta()}</PlaceholderValue>}>
+                {meta()}
+              </Show>
+            </span>
+          </Show>
+        </div>
+      );
+    },
+  },
+);
 
 // ── Tiles ────────────────────────────────────────────────────────────────────────────────────────────────────────
 

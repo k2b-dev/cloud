@@ -1,5 +1,5 @@
 import { requireIdentityAccessEvents } from "@k2b/cloud/events";
-import { logger, stopRuntimeResources } from "@k2b/cloud/services";
+import { logger, startRuntimeInterval, stopRuntimeResources } from "@k2b/cloud/services";
 import { websocket } from "hono/bun";
 import apiRoutes from "./api";
 import { stopMailDraftConnections } from "./api/draft-document-socket";
@@ -32,13 +32,18 @@ import { retryPendingDraftSendCloses } from "./service/draft-document-send";
 import { draftDocumentSnapshots, stopDraftDocumentSnapshots } from "./service/draft-document-snapshots";
 import { stopDraftDocumentCancellation } from "./service/draft-document-socket-sql";
 import { finishReplyDraftRetirements } from "./service/draft-retirement";
-import { retireMailRuleBroker } from "./service/retired-rule-broker";
+import { createMailRuleBrokerRetirement } from "./service/retired-rule-broker";
 import { stopConversationViewCountCache } from "./service/view-count-cache";
 
 const mailNotifications = createMailNotificationService(app.notifications);
+let retiredRuleCleanup: ReturnType<typeof startRuntimeInterval> | undefined;
 
 const stopMailRuntimes = (): Promise<void> =>
   stopRuntimeResources([
+    async () => {
+      await retiredRuleCleanup?.stop();
+      retiredRuleCleanup = undefined;
+    },
     stopMailDraftConnections,
     stopDraftDocumentLogPolicy,
     stopDraftDocumentSnapshots,
@@ -80,7 +85,23 @@ const result = await app.start({
     start: async () => {
       try {
         await requireIdentityAccessEvents();
-        await retireMailRuleBroker();
+        const retireMailRuleBroker = createMailRuleBrokerRetirement();
+        retiredRuleCleanup = startRuntimeInterval({
+          intervalMs: 60_000,
+          run: async (signal) => {
+            if (await retireMailRuleBroker(signal)) {
+              const cleanup = retiredRuleCleanup;
+              retiredRuleCleanup = undefined;
+              void cleanup
+                ?.stop()
+                .catch((error) => logger("mail:retired-rules").error("Could not stop retired Mail cleanup", { error: String(error) }));
+            }
+          },
+          onError: (error) =>
+            logger("mail:retired-rules").error("Retired Mail rule broker cleanup failed; retrying", {
+              error: error instanceof Error ? error.message : String(error),
+            }),
+        });
         await finishReplyDraftRetirements();
         await draftDocumentSnapshots.start();
         await mailNotifications.start();
