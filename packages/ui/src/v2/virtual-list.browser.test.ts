@@ -28,10 +28,10 @@ afterAll(async () => {
 // First-pass responsiveness, including the first Retry row; never warm the failure before measuring.
 const cacheProbe = (chromium: boolean) => {
   let started = false;
-  const state = (window.__virtualCacheProbe = {
+  const state: NonNullable<Window["__virtualCacheProbe"]> = {
     done: false,
     maxGap: 0,
-    tasks: [] as number[],
+    tasks: [],
     start: () => {
       if (started) return;
       started = true;
@@ -66,7 +66,8 @@ const cacheProbe = (chromium: boolean) => {
       });
       observer.observe(document, { childList: true, subtree: true });
     },
-  });
+  };
+  window.__virtualCacheProbe = state;
 };
 
 const withPage = async (scene: VirtualScene, run: (page: Page) => Promise<void>, width = 1440, probe = false, touch = false) => {
