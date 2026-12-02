@@ -74,6 +74,27 @@ else {
   const notices = () =>
     [...document.querySelectorAll<HTMLElement>("[data-k2b-toast]:not([data-closing])")].map((element) => element.textContent ?? "");
 
+  test.each(["upstream_connection_closed", "upstream_timeout", "gateway_resource_exhausted"])(
+    "%s returns a read failure without holding or retrying",
+    async (code) => {
+      const status = code === "upstream_timeout" ? 504 : 503;
+      const { calls } = page({
+        "GET /api/mail/threads": [
+          () =>
+            new Response(JSON.stringify({ type: "about:blank", title: "Request failed", code, status, appId: "mail" }), {
+              status,
+              headers: { "Content-Type": "application/problem+json" },
+            }),
+        ],
+      });
+      const response = await window.fetch("/api/mail/threads");
+      expect(response.status).toBe(status);
+      expect(await response.json()).toMatchObject({ code });
+      expect(calls).toEqual(["GET /api/mail/threads"]);
+      expect(notices()).toEqual([]);
+    },
+  );
+
   test("a read during maintenance waits quietly, the notice says why, and the read runs again once it is over", async () => {
     const { calls, state, check } = page({ "GET /api/mail/threads": [maintenance, ok] });
     let settled = false;

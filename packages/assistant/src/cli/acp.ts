@@ -40,7 +40,7 @@ import {
   parseAiSse,
 } from "@k2b/cloud/ai/browser";
 import { capabilityReviewView } from "@k2b/cloud/capabilities";
-import { type CloudCliContext, command } from "@k2b/cloud/cli";
+import { type CloudCliContext, command, isCloudCliAuthRequired } from "@k2b/cloud/cli";
 import { APPROVAL_ACP_CLIENT, APPROVAL_CLIENT_HEADER } from "@k2b/cloud/contracts/approvals";
 import type { AiChatQuotaSnapshot } from "@k2b/cloud/shared";
 import { parseAiModelChoice } from "@k2b/cloud/shared";
@@ -187,9 +187,8 @@ export const createAcpAgent = (host: CloudCliContext, options: { sessions?: AcpS
   // Ends every request still open once the editor is gone, so nothing keeps the process alive.
   const lifetime = new AbortController();
   /**
-   * Every request carries the connection's lifetime and, except event streams and uploads, a deadline. A 401 after
-   * the host's own refresh, or a refresh that fails for another reason than the network, means the sign-in is gone,
-   * wherever it happens.
+   * Every request carries the connection's lifetime and, except event streams and uploads, a deadline.
+   * Only explicit credential failures establish sign-out; older hosts may throw unclassified temporary errors.
    */
   const api: CloudCliContext = {
     ...host,
@@ -205,10 +204,11 @@ export const createAcpAgent = (host: CloudCliContext, options: { sessions?: AcpS
       try {
         return await host.fetch(path, { ...init, headers, signal: AbortSignal.any(signals) });
       } catch (error) {
-        // Network failures are TypeErrors and stops are DOMExceptions; the host throws anything else only for its sign-in.
-        if (error instanceof TypeError || error instanceof DOMException || !(error instanceof Error)) throw error;
+        if (!isCloudCliAuthRequired(error)) throw RequestError.internalError(undefined, errorText(error));
         diagnostic(error.message);
-        throw RequestError.authRequired(undefined, SIGN_IN);
+        const required = RequestError.authRequired(undefined, SIGN_IN);
+        required.cause = error;
+        throw required;
       }
     },
     readJson: async <T>(response: Parameters<CloudCliContext["readJson"]>[0]) => {
@@ -267,6 +267,7 @@ export const createAcpAgent = (host: CloudCliContext, options: { sessions?: AcpS
     try {
       await host.reloadCredentials?.();
     } catch (error) {
+      if (!isCloudCliAuthRequired(error)) throw RequestError.internalError(undefined, errorText(error));
       diagnostic(errorText(error));
       throw RequestError.authRequired(undefined, SIGN_IN);
     }

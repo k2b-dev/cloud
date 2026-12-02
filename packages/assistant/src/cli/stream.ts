@@ -1,6 +1,6 @@
 import type { AiStoredMessage, AiStreamSseEvent, AiTurnBlock } from "@k2b/cloud/ai";
 import { CloudAiLocalBashOutputSchema, parseAiSse, parseAiTodoPlan } from "@k2b/cloud/ai/browser";
-import type { CloudCliContext } from "@k2b/cloud/cli";
+import { type CloudCliContext, isCloudCliAuthRequired } from "@k2b/cloud/cli";
 import type { CapabilityDecision, CodeApproval } from "../chat-code/runtime/capabilities";
 import { printCapabilityView } from "./capability-table";
 import { createCloudLinkRewriter } from "./cloud-links";
@@ -592,8 +592,11 @@ export const streamAssistantTurn = async (input: {
             headers: { Accept: "text/event-stream" },
             signal: connection,
           }));
-      } catch {
+      } catch (error) {
         if (abort.signal.aborted) break;
+        // Hosts predating the auth code also throw generic errors for transport/refresh failures.
+        // ACP preserves the typed host error as the protocol error's cause.
+        if (isCloudCliAuthRequired(error) || (error instanceof Error && isCloudCliAuthRequired(error.cause))) throw error;
         await Bun.sleep(reconnectDelayMs);
         reconnectDelayMs = Math.min(reconnectDelayMs * 2, 4_000);
         continue;

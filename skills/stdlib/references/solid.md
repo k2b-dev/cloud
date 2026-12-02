@@ -52,6 +52,7 @@ mutation.create<T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
 |---|---|---|
 | `data` | `Accessor<T \| null>` | Reactive signal with mutation result. |
 | `error` | `Accessor<Error \| null>` | Reactive signal with error. Read `status()` first: after an abort or `cancel()` it may hold an earlier call's error. |
+| `failure` | `Accessor<MutationRun \| null>` | The call that failed, while that is how the last call ended; `null` otherwise. Keep it: its `retry()` repeats exactly that call, also after other calls have run. Variables and base context are kept by reference: hand over a snapshot nothing changes later. Since 0.38.0. |
 | `loading` | `Accessor<boolean>` | Reactive signal: the mutation function is running. |
 | `status` | `Accessor<MutationStatus>` | `"idle" \| "pending" \| "loading" \| "success" \| "error" \| "aborted"`. `pending` while `onBefore` runs. |
 | `settledAt` | `Accessor<number \| null>` | Time of the last end (success, error, abort); strictly increasing; `null` before the first end. Wall clock: cap hold times computed from it. |

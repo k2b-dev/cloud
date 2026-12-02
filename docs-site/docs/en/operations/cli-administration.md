@@ -16,6 +16,12 @@ role: Cloud checks it for each request, including forwarded app operations.
 An agent using that profile has the same authority as the person. Standalone
 OAuth clients do not acquire the administrator role through scopes.
 
+When updating an installation that uses [Assistant in editors](/en/docs/ai/editors),
+update both `cld` and its Assistant plugin, then restart the editor's Cloud
+connection. The CLI host now distinguishes rejected or expired credentials
+from temporary refresh and maintenance failures. Older hosts remain usable,
+but their unclassified reconnect failures keep retrying until Stop.
+
 ## Read diagnostics
 
 ```bash
