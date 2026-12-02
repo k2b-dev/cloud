@@ -5201,6 +5201,9 @@
   opacity: 0;
   cursor: default;
 }
+.k2-ui .k2-mark[data-disabled] > .k2-check {
+  opacity: 0.5;
+}
 /* one primitive: the input and the mark of a Check, Choice or Switch */
 .k2-ui .k2-mark-input:focus-visible + .k2-check,
 .k2-ui .k2-mark-input:focus-visible + .k2-radio,

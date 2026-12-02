@@ -1880,29 +1880,43 @@ const mixed = (input: HTMLInputElement, when: () => boolean) => {
 export const MarkCheck = (
   props: ({ label: string; labelledBy?: undefined } | { label?: undefined; labelledBy: string }) & {
     checked?: boolean | "mixed";
+    unavailable?: string;
+    disabled?: boolean;
     onChange?: (checked: boolean) => void;
     /** `false`: out of the tab order, where the thing around it takes the focus and Space (a tile of a grid). */
     focusable?: false;
   },
-) => (
-  <span class="k2-mark">
-    <input
-      class="k2-mark-input"
-      type="checkbox"
-      aria-label={props.label}
-      aria-labelledby={props.labelledBy}
-      tabindex={props.focusable === false ? -1 : undefined}
-      checked={props.checked === true}
-      ref={(input) => mixed(input, () => props.checked === "mixed")}
-      onChange={(event) => props.onChange?.(event.currentTarget.checked)}
-    />
-    <span class="k2-check" data-checked={props.checked ? "" : undefined} data-k2-mark="">
-      <Show when={props.checked}>
-        <Icon name={props.checked === "mixed" ? "minus" : "check"} />
+) => {
+  const reason = createUniqueId();
+  return (
+    <span class="k2-mark" title={props.unavailable} data-disabled={props.disabled || props.unavailable !== undefined ? "" : undefined}>
+      <input
+        class="k2-mark-input"
+        type="checkbox"
+        disabled={props.disabled || props.unavailable !== undefined}
+        aria-describedby={props.unavailable !== undefined ? reason : undefined}
+        aria-label={props.label}
+        aria-labelledby={props.labelledBy}
+        tabindex={props.focusable === false ? -1 : undefined}
+        checked={props.checked === true}
+        ref={(input) => mixed(input, () => props.checked === "mixed")}
+        onChange={(event) => {
+          if (!props.disabled && props.unavailable === undefined) props.onChange?.(event.currentTarget.checked);
+        }}
+      />
+      <span class="k2-check" data-checked={props.checked ? "" : undefined} data-k2-mark="">
+        <Show when={props.checked}>
+          <Icon name={props.checked === "mixed" ? "minus" : "check"} />
+        </Show>
+      </span>
+      <Show when={props.unavailable !== undefined}>
+        <span class="k2-hidden-text" id={reason}>
+          {props.unavailable}
+        </span>
       </Show>
     </span>
-  </span>
-);
+  );
+};
 
 /** An option of a `Choice`: words, or a value with its words and, for a person, their face before the words. */
 export type ChoiceOption =

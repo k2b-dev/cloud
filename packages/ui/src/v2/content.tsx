@@ -432,12 +432,21 @@ export type RowProps = {
    * Shift+arrow): the app sets every row from the anchor (the last one changed without Shift) up to this one to
    * `selected`. Shift+arrow reaches the next row that can be chosen among this row's siblings, so the rows stand side
    * by side (as `List` renders them). Open and selected combine: a selected row stays blue, and stays the open one.
+   * `unavailable` gives the reason why its box is disabled, on hover and in its accessible description. The box
+   * appears like every other selection box, selection keys skip it, and the row still opens. The app must remove
+   * selected keys that become unavailable, and skip unavailable rows when applying a range.
    * With `mode: "tint"`, only the selection tint shows, without a box or selection keys; `aria-current` identifies
    * the row currently chosen for pairing. The application owns changing that choice, with no `onChange` here.
    */
   select?:
-    | { selected: boolean; onChange: (selected: boolean, how: { range: boolean }) => void; active?: boolean; mode?: never }
-    | { selected: boolean; mode: "tint"; onChange?: never; active?: never };
+    | {
+        selected: boolean;
+        onChange: (selected: boolean, how: { range: boolean }) => void;
+        active?: boolean;
+        mode?: never;
+        unavailable?: string;
+      }
+    | { selected: boolean; mode: "tint"; onChange?: never; active?: never; unavailable?: never };
   /**
    * The row can be dragged with the pointer onto a place that takes it (`Nav` item `drop`), such as a mail onto a
    * folder: the place receives `data` (for a chosen row, the app may pass the whole selection), and `label` names
@@ -553,16 +562,17 @@ export const Row = (props: RowProps) => {
     if (event.target !== open && event.target !== row.querySelector(":scope > .k2-row-lead .k2-mark-input")) return;
     if (event.key === " " && event.target === open) {
       event.preventDefault();
-      if (!event.repeat) select.onChange(!select.selected, { range: event.shiftKey });
+      if (!event.repeat && select.unavailable === undefined) select.onChange(!select.selected, { range: event.shiftKey });
       return;
     }
     if (!event.shiftKey || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
     const step = event.key === "ArrowDown" ? "nextElementSibling" : "previousElementSibling";
     let next = row[step];
-    while (next && !(next.hasAttribute("data-select") && chooseInRange.has(next))) next = next[step];
+    while (next && !(next.hasAttribute("data-select") && !next.hasAttribute("data-select-unavailable") && chooseInRange.has(next)))
+      next = next[step];
     if (!next) return;
     event.preventDefault();
-    if (!select.selected) select.onChange(true, { range: false });
+    if (!select.selected && select.unavailable === undefined) select.onChange(true, { range: false });
     chooseInRange.get(next)?.();
     next.querySelector<HTMLElement>(":scope > .k2-row-open, .k2-mark-input")?.focus();
   };
@@ -604,7 +614,13 @@ export const Row = (props: RowProps) => {
       data-selected={selection()?.selected ? "" : undefined}
       data-select={chosen() ? "" : undefined}
       data-selecting={chosen()?.active ? "" : undefined}
-      ref={(row) => chooseInRange.set(row, () => chosen()?.onChange(true, { range: true }))}
+      data-select-unavailable={chosen()?.unavailable !== undefined ? "" : undefined}
+      ref={(row) =>
+        chooseInRange.set(row, () => {
+          const select = chosen();
+          if (select?.unavailable === undefined) select?.onChange(true, { range: true });
+        })
+      }
       onKeyDown={keys}
       // a drag starts only from the mouse (a long press on a touch screen opens the row's menu), and only while the row
       // has `drag` now (it may come and go)
@@ -737,7 +753,12 @@ export const Row = (props: RowProps) => {
         {/* the box stands over the symbol, the person or the dot (CSS shows one of them) */}
         <Show when={chosen()}>
           {(select) => (
-            <MarkCheck labelledBy={title} checked={select().selected} onChange={(on) => select().onChange(on, { range: shift })} />
+            <MarkCheck
+              labelledBy={title}
+              checked={select().selected}
+              unavailable={select().unavailable}
+              onChange={(on) => select().onChange(on, { range: shift })}
+            />
           )}
         </Show>
       </span>
@@ -886,6 +907,8 @@ type KeyedTable<T> = {
     /** The name of the box of all rows and of one row, such as "Alle Aufträge" and the row's title. */
     all: string;
     row: (row: T) => string;
+    /** A reason why this row cannot be selected; select-all skips it. The app removes keys that become unavailable. */
+    unavailable?: (row: T) => string | undefined;
   };
   /** The key of the open row, in the tint of the app. */
   current?: string;
@@ -1377,13 +1400,27 @@ export const Table = <T,>(props: TableProps<T>) => {
     // a plain click is handed on to the link or button, which decides (`onNavigate`, `onOpen`, or the browser)
     open.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window, detail: event.detail }));
   };
+  const eligibleKeys = createMemo(
+    () =>
+      new Set(
+        props.select
+          ? shownRows().flatMap((entry, index) => (props.select?.unavailable?.(entry.row) === undefined ? [key(entry.row, index)] : []))
+          : [],
+      ),
+  );
   const all = (): boolean | "mixed" => {
     const count = props.select?.selected.length ?? 0;
-    return count === 0 ? false : count === shownRows().length ? true : "mixed";
+    return count === 0 ? false : count === eligibleKeys().size ? true : "mixed";
+  };
+  const toggleAll = (on: boolean) => {
+    const select = props.select;
+    const eligible = eligibleKeys();
+    if (!select || eligible.size === 0) return;
+    select.onChange(on ? [...eligible] : []);
   };
   const toggle = (rowKey: string, on: boolean) => {
     const select = props.select;
-    if (!select) return;
+    if (!select || !eligibleKeys().has(rowKey)) return;
     select.onChange(on ? [...select.selected, rowKey] : select.selected.filter((selectedKey) => selectedKey !== rowKey));
   };
   const span = () => props.columns.length + (props.select ? 1 : 0);
@@ -1502,11 +1539,7 @@ export const Table = <T,>(props: TableProps<T>) => {
               <Show when={props.select}>
                 {(select) => (
                   <th scope="col" data-select="" data-sticky={props.sticky ? "" : undefined}>
-                    <MarkCheck
-                      label={select().all}
-                      checked={all()}
-                      onChange={(on) => select().onChange(on ? shownRows().map((entry, index) => key(entry.row, index)) : [])}
-                    />
+                    <MarkCheck label={select().all} checked={all()} disabled={eligibleKeys().size === 0} onChange={toggleAll} />
                   </th>
                 )}
               </Show>
@@ -1688,6 +1721,7 @@ export const Table = <T,>(props: TableProps<T>) => {
                               <MarkCheck
                                 label={select().row(item.row)}
                                 checked={selected(item.row, item.index)}
+                                unavailable={select().unavailable?.(item.row)}
                                 onChange={(on) => toggle(rowKey, on)}
                                 // in a tree the row takes the focus and Space selects it
                                 focusable={inTree ? false : undefined}
@@ -1806,6 +1840,7 @@ export const Table = <T,>(props: TableProps<T>) => {
                                 props.select
                                   ? {
                                       selected: selected(item.row, item.index),
+                                      unavailable: props.select.unavailable?.(item.row),
                                       onChange: (on) => toggle(key(item.row, item.index), on),
                                       // the phone's rows show their box always, as the table's boxes do
                                       active: true,

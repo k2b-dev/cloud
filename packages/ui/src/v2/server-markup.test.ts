@@ -40,6 +40,26 @@ test("a current cell sends its state, link and zero count before JavaScript", ()
   expect(other).not.toContain("data-current");
 });
 
+test("unavailable row selections have distinct descriptions before JavaScript", () => {
+  const reason = "Already part of payment run 1042";
+  const markup = renderToString(() => [
+    createComponent(Row, { lines: ["Invoice 1042"], select: { selected: false, unavailable: reason, onChange: () => {} } }),
+    createComponent(Table<{ id: string }>, {
+      rows: [{ id: "1042" }],
+      rowKey: (row) => row.id,
+      columns: [{ title: "Invoice", cell: (row) => row.id }],
+      select: { selected: [], onChange: () => {}, all: "All invoices", row: (row) => row.id, unavailable: () => reason },
+    }),
+  ]);
+  const ids = [...markup.matchAll(/aria-describedby="([^"]+)"/g)].map((match) => match[1]);
+  expect(ids).toHaveLength(2);
+  expect(new Set(ids).size).toBe(2);
+  // Both row boxes and select-all (no eligible row) are disabled.
+  expect(markup.match(/ disabled/g)).toHaveLength(3);
+  for (const id of ids) expect(markup).toContain(`id="${id}">${reason}</span>`);
+  expect(markup.match(/title="Already part of payment run 1042"/g)).toHaveLength(2);
+});
+
 test("a real mutation result binds without a cast and renders loading on the server", async () => {
   const result = Promise.withResolvers<{ name: string }>();
   const save = mutation.create({

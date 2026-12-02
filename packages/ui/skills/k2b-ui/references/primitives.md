@@ -513,7 +513,7 @@ link; this content rule deliberately uses only the row's link. A `Row`:
   (the list's length when all are earlier). Assistive technology hears it as
   an entry "Jetzt, 10:40".
 - `select: { selected, mode: "tint" }`: the row currently chosen for pairing, with the selection tint and `aria-current`, without a checkbox, selection keys or `onChange`.
-- `select: { selected, onChange(selected, { range }), active? }`: the row
+- `select: { selected, onChange(selected, { range }), active?, unavailable? }`: the row
   can be chosen (pair it with `StatusRow select` and `selection`). Give it
   to every row that can be chosen, always. A box named by the title stands
   over the symbol, person or dot, in its place, so nothing moves when it
@@ -528,6 +528,11 @@ link; this content rule deliberately uses only the row's link. A `Row`:
   rows of a list side by side (as `List` renders them). A selected row is
   blue, also while it is
   `current`; `yours` and `selected` share that blue tint on purpose.
+  `unavailable` is the reason a row cannot be selected. Its disabled box
+  appears like other boxes, with a tooltip and accessible description; the row still
+  opens. Space does nothing and Shift+arrow skips it. When applying a
+  range in the app, skip unavailable rows too. If a selected row becomes
+  unavailable, the app must remove its key from the controlled selection.
 - `drag: { data, label }`: the row can be dragged with the mouse onto a
   `Nav` place with `drop: navDrop(…)` (a mail onto a folder); it stays quiet in the list
   meanwhile. For a chosen row pass the whole selection as `data`. Not on a
@@ -584,7 +589,7 @@ then 44 px, as the mockup's lists), its
 takes a `mark` as well.
 
 A large table (Grids, a work list) adds, all optional: `rowKey(row)` (needed
-for the next three), `select: { selected, onChange, all, row }` (a box
+for the next three), `select: { selected, onChange, all, row, unavailable? }` (a box
 column; pair it with `StatusRow selection`), `current` (the open row's key,
 tinted), `sticky` (first column stays while scrolling sideways), `group(row)
 => { key, head: () => JSX, meta?, count?, action? }` (tinted group rows;
@@ -593,6 +598,11 @@ direction }` (the column sorted now: an arrow and darker words in its head,
 `aria-sort` on it), `phone(row) => { lines, avatar?, time?, marks?
 }` (on the phone each row becomes a two-line row instead: `time` top right,
 `marks` at the end of the second line, such as the entry's state chip).
+
+`select.unavailable(row)` returns a reason or `undefined`. Its disabled
+box has that reason as a tooltip and accessible description. Select-all
+replaces the selection with eligible visible keys; clearing it clears the
+selection. The app removes selected keys that become unavailable.
 
 Give every table whose column widths add up to more than a phone (about
 350 px after the dropped ones) a `phone(row)`; otherwise its last columns
