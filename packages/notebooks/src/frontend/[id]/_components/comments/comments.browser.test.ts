@@ -327,7 +327,7 @@ describe("inline comments", () => {
       await page.locator(".cm-editor .cm-annotation").first().click();
       await settle(page);
       await settle(page);
-      const sheet = page.locator(".k2b-bottom-sheet-frame");
+      const sheet = page.locator('[data-k2-part="Dialog"]');
       expect(await sheet.textContent()).toContain("Im Kinderkurs");
       await page.getByRole("button", { name: "Schließen" }).first().click();
       await settle(page);
@@ -335,7 +335,7 @@ describe("inline comments", () => {
       await openCommentsOnPhone(page);
       await settle(page);
       await settle(page);
-      expect(await page.locator(".k2b-bottom-sheet-frame [data-annotation-card]").count()).toBe(5);
+      expect(await page.locator('[data-k2-part="Dialog"] [data-annotation-card]').count()).toBe(5);
     } finally {
       await close(page);
     }
@@ -424,7 +424,7 @@ describe("inline comments", () => {
       await openCommentsOnPhone(page);
       await settle(page);
       await settle(page);
-      const sheet = page.locator(".k2b-bottom-sheet-frame");
+      const sheet = page.locator('[data-k2-part="Dialog"]');
       expect(await sheet.textContent()).toContain("Kommentare konnten nicht geladen werden.");
       expect(await sheet.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(1);
     } finally {
@@ -476,7 +476,7 @@ describe("inline comments", () => {
     for (const [query, width, scope] of [
       ["s=longnames", 1440, ".notebook-comments"],
       ["s=longnames&panel", 1440, ".notebook-comments-popover"],
-      ["s=longnames", 320, ".k2b-bottom-sheet-frame"],
+      ["s=longnames", 320, '[data-k2-part="Dialog"]'],
     ] as const) {
       const page = await open(query, width, 844);
       try {
@@ -495,7 +495,7 @@ describe("inline comments", () => {
           truncated: true,
           metaBelow: true,
           metaOneLine: true,
-          meta: "vor 3 Minuten · über Assistant",
+          meta: "vor 3 Min. · über Assistant",
         });
         expect(agent!.nameWidth, `${query} ${width}`).toBeGreaterThan(120);
         // A short name keeps time and origin beside it on one line.

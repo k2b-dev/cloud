@@ -256,6 +256,8 @@ export const createEditorComments = (options: {
     view.focus();
   };
 
+  // k2b-ui gap: the selection toolbar follows #4256. The floating bubble (Bold, Italic, Link, Comment) and its Comment
+  // button stay v1 until the editor menus move to v2 there; the margin and its cards use v2 controls already.
   const toolbar = (scroller: Accessor<HTMLElement | undefined>): JSX.Element => (
     <SelectionToolbar
       label={t().selection}
