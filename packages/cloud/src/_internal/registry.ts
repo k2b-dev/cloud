@@ -17,7 +17,6 @@ import {
   WIDGET_DESCRIPTION_MAX_LENGTH,
   WIDGET_TITLE_MAX_LENGTH,
   type WidgetSettingsDeclaration,
-  widgetKey,
 } from "../contracts/widgets";
 import type { PlatformBootstrapMetadata } from "../runtime/connections";
 import { resolveAppPresentations } from "../shared/app-presentation";
@@ -789,15 +788,13 @@ export const dashboardWidgetsOf = (
         presentation: legacyPresentation(w.presentation),
       });
     }
-  }
-  const byApp = new Map((locale ? resolveAppPresentations(apps, locale) : apps).map((app) => [app.id, app]));
-  for (const entry of capabilities) {
-    const app = byApp.get(entry.appId);
-    if (!app) continue;
+    // Queries stand with their app's other widgets; one that replaces a handler takes its place and identity.
+    const entry = capabilities.find((capability) => capability.appId === app.id);
+    if (!entry) continue;
     const manifest = locale ? resolveCapabilityManifestPresentation(entry.manifest, entry.presentation, locale) : entry.manifest;
     for (const query of manifest.queries) {
       if (!query.widget || !isPersonVisibleCapabilityQuery(query)) continue;
-      out.push({
+      const widget: DashboardWidget = {
         appId: app.id,
         appName: app.name,
         appIcon: app.icon,
@@ -814,12 +811,13 @@ export const dashboardWidgetsOf = (
         ...(query.widget.settings.length
           ? { settings: Object.fromEntries(query.widget.settings.map(({ name, ...field }) => [name, field])) }
           : {}),
-      });
+      };
+      const replaced = out.findIndex(({ appId, widgetId }) => appId === app.id && widgetId === query.localId);
+      if (replaced < 0) out.push(widget);
+      else out[replaced] = widget;
     }
   }
-  // A migrated Query keeps the tile's identity and replaces a legacy handler with the same key.
-  const queries = new Set(out.filter((widget) => widget.capability).map((widget) => widgetKey(widget.appId, widget.widgetId)));
-  return out.filter((widget) => widget.capability || !queries.has(widgetKey(widget.appId, widget.widgetId)));
+  return out;
 };
 
 /** Every declared widget, with titles and descriptions in `locale` when given. */

@@ -1522,7 +1522,8 @@
   align-items: baseline;
   gap: 4px;
   min-width: 24px;
-  max-width: 100%;
+  /* its place is as wide as the words: the 4 px of target on each side stand outside it, never in the value's room */
+  max-width: calc(100% + 8px);
   padding: 4px;
   margin: -4px;
 }
@@ -1530,9 +1531,13 @@
 .k2-ui .k2-status-facts:has(.k2-number-link[href]) {
   line-height: 24px;
 }
-.k2-ui .k2-status-facts .k2-number-link {
+.k2-ui :is(.k2-status-facts, .k2-status-lead) .k2-number-link {
   padding-block: 0;
   margin-block: 0;
+}
+/* A linked lead cuts its own words (the line of 24 px is its target), so nothing clips its sides or its focus ring. */
+.k2-ui .k2-bar-start > .k2-status-lead:has(> .k2-number-link[href]) {
+  overflow: visible;
 }
 .k2-ui .k2-number-link-value {
   min-width: 0;
@@ -1550,9 +1555,9 @@
   flex: none;
   /* the sign stands in the middle of its number's line at every size, also beside a large figure */
   align-self: center;
-  font-size: 14px;
-  line-height: 1;
-  font-weight: 400;
+  font: var(--k2-t-body);
+  /* its line adds no height to the number's */
+  margin-block: -4px;
 }
 .k2-ui .k2-number-link[href]:is(:hover, :focus-visible) {
   text-decoration: underline;

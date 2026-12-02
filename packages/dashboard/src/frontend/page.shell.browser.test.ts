@@ -446,7 +446,7 @@ const view = (key: string, size: DashboardBoardEntry["size"]) => {
   const { blocks, ...answer } = views[key]!;
   const appId = key.slice(0, key.indexOf("/"));
   const context = { appId, appPrefixes: [`/app/${appId}`], widgetSize: size };
-  return { ...answer, view: { version: 1 as const, blocks: validateBlocks(blocks, "widget", context) } };
+  return { ...answer, view: { version: 1 as const, blocks: validateBlocks(blocks, "widget", context) }, blocks: [] };
 };
 
 const page = async (entries: DashboardBoardEntry[], asViews: boolean) => {
