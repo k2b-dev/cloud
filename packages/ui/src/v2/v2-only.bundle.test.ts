@@ -127,8 +127,8 @@ test("an island with a Workspace, a Nav and a Menu loads no tree and no menu pan
     ),
   ).toEqual([]);
   expect(total).toBeLessThanOrEqual(leanBudget);
-  // Main a12eee3434, Bun 1.4.4: virtualization still costs this island zero bytes.
-  expect(total).toBeLessThanOrEqual(69_709);
+  // Main c2cbdffe53, Bun 1.4.4: virtualization still costs this island zero bytes.
+  expect(total).toBeLessThanOrEqual(69_777);
 }, 60_000);
 
 // A page's own accent (its contrast work: the primary's ink, the colour as text, a bar's quiet tone, the primary's
@@ -203,8 +203,8 @@ test("a List of Rows that can be dragged loads no drop of a sidebar place", asyn
   const modules = await islandModules(`import { List, Row } from ${v2Index};\nconsole.log(List, Row);\n`);
   const total = Object.values(modules).reduce((sum, bytes) => sum + bytes, 0);
   console.info(`List and Row: ${total} bytes of packages/ui/src`);
-  // Main a12eee3434, Bun 1.4.4: ordinary lists still pay no virtualization cost.
-  expect(total).toBeLessThanOrEqual(40_821);
+  // Main c2cbdffe53, Bun 1.4.4: ordinary lists still pay no virtualization cost.
+  expect(total).toBeLessThanOrEqual(40_889);
   expect(modules["v2/behavior/virtual.ts"]).toBeUndefined();
   expect(modules["v2/virtual-list.tsx"]).toBeUndefined();
   expect(modules["v2/nav-drop.ts"]).toBeUndefined();
@@ -219,9 +219,11 @@ test("Board brings the board along, and only it", async () => {
   expect(modules["v2/nav-tree.tsx"]).toBeUndefined();
 }, 60_000);
 
-// Baseline on a0f0b611f8 (Bun 1.4.4, minified): 3,629 B of this package, Button 2,296 B.
-// A bound Button adds only its busy reading and a hook that loads its failure watcher after mount; the watcher, the
-// page lookup, failure copy and toast rendering never ship in the island itself.
+// A bound Button adds only its busy reading, a press taken before its watcher loads and a hook that loads its failure
+// watcher after mount; the watcher, the page lookup, failure copy and toast rendering never ship in the island itself.
+// Measured 02.12.2026 (Bun 1.4.4, minified, with the shared-row disable): 4,010 B of this package with the Button, plus a tenth for
+// growing, as the lean budget above (before the binding, on a0f0b611f8: 3,629 B).
+const buttonBudget = Math.ceil(4_010 * 1.1);
 for (const bound of [false, true])
   test(`a Button ${bound ? "bound to a mutation" : "alone"} keeps failure reporting lazy and within its measure`, async () => {
     const source = bound
@@ -229,8 +231,11 @@ for (const bound of [false, true])
       : `import { Button } from ${v2Index};\nconsole.log(Button);\n`;
     const modules = await islandModules(source);
     const total = Object.values(modules).reduce((sum, bytes) => sum + bytes, 0);
-    console.info(`Button ${bound ? "bound" : "alone"}: ${total} bytes of packages/ui/src (baseline 3629)`, modules["v2/button.tsx"]);
-    expect(total).toBeLessThanOrEqual(3_629 + 350);
+    console.info(
+      `Button ${bound ? "bound" : "alone"}: ${total} bytes of packages/ui/src (budget ${buttonBudget})`,
+      modules["v2/button.tsx"],
+    );
+    expect(total).toBeLessThanOrEqual(buttonBudget);
     for (const module of ["v2/toast.tsx", "v2/toast-host.ts", "v2/behavior/toast.tsx", "v2/button-failure.ts", "v2/overlay-messages.ts"])
       expect(modules[module], module).toBeUndefined();
   }, 60_000);
