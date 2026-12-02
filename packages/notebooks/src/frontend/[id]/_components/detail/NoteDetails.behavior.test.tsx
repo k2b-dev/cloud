@@ -498,7 +498,7 @@ describe("the note details on v2: recovery and pagination", () => {
       await until(() => authors().length === 4);
       expect(button("Ältere laden")).toBeDefined();
       button("Ältere laden")!.click();
-      expect(button("Ältere laden")?.hasAttribute("disabled")).toBe(true);
+      expect(button("Ältere laden")).toBeUndefined();
       expect(authors()).toHaveLength(4);
       release();
       await until(() => authors().length === 6);
