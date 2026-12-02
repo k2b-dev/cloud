@@ -81,7 +81,7 @@ for (const width of [1440, 390])
       const [left, top, barWidth, barHeight] = after.bar!;
       const [paneLeft, paneTop, paneWidth, paneHeight] = after.pane!;
       if (width < 768) {
-        expect([left! - paneLeft!, paneLeft! + paneWidth! - (left! + barWidth!), barHeight, after.radius]).toEqual([12, 12, 44, "12px"]);
+        expect([left! - paneLeft!, paneLeft! + paneWidth! - (left! + barWidth!), barHeight, after.radius]).toEqual([12, 12, 56, "12px"]);
         expect(paneTop! + paneHeight! - (top! + barHeight!)).toBe(16);
         // the floating main action gives way
         await page.locator(".k2-fab").waitFor({ state: "hidden" });

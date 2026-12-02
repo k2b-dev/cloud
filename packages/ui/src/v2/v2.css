@@ -9001,7 +9001,7 @@
 }
 .k2-ui .k2-selbar-count {
   flex: none;
-  padding-right: 6px;
+  margin-right: 10px;
 }
 .k2-ui .k2-selbar-sep {
   flex: none;
@@ -9028,6 +9028,10 @@
 .k2-ui .k2-selbar .k2-btn {
   flex: none;
   height: var(--k2-selbar-button);
+  padding: 0 10px;
+}
+.k2-ui .k2-selbar .k2-btn[data-variant="text"] {
+  padding: 0 6px;
 }
 .k2-ui .k2-selbar-more .k2-btn {
   width: var(--k2-selbar-button);
@@ -9095,18 +9099,22 @@
   }
 }
 @media not all and (min-width: 768px) {
+  /* 44 px to touch: the bar is 56 px with 6 px around its buttons */
   .k2-ui .k2-selbar {
+    --k2-selbar-button: 44px;
     left: 12px;
     right: 12px;
     translate: none;
     max-width: none;
     bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    height: 56px;
+    padding: 6px 6px 6px 14px;
   }
   .k2-ui .k2-selbar-acts {
     margin-left: auto;
   }
   .k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar) {
-    --k2-selbar-room: calc(44px + 16px + 12px + env(safe-area-inset-bottom, 0px));
+    --k2-selbar-room: calc(56px + 16px + 12px + env(safe-area-inset-bottom, 0px));
   }
   /* a grid table gives way to its rows of two lines on the phone, which stand in the pane's own scroll */
   .k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar):has(> .k2-scroll > .k2-table-scroll[data-grid]) > .k2-scroll {
@@ -9114,7 +9122,8 @@
   }
   /* a failure keeps its whole reason: the bar grows upwards, over the list's room, and moves nothing */
   .k2-ui .k2-selbar[data-failed] {
-    min-height: 44px;
+    height: auto;
+    min-height: 56px;
   }
   .k2-ui .k2-selbar[data-failed] .k2-selbar-acts {
     margin-left: 0;
