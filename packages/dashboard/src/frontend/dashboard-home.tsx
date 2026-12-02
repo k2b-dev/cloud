@@ -324,11 +324,13 @@ export default function DashboardHome(props: DashboardHomeProps) {
       if (!widget) return [];
       const state = tiles()[entry.id];
       const answer = state?.status === "ok" ? state.widget : undefined;
+      // a Query's answer may name the tile itself; a handler's title never did
+      const named = answer?.view && answer.title !== widget.title ? answer.title : undefined;
       return [
         {
           id: entry.id,
           size: entry.size satisfies BoardSize,
-          title: titleOf(entry.id),
+          title: named ?? titleOf(entry.id),
           source: widget.appName,
           icon: iconName(answer?.icon ?? widget.appIcon) ?? "layout-dashboard",
           color: widget.appAccent,
