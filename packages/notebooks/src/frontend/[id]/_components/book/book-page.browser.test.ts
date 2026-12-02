@@ -192,7 +192,7 @@ const SAMPLES: Record<string, Sample> = {
   },
 };
 
-/** The page as the server renders it; the cookies say whether the person hid the sidebar or reads in full width. */
+/** The page as the server renders it; the cookies say whether a person once hid the sidebar, and who reads in full width. */
 const pageMarkup = (sidebarCollapsed: boolean, fullWidth: boolean, reader: boolean, sample: Sample = {}) =>
   renderToString(() =>
     createComponent(LocaleProvider, {
@@ -297,7 +297,7 @@ beforeAll(async () => {
         return Response.json(second);
       if (url.pathname.startsWith("/api/")) return new Response("Not found", { status: 404 });
       const cookie = request.headers.get("cookie") ?? "";
-      const collapsed = /(?:^|;\s*)book-sidebar=hidden/.test(cookie);
+      const collapsed = cookie.includes("book-sidebar=hidden");
       const fullWidth = decodeURIComponent(cookie).includes('"fullWidth":true');
       return new Response(
         `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head>` +
@@ -332,7 +332,13 @@ const ready = async (page: Page) => {
   await page.evaluate(() => document.fonts.ready);
   await settled(page);
 };
-const open = async (width: number, path = "/app/notebooks/book01/notes/note01?mode=book", javaScriptEnabled = true, fullWidth = false) => {
+const open = async (
+  width: number,
+  path = "/app/notebooks/book01/notes/note01?mode=book",
+  javaScriptEnabled = true,
+  fullWidth = false,
+  hidden = false,
+) => {
   const context = await browser.newContext({
     viewport: { width, height: width < 600 ? 844 : 900 },
     isMobile: width < 600,
@@ -344,6 +350,8 @@ const open = async (width: number, path = "/app/notebooks/book01/notes/note01?mo
     await context.addCookies([
       { name: "settings-app-notebooks", value: encodeURIComponent(JSON.stringify({ fullWidth: true })), url: server.url.href },
     ]);
+  // the state an earlier Book saved, when its sidebar could be hidden
+  if (hidden) await context.addCookies([{ name: "book-sidebar", value: "hidden", url: server.url.href }]);
   const page = await context.newPage();
   // an error in the page fails the test that opened it
   errors.push(pageErrors(page));
@@ -737,8 +745,6 @@ for (const [who, query] of [
       await menu.waitFor();
       expect(await menu.textContent()).toContain("Handbuch Lager");
       expect(await menu.textContent()).toContain("lager");
-      // and Cloud's search offers no command to hide a sidebar the phone does not have
-      expect(await page.evaluate(() => window.navigationCommandTitle?.() ?? null)).toBeNull();
       // a chapter opens in place
       await menu.getByRole("link", { name: "Überblick" }).waitFor({ state: "visible" });
       await menu.getByRole("link", { name: "Wareneingang" }).click();
@@ -798,24 +804,38 @@ test("scrolling keeps the reading position in the entry at most every 150 ms, an
   }
 }, 60_000);
 
-test("Cloud's search hides and shows the navigation with the workspace's own toggle, and says which it does", async () => {
-  // 1023: the widest window below 64 rem still shows the sidebar as a column the workspace can hide
-  const page = await open(1023);
-  const title = () => page.evaluate(() => window.navigationCommandTitle?.() ?? null);
-  const run = () => page.evaluate(() => window.runNavigationCommand?.());
-  try {
-    const workspace = page.locator("[data-k2-workspace]");
-    expect(await title()).toBe("Notizbuch-Navigation ausblenden");
-    await run();
-    expect(await workspace.getAttribute("data-collapsed")).toBe("");
-    // the workspace keeps it for the next page, as its button does
-    expect(await page.evaluate(() => document.cookie)).toContain("book-sidebar=hidden");
-    await page.waitForFunction(() => window.navigationCommandTitle?.() === "Notizbuch-Navigation einblenden");
-    await run();
-    expect(await workspace.getAttribute("data-collapsed")).toBeNull();
-    await page.waitForFunction(() => window.navigationCommandTitle?.() === "Notizbuch-Navigation ausblenden");
-  } finally {
-    await close(page);
+test("a sidebar hidden before Book kept it stands again, and nothing hides it", async () => {
+  // 1023: the widest window below 64 rem still shows the sidebar as a column
+  for (const width of [1440, 1023]) {
+    const page = await open(width, undefined, true, false, true);
+    try {
+      const workspace = page.locator("[data-k2-workspace]");
+      const side = page.locator("[data-k2-workspace] > .k2-ws-side");
+      const stands = async () => {
+        expect(await workspace.getAttribute("data-collapsed")).toBeNull();
+        expect((await side.boundingBox())!.width).toBeGreaterThanOrEqual(200);
+      };
+      await stands();
+      await page.getByRole("button", { name: "Seitenleiste einblenden" }).waitFor({ state: "hidden" });
+      expect(await page.getByRole("button", { name: "Seitenleiste ausblenden" }).count()).toBe(0);
+      expect(await page.evaluate(() => window.navigationCommand?.())).toBe(false);
+      await page.keyboard.press("Control+Alt+KeyS");
+      await settled(page);
+      await stands();
+      // its seam stops at the smallest width
+      const seam = (await page.locator("[data-k2-workspace] > .k2-seam > .k2-grip").boundingBox())!;
+      const x = seam.x + seam.width / 2;
+      const y = seam.y + seam.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x - 120, y, { steps: 8 });
+      await page.mouse.move(4, y, { steps: 4 });
+      await page.mouse.up();
+      await settled(page);
+      await stands();
+    } finally {
+      await close(page);
+    }
   }
 }, 60_000);
 
@@ -895,11 +915,10 @@ test("a reload returns to where the reader was", async () => {
   }
 }, 60_000);
 
-test("the sidebar hides and shows with its button and keys, the text being read stays in place, and the next page comes hidden", async () => {
-  // in full width the column bounds the article, so hiding the sidebar rewraps it
+test("the text being read stays in place when the sidebar's seam moves", async () => {
+  // in full width the column bounds the article, so a wider sidebar rewraps it
   const page = await open(1024, undefined, true, true);
   try {
-    const workspace = page.locator("[data-k2-workspace]");
     const article = page.locator("#notebook-book-content");
     // the reader is near the end of a long step, where a rewrap moves the text furthest; the browser's own scroll
     // anchoring keeps only the step's top in place
@@ -921,28 +940,19 @@ test("the sidebar hides and shows with its button and keys, the text being read 
     await settled(page);
     const line = await step.evaluate((element) => Number.parseFloat(getComputedStyle(element).lineHeight));
     const reading = await lineAt(step, 0.85);
-    const narrow = (await article.boundingBox())!.width;
+    const wide = (await article.boundingBox())!.width;
 
-    await page.getByRole("button", { name: "Seitenleiste ausblenden" }).click();
-    expect(await workspace.getAttribute("data-collapsed")).toBe("");
+    const seam = (await page.locator("[data-k2-workspace] > .k2-seam > .k2-grip").boundingBox())!;
+    const x = seam.x + seam.width / 2;
+    const y = seam.y + seam.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 80, y, { steps: 8 });
+    await page.mouse.up();
     await settled(page);
-    expect((await article.boundingBox())!.width).toBeGreaterThan(narrow);
+    expect((await article.boundingBox())!.width).toBeLessThan(wide - 60);
     // the line being read stays at the top, give or take the line the rewrap moved it into
     expect(Math.abs((await lineAt(step, 0.85)) - reading)).toBeLessThanOrEqual(line);
-    expect(await page.evaluate(() => document.cookie)).toContain("book-sidebar=hidden");
-
-    // the server renders the next page with the sidebar hidden, so it comes with the right width
-    await page.reload();
-    await ready(page);
-    expect(await workspace.getAttribute("data-collapsed")).toBe("");
-    expect((await article.boundingBox())!.width).toBeGreaterThan(narrow);
-
-    await page.keyboard.press("Control+Alt+KeyS");
-    expect(await workspace.getAttribute("data-collapsed")).toBeNull();
-    expect(await page.getByRole("button", { name: "Seitenleiste ausblenden" }).getAttribute("aria-expanded")).toBe("true");
-    await settled(page);
-    expect(Math.round((await article.boundingBox())!.width)).toBe(Math.round(narrow));
-    expect(await page.evaluate(() => document.cookie)).toContain("book-sidebar=shown");
   } finally {
     await close(page);
   }

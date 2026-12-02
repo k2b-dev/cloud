@@ -125,7 +125,7 @@ for (const { scope, marker } of scopes)
 
 for (const state of ["collapsible", "collapsed"] as const)
   for (const width of [1024, 390, 320])
-    test(`${width}px: the menu button covers nothing of the head of a ${state} workspace, before and after mounting`, async () => {
+    test(`${width}px: the menu button covers nothing of the head of a ${state} workspace with the rail, before and after mounting`, async () => {
       const [sentMarkup, script] = await Promise.all([serverMarkup(`../v2-phone-nav-${state}`), demoBundle(`../v2-phone-nav-${state}`)]);
       const page = await browser.newPage({ viewport: { width, height: 900 } });
       page.setDefaultTimeout(2000);
@@ -149,15 +149,16 @@ for (const state of ["collapsible", "collapsed"] as const)
             return {
               shown: button.width > 0,
               gap: start.left - button.right,
-              collapse: document.querySelector(".k2-ws-collapse")!.getBoundingClientRect().width,
+              side: document.querySelector(".k2-ws-side")!.getBoundingClientRect().width,
             };
           });
         await settled(page);
         const sent = await room();
-        expect(sent.shown).toBe(true);
-        expect(sent.gap).toBeGreaterThanOrEqual(0);
-        // the button that puts the sidebar away has no place beside it
-        expect(sent.collapse).toBe(0);
+        const phone = width < 768;
+        expect(sent.shown).toBe(phone);
+        if (phone) expect(sent.gap).toBeGreaterThanOrEqual(0);
+        // where the columns leave the sidebar no room it is its rail, on the phone the menu button's sheet
+        expect(sent.side).toBe(phone ? 0 : 56);
         await page.locator("#root").evaluate((root) => {
           root.replaceChildren();
         });
@@ -165,6 +166,15 @@ for (const state of ["collapsible", "collapsed"] as const)
         await page.waitForFunction(() => window.__mounted === true);
         await settled(page);
         expect(await room()).toEqual(sent);
+        if (phone) {
+          await page.locator(".k2-ws-toggle").click();
+          const sheet = page.locator('.k2-drawer[data-presentation="sheet"]');
+          await sheet.waitFor();
+          // the sheet shows the whole sidebar, also of one that was left narrowed
+          await sheet.getByText("Archiv", { exact: true }).waitFor({ state: "visible" });
+          await page.keyboard.press("Escape");
+          await sheet.waitFor({ state: "detached" });
+        }
         expect(errors).toEqual([]);
       } finally {
         await page.close();

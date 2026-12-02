@@ -635,29 +635,77 @@ test("a Workspace sends its top across the columns in the server's markup, betwe
   expect(without).not.toContain('data-slot="top"');
 });
 
-// The button that puts the sidebar away ends the first Nav's title row, from the server on; a second Nav and a sidebar
-// that cannot go away have none, and the head then keeps its own button for while the sidebar stands.
-test("a collapsible Workspace's first Nav sends the button that puts the sidebar away; nothing else does", async () => {
+// The server sends the rail and its seam with the state it renders (narrowed: its grip says 56 and "Nur Symbole"), so
+// nothing changes when the page comes alive; a sidebar the rail cannot show, or one that asks for none, only moves.
+test("a Workspace's sidebar narrows to a rail from the server on where it asks and every entry has a symbol; otherwise its grip is plain", async () => {
   const { Nav } = await import("./components");
-  const nav = (title: string) => createComponent(Nav, { title, icon: "message", groups: [] });
-  const page = (collapsible: boolean) =>
+  const { navRail } = await import("./nav-rail");
+  const { LocaleProvider } = await import("../intl/locale");
+  const page = (props: { collapsible?: typeof navRail; sidebarCollapsed?: boolean }, nav: Partial<Parameters<typeof Nav>[0]> = {}) =>
     renderToString(() =>
-      createComponent(Workspace, {
-        collapsible,
-        get sidebar() {
-          return [nav("Chat"), nav("Mehr")];
+      createComponent(LocaleProvider, {
+        locale: "de",
+        get children() {
+          return createComponent(Workspace, {
+            ...props,
+            sidebarLabel: "Breite der Seitenleiste",
+            get sidebar() {
+              return createComponent(Nav, { title: "Chat", icon: "message", groups: [], ...nav });
+            },
+            children: createComponent(Pane, { label: "Liste", children: "" }),
+          });
         },
-        children: createComponent(Pane, { label: "Liste", children: "" }),
       }),
     );
-  const away = page(true);
-  expect(away.match(/k2-nav-away/g)?.length).toBe(1);
-  expect(away.indexOf("k2-nav-away")).toBeLessThan(away.indexOf("Mehr"));
-  expect(away).toMatch(/data-collapse-in-nav/);
-  expect(away).toMatch(/class="k2-btn k2-nav-away"[^>]*aria-controls="[^"]+-side"/);
-  const stays = page(false);
-  expect(stays).not.toContain("k2-nav-away");
-  expect(stays).not.toContain("data-collapse-in-nav");
+  const open = page({ collapsible: navRail });
+  expect(open).not.toMatch(/k2-nav-away|k2-ws-collapse|data-collapse-in-nav/);
+  expect(open).toMatch(/data-collapsible=""/);
+  expect(open).toMatch(
+    /role="separator"[^>]*aria-label="Seitenleiste – ziehen oder Eingabe für die Symbolleiste"|aria-label="Seitenleiste – ziehen oder Eingabe für die Symbolleiste"[^>]*role="separator"/,
+  );
+  expect(open).toMatch(/aria-valuemin="56"/);
+  expect(open).toMatch(/data-min="200"/);
+  const shut = page({ collapsible: navRail, sidebarCollapsed: true });
+  expect(shut).toMatch(/data-collapsed=""/);
+  expect(shut).toContain('aria-label="Seitenleiste – ziehen oder Eingabe zum Ausklappen"');
+  expect(shut).toMatch(/aria-valuenow="56"/);
+  expect(shut).toContain('aria-valuetext="Nur Symbole"');
+  const fold = { label: "Archiv", items: [{ label: "2025", icon: "folder", href: "#2025" }] };
+  const plains = [
+    page({ sidebarCollapsed: true }),
+    // no symbol for the fold, no symbols for the app's own rows, no room for a field
+    page({ collapsible: navRail, sidebarCollapsed: true }, { groups: [{ items: [fold] }] }),
+    page({ collapsible: navRail, sidebarCollapsed: true }, { foot: [fold] }),
+    page({ collapsible: navRail, sidebarCollapsed: true }, { list: "Zeilen" }),
+    page({ collapsible: navRail, sidebarCollapsed: true }, { switcher: "Werkstatt" }),
+    page({ collapsible: navRail, sidebarCollapsed: true }, { primary: { label: "Neu" } }),
+    page({ collapsible: navRail, sidebarCollapsed: true }, { actions: [{ label: "Suchen", icon: "search" }, { label: "Hilfe" }] }),
+    page({ collapsible: navRail, sidebarCollapsed: true }, { search: { label: "Suchen", value: "", onInput: () => {} } }),
+  ];
+  for (const plain of plains) {
+    expect(plain).not.toMatch(/data-collapsible|data-collapsed/);
+    expect(plain).toContain('aria-label="Breite der Seitenleiste"');
+    expect(plain).toMatch(/aria-valuemin="200"/);
+    expect(plain).not.toContain("data-min");
+  }
+  // with a symbol the fold stands in the rail as the button of a menu
+  const folds = page({ collapsible: navRail }, { groups: [{ items: [{ ...fold, icon: "archive" }] }] });
+  expect(folds).toMatch(/data-collapsible=""/);
+  expect(folds).toContain("k2-nav-rail");
+  // an entry names itself in a title from the server on; a sidebar that cannot narrow keeps its markup as it was
+  const place = { groups: [{ items: [{ label: "Eingang", icon: "inbox", href: "#e" }] }] };
+  expect(page({ collapsible: navRail }, place)).toContain('title="Eingang"');
+  expect(page({}, place)).not.toMatch(/<a [^>]*class="k2-ni"[^>]*title=/);
+  expect(page({}, { groups: [{ items: [{ ...fold, icon: "archive" }] }] })).not.toContain("k2-nav-rail");
+});
+
+// An island renders its Workspace again in the browser, without the provider: the page carries the state as a mark.
+test("WorkspaceLayout writes the page's sidebar state as a hidden mark for the Workspaces islands render", async () => {
+  const { WorkspaceLayout } = await import("./layout");
+  const mark = (sidebarCollapsed?: boolean) => renderToString(() => createComponent(WorkspaceLayout, { sidebarCollapsed, children: "" }));
+  expect(mark(true)).toMatch(/<span hidden[^>]*data-k2-workspace-layout[^>]*data-sidebar-collapsed=""/);
+  expect(mark(false)).toContain("data-k2-workspace-layout");
+  expect(mark(false)).not.toContain("data-sidebar-collapsed");
 });
 
 test("Failed writes out the button a `Button` with its icon and words draws, so a change to Button reaches it", async () => {
