@@ -184,7 +184,9 @@ describe("the runs list on v2", () => {
         await requested;
         expect(await original!.evaluate((element) => element.isConnected)).toBe(true);
         expect(await pager.isVisible()).toBe(true);
-        expect(await tab.getByText("Next", { exact: true }).getAttribute("aria-disabled")).toBe("true");
+        expect(
+          await tab.getByText("Next", { exact: true }).evaluate((element) => element.closest("a, button")?.getAttribute("aria-disabled")),
+        ).toBe("true");
         await tab.waitForFunction(() => !window.document.querySelector('[aria-busy="true"]'));
       } finally {
         await context.close();
