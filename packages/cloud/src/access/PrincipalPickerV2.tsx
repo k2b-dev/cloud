@@ -108,7 +108,17 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
           icon={props.single && props.value.length > 0 ? "pencil" : "plus"}
           open={open()}
           onOpenChange={setOpen}
-          content={<Lookup label={props.label} value={keys()} onChange={pick} load={load} known={props.value.map(pickedItem)} limit={10} />}
+          content={
+            <Lookup
+              label={props.label}
+              single={props.single}
+              value={keys()}
+              onChange={pick}
+              load={load}
+              known={props.value.map(pickedItem)}
+              limit={10}
+            />
+          }
         >
           {props.single ? (props.value.length > 0 ? t().change : props.label) : t().add}
         </Popover>

@@ -930,3 +930,42 @@ for (const area of ["budget", "model"] as const)
     if (area === "budget") expect(body).toContain('"limit":10');
     expect(errors).toEqual([]);
   });
+
+test("the person picker is a single choice: moving or extending the highlight adds nobody, Enter adds the highlighted one", async () => {
+  const person = (id: string, uid: string, displayName: string) => ({
+    kind: "user",
+    user: { id, uid, displayName, mail: `${uid}@example.org`, avatarHash: null },
+  });
+  await page.route("**/api/accounts/entities?**", (route) =>
+    json(route, {
+      items: [
+        person("77777777-7777-4777-8777-777777777772", "ada", "Ada Renz"),
+        person("77777777-7777-4777-8777-777777777773", "adam", "Adam Berg"),
+      ],
+    }),
+  );
+  await goto("sec=budgets&rule=claude");
+  await button("Add person or group").last().click();
+  const search = page.getByRole("searchbox", { name: "Search Add person or group", exact: true });
+  await search.fill("Ad");
+  await page.getByRole("option", { name: /Adam Berg/ }).waitFor();
+  const list = page.getByRole("listbox", { name: "Add person or group" });
+  expect(await list.getAttribute("aria-multiselectable")).not.toBe("true");
+  // no box to tick before a value: one value is chosen, not several
+  expect(await list.locator(".k2-check").count()).toBe(0);
+  await search.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.keyboard.press("Shift+ArrowUp");
+  // the search stays open and the rule holds only its group: nothing was added by moving
+  expect(await search.isVisible()).toBe(true);
+  expect(await main().getByText("Ada Renz", { exact: true }).count()).toBe(0);
+  expect(await main().getByText("Adam Berg", { exact: true }).count()).toBe(0);
+  const highlighted = await page.evaluate(() => document.activeElement?.textContent ?? "");
+  await page.keyboard.press("Enter");
+  await search.waitFor({ state: "hidden" });
+  const added = highlighted.includes("Adam Berg") ? "Adam Berg" : "Ada Renz";
+  await main().getByText(added, { exact: true }).first().waitFor();
+  expect(await main().getByText(added === "Ada Renz" ? "Adam Berg" : "Ada Renz", { exact: true }).count()).toBe(0);
+  expect(errors).toEqual([]);
+});
