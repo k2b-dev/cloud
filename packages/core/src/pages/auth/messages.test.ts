@@ -14,6 +14,23 @@ const reasons = [
   "sync_unavailable",
 ];
 
+test("German visitor prose keeps E-Mail-Adresse together while form labels keep their established names", () => {
+  const t = authMessages.resolve(["de"]).t;
+  for (const sentence of [
+    t.selfRegistrationEmailDescription,
+    t.existingEmailDescription,
+    t.selfRegistrationHint,
+    t.organizationEmailDescription,
+    t.resetRequestDescription,
+  ]) {
+    expect(sentence).toContain("E-\u2060Mail-\u2060Adresse");
+    expect(sentence).not.toContain("E-Mail-Adresse");
+  }
+  expect(t.emailAddress).toBe("E-Mail-Adresse");
+  expect(t.emailOrUsername).toBe("E-Mail oder Kürzel");
+  expect(t.usernameOrEmail).toBe("Benutzername oder E-Mail-Adresse");
+});
+
 test("every reason a FreeIPA sign-in fails for has its words in English and German", () => {
   for (const locale of ["en", "de"] as const) {
     const t = authMessages.resolve([locale]).t;

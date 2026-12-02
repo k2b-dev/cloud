@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { launchBrowser } from "../../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../ui/test/browser";
 import { authMessages } from "./messages";
 
 // Setting a password on the sign-in page signs this browser in and ends every other sign-in.
@@ -19,7 +19,13 @@ const continueUrl = `${origin}/auth/continue?redirectTo=%2Ffiles%3Ffolder%3D1`;
 const query = (form: Form) =>
   form === "reset" ? "?token=fixture-token&redirectTo=%2Ffiles%3Ffolder%3D1" : "?redirectTo=%2Ffiles%3Ffolder%3D1";
 const pathOf = (form: Form) =>
-  form === "login" ? "/auth/login-form" : form === "new-password" ? "/auth/new-password" : "/auth/password-reset";
+  form === "consent"
+    ? "/auth/consent"
+    : form === "login"
+      ? "/auth/login-form"
+      : form === "new-password"
+        ? "/auth/new-password"
+        : "/auth/password-reset";
 /** The form's address at the retry: the used token is gone, the destination stays. */
 const retryPath = (form: Form) => `${pathOf(form)}?redirectTo=%2Ffiles%3Ffolder%3D1&signOutOthers=retry`;
 
@@ -80,7 +86,7 @@ const phone: View = { width: 390, height: 844, touch: true };
 // The WCAG reflow width.
 const narrowPhone: View = { width: 320, height: 640, touch: true };
 
-type Form = "new-password" | "reset" | "login";
+type Form = "new-password" | "reset" | "login" | "consent";
 /** `hold` keeps the answer back until the test releases it. */
 type Answer = { status: number; json?: unknown; hold?: Promise<void> };
 type Api = { change: Answer[]; signOutOthers: Answer[]; calls: string[] };
@@ -104,7 +110,13 @@ const open = async (form: Form, view: View, lang: "en" | "de", api: Api, path = 
   await tab.route(`${origin}/**`, async (route) => {
     const { pathname } = new URL(route.request().url());
     const method = route.request().method();
-    if (method === "GET" && (pathname === "/auth/new-password" || pathname === "/auth/password-reset" || pathname === "/auth/login-form"))
+    if (
+      method === "GET" &&
+      (pathname === "/auth/new-password" ||
+        pathname === "/auth/password-reset" ||
+        pathname === "/auth/login-form" ||
+        pathname === "/auth/consent")
+    )
       return route.fulfill({ contentType: "text/html; charset=utf-8", body: page(lang) });
     if (method === "GET" && (pathname === "/auth/continue" || pathname === "/auth/login"))
       return route.fulfill({ contentType: "text/html; charset=utf-8", body: "<!doctype html><title>next</title>" });
@@ -114,7 +126,8 @@ const open = async (form: Form, view: View, lang: "en" | "de", api: Api, path = 
       method === "POST" &&
       (pathname === "/api/auth/change-expired-password" ||
         pathname === "/api/auth/password-reset/complete" ||
-        pathname === "/api/auth/login")
+        pathname === "/api/auth/login" ||
+        pathname === "/api/auth/legal-consent")
         ? { name: "change", answers: api.change }
         : method === "POST" && pathname === "/api/me/sign-ins/sign-out-others"
           ? { name: "sign-out-others", answers: api.signOutOthers }
@@ -326,4 +339,28 @@ describe("setting a password on the sign-in page", () => {
       await context.close();
     }
   }, 30_000);
+});
+
+test("successful consent stays busy until the next document replaces it", async () => {
+  const api: Api = { change: [{ status: 204 }], signOutOthers: [], calls: [] };
+  const { context, tab } = await open("consent", desktop, "en", api);
+  try {
+    // A no-content destination keeps this document present after its navigation has started.
+    await tab.route(`${origin}/files?folder=1`, (route) => route.fulfill({ status: 204 }));
+    await tab.getByRole("checkbox").check();
+    const continued = tab.waitForResponse(`${origin}/files?folder=1`);
+    await tab.getByRole("button", { name: authMessages.resolve(["en"]).t.consentContinue }).click({ noWaitAfter: true });
+    await continued;
+    await settled(tab);
+    const submit = tab.locator('button[type="submit"]');
+    expect(await submit.getAttribute("aria-busy")).toBe("true");
+    expect(await tab.getByRole("checkbox").isDisabled()).toBe(true);
+    await tab.getByRole("link", { name: authMessages.resolve(["en"]).t.consentCancel }).click({ noWaitAfter: true });
+    await tab.locator("form").evaluate((form: HTMLFormElement) => form.requestSubmit());
+    await settled(tab);
+    expect(api.calls).toEqual(["change"]);
+    expect(await submit.getAttribute("aria-busy")).toBe("true");
+  } finally {
+    await context.close();
+  }
 });

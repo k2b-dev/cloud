@@ -1,6 +1,7 @@
 import { apiClient } from "@k2b/cloud/clients/core";
 import { isModelsOnlyApiKey, type ServiceAccountCredential } from "@k2b/cloud/contracts";
 import { dates } from "@k2b/stdlib";
+import { mutation } from "@k2b/stdlib/solid";
 import {
   Button,
   Chip,
@@ -88,7 +89,7 @@ export const useApiKeys = (props: {
   // the day a key chosen "until a day" works through, as a date key
   const [expiryDay, setExpiryDay] = createSignal("");
   const [tried, setTried] = createSignal(false);
-  const [busy, setBusy] = createSignal(false);
+  const busy = () => createMutation.loading();
   const [error, setError] = createSignal<string | null>(null);
   const [created, setCreated] = createSignal<{ token: string; baseUrl: string | null } | null>(null);
   const [revoking, setRevoking] = createSignal<string | null>(null);
@@ -112,39 +113,43 @@ export const useApiKeys = (props: {
     setCreated(null);
   };
 
-  const create = async () => {
-    setTried(true);
-    const trimmed = name().trim();
-    const expiresAt = expiryInstant(expiry(), expiryDay(), props.timeZone);
-    if (busy() || !trimmed || expiresAt === undefined) return;
-    const draft: ApiKeyDraft = { name: trimmed, expiresAt, ...(modelsAvailable ? { access: access() } : {}) };
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await apiClient.me["api-keys"].$post({ json: draft });
-      await throwIfSignInNeeded(res.clone());
-      const data = await res.json();
-      if (!res.ok) throw new Error(t().apiKeyCreateFailed);
-      const result = data as { credential: ServiceAccountCredential; token: string };
-      setKeys([result.credential, ...keys()]);
-      setCreated({ token: result.token, baseUrl: isModelsOnlyApiKey(result.credential) ? props.openAiBaseUrl : null });
-    } catch (cause) {
-      if (cause instanceof SignInNeededError && cause.code === "REAUTHENTICATE") {
-        setOpen(false);
-        return confirmIdentity(
-          t().apiKeyReauthenticate,
-          CREATE_INTENT,
-          { title: t().confirmIdentity, confirm: t().confirmIdentity },
-          draft,
+  const createMutation = mutation.create({
+    onBefore: () => ({ intent: { name: name(), expiry: expiry(), expiryDay: expiryDay(), access: access(), keys: keys() } }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      setTried(true);
+      const trimmed = intent.name.trim();
+      const expiresAt = expiryInstant(intent.expiry, intent.expiryDay, props.timeZone);
+      if (!trimmed || expiresAt === undefined) return;
+      const draft: ApiKeyDraft = { name: trimmed, expiresAt, ...(modelsAvailable ? { access: intent.access } : {}) };
+
+      setError(null);
+      try {
+        const res = await apiClient.me["api-keys"].$post({ json: draft }, { init: { signal: abortSignal } });
+        await throwIfSignInNeeded(res.clone());
+        const data = await res.json();
+        if (!res.ok) throw new Error(t().apiKeyCreateFailed);
+        const result = data as { credential: ServiceAccountCredential; token: string };
+        setKeys([result.credential, ...intent.keys]);
+        setCreated({ token: result.token, baseUrl: isModelsOnlyApiKey(result.credential) ? props.openAiBaseUrl : null });
+      } catch (cause) {
+        if (abortSignal.aborted) throw cause;
+        if (cause instanceof SignInNeededError && cause.code === "REAUTHENTICATE") {
+          setOpen(false);
+          return confirmIdentity(
+            t().apiKeyReauthenticate,
+            CREATE_INTENT,
+            { title: t().confirmIdentity, confirm: t().confirmIdentity },
+            draft,
+          );
+        }
+        setError(
+          cause instanceof SignInNeededError ? t().browserSignInRequired : cause instanceof Error ? cause.message : t().apiKeyCreateFailed,
         );
+        throw cause;
       }
-      setError(
-        cause instanceof SignInNeededError ? t().browserSignInRequired : cause instanceof Error ? cause.message : t().apiKeyCreateFailed,
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
+    },
+  });
+  const create = async () => createMutation.mutate();
 
   // Back from "Confirm identity": continue where the person started, with what they entered.
   onMount(() => {
@@ -239,7 +244,7 @@ export const useApiKeys = (props: {
                 <Button disabled={busy()} onClick={() => setOpen(false)}>
                   {t().cancel}
                 </Button>
-                <Button variant="primary" icon="plus" busy={busy()} onClick={() => void create()}>
+                <Button variant="primary" icon="plus" mutation={createMutation} failed={false} action={() => void create()}>
                   {t().createKey}
                 </Button>
               </>

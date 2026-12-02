@@ -1,6 +1,7 @@
 import { formatAppKey, generateAppKeyPair } from "@k2b/cloud/app-key";
 import { coreClient } from "@k2b/cloud/clients/core";
 import { copyToClipboard, downloadFileFromContent } from "@k2b/stdlib/browser";
+import { mutation } from "@k2b/stdlib/solid";
 import { CodeDisplay } from "@k2b/ui";
 import { Button, Choice, Dialog, Facts, Field, Input, Notice, Text, useToast } from "@k2b/ui/v2";
 import { createSignal, Match, Show, Switch } from "solid-js";
@@ -67,30 +68,39 @@ export const CreateKeyDialog = (props: {
     `${props.locale.startsWith("de") ? "produktion" : "production"}-${new Date().toISOString().slice(0, 7)}`,
   );
   const [problem, setProblem] = createSignal<"failed" | "unclear" | "limit" | null>(null);
-  const [busy, setBusy] = createSignal(false);
+  const busy = () => registerMutation.loading();
   let pair: { seed: string; publicKey: string } | null = null;
-  const register = async () => {
-    if (busy()) return;
-    setBusy(true);
-    setProblem(null);
-    try {
-      pair ??= await generateAppKeyPair();
-      const response = await api[":appId"].keys
-        .$post({ param: { appId: props.app.id }, json: { publicKey: pair.publicKey, ...(name().trim() ? { name: name().trim() } : {}) } })
-        .catch(() => null);
-      if (!response) return setProblem("unclear");
-      if (response.status === 409) return setProblem("limit");
-      if (!response.ok) return setProblem("failed");
-      const body = (await response.json()) as { keyId: string; installationId: string; fingerprint: string };
-      const privateKey = formatAppKey({ installationId: body.installationId, appId: props.app.id, keyId: body.keyId, seed: pair.seed });
-      pair = null;
-      props.onCreated({ name: name().trim() || "App key", privateKey, fingerprint: body.fingerprint });
-    } catch {
-      setProblem("failed");
-    } finally {
-      setBusy(false);
-    }
-  };
+  const registerMutation = mutation.create({
+    onBefore: () => ({ intent: { name: name() } }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      setProblem(null);
+      try {
+        pair ??= await generateAppKeyPair();
+        const response = await api[":appId"].keys
+          .$post(
+            {
+              param: { appId: props.app.id },
+              json: { publicKey: pair.publicKey, ...(intent.name.trim() ? { name: intent.name.trim() } : {}) },
+            },
+            { init: { signal: abortSignal } },
+          )
+          .catch(() => null);
+        if (!response || !response.ok) {
+          setProblem(!response ? "unclear" : response.status === 409 ? "limit" : "failed");
+          throw new Error("App key registration failed");
+        }
+        const body = (await response.json()) as { keyId: string; installationId: string; fingerprint: string };
+        const privateKey = formatAppKey({ installationId: body.installationId, appId: props.app.id, keyId: body.keyId, seed: pair.seed });
+        pair = null;
+        props.onCreated({ name: intent.name.trim() || "App key", privateKey, fingerprint: body.fingerprint });
+      } catch (cause) {
+        if (abortSignal.aborted) throw cause;
+        setProblem((current) => current ?? "failed");
+        throw cause;
+      }
+    },
+  });
+  const register = async () => registerMutation.mutate();
   return (
     <Dialog
       title={t().create}
@@ -108,8 +118,9 @@ export const CreateKeyDialog = (props: {
             <Button
               variant="primary"
               icon={problem() === "unclear" ? "search" : problem() ? "refresh" : "key"}
-              busy={busy()}
-              onClick={() => void register()}
+              mutation={registerMutation}
+              failed={false}
+              action={() => void register()}
             >
               {problem() === "unclear" ? t().check : problem() ? t().retry : t().createAction}
             </Button>
@@ -216,7 +227,7 @@ export const TokenDialog = (props: { app: App; t: KeysMessages; open: boolean; o
   const [name, setName] = createSignal("");
   const [expiresAt, setExpiresAt] = createSignal("");
   const [created, setCreated] = createSignal<string | null>(null);
-  const [busy, setBusy] = createSignal(false);
+  const busy = () => createMutation.loading();
   const [error, setError] = createSignal<string | null>(null);
   const close = () => {
     setName("");
@@ -225,25 +236,36 @@ export const TokenDialog = (props: { app: App; t: KeysMessages; open: boolean; o
     setError(null);
     props.onClose();
   };
-  const create = async () => {
-    if (busy() || !name().trim()) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const response = await workloads[":appId"].credentials.$post({
-        param: { appId: props.app.id },
-        json: { name: name().trim(), scopes: ["identity:invoke"], ...(expiresAt().trim() ? { expiresAt: expiresAt().trim() } : {}) },
-      });
-      const result = (await response.json().catch(() => ({}))) as { token?: string; message?: string };
-      if (!response.ok || !result.token) return setError(result.message ?? t().tokenFailed);
-      setCreated(result.token);
-      props.onChanged();
-    } catch {
-      setError(t().tokenFailed);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const createMutation = mutation.create({
+    onBefore: () => ({ intent: { name: name(), expiresAt: expiresAt() } }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      if (!intent.name.trim()) return;
+
+      setError(null);
+      try {
+        const response = await workloads[":appId"].credentials.$post(
+          {
+            param: { appId: props.app.id },
+            json: {
+              name: intent.name.trim(),
+              scopes: ["identity:invoke"],
+              ...(intent.expiresAt.trim() ? { expiresAt: intent.expiresAt.trim() } : {}),
+            },
+          },
+          { init: { signal: abortSignal } },
+        );
+        const result = (await response.json().catch(() => ({}))) as { token?: string; message?: string };
+        if (!response.ok || !result.token) throw new Error(result.message ?? t().tokenFailed);
+        setCreated(result.token);
+        props.onChanged();
+      } catch (cause) {
+        if (abortSignal.aborted) throw cause;
+        setError(cause instanceof Error ? cause.message : t().tokenFailed);
+        throw cause;
+      }
+    },
+  });
+  const create = async () => createMutation.mutate();
   return (
     <Dialog
       title={created() ? t().tokenOnce : t().tokenCreate}
@@ -260,7 +282,7 @@ export const TokenDialog = (props: { app: App; t: KeysMessages; open: boolean; o
               <Button disabled={busy()} onClick={close}>
                 {t().cancel}
               </Button>
-              <Button variant="primary" busy={busy()} disabled={!name().trim()} onClick={() => void create()}>
+              <Button variant="primary" disabled={!name().trim()} mutation={createMutation} failed={false} action={() => void create()}>
                 {t().tokenCreate}
               </Button>
             </>

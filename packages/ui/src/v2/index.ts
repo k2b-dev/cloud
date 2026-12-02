@@ -22,10 +22,13 @@ export { announce } from "./announce";
 export { type AttachOptions, attachWorkspace, attachWorkspaces, toggleWorkspaceSidebar } from "./attach";
 // The grip of a column a screen draws itself (a side panel in a Canvas): the seams' drag and keys, values in px.
 export { type GripOptions, useGrip } from "./behavior/resize";
+export type { VirtualOptions, VirtualPaging } from "./behavior/virtual";
 // An overview of tiles that the person arranges (the start page's widgets); a module of its own, so a page without a
 // board loads none of its drag and drop.
 export { Board, type BoardArrange, type BoardProps, type BoardSize, BoardSizes, type BoardTile } from "./board";
 export { Button, type ButtonMutation, type ButtonProps } from "./button";
+// Layer 1: the primitives.
+export { Canvas, type CanvasProps } from "./canvas";
 // Layer 2: components made of the primitives.
 export {
   type ActivityEntry,
@@ -139,14 +142,11 @@ export { FilterBar, type FilterBarProps, type FilterBarViews, ListOrder, type Li
 export { HeadSearch } from "./head-search";
 // A year of days as a picture: what happened per day, in tones of one colour.
 export { Heat, type HeatDay, type HeatProps } from "./heat";
-// Layer 1: the primitives.
 export {
   Band,
   type BandProps,
   Bar,
   type BarProps,
-  Canvas,
-  type CanvasProps,
   type CellProps,
   Cells,
   Pane,
@@ -234,4 +234,5 @@ export { type ShowToast, type ToastOptions, useToast } from "./toast";
 export { fontWeights, gripTolerance, hairline, heights, radii, type TypeRole, textEdge, typeRoles } from "./tokens";
 export type { Action, OnNavigate, Person, State, Status, TwoActions, Width } from "./types";
 export { UnsavedBar, type UnsavedBarProps, type UnsavedChanges } from "./unsaved-bar";
+export { VirtualList, type VirtualListProps } from "./virtual-list";
 export { readWidthCookie, type WidthPersistence } from "./width-cookie";

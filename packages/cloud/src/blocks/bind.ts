@@ -63,6 +63,7 @@ export function bindView(view: unknown, data: unknown, options: { maxBytes?: num
     if (node.kind === "Section") return { ...node, children: node.children.map((child) => bind(child, depth + 1)) };
     if (node.kind === "Table") return { ...node, rows: list(node.rows, BLOCK_LIMITS.rows) };
     if (node.kind === "Cards") return { ...node, items: list(node.items, BLOCK_LIMITS.rows) };
+    if (node.kind === "List") return { ...node, items: list(node.items, BLOCK_LIMITS.rows) };
     if (node.kind === "Explorer") return { ...node, rows: list(node.rows, BLOCK_LIMITS.chartMarks) };
     if (node.kind === "Choice") return { ...node, options: list(node.options, BLOCK_LIMITS.rows) };
     if (node.kind === "Stats") return { ...node, items: list(node.items, BLOCK_LIMITS.stats) };

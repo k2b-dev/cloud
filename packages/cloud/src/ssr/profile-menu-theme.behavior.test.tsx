@@ -42,7 +42,7 @@ const installPopoverStub = () => {
 const choices = [
   ["Hell", "Dunkel", "ti ti-sun-high"],
   ["Dunkel", "Automatisch", "ti ti-moon"],
-  ["Automatisch", "Hell", "ti ti-device-laptop"],
+  ["Automatisch", "Hell", "ti ti-device-desktop"],
 ] as const;
 
 test("the profile appearance row cycles in place, keeps the menu open and keeps focus", async () => {

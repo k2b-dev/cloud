@@ -1155,7 +1155,7 @@ input, and resolves that claim once the outcome is known:
 | Situation | Result |
 | --- | --- |
 | First call | Forwarded once; a definitive success is stored |
-| Retry of a stored success | The stored status and body are replayed without forwarding |
+| Retry of a stored success | The stored status and body are replayed without forwarding, its view for the [level](/en/docs/platform/capability-views#view-levels) of the caller who retries |
 | Same key, different input | `409 IDEMPOTENCY_CONFLICT` |
 | A concurrent attempt is still running | `409 IDEMPOTENCY_IN_PROGRESS` |
 | An earlier attempt lost its answer | `409 IDEMPOTENCY_UNCERTAIN` |
