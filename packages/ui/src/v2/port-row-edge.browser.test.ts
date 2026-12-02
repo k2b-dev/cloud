@@ -82,6 +82,9 @@ for (const width of [1440, 1024, 390])
 for (const width of [1440, 1024, 390])
   test(`at ${width} Facts, an Empty, an inset Notice and a Section in ported markup start at the port's column`, async () => {
     await withPage(width, false, async (page) => {
+      await page.getByRole("button", { name: "Scopes", exact: true }).click();
+      await page.locator(".k2-group-body .k2-notice").waitFor();
+      await settled(page);
       const found = await page.evaluate(() => {
         const col = document.querySelector<HTMLElement>('[data-probe="col"]')!;
         const own = document.querySelector<HTMLElement>('[data-probe="own"]')!;
@@ -103,6 +106,12 @@ for (const width of [1440, 1024, 390])
           sectionFacts: left(col, ":scope > .k2-sec .k2-facts dt"),
           // at the root of a port, and in a v2 List
           own: left(own, ":scope > .k2-state > .k2-sign"),
+          // in a folded Group of the Section: on the Group's own text edge inside its frame
+          group: [".k2-row-lead", ".k2-facts dt", ".k2-state > .k2-sign", ".k2-notice"].map((selector) => {
+            const frame = col.querySelector<HTMLElement>(".k2-group")!;
+            const part = frame.querySelector(`.k2-group-body ${selector}`)!.getBoundingClientRect();
+            return Math.round(part.left - frame.getBoundingClientRect().left - frame.clientLeft);
+          }),
           list: left(col, ".k2-list .k2-facts dt"),
         };
       });
@@ -117,6 +126,7 @@ for (const width of [1440, 1024, 390])
         row: 0,
         sectionFacts: 0,
         own: 0,
+        group: Array(4).fill(width < 768 ? 12 : 16),
         list: width < 768 ? 16 : 20,
       });
       // a dialog opened from that Section keeps the edge of a dialog

@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { Button, Canvas, Dialog, Empty, Facts, List, Notice, Pane, Row, Section, Workspace } from "../src/v2";
+import { Button, Canvas, Dialog, Empty, Facts, Group, List, Notice, Pane, Row, Section, Workspace } from "../src/v2";
 
 // A screen ported from its mockup (spaces-v2-mockup v7, settings "Workflow"): its own markup in a Canvas, marked
 // `data-port`, places v2 Rows, Facts, an Empty, an inset Notice and a Section in its value column. There they start at
@@ -50,6 +50,14 @@ render(
               >
                 <Row icon="key" lines={["Build server"]} />
                 <Facts items={[{ label: "Last used", value: "today" }]} />
+                <Group title="Scopes" folded>
+                  <Row icon="key" lines={["Read"]} />
+                  <Facts items={[{ label: "Scope", value: "Spaces" }]} />
+                  <Empty icon="key" text="No more scopes." />
+                  <Notice inset tone="note">
+                    Scopes inherit.
+                  </Notice>
+                </Group>
                 <Dialog
                   title="New key"
                   open={dialog()}
