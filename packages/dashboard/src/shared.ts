@@ -278,7 +278,7 @@ const SIZE_RANK: Record<DashboardWidgetSize, number> = { large: 0, medium: 1, sm
  */
 export const defaultDashboardBoard = (catalog: readonly DashboardCatalogWidget[]): DashboardBoardEntry[] => {
   const taken = new Set<string>();
-  return catalog
+  return inDeclaredOrder(catalog)
     .filter((widget) => widget.suggest)
     .map((widget, index) => ({ widget, index }))
     .sort((a, b) => SIZE_RANK[a.widget.defaultSize] - SIZE_RANK[b.widget.defaultSize] || a.index - b.index)
@@ -355,14 +355,23 @@ export const isEmptyLegacyDashboardLayout = (legacy: LegacyDashboardLayout): boo
 /**
  * The zone and width each built-in widget recommended before widgets had sizes, to convert a board saved then. A widget
  * that became a capability Query declares none any more, so they stand here, once for all of them; this list only ever
- * shrinks, when those boards are converted everywhere.
+ * shrinks, when those boards are converted everywhere. Its order is the order of one app's widgets: the catalog lists
+ * an app's Queries by name.
  */
 export const LEGACY_WIDGET_PRESENTATION: Readonly<Record<string, DashboardWidgetPresentation>> = {
-  "gateway-ops/errors": { defaultZone: "context" },
   "gateway-ops/health": { defaultZone: "context" },
+  "gateway-ops/errors": { defaultZone: "context" },
   "notebooks/recent": { defaultSpan: "wide" },
   "spaces/today": { defaultZone: "focus", defaultSpan: "wide" },
   "weather/current": { defaultZone: "context" },
+};
+const legacyRank = new Map(Object.keys(LEGACY_WIDGET_PRESENTATION).map((key, index) => [key, index]));
+/** The catalog with each app's widgets in the order the app declared them before they moved. */
+const inDeclaredOrder = <T extends { key: string }>(catalog: readonly T[]): T[] => {
+  const appOf = ({ key }: T) => key.slice(0, key.indexOf("/"));
+  const apps = [...new Set(catalog.map(appOf))];
+  const rank = ({ key }: T) => legacyRank.get(key) ?? legacyRank.size;
+  return [...catalog].sort((a, b) => apps.indexOf(appOf(a)) - apps.indexOf(appOf(b)) || rank(a) - rank(b));
 };
 const ZONE_RANK = { focus: 0, overview: 1, context: 2 } as const;
 /** The old board put at most this many widgets in the focus zone because their app recommended it. */
@@ -385,7 +394,9 @@ export const migrateLegacyDashboardLayout = (
   visible: ReadonlySet<string>,
 ): DashboardBoardEntry[] | null => {
   if (isEmptyLegacyDashboardLayout(legacy)) return null;
-  const recommended = new Map(declared.map((widget) => [widget.key, widget.presentation ?? LEGACY_WIDGET_PRESENTATION[widget.key]]));
+  const recommended = new Map(
+    inDeclaredOrder(declared).map((widget) => [widget.key, widget.presentation ?? LEGACY_WIDGET_PRESENTATION[widget.key]]),
+  );
   const overrides = new Map(legacy.widgets.map((entry) => [entry.key, entry]));
   const hidden = new Set(legacy.hiddenWidgets);
   const keys = [...new Set([...legacy.order, ...recommended.keys(), ...overrides.keys()])].filter(
