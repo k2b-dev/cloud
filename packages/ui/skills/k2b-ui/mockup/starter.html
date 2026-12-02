@@ -4,6 +4,8 @@
   plex.css and tabler.css, no component).
   Copy this file, keep its frame and its numbers, replace the content with your screen.
   - Pin the @k2b/ui version your app uses in the three <link>s (or point them at node_modules/@k2b/ui/dist/).
+  - SSR fills the initial table/list/record; no first-paint loading screen. #loading and #loading-detail represent
+    an explicit later reload, marked data-v2-load="later"; quiet refetches keep content visible instead.
   - States: open the file with #empty, #loading, #failed, #worst or #detail (the open detail on the phone);
     combine them as #worst-detail: data-state="worst detail", selectors match each token with ~=.
     `shoot.mjs` loads each state fresh and takes every width. Each state is one fixture in the script at the end,
@@ -246,7 +248,7 @@
     .state { display: none; padding: 56px var(--k2-edge) 64px; text-align: center; color: var(--k2-text-2); }
     .state .ti { font-size: 24px; color: var(--k2-n400); }
     .state p { margin-top: 8px; }
-    /* A whole-pane loading skeleton holds the real layout, hidden and inert, under blank measured shapes. */
+    /* A later explicit reload holds the real layout, hidden and inert, under blank measured shapes. Never first paint. */
     .list, .detail { position: relative; }
     [data-loading-held] { visibility: hidden !important; }
     .loading-shape { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }

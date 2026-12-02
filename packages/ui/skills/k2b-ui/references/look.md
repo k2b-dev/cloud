@@ -271,14 +271,23 @@ can hide it. Do not use `yours` to imitate selection.
 
 The server fills every initial table, list and record. No client-side first
 load and no loading state on first paint; the island starts from that snapshot.
-Every later load (filter change, next page, refetch, opening a detail inside
-an island, retry) shows placeholders in the exact shape of its result: the
-same row count, row heights, columns, lead slots and reserved bands. When the
-data arrives, nothing moves. Reserve the result's space before starting it;
-if its shape is unknown, name that gap rather than guess a smaller skeleton.
+For later loads, choose from the request's purpose:
 
-Draw the shape that will arrive, with no visible real labels, numbers,
-buttons, "N of M · Load more", or group heads in the loading list/detail.
+- A quiet refetch after one's own save, a timer or a live invalidation keeps
+  the content visible. Do not cover it with placeholders.
+- When the displayed result no longer matches the request (filter, source
+  or page change, retry, explicitly requested reload, opening a detail), show
+  placeholders in its exact shape: the same row count, row heights, columns,
+  lead slots and reserved bands. Reserve that space before starting it;
+  nothing moves on arrival. If the shape is unknown, name that gap instead
+  of guessing a smaller skeleton.
+- **Load more** keeps the loaded rows visible and appends placeholder rows
+  after them. Existing rows keep their position and size.
+- **Empty stays empty** while it loads again, including after a filter
+  change or explicit reload. Keep the empty result; never guess row placeholders.
+
+In a result area being replaced, draw the shape that will arrive, with no
+visible real labels, numbers, buttons, "N of M · Load more", or group heads.
 The app name, navigation and phone head may remain outside that data area;
 the loading announcement is for assistive technology only. Keep the space
 of bands and group heads that will arrive, as blank placeholders, so the
@@ -290,7 +299,8 @@ blank measured placeholders over its reserved layout.
 `Loading rows lines` supplies blank rows; `Table loading` keeps its column
 head (`loading={{ rows, lines }}`), and `Facts loading` keeps its labels.
 `Facts loading` and `Cells.Cell loading` hold existing values unseen, retaining
-wrapping; keep the previous values supplied while refetching.
+wrapping; keep previous values supplied when a replacement needs placeholders.
+For a quiet refetch leave these `loading` props off.
 `Loading lead="mark"` or `"avatar"` reserves the rows' lead; table
 placeholders have no per-cell lead shape prop. These primitives do not blank
 every label in a whole page. Name that gap if the entire data area must be
@@ -298,17 +308,23 @@ a skeleton; never claim their `loading` prop hides all headings or labels.
 `StatusRow loading` is a reserved busy indicator in chrome, not a result
 placeholder; it does not replace the shaped loading area.
 For `shoot.mjs`, mark list/detail bodies `data-v2="Pane"`; it warns on
-visible real text, buttons and `ListGroup`s there in a loading hash.
+visible real text, buttons and `ListGroup`s in replacement loading scenes.
 In Cloud, seed `query.create({ initial: { source, data }, ... })` or
 `query.createInfinite({ initial: { source, pages }, ... })` from SSR
 (`@k2b/stdlib/solid`). A matching source avoids a mount fetch; `refreshing()`
-retains previous data, while `loading()` means no snapshot. Drive later-load
-placeholders from both, plus `loadingMore()` for infinite queries; retained
-data describes the shape, not fresh results for a different source. Queries
-do not reserve UI space or know the next result's row count.
-Mark later loads `data-v2-load="later"` and rows, columns, leads and bands
+retains previous data, while `loading()` means no snapshot. `refreshing()`
+also covers source changes and explicit `refresh()` calls: it is not a
+placeholder decision. The screen tracks whether the request is quiet or
+replaces the displayed result; the query has no UI-purpose accessor.
+`loadingMore()` on infinite queries signals when to append placeholders
+after `pages()`, not replace those pages. Preserve an empty snapshot as empty;
+for infinite queries seed `initial.pages` with the empty first page, not `[]`
+(zero pages trigger a first-page fetch). Queries do not reserve UI space or
+predict row counts. Retained data is not fresh data for a different source.
+Mark replacement loads `data-v2-load="later"` and rows, columns, leads and bands
 as described in [mockups](mockups.md#2-build-a-mockup-that-ports). Compare
 loaded/loading states in one run: `shoot.mjs` warns above 1 px of drift.
+Load-more and empty-reload marks and checks are in the same mockup guide.
 
 ### 5. The open object has a tinted head
 

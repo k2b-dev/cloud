@@ -304,3 +304,51 @@ for (const [name, change, finding] of [
     expect(output).toContain(`later-load geometry: ${finding}`);
   }, 120_000);
 }
+
+// Keep probes outside the starter's Pane marks: its font-ready fitting blanks every Pane during a replacement load.
+const moreScene = (
+  change = "",
+) => `<section data-v2="List" data-v2-anchor="more-result" style="position:fixed;inset:100px 20px auto;background:var(--k2-surface)">
+  <div data-v2="Row" data-v2-row-key="one" style="height:40px">Erster Eintrag</div>
+  <div data-v2="Row" data-v2-row-key="two" style="height:40px">Zweiter Eintrag</div>
+</section><script>
+  const result = document.querySelector('[data-v2-anchor="more-result"]');
+  if (document.body.dataset.state.includes("loading")) {
+    result.dataset.v2Load = "more";
+    result.insertAdjacentHTML("beforeend", '<div data-v2="Row" data-v2-placeholder aria-hidden="true" style="height:40px;background:var(--k2-n100)"></div>');
+    ${change}
+  }
+</script>`;
+
+test("shoot allows appended placeholders without blanking or moving retained rows", async () => {
+  for (const states of ["default,loading-more", "loading-more,default"]) expect(await shoot("more-stable", moreScene(), states)).toBe("");
+}, 120_000);
+
+for (const [name, change, finding] of [
+  ["shifted", 'result.firstElementChild.style.transform = "translateY(3px)"', "row one y"],
+  ["resized", 'result.firstElementChild.style.height = "44px"', "row one height"],
+  ["replaced", 'result.querySelector("[data-v2-row-key]").remove()', "retained row keys"],
+  ["hidden", 'result.querySelector("[data-v2-row-key]").style.visibility = "hidden"', "retained row keys"],
+  ["prepended", 'result.prepend(result.querySelector("[data-v2-placeholder]"))', "placeholders must follow retained rows"],
+  [
+    "overlaid",
+    'result.querySelector("[data-v2-placeholder]").style.cssText += ";position:absolute;top:0;width:100%"',
+    "placeholder overlaps retained rows",
+  ],
+]) {
+  test(`shoot warns on load-more geometry: ${name}`, async () => {
+    expect(await shoot(`more-${name}`, moreScene(change), "default,loading-more")).toContain(`load-more geometry: ${finding}`);
+  }, 120_000);
+}
+
+test("shoot keeps an empty result empty during a later load", async () => {
+  const empty = `<section data-v2="List" data-v2-load="later" data-v2-result="empty" style="position:fixed;inset:100px 20px auto">
+    <p data-v2="Empty">Keine Einträge.</p>PLACEHOLDERS</section>`;
+  expect(await shoot("empty-reload", empty.replace("PLACEHOLDERS", ""), "loading-empty")).toBe("");
+  const guessed = await shoot(
+    "empty-guessed",
+    empty.replace("PLACEHOLDERS", '<div data-v2="Row" data-v2-placeholder style="height:40px;background:var(--k2-n100)"></div>'),
+    "loading-empty",
+  );
+  expect(guessed).toContain("empty reload: row placeholders in an empty result");
+}, 120_000);
