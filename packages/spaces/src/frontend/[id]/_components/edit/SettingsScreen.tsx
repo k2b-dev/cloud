@@ -202,7 +202,14 @@ export default function SettingsScreen(props: SettingsScreenProps) {
     calendar: () => (
       <CalendarSection spaceId={space().id} icalToken={space().icalToken} baseUrl={props.baseUrl} isAdmin={permission() === "admin"} />
     ),
-    wormholes: () => <WormholesSection spaceId={space().id} initialWormholes={current().wormholes} onDirtyChange={draftIn("wormholes")} />,
+    wormholes: () => (
+      <WormholesSection
+        spaceId={space().id}
+        initialWormholes={current().wormholes}
+        initialDestinations={current().wormholeDestinations}
+        onDirtyChange={draftIn("wormholes")}
+      />
+    ),
     github: () => <GitHubSection spaceId={space().id} configured={current().githubTokenConfigured} onSettingsChange={refresh} />,
     "api-keys": () => <ApiKeysSection spaceId={space().id} apiKeys={current().apiKeys} />,
     access: () => <PermissionsSection spaceId={space().id} spaceName={space().name} accessEntries={current().accessEntries} />,

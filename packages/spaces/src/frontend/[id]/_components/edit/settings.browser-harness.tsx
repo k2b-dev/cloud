@@ -28,6 +28,19 @@ const settings: SpaceSettingsContext = {
   accessEntries: [],
   apiKeys: [],
   wormholes: [],
+  wormholeDestinations:
+    document.documentElement.dataset.state === "deferred-destinations"
+      ? undefined
+      : document.documentElement.dataset.state === "wormholes"
+        ? [
+            {
+              spaceId: "Space2",
+              spaceName: "Support",
+              spaceColor: "#22c55e",
+              columns: [{ id: "Col002", spaceId: "Space2", name: "Open", color: null, rank: "1024", isDone: false }],
+            },
+          ]
+        : [],
   githubTokenConfigured: false,
   // what deleting takes away: the mockup's Space, and a Space of many years in the worst case
   deletion: worst ? { open: 12480, done: 98120, tags: 30, templates: 40 } : { open: 41, done: 318, tags: 12, templates: 2 },
