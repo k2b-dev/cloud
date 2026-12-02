@@ -480,7 +480,9 @@ link; this content rule deliberately uses only the row's link. A `Row`:
   colour, symbol, word): under the lines on the title's text edge; they
   wrap to more lines instead of being cut, on the phone too, and the row
   grows only when they are there.
-- `action` (one framed button at the end; under the text on the phone; its
+- `action` (one framed button; in two-line rows with a time or amount and
+  three-line rows it keeps its own column on the phone too, with marks
+  before it. Other phone rows put it under the text; its
   name is its words and then the row's title, "Ansehen Angebot Küche", so
   rows with the same deed are told apart: name nothing yourself; on the
   phone a finger hits 44 px of it, its look unchanged),
@@ -869,7 +871,7 @@ screens. Compact buttons keep 28 px.
   Bind `mutation.create()` from `@k2b/stdlib/solid`: `<Button mutation={save} action={() => save.mutate(vars)}>Speichern</Button>`.
   Pending/loading is busy; each new failure reports once in the page toaster (a detached region without Workspace).
   `failed="Nicht gespeichert"` sets the sentence, `failed={(error) => error.message}` shows the server's words; `failed={false}` leaves a fixable error at its place.
-  Rows may share one mutation: only the pressed button is busy and reports, and Retry repeats that row.
+  A row deed that runs on its own (delete, revoke) gets one mutation per row id (kept in a map by id); rows share one only when one call at a time is right (only the pressed button is busy and reports, a press on another row is dropped).
   A submit button binds the same mutation as the form onSubmit; retry uses action, else mutation.retry().
   Do not toast again in onError when a Button reports. A dialog's Cancel calls mutation.abort().
 - `Setting`: `label`, `name`, `hint`, `error`, `was` ("12 Std.": an unsaved
@@ -1475,8 +1477,9 @@ status row above it never move.
   group heads and their row counts during later loads. Reserved controls
   take no focus, and loading is announced once.
 - `Failed`: `text` (what could not be loaded and what stays as it is),
-  `onRetry`; the button says "Erneut versuchen". Only for data that failed
-  to load once, in its place. Never in a status row: a connection that
+  `onRetry`; the button says "Erneut versuchen". Only for data that never
+  loaded, in its place; beside content that stays, a `Notice` strip with a
+  retry ([failed loads](data.md#failed-loads)). Never in a status row: a connection that
   retries on its own says so in the `StatusRow` without a button, and
   something a person must fix is a `Notice` that names the deed.
 
