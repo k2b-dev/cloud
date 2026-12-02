@@ -1111,6 +1111,8 @@ export const Bar = (props: BarProps) => {
 // ── Band ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export type BandProps = {
+  /** The page's one main statement: 16 px above, 12 px below, shared with Figures. Other bands keep 12/12. */
+  hero?: boolean;
   /**
    * A tone only by meaning: a note, AI, "yours", wrong, waiting, or `app`: the tint of the app's colour (the page's
    * own with `Workspace accent`), for the one statement that belongs to it, such as a hero without a picture above it.
@@ -1129,6 +1131,7 @@ export const Band = (props: BandProps) => (
   <section
     class="k2-band"
     data-k2-part="Band"
+    data-hero={props.hero ? "" : undefined}
     data-tone={props.tone}
     aria-label={props.label}
     data-print-region={props.print ? "" : undefined}

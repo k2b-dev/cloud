@@ -5,8 +5,11 @@ export const HeadSizesFixture = () => (
     <Pane.Split>
       <Pane label="Work">
         <Figures value={18} label="Open invoices" meta="Four need a reply today" />
-        <Band>
+        <Band hero>
           <Text>Four invoices need your reply</Text>
+        </Band>
+        <Band>
+          <Text>A message keeps the ordinary band rhythm.</Text>
         </Band>
         <Section title="Due this week">
           <Text>Review the outstanding invoices.</Text>

@@ -38,7 +38,11 @@ for (const width of [1440, 390])
       });
       await settled(page);
       const found = await page.evaluate(() => ({
-        heroes: [...document.querySelectorAll(".k2-band,.k2-figures")].map((element) => {
+        ordinary: [...document.querySelectorAll(".k2-band:not([data-hero])")].map((element) => {
+          const style = getComputedStyle(element);
+          return [style.paddingTop, style.paddingBottom];
+        }),
+        heroes: [...document.querySelectorAll(".k2-band[data-hero],.k2-figures")].map((element) => {
           const style = getComputedStyle(element);
           return [style.paddingTop, style.paddingBottom];
         }),
@@ -52,6 +56,7 @@ for (const width of [1440, 390])
         ["16px", "12px"],
         ["16px", "12px"],
       ]);
+      expect(found.ordinary).toEqual([["12px", "12px"]]);
       for (const head of found.heads) {
         expect(head.min).toBe("52px");
         expect(head.type).toBe("13px/600");

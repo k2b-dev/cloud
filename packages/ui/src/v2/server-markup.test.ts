@@ -13,7 +13,7 @@ import type { ButtonMutation } from "./index";
 const root = mkdtempSync(resolve(tmpdir(), "k2-v2-server-markup-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
-const { Pane, Tiles, Workspace } = await import("./layout");
+const { Band, Pane, Tiles, Workspace } = await import("./layout");
 const { Check, Choice, Field, Input, Select } = await import("./controls");
 const { List, Row, Table, Text } = await import("./content");
 const { CodeFigure, Nav, Tabs } = await import("./components");
@@ -26,6 +26,13 @@ const { SectionLevel } = await import("./section-level");
 const { Reactions } = await import("./reactions");
 const { checkReactionMessages } = await import("./reaction-messages");
 const { Demo: FieldOverflowDemo, MarkedLabel, longLabel } = await import("../../test/v2-field-overflow.demo");
+
+test("only an explicit hero band opts into hero geometry on the server", () => {
+  const hero = renderToString(() => createComponent(Band, { hero: true, children: "Main statement" }));
+  const ordinary = renderToString(() => createComponent(Band, { children: "Message" }));
+  expect(hero).toContain("data-hero");
+  expect(ordinary).not.toContain("data-hero");
+});
 
 test("a real mutation result binds without a cast and renders loading on the server", async () => {
   const result = Promise.withResolvers<{ name: string }>();

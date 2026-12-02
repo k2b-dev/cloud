@@ -1458,12 +1458,15 @@
 
 /* ── Band: free height, line below from edge to edge; a tone only by meaning ────────────────────────────────── */
 .k2-ui .k2-band {
-  padding: var(--k2-hero-before) 0 var(--k2-hero-after);
+  padding: 12px 0;
   border-bottom: var(--k2-hairline);
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
+}
+.k2-ui .k2-band[data-hero] {
+  padding-block: var(--k2-hero-before) var(--k2-hero-after);
 }
 .k2-ui .k2-band[data-tone="note"] {
   background: var(--k2-note-tint);

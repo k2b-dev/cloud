@@ -100,7 +100,7 @@ exceptions. It is the only figure of its size on the screen.
   exceptions; never their own rows or cards.
 - Mockup hero: 16 px above, 12 px below, 20 px edge; 14 px between its rows and
   32 px between figure and chart. On the phone figure, chart and
-  exceptions stand one under the other. `Band` and `Figures` share 16/12
+  exceptions stand one under the other. `Band hero` and `Figures` share 16/12
   padding through `--k2-hero-before` and `--k2-hero-after`.
 
 Pick the figure from the brief: the count or amount a person acts on, not

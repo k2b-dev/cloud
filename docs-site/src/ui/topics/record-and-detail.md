@@ -81,7 +81,7 @@ What belongs together, framed: a head with a state, deeds and `meta`; `folded` w
 
 ### Band
 
-One statement that stands out in a column, in a tone; free height and one line below. Like `Figures`, its hero padding is 16 px above and 12 px below.
+One statement that stands out in a column, in a tone; free height and one line below. Use `hero` for the page's one main statement: like `Figures`, it gets 16 px above and 12 px below. Ordinary message, form and content bands keep 12/12.
 
 <Props of="Band" />
 

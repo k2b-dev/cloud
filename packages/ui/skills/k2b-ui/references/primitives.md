@@ -237,7 +237,9 @@ cuts, from its start, until the fold takes over.
 
 ### Band
 
-`Band` and `Figures` share hero padding: 16 px above, 12 px below.
+`Band hero` and `Figures` share hero padding: 16 px above, 12 px below.
+Ordinary bands (messages, forms and content) keep 12/12; pass `hero` only
+for the page's main statement.
 
 A block of free height with one line below. `tone`: `note`, `ai`, `yours`,
 `bad`, `warn`, `app` (the app's tint, for the one statement that belongs to
