@@ -38,6 +38,7 @@ describe("the note details on v2: recovery and pagination", () => {
   let requests: URL[];
   let versionReads: URL[];
   let answerVersion: (url: URL) => Response | Promise<Response>;
+  let answerBacklinks: () => Response | Promise<Response>;
   let postedComments: Record<string, unknown>[] = [];
   const originalFetch = globalThis.fetch;
   beforeAll(() => {
@@ -72,6 +73,7 @@ describe("the note details on v2: recovery and pagination", () => {
           return answerVersion(url);
         }
         if (url.pathname === "/api/notebooks/Book01/access/members") return Response.json([]);
+        if (url.pathname === "/api/notebooks/Book01/notes/Note01/backlinks") return answerBacklinks();
         expect(url.pathname).toBe("/api/notebooks/overview/activity");
         expect(url.searchParams.get("notebook")).toBe("Book01");
         expect(["Note01", "Note02"]).toContain(url.searchParams.get("note") ?? "");
@@ -88,6 +90,7 @@ describe("the note details on v2: recovery and pagination", () => {
     postedComments = [];
     answer = () => Response.json({ data: [], nextCursor: null });
     answerVersion = () => Response.json({ version: null });
+    answerBacklinks = () => Response.json({ data: [], pagination: { total: 0, has_next: false } });
   });
   afterEach(() => {
     jest.useRealTimers();
@@ -747,6 +750,66 @@ describe("the note details on v2: recovery and pagination", () => {
       send(PRESENCE_LOCATIONS_EVENT, { mara: { writing: true, headingId: schluessel, headingText: "Schlüssel" } });
       expect(row("Tor").querySelector(".nb-faces")).not.toBeNull();
       expect(dom.root.querySelectorAll(".nb-tn .nb-faces")).toHaveLength(1);
+    } finally {
+      dispose();
+    }
+  });
+
+  test("opening the backlinks reads each link once, not once per row of the list", async () => {
+    let reads = 0;
+    const links = Array.from({ length: 100 }, (_, index) => ({
+      noteId: `n${index}`,
+      get title() {
+        reads++;
+        return `Notiz ${index}`;
+      },
+      notebookId: "Book02",
+      notebookName: "Handbuch",
+      notebookTotal: 100,
+      updatedAt: now,
+    }));
+    const dispose = await renderPanel(true, { backlinks: links, backlinksTotal: 100 });
+    try {
+      dom.root.querySelector<HTMLButtonElement>('.nb-ix button[data-view="linkedBy"]')!.click();
+      await until(() => dom.root.querySelectorAll(".nb-lrows a.nb-rw").length === 100);
+      expect(reads).toBe(100);
+    } finally {
+      dispose();
+    }
+  });
+
+  test("a link's time follows the clock: past midnight it reads gestern when the list opens or grows, in the same row", async () => {
+    const link = (index: number) => ({
+      noteId: `n${index}`,
+      title: `Notiz ${index}`,
+      notebookId: "Book02",
+      notebookName: "Handbuch",
+      notebookTotal: 2,
+      updatedAt: "2026-10-16T20:59:00.000Z",
+    });
+    answerBacklinks = () => Response.json({ data: [link(2)], pagination: { total: 2, has_next: false } });
+    const times = () => [...dom.root.querySelectorAll(".nb-lrows .nb-mt")].map((time) => time.textContent);
+    const openList = () => dom.root.querySelector<HTMLButtonElement>('.nb-ix button[data-view="linkedBy"]')!.click();
+    const back = () => dom.root.querySelector<HTMLButtonElement>('.nb-dhead button[aria-label="Zurück"]')!.click();
+    setSystemTime(new Date("2026-10-16T23:59:00.000Z"));
+    const dispose = await renderPanel(true, { backlinks: [link(1)], backlinksTotal: 2 });
+    try {
+      openList();
+      await until(() => times().length === 1);
+      expect(times()).toEqual(["vor 3 Std."]);
+      const row = dom.root.querySelector(".nb-lrows a.nb-rw");
+      // the list grows after midnight
+      setSystemTime(new Date("2026-10-17T00:01:00.000Z"));
+      [...dom.root.querySelectorAll<HTMLButtonElement>("button.nb-more")].at(-1)!.click();
+      await until(() => times().length === 2);
+      expect(times()).toEqual(["gestern", "gestern"]);
+      expect(dom.root.querySelector(".nb-lrows a.nb-rw")).toBe(row);
+      // and the list opens again two days later
+      back();
+      setSystemTime(new Date("2026-10-18T00:01:00.000Z"));
+      openList();
+      await until(() => times().length === 2);
+      expect(times()).toEqual(["16. Okt.", "16. Okt."]);
     } finally {
       dispose();
     }
