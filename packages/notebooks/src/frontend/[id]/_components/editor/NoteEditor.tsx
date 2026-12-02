@@ -39,7 +39,7 @@ import { apiClient } from "@/api/client";
 import type { NoteAuthors } from "../../../../lib/activity-actions";
 import type { AnnotationProjection } from "../../../../lib/annotation-contracts";
 import type { NoteLook } from "../../../../lib/note-appearance";
-import { extractHeadingLines, headingAtLine } from "../../../../lib/note-insights";
+import { extractHeadingLines, headingAtLine, outlineSections } from "../../../../lib/note-insights";
 import { deriveNoteTitle } from "../../../../lib/note-title";
 import { inheritPresentationMode, requestedPresentationMode } from "../../../../lib/presentation-url";
 import { notebookTableOptions } from "../../../../lib/table-options";
@@ -53,6 +53,7 @@ import { queryBlockMessages } from "../../../lib/editor/query-block-messages";
 import { createQueryBlockPreviews } from "../../../lib/editor/query-blocks";
 import { cellFormattingKeys, tableCellPresence, tableCellSearch } from "../../../lib/editor/shared-editor";
 import { consumeInitialTitleSelection, handleSoftNoteNavigationRequests, type SoftNavigationResult } from "../../../lib/soft-navigation";
+import { extractTags } from "../../../lib/tag-extract";
 import type { YjsProviderOptions } from "../../../lib/yjs";
 import { applyToYText, changesBetween, rebaseOnto } from "../../../lib/yjs/lazy-collab";
 import {
@@ -68,6 +69,7 @@ import {
   type ActiveHeadingEventDetail,
   ATTACHMENTS_UPDATE_EVENT,
   DETAIL_PANEL_STATE_EVENT,
+  EDITOR_ADD_TAG_EVENT,
   EDITOR_COPY_EVENT,
   EDITOR_DOWNLOAD_EVENT,
   EDITOR_INSERT_ATTACHMENT_EVENT,
@@ -85,6 +87,7 @@ import {
   SIDEBAR_FILTER_CHANGED_EVENT,
   SYNC_STATE_EVENT,
   SYNC_STATE_REQUEST_EVENT,
+  TAGS_UPDATE_EVENT,
   TASKS_UPDATE_EVENT,
   TOC_SCROLL_EVENT,
   TOC_UPDATE_EVENT,
@@ -105,7 +108,7 @@ import type { Attachment, AttachmentRef } from "./attachments-client";
 import { formatBytes, insertAttachment, MAX_ATTACHMENT_SIZE_BYTES, maybeShrinkOversizeImage, uploadAndInsert } from "./attachments-client";
 import EditorToolbar, { formattingKeymap, pillScrollPadding } from "./EditorToolbar";
 import { EmptyNoteTemplates } from "./EmptyNoteTemplates";
-import { caretFormat, sameCaretFormat } from "./editor-actions";
+import { caretFormat, sameCaretFormat, startTagAtEnd } from "./editor-actions";
 import { createLinkedHeadingJump, type LinkedHeading } from "./linked-heading";
 import { createNoteNavigationCoordinator, headingFromHash, resolveSameNotebookNoteTarget } from "./note-navigation";
 import { NOTE_PREVIEW_ID } from "./note-preview";
@@ -1100,9 +1103,11 @@ function EditorInstance(
       });
       window.dispatchEvent(new CustomEvent(NOTE_TITLE_CHANGED_EVENT, { detail: { noteId: props.noteId, title } }));
     }
-    // The headings parsed above are the outline too; a second parse would double the cost on long notes.
-    window.dispatchEvent(new CustomEvent(TOC_UPDATE_EVENT, { detail: headingLines.map(({ line: _line, ...item }) => item) }));
+    // The headings parsed above are the outline too, with each section's tasks and digest for the details; a second parse
+    // would double the cost on long notes.
+    window.dispatchEvent(new CustomEvent(TOC_UPDATE_EVENT, { detail: outlineSections(md, headingLines) }));
     window.dispatchEvent(new CustomEvent(TASKS_UPDATE_EVENT, { detail: extractTaskProgress(md) }));
+    window.dispatchEvent(new CustomEvent(TAGS_UPDATE_EVENT, { detail: extractTags(md) }));
     window.dispatchEvent(new CustomEvent(ATTACHMENTS_UPDATE_EVENT, { detail: extractAttachmentIds(md) }));
     window.dispatchEvent(new CustomEvent(NAMED_BLOCKS_UPDATE_EVENT, { detail: extractNamedBlockSummaries(md) }));
   };
@@ -1283,6 +1288,10 @@ function EditorInstance(
     if (!view || !detail || !deviceReady() || props.readOnly || syncEnded.ended()) return;
     insertAttachment(view, detail);
   };
+  const onAddTag = () => {
+    const view = editorView();
+    if (view && deviceReady() && !props.readOnly && !syncEnded.ended()) startTagAtEnd(view);
+  };
 
   const onPaste = (event: ClipboardEvent) => {
     if (!deviceReady() || syncEnded.ended()) return;
@@ -1421,6 +1430,7 @@ function EditorInstance(
     window.addEventListener(EDITOR_DOWNLOAD_EVENT, onDownload);
     window.addEventListener(EDITOR_PDF_EVENT, onPdf);
     window.addEventListener(EDITOR_INSERT_ATTACHMENT_EVENT, onInsertAttachment);
+    window.addEventListener(EDITOR_ADD_TAG_EVENT, onAddTag);
     window.addEventListener(DETAIL_PANEL_STATE_EVENT, onPanelState);
 
     themeObserver = new MutationObserver(() => {
@@ -1458,6 +1468,7 @@ function EditorInstance(
     window.removeEventListener(EDITOR_DOWNLOAD_EVENT, onDownload);
     window.removeEventListener(EDITOR_PDF_EVENT, onPdf);
     window.removeEventListener(EDITOR_INSERT_ATTACHMENT_EVENT, onInsertAttachment);
+    window.removeEventListener(EDITOR_ADD_TAG_EVENT, onAddTag);
     window.removeEventListener(DETAIL_PANEL_STATE_EVENT, onPanelState);
     themeObserver?.disconnect();
     documentAbort.abort();
