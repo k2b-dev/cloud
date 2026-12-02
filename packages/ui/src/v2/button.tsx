@@ -144,7 +144,8 @@ export const Button = (props: ButtonProps) => {
   // says so once loaded; until then every bound button is busy).
   const [elsewhere, setElsewhere] = createSignal(false);
   const busy = () => props.busy || (["pending", "loading"].includes(props.mutation?.status() ?? "") && !elsewhere());
-  const off = () => props.disabled || busy();
+  // while another bound button's call runs, this one takes no press (the mutation would drop it) and shows so
+  const off = () => props.disabled || busy() || elsewhere();
   // A bound button reports the failures of its mutation; the watcher loads after mount, so an island pays for it only
   // in the browser. It starts from the settle seen at mount and reports a failure that came while it loaded.
   let press: (() => void) | undefined;
@@ -178,7 +179,7 @@ export const Button = (props: ButtonProps) => {
       name={props.href ? undefined : props.name}
       value={props.href ? undefined : props.value}
       disabled={props.href ? undefined : props.disabled}
-      aria-disabled={(props.href && props.disabled) || busy() ? "true" : undefined}
+      aria-disabled={(props.href && props.disabled) || busy() || elsewhere() ? "true" : undefined}
       aria-busy={busy() ? "true" : undefined}
       aria-pressed={props.href === undefined && props.pressed !== undefined ? (props.pressed ? "true" : "false") : undefined}
       aria-label={props.label}

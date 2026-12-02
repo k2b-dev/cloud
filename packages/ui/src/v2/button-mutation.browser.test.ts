@@ -305,11 +305,15 @@ test("buttons sharing a mutation: only the pressed one is busy, its failure repo
     expect(await a.getAttribute("aria-busy")).toBe("true");
     expect(await b.getAttribute("aria-busy")).toBeNull();
     expect(await save.getAttribute("aria-busy")).toBeNull();
-    // a press on another row while A runs is dropped and takes nothing over
-    await b.click();
+    // the other rows show that they take no press while A runs (the mutation would drop it)
+    expect(await b.getAttribute("aria-disabled")).toBe("true");
+    expect(await save.getAttribute("aria-disabled")).toBe("true");
+    // A real browser refuses an aria-disabled Playwright click; dispatch it to test the guard itself.
+    await b.dispatchEvent("click");
     await settled(page);
     expect(await a.getAttribute("aria-busy")).toBe("true");
     expect(await b.getAttribute("aria-busy")).toBeNull();
+    expect(await page.evaluate(() => window.__buttonMutation.names())).toEqual(["A"]);
     await finish(page, "error");
     const toast = page.locator(".k2-toast");
     await toast.waitFor();
@@ -324,6 +328,7 @@ test("buttons sharing a mutation: only the pressed one is busy, its failure repo
     expect(await page.evaluate(() => window.__buttonMutation.names())).toEqual(["A", "A"]);
     await finish(page, "success");
     await toast.waitFor({ state: "detached" });
+    expect(await b.getAttribute("aria-disabled")).toBeNull();
     expect(errors).toEqual([]);
   } finally {
     await page.close();

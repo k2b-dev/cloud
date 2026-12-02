@@ -210,9 +210,9 @@ test("Board brings the board along, and only it", async () => {
 
 // A bound Button adds only its busy reading, a press taken before its watcher loads and a hook that loads its failure
 // watcher after mount; the watcher, the page lookup, failure copy and toast rendering never ship in the island itself.
-// Measured 02.12.2026 (Bun 1.4.4, minified, on 95736ca867): 4,000 B of this package with the Button, plus a tenth for
+// Measured 02.12.2026 (Bun 1.4.4, minified, with the shared-row disable): 4,010 B of this package with the Button, plus a tenth for
 // growing, as the lean budget above (before the binding, on a0f0b611f8: 3,629 B).
-const buttonBudget = Math.ceil(4_000 * 1.1);
+const buttonBudget = Math.ceil(4_010 * 1.1);
 for (const bound of [false, true])
   test(`a Button ${bound ? "bound to a mutation" : "alone"} keeps failure reporting lazy and within its measure`, async () => {
     const source = bound
