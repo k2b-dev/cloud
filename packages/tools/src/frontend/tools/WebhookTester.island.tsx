@@ -32,7 +32,7 @@ import type { WebhookTesterData } from "./webhook-page-data";
 import { assertOk, createWebhookQueries, type Endpoint, type WebhookLog, type WebhookQuerySource } from "./webhook-queries";
 import { METHODS, type Method, receivedQuery, sentQuery } from "./webhook-query";
 import { hostOf, summaryOf, type WebhookTimes, webhookTimes } from "./webhook-request";
-import { WebhookDetail, type WebhookEndpointCell, WebhookList, type WebhookStatement } from "./webhook-tester.port";
+import { FilterTrigger, WebhookDetail, type WebhookEndpointCell, WebhookList, type WebhookStatement } from "./webhook-tester.port";
 
 const BASE = "/tools/webhooks";
 /** The open request: 440 px beside the list, as wide as its page on the phone; beside a list it keeps 400 px. */
@@ -95,9 +95,11 @@ const receivedCount = (endpoints: readonly Endpoint[]) => endpoints.reduce((sum,
 
 /** "+ Filter" in the head: each field with its values; a set one stands as a sentence in the list's statement. */
 const AddFilter = (props: { t: WebhookMessages; sections: MenuEntry[] }) => (
-  <Menu variant="text" icon="plus" items={props.sections}>
-    {props.t.addFilter}
-  </Menu>
+  <Canvas label={props.t.addFilter}>
+    <FilterTrigger text={props.t.addFilter}>
+      <Menu icon="filter" label={props.t.addFilter} items={props.sections} />
+    </FilterTrigger>
+  </Canvas>
 );
 
 const methodSection = (t: WebhookMessages, method: Method | undefined, onChoose: (method: Method) => void): MenuEntry => ({

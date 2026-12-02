@@ -53,6 +53,18 @@ const Answer = (props: { log: WebhookLog; t: WebhookMessages; locale: string }) 
   );
 };
 
+/** The head's "+ Filter" as drawn, without a chevron; on the phone its own symbol. The menu's button lies over it. */
+export const FilterTrigger = (props: { text: string; children: JSX.Element }) => (
+  <span class="wht-addf" data-port="">
+    <span class="wht-addf-face" aria-hidden="true">
+      <i class="ti ti-plus" />
+      <i class="ti ti-filter" />
+      <span>{props.text}</span>
+    </span>
+    <span class="wht-addf-menu">{props.children}</span>
+  </span>
+);
+
 /** A set filter as its sentence, with the way to drop it. */
 export type WebhookStatement = { field: string; value: string; href: string; onNavigate: OnNavigate };
 
@@ -599,9 +611,9 @@ export const WebhookDetail = (props: {
               </h3>
               <dl class="wht-kv" data-plain="">
                 <dt>{props.t.pathLabel}</dt>
-                <dd class="wht-mono">{log().direction === "outgoing" ? log().url : log().path || log().url}</dd>
+                <dd>{log().direction === "outgoing" ? log().url : log().path || log().url}</dd>
                 <dt>{props.t.queryLabel}</dt>
-                <dd class={log().query ? "wht-mono" : "wht-quiet"}>{log().query || props.t.noQuery}</dd>
+                <dd class={log().query ? undefined : "wht-quiet"}>{log().query || props.t.noQuery}</dd>
               </dl>
             </section>
           </div>

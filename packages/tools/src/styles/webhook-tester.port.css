@@ -160,6 +160,68 @@
   color: var(--k2-text);
 }
 
+/* ── "+ Filter" in the head (mockup .addf), the menu's own button lies unseen over it ── */
+.wht-addf {
+  position: relative;
+  display: inline-flex;
+  /* room for the focus ring inside the Canvas */
+  padding: 3px;
+}
+.wht-addf-face {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: var(--k2-r-control);
+  font: var(--k2-t-row);
+  font-weight: 500;
+  color: var(--k2-text-2);
+  white-space: nowrap;
+}
+.wht-addf-face > .ti {
+  font-style: normal;
+  line-height: 1;
+  font-size: 15px;
+}
+.wht-addf-face > .ti-filter {
+  display: none;
+}
+.wht-addf:hover .wht-addf-face,
+.wht-addf:has([aria-expanded="true"]) .wht-addf-face {
+  background: var(--k2-n100);
+}
+.wht-addf:has(:focus-visible) .wht-addf-face {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 1px;
+}
+.wht-addf-menu {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  opacity: 0;
+}
+.wht-addf-menu > button {
+  width: 100%;
+  height: 100%;
+}
+@media not all and (min-width: 768px) {
+  .wht-addf-face {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    justify-content: center;
+    color: var(--k2-subtle);
+  }
+  .wht-addf-face > .ti-filter {
+    display: block;
+    font-size: 17px;
+  }
+  .wht-addf-face > :is(.ti-plus, span) {
+    display: none;
+  }
+}
+
 /* ── the statement under the head (mockup .stline) ── */
 .wht-line {
   display: flex;
@@ -624,11 +686,8 @@
   color: var(--k2-text-2);
   overflow-wrap: anywhere;
 }
-.wht-kv[data-plain] :is(dt, dd:not(.wht-mono)) {
+.wht-kv[data-plain] :is(dt, dd) {
   font: var(--k2-t-row);
-}
-.wht-kv .wht-mono {
-  font: 12px/19px var(--k2-font-mono);
 }
 /* JSON colours of the mockup (#15803d, #1d4ed8) on the nearest tokens */
 .wht-vs {
