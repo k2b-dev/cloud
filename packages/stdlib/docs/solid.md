@@ -62,6 +62,13 @@ matter which of them started the call.
 Signals and `status()` are updated before `onSuccess`, `onError`, `onAbort`, and `onFinally`
 run, so a hook may start the next call.
 
+When a browser restores the page from its back/forward cache (`pageshow` with
+`persisted: true`), calls still pending or loading end through `abort()`.
+Their promises resolve `"aborted"`, `settledAt()` updates, and `onAbort` and
+`onFinally` run without `onError`. This also releases a mutation waiting forever
+after starting a document navigation. Completed calls and form input stay intact;
+ordinary page loads are unaffected. No browser listener is installed during SSR.
+
 ### The outcome of a call
 
 `mutate()`, `retry()`, and `run.retry()` resolve with how this call ended:
@@ -258,6 +265,13 @@ when their load fails, the source changes, or the owner is disposed.
 `refresh()` and `loadMore()` resolve when their attempt settles; load errors are exposed
 through `error()`. Only `invalidate()` rejects because its Promise represents successful
 coverage for cursor acknowledgement or similar adapter bookkeeping.
+
+When a page returns from the browser's back/forward cache (`pageshow.persisted`), mounted,
+enabled queries abort any running canonical load and start it again with the same cause and
+pending invalidations. Last-good data stays visible and loading flags remain continuous;
+`refresh()` and `invalidate()` follow the restarted load. An active `loadMore()` is cancelled
+and its Promise resolves without appending pages; call it again when needed. Idle, paused,
+and disposed queries do not load on restore. Server rendering registers no restore listener.
 
 Errors thrown by computations that read the query's signals are not stored in `error()`;
 they reach the nearest Solid error boundary or surface as unhandled errors. A committed
