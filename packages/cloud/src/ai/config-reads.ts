@@ -11,6 +11,10 @@ const scope = new AsyncLocalStorage<Reads>();
  * Every request starts empty, so nothing is shared between requests or kept in the process. A request that writes
  * (any other method) and work outside a request read every time; once the response is built, the scope closes, so a
  * streamed body that runs on reads fresh configuration too.
+ *
+ * Nothing is invalidated inside the scope: a GET or HEAD that wrote the configuration and then read it again would get
+ * what it read first. No built-in route does that; every route that changes the configuration is a POST, PUT, PATCH or
+ * DELETE. A route that must read its own write uses such a method, or reads in its transaction.
  */
 export const aiConfigRequestScope = createMiddleware(async (c, next) => {
   if (c.req.method !== "GET" && c.req.method !== "HEAD") return next();

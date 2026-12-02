@@ -17,20 +17,28 @@ test("outside a request every caller reads", async () => {
   expect(source.count()).toBe(2);
 });
 
-test("a GET reads a key once while it builds its response, and a streamed body afterwards reads fresh", async () => {
+test("a GET reads a key once while it builds its response, and work it started reads fresh after the response", async () => {
   const source = counter();
-  let later: (() => Promise<unknown>) | undefined;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let later: Promise<unknown> | undefined;
   const app = new Hono().use("*", aiConfigRequestScope).get("/", async (c) => {
     const [first, second] = await Promise.all([readAiConfigOnce("key", source.read), readAiConfigOnce("key", source.read)]);
     expect(second).toBe(first);
-    // Work the response starts and that runs after it is built, such as a stream's body.
-    later = () => readAiConfigOnce("key", source.read);
+    // Work started while the response is built, in the request's own async context, that goes on after it, such as a
+    // stream's body: it must not get what the closed scope read.
+    later = (async () => {
+      await gate;
+      return [await readAiConfigOnce("key", source.read), await readAiConfigOnce("key", source.read)];
+    })();
     return c.body(null, 204);
   });
   expect((await app.request("/")).status).toBe(204);
   expect(source.count()).toBe(1);
-  await later?.();
-  expect(source.count()).toBe(2);
+  release();
+  expect(await later).toEqual([{ reads: 2 }, { reads: 3 }]);
 });
 
 test("a failed read is not kept: the next caller of the same request tries again", async () => {

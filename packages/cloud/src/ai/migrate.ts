@@ -365,7 +365,6 @@ export const migrateCloudAi = async (): Promise<void> => {
       name: "idx_ai_conversations_owner_pinned",
       definition: "(created_by_user_id, pinned_at DESC, updated_at DESC) WHERE archived_at IS NULL",
     },
-    AI_CONVERSATION_SIDEBAR_INDEX,
   ]);
 
   await sql`
@@ -2523,7 +2522,10 @@ export const migrateCloudAi = async (): Promise<void> => {
   console.log("  ✓ ai conversation tables");
   await migrateAiNextMessages();
   // Built next to live writes after the migration; startup never waits for them, and queries run without them meanwhile.
-  void buildConcurrentIndexesInBackground([AI_INFERENCE_TURN_INDEX], { log: logger("ai:migrate"), purpose: "AI" });
+  void buildConcurrentIndexesInBackground([AI_INFERENCE_TURN_INDEX, AI_CONVERSATION_SIDEBAR_INDEX], {
+    log: logger("ai:migrate"),
+    purpose: "AI",
+  });
 };
 
 const backfillApprovalRequests = async (): Promise<void> => {
