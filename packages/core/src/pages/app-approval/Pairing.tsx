@@ -1,6 +1,7 @@
 import { appApproval } from "@k2b/cloud/browser/app-approval";
 import { AppPairingConfirmResultSchema, AppPairingInspectionSchema, AppPairingPayloadSchema } from "@k2b/cloud/contracts";
 import { qr } from "@k2b/stdlib/qr";
+import { mutation } from "@k2b/stdlib/solid";
 import { Button, Notice, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { z } from "zod";
@@ -49,7 +50,7 @@ export default function Pairing(props: {
   const [link, setLink] = createSignal("");
   const [inspection, setInspection] = createSignal<z.infer<typeof AppPairingInspectionSchema>>();
   const [state, setState] = createSignal<"idle" | "waiting" | "done" | "denied" | "expired" | "cancelled">("idle");
-  const [busy, setBusy] = createSignal(false);
+
   const [checkingIdentity, setCheckingIdentity] = createSignal(true);
   // Unset when the dialog has no install step. A new pairing starts only after it,
   // so installing the app does not use up the pairing link's five minutes.
@@ -200,89 +201,97 @@ export default function Pairing(props: {
     else forget();
     props.onClose();
   };
-  const start = async () => {
-    if (busy()) return;
-    setBusy(true);
-    setCheckingIdentity(true);
-    const startedAt = performance.now();
-    setError(undefined);
-    try {
-      const payload = await parsed(
-        await approvalApi.manage.pairings.start.$post({ json: { userId: props.userId } }, approvalRequestOptions()),
-        AppPairingPayloadSchema,
-      );
-      if (disposed) {
-        void cancelPending(payload.pairingId);
-        return;
-      }
-      const ref = {
-        pairingId: payload.pairingId,
-        expiresAt: payload.expiresAt,
-      };
-      setLink(appApproval.createPairingLink(props.appOrigin, payload));
+  const startMutation = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      setCheckingIdentity(true);
+      const startedAt = performance.now();
+      setError(undefined);
       try {
-        window.sessionStorage.setItem(storageKey, JSON.stringify(ref));
-      } catch {}
-      wait(ref);
-    } catch (cause) {
-      if (!disposed) setError(cause);
-    } finally {
-      await new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, 150 - (performance.now() - startedAt))));
-      if (!disposed) {
-        setCheckingIdentity(false);
-        setBusy(false);
-      }
-    }
-  };
-  const change = async (confirm: boolean) => {
-    const ref = reference();
-    const code = inspection()?.comparison;
-    if (!ref || busy() || (confirm && !code)) return;
-    if (Date.parse(ref.expiresAt) <= Date.now()) {
-      finish("expired");
-      return;
-    }
-    setBusy(true);
-    setError(undefined);
-    stop();
-    try {
-      if (confirm && code) {
-        const result = await parsed(
-          await approvalApi.manage.pairings.confirm.$post(
-            { json: { pairingId: ref.pairingId, comparison: code } },
-            approvalRequestOptions(),
-          ),
-          AppPairingConfirmResultSchema,
+        const payload = await parsed(
+          await approvalApi.manage.pairings.start.$post({ json: { userId: props.userId } }, approvalRequestOptions(abortSignal)),
+          AppPairingPayloadSchema,
         );
-        if (disposed) return;
-        const approval = result.approval;
-        if (approval) {
-          // Nothing is paired yet: follow the request until a paired device decides it, also after a reload.
-          const next = { ...ref, expiresAt: new Date(Math.max(Date.parse(ref.expiresAt), Date.parse(approval.expiresAt))).toISOString() };
-          try {
-            window.sessionStorage.setItem(storageKey, JSON.stringify(next));
-          } catch {}
-          setInspection((previous) => (previous ? { ...previous, approval } : previous));
-          wait(next);
+        if (disposed) {
+          void cancelPending(payload.pairingId);
           return;
         }
-        finish("done");
-        toast(t().paired, { status: "ok" });
+        const ref = {
+          pairingId: payload.pairingId,
+          expiresAt: payload.expiresAt,
+        };
+        setLink(appApproval.createPairingLink(props.appOrigin, payload));
+        try {
+          window.sessionStorage.setItem(storageKey, JSON.stringify(ref));
+        } catch {}
+        wait(ref);
+      } catch (cause) {
+        if (abortSignal.aborted) throw cause;
+        if (!disposed) setError(cause);
+        throw cause;
+      } finally {
+        await new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, 150 - (performance.now() - startedAt))));
+        if (!disposed) {
+          setCheckingIdentity(false);
+        }
+      }
+    },
+  });
+  const start = async () => startMutation.mutate();
+  const changeMutation = mutation.create({
+    onBefore: () => ({ intent: { reference: reference(), inspection: inspection() } }),
+    mutation: async ([confirm]: [confirm: boolean], { abortSignal, intent }) => {
+      const ref = intent.reference;
+      const code = intent.inspection?.comparison;
+      if (!ref || (confirm && !code)) return;
+      if (Date.parse(ref.expiresAt) <= Date.now()) {
+        finish("expired");
         return;
       }
-      await checked(await approvalApi.manage.pairings.cancel.$post({ json: { pairingId: ref.pairingId } }, approvalRequestOptions()));
-      if (!disposed) finish("cancelled");
-    } catch (cause) {
-      if (!disposed) {
-        setError(cause);
-        setInspection(undefined);
-        setLink("");
-        wait(ref);
+
+      setError(undefined);
+      stop();
+      try {
+        if (confirm && code) {
+          const result = await parsed(
+            await approvalApi.manage.pairings.confirm.$post(
+              { json: { pairingId: ref.pairingId, comparison: code } },
+              approvalRequestOptions(abortSignal),
+            ),
+            AppPairingConfirmResultSchema,
+          );
+          if (disposed) return;
+          const approval = result.approval;
+          if (approval) {
+            // Nothing is paired yet: follow the request until a paired device decides it, also after a reload.
+            const next = { ...ref, expiresAt: new Date(Math.max(Date.parse(ref.expiresAt), Date.parse(approval.expiresAt))).toISOString() };
+            try {
+              window.sessionStorage.setItem(storageKey, JSON.stringify(next));
+            } catch {}
+            setInspection((previous) => (previous ? { ...previous, approval } : previous));
+            wait(next);
+            return;
+          }
+          finish("done");
+          toast(t().paired, { status: "ok" });
+          return;
+        }
+        await checked(
+          await approvalApi.manage.pairings.cancel.$post({ json: { pairingId: ref.pairingId } }, approvalRequestOptions(abortSignal)),
+        );
+        if (!disposed) finish("cancelled");
+      } catch (cause) {
+        if (abortSignal.aborted) throw cause;
+        if (!disposed) {
+          setError(cause);
+          setInspection(undefined);
+          setLink("");
+          wait(ref);
+        }
+        throw cause;
       }
-    } finally {
-      if (!disposed) setBusy(false);
-    }
-  };
+    },
+  });
+  const change = async (confirm: boolean) => changeMutation.mutate([confirm]);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(link());
@@ -425,7 +434,7 @@ export default function Pairing(props: {
               <VisitGap>{t().confirmHint({ name: inspection()?.name ?? "" })}</VisitGap>
               <VisitCode label={t().comparison} code={inspection()?.comparison ?? ""} xl />
               <VisitAction>
-                <Button variant="primary" icon="check" busy={busy()} onClick={() => void change(true)}>
+                <Button variant="primary" icon="check" mutation={changeMutation} failed={false} action={() => void change(true)}>
                   {t().confirm}
                 </Button>
               </VisitAction>
@@ -440,7 +449,7 @@ export default function Pairing(props: {
           </Show>
           <Show when={canRestart()}>
             <VisitAction>
-              <Button variant="primary" busy={busy()} onClick={() => void start()}>
+              <Button variant="primary" mutation={startMutation} failed={false} action={() => void start()}>
                 {t().tryAgain}
               </Button>
             </VisitAction>

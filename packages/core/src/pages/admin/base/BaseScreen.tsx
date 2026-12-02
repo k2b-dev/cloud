@@ -1,6 +1,7 @@
 import { coreClient } from "@k2b/cloud/clients/core";
 import { formatBytes } from "@k2b/cloud/shared";
 import { settingsSaveControls } from "@k2b/cloud/ssr/settings-draft";
+import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Button, type NavProps, Notice, Popover, useToast } from "@k2b/ui/v2";
 import { createSignal, type JSX, Show } from "solid-js";
@@ -32,25 +33,27 @@ const TestPdf = (props: { onFailure: (reason: string | null) => void }) => {
   const t = () => settingsMessages.resolve([locale()]).t;
   const n = () => adminToasts.resolve([locale()]).t;
   const toast = useToast();
-  const [busy, setBusy] = createSignal(false);
+
   const pending = () => (settingsSaveControls()?.state ?? "saved") !== "saved";
-  const run = async () => {
-    setBusy(true);
-    props.onFailure(null);
-    try {
-      const response = await coreClient.admin.core.settings["test-pdf"].$post();
-      const body = (await response.json().catch(() => null)) as { message?: string; bytes?: number } | null;
-      if (!response.ok) throw new Error(body?.message ?? t().pdfTestFailed({ status: response.status }));
-      toast(n().pdfRendered({ size: formatBytes(body?.bytes ?? 0, { locale: locale() }) }), { status: "ok" });
-    } catch (error) {
-      props.onFailure(error instanceof Error ? error.message : String(error));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const runMutation = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      props.onFailure(null);
+      try {
+        const response = await coreClient.admin.core.settings["test-pdf"].$post(undefined, { init: { signal: abortSignal } });
+        const body = (await response.json().catch(() => null)) as { message?: string; bytes?: number } | null;
+        if (!response.ok) throw new Error(body?.message ?? t().pdfTestFailed({ status: response.status }));
+        toast(n().pdfRendered({ size: formatBytes(body?.bytes ?? 0, { locale: locale() }) }), { status: "ok" });
+      } catch (error) {
+        if (abortSignal.aborted) throw error;
+        props.onFailure(error instanceof Error ? error.message : String(error));
+        throw error;
+      }
+    },
+  });
+  const run = async () => runMutation.mutate();
   return (
     <Popover tip={pending() ? t().testPdfPending : t().testPdfSaved}>
-      <Button icon="file-type-pdf" busy={busy()} disabled={pending()} onClick={() => void run()}>
+      <Button icon="file-type-pdf" disabled={pending()} mutation={runMutation} failed={false} action={() => void run()}>
         {t().testRenderer}
       </Button>
     </Popover>
