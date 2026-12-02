@@ -43,6 +43,8 @@ export type Action = {
   forward?: boolean;
   /** The action cannot be taken now, such as while something it needs is missing: dimmed, not pressable. */
   disabled?: boolean;
+  /** The button's deed is running: progress keeps its dimensions, name and focus, and takes no repeat press. */
+  busy?: boolean;
   /**
    * Further choices behind the action, such as "Später" with its times: as a button it opens them as a menu, and in
    * the "…" of a bar that folded it, it is a submenu entry, also in the phone's sheet. In place of `onClick` and

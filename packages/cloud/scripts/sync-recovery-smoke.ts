@@ -182,9 +182,10 @@ Run "prepare", restart the application fleet while NATS stays up, then run "reco
       check(consumer.pending === 0 && consumer.ackPending === 0, "Recovery job has pending or unacknowledged broker deliveries");
     }
     await scheduler.delete({ id: SCHEDULE_ID });
-    await sync.drain();
+    const drainResult = await sync.drain();
     drained = true;
     const deletedStreams = await removeTestStreams(connection, namespace, resources);
+    check(!drainResult.timedOut, "Sync drain exceeded its shutdown budget");
     console.log(
       JSON.stringify({
         phase,
@@ -203,7 +204,13 @@ Run "prepare", restart the application fleet while NATS stays up, then run "reco
   } finally {
     for (const worker of workers) worker.stop();
     try {
-      if (!drained) await sync.drain();
+      if (!drained) {
+        const result = await sync.drain();
+        if (result.timedOut) {
+          console.error("Sync drain exceeded its shutdown budget", result);
+          process.exitCode = 1;
+        }
+      }
     } finally {
       await connection.drain();
     }
