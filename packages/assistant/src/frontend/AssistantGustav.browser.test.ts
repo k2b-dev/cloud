@@ -520,8 +520,8 @@ const open = async (view: View, scenario: Scenario, options: { theme?: "light" |
       const scope = scenario.panel ? "" : "k2-ui";
       const outer = view.column ? "display:flex;justify-content:flex-end;height:100vh" : "display:flex;height:100vh";
       const inner = view.column
-        ? `<div id="root" class="${scope}" style="width:${view.column};display:flex;height:100vh"></div>`
-        : `<div id="root" class="${scope}" style="display:flex;width:100%;height:100vh"></div>`;
+        ? `<div id="root" data-k2-host-navigation class="${scope}" style="width:${view.column};display:flex;height:100vh"></div>`
+        : `<div id="root" data-k2-host-navigation class="${scope}" style="display:flex;width:100%;height:100vh"></div>`;
       const panelContext = scenario.panel
         ? `<script type="application/json" id="cloud-panel-context">${JSON.stringify({ v: 1, seq: 1, pageId: "88888888-8888-4888-8888-888888888888", app: "mail", scope: mailbox })}</script>`
         : "";
