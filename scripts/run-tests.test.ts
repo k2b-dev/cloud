@@ -20,6 +20,8 @@ import {
   suiteWeight,
   type TestSuite,
   type TestWeights,
+  unitSuiteCapSeconds,
+  unitSuiteTimeError,
 } from "./run-tests";
 
 const workspaceRoot = join(import.meta.dir, "..");
@@ -465,8 +467,7 @@ for (const mode of ["unit", "webkit", "integration"] as const) {
       // weighted 693 s, ran 1000 s in green runs and stopped its shard at the 20-minute budget (#4386). A suite at the
       // cap still fits the target when it runs as much over its weight as a suite's maximum is over its median run
       // (ui rest 900 -> 1000 s, 1.11x). A larger suite splits into `test:part:*` scripts.
-      const cap = 0.9 * shardTargetMinutes() * 60;
-      const heavy = all.filter((suite) => suiteWeight(suite.name, weights) > cap);
+      const heavy = all.filter((suite) => suiteWeight(suite.name, weights) > unitSuiteCapSeconds);
       expect(heavy.map((suite) => suite.name)).toEqual([]);
     }
     if (mode === "integration") {
@@ -479,8 +480,8 @@ for (const mode of ["unit", "webkit", "integration"] as const) {
   });
 }
 
-test("CI unit shards run every UI test file exactly once, including the fixture and packed-consumer check", async () => {
-  const cwd = join(workspaceRoot, "packages/ui");
+test.each(["ui", "spaces"])("CI unit shards run every %s test file exactly once, including behavior tests", async (workspace) => {
+  const cwd = join(workspaceRoot, "packages", workspace);
   const files = await listTestFiles(cwd);
   const { scripts } = z.object({ scripts: z.record(z.string(), z.string()) }).parse(await Bun.file(join(cwd, "package.json")).json());
   const filesForScript = (script: string): string[] => {
@@ -502,7 +503,9 @@ test("CI unit shards run every UI test file exactly once, including the fixture 
       }
     }
     return files.filter(
-      (file) => paths.some((path) => file === path || file.startsWith(`${path}/`)) && !ignores.some((glob) => glob.match(file)),
+      (file) =>
+        (paths.length === 0 || paths.some((path) => file === path || file.startsWith(`${path}/`))) &&
+        !ignores.some((glob) => glob.match(file)),
     );
   };
   // The filesystem is the coverage contract, including files outside src/ and test/.
@@ -538,19 +541,31 @@ test("CI unit shards run every UI test file exactly once, including the fixture 
   const selected: string[] = [];
   let packedChecks = 0;
   for (const suite of suites) {
-    if (suite.name === "@k2b/ui behavior") {
+    if (suite.name.endsWith(" behavior")) {
       selected.push(...suite.command.filter((arg) => behaviorTest.test(arg)).map((file) => file.slice(cwd.length + 1)));
       continue;
     }
     const script = scripts[suite.command[2]!];
-    if (!script) throw new Error(`missing UI test part: ${suite.name}`);
+    if (!script) throw new Error(`missing test part: ${suite.name}`);
     if (script.includes("bun run scripts/check-packed-consumer.ts")) packedChecks += 1;
     selected.push(...filesForScript(script));
   }
   expect([...filesForScript(scripts.test!), ...files.filter((file) => behaviorTest.test(file))].toSorted()).toEqual(expected.toSorted());
-  expect(packedChecks).toBe(1);
+  expect(packedChecks).toBe(workspace === "ui" ? 1 : 0);
   expect(selected.toSorted()).toEqual(expected.toSorted());
   expect(new Set(selected).size).toBe(expected.length);
+});
+
+test("an observed unit suite above the existing cap fails even when its stored weight still fits", () => {
+  expect(unitSuiteCapSeconds).toBe(810);
+  // The stale Spaces weight passed the planning guard; its completed queue run exceeded the actual cap.
+  expect(504.8).toBeLessThan(unitSuiteCapSeconds);
+  expect(unitSuiteTimeError("@k2b/cloud-app-spaces", 835.1)).toBe(
+    "::error title=Unit test suite above its size cap::@k2b/cloud-app-spaces took 835.1 s, over the 810 s unit-suite cap; split it into test:part:* scripts and refresh scripts/test-weights.json from CI measurements",
+  );
+  expect(unitSuiteTimeError("@k2b/cloud-app-spaces", 825.8)).toContain("::error");
+  expect(unitSuiteTimeError("part at the cap", 810)).toBeUndefined();
+  expect(unitSuiteTimeError("@k2b/cloud-app-spaces rest", 506.8)).toBeUndefined();
 });
 
 test("a suite well above its weight is named, so the weights are refreshed before its shard reaches the budget", () => {
@@ -586,6 +601,7 @@ test("a package's test parts run every file: the rest part excludes exactly what
     ["packages/cloud", "@k2b/cloud"],
     ["packages/mail", "@k2b/cloud-app-mail"],
     ["packages/notebooks", "@k2b/cloud-app-notebooks"],
+    ["packages/spaces", "@k2b/cloud-app-spaces"],
     ["packages/ui", "@k2b/ui"],
   ] as const) {
     const { scripts } = (await Bun.file(join(workspaceRoot, workspace, "package.json")).json()) as { scripts: Record<string, string> };
@@ -603,7 +619,8 @@ test("a package's test parts run every file: the rest part excludes exactly what
       const folder = [join(workspaceRoot, workspace, path), join(workspaceRoot, path)].some(
         (candidate) => existsSync(candidate) && statSync(candidate).isDirectory(),
       );
-      expect(scripts["test:part:rest"]).toContain(`--path-ignore-patterns '${path}${folder ? "/**" : "*"}'`);
+      const literal = path.replace(/[\\*?[\]{}]/g, "\\$&");
+      expect(scripts["test:part:rest"]).toContain(`--path-ignore-patterns '${literal}${folder ? "/**" : "*"}'`);
     }
     // Every other ignore pattern of the rest part is the behavior-test pattern that all parts share.
     expect(scripts["test:part:rest"]!.match(/--path-ignore-patterns '/g)?.length).toBe(directories.length + 1);

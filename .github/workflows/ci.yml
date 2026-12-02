@@ -222,6 +222,9 @@ jobs:
       # 46776494880, 46796717488, 46805146942 and 46810420938 of 2 December 2026.
       # Their weights are the maxima of their file times. Fifteen shards need at
       # most 14.63 min; fourteen need 15.78 min, above the 15-min target.
+      # Spaces calendar/rest use maxima from five queue runs 46818478977 through
+      # 46822723749 (338.9/506.8 s); Accounts is refreshed to 336.0 s. The old
+      # single Spaces suite reached 835.1 s and exhausted the shard before Notes.
       # --max-minutes 20 fails above 2/3 of the job limit. The last third covers
       # setup and GitHub finalization, which counts against timeout-minutes and
       # took up to about 5 min during the Actions incident of 19 October 2026.

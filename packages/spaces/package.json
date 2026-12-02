@@ -12,7 +12,9 @@
   },
   "scripts": {
     "typecheck": "tsc --checkers 2 -p tsconfig.json --noEmit --pretty false",
-    "test": "bun test --path-ignore-patterns '**/*.behavior.test.*'"
+    "test": "bun test --path-ignore-patterns '**/*.behavior.test.*'",
+    "test:part:calendar": "bun test --path-ignore-patterns '**/*.behavior.test.*' ./src/frontend/[id]/_components/calendar",
+    "test:part:rest": "bun test --path-ignore-patterns '**/*.behavior.test.*' --path-ignore-patterns 'src/frontend/\\[id\\]/_components/calendar/**' ./src ./test"
   },
   "dependencies": {
     "@k2b/ssr": "workspace:*",
