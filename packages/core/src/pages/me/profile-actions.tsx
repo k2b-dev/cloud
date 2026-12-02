@@ -3,9 +3,11 @@ import { apiClient } from "@k2b/cloud/clients/core";
 import type { UserProvider } from "@k2b/cloud/contracts";
 import { AvatarStateSchema, SaveAvatarSchema } from "@k2b/cloud/contracts/profile";
 import { dates } from "@k2b/stdlib";
+import { mutation } from "@k2b/stdlib/solid";
 import { Bar, Button, Dialog, Field, Input, List, Notice, Row, Text, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, For, type JSX, onMount, Show } from "solid-js";
 import { z } from "zod";
+import { leavePage } from "../leave-page";
 import { useAccountMessages } from "./AccountWorkspace";
 import { confirmIdentity, SignInNeededError, takeReturnIntent, throwIfSignInNeeded } from "./confirm-identity";
 
@@ -83,7 +85,7 @@ export const useProfileActions = (props: { user: ProfileActionsUser; appName: st
   const [sn, setSn] = createSignal(props.user.sn);
   const [displayName, setDisplayName] = createSignal(props.user.displayName);
   const [profileTried, setProfileTried] = createSignal(false);
-  const [profileBusy, setProfileBusy] = createSignal(false);
+  const profileBusy = () => saveProfileMutation.loading();
   const [profileError, setProfileError] = createSignal<string | null>(null);
   const required = (value: string) => (profileTried() && !value.trim() ? t().fieldRequired : undefined);
   const editProfile = () => {
@@ -94,20 +96,30 @@ export const useProfileActions = (props: { user: ProfileActionsUser; appName: st
     setProfileError(null);
     setProfileOpen(true);
   };
-  const saveProfile = async () => {
-    setProfileTried(true);
-    if (profileBusy() || !givenname().trim() || !sn().trim() || !displayName().trim()) return;
-    setProfileBusy(true);
-    setProfileError(null);
-    try {
-      const res = await apiClient.me.$patch({ json: { givenname: givenname(), sn: sn(), displayName: displayName() } }).catch(() => null);
-      if (!res?.ok) throw new Error(t().failedToUpdateProfile);
-      window.location.reload();
-    } catch (error) {
-      setProfileError(error instanceof Error ? error.message : t().failedToUpdateProfile);
-      setProfileBusy(false);
-    }
-  };
+  const saveProfileMutation = mutation.create({
+    onBefore: () => ({ intent: { givenname: givenname(), sn: sn(), displayName: displayName() } }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      setProfileTried(true);
+      if (!intent.givenname.trim() || !intent.sn.trim() || !intent.displayName.trim()) return;
+
+      setProfileError(null);
+      try {
+        const res = await apiClient.me
+          .$patch(
+            { json: { givenname: intent.givenname, sn: intent.sn, displayName: intent.displayName } },
+            { init: { signal: abortSignal } },
+          )
+          .catch(() => null);
+        if (!res?.ok) throw new Error(t().failedToUpdateProfile);
+        return leavePage(() => window.location.reload());
+      } catch (error) {
+        if (abortSignal.aborted) throw error;
+        setProfileError(error instanceof Error ? error.message : t().failedToUpdateProfile);
+        throw error;
+      }
+    },
+  });
+  const saveProfile = async () => saveProfileMutation.mutate();
 
   // ── Contact and SSH details ──
   const [detailsOpen, setDetailsOpen] = createSignal(false);
@@ -119,7 +131,7 @@ export const useProfileActions = (props: { user: ProfileActionsUser; appName: st
   const [keys, setKeys] = createSignal<string[]>([]);
   const [newKey, setNewKey] = createSignal("");
   const [keyError, setKeyError] = createSignal<string | null>(null);
-  const [detailsBusy, setDetailsBusy] = createSignal(false);
+  const detailsBusy = () => saveDetailsMutation.loading();
   const [detailsError, setDetailsError] = createSignal<string | null>(null);
   const editDetails = (draft?: DetailsDraft) => {
     const ipa = props.user.ipa;
@@ -143,65 +155,75 @@ export const useProfileActions = (props: { user: ProfileActionsUser; appName: st
     setNewKey("");
     setKeyError(null);
   };
-  const saveDetails = async () => {
-    if (detailsBusy()) return;
-    const ipa = props.user.ipa;
-    const result: DetailsDraft = {
-      phone: phone(),
-      street: street(),
-      postalCode: postalCode(),
-      city: city(),
-      state: state(),
-      sshKeys: keys(),
-    };
-    const contactChanged =
-      (result.phone || "") !== (ipa?.phone ?? "") ||
-      (result.street || "") !== (ipa?.address.street ?? "") ||
-      (result.postalCode || "") !== (ipa?.address.postalCode ?? "") ||
-      (result.city || "") !== (ipa?.address.city ?? "") ||
-      (result.state || "") !== (ipa?.address.state ?? "");
-    const sshChanged =
-      result.sshKeys.length !== (ipa?.sshPublicKeys.length ?? 0) ||
-      result.sshKeys.some((k, i) => k !== (ipa?.sshPublicKeys[i] ?? undefined));
-    if (!contactChanged && !sshChanged) return setDetailsOpen(false);
-    setDetailsBusy(true);
-    setDetailsError(null);
-    try {
-      const res = await apiClient.me.$patch({
-        json: {
-          ipa: {
-            phone: result.phone || undefined,
-            address: {
-              street: result.street || undefined,
-              postalCode: result.postalCode || undefined,
-              city: result.city || undefined,
-              state: result.state || undefined,
+  const saveDetailsMutation = mutation.create({
+    onBefore: () => ({
+      intent: { phone: phone(), street: street(), postalCode: postalCode(), city: city(), state: state(), keys: keys() },
+    }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      const ipa = props.user.ipa;
+      const result: DetailsDraft = {
+        phone: intent.phone,
+        street: intent.street,
+        postalCode: intent.postalCode,
+        city: intent.city,
+        state: intent.state,
+        sshKeys: intent.keys,
+      };
+      const contactChanged =
+        (result.phone || "") !== (ipa?.phone ?? "") ||
+        (result.street || "") !== (ipa?.address.street ?? "") ||
+        (result.postalCode || "") !== (ipa?.address.postalCode ?? "") ||
+        (result.city || "") !== (ipa?.address.city ?? "") ||
+        (result.state || "") !== (ipa?.address.state ?? "");
+      const sshChanged =
+        result.sshKeys.length !== (ipa?.sshPublicKeys.length ?? 0) ||
+        result.sshKeys.some((k, i) => k !== (ipa?.sshPublicKeys[i] ?? undefined));
+      if (!contactChanged && !sshChanged) return setDetailsOpen(false);
+
+      setDetailsError(null);
+      try {
+        const res = await apiClient.me.$patch(
+          {
+            json: {
+              ipa: {
+                phone: result.phone || undefined,
+                address: {
+                  street: result.street || undefined,
+                  postalCode: result.postalCode || undefined,
+                  city: result.city || undefined,
+                  state: result.state || undefined,
+                },
+                // Keys only when they changed: any key change needs a recent sign-in.
+                ...(sshChanged ? { sshPublicKeys: result.sshKeys } : {}),
+              },
             },
-            // Keys only when they changed: any key change needs a recent sign-in.
-            ...(sshChanged ? { sshPublicKeys: result.sshKeys } : {}),
           },
-        },
-      });
-      await throwIfSignInNeeded(res.clone());
-      if (!res.ok) throw new Error(t().failedToUpdateDetails);
-      window.location.reload();
-    } catch (error) {
-      setDetailsBusy(false);
-      // A new SSH key needs a recent sign-in: sign in again and reopen the dialog with what was entered.
-      if (error instanceof SignInNeededError && error.code === "REAUTHENTICATE") {
-        setDetailsOpen(false);
-        return confirmIdentity(
-          t().sshKeyReauthenticate,
-          DETAILS_INTENT,
-          { title: t().confirmIdentity, confirm: t().confirmIdentity },
-          result,
+          { init: { signal: abortSignal } },
         );
+        await throwIfSignInNeeded(res.clone());
+        if (!res.ok) throw new Error(t().failedToUpdateDetails);
+        return leavePage(() => window.location.reload());
+      } catch (error) {
+        if (abortSignal.aborted) throw error;
+
+        // A new SSH key needs a recent sign-in: sign in again and reopen the dialog with what was entered.
+        if (error instanceof SignInNeededError && error.code === "REAUTHENTICATE") {
+          setDetailsOpen(false);
+          return confirmIdentity(
+            t().sshKeyReauthenticate,
+            DETAILS_INTENT,
+            { title: t().confirmIdentity, confirm: t().confirmIdentity },
+            result,
+          );
+        }
+        setDetailsError(
+          error instanceof SignInNeededError ? t().sshKeysInBrowser : error instanceof Error ? error.message : t().failedToUpdateDetails,
+        );
+        throw error;
       }
-      setDetailsError(
-        error instanceof SignInNeededError ? t().sshKeysInBrowser : error instanceof Error ? error.message : t().failedToUpdateDetails,
-      );
-    }
-  };
+    },
+  });
+  const saveDetails = async () => saveDetailsMutation.mutate();
 
   // ── Extend ──
   const [extending, setExtending] = createSignal(false);
@@ -243,7 +265,7 @@ export const useProfileActions = (props: { user: ProfileActionsUser; appName: st
             <Button onClick={() => setProfileOpen(false)} disabled={profileBusy()}>
               {t().cancel}
             </Button>
-            <Button variant="primary" onClick={() => void saveProfile()} busy={profileBusy()}>
+            <Button variant="primary" mutation={saveProfileMutation} failed={false} action={() => void saveProfile()}>
               {t().save}
             </Button>
           </>
@@ -272,7 +294,7 @@ export const useProfileActions = (props: { user: ProfileActionsUser; appName: st
             <Button onClick={() => setDetailsOpen(false)} disabled={detailsBusy()}>
               {t().cancel}
             </Button>
-            <Button variant="primary" onClick={() => void saveDetails()} busy={detailsBusy()}>
+            <Button variant="primary" mutation={saveDetailsMutation} failed={false} action={() => void saveDetails()}>
               {t().save}
             </Button>
           </>

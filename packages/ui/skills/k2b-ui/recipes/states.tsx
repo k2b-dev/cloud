@@ -97,7 +97,7 @@ export default function IncomingGoods(props: Props) {
             onRetry={() => location.reload()}
           />
         ) : props.loading ? (
-          <Loading rows={4} lines={2} />
+          <Loading rows={4} lines={2} lead="icon" time />
         ) : rows().length === 0 ? (
           props.filtered ? (
             <Empty icon="filter-off" text="Keine Einlieferung an Tor 2." action={{ label: "Filter zurücksetzen", href: "#heute" }} />

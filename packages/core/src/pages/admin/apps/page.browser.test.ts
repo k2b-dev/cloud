@@ -48,6 +48,134 @@ afterAll(async () => {
   fixture?.close();
 }, 20_000);
 
+for (const kind of ["keys", "tokens", "domains"] as const) {
+  test(`${kind}: a failed confirmation keeps its rows and the retry strip mounted until recovery`, async () => {
+    for (const width of [1440, 390]) {
+      fixture.reset();
+      await open(kind === "domains" ? "?app=lager&view=domains" : "?app=mail&view=keys", width);
+      if (kind === "tokens") await page.getByRole("button", { name: /Tokens für Host-Betrieb/ }).click();
+      const list = page.getByRole("list", {
+        name: kind === "domains" ? "Domains" : kind === "tokens" ? "Tokens für Host-Betrieb" : "Aktiv",
+        exact: true,
+      });
+      await list.waitFor();
+      const retained = await list.elementHandle();
+      const names = await list.locator("[data-k2-part=Row]").allTextContents();
+      const path =
+        kind === "domains"
+          ? "**/api/admin/apps/lager/domains"
+          : kind === "keys"
+            ? "**/api/admin/apps/mail/keys?*"
+            : "**/api/admin/identity/workloads/mail/credentials?*";
+      let reads = 0;
+      let release = async () => {};
+      let started = () => {};
+      const requested = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      await page.route(path, async (route) => {
+        if (route.request().method() !== "GET") return route.continue();
+        reads += 1;
+        if (reads === 1) return route.fulfill({ status: 503, json: { message: "unavailable" } });
+        release = () => route.continue();
+        started();
+      });
+      try {
+        const name = kind === "domains" ? "bestand.example.de" : kind === "tokens" ? "host-override" : "produktion-2026-10";
+        await page.getByRole("button", { name: `Aktionen für ${name}` }).click();
+        await page.getByRole("menuitem", { name: kind === "domains" ? "Entfernen …" : "Widerrufen …" }).click();
+        await page
+          .getByRole("alertdialog")
+          .getByRole("button", { name: kind === "domains" ? "Entfernen" : "Widerrufen" })
+          .click();
+        const strip = notice(
+          kind === "domains"
+            ? "Die Domains konnten nicht geladen werden."
+            : kind === "keys"
+              ? "Die Schlüssel konnten nicht geladen werden."
+              : "Die Tokens konnten nicht geladen werden.",
+        );
+        await strip.waitFor();
+        const stripElement = await strip.elementHandle();
+        await settled(page);
+        const height = (await strip.boundingBox())!.height;
+        expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
+        expect(await list.locator("[data-k2-part=Row]").allTextContents()).toEqual(names);
+        const retry = strip.getByRole("button", { name: "Erneut versuchen" });
+        await retry.focus();
+        await retry.press("Enter");
+        await requested;
+        await retry.press("Enter");
+        await settled(page);
+        expect(await retry.isEnabled()).toBe(true);
+        expect(await retry.evaluate((element) => element === document.activeElement)).toBe(true);
+        expect(reads).toBe(2);
+        expect((await strip.boundingBox())!.height).toBe(height);
+        expect(await stripElement!.evaluate((element) => element.isConnected)).toBe(true);
+        expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
+        expect(await list.locator("[data-k2-part=Row]").allTextContents()).toEqual(names);
+        expect(await page.locator("[data-k2-part=Failed]").count()).toBe(0);
+        await release();
+        release = async () => {};
+        await strip.waitFor({ state: "detached" });
+        expect(reads).toBe(2);
+      } finally {
+        await release();
+        await page.unroute(path);
+      }
+    }
+  }, 40_000);
+}
+
+test("keys and domains keep the SSR result, including read failures, without a hydration GET", async () => {
+  const reads: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "GET" && /\/api\/admin\/(apps|identity\/workloads)\//.test(request.url())) reads.push(request.url());
+  });
+  for (const address of [
+    "?app=grids&view=keys",
+    "?app=grids&view=keys&state=keys-error",
+    "?app=lager&view=domains",
+    "?app=lager&view=domains&state=domains-error",
+  ]) {
+    await open(address);
+    expect(await page.locator('[data-k2-part="Loading"]').count()).toBe(0);
+  }
+  expect(reads).toEqual([]);
+});
+
+test("domain confirmation refresh keeps the rows and their menu mounted", async () => {
+  for (const width of [1440, 390]) {
+    fixture.reset();
+    await open("?app=lager&view=domains", width);
+    const list = page.getByRole("list", { name: "Domains", exact: true });
+    const retained = await list.elementHandle();
+    const count = await list.locator("[data-k2-part=Row]").count();
+    let release = async () => {};
+    let started = () => {};
+    const requested = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    await page.route("**/api/admin/apps/lager/domains", (route) => {
+      release = () => route.continue();
+      started();
+    });
+    try {
+      await page.getByRole("button", { name: "Aktionen für bestand.example.de" }).click();
+      await page.getByRole("menuitem", { name: "Entfernen …" }).click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "Entfernen" }).click();
+      await requested;
+      expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
+      expect(await list.locator("[data-k2-part=Row]").count()).toBe(count);
+      expect(await page.locator("[data-k2-part=Loading]").count()).toBe(0);
+    } finally {
+      await release();
+      await page.unroute("**/api/admin/apps/lager/domains");
+    }
+    await list.waitFor();
+  }
+}, 30_000);
+
 test("the list names every app with its state in words and its most important hint, and keeps the v2 rules", async () => {
   await open("");
   const names = await page
@@ -317,8 +445,16 @@ test("keys: background access off says so and offers to turn it on; two active k
   expect(await page.getByRole("button", { name: "Schlüssel erzeugen" }).isDisabled()).toBe(true);
 }, 20_000);
 
-test("key states: when the first keys read fails, the browser read still opens the refused revoked key", async () => {
+test("a failed SSR keys read waits for explicit retry, then opens the refused revoked key", async () => {
+  const reads: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "GET" && request.url().includes("/api/admin/apps/pulse/keys")) reads.push(request.url());
+  });
   await open("?app=pulse&view=keys&state=keys-late");
+  const failed = page.locator("[data-k2-part=Failed]");
+  await failed.waitFor();
+  expect(reads).toHaveLength(0);
+  await failed.getByRole("button", { name: "Erneut versuchen" }).click();
   const key = detailRows().filter({ hasText: "pulse-prod" });
   await key.waitFor();
   expect(await key.innerText()).toContain("Start abgelehnt vor 3 Minuten");

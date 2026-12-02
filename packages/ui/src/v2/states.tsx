@@ -1,7 +1,7 @@
 import { For, Index, type JSX, children as resolveChildren, Show } from "solid-js";
 import { useUiMessages } from "../intl/messages";
 import { ActionButton } from "./button";
-import { Icon } from "./marks";
+import { custom, Icon } from "./marks";
 import type { Action } from "./types";
 
 // The three states every place that shows data has, in the place where the data will stand (design guide "Zustände"):
@@ -50,10 +50,40 @@ export { Failed, type FailedProps } from "./failed";
 export type LoadingProps = {
   /** How many rows hold the place; 3 when not set. Give as many as usually come, so nothing moves when they arrive. */
   rows?: number;
-  /** The lines of the rows that will come, so each placeholder is exactly as high as its row (40, 52 or 72). */
-  lines?: 1 | 2 | 3;
-  /** Reserve the same lead mark or avatar as the rows that will arrive. Its place sets its size. */
-  lead?: "mark" | "avatar";
+  /**
+   * The same one, two or three text slots as `Row.lines`. For wrapping, give each slot's visual line count at wide
+   * and narrow (below 768 px) widths: `{ wide: [1, 1], narrow: [1, 2] }` reserves a wrapped second line on the phone.
+   * These counts describe the expected result; unknown text cannot be measured before it arrives.
+   */
+  lines?:
+    | 1
+    | 2
+    | 3
+    | { wide: readonly [number]; narrow: readonly [number] }
+    | { wide: readonly [number, number]; narrow: readonly [number, number] }
+    | { wide: readonly [number, number, number]; narrow: readonly [number, number, number] };
+  /** Reserve the same lead icon, mark or avatar as the rows that will arrive. Its place sets its size. */
+  lead?: "icon" | "mark" | "avatar";
+  /**
+   * Reserve `Row.action`, including its own line on the phone: `"icon"` for a button with a symbol, `true` for words
+   * alone. The symbol takes part in the line its button shares with the title.
+   */
+  action?: boolean | "icon";
+  /**
+   * Reserve what `Row.end` holds after the action: `"text"` for words, such as "Joined", or `"button"` for one icon
+   * button, such as a "…" menu. Words share the title's baseline, so a row with them has its title lower than one
+   * without; leave it out and that line moves when the rows arrive.
+   */
+  end?: "text" | "button";
+  /** Reserve the quiet time at the end of the title. */
+  time?: boolean;
+  /** Reserve the marks beside the last text line. */
+  marks?: boolean;
+  /**
+   * Rows in each group, instead of `rows`: `[2, 3]` reserves two `ListGroup` heads and five rows.
+   * Use `{ rows: 2, head: "section" }` for a `Section` date head, its rows and its bottom spacing and line.
+   */
+  groups?: readonly (number | { rows: number; head: "section" })[];
 };
 
 /**
@@ -63,12 +93,47 @@ export type LoadingProps = {
  * `Failed` there. Assistive technology hears
  * "Wird geladen…" (in the language of the page) from a status line; the placeholders themselves are hidden from it.
  */
-export const Loading = (props: LoadingProps) => (
-  <div class="k2-list k2-loading" data-k2-part="Loading">
-    <LoadingStatus />
-    <PlaceholderRows rows={props.rows ?? 3} lines={props.lines ?? 1} lead={props.lead} />
-  </div>
-);
+export const Loading = (props: LoadingProps) => {
+  const rows = (count: number) => (
+    <PlaceholderRows
+      rows={count}
+      lines={props.lines ?? 1}
+      lead={props.lead}
+      action={props.action}
+      end={props.end}
+      time={props.time}
+      marks={props.marks}
+    />
+  );
+  return (
+    <div class="k2-list k2-loading" data-k2-part="Loading">
+      <LoadingStatus />
+      <For each={props.groups ?? [props.rows ?? 3]}>
+        {(group) =>
+          typeof group === "number" ? (
+            <>
+              <Show when={props.groups}>
+                <div class="k2-list-group" aria-hidden="true">
+                  <span class="k2-skel">{"\u00a0"}</span>
+                </div>
+              </Show>
+              {rows(group)}
+            </>
+          ) : (
+            <div class="k2-sec" aria-hidden="true">
+              <div class="k2-sh">
+                <h3>
+                  <span class="k2-skel">{"\u00a0"}</span>
+                </h3>
+              </div>
+              <div class="k2-list">{rows(group.rows)}</div>
+            </div>
+          )
+        }
+      </For>
+    </div>
+  );
+};
 
 /** The words "loading" for assistive technology only (internal: `Loading` and a loading `Table`). */
 export const LoadingStatus = () => {
@@ -112,32 +177,89 @@ export const PlaceholderValue = (props: {
   );
 };
 
-/** Rows of placeholders in the shape of `Row` (internal: `Loading` and the phone list of a loading `Table`). */
-export const PlaceholderRows = (props: { rows: number; lines: 1 | 2 | 3; lead?: LoadingProps["lead"] }) => (
-  <Index each={Array.from({ length: Math.max(0, props.rows) })}>
-    {() => (
-      <div
-        class="k2-row"
-        data-lines={String(props.lines)}
-        data-mark={props.lead === "mark" ? "" : undefined}
-        data-avatar={props.lead === "avatar" ? "" : undefined}
-        aria-hidden="true"
-      >
-        <span class="k2-row-lead">
-          <Show when={props.lead}>
-            <span class={props.lead === "mark" ? "k2-mk" : "k2-av"}>
-              <span class="k2-skel" />
+/** Rows in the shape of `Row` (internal to `Loading`, also used by a loading table's phone list). */
+export const PlaceholderRows = (
+  props: Pick<LoadingProps, "lead" | "action" | "end" | "time" | "marks"> & { rows: number; lines: NonNullable<LoadingProps["lines"]> },
+) => {
+  const wide = () => (typeof props.lines === "number" ? Array.from({ length: props.lines }, () => 1) : props.lines.wide);
+  const narrow = () => (typeof props.lines === "number" ? wide() : props.lines.narrow);
+  const bar = (line: number) => (
+    <span
+      class="k2-skel"
+      style={custom({ "--k2-loading-wide": String(wide()[line] ?? 1), "--k2-loading-narrow": String(narrow()[line] ?? 1) })}
+    >
+      {"\u00a0"}
+    </span>
+  );
+  return (
+    <Index each={Array.from({ length: Math.max(0, props.rows) })}>
+      {() => (
+        <div
+          class="k2-row"
+          data-lines={String(wide().length)}
+          data-action={props.action ? "" : undefined}
+          data-end={props.action || props.end ? "" : undefined}
+          data-time={props.time ? "" : undefined}
+          data-mark={props.lead === "mark" ? "" : undefined}
+          data-avatar={props.lead === "avatar" ? "" : undefined}
+          aria-hidden="true"
+        >
+          <span class="k2-row-lead">
+            <Show when={props.lead === "icon"}>
+              <span class="k2-icon">
+                <span class="k2-skel">{"\u00a0"}</span>
+              </span>
+            </Show>
+            <Show when={props.lead === "mark" || props.lead === "avatar"}>
+              <span class={props.lead === "mark" ? "k2-mk" : "k2-av"}>
+                <span class="k2-skel" />
+              </span>
+            </Show>
+          </span>
+          <For each={(["k2-row-l1", "k2-row-l2", "k2-row-l3"] as const).slice(0, wide().length)}>
+            {(line, index) => (
+              <span class={line}>
+                <Show when={index() === 0} fallback={bar(index())}>
+                  <span class="k2-row-title">{bar(index())}</span>
+                </Show>
+              </span>
+            )}
+          </For>
+          <Show when={props.time}>
+            <span class="k2-row-time">
+              <span class="k2-skel">{"\u00a0"}</span>
             </span>
           </Show>
-        </span>
-        <For each={(["k2-row-l1", "k2-row-l2", "k2-row-l3"] as const).slice(0, props.lines)}>
-          {(line) => (
-            <span class={line}>
-              <span class="k2-skel" />
+          <Show when={props.action || props.end}>
+            <span class="k2-row-end">
+              <Show when={props.action}>
+                <span class="k2-btn" data-variant="secondary">
+                  {/* the real symbol's box and font baseline, unseen */}
+                  <Show when={props.action === "icon"}>
+                    <Icon name="point" />
+                  </Show>
+                  <span class="k2-skel">{"\u00a0"}</span>
+                </span>
+              </Show>
+              <Show when={props.end === "text"}>
+                <span class="k2-text k2-t-meta">
+                  <span class="k2-skel">{"\u00a0"}</span>
+                </span>
+              </Show>
+              <Show when={props.end === "button"}>
+                <span class="k2-btn" data-variant="ghost" data-icon-only="">
+                  <span class="k2-skel">{"\u00a0"}</span>
+                </span>
+              </Show>
             </span>
-          )}
-        </For>
-      </div>
-    )}
-  </Index>
-);
+          </Show>
+          <Show when={props.marks}>
+            <span class="k2-row-marks">
+              <span class="k2-skel">{"\u00a0"}</span>
+            </span>
+          </Show>
+        </div>
+      )}
+    </Index>
+  );
+};
