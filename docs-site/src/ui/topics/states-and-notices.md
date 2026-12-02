@@ -36,7 +36,9 @@ Every state keeps these rules:
 
 - Something a person must know or do while the page works on: a device that does not answer, a conflict, a waiting approval.
 - A failed refresh or "load more" beside content that stays: a band with "Erneut versuchen" in `actions`, above the content or after the last row. It stays, also while its retry runs, until a read works, so nothing moves.
+- Set that action's `busy` while retrying. Keep its label and icon unchanged: the shared Button shows progress, keeps its dimensions and keyboard focus, and ignores another press. It sends `aria-busy="true"` without a native `disabled` attribute, including in the server HTML. Report the result in the notice or refreshed content.
 - It names the deed ("Schlüssel prüfen"); `tone` says what it is: `bad`, `warn`, `note` or `ai`.
+- With a title, adjacent deeds align with its first line, even when the title or message wraps. Phone deeds below the text keep their place.
 - Without a title, the sign and any deed beside the text align with its first line, including when the message wraps. On the phone, a deed below the text leaves the sign beside the first line. A short band keeps its words vertically centred.
 - In a reading column, such as the summary by AI or an internal note above a conversation, it stands as a card with `inset`: on the text edges, framed all round in its tone over its tint, rounded like a control. A card whose title says what it is, such as an internal note, takes `icon={false}`: its words start at its inner edge. Elsewhere it is a band from edge to edge with a line under it.
 
@@ -53,6 +55,7 @@ Nothing to show (yet): a round sign, one sentence, the way out, and at most a se
 ### Loading
 
 Skeleton rows where the list will stand. Set `lines={1}`, `2` or `3` for the same text slots as `Row.lines`. Set `lead="icon"`, `"mark"` or `"avatar"` to reserve the lead's size and text edge. Add `action="icon"` for a row with an action button that has a symbol, `action` for one with words alone: it reserves the button beside the title on wide screens and below the text on phones. Add `end="text"` or `end="button"` for what `Row.end` holds after the action: words such as "Joined", or one icon button such as a "…" menu. Add `time` and `marks` when those slots are present.
+Use `marks="chip"` for a status chip, so the skeleton shares its baseline as well as its height. Boolean `marks` reserves text marks.
 
 The skeleton leaves out what it cannot know: more than one icon button at the end, the words of buttons and the wording of text. Its bars have a fixed width, so a longer text or button can reach further left; no line moves up or down for it.
 
@@ -78,6 +81,7 @@ For grouped lists, `groups` gives each group's row count and replaces `rows`. Nu
 ```
 
 A `Table` with existing grouped rows keeps its visible group heads and each group’s row count during later loads. Set `loading` on the table; its data rows become skeletons under the same heads.
+On the phone, existing rows supply their avatar or mark, time and marks to the loading shape, with or without groups. Selection tables omit the loading lead. Extra loading rows repeat the last row's shape. Without data, the table reserves two text lines.
 
 The skeleton uses the result row's text roles, padding, minimum heights and control layout. It announces loading once; its bars and reserved controls are hidden from assistive technology and take no focus.
 
@@ -86,6 +90,8 @@ The skeleton uses the result row's text roles, padding, minimum heights and cont
 ### Failed
 
 Data that never loaded, with "Erneut versuchen" in the language of the page.
+
+`Failed.onRetry` does not take an `Action` or a busy state. Replace that initial failure with `Loading` while retrying. For a retry beside content that stays, keep a `Notice` mounted and set its action's `busy` instead.
 
 <Props of="Failed" />
 

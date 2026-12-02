@@ -173,10 +173,9 @@ export default function NotificationScreen(props: NotificationScreenProps) {
       if (next.deliverableCount === 0) throw new Error(t().noDeliverableBatch);
       return next;
     },
+    // also after a Retry of the failure's toast, which repeats the call without the button's action
+    onSuccess: (next) => setPreview(next),
   });
-  const reviewRecipients = async () => {
-    if ((await review.mutate()) === "success") setPreview(review.data());
-  };
   const retry = mutation.create({
     mutation: async (_: void, { abortSignal }) => {
       const res = await apiClient.notifications.batches[":id"]["retry-failed"].$post(
@@ -220,7 +219,7 @@ export default function NotificationScreen(props: NotificationScreenProps) {
 
   const primary = () =>
     draft()
-      ? { label: t().finalize, icon: "send", onClick: () => void reviewRecipients(), disabled: Boolean(props.blocked) || review.loading() }
+      ? { label: t().finalize, icon: "send", onClick: () => void review.mutate(), disabled: Boolean(props.blocked) || review.loading() }
       : props.batch.errorCount > 0
         ? { label: t().retryFailed, icon: "refresh", onClick: () => void retry.mutate(), disabled: retry.loading() }
         : undefined;

@@ -105,6 +105,7 @@ describe("search reader previews", () => {
       appId: "demo",
       capabilityId: "read",
       origin: "http",
+      viewLevel: 2,
       input: { id: "ref-1" },
     });
     expect(call?.request.signal).toBeInstanceOf(AbortSignal);

@@ -1,4 +1,5 @@
 import { chooseFiles, SAVE_FILES_ICON, type SaveFileSource, SaveFilesButton, saveFiles, saveFilesLabel } from "@k2b/cloud/browser/files";
+import { mutation } from "@k2b/stdlib/solid";
 import {
   FileDropTarget,
   FileGrid,
@@ -22,7 +23,6 @@ import {
   MAX_TASK_ATTACHMENTS,
   type SpaceItemAttachment,
 } from "@/contracts";
-import { createRetryToasts } from "../../../lib/feedback";
 import { readResponseError } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
 
@@ -39,10 +39,7 @@ export default function TaskAttachmentsSection(props: {
   const t = useSpaceMessages();
   const toast = useToast();
   const locale = useLocale();
-  const retryToast = createRetryToasts();
   const [attachments, setAttachments] = createSignal([...props.attachments]);
-  const [uploading, setUploading] = createSignal(false);
-  const [deletingId, setDeletingId] = createSignal<string | null>(null);
   const [lightboxIndex, setLightboxIndex] = createSignal<number | null>(null);
 
   createEffect(() => {
@@ -106,43 +103,48 @@ export default function TaskAttachmentsSection(props: {
 
   const remaining = () => MAX_TASK_ATTACHMENTS - attachments().length;
   /** Picked or dropped files take the same path: up to the attachment limit, each prepared, then uploaded in order. */
-  const uploadMedia = async (selected: readonly File[]) => {
-    setUploading(true);
-    let changed = false;
-    try {
-      const room = remaining();
-      const failures: { filename: string; message: string }[] = [];
-
-      for (const source of selected.slice(0, room)) {
-        try {
-          const file = await prepareUpload(source);
-          const form = new FormData();
-          form.set("file", file);
-          const response = await apiClient[":id"].items[":itemId"].attachments.$post(
-            { param: { id: props.spaceId, itemId: props.itemId } },
-            { init: { body: form } },
-          );
-          if (!response.ok) throw new Error(await readResponseError(response, t.uploadMediaFailed));
-          const attachment = await response.json();
-          setAttachments((current) => [...current, attachment]);
-          changed = true;
-        } catch (error) {
-          failures.push({
-            filename: source.name,
-            message: error instanceof Error ? error.message : t.uploadMediaFailed,
-          });
+  const upload = mutation.create({
+    mutation: async (intent: { files: readonly File[]; itemId: string }, { abortSignal }) => {
+      let changed = false;
+      const failures: { filename: string; message: string; source: File }[] = [];
+      try {
+        for (const source of intent.files.slice(0, remaining())) {
+          if (abortSignal.aborted) throw new DOMException("Aborted", "AbortError");
+          try {
+            const file = await prepareUpload(source);
+            const form = new FormData();
+            form.set("file", file);
+            const response = await apiClient[":id"].items[":itemId"].attachments.$post(
+              { param: { id: props.spaceId, itemId: intent.itemId } },
+              { init: { body: form, signal: abortSignal } },
+            );
+            if (!response.ok) throw new Error(await readResponseError(response, t.uploadMediaFailed));
+            const attachment = await response.json();
+            if (props.itemId === intent.itemId) setAttachments((current) => [...current, attachment]);
+            changed = true;
+          } catch (error) {
+            if (abortSignal.aborted) throw error;
+            failures.push({ filename: source.name, message: error instanceof Error ? error.message : t.uploadMediaFailed, source });
+          }
         }
+        // A retry sends only the files that failed, never the successful attachments again.
+        intent.files = failures.map((failure) => failure.source);
+        const first = failures[0];
+        if (first)
+          throw new Error(
+            failures.length === 1
+              ? t.addMediaFileFailed({ filename: first.filename, message: first.message })
+              : t.addMediaFilesFailed({ count: failures.length }),
+          );
+      } finally {
+        if (changed) props.onChanged();
       }
-
-      const firstFailure = failures[0];
-      if (failures.length === 1 && firstFailure)
-        toast(t.addMediaFileFailed({ filename: firstFailure.filename, message: firstFailure.message }), { status: "bad" });
-      else if (failures.length > 1) toast(t.addMediaFilesFailed({ count: failures.length }), { status: "bad" });
-    } finally {
-      if (changed) props.onChanged();
-      setUploading(false);
-    }
-  };
+    },
+    // The drop target and chooser share the batch; neither starts a bound button press.
+    onError: (error, _context, run) => toast(error.message, { status: "bad", retry: () => void run.retry() }),
+  });
+  const uploading = upload.loading;
+  const uploadMedia = (files: readonly File[]) => upload.mutate({ files, itemId: props.itemId });
 
   /**
    * From this device or from a Cloud app, then the same path as dropped files. Files from an app are read into the
@@ -164,28 +166,46 @@ export default function TaskAttachmentsSection(props: {
     }
   };
 
-  const removeAttachment = async (attachment: SpaceItemAttachment) => {
-    const confirmed = await confirm({
-      description: t.deleteAttachmentQuestion({ filename: attachment.filename }),
-      confirm: t.delete,
-      title: t.deleteAttachment,
+  const DeleteAttachment = (row: { attachment: SpaceItemAttachment }) => {
+    const itemId = props.itemId;
+    const remove = mutation.create({
+      mutation: async (_: void, { abortSignal }) => {
+        const response = await apiClient[":id"].items[":itemId"].attachments[":attachmentId"].$delete(
+          {
+            param: { id: props.spaceId, itemId, attachmentId: row.attachment.id },
+          },
+          { init: { signal: abortSignal } },
+        );
+        if (!response.ok) throw new Error(await readResponseError(response, t.deleteAttachmentFailed));
+        if (props.itemId === itemId) setAttachments((current) => current.filter((entry) => entry.id !== row.attachment.id));
+        props.onChanged();
+      },
+      onError: (error, _context, run) => toast(error.message, { status: "bad", retry: () => void run.retry() }),
     });
-    if (confirmed) await deleteAttachment(props.itemId, attachment);
-  };
-  const deleteAttachment = async (itemId: string, attachment: SpaceItemAttachment) => {
-    setDeletingId(attachment.id);
-    try {
-      const response = await apiClient[":id"].items[":itemId"].attachments[":attachmentId"].$delete({
-        param: { id: props.spaceId, itemId, attachmentId: attachment.id },
-      });
-      if (!response.ok) throw new Error(await readResponseError(response, t.deleteAttachmentFailed));
-      setAttachments((current) => current.filter((entry) => entry.id !== attachment.id));
-      props.onChanged();
-    } catch (error) {
-      retryToast(error instanceof Error ? error.message : t.deleteAttachmentFailed, t.retry, () => deleteAttachment(itemId, attachment));
-    } finally {
-      setDeletingId(null);
-    }
+    const ask = async () => {
+      if (remove.loading()) return;
+      if (
+        await confirm({
+          description: t.deleteAttachmentQuestion({ filename: row.attachment.filename }),
+          confirm: t.delete,
+          title: t.deleteAttachment,
+        })
+      )
+        await remove.mutate();
+    };
+    return (
+      <Tooltip.Anchor content={t.deleteAttachment}>
+        <IconButton
+          size="sm"
+          label={t.deleteAttachmentNamed({ filename: row.attachment.filename })}
+          variant="ghost"
+          loading={remove.loading()}
+          onClick={() => void ask()}
+        >
+          <i class="ti ti-trash" aria-hidden="true" />
+        </IconButton>
+      </Tooltip.Anchor>
+    );
   };
 
   const openAttachment = (attachment: SpaceItemAttachment) =>
@@ -210,8 +230,10 @@ export default function TaskAttachmentsSection(props: {
             <Button
               variant="text"
               icon="photo-plus"
-              disabled={uploading() || deletingId() !== null}
-              onClick={() => void chooseAndUploadMedia()}
+              failed={false}
+              action={() => {
+                if (!uploading()) void chooseAndUploadMedia();
+              }}
             >
               {uploading() ? t.addingMedia : t.addMedia}
             </Button>
@@ -272,19 +294,7 @@ export default function TaskAttachmentsSection(props: {
                 </Tooltip.Anchor>
                 <SaveFilesButton size="sm" variant="ghost" files={() => [saveSource(attachment)]} />
                 <Show when={props.canWrite}>
-                  <span class="it-att-del">
-                    <Tooltip.Anchor content={t.deleteAttachment}>
-                      <IconButton
-                        label={t.deleteAttachmentNamed({ filename: attachment.filename })}
-                        size="sm"
-                        variant="ghost"
-                        disabled={deletingId() !== null}
-                        onClick={() => void removeAttachment(attachment)}
-                      >
-                        <i class="ti ti-trash" aria-hidden="true" />
-                      </IconButton>
-                    </Tooltip.Anchor>
-                  </span>
+                  <DeleteAttachment attachment={attachment} />
                 </Show>
               </>
             )}

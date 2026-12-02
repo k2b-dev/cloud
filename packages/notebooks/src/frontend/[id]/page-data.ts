@@ -92,6 +92,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     resolvedNote && !resolvedNote.row ? await readNoteInNotebook(notebookId, resolvedNote.shortId) : (resolvedNote?.row ?? null);
 
   const selected = await loadSelectedNote({
+    requestId: c.req.header("x-request-id")?.slice(0, 200) ?? crypto.randomUUID(),
     notebookId,
     notebookShortId: notebook.shortId,
     selectedNoteId,
@@ -143,6 +144,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     memberPermission,
     appUrl,
     bookOpenComments,
+    bookAuthors,
   ] = await Promise.all([
     isGraphMode ? notebooksService.notebook.graphView({ notebookId, noteId: selected.internalNoteId }) : null,
     isVersionsMode && selected.note && selected.internalNoteId
@@ -190,6 +192,9 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     get<string>("app.url"),
     // Without the count Book just leaves out its comments entry; the note itself still opens.
     isBookMode && selected.internalNoteId ? countOpenAnnotations(selected.internalNoteId).catch(() => 0) : 0,
+    isBookMode && selected.internalNoteId
+      ? notebooksService.activity.noteAuthors({ noteId: selected.internalNoteId }).catch(() => null)
+      : null,
   ]);
   const publicVersionHistory = versionHistory
     ? { ...versionHistory, versions: versionHistory.versions.map((version) => ({ ...version, noteId: selected.note!.id })) }
@@ -265,6 +270,8 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     initialAnnotations,
     // Without the count Book just leaves out its comments entry; the note itself still opens.
     bookOpenComments,
+    // Book's head names who wrote the note and who changed it last; without them it leaves the line out.
+    bookAuthors,
     dateConfig: ctx.dateConfig,
   };
 }
@@ -316,6 +323,7 @@ async function resolveSelectedNote(params: {
 }
 
 async function loadSelectedNote(params: {
+  requestId: string;
   geoCaller?: CapabilityCaller;
   notebookId: string;
   notebookShortId: string;
@@ -442,6 +450,7 @@ async function loadSelectedNote(params: {
   }
 
   const routeState = await loadSelectedNoteRouteState({
+    requestId: params.requestId,
     notebookId: params.notebookId,
     notebookShortId: params.notebookShortId,
     noteId: params.selectedNoteId,

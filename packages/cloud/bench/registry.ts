@@ -132,7 +132,11 @@ try {
   );
 } finally {
   unbindProcessSync();
-  await sync.drain();
+  const drainResult = await sync.drain();
+  if (drainResult.timedOut) {
+    console.error("Sync drain exceeded its shutdown budget", drainResult);
+    process.exitCode = 1;
+  }
   await nc.close();
   await deleteTestNamespace(namespace);
 }

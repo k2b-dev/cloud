@@ -1504,6 +1504,56 @@
    The main figure large with its label beside it and a quiet line, its history as bars, and up to three figures at
    the end with a line between them; where the row has no room the figures take the next row. On the phone they stand
    three across under the main figure, without their quiet units. */
+/* A number keeps its ink; only its quiet chevron names the target. */
+.k2-ui .k2-number-link {
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+}
+.k2-ui .k2-number-link[href] {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 24px;
+  max-width: 100%;
+  padding: 4px;
+  margin: -4px;
+}
+/* A linked fact keeps a full 24 px target inside the viewport that clips later facts. */
+.k2-ui .k2-status-facts:has(.k2-number-link[href]) {
+  line-height: 24px;
+}
+.k2-ui .k2-status-facts .k2-number-link {
+  padding-block: 0;
+  margin-block: 0;
+}
+.k2-ui .k2-number-link-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The target grows into the surrounding air, leaving the approved line boxes unchanged. */
+.k2-ui .k2-figure > dd > b:has(> .k2-number-link) {
+  min-width: 0;
+  max-width: 100%;
+}
+.k2-ui .k2-number-link > [aria-hidden] {
+  color: var(--k2-subtle);
+  flex: none;
+  /* the sign stands in the middle of its number's line at every size, also beside a large figure */
+  align-self: center;
+  font-size: 14px;
+  line-height: 1;
+  font-weight: 400;
+}
+.k2-ui .k2-number-link[href]:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+.k2-ui .k2-number-link[href]:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
 .k2-ui .k2-figures {
   display: flex;
   flex-wrap: wrap;
@@ -2045,7 +2095,15 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  max-width: 100%;
   white-space: nowrap;
+}
+/* a stat longer than its tile is cut with "…" inside it, linked or not */
+.k2-ui .k2-tile-stat-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .k2-ui .k2-tile-stat > .k2-icon {
   font-size: 14px;
@@ -3186,6 +3244,160 @@
   font-variant-numeric: tabular-nums;
   color: var(--k2-subtle);
 }
+/* Fixed row geometry is shared by the table and list virtualizer; spacers never inherit a table cell's padding. */
+.k2-ui .k2-virtual {
+  overflow-anchor: none;
+  --k2-virtual-row: var(--k2-h-row);
+}
+.k2-ui .k2-virtual[data-lines="2"] {
+  --k2-virtual-row: calc(var(--k2-h-row2) + 1px);
+}
+.k2-ui .k2-virtual[data-lines="3"] {
+  --k2-virtual-row: calc(var(--k2-h-row3) + 1px);
+}
+.k2-ui .k2-virtual[data-marked][data-lines="1"] {
+  --k2-virtual-row: var(--k2-h-row-mark);
+}
+.k2-ui .k2-virtual-item {
+  box-sizing: border-box;
+  min-width: 0;
+  height: var(--k2-virtual-row);
+}
+.k2-ui .k2-virtual-item > .k2-row {
+  height: 100%;
+  min-height: 0;
+}
+/* Fixed-height slots keep one title line even when ordinary rows wrap; the full text still names the row. */
+.k2-ui .k2-virtual-item > .k2-row > .k2-row-l1 > .k2-row-title {
+  display: block;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k2-ui .k2-virtual-item[data-group] {
+  height: 44px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--k2-surface);
+}
+.k2-ui .k2-virtual-item > .k2-list-group {
+  height: 100%;
+  box-sizing: border-box;
+}
+.k2-ui .k2-virtual-gap {
+  pointer-events: none;
+}
+/* Empty skeleton grid tracks have no intrinsic width; let their bars fill the row text track. */
+.k2-ui .k2-virtual-end .k2-row-l1,
+.k2-ui .k2-table-scroll[data-virtual] tr[data-more] .k2-row-l1,
+.k2-ui .k2-table-phone[data-virtual] .k2-loading .k2-row-l1 {
+  display: block;
+}
+.k2-ui .k2-virtual-end {
+  flex: none;
+}
+.k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: first baseline;
+  align-content: center;
+  gap: 8px;
+  height: var(--k2-h-status);
+  max-width: none;
+  padding: 0 var(--k2-edge);
+  border-bottom: var(--k2-hairline-subtle);
+}
+.k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state > .k2-sign {
+  align-self: center;
+  width: 24px;
+  height: 24px;
+}
+.k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state > .k2-sign > .k2-icon {
+  font-size: 16px;
+}
+.k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state-text {
+  min-width: 0;
+}
+/* Retry is a small control in a row; its touch target fits inside the status-height slot. */
+.k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state > .k2-btn {
+  height: var(--k2-h-control-small);
+  padding: 0 8px;
+  gap: 4px;
+  font: var(--k2-t-meta);
+  font-weight: 500;
+}
+@media (any-pointer: coarse) {
+  .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state > .k2-btn {
+    position: relative;
+  }
+  .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state > .k2-btn::after {
+    content: "";
+    position: absolute;
+    inset: calc((var(--k2-h-control-small) - 44px) / 2);
+  }
+}
+.k2-ui .k2-virtual-end .k2-row {
+  height: var(--k2-virtual-row);
+  min-height: var(--k2-virtual-row);
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-virtual[data-marked][data-lines="1"],
+  .k2-ui .k2-virtual[data-marked][data-lines="2"] {
+    --k2-virtual-row: max(56px, var(--k2-h-row2));
+  }
+}
+.k2-ui .k2-table-phone[data-virtual] .k2-row {
+  height: 56px;
+  min-height: 56px;
+}
+.k2-ui .k2-table-phone[data-virtual] [data-group] {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--k2-surface);
+}
+.k2-ui .k2-table .k2-virtual-gap > td {
+  padding: 0;
+  border: 0;
+}
+.k2-ui .k2-scroll > .k2-table-scroll[data-virtual] {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overflow-anchor: none;
+}
+.k2-ui .k2-table-scroll[data-virtual] .k2-table th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--k2-surface);
+}
+.k2-ui .k2-table-scroll[data-virtual] tr[data-group] > td {
+  position: sticky;
+  top: var(--k2-h-columns);
+  z-index: 2;
+  background: var(--k2-surface);
+}
+.k2-ui .k2-table tr[data-more] > td {
+  padding: 0;
+  border: 0;
+}
+.k2-ui .k2-table-scroll[data-virtual] .k2-table {
+  --k2-virtual-row: var(--k2-h-row);
+}
+.k2-ui .k2-table-scroll[data-virtual] .k2-table[data-lines="2"] {
+  --k2-virtual-row: var(--k2-h-row2);
+}
+.k2-ui .k2-table-scroll[data-virtual] .k2-table[data-marks]:not([data-lines="2"]) {
+  --k2-virtual-row: var(--k2-h-row-mark);
+}
+.k2-ui .k2-table-scroll[data-virtual] tr[data-more] .k2-row {
+  height: var(--k2-virtual-row);
+  min-height: var(--k2-virtual-row);
+}
 .k2-ui .k2-list > .k2-list-group:nth-child(1 of :not(.k2-hidden-text)) {
   padding-top: 12px;
   border-top: 0;
@@ -3675,6 +3887,9 @@
 .k2-ui .k2-table-phone .k2-bar {
   background: var(--k2-n50);
   height: var(--k2-h-columns);
+}
+.k2-ui .k2-table-phone .k2-bar > .k2-group-row {
+  align-self: center;
 }
 /* a person leads a row of the phone form as a small mark, like in the cell (12 px after it, as after every lead) */
 .k2-ui .k2-table-phone .k2-row[data-avatar] > .k2-row-lead {
@@ -4168,8 +4383,16 @@
   display: inline-block;
   background: var(--k2-n300);
 }
+/* OK standing on its own is normal and quiet; a new thing (an unread row, a place with something new) is a signal. */
 .k2-ui .k2-dot[data-status="ok"] {
   background: var(--k2-n400);
+}
+.k2-ui .k2-dot[data-status="new"] {
+  background: var(--k2-ok-dot);
+}
+/* inside its own green ground the dot is green too, so a chip is one mark */
+.k2-ui .k2-chip[data-status="ok"]:not([data-quiet]) > .k2-dot {
+  background: var(--k2-ok-dot);
 }
 .k2-ui .k2-dot[data-status="warn"] {
   background: var(--k2-warn-dot);
@@ -5340,18 +5563,23 @@
 .k2-ui .k2-input[data-invalid] {
   border-color: var(--k2-bad);
 }
+/* the field that has the focus says so, also while it is wrong: its message keeps saying what is */
+.k2-ui .k2-input[data-invalid]:focus-within {
+  border-color: var(--k2-blue);
+}
 /* A disabled field is a grey well with a light edge, also when it is invalid (its message stays), so it never reads
-   as one to fill; the outer size stays. */
-.k2-ui .k2-input[data-disabled] {
+   as one to fill; the outer size stays. A group that is locked as a whole (`<fieldset disabled>`) locks its fields. */
+.k2-ui :is(.k2-input[data-disabled], :disabled .k2-input) {
   background: var(--k2-n100);
   border-color: var(--k2-line);
 }
-.k2-ui .k2-input[data-disabled] > :is(input, textarea) {
+.k2-ui .k2-input[data-disabled] > :is(input, textarea),
+.k2-ui :disabled .k2-input > :is(input, textarea) {
   color: var(--k2-subtle);
   -webkit-text-fill-color: var(--k2-subtle);
 }
 /* a box, a switch or the options of a choice that cannot be changed now: dimmed like a disabled button */
-.k2-ui .k2-choice[data-disabled] {
+.k2-ui :is(.k2-choice[data-disabled], :disabled .k2-choice) {
   opacity: 0.5;
 }
 /* A few values side by side, one chosen (SegmentedControl): a grey track of a control's height, the values in it
@@ -5747,8 +5975,12 @@
   font: var(--k2-t-row);
   color: var(--k2-text);
 }
-.k2-ui .k2-input[data-select][data-disabled] {
+.k2-ui :is(.k2-input[data-disabled], :disabled .k2-input)[data-select] {
   color: var(--k2-subtle);
+}
+/* as the sign of a disabled date */
+.k2-ui :is(.k2-input[data-disabled], :disabled .k2-input)[data-select] > .k2-icon {
+  opacity: 0.5;
 }
 /* while its list loads for an opening, the field waits quietly; if the list cannot load, its sign says so and the field
    names why (Select in controls.tsx) */
@@ -7293,6 +7525,17 @@
   gap: 8px;
   align-items: center;
 }
+/* Adjacent deeds follow the first title line, including a wrapped title. Opposite margins preserve their grid
+   contribution and the notice height; phone deeds below the text retain their placement. */
+.k2-ui .k2-notice[data-title] > .k2-notice-end {
+  --k2-notice-deed: var(--k2-h-control-small);
+  align-self: start;
+  margin-top: calc((20px - var(--k2-notice-deed)) / 2);
+  margin-bottom: calc((var(--k2-notice-deed) - 20px) / 2);
+}
+.k2-ui .k2-notice[data-title] > .k2-notice-end:has(> .k2-btn:not([data-variant="text"])) {
+  --k2-notice-deed: var(--k2-h-control);
+}
 .k2-ui .k2-notice .k2-btn:not([data-variant]) {
   background: var(--k2-surface);
 }
@@ -7855,6 +8098,22 @@
 }
 .k2-ui .k2-step[data-state="now"] > .k2-step-label {
   font-weight: 600;
+}
+.k2-ui .k2-step[data-state="late"] > .k2-step-mark {
+  flex: none;
+  border-color: var(--k2-warn-dot);
+  background: var(--k2-warn-tint);
+  color: var(--k2-warn-ink);
+}
+.k2-ui .k2-step[data-state="late"] > .k2-step-mark > .k2-icon {
+  font-size: 14px; /* the mark's strokes are thin: at the tick's 12 px they read as a dot */
+}
+.k2-ui .k2-step[data-state="late"] > .k2-step-label {
+  color: var(--k2-warn-ink);
+}
+.k2-ui .k2-step[data-state="late"] > .k2-t-meta {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* ── Overlays: they float above the content; 8 px, the one shadow. Behaviour (focus, Escape, placement) comes from
@@ -9632,6 +9891,10 @@
     padding-left: 0;
     margin: 8px 0 4px -8px;
   }
+  .k2-ui .k2-notice[data-title] > .k2-notice-end {
+    align-self: center;
+    margin: 8px 0 4px -8px;
+  }
   .k2-ui .k2-notice:not([data-title], [data-bare]) > .k2-notice-end {
     grid-row: 2;
     margin: 8px 0 4px -8px;
@@ -10086,8 +10349,38 @@
     height: calc(var(--k2-loading-narrow) * 1lh);
   }
 }
-.k2-ui .k2-loading :is(.k2-row-time, .k2-row-marks, .k2-row-end > .k2-text, .k2-btn) > .k2-skel {
+.k2-ui .k2-loading :is(.k2-row-time, .k2-row-marks, .k2-row-end > .k2-text, .k2-btn) > .k2-skel,
+.k2-ui .k2-loading .k2-row-marks > .k2-chip > .k2-chip-text > .k2-skel {
   width: 48px;
+}
+/* the time stands at the end of its column, as its text does, so the bars end on one edge with the marks */
+.k2-ui .k2-loading .k2-row-time > .k2-skel {
+  margin-left: auto;
+}
+/* Keep the chip's first flex child's baseline, with the original square bar's width and appearance. */
+.k2-ui .k2-loading .k2-row-marks > .k2-chip {
+  background: none;
+  padding: 0;
+  gap: 0;
+}
+.k2-ui .k2-loading .k2-row-marks > .k2-chip > .k2-dot {
+  width: 0;
+  visibility: hidden;
+}
+.k2-ui .k2-loading .k2-row-marks:has(> .k2-held) {
+  position: relative;
+}
+.k2-ui .k2-loading .k2-row-marks > .k2-held > * {
+  margin-block: -4px;
+}
+.k2-ui .k2-loading .k2-row-marks > .k2-skel[data-over] {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: auto;
+  max-width: 100%;
+  height: 100%;
+  margin: 0;
 }
 .k2-ui .k2-loading .k2-btn[data-icon-only] > .k2-skel {
   width: 16px;
@@ -10158,11 +10451,14 @@
 /* ── Input: a place at the end, such as the filter of a search (mail.html) ─────────────────────────────────────── */
 .k2-ui .k2-input-end {
   margin-left: auto;
-  margin-right: -8px;
   display: flex;
   align-items: center;
   flex: none;
   color: var(--k2-subtle);
+}
+/* a button's own room reaches into the field's edge; a unit or a symbol keeps the field's 12 px, as the value does */
+.k2-ui .k2-input-end:has(.k2-btn) {
+  margin-right: -8px;
 }
 .k2-ui .k2-input-end > .k2-btn {
   height: var(--k2-h-control-small);
@@ -10182,7 +10478,7 @@
 .k2-ui :is(:not(.k2-slot), [data-slot="status"]) > .k2-bar:not([data-status-row]) .k2-input-end > .k2-btn[data-icon-only] {
   width: 20px;
 }
-.k2-ui .k2-input-end > .k2-icon {
+.k2-ui .k2-input-end:has(.k2-btn) > .k2-icon {
   margin-right: 8px;
 }
 

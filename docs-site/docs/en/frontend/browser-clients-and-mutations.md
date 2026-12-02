@@ -121,7 +121,26 @@ second argument's `signal.aborted` after every `await` before optimistic changes
 `retry()` resolves `"dropped"` instead of repeating an older call. `onError`
 receives the failed call as its third argument;
 `run.retry()` repeats exactly that call, also after other calls ran, which
-suits a "Try again" action in a toast.
+suits a "Try again" action in a toast. `failure()` holds the same call while
+it is how the last call ended.
+
+Pass what a deed is about as variables. The toast of a bound v2 `Button` repeats
+the failed call with its variables; it never runs `action` again, so a
+selection that changed meanwhile cannot change the target. Read the current
+selection in `action` only to build the variables, never inside the mutation
+function. Variables and the context of `onBefore` are kept by reference, not
+copied: hand over a snapshot that nothing changes later.
+
+A form's save is about the form itself. Its mutation takes no variables and
+reads the fields when it runs, and it belongs to the form (or its dialog). A
+Retry then sends what the person typed since and never overwrites it with the
+older values, and it is refused once the form is gone or hidden. After a
+success, close the form only when its fields still say what was sent. Check the fields inside
+the mutation too, because a Retry does not run `action`.
+
+A deed that asked first does not ask again on Retry: it repeats exactly the
+confirmed target. What must happen after a success, also after a retry, belongs in
+the mutation function or `onSuccess`, not behind `await mutate()`.
 
 A second call while one is `pending` or `loading` is dropped: it runs nothing,
 changes no state, runs no hook (also not `onFinally`), and its Promise resolves
@@ -143,7 +162,7 @@ After `await`, read the outcome, not `error()` or `data()`, which may describe
 another call:
 
 ```ts
-if ((await update.mutate(values)) === "success") close();
+if ((await archive.mutate(id)) === "success") announce("Archived");
 ```
 
 In a v2 island, bind the mutation to its button instead of keeping a busy flag:

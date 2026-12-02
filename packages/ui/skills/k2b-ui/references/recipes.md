@@ -4,8 +4,8 @@ A recipe is a whole screen in one file under `recipes/`, with sample data at
 the top and one default export. Copy the file, keep its structure, replace
 the data. Recipes are the way without a mockup: a small change, a
 draft, and a good base for a mockup. A screen that
-has an approved mockup is ported from it instead ([mockups](mockups.md)). Recipes are port-phase code: they compile with the first `@k2b/ui`
-release after 0.66.0 (`port/check.mjs` says whether yours has it). The
+has an approved mockup is ported from it instead ([mockups](mockups.md)). Recipes are port-phase code: they compile with `@k2b/ui` 0.67.0
+(`port/check.mjs` says whether yours has it). The
 pictures in `images/` are drawn from these files (light, 1440 and 390 px), and a browser
 test keeps every recipe free of findings, so code and picture always match.
 
@@ -108,7 +108,8 @@ with an accessible label/placeholder and a bottom-aligned `Button` in its
 `end`. One line separates it from history; no visible field label or separate
 action bar adds height. Sending is the open thread's deed.
 
-- Gap: v2 has no `Thread`, `Message`/bubble, `VirtualFeed` or `Composer`.
+- Gap: v2 has no `Thread`, `Message`/bubble, `VirtualFeed` or composer for
+  a chat (the `Composer` of `@k2b/editor` is the frame of a letter).
   This recipe draws those shapes only inside `Canvas`; it does not invent
   library props. It renders a bounded history, not an unbounded feed.
 - The history's reverse scroll container starts at the bottom in server
@@ -255,9 +256,11 @@ sender `Row` (avatar, icon buttons in `end`), `Prose`, `Tiles`.
 
 - A colleague's internal note in the thread is a `Notice tone="note"` with
   `title` and `meta` (who, when).
-- The reply: until the composer of `@k2b/editor` arrives (gap), a `Band`
-  with a `Field` and `<Input multiline />`, followed by a `Bar` whose `end`
-  holds "Senden" as a default button ("Neue Nachricht" is the `Nav
+- The reply: `Composer` from `@k2b/editor/composer` (0.16.0, styles in
+  `@k2b/editor/composer.css`) is its frame: `head` to whom, the text as
+  `children`, `tools` and `actions` in the foot. Without `@k2b/editor`, a
+  `Band` with a `Field` and `<Input multiline />`, followed by a `Bar` whose
+  `end` holds "Senden" as a default button ("Neue Nachricht" is the `Nav
   primary`).
 - State `closed`: no message is open. `detailEmpty` has a `hero`: a `Heat`
   of the mails per day whose `summary` sums up the year ("… Mails in den
@@ -433,11 +436,14 @@ there is nothing to show), its `Mark` in the app's colour, its name and
 ![states at 390 px](../images/states-390.png)
 
 A list with a `StatusRow` and its states in the place of the rows:
-`Empty` for nothing yet and another `Empty` for nothing behind a
-filter, `Loading` with the rows and lines that usually come, `Failed`
-with "Erneut versuchen". A `Notice tone="bad"` names the deed for a
+`Empty` for nothing yet and another `Empty` for nothing behind a filter,
+`Failed` with "Erneut versuchen". A `Notice tone="bad"` names the deed for a
 problem a person must fix; a connection that retries on its own says so in
 the `StatusRow` facts.
+
+SSR supplies the initial rows; this recipe has no loading scene. For marked
+later loads and their exact shapes, use `mockup/starter.html` and
+[the loading rules](look.md#loading-without-real-content).
 
 - The head and the status row never move between the states.
 
@@ -456,7 +462,9 @@ empty (`Empty` with "Text schreiben"), loading (`Loading` rows) and failed
 (`Failed`), each in place of the text below the head.
 
 - Writing the text happens behind "Bearbeiten": the Markdown editor of
-  `@k2b/editor` has no v2 form yet (gap).
+  `@k2b/editor` (0.16.0: `createEditor`, `Editor`, `Toolbar`; styles in
+  `@k2b/editor/styles.css`) in a `Canvas`, where its toolbar follows v2. Its
+  bubble, slash and toolbar menus still open in the v1 look (gap).
 - Code to read and copy is a `Facts` item with `mono` and `copy`; a code
   block with highlighting is a gap. Media open from their `Tiles`; an image
   or video viewer is a gap.
@@ -464,17 +472,14 @@ empty (`Empty` with "Text schreiben"), loading (`Loading` rows) and failed
   `style={{ height: "100%" }}`. Inside `.k2-ui` it takes the v2 font, the
   meta role (12 px), the v2 inks and lines, the surface as separator in
   both themes, the text edge in a `Canvas`, and a tooltip like a v2
-  overlay. It needs the `@k2b/ui` stylesheet and a `.k2b-ui` ancestor, which
-  every Cloud page has; with `v2.css` alone a chart has no size (gap), so
-  this recipe draws its plan itself.
+  overlay. `v2.css` alone is enough. This recipe draws a plan of its own.
 - A state timeline (`kind="stateTimeline"`) takes `now` from the page (the
   server's request time, never a clock in the component) and draws it as a
   thin line with "Jetzt" on its time axis; runs of seconds stay 3 units wide, centred on their
   start; a start still to come has `planned: true` and is an outline that
   says "geplant".
-- With no data, put `Empty` in place of the `Canvas`. `Loading` and
-  `Failed` hold rows, not the height of a drawing, so the page moves while a
-  chart loads (gap).
+- While it loads, fails or has no data, put `Loading`, `Failed` or `Empty`
+  inside the `Canvas`: with a `height` it keeps that height, so nothing moves.
 
 ## public-page.tsx: a page for visitors
 
