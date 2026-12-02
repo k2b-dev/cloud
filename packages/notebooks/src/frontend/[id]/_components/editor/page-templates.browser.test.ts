@@ -156,8 +156,10 @@ const handleApi = async (request: Request, path: string): Promise<Response> => {
     const name = (body as { name: string }).name;
     if (name.toLowerCase() === own.name.toLowerCase())
       return Response.json({ code: "CONFLICT", message: `A template named “${name}” already exists in this notebook.` }, { status: 409 });
+    if (name === "Broken") return Response.json({ code: "INTERNAL", message: "The template store is not reachable." }, { status: 500 });
     return Response.json({ ...own, id: "Wk0002", name }, { status: 201 });
   }
+  if (path === `page-templates/${own.id}` && request.method === "PATCH") return Response.json(own);
   if (path === "notes" && request.method === "POST")
     return Response.json({ ...sidebarNote("New001", "Meeting 2026-11-04"), notebookId: "Book01" });
   return Response.json({ message: "Not found" }, { status: 404 });
@@ -398,6 +400,50 @@ describe("Notebook page templates", () => {
       expect(await settings.getByText("Weekly check-in").count()).toBe(1);
       expect(await settings.getByRole("button", { name: "Rename Weekly check-in" }).count()).toBe(1);
       await shoot(page, "06-settings-templates", 1440);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test("Save as template replaces a taken name after asking, keeps the name when the save fails, and Escape cancels", async () => {
+    const page = await open({ doc: "# Dock schedule\n\nMonday: crane\n" });
+    const openDialog = async () => {
+      await page.getByRole("button", { name: "Actions for New Document" }).click();
+      await page.getByRole("menuitem", { name: "Save as template…" }).click();
+      const dialog = page.getByRole("dialog", { name: "Save as template" });
+      const field = dialog.getByRole("textbox", { name: "Template name" });
+      await field.waitFor();
+      return { dialog, field };
+    };
+    try {
+      // A taken name asks in the hint's place, and the main button becomes "Replace": it sends the note's text.
+      let { dialog, field } = await openDialog();
+      await field.fill("Weekly check-in");
+      await field.press("Enter");
+      await dialog.getByRole("button", { name: "Replace" }).waitFor();
+      expect(await dialog.getByText("This notebook already has a template “Weekly check-in”.", { exact: false }).count()).toBe(1);
+      requests.length = 0;
+      await dialog.getByRole("button", { name: "Replace" }).click();
+      await dialog.waitFor({ state: "detached" });
+      expect(requests.filter((entry) => entry.method === "PATCH")).toEqual([
+        { method: "PATCH", path: `page-templates/${own.id}`, body: { noteId: "Note02" } },
+      ]);
+      await page.getByText("Template “Weekly check-in” now has this note’s text").waitFor();
+
+      // A failed save keeps the dialog and the name, says why at the field and offers the save again.
+      ({ dialog, field } = await openDialog());
+      await field.fill("Broken");
+      await dialog.getByRole("button", { name: "Save as template" }).click();
+      await dialog.getByText("The template store is not reachable.").waitFor();
+      expect(await field.inputValue()).toBe("Broken");
+      expect(await field.getAttribute("aria-invalid")).toBe("true");
+      expect(await dialog.getByRole("button", { name: "Retry" }).isEnabled()).toBe(true);
+
+      // Escape cancels without saving.
+      requests.length = 0;
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      expect(requests.filter((entry) => entry.method !== "GET")).toEqual([]);
     } finally {
       await page.context().close();
     }
