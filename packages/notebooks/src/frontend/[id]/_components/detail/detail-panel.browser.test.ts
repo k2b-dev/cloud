@@ -403,8 +403,10 @@ test("server activity is visible without a hydration request, including an expli
       const log = page.locator(section("Aktivität"));
       expect(requests).toEqual([]);
       expect(await log.locator("[data-k2-part=Loading]").count()).toBe(0);
-      if (activity === "error" && process.env.QM_SCREENSHOTS === "1")
+      if (activity === "error" && process.env.QM_SCREENSHOTS === "1") {
+        await log.scrollIntoViewIfNeeded();
         await page.screenshot({ path: "notebooks-validation/notebooks-activity-failure-light-1440.png" });
+      }
       if (activity === "error") await log.getByRole("button", { name: "Erneut versuchen" }).waitFor();
       else await log.getByText("Jana Berger").first().waitFor();
     } finally {

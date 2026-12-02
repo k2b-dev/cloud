@@ -135,7 +135,13 @@ describe("the note details on v2: recovery and pagination", () => {
         new CustomEvent(WORKSPACE_EVENT, {
           detail: {
             event: { v: 1, type: "note.updated", notebookId: "Book01", note: { id: "Note01" } },
-            cover: (p: Promise<void>) => covered.push(p),
+            cover: (p: Promise<void>) =>
+              covered.push(
+                p.catch((error: unknown) => {
+                  // Retrying via a source change rejects the old socket coverage; the live adapter handles that cancellation.
+                  expect(error instanceof Error && error.name).toBe("AbortError");
+                }),
+              ),
           },
         }),
       );

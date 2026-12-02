@@ -264,12 +264,26 @@ for (const width of [390, 1440])
       await start(page, "Leeres Notizbuch");
       const dialog = dialogOf(page);
       await dialog.getByRole("textbox", { name: "Name" }).fill("Inventur 2027");
+      let observe = (_state: { busy: string | null | undefined; cancelDisabled: boolean | undefined }) => {};
+      const observed = new Promise<{ busy: string | null | undefined; cancelDisabled: boolean | undefined }>((resolve) => {
+        observe = resolve;
+      });
+      await page.exposeFunction("observePendingCreation", observe);
+      await page.evaluate(() => {
+        window.addEventListener("beforeunload", () => {
+          const dialog = document.querySelector("[role=dialog]");
+          const buttons = [...(dialog?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
+          const state = {
+            busy: buttons.find((button) => button.textContent?.trim() === "Anlegen")?.getAttribute("aria-busy"),
+            cancelDisabled: buttons.find((button) => button.textContent?.trim() === "Abbrechen")?.disabled,
+          };
+          // Browser evaluation waits for a pending document navigation; report from the leaving document instead.
+          Reflect.get(window, "observePendingCreation")(state);
+        });
+      });
       await dialog.getByRole("button", { name: "Anlegen" }).click();
       await navigating;
-      if (process.env.QM_SCREENSHOTS === "1")
-        await page.screenshot({ path: `notebooks-validation/notebooks-create-busy-light-${width}.png` });
-      expect(await dialog.getByRole("button", { name: "Anlegen" }).getAttribute("aria-busy")).toBe("true");
-      expect(await dialog.getByRole("button", { name: "Abbrechen" }).isDisabled()).toBe(true);
+      expect(await observed).toEqual({ busy: "true", cancelDisabled: true });
       release();
       await page.waitForURL((url) => url.pathname === "/app/notebooks/newbook");
     } finally {
