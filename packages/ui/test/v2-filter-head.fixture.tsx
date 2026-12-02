@@ -87,7 +87,25 @@ const BareScreen = (props: { search: string }) => {
     <Workspace>
       <Pane
         label="Karten"
-        head={<Bar start={<Path label="Ort" items={[{ label: "Werkstatt" }]} />} end={<Button variant="primary">Karte</Button>} />}
+        head={
+          <Bar
+            start={
+              // `?_bare&tabs`: the views of a list stand in the head, as Accounts' people
+              new URLSearchParams(props.search).has("tabs") ? (
+                <Tabs
+                  label="Ansichten"
+                  items={[
+                    { label: "Alle", count: 312, href: "#alle", current: true },
+                    { label: "Intern", count: 128, href: "#intern" },
+                  ]}
+                />
+              ) : (
+                <Path label="Ort" items={[{ label: "Werkstatt" }]} />
+              )
+            }
+            end={<Button variant="primary">Karte</Button>}
+          />
+        }
         status={<FilterBar query={bare} state={state()} onChange={setState} />}
       >
         <List label="Karten">
@@ -116,20 +134,7 @@ export const FilterHeadScreen = (props: { search: string }) => {
         label="Karten"
         head={
           <Bar
-            start={
-              // `?tabs`: the views of a list stand in the head's start, as Accounts' people
-              new URLSearchParams(props.search).has("tabs") ? (
-                <Tabs
-                  label="Ansichten"
-                  items={[
-                    { label: "Alle", count: 312, href: "#alle", current: true },
-                    { label: "Intern", count: 128, href: "#intern" },
-                  ]}
-                />
-              ) : (
-                <Path label="Ort" items={[{ label: "Werkstatt", href: "#werkstatt" }, { label: "Aufträge" }]} />
-              )
-            }
+            start={<Path label="Ort" items={[{ label: "Werkstatt", href: "#werkstatt" }, { label: "Aufträge" }]} />}
             end={
               <>
                 {full ? (

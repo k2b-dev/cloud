@@ -445,10 +445,10 @@ for (const width of [1024, 768])
         };
       });
     let plain: Awaited<ReturnType<typeof places>> | undefined;
-    await withPage("?tabs", width, async (page) => {
+    await withPage("?_bare&tabs", width, async (page) => {
       plain = await places(page);
     });
-    await withPage("?tabs&tag=a", width, async (page) => {
+    await withPage("?_bare&tabs&tag=a", width, async (page) => {
       expect(await places(page)).toEqual(plain!);
       const gap = await page.evaluate(
         () =>
