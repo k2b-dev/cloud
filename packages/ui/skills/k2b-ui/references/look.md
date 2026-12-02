@@ -370,7 +370,7 @@ The primitives draw two lines. Do not add your own.
 
 ### 7. Colour only for problems
 
-An OK state is normal: a small grey dot and the plain word in normal ink, without a
+An OK state on its own is normal: a small grey dot and the plain word in normal ink, without a
 ground ("● Liefert"). A warning is an amber dot with its word in amber,
 in the row's weight; a failure a red dot with its word in red, also in the
 row's weight. Colour and mark carry the state; a paused or empty
@@ -465,6 +465,10 @@ visits. The requested scroll-end fade remains a gap in this version: the
 nav groups scroll, but only pane content has the vertical fade.
 
 ### Steps: a thing's way
+
+An overdue step is `late`: an amber warning in the same 20 px mark, with
+its reason in words. It never uses the completion tick. The reason may
+wrap on the phone; the mark keeps its size and the joining line.
 
 `Steps` has one equal column per step, on `--k2-edge`. Each step has
 12 px right padding and a 4 px gap between its parts. Its circle is
