@@ -95,9 +95,10 @@ export function PortSection(props: {
 
 /**
  * One setting: its name and a quiet hint on the left, the value in a column of 340 px on the right; on the phone the
- * value goes under them. `note` stands under the value (an error, what it was before a change).
+ * value goes under them. `note` stands under the value (an error, what it was before a change), `deeds` under both; each
+ * starts on the value's column and keeps its own width.
  */
-export function PortRow(props: { label: string; hint?: string; note?: JSX.Element; children: JSX.Element }) {
+export function PortRow(props: { label: string; hint?: string; note?: JSX.Element; deeds?: JSX.Element; children: JSX.Element }) {
   return (
     <div class="sp-setrow">
       <div class="sp-l">
@@ -108,7 +109,8 @@ export function PortRow(props: { label: string; hint?: string; note?: JSX.Elemen
       </div>
       <div class="sp-ctl">
         {props.children}
-        {props.note}
+        <div class="sp-under">{props.note}</div>
+        <div class="sp-under sp-deeds">{props.deeds}</div>
       </div>
     </div>
   );
