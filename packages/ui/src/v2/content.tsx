@@ -1539,7 +1539,12 @@ export const Table = <T,>(props: TableProps<T>) => {
               <Show when={props.select}>
                 {(select) => (
                   <th scope="col" data-select="" data-sticky={props.sticky ? "" : undefined}>
-                    <MarkCheck label={select().all} checked={all()} disabled={shownRows().length > 0 && eligibleKeys().size === 0} onChange={toggleAll} />
+                    <MarkCheck
+                      label={select().all}
+                      checked={all()}
+                      disabled={shownRows().length > 0 && eligibleKeys().size === 0}
+                      onChange={toggleAll}
+                    />
                   </th>
                 )}
               </Show>
