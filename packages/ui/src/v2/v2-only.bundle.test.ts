@@ -220,7 +220,10 @@ for (const bound of [false, true])
       : `import { Button } from ${v2Index};\nconsole.log(Button);\n`;
     const modules = await islandModules(source);
     const total = Object.values(modules).reduce((sum, bytes) => sum + bytes, 0);
-    console.info(`Button ${bound ? "bound" : "alone"}: ${total} bytes of packages/ui/src (budget ${buttonBudget})`, modules["v2/button.tsx"]);
+    console.info(
+      `Button ${bound ? "bound" : "alone"}: ${total} bytes of packages/ui/src (budget ${buttonBudget})`,
+      modules["v2/button.tsx"],
+    );
     expect(total).toBeLessThanOrEqual(buttonBudget);
     for (const module of ["v2/toast.tsx", "v2/toast-host.ts", "v2/behavior/toast.tsx", "v2/button-failure.ts", "v2/overlay-messages.ts"])
       expect(modules[module], module).toBeUndefined();
