@@ -289,19 +289,12 @@ Linked words shorten with an ellipsis before the chevron; the full value stays i
 
 `Figures.List` (`figures`, `label`) is the figures alone, for a statement
 a ported screen draws in its `Canvas`: put it at the end of that row.
-The main `Figures` value has no `href`. A secondary `Figure.link` is
-`{ label, href, onNavigate? }`: quiet meta words followed by “›” beside
-the value; the number itself is not a link. Name the missing main-number
-link and secondary-number link gaps rather than invent props. Omit a
-secondary link when its target is visible here or linked elsewhere on the
-screen. Draw an overview number link with quiet “›” in a mockup/approved
-port only when the target is elsewhere ([content links](look.md#content-links)).
+A secondary `Figure.link` is `{ label, href, onNavigate? }`: quiet meta
+words followed by “›” beside the value; the number's own `href` comes
+before it. Omit a link when its target is visible here or linked elsewhere
+on the screen ([content links](look.md#content-links)).
 
 ### Tiles
-
-`TileStat` has no `href` or chevron prop: its counts stay inside the card's
-one link. Name that overview-number gap when the count needs a separate
-target or its own “›”; never add a nested link to imitate it.
 
 Like things to press, such as attachments: `items: { icon, title, meta?,
 href?, onNavigate?, color?, copy?, menu? }[]`, `more` (an action after them), `label`.
@@ -492,7 +485,7 @@ link; this content rule deliberately uses only the row's link. A `Row`:
   and the title breaks only when it is longer than its part.
   A row of one or two `lines` never cuts its title (two lines are the aim;
   only a word wider than the line breaks inside); a row of three `lines`
-  cuts it to one line; see look rule 4.
+  and a virtual row cut it to one line; see look rule 4.
 - `marks` (chips, icons, avatars bottom right): use them with 3 lines; on a
   2-line row they add a third line. The third line shares its width with
   the marks, so keep it a preview text that may be cut, never an amount.

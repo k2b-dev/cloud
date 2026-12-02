@@ -136,12 +136,13 @@ counts with a quiet “›” after it. These limits apply to both rules:
 
 Use the real APIs: `Cells.Cell href` stretches its label's link across
 the cell and draws a quiet chevron at the end; put no reference links
-inside it. A secondary `Figure.link` (`label`, `href`, `onNavigate?`)
-draws quiet words followed by “›” beside the value; the value itself is
-plain. `Figures`' main value has no `href`, and `StatusRow` has no link
-prop for its lead or numeric facts. Name those gaps where a target is needed;
-do not invent props. In a mockup or an approved `Canvas` port, draw the
-number link and its quiet “›” without changing its type or reserved room.
+inside it. `href` and `onNavigate` make the number of `Figures`, of a side
+figure, of a `StatusRow` lead or fact and of a `TileStat` a quiet “›”
+target; a `status` (or `yours`) keeps it plain, since a state is no
+reference. A secondary `Figure.link` (`label`, `href`, `onNavigate?`) draws
+quiet words followed by “›” beside the value; a number's own `href` comes
+before it. In a mockup or an approved `Canvas` port, draw the number link
+and its quiet “›” without changing its type or reserved room.
 `Section more` is the one way to a fuller list elsewhere, with its `href`;
 omit it when all of the target is already shown here.
 
@@ -238,8 +239,9 @@ has 8 px padding above and below, a 20 px name line (`--k2-t-row`), and a
 make it taller. The starter keeps a 56 px minimum on the phone. List titles
 follow the same rule: they wrap between words, two lines are the aim, a
 longer title wraps and is never cut. `Row` does that with one and two
-`lines`; a row of three `lines` keeps its 72 px and cuts its title to one
-line, so choose fewer lines where a title must stay whole.
+`lines`; a row of three `lines` keeps its 72 px, a virtual row its fixed
+slot, and both cut the title to one line (the full text still names the
+row), so choose fewer lines or no virtualization where it must stay whole.
 
 In multi-line rows an amount (`time`) and its action keep separate aligned
 columns, beside the title on desktop and phone; neither stacks under the
