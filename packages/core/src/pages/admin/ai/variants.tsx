@@ -1,6 +1,7 @@
 import { type AiModel, type AiModelSlot, type AiModelVariant, type AiProvider, AiVariantSchema } from "@k2b/cloud/shared";
+import { mutation, query } from "@k2b/stdlib/solid";
 import { Button, Check, Dialog, Disclosure, Facts, Field, Input, Notice, Select, Text, useLocale, useToast } from "@k2b/ui/v2";
-import { createResource, createSignal, Show } from "solid-js";
+import { createMemo, createSignal, Show } from "solid-js";
 import { type AiAdminConflict, aiAdminApi, aiSlug, asAiConflict, readAiAdmin, reloadAiArea } from "./client";
 import { ConflictNotice } from "./conflict";
 import { aiAreaMessages } from "./messages";
@@ -72,18 +73,31 @@ export function VariantDialog(props: {
   const [custom, setCustom] = createSignal(
     Boolean(props.variant?.reasoningEffort && !EFFORTS.some((effort) => effort === props.variant?.reasoningEffort)),
   );
-  const [saving, setSaving] = createSignal(false);
+  const saving = () => saveMutation.loading();
   const [error, setError] = createSignal("");
   const [conflict, setConflict] = createSignal<AiAdminConflict<AiModelVariant> | null>(null);
   const close = (open: boolean) => {
     if (!open && !saving()) props.onClose();
   };
-  const [slots] = createResource(
-    () => props.variant?.id,
-    async (id) =>
-      (await readAiAdmin<{ assignments: AiModelSlot[] }>(await aiAdminApi.variants[":id"].usage.$get({ param: { id } }), t().loadFailed))
-        .assignments,
-  );
+  const usage = query.create({
+    source: () => props.variant?.id,
+    enabled: () => props.open && !!props.variant,
+    load: async (id, { abortSignal }) => ({
+      id,
+      assignments: id
+        ? (
+            await readAiAdmin<{ assignments: AiModelSlot[] }>(
+              await aiAdminApi.variants[":id"].usage.$get({ param: { id } }, { init: { signal: abortSignal } }),
+              t().loadFailed,
+            )
+          ).assignments
+        : [],
+    }),
+  });
+  const readFailed = createMemo<boolean>((failed) => Boolean(usage.error()) || (usage.refreshing() && failed), false);
+  const currentUsage = () => (usage.data()?.id === props.variant?.id ? usage.data() : undefined);
+  const slots = () => currentUsage()?.assignments;
+  const usageLoading = () => (usage.loading() || usage.refreshing()) && !(currentUsage() && readFailed());
   const update = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
   const isStandard = () => props.variant?.id === props.model.id;
   const variantId = () => (props.variant ? props.variant.id : `${props.model.id}:${aiSlug(draft().label) || "…"}`);
@@ -109,40 +123,51 @@ export function VariantDialog(props: {
     };
   };
 
-  const save = async (value = draft(), revision = base()?.revision) => {
-    let json: ReturnType<typeof body>;
-    try {
-      json = body(value);
-    } catch {
-      setError(t().extraParamsInvalid);
-      return;
-    }
-    setSaving(true);
-    setError("");
-    try {
-      const current = base();
-      if (current && revision !== undefined)
-        await readAiAdmin(
-          await aiAdminApi.variants[":id"].$patch({ param: { id: current.id }, json: { revision, ...json } }),
-          t().saveFailed,
-        );
-      else
-        await readAiAdmin(
-          await aiAdminApi.models[":id"].variants.$post({
-            param: { id: props.model.id },
-            json: { ...json, slug: aiSlug(value.label), position: props.model.variants.length },
-          }),
-          t().saveFailed,
-        );
-      toast(t().saved, { status: "ok" });
-      reloadAiArea();
-    } catch (failure) {
-      const found = asAiConflict(failure, AiVariantSchema);
-      if (found) setConflict(found);
-      else setError(failure instanceof Error ? failure.message : t().saveFailed);
-      setSaving(false);
-    }
-  };
+  const saveMutation = mutation.create({
+    onBefore: () => ({ intent: { base: base() } }),
+    mutation: async ([value, revision]: [value: ReturnType<typeof draft>, revision: number | undefined], { abortSignal, intent }) => {
+      let json: ReturnType<typeof body>;
+      try {
+        json = body(value);
+      } catch {
+        setError(t().extraParamsInvalid);
+        return;
+      }
+
+      setError("");
+      try {
+        const current = intent.base;
+        if (current && revision !== undefined)
+          await readAiAdmin(
+            await aiAdminApi.variants[":id"].$patch(
+              { param: { id: current.id }, json: { revision, ...json } },
+              { init: { signal: abortSignal } },
+            ),
+            t().saveFailed,
+          );
+        else
+          await readAiAdmin(
+            await aiAdminApi.models[":id"].variants.$post(
+              {
+                param: { id: props.model.id },
+                json: { ...json, slug: aiSlug(value.label), position: props.model.variants.length },
+              },
+              { init: { signal: abortSignal } },
+            ),
+            t().saveFailed,
+          );
+        toast(t().saved, { status: "ok" });
+        return reloadAiArea();
+      } catch (failure) {
+        if (abortSignal.aborted) throw failure;
+        const found = asAiConflict(failure, AiVariantSchema);
+        if (found) setConflict(found);
+        else setError(failure instanceof Error ? failure.message : t().saveFailed);
+        throw failure;
+      }
+    },
+  });
+  const save = async (value = draft(), revision = base()?.revision) => saveMutation.mutate([value, revision]);
 
   const effortValue = () =>
     custom() ? CUSTOM : EFFORTS.some((effort) => effort === draft().reasoningEffort) ? draft().reasoningEffort : CUSTOM;
@@ -174,7 +199,14 @@ export function VariantDialog(props: {
           <Button disabled={saving()} onClick={() => close(false)}>
             {t().cancel}
           </Button>
-          <Button variant="primary" icon="check" busy={saving()} disabled={!draft().label.trim()} onClick={() => void save()}>
+          <Button
+            variant="primary"
+            icon="check"
+            disabled={!draft().label.trim()}
+            mutation={saveMutation}
+            failed={false}
+            action={() => void save()}
+          >
             {t().save}
           </Button>
         </>
@@ -217,8 +249,27 @@ export function VariantDialog(props: {
           />
         )}
       </Show>
-      <Show when={(slots() ?? []).length > 0}>
-        <Notice tone="note">{t().variantInUse({ p: (slots() ?? []).map((slot) => aiSlotLabel(t(), slot)).join(", ") })}</Notice>
+      <Show when={usageLoading() || (slots() ?? []).length > 0}>
+        <Facts
+          loading={usageLoading()}
+          items={[
+            {
+              label: t().delUsedAs,
+              value: slots()?.length
+                ? t().variantInUse({
+                    p: slots()!
+                      .map((slot) => aiSlotLabel(t(), slot))
+                      .join(", "),
+                  })
+                : "",
+            },
+          ]}
+        />
+      </Show>
+      <Show when={readFailed()}>
+        <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void usage.refresh() }]}>
+          {t().loadFailed}
+        </Notice>
       </Show>
       <Field label={t().variantName} required>
         <Input value={draft().label} placeholder={t().variantNamePh} disabled={saving()} onInput={(label) => update({ label })} />

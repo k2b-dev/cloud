@@ -169,6 +169,7 @@ export function Demo() {
       <Pane label="Dateien">
         <Table
           label="Dateien als Baum"
+          virtual={{ restoreKey: "files" }}
           columns={[
             { title: "Name", cell: (folder: Folder) => folder.name, width: { min: 200, default: 420 } },
             { title: "Größe", cell: (folder: Folder) => folder.size ?? "–", align: "end", width: { min: 80, default: 120 } },

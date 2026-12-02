@@ -1,6 +1,7 @@
 import { cloudIdMessages, useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
 import { navigateTo } from "@k2b/ssr/nav";
+import { mutation } from "@k2b/stdlib/solid";
 import {
   type Action,
   Button,
@@ -86,14 +87,26 @@ export default function WeatherScreen(props: WeatherScreenProps) {
 
   const remove = async (id: string) => {
     if (!(await Dialog.confirm({ title: t().removeLocationConfirm, confirm: t().removeLocation }))) return;
-    const response = await apiClient.locations[":id"].$delete({ param: { id } }).catch(() => null);
-    if (!response?.ok) {
-      toast(t().notRemoved, { status: "bad" });
-      return;
+    let action = removals.get(id);
+    if (!action) {
+      action = createRemoval(id);
+      removals.set(id, action);
     }
-    toast(t().locationRemoved, { status: "ok" });
-    navigateTo("/app/weather");
+    await action.mutate();
   };
+  const createRemoval = (id: string) =>
+    mutation.create({
+      mutation: async (_: void, { abortSignal }) => {
+        const response = await apiClient.locations[":id"].$delete({ param: { id } }, { init: { signal: abortSignal } });
+        if (!response.ok) throw new Error(t().notRemoved);
+        toast(t().locationRemoved, { status: "ok" });
+        navigateTo("/app/weather");
+        return new Promise<never>(() => {});
+      },
+      // Menu actions have no bound Button.
+      onError: (_error, _context, call) => toast(t().notRemoved, { status: "bad", retry: () => void call.retry() }),
+    });
+  const removals = new Map<string, ReturnType<typeof createRemoval>>();
   // the place's deeds: the wall display, the Cloud ID, and removing it
   const menu = (open: WeatherOpen): MenuEntry[] => [
     { label: t().displaySettings, icon: "device-tv", onClick: () => setDisplaying(true) },
@@ -365,7 +378,6 @@ function AddLocationDialog(props: { open: boolean; onOpenChange: (open: boolean)
   const toast = useToast();
   const found = new Map<string, GeoResult>();
   const [chosen, setChosen] = createSignal<string>();
-  const [saving, setSaving] = createSignal(false);
   const [searchError, setSearchError] = createSignal<string>();
   const close = (open: boolean) => {
     if (!open) {
@@ -374,30 +386,28 @@ function AddLocationDialog(props: { open: boolean; onOpenChange: (open: boolean)
     }
     props.onOpenChange(open);
   };
-  const save = async () => {
-    const place = found.get(chosen() ?? "");
-    if (!place || saving()) return;
-    setSaving(true);
-    try {
-      const response = await apiClient.locations.$post({
-        json: { name: place.name, state: place.state, lat: place.lat, lon: place.lon, provenance: place.provenance },
-      });
-      if (!response.ok) {
-        // the reason stays in the dialog, where the person can pick another city
-        setSearchError(await messageOf(response, t().addLocationFailed));
-        return;
-      }
-      const { id } = (await response.json()) as { id: string };
+  const save = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      const place = found.get(chosen() ?? "");
+      if (!place) return;
+      const response = await apiClient.locations
+        .$post(
+          {
+            json: { name: place.name, state: place.state, lat: place.lat, lon: place.lon, provenance: place.provenance },
+          },
+          { init: { signal: abortSignal } },
+        )
+        .catch(() => null);
+      if (!response) throw new Error(t().addLocationFailed);
+      if (!response.ok) throw new Error(await messageOf(response, t().addLocationFailed));
+      const body = await response.json().catch(() => null);
+      if (!body || !("id" in body)) throw new Error(t().addLocationFailed);
       toast(t().locationAdded, { status: "ok" });
-      close(false);
-      navigateTo(`/app/weather/${id}`);
-    } catch {
-      // offline or the request broke off: the dialog stays open and says the city was not added
-      setSearchError(t().addLocationFailed);
-    } finally {
-      setSaving(false);
-    }
-  };
+      navigateTo(`/app/weather/${body.id}`);
+      return new Promise<never>(() => {});
+    },
+    onError: (error) => setSearchError(error.message),
+  });
   return (
     <Dialog
       title={t().addLocation}
@@ -406,7 +416,7 @@ function AddLocationDialog(props: { open: boolean; onOpenChange: (open: boolean)
       foot={
         <>
           <Button onClick={() => close(false)}>{t().cancel}</Button>
-          <Button variant="primary" busy={saving()} disabled={!chosen()} onClick={() => void save()}>
+          <Button variant="primary" mutation={save} failed={false} disabled={!chosen()} action={() => void save.mutate()}>
             {t().add}
           </Button>
         </>

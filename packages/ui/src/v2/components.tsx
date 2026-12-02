@@ -239,7 +239,7 @@ const NavEnd = (props: { item: NavItem; hintId?: string }) => {
       {/* one place for the dot or the running mark, so an entry without either renders as it did before */}
       <Show when={props.item.dot}>
         <Show when={status()} fallback={<NavRunning label={t().running} />}>
-          {(dot) => <Dot status={dot()} />}
+          {(dot) => <Dot status={dot() === "ok" ? "new" : dot()} />}
         </Show>
       </Show>
       <Show when={props.item.count !== undefined}>
@@ -1308,11 +1308,17 @@ export type Step = {
   label: string;
   /** A quiet line under the step, such as a date or "10 von 18". */
   meta?: string;
-  /** Done (grey with a tick), the one running now (a blue ring), or still to come (empty). */
-  state: "done" | "now" | "next";
-};
+} & (
+  | { state: "done" | "now" | "next"; reason?: never }
+  | {
+      /** Late or overdue: an amber warning instead of a completion tick. */
+      state: "late";
+      /** Why it is late, in words, such as "14 days overdue". Visible and read by assistive technology. */
+      reason: string;
+    }
+);
 
-/** A way of a few steps: done ones grey with a tick, the running one a blue ring, the coming ones empty. */
+/** A way of a few steps: done grey, running blue, next empty, and late amber with its reason in words. */
 export type StepsProps = {
   /** The steps in their order. */
   items: readonly Step[];
@@ -1335,11 +1341,15 @@ export const Steps = (props: StepsProps) => (
             <Show when={step.state === "done"}>
               <Icon name="check" />
             </Show>
+            <Show when={step.state === "late"}>
+              <Icon name="exclamation-mark" />
+            </Show>
           </span>
           <span class="k2-step-label">{step.label}</span>
           <Show when={step.meta}>
             <span class="k2-t-meta">{step.meta}</span>
           </Show>
+          <Show when={step.state === "late" ? step.reason : undefined}>{(reason) => <span class="k2-t-meta">{reason()}</span>}</Show>
         </li>
       )}
     </For>

@@ -62,7 +62,9 @@ for (const width of [1440, 390])
       ]);
       await page.getByRole("link", { name: "Open", exact: true }).focus();
       await page.keyboard.press("Enter");
-      expect(new URL(page.url()).hash).toBe("#open");
+      // page.url() follows navigation events and can trail a same-document jump; read the document's own hash instead
+      await page.waitForFunction(() => location.hash === "#open");
+      expect(await page.evaluate(() => location.hash)).toBe("#open");
     } finally {
       await page.close();
     }

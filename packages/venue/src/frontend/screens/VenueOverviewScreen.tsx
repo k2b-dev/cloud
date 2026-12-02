@@ -1,6 +1,7 @@
 import V2WorkspaceNavigation from "@k2b/cloud/ssr/V2WorkspaceNavigation";
 import { navigateTo } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
+import { mutation } from "@k2b/stdlib/solid";
 import {
   Avatar,
   Button,
@@ -94,7 +95,7 @@ export default function VenueOverviewScreen(props: VenueOverviewProps) {
   const { t, words } = venueWords;
   const toast = useToast();
   const locale = useLocale();
-  const [creating, setCreating] = createSignal(false);
+  const [createOpen, setCreateOpen] = createSignal(false);
   // the shifts by the day they start, each in its venue's time zone, counted from that zone's today
   const days = createMemo(() => {
     const byDay = new Map<string, Day>();
@@ -148,7 +149,7 @@ export default function VenueOverviewScreen(props: VenueOverviewProps) {
         ]
       : []),
   ];
-  const createAction = () => ({ label: t().newVenue, icon: "plus", onClick: () => setCreating(true) });
+  const createAction = () => ({ label: t().newVenue, icon: "plus", onClick: () => setCreateOpen(true) });
   // the port's day rows and venue rows: words and addresses worked out here, the markup is the mockup's
   const portDays = (): PortDay[] =>
     days().map((day) => ({
@@ -219,7 +220,7 @@ export default function VenueOverviewScreen(props: VenueOverviewProps) {
                 }
                 venuesTitle={words().venues}
                 create={
-                  <Button variant="ghost" icon="plus" onClick={() => setCreating(true)}>
+                  <Button variant="ghost" icon="plus" onClick={() => setCreateOpen(true)}>
                     {t().newVenue}
                   </Button>
                 }
@@ -237,11 +238,13 @@ export default function VenueOverviewScreen(props: VenueOverviewProps) {
           </Show>
         </Pane>
         <CreateVenueDialog
-          open={creating()}
+          open={createOpen()}
           templates={props.templates}
           close={(id) => {
-            setCreating(false);
-            if (!id) return;
+            if (!id) {
+              setCreateOpen(false);
+              return;
+            }
             toast(t().venueCreated, { status: "ok" });
             navigateTo(`/app/venue/${id}`);
           }}
@@ -282,7 +285,6 @@ function CreateVenueForm(props: { templates: VenueTemplateSummary[]; close: (ven
   const [ownSlug, setOwnSlug] = createSignal<string | null>(null);
   const [tried, setTried] = createSignal(false);
   const [problem, setProblem] = createSignal<{ slug: string; message: string } | null>(null);
-  const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const template = () => props.templates.find((entry) => entry.id === templateId());
   const slug = () => ownSlug() ?? slugFromName(name().trim() || template()?.name || "");
@@ -292,47 +294,53 @@ function CreateVenueForm(props: { templates: VenueTemplateSummary[]; close: (ven
     const known = problem();
     return venueSlugError(slug(), t()) ?? (known?.slug === slug() ? known.message : undefined);
   };
+  const creation = mutation.create({
+    mutation: async (input: { templateId?: string; name: string; slug: string; timezone?: string }, { abortSignal }) => {
+      setError(null);
+      try {
+        const response = input.templateId
+          ? await apiClient.templates[":templateId"].$post(
+              { param: { templateId: input.templateId }, json: { name: input.name || undefined, slug: input.slug } },
+              { init: { signal: abortSignal } },
+            )
+          : await apiClient.venues.$post(
+              { json: { name: input.name, slug: input.slug, timezone: input.timezone } },
+              { init: { signal: abortSignal } },
+            );
+        if (response.ok) {
+          props.close((await response.json()).id);
+          return new Promise<never>(() => {});
+        }
+        const message = await readError(response, input.templateId ? t().createFromTemplateFailed : t().createVenueFailed);
+        // The server names the field: a taken slug answers 409, a malformed one 400 with `slug: …`.
+        if (response.status === 409) setProblem({ slug: input.slug, message: t().slugTaken });
+        else if (message.startsWith("slug:")) setProblem({ slug: input.slug, message: t().slugInvalid });
+        else setError(message);
+        throw new Error(message);
+      } catch (failure) {
+        if (problem()?.slug !== input.slug && !error()) setError(input.templateId ? t().createFromTemplateFailed : t().createVenueFailed);
+        throw failure;
+      }
+    },
+  });
   const submit = async () => {
     setTried(true);
-    if (nameError() || slugError() || busy()) return;
-    setBusy(true);
-    setError(null);
-    const chosen = template();
-    try {
-      const response = chosen
-        ? await apiClient.templates[":templateId"].$post({
-            param: { templateId: chosen.id },
-            json: { name: name().trim() || undefined, slug: slug() },
-          })
-        : await apiClient.venues.$post({ json: { name: name().trim(), slug: slug(), timezone: browserTimeZone() } });
-      if (response.ok) {
-        setBusy(false);
-        props.close((await response.json()).id);
-        return;
-      }
-      const message = await readError(response, chosen ? t().createFromTemplateFailed : t().createVenueFailed);
-      // The server names the field: a taken slug answers 409, a malformed one 400 with `slug: …`.
-      if (response.status === 409) setProblem({ slug: slug(), message: t().slugTaken });
-      else if (message.startsWith("slug:")) setProblem({ slug: slug(), message: t().slugInvalid });
-      else setError(message);
-    } catch {
-      setError(chosen ? t().createFromTemplateFailed : t().createVenueFailed);
-    }
-    setBusy(false);
+    if (nameError() || slugError()) return;
+    await creation.mutate({ templateId: template()?.id, name: name().trim(), slug: slug(), timezone: browserTimeZone() });
   };
   return (
     <Dialog
       title={t().createVenue}
       open
       onOpenChange={(open) => {
-        if (!open && !busy()) props.close(null);
+        if (!open && !creation.loading()) props.close(null);
       }}
       foot={
         <>
-          <Button disabled={busy()} onClick={() => props.close(null)}>
+          <Button disabled={creation.loading()} onClick={() => props.close(null)}>
             {t().cancel}
           </Button>
-          <Button variant="primary" icon="plus" busy={busy()} onClick={() => void submit()}>
+          <Button variant="primary" icon="plus" mutation={creation} failed={false} action={submit}>
             {t().create}
           </Button>
         </>

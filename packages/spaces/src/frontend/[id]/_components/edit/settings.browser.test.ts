@@ -9,6 +9,35 @@ const screen = createScreenBrowser(resolve(import.meta.dir, "settings.browser-ha
 beforeAll(screen.start, launchHookMs);
 afterAll(screen.stop);
 
+test("destinations stay unread on General and load with their rows when Integrations opens", async () => {
+  let answer!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    answer = resolve;
+  });
+  let reads = 0;
+  const { context, tab } = await open(wide, "deferred-destinations", "/app/spaces/Space1/settings", (url) => {
+    if (url.pathname.endsWith("/wormhole-destinations")) {
+      reads++;
+      return pending;
+    }
+    return undefined;
+  });
+  try {
+    expect(reads).toBe(0);
+    await tab.getByRole("link", { name: "Integrations", exact: true }).click();
+    const section = tab.locator("#wormholes");
+    await section.locator("[data-k2-part=Loading]").waitFor();
+    expect(reads).toBe(1);
+    expect(await section.locator("[data-k2-part=Failed]").count()).toBe(0);
+    answer(Response.json([]));
+    await section.locator("[data-k2-part=Loading]").waitFor({ state: "detached" });
+    expect(reads).toBe(1);
+  } finally {
+    answer(Response.json([]));
+    await context.close();
+  }
+}, 60_000);
+
 const TABS = ["General", "Workflow", "Integrations", "Access"];
 const open = (view: View, state = "", address = "/app/spaces/Space1/settings", api?: Api) =>
   screen.open(view, address, {
@@ -216,3 +245,63 @@ describe("a Space's settings on v2", () => {
         }
       }, 60_000);
 });
+
+for (const view of [wide, phone])
+  test(`${view.name}: a failed status save stays in the dialog with its values and a single retry toast`, async () => {
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    const { context, tab } = await open(view, "", "/app/spaces/Space1/settings?tab=workflow", (url, route) => {
+      if (url.pathname.endsWith("/columns") && route.request().method() === "POST") return pending;
+      return undefined;
+    });
+    try {
+      await tab.getByRole("button", { name: "New status", exact: true }).click();
+      const dialog = tab.getByRole("dialog", { name: "New status" });
+      await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Ready to ship");
+      const save = dialog.getByRole("button", { name: "Create status", exact: true });
+      await save.click();
+      await save.locator('xpath=self::*[@aria-busy="true"]').waitFor();
+      expect(await dialog.getByRole("button", { name: "Cancel", exact: true }).isDisabled()).toBe(true);
+      await tab.keyboard.press("Escape");
+      expect(await dialog.count()).toBe(1);
+      expect(await dialog.getByRole("textbox", { name: "Name", exact: true }).inputValue()).toBe("Ready to ship");
+      finish(Response.json({ message: "Status refused" }, { status: 500 }));
+      await tab.getByText("Status refused", { exact: true }).waitFor();
+      expect(await tab.getByText("Status refused", { exact: true }).count()).toBe(1);
+      expect(await dialog.getByRole("textbox", { name: "Name", exact: true }).inputValue()).toBe("Ready to ship");
+      expect(await tab.getByRole("button", { name: "Try again", exact: true }).count()).toBe(1);
+    } finally {
+      finish(Response.json({}));
+      await context.close();
+    }
+  }, 60_000);
+
+test("a wormhole save keeps its dialog through Escape, then reports a failure beside the entered values", async () => {
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  const { context, tab } = await open(wide, "wormholes", "/app/spaces/Space1/settings?tab=integrations", (url, route) => {
+    if (url.pathname.endsWith("/wormholes") && route.request().method() === "POST") return pending;
+    return undefined;
+  });
+  try {
+    await tab.getByRole("button", { name: "New wormhole", exact: true }).click();
+    const dialog = tab.getByRole("dialog", { name: "New wormhole" });
+    const save = dialog.getByRole("button", { name: "Create wormhole", exact: true });
+    await save.click();
+    await save.locator('xpath=self::*[@aria-busy="true"]').waitFor();
+    expect(await dialog.getByRole("button", { name: "Cancel", exact: true }).isDisabled()).toBe(true);
+    await tab.keyboard.press("Escape");
+    expect(await dialog.count()).toBe(1);
+    finish(Response.json({ message: "Wormhole refused" }, { status: 500 }));
+    await tab.getByText("Wormhole refused", { exact: true }).waitFor();
+    expect(await dialog.count()).toBe(1);
+    expect(await dialog.getByRole("button", { name: "Cancel", exact: true }).isEnabled()).toBe(true);
+  } finally {
+    finish(Response.json({}));
+    await context.close();
+  }
+}, 60_000);

@@ -480,7 +480,7 @@ for (const mode of ["unit", "webkit", "integration"] as const) {
   });
 }
 
-test.each(["ui", "spaces"])("CI unit shards run every %s test file exactly once, including behavior tests", async (workspace) => {
+test.each(["ui", "spaces", "notebooks"])("CI unit shards run every %s test file exactly once, including behavior tests", async (workspace) => {
   const cwd = join(workspaceRoot, "packages", workspace);
   const files = await listTestFiles(cwd);
   const { scripts } = z.object({ scripts: z.record(z.string(), z.string()) }).parse(await Bun.file(join(cwd, "package.json")).json());
@@ -495,13 +495,14 @@ test.each(["ui", "spaces"])("CI unit shards run every %s test file exactly once,
     const ignores: Bun.Glob[] = [];
     for (let index = 2; index < args.length; index += 1) {
       const arg = args[index]!;
+      if (arg === "--isolate") continue;
       if (arg === "--path-ignore-patterns") ignores.push(new Bun.Glob(args[++index]!));
       else {
         expect(arg.startsWith("-")).toBeFalse();
         paths.push(arg);
       }
     }
-    // Bun resolves ./ paths from cwd; unprefixed arguments (Spaces calendar) filter file names by substring.
+    // Bun resolves ./ paths from cwd; unprefixed arguments filter file names by substring.
     return files.filter(
       (file) =>
         (paths.length === 0 ||
@@ -525,7 +526,7 @@ test.each(["ui", "spaces"])("CI unit shards run every %s test file exactly once,
   const job = workflow.jobs.unit;
   const command = job.steps.find((step) => step.run?.startsWith("bun run test "))?.run;
   if (!command) throw new Error("unit job needs its test runner command");
-  // Use the full shard count so the workflow covers both shared UI and application-owned Spaces suites.
+  // Use the full shard count to cover shared UI, Spaces and Notebooks suites.
   const total = fullCounts.unit;
   const options = parseArgs(
     command

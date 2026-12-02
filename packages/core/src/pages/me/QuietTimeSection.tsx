@@ -8,8 +8,9 @@ import {
   type UpdateNotificationQuietSettings,
 } from "@k2b/cloud/contracts";
 import { type DateContext, dates } from "@k2b/stdlib";
-import { Button, DatePicker, Dialog, Empty, Field, Menu, Row, Section, Select, Text, useLocale, useToast } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, Index, onCleanup, onMount, Show } from "solid-js";
+import { mutation, query } from "@k2b/stdlib/solid";
+import { Button, DatePicker, Dialog, Empty, Field, Menu, Notice, Row, Section, Select, Text, useLocale, useToast } from "@k2b/ui/v2";
+import { createEffect, createMemo, createSignal, Index, on, onCleanup, onMount, Show } from "solid-js";
 import { useAccountMessages } from "./AccountWorkspace";
 import type { AccountMessages } from "./messages";
 
@@ -65,7 +66,7 @@ export default function QuietTimeSection(props: { initial: NotificationQuietSett
   const context = () => ({ ...props.dateConfig, locale: locale() });
   const [settings, setSettings] = createSignal(props.initial);
   // One write at a time: each response replaces the whole snapshot, so an earlier one must not land last.
-  const [saving, setSaving] = createSignal<"pause" | "hours" | null>(null);
+  const saving = () => saveMutation.loading();
   const [now, setNow] = createSignal(Date.now());
   const hours = () => settings().quietHours;
   const timeZones = createMemo(() => {
@@ -78,16 +79,20 @@ export default function QuietTimeSection(props: { initial: NotificationQuietSett
     clearTimeout(refreshTimer);
     if (delay !== null) refreshTimer = setTimeout(() => void refresh(), delay);
   };
-  const refresh = async () => {
-    try {
-      const response = await apiClient.me.notifications.quiet.$get();
-      if (!response.ok) throw new Error();
-      setSettings(await response.json());
-    } catch {
-      // Offline or the server is unavailable: keep the last state and try again.
-      scheduleRefresh(RETRY_MS);
-    }
-  };
+  const snapshot = query.create({
+    source: () => true,
+    initial: { source: true, data: props.initial },
+    load: async (_, { abortSignal }) => {
+      const response = await apiClient.me.notifications.quiet.$get(undefined, { init: { signal: abortSignal } });
+      if (!response.ok) throw new Error(t().quietHoursLoadFailed);
+      return response.json();
+    },
+  });
+  const refresh = snapshot.refresh;
+  createEffect(on(snapshot.data, (next) => next && setSettings(next)));
+  createEffect(() => {
+    if (snapshot.error()) scheduleRefresh(RETRY_MS);
+  });
 
   onMount(() => {
     // Presets are relative to now, and the status follows the clock: refresh both while the page stays open.
@@ -115,21 +120,19 @@ export default function QuietTimeSection(props: { initial: NotificationQuietSett
     ];
   };
 
-  const save = async (kind: "pause" | "hours", update: UpdateNotificationQuietSettings): Promise<boolean> => {
-    setSaving(kind);
-    try {
-      const response = await apiClient.me.notifications.quiet.$patch({ json: update });
-      if (!response.ok) throw new Error();
-      const next = await response.json();
-      setSettings(next);
-      return true;
-    } catch {
-      toast(kind === "pause" ? t().pauseSaveFailed : t().quietHoursSaveFailed, { status: "bad" });
-      return false;
-    } finally {
-      setSaving(null);
-    }
-  };
+  const saveMutation = mutation.create({
+    onBefore: ({ kind }: { kind: "pause" | "hours"; update: UpdateNotificationQuietSettings }) => ({ kind }),
+    mutation: async ({ kind, update }: { kind: "pause" | "hours"; update: UpdateNotificationQuietSettings }, { abortSignal }) => {
+      snapshot.abort();
+      const response = await apiClient.me.notifications.quiet.$patch({ json: update }, { init: { signal: abortSignal } });
+      if (!response.ok) throw new Error(kind === "pause" ? t().pauseSaveFailed : t().quietHoursSaveFailed);
+      setSettings(await response.json());
+      void snapshot.refresh();
+    },
+    onError: (_error, context) => toast(context?.kind === "pause" ? t().pauseSaveFailed : t().quietHoursSaveFailed, { status: "bad" }),
+  });
+  const save = async (kind: "pause" | "hours", update: UpdateNotificationQuietSettings) =>
+    (await saveMutation.mutate({ kind, update })) === "success";
 
   /** Why a pause cannot end at this instant, or null when it can. */
   const pauseProblem = (until: string): string | null => {
@@ -214,18 +217,22 @@ export default function QuietTimeSection(props: { initial: NotificationQuietSett
           {
             label: t().quietAddPeriod,
             icon: "plus",
-            disabled: saving() !== null || hours().periods.length >= NOTIFICATION_QUIET_PERIOD_LIMIT,
+            disabled: saving() || hours().periods.length >= NOTIFICATION_QUIET_PERIOD_LIMIT,
             onClick: () => setEditing({ index: null, period: DEFAULT_PERIOD }),
           },
         ]}
       >
+        <Show when={snapshot.error()}>
+          <Notice tone="bad">{t().quietHoursLoadFailed}</Notice>
+        </Show>
+
         <Row
           mark={{ icon: settings().state.active ? "moon" : "moon-off", color: QUIET_COLOR }}
           lines={[settings().state.active ? statusLabel(settings(), t(), now(), context()) : t().pauseNotPaused, t().quietDescription]}
           end={
             <Menu
               label={t().pauseUntil}
-              disabled={saving() !== null}
+              disabled={saving()}
               items={[
                 ...presets().map((preset) => ({ label: preset.label, icon: "player-pause", onClick: () => void pause(preset.value) })),
                 { label: t().customDate, icon: "calendar", onClick: openCustom },
@@ -246,7 +253,7 @@ export default function QuietTimeSection(props: { initial: NotificationQuietSett
               end={
                 <Menu
                   label={t().quietPeriodActions}
-                  disabled={saving() !== null}
+                  disabled={saving()}
                   items={[
                     { label: t().change, icon: "pencil", onClick: () => setEditing({ index, period: period() }) },
                     {
@@ -282,9 +289,9 @@ export default function QuietTimeSection(props: { initial: NotificationQuietSett
       <Dialog
         title={t().pauseCustomTitle}
         open={customOpen()}
-        onOpenChange={(open) => saving() === null && setCustomOpen(open)}
+        onOpenChange={(open) => !saving() && setCustomOpen(open)}
         foot={
-          <Button disabled={saving() !== null} onClick={() => setCustomOpen(false)}>
+          <Button disabled={saving()} onClick={() => setCustomOpen(false)}>
             {t().cancel}
           </Button>
         }
@@ -306,17 +313,18 @@ export default function QuietTimeSection(props: { initial: NotificationQuietSett
       <Dialog
         title={editing()?.index === null ? t().quietAddPeriod : t().quietEditPeriod}
         open={editing() !== null}
-        onOpenChange={(open) => !open && saving() === null && setEditing(null)}
+        onOpenChange={(open) => !open && !saving() && setEditing(null)}
         foot={
           <>
-            <Button disabled={saving() !== null} onClick={() => setEditing(null)}>
+            <Button disabled={saving()} onClick={() => setEditing(null)}>
               {t().cancel}
             </Button>
             <Button
               variant="primary"
-              busy={saving() === "hours"}
+              mutation={saveMutation}
+              failed={false}
               disabled={(editing()?.period.days.length ?? 0) === 0}
-              onClick={() => void savePeriod()}
+              action={() => void savePeriod()}
             >
               {t().save}
             </Button>
