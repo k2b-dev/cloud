@@ -15,6 +15,7 @@ import {
   Inline,
   Input,
   List,
+  Loading,
   Menu,
   type MenuEntry,
   Notice,
@@ -135,7 +136,7 @@ function NeedsPerson() {
   const locale = useLocale();
   const t = () => webhookMessages.resolve([locale()]).t;
   return (
-    <ToolsScreen tool="webhooks">
+    <ToolsScreen tool="webhooks" headless>
       <Pane label={t().requests}>
         <Empty icon="user" text={t().needsPerson} />
       </Pane>
@@ -156,7 +157,7 @@ function Received(props: { data: WebhookTesterData }) {
     query: state().search ?? "",
     requestId: null,
   });
-  // what the server read is the first picture; after a failed read the island reads again at once
+  // what the server read is the first picture; after a failed read the person asks for the next one
   const queries = createWebhookQueries(
     source,
     props.data.failed ? undefined : { source: source(), endpoints: props.data.endpoints, logs: props.data.logs },
@@ -164,9 +165,10 @@ function Received(props: { data: WebhookTesterData }) {
   const endpoints = () => queries.endpoints.data() ?? [];
   const query = createMemo(() => declared(endpoints()));
   const logs = () => queries.logs.data() ?? [];
-  const failed = () => Boolean(queries.logs.error()) || (props.data.failed && !queries.logs.data());
+  const failed = queries.logs.state.neverLoaded;
   // endpoints that could not be read are not "none yet": the section says it failed and offers to read again
-  const endpointsFailed = () => Boolean(queries.endpoints.error()) || (props.data.failed && !queries.endpoints.data());
+  const endpointsFailed = queries.endpoints.state.neverLoaded;
+  const waiting = createWaiting(queries.logs);
   const listAddress = () => query().serialize(state());
   const href = (id: string | null) => addressOf("receive", listAddress(), id);
   const urlOf = (endpoint: Endpoint) => `${props.data.origin}${endpoint.urlPath}`;
@@ -205,21 +207,31 @@ function Received(props: { data: WebhookTesterData }) {
       return endpoint;
     },
   });
-  const remove = mutation.create<Endpoint, Endpoint>({
-    mutation: async (endpoint, { abortSignal }) => {
-      const response = await apiClient.webhooks.endpoints[":endpointId"].$delete(
-        { param: { endpointId: endpoint.id } },
-        { init: { signal: abortSignal } },
-      );
-      await assertOk(response);
-      return endpoint;
-    },
-  });
+  const createRemoval = (endpoint: Endpoint) =>
+    mutation.create({
+      mutation: async (_: void, { abortSignal }) => {
+        const response = await apiClient.webhooks.endpoints[":endpointId"].$delete(
+          { param: { endpointId: endpoint.id } },
+          { init: { signal: abortSignal } },
+        );
+        await assertOk(response);
+      },
+      onSuccess: () => removed(endpoint),
+      // Menu actions have no bound Button. A retry repeats what the person already agreed to.
+      onError: (_error, _context, call) => toast(t().endpointDeleteFailed, { status: "bad", retry: () => void call.retry() }),
+    });
+  // one per endpoint, so two deletions run side by side
+  const removals = new Map<string, ReturnType<typeof createRemoval>>();
   onCleanup(() => {
     create.abort();
-    remove.abort();
+    for (const removal of removals.values()) removal.abort();
   });
-  const refreshAll = () => void Promise.all([queries.endpoints.refresh(), queries.logs.refresh()]).catch(() => undefined);
+  const retryFailed = () =>
+    void Promise.all(
+      [queries.endpoints.state, queries.logs.state]
+        .filter((read) => read.neverLoaded() || read.refreshFailed())
+        .map((read) => read.retry()),
+    );
   const [createError, setCreateError] = createSignal<string>();
   const openCreate = () => {
     setName("");
@@ -237,7 +249,8 @@ function Received(props: { data: WebhookTesterData }) {
     if (outcome !== "success") return;
     setCreating(false);
     toast(t().endpointCreated, { status: "ok" });
-    await queries.endpoints.invalidate().catch(() => toast(t().listNotRefreshed, { status: "bad", retry: refreshAll }));
+    // a failed read stays visible in the strip above the list
+    await queries.endpoints.invalidate().catch(() => undefined);
   };
   const deleteEndpoint = async (endpoint: Endpoint) => {
     const agreed = await Dialog.confirm({
@@ -247,9 +260,14 @@ function Received(props: { data: WebhookTesterData }) {
       cancel: t().cancel,
     });
     if (!agreed) return;
-    const outcome = await remove.mutate(endpoint);
-    if (outcome === "error") return toast(t().endpointDeleteFailed, { status: "bad", retry: () => void deleteEndpoint(endpoint) });
-    if (outcome !== "success") return;
+    let removal = removals.get(endpoint.id);
+    if (!removal) {
+      removal = createRemoval(endpoint);
+      removals.set(endpoint.id, removal);
+    }
+    await removal.mutate();
+  };
+  const removed = async (endpoint: Endpoint) => {
     // a filter on the deleted endpoint ends with it
     if (state().filters.endpoint === endpoint.id) {
       const next = query().clear(state(), "endpoint");
@@ -257,9 +275,7 @@ function Received(props: { data: WebhookTesterData }) {
       setState(next);
     }
     toast(t().endpointDeleted, { status: "ok" });
-    await Promise.all([queries.endpoints.invalidate(), queries.logs.invalidate()]).catch(() =>
-      toast(t().listNotRefreshed, { status: "bad", retry: refreshAll }),
-    );
+    await Promise.all([queries.endpoints.invalidate(), queries.logs.invalidate()]).catch(() => undefined);
   };
   const deeds = (endpoint: Endpoint): MenuEntry[] => {
     const filtered = filterTo(endpoint);
@@ -300,21 +316,26 @@ function Received(props: { data: WebhookTesterData }) {
                 state={state()}
                 onChange={setState}
                 icons={{ endpoint: "webhook", method: "code" }}
-                results={countOf(t(), logs().length)}
+                results={queries.logs.data() ? countOf(t(), logs().length) : undefined}
               />
               <RequestStatus
                 t={t()}
                 logs={logs()}
-                failed={failed()}
+                unknown={!queries.logs.data()}
                 direction="incoming"
                 when={when()}
                 endpointOf={endpointName}
-                loading={queries.logs.loading() || queries.logs.refreshing()}
-                onRefresh={() => void queries.logs.refresh().catch(() => undefined)}
+                loading={queries.logs.state.busy()}
+                onRefresh={() => void queries.logs.state.reload()}
               />
             </>
           }
         >
+          <RefreshFailed
+            t={t()}
+            when={queries.logs.state.refreshFailed() || queries.endpoints.state.refreshFailed()}
+            onRetry={retryFailed}
+          />
           {/* with a request open the list is only the requests: the request beside it says where it came from */}
           <Show when={!request()}>
             <Show
@@ -325,45 +346,46 @@ function Received(props: { data: WebhookTesterData }) {
                     when={!endpointsFailed()}
                     fallback={
                       // when the requests failed too, one statement and one way to try again stand for both
-                      <Failed
-                        text={failed() ? t().bothLoadFailed : t().endpointsLoadFailed}
-                        onRetry={() => (failed() ? refreshAll() : void queries.endpoints.refresh().catch(() => undefined))}
-                      />
+                      <Failed text={failed() ? t().bothLoadFailed : t().endpointsLoadFailed} onRetry={retryFailed} />
                     }
                   >
-                    <Show
-                      when={endpoints().length > 0}
-                      fallback={
-                        <Empty
-                          icon="webhook"
-                          text={t().noEndpoints}
-                          action={{ label: t().newEndpoint, icon: "plus", onClick: openCreate }}
-                        />
-                      }
-                    >
-                      <List label={t().endpoints}>
-                        <For each={endpoints()}>
-                          {(endpoint) => (
-                            <Menu.Context items={deeds(endpoint)}>
-                              <Row
-                                mark={endpointMarkOf(endpoint.name)}
-                                lines={[endpoint.name, shortUrlOf(endpoint)]}
-                                meta={t().requestCount({ count: endpoint.requestCount })}
-                                time={endpoint.lastRequestAt ? t().lastRequest({ time: when()(endpoint.lastRequestAt) }) : t().noRequestYet}
-                                current={state().filters.endpoint === endpoint.id}
-                                href={filterTo(endpoint) ? addressOf("receive", query().serialize(filterTo(endpoint)!), null) : undefined}
-                                onNavigate={filterTo(endpoint) ? applyFilter(filterTo(endpoint)!) : undefined}
-                                end={
-                                  <>
-                                    <Button variant="ghost" icon="copy" label={t().copyUrl} onClick={() => copy(urlOf(endpoint))} />
-                                    <Menu label={t().endpointActions({ name: endpoint.name })} items={deeds(endpoint)} />
-                                  </>
-                                }
-                              />
-                            </Menu.Context>
-                          )}
-                        </For>
-                      </List>
+                    <Show when={!queries.endpoints.state.waiting()} fallback={<Loading rows={3} lines={2} lead="mark" />}>
+                      <Show
+                        when={endpoints().length > 0}
+                        fallback={
+                          <Empty
+                            icon="webhook"
+                            text={t().noEndpoints}
+                            action={{ label: t().newEndpoint, icon: "plus", onClick: openCreate }}
+                          />
+                        }
+                      >
+                        <List label={t().endpoints}>
+                          <For each={endpoints()}>
+                            {(endpoint) => (
+                              <Menu.Context items={deeds(endpoint)}>
+                                <Row
+                                  mark={endpointMarkOf(endpoint.name)}
+                                  lines={[endpoint.name, shortUrlOf(endpoint)]}
+                                  meta={t().requestCount({ count: endpoint.requestCount })}
+                                  time={
+                                    endpoint.lastRequestAt ? t().lastRequest({ time: when()(endpoint.lastRequestAt) }) : t().noRequestYet
+                                  }
+                                  current={state().filters.endpoint === endpoint.id}
+                                  href={filterTo(endpoint) ? addressOf("receive", query().serialize(filterTo(endpoint)!), null) : undefined}
+                                  onNavigate={filterTo(endpoint) ? applyFilter(filterTo(endpoint)!) : undefined}
+                                  end={
+                                    <>
+                                      <Button variant="ghost" icon="copy" label={t().copyUrl} onClick={() => copy(urlOf(endpoint))} />
+                                      <Menu label={t().endpointActions({ name: endpoint.name })} items={deeds(endpoint)} />
+                                    </>
+                                  }
+                                />
+                              </Menu.Context>
+                            )}
+                          </For>
+                        </List>
+                      </Show>
                     </Show>
                   </Show>
                 </Section>
@@ -402,7 +424,7 @@ function Received(props: { data: WebhookTesterData }) {
             when={!failed()}
             fallback={
               <Show when={!endpointsFailed()}>
-                <Failed text={t().loadFailed} onRetry={() => void queries.logs.refresh().catch(() => undefined)} />
+                <Failed text={t().loadFailed} onRetry={() => void queries.logs.state.retry()} />
               </Show>
             }
           >
@@ -410,6 +432,7 @@ function Received(props: { data: WebhookTesterData }) {
               locale={locale()}
               label={t().requests}
               rows={logs()}
+              waiting={waiting()}
               current={request()}
               t={t()}
               when={when()}
@@ -434,6 +457,7 @@ function Received(props: { data: WebhookTesterData }) {
         <Show when={request()}>
           <RequestPane
             log={openLog()}
+            waiting={queries.logs.state.waiting()}
             t={t()}
             locale={locale()}
             mark={endpointMark(openLog())}
@@ -451,7 +475,7 @@ function Received(props: { data: WebhookTesterData }) {
         foot={
           <>
             <Button onClick={() => setCreating(false)}>{t().cancel}</Button>
-            <Button variant="primary" icon="plus" busy={create.loading()} onClick={() => void submitCreate()}>
+            <Button variant="primary" icon="plus" mutation={create} failed={false} action={() => void submitCreate()}>
               {t().create}
             </Button>
           </>
@@ -483,6 +507,21 @@ function Received(props: { data: WebhookTesterData }) {
   );
 }
 
+/** How many placeholder rows stand while a result is on its way: as many as stood there. An empty list stays empty. */
+const createWaiting = (logs: ReturnType<typeof createWebhookQueries>["logs"]) => {
+  const count = createMemo<number>((last) => logs.data()?.length ?? last, 3);
+  return () => (logs.state.waiting() ? count() : 0);
+};
+
+/** Content that stays although its last read failed: one line with the next try, until a read works. */
+const RefreshFailed = (props: { t: WebhookMessages; when: boolean; onRetry: () => void }) => (
+  <Show when={props.when}>
+    <Notice tone="bad" actions={[{ label: props.t.retry, icon: "refresh", onClick: props.onRetry }]}>
+      {props.t.listNotRefreshed}
+    </Notice>
+  </Show>
+);
+
 /** "24 Anfragen", or for a full list "Die neuesten 100 Anfragen": the service returns only the newest. */
 const countOf = (t: WebhookMessages, count: number) =>
   count >= WEBHOOK_LOG_LIMIT ? t.newestRequests({ count }) : t.requestCount({ count });
@@ -494,7 +533,8 @@ const countOf = (t: WebhookMessages, count: number) =>
 const RequestStatus = (props: {
   t: WebhookMessages;
   logs: WebhookLog[];
-  failed: boolean;
+  /** No requests are known for this address (a failed read, or one on its way): the line says no figure. */
+  unknown: boolean;
   direction: "incoming" | "outgoing";
   when: (value: string) => string;
   endpointOf?: (log: WebhookLog) => string;
@@ -505,7 +545,7 @@ const RequestStatus = (props: {
   const newest = () => props.logs[0];
   const lead = () => {
     const last = newest();
-    if (props.failed) return props.t.requests;
+    if (props.unknown) return props.t.requests;
     if (!last) return props.direction === "incoming" ? props.t.nothingArrived : props.t.nothingSent;
     if (props.direction === "outgoing")
       return errors() > 0 ? props.t.answersFailed({ count: errors(), total: props.logs.length }) : props.t.answersOk;
@@ -513,7 +553,7 @@ const RequestStatus = (props: {
   };
   const facts = (): { value?: string; after?: string }[] => {
     const last = newest();
-    if (props.failed || !last) return [];
+    if (props.unknown || !last) return [];
     const from =
       props.direction === "incoming"
         ? props.t.arrivedFrom({ name: props.endpointOf?.(last) ?? "" })
@@ -561,7 +601,8 @@ function Sent(props: { data: WebhookTesterData }) {
     props.data.failed ? undefined : { source: source(), endpoints: props.data.endpoints, logs: props.data.logs },
   );
   const logs = () => queries.logs.data() ?? [];
-  const failed = () => (props.data.failed && !queries.logs.data()) || Boolean(queries.logs.error());
+  const failed = queries.logs.state.neverLoaded;
+  const waiting = createWaiting(queries.logs);
   const href = (id: string | null) => addressOf("send", query().serialize(state()), id);
   const search = (text: string) => {
     const next = query().set(state(), "q", text.trim());
@@ -623,7 +664,8 @@ function Sent(props: { data: WebhookTesterData }) {
     try {
       await queries.logs.invalidate();
     } catch {
-      return toast(t().listNotRefreshed, { status: "bad", retry: () => void queries.logs.refresh().catch(() => undefined) });
+      // the strip above the list says it and offers the next read
+      return;
     }
     // the answer opens beside the list, unless the person went elsewhere while it was sent
     if (location.href !== startedAt) return;
@@ -661,28 +703,27 @@ function Sent(props: { data: WebhookTesterData }) {
                 state={state()}
                 onChange={setState}
                 icons={{ method: "code" }}
-                results={countOf(t(), logs().length)}
+                results={queries.logs.data() ? countOf(t(), logs().length) : undefined}
               />
               <RequestStatus
                 t={t()}
                 logs={logs()}
-                failed={failed()}
+                unknown={!queries.logs.data()}
                 direction="outgoing"
                 when={when()}
-                loading={queries.logs.loading() || queries.logs.refreshing()}
-                onRefresh={() => void queries.logs.refresh().catch(() => undefined)}
+                loading={queries.logs.state.busy()}
+                onRefresh={() => void queries.logs.state.reload()}
               />
             </>
           }
         >
-          <Show
-            when={!failed()}
-            fallback={<Failed text={t().loadFailed} onRetry={() => void queries.logs.refresh().catch(() => undefined)} />}
-          >
+          <RefreshFailed t={t()} when={queries.logs.state.refreshFailed()} onRetry={() => void queries.logs.state.retry()} />
+          <Show when={!failed()} fallback={<Failed text={t().loadFailed} onRetry={() => void queries.logs.state.retry()} />}>
             <RequestTable
               locale={locale()}
               label={t().requests}
               rows={logs()}
+              waiting={waiting()}
               current={request()}
               t={t()}
               when={when()}
@@ -709,6 +750,7 @@ function Sent(props: { data: WebhookTesterData }) {
         <Show when={request()}>
           <RequestPane
             log={openLog()}
+            waiting={queries.logs.state.waiting()}
             t={t()}
             locale={locale()}
             when={when()}
@@ -725,7 +767,7 @@ function Sent(props: { data: WebhookTesterData }) {
         foot={
           <>
             <Button onClick={() => setComposing(false)}>{t().cancel}</Button>
-            <Button variant="primary" icon="send" busy={send.loading()} onClick={() => void submit()}>
+            <Button variant="primary" icon="send" mutation={send} failed={false} action={() => void submit()}>
               {t().send}
             </Button>
           </>

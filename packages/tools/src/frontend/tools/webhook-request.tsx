@@ -7,6 +7,7 @@ import {
   Empty,
   Facts,
   Inline,
+  Loading,
   Mark,
   Notice,
   Pane,
@@ -141,6 +142,8 @@ export const RequestTable = (props: {
   href: (id: string) => string;
   onOpen: (id: string) => OnNavigate;
   empty: { icon: string; text: string; action?: { label: string; icon: string; href: string } };
+  /** The result on its way is not on screen: as many placeholders as rows stood there. */
+  waiting?: number;
   /** Received requests name their endpoint (each was logged, so they need no state); sent ones show the answer. */
   endpointOf?: (log: WebhookLog) => string;
   /** The endpoint's mark beside its name. */
@@ -208,6 +211,8 @@ export const RequestTable = (props: {
     <Table
       label={props.label}
       rows={props.rows}
+      // a sent request has two lines (its host and its path)
+      loading={props.waiting ? { rows: props.waiting, lines: props.endpointOf ? 1 : 2 } : undefined}
       rowKey={(row) => row.id}
       current={props.current ?? undefined}
       open={(row) => ({ href: props.href(row.id), onNavigate: props.onOpen(row.id) })}
@@ -310,6 +315,8 @@ const Part = (props: { title: string; count?: string; value: unknown; t: Webhook
 /** The open request beside the list: what came or went, its answer, both bodies and both header sets. */
 export const RequestPane = (props: {
   log: WebhookLog | undefined;
+  /** The list is on its way, so the request may still come. */
+  waiting: boolean;
   t: WebhookMessages;
   when: (value: string) => string;
   listLabel: string;
@@ -365,7 +372,14 @@ export const RequestPane = (props: {
         />
       }
     >
-      <Show when={props.log} fallback={<Empty icon="file-off" text={props.t.requestGone} />}>
+      <Show
+        when={props.log}
+        fallback={
+          <Show when={props.waiting} fallback={<Empty icon="file-off" text={props.t.requestGone} />}>
+            <Loading rows={6} />
+          </Show>
+        }
+      >
         {(log) => (
           <>
             <Cells>

@@ -7,7 +7,8 @@ import ToolsScreen from "../ToolsScreen";
  */
 export default function SpeedTest(props: { server?: string; enabled?: boolean }) {
   return (
-    <ToolsScreen tool="speedtest">
+    // head rule: no path row; the sidebar's current entry shows the place
+    <ToolsScreen tool="speedtest" headless>
       <SpeedtestPane server={props.server} enabled={props.enabled} />
     </ToolsScreen>
   );

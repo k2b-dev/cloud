@@ -907,13 +907,83 @@ test("a list that cannot be read says so in place and offers to try again", asyn
     // both reads failed: one statement, one way to try again; no offer to create a first endpoint
     await page.getByText("Endpunkte und Anfragen konnten nicht geladen werden.", { exact: false }).waitFor();
     expect(await page.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(1);
+    // the server's read failed: the page reads nothing by itself
+    await settled(page);
+    expect(await page.evaluate(() => window.webhookNetwork.reads)).toBe(0);
     expect(await page.getByText("Noch kein Endpunkt.", { exact: false }).count()).toBe(0);
     await page.getByRole("button", { name: "Erneut versuchen" }).click();
+    await page.waitForFunction(() => window.webhookNetwork.reads === 2);
     await page.getByText("Endpunkte und Anfragen konnten nicht geladen werden.", { exact: false }).waitFor();
+    // the next try that works shows the list
+    await page.evaluate(() => {
+      window.webhookNetwork.failReads = false;
+    });
+    await page.getByRole("button", { name: "Erneut versuchen" }).click();
+    await page.getByText("Endpunkte und Anfragen konnten nicht geladen werden.", { exact: false }).waitFor({ state: "detached" });
+    await page.locator(`a[href*="request=${FIRST_REQUEST}"]:visible`).first().waitFor();
   } finally {
     await page.close();
   }
 }, 30_000);
+
+// Read rules (k2b-ui references/data.md): another address shows placeholders where its rows will stand, a failed
+// refresh keeps the rows, and after a failed server read nothing is read until the person asks.
+for (const width of [1440, 390])
+  test(`${width}: a filter holds the place of its rows, and a failed refresh keeps them with one way to try again`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    try {
+      for (const mode of ["receive", "send"]) {
+        await webhooks(page, `/tools/webhooks?${mode === "send" ? "mode=send&" : ""}fixture=normal`);
+        const list = page.locator(width > 768 ? ".k2-table" : ".k2-table-phone");
+        await list.waitFor();
+        await settled(page);
+        const before = await list.boundingBox();
+        await page.evaluate(() => {
+          window.webhookNetwork.delay = 400;
+        });
+        await page.getByRole("button", { name: "Aktualisieren" }).click();
+        await page.getByRole("status").filter({ hasText: "Wird geladen" }).first().waitFor({ state: "attached" });
+        await settled(page);
+        const during = await list.boundingBox();
+        expect({ mode, rows: await page.locator('[data-k2-part="Table"] tr[data-loading]').count() }).not.toEqual({ mode, rows: 0 });
+        // the placeholders hold the rows' place: nothing below them moves
+        expect({ mode, y: during?.y, height: during?.height }).toEqual({ mode, y: before?.y, height: before?.height });
+        await page.locator('[data-k2-part="Table"] tr[data-loading]').first().waitFor({ state: "detached" });
+
+        // a refresh that fails keeps the rows and says so once, above them
+        await page.evaluate(() => {
+          window.webhookNetwork.delay = 40;
+          window.webhookNetwork.failReads = true;
+        });
+        await page.getByRole("button", { name: "Aktualisieren" }).click();
+        await page.getByText("Liste nicht aktualisiert", { exact: true }).waitFor();
+        expect(await page.getByText("konnten nicht geladen werden", { exact: false }).count()).toBe(0);
+        expect(await page.locator(`a[href*="request="]:visible`).count()).toBeGreaterThan(0);
+        await page.evaluate(() => {
+          window.webhookNetwork.failReads = false;
+        });
+        await page.getByRole("button", { name: "Erneut versuchen" }).click();
+        await page.getByText("Liste nicht aktualisiert", { exact: true }).waitFor({ state: "detached" });
+      }
+
+      // another search in place: placeholders, never the empty state of a search that has not been read yet
+      if (width > 768) {
+        await webhooks(page, "/tools/webhooks?fixture=normal");
+        await page.evaluate(() => {
+          window.webhookNetwork.delay = 400;
+        });
+        const search = page.getByRole("searchbox", { name: "Anfragen durchsuchen" });
+        await search.fill("shopify");
+        await search.press("Enter");
+        await page.locator('[data-k2-part="Table"] tr[data-loading]').first().waitFor({ state: "attached" });
+        expect(await page.getByText("Keine Anfrage passt zu diesen Filtern.").count()).toBe(0);
+        expect(await status(page)).not.toContain("Noch keine Anfrage");
+        await page.locator('[data-k2-part="Table"] tr[data-loading]').first().waitFor({ state: "detached" });
+      }
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
 
 // The service returns the newest WEBHOOK_LOG_LIMIT (100) requests of a view, so the longest list holds 100 rows: the
 // huge fixture stores 1,000 and the list says it shows the newest 100.

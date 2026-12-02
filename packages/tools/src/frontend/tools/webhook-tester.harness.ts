@@ -5,6 +5,14 @@
 import type { WebhookLog } from "./webhook-queries";
 import { fixtureData, fixtureStore, selectLogs, type WebhookFixture } from "./webhook-tester.fixture";
 
+/** How the harness's network answers: its delay, whether reads fail, and how many reads it got. */
+export type WebhookNetwork = { delay: number; failReads: boolean; reads: number };
+declare global {
+  interface Window {
+    webhookNetwork: WebhookNetwork;
+  }
+}
+
 const FIXTURES: WebhookFixture[] = ["normal", "empty", "error", "huge", "worst"];
 
 export const webhookHarness = () => {
@@ -14,13 +22,17 @@ export const webhookHarness = () => {
   sessionStorage.setItem("webhook-fixture", fixture);
   const store = fixtureStore(fixture);
   let created = 0;
+  const network: WebhookNetwork = { delay: 40, failReads: fixture === "error", reads: 0 };
+  window.webhookNetwork = network;
   const native = globalThis.fetch;
   const answer = async (url: URL, init?: RequestInit): Promise<Response> => {
     const path = url.pathname.replace("/tools/api/webhooks", "");
     const method = init?.method ?? "GET";
     // a moment of network, so a refresh shows its mark
-    await new Promise((resolve) => setTimeout(resolve, 40));
-    if (fixture === "error" && method === "GET") return Response.json({ message: "Testverbindung unterbrochen" }, { status: 503 });
+    if (method === "GET") network.reads += 1;
+    const fails = network.failReads && method === "GET";
+    await new Promise((resolve) => setTimeout(resolve, network.delay));
+    if (fails) return Response.json({ message: "Testverbindung unterbrochen" }, { status: 503 });
     if (path === "/endpoints" && method === "GET") return Response.json({ items: store.endpoints });
     if (path === "/endpoints" && method === "POST") {
       const { name } = JSON.parse(String(init?.body)) as { name: string };

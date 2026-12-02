@@ -1,5 +1,5 @@
 import { query } from "@k2b/stdlib/solid";
-import type { Accessor } from "solid-js";
+import { type Accessor, createEffect, createMemo, createSignal, on } from "solid-js";
 import { apiClient } from "@/api/client";
 
 export type Endpoint = {
@@ -88,16 +88,53 @@ const sameWebhookSource = (left: WebhookQuerySource, right: WebhookQuerySource) 
   left.query === right.query &&
   left.requestId === right.requestId;
 
+type Read = { error: Accessor<Error | null>; loading: Accessor<boolean>; refreshing: Accessor<boolean>; refresh: () => Promise<void> };
+
+/** What a read shows: its data, the one reason it has none, or a strip beside data that could not be refreshed. */
+const readState = (read: Read, shown: Accessor<unknown>, asked: Accessor<boolean>, ask: () => void) => {
+  const has = () => shown() !== undefined;
+  const busy = () => read.loading() || read.refreshing();
+  const failedRead = createMemo<boolean>((failed) => Boolean(read.error()) || (read.refreshing() && failed), false);
+  const [reloading, setReloading] = createSignal(false);
+  const refresh = () => read.refresh().catch(() => undefined);
+  /** Reads once more and keeps what is shown; after a failed server read it is the first read. */
+  const retry = async () => {
+    if (asked()) await refresh();
+    else ask();
+  };
+  return {
+    busy,
+    /** Nothing was ever read for this address: `Failed` stands in the data's place. */
+    neverLoaded: () => !has() && (!asked() || (Boolean(read.error()) && !busy())),
+    /** The data of this address stays, but its last read failed: a strip says so until a read works. */
+    refreshFailed: () => has() && failedRead(),
+    /** The result on its way is not on screen: placeholders hold the rows' place. */
+    waiting: () => reloading() || (!has() && asked() && (busy() || !read.error())),
+    retry,
+    /** The person asked to see the list anew: the rows give way to placeholders until it is there. */
+    reload: async () => {
+      if (!asked()) return ask();
+      setReloading(true);
+      await refresh();
+      setReloading(false);
+    },
+  };
+};
+
 /**
  * The endpoints and the requests of the current address. `initial` is what the server loaded for the first address,
- * so the first picture has its rows and nothing loads again until the address changes.
+ * so the first picture has its rows and nothing loads again until the address changes. Without it the server's read
+ * failed: nothing is read until the person tries again or changes the address.
  */
 export const createWebhookQueries = (
   source: Accessor<WebhookQuerySource>,
   initial?: { source: WebhookQuerySource; endpoints: Endpoint[]; logs: WebhookLog[] },
 ) => {
+  const [asked, setAsked] = createSignal(initial !== undefined);
+  createEffect(on(source, () => setAsked(true), { defer: true }));
   const endpoints = query.create({
     source: () => "endpoints",
+    enabled: asked,
     initial: initial && { source: "endpoints", data: initial.endpoints },
     load: async (_source, { abortSignal }) => {
       const response = await apiClient.webhooks.endpoints.$get({}, { init: { signal: abortSignal } });
@@ -107,6 +144,7 @@ export const createWebhookQueries = (
   });
   const logs = query.create({
     source,
+    enabled: asked,
     isSameSource: sameWebhookSource,
     initial: initial && { source: initial.source, data: { source: initial.source, items: initial.logs } },
     load: async (state, { abortSignal }) => {
@@ -123,5 +161,9 @@ export const createWebhookQueries = (
     const loaded = logs.data();
     return loaded && sameWebhookSource(loaded.source, source()) ? loaded.items : undefined;
   };
-  return { endpoints, logs: { ...logs, data: currentLogs } };
+  const ask = () => setAsked(true);
+  return {
+    endpoints: { ...endpoints, state: readState(endpoints, endpoints.data, asked, ask) },
+    logs: { ...logs, data: currentLogs, state: readState(logs, currentLogs, asked, ask) },
+  };
 };

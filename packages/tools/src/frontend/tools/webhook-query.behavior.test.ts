@@ -47,10 +47,16 @@ describe("Webhook tester owner-local queries", () => {
           requestId: null,
         });
         setSource = updateSource;
+        // no initial data is a failed server read: nothing loads until the person asks
         controls = createWebhookQueries(source);
         return dom.document.createTextNode("");
       }, dom.root);
       await flush();
+      expect(requests).toHaveLength(0);
+      expect(controls.logs.state.neverLoaded()).toBe(true);
+      void controls.logs.state.retry();
+      await flush();
+      expect(controls.logs.state.waiting()).toBe(true);
       const endpoints = requests.find((request) => request.url.includes("/endpoints"))!;
       const incoming = requests.find((request) => request.url.includes("/incoming-logs"))!;
       endpoints.response.resolve(Response.json({ items: [] }));
@@ -97,9 +103,12 @@ describe("Webhook tester owner-local queries", () => {
           requestId: null,
         });
         setSource = updateSource;
+        // no initial data is a failed server read: nothing loads until the person asks
         controls = createWebhookQueries(source);
         return dom.document.createTextNode("");
       }, dom.root);
+      await flush();
+      void controls.logs.state.retry();
       await flush();
       requests.find((request) => request.url.includes("/endpoints"))!.response.resolve(Response.json({ items: [] }));
       requests.find((request) => request.url.includes("/incoming-logs"))!.response.resolve(Response.json({ items: [{ id: "old" }] }));
@@ -110,6 +119,8 @@ describe("Webhook tester owner-local queries", () => {
       await flush();
       expect(controls.logs.refreshing()).toBe(true);
       expect(controls.logs.data()).toBeUndefined();
+      // the old address's rows are gone; placeholders stand for the new one
+      expect(controls.logs.state.waiting()).toBe(true);
     } finally {
       dispose?.();
       dom.cleanup();
