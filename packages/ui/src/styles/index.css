@@ -17641,11 +17641,13 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 }
 
 /* The conversation's Send is the field's one key at its end: a quiet arrow while it cannot send, filled once it can. */
-/* It stands over the pill's border, as the field's other tools do, so the pill keeps its height. */
+/* It stands over the pill's border, as the field's other tools do, so the pill keeps its height; its outer box is the
+   microphone's (2rem wide), so the text keeps its width when the key changes. */
 .k2b-ui .k2b-chat-composer__field :is(.k2b-chat-composer__send, .k2b-chat-composer__stop) {
   width: 2rem;
   height: 2rem;
-  margin: calc(0.125rem - var(--k2b-edge-width)) calc(0.125rem - var(--k2b-edge-width)) calc(0.125rem - var(--k2b-edge-width)) 0;
+  margin: calc(0.125rem - var(--k2b-edge-width)) calc(0.125rem - var(--k2b-edge-width)) calc(0.125rem - var(--k2b-edge-width))
+    calc(var(--k2b-edge-width) - 0.125rem);
   border-radius: 999px;
 }
 
@@ -17796,10 +17798,12 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
     width: 1.75rem;
   }
 
+  /* the microphone's outer box here too: 2.75rem wide */
   .k2b-ui .k2b-chat-composer__field :is(.k2b-chat-composer__send, .k2b-chat-composer__stop) {
     width: 2.25rem;
     height: 2.25rem;
-    margin: calc(0.25rem - var(--k2b-edge-width));
+    margin: calc(0.25rem - var(--k2b-edge-width)) calc(0.25rem - var(--k2b-edge-width)) calc(0.25rem - var(--k2b-edge-width))
+      calc(0.25rem + var(--k2b-edge-width));
   }
 
   .k2b-ui .k2b-chat-composer__format .k2b-chat-composer__icon-action {
