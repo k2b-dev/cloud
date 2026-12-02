@@ -1339,7 +1339,10 @@ export default function NoteDetails(props: NoteDetailsProps) {
     key: `${link.notebookId}:${link.noteId}`,
     title: link.title || t().untitled,
     href: `/app/notebooks/${link.notebookId}/notes/${link.noteId}`,
-    meta: grouped || link.notebookId === props.currentNotebookId ? relative(link.updatedAt) : link.notebookName,
+    // the row stays while the clock goes on: its time is told whenever it is shown
+    get meta() {
+      return grouped || link.notebookId === props.currentNotebookId ? relative(link.updatedAt) : link.notebookName;
+    },
     group: link.notebookName,
     groupId: link.notebookId,
     groupCount: link.notebookTotal !== undefined ? formatCount(link.notebookTotal) : undefined,

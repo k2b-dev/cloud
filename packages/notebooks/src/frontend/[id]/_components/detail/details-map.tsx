@@ -350,6 +350,11 @@ export type LinkRow = {
 export const LinkList = (props: { label: string; search?: JSX.Element; rows: LinkRow[]; grouped: boolean; end?: JSX.Element }) => {
   // the rows once, not once per row that looks at the one before it
   const rows = createMemo(() => props.rows);
+  /** A row's time is told again when the list grows, as it is when the list opens. */
+  const meta = (row: LinkRow) => {
+    rows();
+    return row.meta;
+  };
   return (
     <section class="nb-dsec nb-links" aria-label={props.label}>
       <Show when={props.search}>
@@ -373,7 +378,7 @@ export const LinkList = (props: { label: string; search?: JSX.Element; rows: Lin
                     <i class="ti ti-file-text" />
                   </span>
                   <span class="nb-nm">{row.title}</span>
-                  <span class="nb-mt">{row.meta}</span>
+                  <span class="nb-mt">{meta(row)}</span>
                 </a>
               </li>
             </>
