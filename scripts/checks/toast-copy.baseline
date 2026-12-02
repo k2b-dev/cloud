@@ -186,7 +186,6 @@ packages/mail/src/frontend/_components/mail-cloud-id.tsx | untitled | copied
 packages/mail/src/frontend/_components/mail-cloud-id.tsx | untitled | copied
 packages/mail/src/frontend/_components/mail-cloud-id.tsx | untitled | t().copyFailed
 packages/mail/src/frontend/_components/mail-composer-attachment-manager.ts | untitled | t().publicLinkInserted
-packages/mail/src/frontend/_components/mail-conversation-links.ts | untitled | await readApiError(response, t().couldNotLinkSpaceItem)
 packages/mail/src/frontend/_components/mail-conversation-links.ts | untitled | await readApiError(response, t().couldNotUnlinkSpaceItem)
 packages/mail/src/frontend/_components/mail-conversation-links.ts | untitled | error instanceof Error ? error.message : t().couldNotLoadSpaces
 packages/mail/src/frontend/_components/mail-conversation-links.ts | untitled | error instanceof Error ? error.message : t().linkedSpacesRefreshFailed

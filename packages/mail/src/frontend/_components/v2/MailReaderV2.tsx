@@ -1,7 +1,7 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import type { DateContext } from "@k2b/stdlib";
-import { prompts, toast, useLocale } from "@k2b/ui";
-import { Avatar, Button, Canvas, Chip, Dialog, Input, Menu, Notice, Pane, Text } from "@k2b/ui/v2";
+import { toast, useLocale } from "@k2b/ui";
+import { Avatar, Button, Canvas, Chip, Dialog, Input, Menu, Notice, Pane, Text, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, on, Show } from "solid-js";
 import type { DraftDerivationKind, SenderIdentity } from "../../../contracts";
 import type { ConversationComment } from "../../../service/collaboration";
@@ -26,7 +26,9 @@ import { mailSenderIdentityStatusMessages, senderUnavailableDetail } from "../ma
 import { showsConversationSummary } from "../mail-summary-presentation";
 import { type ReaderFact, ReaderFoot, ReaderHead, ReaderMessage, ReaderNote } from "./MailboxPort";
 import { MailDeliveryNoticeV2 } from "./MailDeliveryNoticeV2";
+import { MailLinkItemDialogV2 } from "./MailLinkItemDialogV2";
 import { createMailV2Reply, type MailV2Session } from "./MailReplyV2";
+import { MailSummaryDialogV2 } from "./MailSummaryDialogV2";
 import MailSummaryV2 from "./MailSummaryV2";
 import { copyMailAsText } from "./mail-copy-text-action";
 import { mailV2FileIcon, mailV2FileSize } from "./mail-v2-files";
@@ -283,6 +285,7 @@ export default function MailReaderV2(props: {
   const data = () => c().data;
   const item = () => c().selectedListItem();
   const listHref = () => buildMailListHref(mailRouteUrl(c().requestPath()));
+  const showToast = useToast();
   const [replyRequest, setReplyRequest] = createSignal(0);
   // the reply's place in the thread: on the phone the foot's "Antworten" opens it and brings it into view
   let replyPlace: HTMLDivElement | undefined;
@@ -295,8 +298,8 @@ export default function MailReaderV2(props: {
     const mailboxId = data().mailbox.id;
     const status = mailSenderIdentityStatusMessages.resolve([locale()]).t;
     const detail = senderUnavailableDetail(data().identities, locale());
-    if (!c().canAdmin()) return void (await prompts.error(`${detail} ${status.askAdmin}`, { title: status.cannotSend }));
-    const open = await prompts.confirm(detail, { title: status.cannotSend, confirmText: status.openSenderSettings });
+    if (!c().canAdmin()) return void showToast(`${status.cannotSend}. ${status.askAdmin}`, { status: "bad" });
+    const open = await Dialog.confirm({ title: status.cannotSend, description: detail, confirm: status.openSenderSettings });
     if (open && mailboxId === data().mailbox.id) void c().openSettings("delivery");
   };
   // "Use as new" of a message: one draft seed at a time, a failure says why (v1's, shared).
@@ -319,6 +322,7 @@ export default function MailReaderV2(props: {
               dateConfig: props.dateConfig,
               text: () => props.text,
               request: replyRequest,
+              explainSenderUnavailable: () => void explainSenderUnavailable(),
             })
           : null,
     ),
@@ -564,9 +568,9 @@ export default function MailReaderV2(props: {
                 title={props.text.shortly}
                 editLabel={props.text.edit}
                 canEdit={c().canWrite()}
-                editing={menus.summary.saving()}
+                editing={menus.summary.target() !== null}
                 generating={menus.summaryGenerate.generating()}
-                onEdit={() => void menus.summary.edit()}
+                onEdit={menus.summary.edit}
                 onGenerate={menus.summaryGenerate.generate}
                 onRemind={c().canWrite() ? menus.remind : undefined}
               />
@@ -667,6 +671,31 @@ export default function MailReaderV2(props: {
           onInput={setNoteDraft}
         />
       </Dialog>
+      <Show when={menus.summary.target()} keyed>
+        {(target) => (
+          <MailSummaryDialogV2
+            target={target}
+            onSaved={(saved, summary) => void menus.summary.saved(saved, summary)}
+            onClose={menus.summary.close}
+          />
+        )}
+      </Show>
+      <Show when={menus.linkExisting.target()} keyed>
+        {(target) => (
+          <MailLinkItemDialogV2
+            search={async (query, signal) =>
+              (await menus.linkExisting.search(target, query, signal)).map((item) => ({
+                value: item.ref.id,
+                label: item.title,
+                ...(item.metadata?.[0]?.value ? { meta: item.metadata[0].value } : {}),
+              }))
+            }
+            link={(itemId, signal) => menus.linkExisting.link(target, itemId, signal)}
+            onLinked={menus.linkExisting.linked}
+            onClose={menus.linkExisting.close}
+          />
+        )}
+      </Show>
     </Pane>
   );
 }

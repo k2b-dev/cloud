@@ -1,5 +1,6 @@
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { announce, prompts, toast, useLocale } from "@k2b/ui";
+import { announce, toast, useLocale } from "@k2b/ui";
+import { Dialog } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { ConversationComment } from "../../service/collaboration";
@@ -111,10 +112,10 @@ export function createMailConversationNotes(props: {
   const removeNote = mutations.create<ConversationComment | null, ConversationComment>({
     mutation: async (note, { abortSignal }) => {
       const conversationId = props.conversationId();
-      const confirmed = await prompts.confirm(t().deletedAuditTrail, {
+      const confirmed = await Dialog.confirm({
         title: t().deleteCommentTitle,
-        confirmText: t().deleteComment,
-        variant: "danger",
+        description: t().deletedAuditTrail,
+        confirm: t().deleteComment,
       });
       if (!confirmed || abortSignal.aborted || !conversationId || conversationId !== note.conversationId) return null;
       const response = await apiClient.mailboxes[":mailboxId"].conversations[":conversationId"].comments[":commentId"].$delete(

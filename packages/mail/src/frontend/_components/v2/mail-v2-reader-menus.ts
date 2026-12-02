@@ -1,18 +1,21 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import type { DateContext } from "@k2b/stdlib";
-import { type DropdownAction, type DropdownItem, toast, useLocale } from "@k2b/ui";
+import { announce, type DropdownAction, type DropdownItem, toast, useLocale } from "@k2b/ui";
 import { type MenuEntry, type MenuItem, menuPanel } from "@k2b/ui/v2";
-import { createComponent, createMemo, onCleanup } from "solid-js";
+import { createComponent, createMemo, createSignal, onCleanup } from "solid-js";
+import type { ConversationContentSummary } from "../../../service/conversation-summary";
 import type { MailboxController } from "../../mail-workspace";
 import { useMailCloudId } from "../mail-cloud-id";
 import { createMailConversationLinks } from "../mail-conversation-links";
 import { type MailRespondIntent, mailActionLabel, mailConversationMenuItems } from "../mail-conversation-menu";
 import { createMailConversationState } from "../mail-conversation-state";
 import { mailConversationUiMessages } from "../mail-conversation-ui-messages";
+import { createRetryToasts } from "../mail-feedback";
 import { mailReaderMessages } from "../mail-reader-messages";
-import { createMailSummaryEdit } from "../mail-summary-edit";
 import { createMailSummaryGenerate } from "../mail-summary-generate";
 import { mailSummaryMessages } from "../mail-summary-messages";
+import { captureMailWorkspaceRefreshError } from "../mail-workspace-refresh";
+import type { MailSummaryTarget } from "./MailSummaryDialogV2";
 import { MailV2TimePicker } from "./MailV2TimePicker";
 import { mailV2LaterTimes, mailV2LaterValue, mailV2TimeZone } from "./mail-v2-later";
 import { mailV2MenuEntries } from "./mail-v2-menu";
@@ -43,13 +46,26 @@ export function createMailV2ReaderMenus(props: {
     disposed = true;
   });
 
-  // The summary's "Bearbeiten" and the entry of "…" write it through v1's form, save and Retry.
-  const summary = createMailSummaryEdit({
-    mailboxId: () => data().mailbox.id,
-    conversationId: () => data().selectedConversationId,
-    summary: () => data().conversationSummary,
-    onSaved: () => c().applySavedConversationSummary,
-  });
+  // The summary's "Bearbeiten" and the entry of "…" open its dialog (`MailSummaryDialogV2`), which saves it.
+  const [summaryTarget, setSummaryTarget] = createSignal<MailSummaryTarget | null>(null);
+  const editSummary = () => {
+    const conversationId = data().selectedConversationId;
+    const summary = data().conversationSummary;
+    if (conversationId && summary) setSummaryTarget({ mailboxId: data().mailbox.id, conversationId, summary });
+  };
+  const retryToasts = createRetryToasts();
+  /** The summary is stored; only the view can still fail to show it, so Retry repeats the update and not the save. */
+  const showSavedSummary = async (target: MailSummaryTarget, saved: ConversationContentSummary): Promise<void> => {
+    if (target.mailboxId !== data().mailbox.id) return;
+    const apply = c().applySavedConversationSummary;
+    const failed = await captureMailWorkspaceRefreshError(() => apply(target.conversationId, saved));
+    if (!failed) return announce(t().summarySaved);
+    retryToasts(failed.message, {
+      title: t().summaryRefreshFailed,
+      retryLabel: t().retry,
+      retry: () => showSavedSummary(target, saved),
+    });
+  };
 
   // "Mit KI zusammenfassen" and the summary's own requests ask through v1's request, with its Retry.
   const summaryGenerate = createMailSummaryGenerate({
@@ -68,6 +84,8 @@ export function createMailV2ReaderMenus(props: {
     onCollaborationChange: (state) => c().applyCollaborationState(state),
     onReconcile: () => c().reconcileWorkspace(),
   });
+  /** The conversation "Link existing" was asked for, while its dialog is open. */
+  const [linkTarget, setLinkTarget] = createSignal<{ mailboxId: string; conversationId: string } | null>(null);
   const links = createMailConversationLinks({
     mailboxId: () => data().mailbox.id,
     conversationId: () => data().selectedConversationId,
@@ -75,6 +93,10 @@ export function createMailV2ReaderMenus(props: {
     subject: () => data().selectedSubject,
     enabled: () => !c().assignedOnly(),
     canWrite: () => c().canWrite(),
+    onLinkExisting: () => {
+      const conversationId = data().selectedConversationId;
+      if (conversationId) setLinkTarget({ mailboxId: data().mailbox.id, conversationId });
+    },
   });
 
   const snoozedUntil = () => conversationState.state()?.snoozedUntil ?? null;
@@ -302,8 +324,7 @@ export function createMailV2ReaderMenus(props: {
                     {
                       label: data().conversationSummary?.summary ? t().editSummary : t().createSummary,
                       icon: "ti ti-notes",
-                      disabled: summary.saving(),
-                      action: () => void summary.edit(),
+                      action: editSummary,
                     },
                   ]
                 : []),
@@ -369,7 +390,15 @@ export function createMailV2ReaderMenus(props: {
     /** What other apps linked to the open conversation, for the head's "n verknüpft". */
     linked: () => links.items(),
     /** Writing the open conversation's summary, also from the summary's own "Bearbeiten". */
-    summary,
+    summary: { edit: editSummary, target: summaryTarget, close: () => setSummaryTarget(null), saved: showSavedSummary },
+    /** "Link existing": the dialog's conversation, its search and its link. */
+    linkExisting: {
+      target: linkTarget,
+      close: () => setLinkTarget(null),
+      search: links.search,
+      link: links.link,
+      linked: () => void links.retry(),
+    },
     /** Asking the AI for the open conversation's summary, anew or from where it stopped. */
     summaryGenerate,
     /** The open conversation's reminder, for the summary's next step. */

@@ -640,35 +640,6 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
-  // The summary is written through v1's save: a failed save keeps the text behind Retry, which sends it again.
-  test("a failed summary save offers Retry, which sends the same text again", async () => {
-    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
-    try {
-      const puts: unknown[] = [];
-      await page.route("**/api/mail/mailboxes/Box001/conversations/Demo01/summary", async (route) => {
-        if (route.request().method() !== "PUT") return route.fallback();
-        const body = route.request().postDataJSON() as { summary: string; expectedSummaryRevision: number };
-        puts.push(body);
-        if (puts.length === 1) return route.fulfill({ status: 503, json: { error: "Gerade nicht erreichbar" } });
-        return route.fulfill({
-          json: summaryState({ summary: body.summary, summaryRevision: body.expectedSummaryRevision + 1, source: "person" }),
-        });
-      });
-      await page.locator('[role="note"][aria-label="Kurz gesagt"]').getByRole("button", { name: "Bearbeiten" }).click();
-      await page.getByRole("dialog").getByRole("button", { name: "Zusammenfassung speichern" }).click();
-      const retry = page.getByRole("button", { name: "Erneut versuchen" });
-      await retry.waitFor();
-      const saved = page.waitForResponse((response) => response.url().endsWith("/summary") && response.request().method() === "PUT");
-      await retry.click();
-      expect((await saved).ok()).toBe(true);
-      expect(puts.length).toBe(2);
-      expect(puts[1]).toEqual(puts[0]);
-      expect((puts[0] as { summary: string }).summary).toContain("Eichenplatten");
-    } finally {
-      await page.close();
-    }
-  }, 60_000);
-
   // New message's dialog loads only when the URL asks for it (`?compose`, which /app/mail/compose redirects to), out of
   // the island's first load; Cancel leaves the mailbox as it was, without the dialog's parameters.
   test("`?compose` opens the draft at once over the mailbox, without a dialog, and the URL drops its parameters", async () => {
