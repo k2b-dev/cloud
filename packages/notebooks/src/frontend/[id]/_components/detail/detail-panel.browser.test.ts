@@ -490,10 +490,9 @@ for (const way of ["Escape", "×"] as const)
     const { page, release } = await open(390, false, "mockup");
     try {
       const sheet = page.locator('[data-k2-part="Pane"][data-detail]');
-      // a modal dialog over the note: the note stays in sight behind it, above the sheet's top edge
-      expect(await sheet.getAttribute("aria-modal")).toBe("true");
-      const top = (await sheet.boundingBox())!.y;
-      expect(top).toBeGreaterThan(0);
+      // a modal dialog over the note, whose sheet starts 14 px below the window's top (the pane itself fills the window)
+      await page.waitForFunction(() => document.querySelector('[data-k2-part="Pane"][data-detail]')?.getAttribute("aria-modal") === "true");
+      expect(await sheet.evaluate((pane) => getComputedStyle(pane, "::after").top)).toBe("14px");
       if (way === "Escape") await page.keyboard.press("Escape");
       else await page.locator('.nb-dhead button[aria-label="Notizdetails schließen"], .nb-dhead .nb-x [data-closes]').first().click();
       await sheet.waitFor({ state: "detached" });
