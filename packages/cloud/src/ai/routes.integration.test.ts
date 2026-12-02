@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { z } from "zod";
 import { tinyJpeg, withCameraMetadata } from "../../../../scripts/fixtures/image-metadata";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { databaseSuite, suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { databaseSuite, initializeTestPlatform, suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { redis, sql } from "../runtime/clients";
 import type { RequestActor } from "../server";
 import { userResourceContext } from "./projects.test-fixture";
@@ -56,6 +56,8 @@ const insertUser = async (): Promise<string> => {
 };
 
 describe("global AI route registration", () => {
+  beforeAll(() => initializeTestPlatform());
+
   test("mounts personalization learning activity behind authentication", async () => {
     const config = spyOn(platformSettings, "get").mockResolvedValue(100);
     const counter = spyOn(redis, "send").mockResolvedValue([1, 0, "1"]);
