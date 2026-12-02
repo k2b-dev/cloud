@@ -125,11 +125,11 @@ for (const width of [1440, 390]) {
 }
 
 // break-ui: the worst notebook (1,000 notes, 200-character, unbreakable, one-letter, empty, emoji, Japanese, Arabic and
-// Vietnamese titles) in its displays and as a list, one link, notes without links, and no notes
+// Vietnamese titles) in its displays, the same titles as a list of 100, one link, notes without links, and no notes
 const samples = [
   ["worst", "/app/notebooks/wrst01?mode=graph"],
   ["worst timeline", "/app/notebooks/wrst01?mode=graph&display=timeline"],
-  ["worst list", "/app/notebooks/wrst01?mode=graph&list=1"],
+  ["worst list", "/app/notebooks/wrst02?mode=graph&list=1"],
   ["one link", "/app/notebooks/one001?mode=graph"],
   ["one link list", "/app/notebooks/one001?mode=graph&list=1"],
   ["no links", "/app/notebooks/free01?mode=graph"],

@@ -87,7 +87,13 @@ export const followBookReadingPosition = (article: HTMLElement, scroller: HTMLEl
   // the controller has put the scroll back.
   window.addEventListener(BOOK_CONTENT_EVENT, onScroll);
   scroller.addEventListener("scroll", onScroll, { passive: true });
+  // Fonts that arrive late move the text without a scroll (the reload puts the position back before them): read again.
+  let stopped = false;
+  void document.fonts?.ready.then(() => {
+    if (!stopped) onScroll();
+  });
   return () => {
+    stopped = true;
     sizes.disconnect();
     cancelAnimationFrame(frame);
     window.removeEventListener(BOOK_CONTENT_EVENT, onScroll);

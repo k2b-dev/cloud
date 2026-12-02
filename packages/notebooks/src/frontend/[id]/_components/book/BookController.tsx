@@ -202,7 +202,17 @@ export default function BookController(props: Props) {
     // scroll, and the server's article is there already, so the text does not move once more.
     const saved = (history.state as Record<string, unknown> | null)?.[SCROLL_KEY] as ScrollPosition | undefined;
     if (saved && scrollContainer) {
-      scrollContainer.scrollTo(saved.left, saved.top);
+      const port = scrollContainer;
+      // The saved position counts in the page's own fonts. Where they arrive after it is put back, the text above
+      // rewraps, and the browser's scroll anchoring would hold on to the fallback font's line and move the port, a little
+      // further with every reload: no anchoring until the fonts are there and their layout is done.
+      if (document.fonts?.status === "loading") {
+        port.style.overflowAnchor = "none";
+        void document.fonts.ready.then(() =>
+          requestAnimationFrame(() => requestAnimationFrame(() => port.style.removeProperty("overflow-anchor"))),
+        );
+      }
+      port.scrollTo(saved.left, saved.top);
       window.scrollTo(saved.windowX, saved.windowY);
     }
 

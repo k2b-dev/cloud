@@ -212,6 +212,11 @@ const pageMarkup = (sidebarCollapsed: boolean, fullWidth: boolean, reader: boole
     }),
   );
 
+/**
+ * While a test holds it, the server keeps the text's font back, as on a slow connection: one file, since every held one
+ * takes a connection and the page's script needs one too.
+ */
+let fontsHeld: Promise<void> | undefined;
 let server: ReturnType<typeof Bun.serve>;
 let browser: Browser;
 beforeAll(async () => {
@@ -265,7 +270,9 @@ beforeAll(async () => {
       if (url.pathname === "/harness.js")
         return new Response(bundle, { headers: { "content-type": "application/javascript; charset=utf-8" } });
       if (/^\/(fonts\/)?[a-zA-Z0-9._-]+\.(woff2|css)$/.test(url.pathname))
-        return new Response(Bun.file(resolve(ui, "dist", url.pathname.slice(1))));
+        return Promise.resolve(url.pathname.includes("plex-sans-latin-400-normal") ? fontsHeld : undefined).then(
+          () => new Response(Bun.file(resolve(ui, "dist", url.pathname.slice(1)))),
+        );
       // the next note arrives as a snapshot, without a new page
       if (url.pathname === "/api/notebooks/book01/book" && url.searchParams.get("href")?.includes("/notes/note02"))
         return Response.json(second);
@@ -614,7 +621,21 @@ test("a reload returns to where the reader was", async () => {
     await page.reload();
     await ready(page);
     expect(await page.locator(main).evaluate((port) => port.scrollTop)).toBe(1200);
+    // also when the fonts arrive only after the position is back, as on a slow connection: the text above rewraps, and
+    // the place stays (WebKit's scroll anchoring moved it to 1195, and the next reload started from there)
+    const fonts = Promise.withResolvers<void>();
+    fontsHeld = fonts.promise;
+    await page.reload({ waitUntil: "commit" });
+    await page.waitForFunction(() => (window as BookWindow).bookReady === true);
+    await page.waitForFunction((port) => document.querySelector(port)?.scrollTop === 1200, main);
+    expect(await page.evaluate(() => document.fonts.status)).toBe("loading");
+    fonts.resolve();
+    await ready(page);
+    expect(await page.locator(main).evaluate((port) => port.scrollTop)).toBe(1200);
+    // and the browser's anchoring is back for what loads later
+    await page.waitForFunction((port) => document.querySelector<HTMLElement>(port)?.style.overflowAnchor === "", main);
   } finally {
+    fontsHeld = undefined;
     await close(page);
   }
 }, 60_000);
