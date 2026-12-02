@@ -359,12 +359,18 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
       void rail.then((parts) => parts?.stop());
     });
     const tell = (collapsed: boolean) => {
-      const page = pageOptions();
-      const told = options.onSidebarCollapsedChange ?? (typeof page === "object" ? page.onSidebarCollapsedChange : undefined);
+      const page = () => {
+        const now = pageOptions();
+        return typeof now === "object" ? now : undefined;
+      };
+      const told = options.onSidebarCollapsedChange ?? page()?.onSidebarCollapsedChange;
       told?.(collapsed);
-      // the mark's cookie keeps it; or the page's frame entry, not there yet, hears the last change once it is
       void rail.then((parts) => {
-        if (!parts?.keep(collapsed) && !told && !pageOptions()) Reflect.set(document, pageKey, collapsed);
+        // the mark's cookie keeps it; else the page's frame entry hears it, also one that came meanwhile or still comes
+        if (parts?.keep(collapsed) || told) return;
+        const entry = page();
+        if (entry) entry.onSidebarCollapsedChange?.(collapsed);
+        else Reflect.set(document, pageKey, collapsed);
       });
     };
     const set = (collapsed: boolean) => {
