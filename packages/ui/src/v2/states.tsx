@@ -77,8 +77,8 @@ export type LoadingProps = {
   end?: "text" | "button";
   /** Reserve the quiet time at the end of the title. */
   time?: boolean;
-  /** Reserve the marks beside the last text line. */
-  marks?: boolean;
+  /** Reserve marks beside the last text line; `"chip"` shares a status chip's baseline. */
+  marks?: boolean | "chip";
   /**
    * Rows in each group, instead of `rows`: `[2, 3]` reserves two `ListGroup` heads and five rows.
    * Use `{ rows: 2, head: "section" }` for a `Section` date head, its rows and its bottom spacing and line.
@@ -179,7 +179,12 @@ export const PlaceholderValue = (props: {
 
 /** Rows in the shape of `Row` (internal to `Loading`, also used by a loading table's phone list). */
 export const PlaceholderRows = (
-  props: Pick<LoadingProps, "lead" | "action" | "end" | "time" | "marks"> & { rows: number; lines: NonNullable<LoadingProps["lines"]> },
+  props: Pick<LoadingProps, "lead" | "action" | "end" | "time"> & {
+    rows: number;
+    lines: NonNullable<LoadingProps["lines"]>;
+    /** A table's single-row call already knows its marks: keep their layout unseen beneath the bar. */
+    marks?: LoadingProps["marks"] | (() => JSX.Element);
+  },
 ) => {
   const wide = () => (typeof props.lines === "number" ? Array.from({ length: props.lines }, () => 1) : props.lines.wide);
   const narrow = () => (typeof props.lines === "number" ? wide() : props.lines.narrow);
@@ -255,7 +260,29 @@ export const PlaceholderRows = (
           </Show>
           <Show when={props.marks}>
             <span class="k2-row-marks">
-              <span class="k2-skel">{"\u00a0"}</span>
+              <Show
+                when={typeof props.marks === "function" ? props.marks : undefined}
+                fallback={
+                  <Show when={props.marks === "chip"} fallback={<span class="k2-skel">{"\u00a0"}</span>}>
+                    {/* The status dot supplies the chip's first flex baseline, including WebKit's half pixels. */}
+                    <span class="k2-chip">
+                      <span class="k2-dot" />
+                      <span class="k2-chip-text">
+                        <span class="k2-skel">{"\u00a0"}</span>
+                      </span>
+                    </span>
+                  </Show>
+                }
+              >
+                {(marks) => (
+                  <>
+                    <span class="k2-held" aria-hidden="true" inert>
+                      {marks()()}
+                    </span>
+                    <span class="k2-skel" data-over="" />
+                  </>
+                )}
+              </Show>
             </span>
           </Show>
         </div>
