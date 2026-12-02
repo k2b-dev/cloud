@@ -55,6 +55,7 @@ Nothing to show (yet): a round sign, one sentence, the way out, and at most a se
 ### Loading
 
 Skeleton rows where the list will stand. Set `lines={1}`, `2` or `3` for the same text slots as `Row.lines`. Set `lead="icon"`, `"mark"` or `"avatar"` to reserve the lead's size and text edge. Add `action="icon"` for a row with an action button that has a symbol, `action` for one with words alone: it reserves the button beside the title on wide screens and below the text on phones. Add `end="text"` or `end="button"` for what `Row.end` holds after the action: words such as "Joined", or one icon button such as a "…" menu. Add `time` and `marks` when those slots are present.
+Use `marks="chip"` for a status chip, so the skeleton shares its baseline as well as its height. Boolean `marks` reserves text marks.
 
 The skeleton leaves out what it cannot know: more than one icon button at the end, the words of buttons and the wording of text. Its bars have a fixed width, so a longer text or button can reach further left; no line moves up or down for it.
 
@@ -80,6 +81,7 @@ For grouped lists, `groups` gives each group's row count and replaces `rows`. Nu
 ```
 
 A `Table` with existing grouped rows keeps its visible group heads and each group’s row count during later loads. Set `loading` on the table; its data rows become skeletons under the same heads.
+On the phone, existing rows supply their avatar or mark, time and marks to the loading shape, with or without groups. Selection tables omit the loading lead. Extra loading rows repeat the last row's shape. Without data, the table reserves two text lines.
 
 The skeleton uses the result row's text roles, padding, minimum heights and control layout. It announces loading once; its bars and reserved controls are hidden from assistive technology and take no focus.
 
