@@ -588,7 +588,7 @@ test("later backlinks append a full page of loading rows when enough links remai
     const first = await links.locator("[data-k2-part=List] > .k2-row").first().elementHandle();
     await (await moreBacklinks(page)).click();
     await links.locator("[data-k2-part=Loading]").waitFor();
-    expect(await links.locator("[data-k2-part=List] > .k2-row").count()).toBe(100);
+    expect(await visibleCount(links.locator("[data-k2-part=List] > .k2-row"))).toBe(100);
     const heights = await links.evaluate((element) => ({
       result: element.querySelector("[data-k2-part=List] > .k2-row")?.getBoundingClientRect().height,
       loading: element.querySelector("[data-k2-part=Loading]")?.getBoundingClientRect().height,
@@ -600,7 +600,7 @@ test("later backlinks append a full page of loading rows when enough links remai
     expect(await first?.evaluate((element) => element.isConnected)).toBe(true);
     release();
     await links.locator("[data-k2-part=Loading]").waitFor({ state: "detached" });
-    expect(await links.locator("[data-k2-part=List] > .k2-row").count()).toBe(200);
+    expect(await visibleCount(links.locator("[data-k2-part=List] > .k2-row"))).toBe(200);
   } finally {
     release();
     releaseOpen();
@@ -628,10 +628,10 @@ test("the last backlinks page reserves only the known remaining rows", async () 
     const loading = links.locator("[data-k2-part=Loading]");
     await loading.waitFor();
     expect(await visibleCount(loading.locator(".k2-row"))).toBe(50);
-    expect(await links.locator("[data-k2-part=List] > .k2-row").count()).toBe(200);
+    expect(await visibleCount(links.locator("[data-k2-part=List] > .k2-row"))).toBe(200);
     release();
     await loading.waitFor({ state: "detached" });
-    expect(await links.locator("[data-k2-part=List] > .k2-row").count()).toBe(250);
+    expect(await visibleCount(links.locator("[data-k2-part=List] > .k2-row"))).toBe(250);
   } finally {
     release();
     releaseOpen();
