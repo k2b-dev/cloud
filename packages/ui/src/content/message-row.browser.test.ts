@@ -858,7 +858,10 @@ describe(`MessageRow in ${browserName}`, () => {
       await rowOf(page, "m12").getByRole("button", { name: "Tile grid with six coloured tiles" }).click();
       expect((await recorded(page)).opened).toEqual(["Walkthrough of the form", "Wide four", "Tile grid with six coloured tiles"]);
 
-      const file = rowOf(page, "m12").getByRole("link", { name: "Testplan_Anmeldung_v3.pdf PDF · 412 KB" });
+      const file = rowOf(page, "m12").getByRole("link", { name: /^Testplan_Anmeldung_v3\.pdf\s*,\s*PDF · 412 KB$/ });
+      // one line: the chip shows the sign and the name; type and size are its hint and read aloud
+      expect(await file.getAttribute("title")).toBe("Testplan_Anmeldung_v3.pdf · PDF · 412 KB");
+      expect(Math.round((await file.boundingBox())!.height)).toBe(28);
       expect(await file.evaluate((link: HTMLAnchorElement) => ({ href: link.href, target: link.target, rel: link.rel }))).toEqual({
         href: "https://example.com/testplan.pdf",
         target: "_blank",
@@ -867,6 +870,27 @@ describe(`MessageRow in ${browserName}`, () => {
       expect(await file.locator("i").getAttribute("class")).toBe("ti ti-file-type-pdf");
       // A message of images alone has no empty bubble.
       expect(await rowOf(page, "m13").locator(".k2b-message-row__bubble").count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("the small face and the name line share one middle line", async () => {
+    const page = await open();
+    try {
+      const middles = await rowOf(page, "m2").evaluate((row) => {
+        const middle = (selector: string) => {
+          const box = row.querySelector(selector)!.getBoundingClientRect();
+          return box.top + box.height / 2;
+        };
+        return {
+          face: middle(".k2b-message-row__avatar .k2b-avatar"),
+          name: middle(".k2b-message-row__name"),
+          time: middle(".k2b-message-row__time"),
+        };
+      });
+      expect(Math.abs(middles.face - middles.name)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(middles.time - middles.name)).toBeLessThanOrEqual(0.5);
     } finally {
       await page.close();
     }
@@ -1324,7 +1348,6 @@ describe(`MessageRow in ${browserName}`, () => {
                     ["reaction", ".k2b-reaction-bar__chip", ".k2b-reaction-bar__chip"],
                     ["own reaction", ".k2b-reaction-bar__chip[data-own]", ".k2b-reaction-bar__chip[data-own]"],
                     ["file", ".k2b-message-row__file-name", ".k2b-message-row__file"],
-                    ["file detail", ".k2b-message-row__file-detail", ".k2b-message-row__file"],
                   ] as const) {
                     const element = row.querySelector(selector);
                     if (element)
@@ -1364,7 +1387,7 @@ describe(`MessageRow in ${browserName}`, () => {
                     "m11 edited",
                     "m11 reaction",
                     "m11 own reaction",
-                    "m12 file detail",
+                    "m12 file",
                     "m14 marker",
                     "m16 deleted",
                     "m11 thread",

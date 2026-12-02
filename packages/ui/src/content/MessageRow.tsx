@@ -394,6 +394,8 @@ function AttachmentTarget(
     style?: JSX.CSSProperties;
     /** Names a picture; without a link or button around it, the element becomes the image. */
     label?: string;
+    /** The hint under the pointer. */
+    title?: string;
     children: JSX.Element;
   },
 ): JSX.Element {
@@ -407,13 +409,13 @@ function AttachmentTarget(
             <Show
               when={props.label}
               fallback={
-                <span class={props.class} style={props.style}>
+                <span class={props.class} style={props.style} title={props.title}>
                   {props.children}
                 </span>
               }
             >
               {(label) => (
-                <span class={props.class} style={props.style} role="img" aria-label={label()}>
+                <span class={props.class} style={props.style} title={props.title} role="img" aria-label={label()}>
                   {props.children}
                 </span>
               )}
@@ -421,7 +423,15 @@ function AttachmentTarget(
           }
         >
           {(href) => (
-            <a class={props.class} style={props.style} href={href()} target="_blank" rel="noopener noreferrer" aria-label={props.label}>
+            <a
+              class={props.class}
+              style={props.style}
+              title={props.title}
+              href={href()}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={props.label}
+            >
               {props.children}
             </a>
           )}
@@ -429,7 +439,7 @@ function AttachmentTarget(
       }
     >
       {(open) => (
-        <button type="button" class={props.class} style={props.style} aria-label={props.label} onClick={() => open()()}>
+        <button type="button" class={props.class} style={props.style} title={props.title} aria-label={props.label} onClick={() => open()()}>
           {props.children}
         </button>
       )}
@@ -493,7 +503,9 @@ export function MessageRow(props: MessageRowProps): JSX.Element {
   const groupStart = () => props.groupStart ?? true;
   const hasLine = () => props.progress !== undefined || props.status !== undefined || props.receipt !== undefined;
   const reactions = () => (props.deleted ? undefined : props.reactions);
-  const hasFooter = () => hasLine() || reactions() !== undefined;
+  // The reader's own message says its time (and where it belongs) on its last line, under the bubble, not above it.
+  const ownMeta = () => props.own === true && groupStart();
+  const hasFooter = () => hasLine() || reactions() !== undefined || ownMeta();
   const writing = () => props.progress !== undefined && !props.deleted && props.text.trim() === "";
   const hasBubble = () => props.deleted || writing() || props.text.trim() !== "";
   const content = () => !props.deleted;
@@ -578,6 +590,10 @@ export function MessageRow(props: MessageRowProps): JSX.Element {
 
   const header = () => (
     <>
+      {/* a small face before the name, only where a group starts: the bubbles keep the full width of the row */}
+      <span class="k2b-message-row__avatar" aria-hidden="true">
+        <Avatar name={props.author.name} src={props.author.avatar} icon={props.author.icon} size="xs" />
+      </span>
       <span class="k2b-message-row__name">{props.author.name}</span>
       <Show when={props.badge}>
         <span class="k2b-message-row__badge">{props.badge}</span>
@@ -585,6 +601,7 @@ export function MessageRow(props: MessageRowProps): JSX.Element {
       <time class="k2b-message-row__time" datetime={dateTimeOf(props.dateTime)}>
         {props.time}
       </time>
+      <Show when={props.origin}>{(origin) => <OriginChip origin={origin()} inline />}</Show>
     </>
   );
 
@@ -678,15 +695,6 @@ export function MessageRow(props: MessageRowProps): JSX.Element {
       data-status={props.status}
       data-media={media().length > 0 ? "" : undefined}
     >
-      <Show when={!props.own}>
-        <div class="k2b-message-row__gutter">
-          <Show when={groupStart()}>
-            <span class="k2b-message-row__avatar" aria-hidden="true">
-              <Avatar name={props.author.name} src={props.author.avatar} icon={props.author.icon} size="sm" />
-            </span>
-          </Show>
-        </div>
-      </Show>
       <div class="k2b-message-row__body">
         <Show
           when={groupStart()}
@@ -699,15 +707,8 @@ export function MessageRow(props: MessageRowProps): JSX.Element {
           <Show
             when={!props.own}
             fallback={
-              <div class="k2b-message-row__meta">
-                <span class="k2b-sr-only">{props.author.name}, </span>
-                <Show when={props.badge}>
-                  <span class="k2b-message-row__badge">{props.badge}</span>
-                </Show>
-                <time class="k2b-message-row__time" datetime={dateTimeOf(props.dateTime)}>
-                  {props.time}
-                </time>
-              </div>
+              // the own message's time and place stand on its last line; screen readers still hear them here first
+              <span class="k2b-sr-only">{props.author.name}: </span>
             }
           >
             <div class="k2b-message-row__meta">{header()}</div>
@@ -809,16 +810,20 @@ export function MessageRow(props: MessageRowProps): JSX.Element {
           <div class="k2b-message-row__files">
             <For each={files()}>
               {(file) => (
-                <AttachmentTarget class="k2b-message-row__file" onOpen={file.onOpen} href={file.href}>
+                // one line: the file's sign and name; its type and size are the hint under the pointer and read aloud
+                <AttachmentTarget
+                  class="k2b-message-row__file"
+                  onOpen={file.onOpen}
+                  href={file.href}
+                  title={file.detail ? `${file.name} · ${file.detail}` : file.name}
+                >
                   <span class="k2b-message-row__file-icon" aria-hidden="true">
                     <i class={fileIcon(file)} />
                   </span>
-                  <span class="k2b-message-row__file-copy">
-                    <span class="k2b-message-row__file-name">{file.name}</span>
-                    <Show when={file.detail}>
-                      <span class="k2b-message-row__file-detail">{file.detail}</span>
-                    </Show>
-                  </span>
+                  <span class="k2b-message-row__file-name">{file.name}</span>
+                  <Show when={file.detail}>
+                    <span class="k2b-sr-only">, {file.detail}</span>
+                  </Show>
                 </AttachmentTarget>
               )}
             </For>
@@ -855,9 +860,21 @@ export function MessageRow(props: MessageRowProps): JSX.Element {
             </button>
           )}
         </Show>
-        <Show when={props.origin}>{(origin) => <OriginChip origin={origin()} />}</Show>
+        {/* where a group starts, the place stands in its meta line; a continuation that changes place keeps its chip */}
+        <Show when={!groupStart() ? props.origin : undefined}>{(origin) => <OriginChip origin={origin()} />}</Show>
         <Show when={hasFooter()}>
           <div class="k2b-message-row__footer">
+            <Show when={ownMeta()}>
+              <span class="k2b-message-row__own-meta">
+                <Show when={props.badge}>
+                  <span class="k2b-message-row__badge">{props.badge}</span>
+                </Show>
+                <time class="k2b-message-row__time" datetime={dateTimeOf(props.dateTime)}>
+                  {props.time}
+                </time>
+                <Show when={props.origin}>{(origin) => <OriginChip origin={origin()} inline />}</Show>
+              </span>
+            </Show>
             <Show when={reactions()}>
               {(list) => <ReactionBar reactions={list()} onToggle={props.onToggleReaction} onAdd={props.onAddReaction} />}
             </Show>
@@ -952,19 +969,25 @@ export function MessageRow(props: MessageRowProps): JSX.Element {
 }
 
 /** Where a row belongs, such as its thread; a control when it opens that place. */
-function OriginChip(props: { origin: MessageRowOrigin }): JSX.Element {
+function OriginChip(props: { origin: MessageRowOrigin; inline?: boolean }): JSX.Element {
   return (
     <Show
       when={props.origin.onSelect}
       fallback={
-        <span class="k2b-message-row__origin">
+        <span class="k2b-message-row__origin" data-inline={props.inline ? "" : undefined}>
           <Show when={props.origin.icon}>{(icon) => <i class={icon()} aria-hidden="true" />}</Show>
           {props.origin.label}
         </span>
       }
     >
       {(select) => (
-        <button type="button" class="k2b-message-row__origin" aria-label={props.origin.selectLabel} onClick={() => select()()}>
+        <button
+          type="button"
+          class="k2b-message-row__origin"
+          data-inline={props.inline ? "" : undefined}
+          aria-label={props.origin.selectLabel}
+          onClick={() => select()()}
+        >
           <Show when={props.origin.icon}>{(icon) => <i class={icon()} aria-hidden="true" />}</Show>
           {props.origin.label}
         </button>
