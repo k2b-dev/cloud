@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { Bar, Button, Pane, SelectionBar, StatusRow, Table, Tabs, UnsavedBar, Workspace } from "../src/v2";
+import { Bar, Button, Chip, Pane, SelectionBar, StatusRow, Table, Tabs, UnsavedBar, Workspace } from "../src/v2";
 
 // An article list as in the approved mockup (cloud-dev/selection-bar): views in the head, the list's statement and its
 // filters in the status row, a table that chooses rows, the floating bar of what is chosen, and the save bar of a
@@ -118,6 +118,8 @@ render(() => {
             { title: "Artikel", cell: (row) => row.name },
             { title: "Nummer", cell: (row) => row.id },
             { title: "Bestand", cell: (row) => `${row.stock} Stück` },
+            // a chip in every row: the bar floats over chips on purpose
+            { title: "Zustand", cell: (row) => (row.stock < 40 ? <Chip status="warn">knapp</Chip> : <Chip>frei</Chip>) },
           ]}
           phone={(row) => ({ lines: [row.name, row.id] })}
         />
@@ -127,6 +129,7 @@ render(() => {
           all={chosen().length === rows.length ? { total: 312, selected: everything(), onSelect: () => setEverything(true) } : undefined}
           actions={words().map((action, index) => ({
             ...action,
+            primary: index === 0,
             busy: busy() && index === 0,
             onClick: () => did.push(action.label),
           }))}

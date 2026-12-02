@@ -5,7 +5,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-selection-bar.client";
-import { measureV2Layout } from "./testing";
+import { describeV2Page, measureV2Layout } from "./testing";
 
 // The floating bar of what is chosen (approved mockup cloud-dev/selection-bar, test/v2-selection-bar.client.tsx): its
 // place and shape, nothing moves when it comes, the views and filters rest, the overflow by the pane's width, the
@@ -91,6 +91,11 @@ for (const width of [1440, 390])
       }
       await page.getByText("12 ausgewählt", { exact: true }).waitFor();
       expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);
+      // its filled action stands beside the page's main action, and on the phone the floating one gives way: both on
+      // purpose
+      const outline = await describeV2Page(page);
+      expect(outline).not.toContain("primary buttons");
+      expect(outline).not.toContain("the primary action is hidden");
     });
   }, 30_000);
 
@@ -209,6 +214,7 @@ for (const width of [1440, 390])
       await act(page, "window.__sel.unsaved(true)");
       expect(await page.locator(".k2-selbar[data-on]").count()).toBe(0);
       await page.locator(".k2-unsaved").waitFor();
+      expect(await describeV2Page(page)).not.toContain("primary buttons");
       const row = page.locator('[data-k2-part="StatusRow"][data-selecting]');
       await row.getByText("12 ausgewählt", { exact: true }).waitFor();
       // the filters do not rest: the status row holds the selection itself
