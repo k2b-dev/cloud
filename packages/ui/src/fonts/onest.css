@@ -8,9 +8,9 @@
 @import "@fontsource/geist-mono/500.css";
 @import "@fontsource/geist-mono/600.css";
 
-/* The fallbacks take the width and the line of the faces they stand in for, so text does not move when a face arrives.
-   Measured on German interface text against Arial (the local faces share its metrics); onest-fallback.browser.test.ts
-   measures them in the browser. */
+/* The fallbacks come close to the width and the line of the faces they stand in for, so text moves less when a face
+   arrives. Measured on German interface text against Arial (the local faces share its metrics);
+   onest-fallback.browser.test.ts measures them in the browser. The mono has none: the system's monospace stands in. */
 @font-face {
   font-family: "Onest Fallback";
   font-weight: 400;
@@ -47,16 +47,7 @@
   descent-override: 30.09%;
   line-gap-override: 0%;
 }
-@font-face {
-  font-family: "Geist Mono Fallback";
-  src: local("Courier New"), local("CourierNewPSMT"), local("Liberation Mono"), local("Cousine");
-  size-adjust: 99.98%;
-  ascent-override: 100.52%;
-  descent-override: 29.5%;
-  line-gap-override: 0%;
-}
-
 .k2b-ui {
   --k2b-font-sans: "Onest", "Onest Fallback", ui-sans-serif, system-ui, sans-serif;
-  --k2b-font-mono: "Geist Mono", "Geist Mono Fallback", ui-monospace, monospace;
+  --k2b-font-mono: "Geist Mono", ui-monospace, monospace;
 }

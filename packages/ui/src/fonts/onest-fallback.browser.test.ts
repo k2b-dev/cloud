@@ -4,8 +4,8 @@ import { resolve } from "node:path";
 import type { Browser } from "playwright";
 import { browserName, launchBrowser, launchHookMs } from "../../test/browser";
 
-// The local fallbacks of the Onest preset take the width and the line of the faces they stand in for, so a face that
-// arrives late (`font-display: swap`) does not move the text around it.
+// The local fallbacks of the Onest preset come close to the width and the line of the faces they stand in for, so a face
+// that arrives late (`font-display: swap`) moves the text around it less.
 
 const dist = resolve(import.meta.dir, "../../dist");
 const preset = readFileSync(resolve(dist, "onest.css"), "utf8").replace(
@@ -27,10 +27,7 @@ afterAll(async () => {
 });
 
 // WebKit on Linux finds a local face by its family name only, so it has no bold fallback to measure
-for (const { family, weights } of [
-  { family: "Onest", weights: browserName === "webkit" ? [400, 500] : [400, 500, 600, 700] },
-  { family: "Geist Mono", weights: [400] },
-])
+for (const { family, weights } of [{ family: "Onest", weights: browserName === "webkit" ? [400, 500] : [400, 500, 600, 700] }])
   for (const weight of weights)
     test(`${family} ${weight}: its fallback keeps the width and the line of a text`, async () => {
       const page = await browser.newPage();
@@ -56,7 +53,7 @@ for (const { family, weights } of [
           },
           { family, weight, texts },
         );
-        // needs an Arial and a Courier New, or their metric copies (Liberation, Arimo, Cousine)
+        // needs an Arial or one of its metric copies (Liberation Sans, Arimo)
         expect(sizes.loaded).toEqual([true, true]);
         for (const [index, face] of sizes.face.entries()) {
           const fallback = sizes.fallback[index]!;

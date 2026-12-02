@@ -63,9 +63,13 @@ Omit either preset when your application already provides that asset.
 `@k2b/ui/fonts/onest.css` is the other font preset: Onest for text and Geist
 Mono for code. Load one of the two. Onest has no italic face, so the browser
 slants emphasis. Its figures have different widths; set
-`font-variant-numeric: tabular-nums` where numbers stand in a column. Until a
-face arrives, local fallback faces with the same width and line height hold
-its place. The licenses are in `dist/licenses`.
+`font-variant-numeric: tabular-nums` where numbers stand in a column. Local
+fallback faces made from Arial reduce the shift when a late Onest face replaces
+them: in the tested German sentences their width stays within 3 % and their
+line height within 1 px. They need an installed Arial, Liberation Sans or
+Arimo; without one the system font stands in. WebKit on Linux finds no bold
+local face, so 600 and 700 are measured in Chromium only. Geist Mono has no
+fallback face of its own. The licenses are in `dist/licenses`.
 
 A page written in plain HTML instead of Solid components can use the
 classless [Base stylesheet](./surfaces/base-stylesheet), `@k2b/ui/base.css`.
