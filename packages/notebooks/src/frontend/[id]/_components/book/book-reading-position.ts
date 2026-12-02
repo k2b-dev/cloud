@@ -101,37 +101,37 @@ export const followBookReadingPosition = (article: HTMLElement, scroller: HTMLEl
   };
 };
 
+/** How long a saved position waits for the page's fonts: the swap period of CSS's `font-display: fallback`. */
+const FONT_WAIT_MS = 3000;
+
 /**
  * Puts a saved position back. It counts in the page's own fonts: where they arrive after it, the text above rewraps,
  * and the browser's scroll anchoring would hold on to the fallback font's line and move the port, a little further with
- * every reload. So the port takes no anchoring while it waits for them, however long they take: the browser itself then
- * never moves it, and once their layout is done the position is put back (a fallback font's page may have been too short
- * for it). Every other scroll is the reader's, or a focus's or a screen reader's, and ends the wait; only an article that
- * got shorter moves the port too, back to exactly its end. Returns the stop, which gives the anchoring back at once.
+ * every reload. So the port takes no anchoring while it waits for them, and once their layout is done the position is
+ * put back (a fallback font's page may have been too short for it). Any scroll away from it ends the wait, and so do
+ * three seconds: anchoring is back for good then, and a font that arrives later may move the text by a few pixels.
+ * Returns the stop.
  */
 export const restoreBookPosition = (scroller: HTMLElement, saved: { left: number; top: number }): (() => void) => {
   const loading = document.fonts?.status === "loading";
   if (loading) scroller.style.setProperty("overflow-anchor", "none");
   scroller.scrollTo(saved.left, saved.top);
   if (!loading) return () => {};
-  let at = scroller.scrollTop;
+  const restored = scroller.scrollTop;
   let frame = 0;
   let over = false;
   const stop = () => {
     over = true;
+    clearTimeout(timer);
     cancelAnimationFrame(frame);
     scroller.removeEventListener("scroll", onScroll);
     window.removeEventListener(BOOK_CONTENT_EVENT, stop);
     scroller.style.removeProperty("overflow-anchor");
   };
   const onScroll = () => {
-    const now = scroller.scrollTop;
-    const end = scroller.scrollHeight - scroller.clientHeight;
-    // the sizes are whole pixels, the position need not be
-    const shortened = now < at && Math.abs(now - end) < 1;
-    if (Math.abs(now - at) >= 1 && !shortened) return stop();
-    at = now;
+    if (Math.abs(scroller.scrollTop - restored) > 1) stop();
   };
+  const timer = setTimeout(stop, FONT_WAIT_MS);
   scroller.addEventListener("scroll", onScroll, { passive: true });
   // another note, or a live change that put its own scroll back
   window.addEventListener(BOOK_CONTENT_EVENT, stop);

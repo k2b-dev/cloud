@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { isServer } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../ui/test/dom";
 import { restoreBookPosition } from "./book-reading-position";
@@ -55,8 +55,10 @@ describe("Book's port while the page's fonts load", () => {
       globalThis.requestAnimationFrame = request;
       globalThis.cancelAnimationFrame = cancel;
     };
+    jest.useFakeTimers();
   });
   afterEach(async () => {
+    jest.useRealTimers();
     restoreFrames();
     await dom.cleanup();
   });
@@ -68,9 +70,10 @@ describe("Book's port while the page's fonts load", () => {
     expect(anchoring()).toBe("");
   });
 
-  test("while it waits the port takes no anchoring, however long; the fonts' layout gives it back", async () => {
+  test("while it waits the port takes no anchoring; fonts inside the bound put the position back and end it", async () => {
     fonts("loading");
     restore();
+    jest.advanceTimersByTime(2999);
     // its own scroll is reported later
     port.dispatchEvent(new Event("scroll"));
     expect(anchoring()).toBe("none");
@@ -101,15 +104,33 @@ describe("Book's port while the page's fonts load", () => {
     expect(port.scrollTop).toBe(1200);
   });
 
-  test("an article that got shorter moves the port to its end, and the wait goes on", async () => {
+  test("fonts that stall end the wait after three seconds: anchoring is back, and nothing is put back later", async () => {
     fonts("loading");
     restore();
-    grow(1700);
-    scroll(900);
+    jest.advanceTimersByTime(2999);
     expect(anchoring()).toBe("none");
-    grow(5000);
+    jest.advanceTimersByTime(1);
+    expect(anchoring()).toBe("");
+    port.style.setProperty("overflow-anchor", "auto");
+    // the browser's anchoring follows what grew above the reader
+    scroll(1500);
     await arrived();
-    expect(port.scrollTop).toBe(1200);
+    expect(frames).toHaveLength(0);
+    expect(port.scrollTop).toBe(1500);
+    expect(anchoring()).toBe("auto");
+  });
+
+  test("scrolls of half a pixel count from the position put back, not from each other", async () => {
+    fonts("loading");
+    restore();
+    scroll(1200.5);
+    scroll(1201);
+    expect(anchoring()).toBe("none");
+    scroll(1201.5);
+    expect(anchoring()).toBe("");
+    for (const top of [1202, 1202.5, 1203]) scroll(top);
+    await arrived();
+    expect(port.scrollTop).toBe(1203);
   });
 
   // what grew meanwhile says nothing about who moved the port: a focus's scroll of 415 px after 800 px loaded below

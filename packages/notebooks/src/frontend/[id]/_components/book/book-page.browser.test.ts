@@ -824,9 +824,19 @@ test("a reload returns to where the reader was", async () => {
     await page.reload({ waitUntil: "commit" });
     await page.waitForFunction(() => (window as BookWindow).bookReady === true);
     await page.waitForFunction((port) => document.querySelector(port)?.scrollTop === 1200, main);
-    // the font is slow, not just late: a wait that gave up after a while (it once did, after three seconds) is over
-    const started = await page.evaluate(() => performance.now());
-    await page.waitForFunction((since) => performance.now() - since > 3300, started);
+    // the wait is bounded: after three seconds the anchoring is back although the font still stalls, and what grows
+    // above the reader keeps the line where it is
+    await page.waitForFunction((port) => document.querySelector<HTMLElement>(port)?.style.overflowAnchor === "", main);
+    expect(await page.evaluate(() => document.fonts.status)).toBe("loading");
+    const line = page.locator("#notebook-book-content p", { hasText: "Schritt 6:" });
+    const held = await offset(line);
+    await page.evaluate(() => {
+      const above = document.createElement("div");
+      above.style.height = "300px";
+      document.querySelector("#notebook-book-content h2")!.before(above);
+    });
+    await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    expect(Math.abs((await offset(line)) - held)).toBeLessThanOrEqual(1);
     const control = page.locator("#notebook-book-content button");
     await page.evaluate((port) => {
       const scroller = document.querySelector<HTMLElement>(port)!;
@@ -841,7 +851,7 @@ test("a reload returns to where the reader was", async () => {
       step.before(button);
       button.focus();
     }, main);
-    await page.waitForFunction((port) => (document.querySelector(port)?.scrollTop ?? 0) > 1201, main);
+    await page.waitForFunction((port) => (document.querySelector(port)?.scrollTop ?? 0) > 1501, main);
     // the scroll is reported (not `settled`, which waits for the font)
     await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
     const reached = await page.locator(main).evaluate((port) => port.scrollTop);
