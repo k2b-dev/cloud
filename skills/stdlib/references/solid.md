@@ -232,6 +232,13 @@ load fails, the source changes, the query is aborted, or the owner is disposed.
 through `error()`. Only `invalidate()` rejects because it represents successful snapshot coverage
 for adapter acknowledgement.
 
+On a back/forward cache restore (`pageshow.persisted`), mounted, enabled queries abort a
+running canonical load and restart with the same cause and pending invalidations. Last-good
+data and loading flags stay continuous; `refresh()` and `invalidate()` follow the restarted
+load. An active `loadMore()` is cancelled and resolves without appending pages; callers can
+request it again. Idle, paused, and disposed queries do not load on restore, and server
+rendering registers no restore listener.
+
 Errors thrown by computations that read the query's signals are not stored in `error()`;
 they reach the nearest Solid error boundary or surface as unhandled errors. A committed
 snapshot stays committed, so `invalidate()` still resolves.

@@ -1,4 +1,5 @@
 import { type Accessor, batch, createEffect, createSignal, getOwner, onCleanup, onMount, untrack } from "solid-js";
+import { onPageRestore } from "./page-restore";
 
 type QueryCauseType = "source" | "refresh" | "invalidate";
 
@@ -121,6 +122,7 @@ type QueryKernelOptions<TSource, TData, TInvalidation> = Omit<QueryOptions<TSour
     data: () => TData;
   };
   onExternalInterrupt?: () => void;
+  captureExternalInterrupt?: () => (() => void) | undefined;
 };
 
 type QueryKernel<TSource, TData, TInvalidation> = QueryResult<TData, TInvalidation> & {
@@ -221,8 +223,11 @@ const createKernel = <TSource, TData, TInvalidation = void>(
       failedWithLastGoodData ||= hasData && request.coveredInvalidationIds.length > 0;
     }
     batch(() => {
-      setLoading(false);
-      setRefreshing(false);
+      // An abort listener may have started a replacement synchronously.
+      if (!activeRequest) {
+        setLoading(false);
+        setRefreshing(false);
+      }
       if (rejectCovered) syncStale();
     });
   };
@@ -433,14 +438,36 @@ const createKernel = <TSource, TData, TInvalidation = void>(
   });
 
   let subscriptionCleanup: void | (() => void);
+  let restoreCleanup: (() => void) | undefined;
   onMount(() => {
     mounted = true;
+    restoreCleanup = onPageRestore(() => {
+      if (disposed || !currentEnabled) return;
+      const request = activeRequest;
+      const interruptExternal = options.captureExternalInterrupt?.();
+      return () => {
+        if (disposed || !currentEnabled) return;
+        interruptExternal?.();
+        if (!request || activeRequest !== request) return;
+        batch(() => {
+          mergeQueuedReason(request.cause.type);
+          cancelActive(false, "Query page was restored");
+          // An abort handler can dispose, explicitly abort, or start a new
+          // refresh. Preserve that choice and capture coverage afterward.
+          if (disposed || !currentEnabled || activeRequest || !queuedReason) return;
+          const reason = queuedReason;
+          queuedReason = null;
+          startCanonical(reason);
+        });
+      };
+    });
     subscriptionCleanup = options.subscribe?.({ invalidate });
     scheduleQueuedLoad();
   });
 
   onCleanup(() => {
     disposed = true;
+    restoreCleanup?.();
     queuedReason = null;
     options.onExternalInterrupt?.();
     cancelActive(false, "Query owner was disposed");
@@ -563,6 +590,13 @@ const createInfinite = <TSource, TPage, TCursor, TInvalidation = void>(
     isSameSource: options.isSameSource,
     subscribe: options.subscribe,
     onExternalInterrupt: () => cancelLoadMore(),
+    captureExternalInterrupt: () => {
+      const request = activeLoadMore;
+      if (!request) return;
+      return () => {
+        if (activeLoadMore === request) cancelLoadMore();
+      };
+    },
     load: async (source, context) => {
       const current = kernel.peek();
       const targetPageCount = context.cause.type === "source" ? 1 : Math.max(current.hasData ? current.data!.pages.length : 0, 1);
@@ -598,7 +632,7 @@ const createInfinite = <TSource, TPage, TCursor, TInvalidation = void>(
     activeLoadMore = null;
     request.controller.abort();
     request.resolve();
-    setLoadingMore(false);
+    setLoadingMore(activeLoadMore !== null);
   };
 
   const loadMore = (): Promise<void> => {
