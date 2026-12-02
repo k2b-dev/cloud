@@ -159,6 +159,21 @@ for (const width of [1440, 390])
       const values = await page.locator(".spd-figs > div").allTextContents();
       expect(values.join(" | ")).toMatch(/Download.*\d.*Mbit\/s.*Upload.*\d.*Mbit\/s.*Ping.*\d.*ms/);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      // a command and the terminal break only between words: no path, address or flag is split over two lines
+      const split = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>(".spd-cmd code, .spd-term pre")].flatMap((element) => {
+          const text = element.firstChild;
+          if (!(text instanceof Text)) return [`${element.tagName} holds no plain text`];
+          return [...text.data.matchAll(/\S+/g)].flatMap((word) => {
+            const range = document.createRange();
+            range.setStart(text, word.index);
+            range.setEnd(text, word.index + word[0].length);
+            const lines = new Set([...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top)));
+            return lines.size > 1 ? [word[0]] : [];
+          });
+        }),
+      );
+      expect(split).toEqual([]);
       const layout = await measureV2Layout(page);
       const outline = await describeV2Page(page);
       expect({ errors, layout: layout.problems, problems: outline.includes("Problems") ? outline : null }).toEqual({

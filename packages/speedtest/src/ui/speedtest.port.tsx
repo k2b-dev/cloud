@@ -126,8 +126,10 @@ export const SpeedtestView = (props: {
     text: string;
     /** The JSON switch and the copy of the result. */
     actions: JSX.Element;
-    /** The runtime and its command, under the terminal. */
+    /** The choice of the runtime, under the terminal. */
     run: JSX.Element;
+    /** The command for that runtime, with its copy. */
+    command: { label: string; text: string; copy: JSX.Element };
   };
 }) => (
   <div class="spd" data-port="">
@@ -202,7 +204,17 @@ export const SpeedtestView = (props: {
             <div class="spd-term" role="group" tabIndex={0} aria-label={props.terminal.label}>
               <pre>{props.terminal.text}</pre>
             </div>
-            <div class="spd-run">{props.terminal.run}</div>
+            <div class="spd-run">
+              {props.terminal.run}
+              {/* a command breaks only between its words, never inside a path or an address */}
+              <dl class="spd-cmd">
+                <dt>{props.terminal.command.label}</dt>
+                <dd>
+                  <code>{props.terminal.command.text}</code>
+                  {props.terminal.command.copy}
+                </dd>
+              </dl>
+            </div>
           </section>
         </div>
       </div>

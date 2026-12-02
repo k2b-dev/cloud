@@ -1,4 +1,4 @@
-import { Button, Canvas, Facts, Field, Notice, Pane, SegmentedControl, useToast } from "@k2b/ui/v2";
+import { Button, Canvas, Field, Notice, Pane, SegmentedControl, useToast } from "@k2b/ui/v2";
 import { type JSX, Show } from "solid-js";
 import type { Mode } from "../engine";
 import { formatSpeedTestReading } from "./format";
@@ -51,11 +51,11 @@ export default function SpeedtestPane(
   const toast = useToast();
   const reading = (value: number | null) => formatSpeedTestReading(value, s.locale());
   const seconds = (ms: number) => new Intl.NumberFormat(s.locale(), { maximumFractionDigits: 1 }).format(ms / 1_000);
-  const copy = async (text: string) => {
+  const copy = async (text: string, done = t().copied) => {
     try {
       await navigator.clipboard.writeText(text);
       s.setCopyFailed(false);
-      toast(t().copied, { status: "ok" });
+      toast(done, { status: "ok" });
     } catch {
       s.setCopyFailed(true);
       // the reason and the way out stand in the notice (copyFailed); the toast names the outcome
@@ -205,9 +205,15 @@ export default function SpeedtestPane(
                     ]}
                   />
                 </Field>
-                <Facts items={[{ label: t().command, value: s.snippet(), mono: true, copy: s.snippet() }]} />
               </>
             ),
+            command: {
+              label: t().command,
+              text: s.snippet(),
+              copy: (
+                <Button variant="ghost" icon="copy" label={t().copyCommand} onClick={() => void copy(s.snippet(), t().commandCopied)} />
+              ),
+            },
           }}
         />
       </Canvas>

@@ -52,6 +52,8 @@ export const speedTestMessages = i18n.define({
       progress: "Progress",
       copyResult: "Copy result",
       result: "Result",
+      copyCommand: "Copy command",
+      commandCopied: "Command copied",
       terminalHint: "Same engine and limits. Download the script, then run it with Node or Bun. Add --json for structured output.",
       rampupLabel: "Ramp-up",
       throughput: "Throughput",
@@ -127,6 +129,8 @@ export const speedTestMessages = i18n.define({
       progress: "Fortschritt",
       copyResult: "Ergebnis kopieren",
       result: "Ergebnis",
+      copyCommand: "Befehl kopieren",
+      commandCopied: "Befehl kopiert",
       terminalHint:
         "Gleiche Engine und Grenzen. Skript herunterladen, dann mit Node oder Bun ausführen. --json liefert strukturierte Ausgabe.",
       rampupLabel: "Anlauf",
