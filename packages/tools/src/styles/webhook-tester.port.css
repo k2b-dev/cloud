@@ -178,7 +178,8 @@
   font-size: 13px;
   font-weight: 600;
   color: var(--k2-text);
-  min-width: 0;
+  flex: none;
+  max-width: 60%;
   overflow: hidden;
   text-overflow: ellipsis;
 }
