@@ -51,8 +51,13 @@ hand-made busy signal beside a raw `fetch`/`$post`, and a query without
   - Do not toast again in `onError`.
 - Read the outcome of `mutate()`: only `"success"` closes an editor or
   clears a draft. `dropped`, `aborted` and `superseded` keep the input.
-- Rows may share one mutation. Only the pressed button is busy and
-  reports, and Retry repeats that row.
+- A row's deed that runs on its own (delete, revoke, download) gets one
+  mutation per row, made in a small row component. Rows run in parallel
+  as before.
+- Rows may share one mutation only when one call at a time is right,
+  such as a reorder. Only the pressed button is busy and reports, and
+  Retry repeats that row. A press on another row while one runs is
+  dropped without a word.
 - A mutation that ends by leaving the page (`location.assign`, a reload)
   stays loading until the page is gone. After starting the navigation,
   return a promise that never settles, so the form stays locked.
