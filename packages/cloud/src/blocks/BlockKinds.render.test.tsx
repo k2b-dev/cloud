@@ -135,7 +135,7 @@ test("links draw a line of places, each with its tinted sign", () => {
     label: "Orte",
     items: [
       { label: "Wochenplan", href: "/app/notebooks/plan", icon: "ti ti-notebook", color: "#7c3aed" },
-      { label: "Status", href: "https://status.example.org" },
+      { label: "Status", href: "/app/spaces/status" },
     ],
   });
   expect(html).toMatch(/<nav class="cb-port cb-short" aria-label="Orte"/);

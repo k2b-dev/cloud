@@ -382,7 +382,7 @@ const dayView: Block[] = [
     label: "Orte",
     items: [
       { label: "Wochenplan", href: "/spaces/plan", icon: "ti ti-notebook", color: "#7c3aed" },
-      { label: "Lieferanten", href: "https://example.org/lieferanten", icon: "ti ti-truck" },
+      { label: "Lieferanten", href: "/spaces/lieferanten", icon: "ti ti-truck" },
     ],
   },
 ];
