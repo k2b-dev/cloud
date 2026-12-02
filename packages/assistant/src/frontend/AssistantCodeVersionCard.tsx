@@ -96,7 +96,9 @@ export default function AssistantCodeVersionCard(props: {
       const primary = host?.querySelector<HTMLElement>("[data-code-version-primary]:not(:disabled)");
       // After a withdrawal the receipt; otherwise the control the person used, which the card may have drawn anew, or the
       // main one that took its place.
-      const same = [...(host?.querySelectorAll<HTMLElement>("button:not(:disabled), a") ?? [])].find((control) => control.textContent === label);
+      const same = [...(host?.querySelectorAll<HTMLElement>("button:not(:disabled), a") ?? [])].find(
+        (control) => control.textContent === label,
+      );
       const target = withdrew() ? receipt : (same ?? primary);
       (target ?? receipt)?.focus();
     };
