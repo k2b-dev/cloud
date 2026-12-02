@@ -68,7 +68,7 @@ const page = (screen: string) =>
   `<!doctype html><html lang="en" class="light" data-screen="${screen}"><head><meta charset="utf-8">` +
   `<meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style>` +
   `<style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
-  `<body class="k2b-ui k2-ui"><div id="root"></div><script src="/harness.js"></script></body></html>`;
+  `<body class="k2b-ui k2-ui" data-k2-host-navigation><div id="root"></div><script src="/harness.js"></script></body></html>`;
 
 /** Opens a screen at `address`; `api` answers "METHOD /path" in order, everything else is a 404. */
 const open = async (screen: string, address: string, api: Api, clock?: Date) => {
