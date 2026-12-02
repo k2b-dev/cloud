@@ -861,6 +861,7 @@ describe(`MessageRow in ${browserName}`, () => {
       const file = rowOf(page, "m12").getByRole("link", { name: /^Testplan_Anmeldung_v3\.pdf\s*,\s*PDF · 412 KB$/ });
       // one line: the chip shows the sign and the name; type and size are its hint and read aloud
       expect(await file.getAttribute("title")).toBe("Testplan_Anmeldung_v3.pdf · PDF · 412 KB");
+      await settled(page);
       expect(Math.round((await file.boundingBox())!.height)).toBe(28);
       expect(await file.evaluate((link: HTMLAnchorElement) => ({ href: link.href, target: link.target, rel: link.rel }))).toEqual({
         href: "https://example.com/testplan.pdf",
@@ -878,6 +879,7 @@ describe(`MessageRow in ${browserName}`, () => {
   test("the small face and the name line share one middle line", async () => {
     const page = await open();
     try {
+      await settled(page);
       const middles = await rowOf(page, "m2").evaluate((row) => {
         const middle = (selector: string) => {
           const box = row.querySelector(selector)!.getBoundingClientRect();
