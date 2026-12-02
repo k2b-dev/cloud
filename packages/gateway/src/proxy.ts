@@ -234,8 +234,8 @@ export const proxyRequest = async (
       if (waitingForHeaders) timeout(req, CLIENT_WAIT_SECONDS);
     };
     const body = req.body?.pipeThrough(new TransformStream({ flush: raiseTimeout }));
-    // Let the app actively close successful bodyless responses, so the
-    // gateway does not retain TIME_WAIT on its ephemeral source ports.
+    // Ask the app to close successful bodyless responses, reducing TIME_WAIT
+    // pressure on gateway source ports. Simultaneous closes can still retain it.
     if (!body) fwdHeaders.set("Connection", "close");
     const codeRoute = match.appId === "core" && url.pathname.startsWith("/code/");
     const headersAbort = new AbortController();

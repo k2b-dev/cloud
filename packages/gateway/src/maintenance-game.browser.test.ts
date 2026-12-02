@@ -133,7 +133,7 @@ test("a failed request renders a static, readable page without recovery requests
       page.on("request", (req) => requests.push(new URL(req.url()).pathname));
       try {
         await page.goto(new URL("/failed", server.url).href);
-        expect(await page.getByRole("heading", { name: "Anfrage fehlgeschlagen" }).isVisible()).toBe(true);
+        await page.getByRole("heading", { name: "Anfrage fehlgeschlagen" }).waitFor({ state: "visible" });
         expect(await page.getByRole("link", { name: "Zur Startseite" }).getAttribute("href")).toBe("/");
         expect(await page.locator("script").count()).toBe(0);
         expect(await page.locator(".lauf").count()).toBe(0);
