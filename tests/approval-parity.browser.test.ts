@@ -51,7 +51,7 @@ beforeAll(async () => {
     if (!output.success) throw new AggregateError(output.logs, `Could not compile ${path}`);
     styles.push(await output.outputs[0]!.text());
   }
-  const fonts = ["plex.css", "tabler.css"]
+  const fonts = ["onest.css", "tabler.css"]
     .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, "url($1/ui/"))
     .join("\n");
   const css = [fonts, "@layer properties, theme, base, components, utilities;", ...styles].join("\n");

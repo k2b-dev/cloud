@@ -15,7 +15,7 @@ export type { BookNavigatorProps, BookTreeNode } from "./BookNavigatorBody";
 export default function BookNavigator(props: BookNavigatorProps) {
   const navigator = useBookNavigator(props);
   const { workspaceText, state, mobileNavigation } = navigator;
-  // the v1 frame's own preference; the v2 workspace hides its sidebar itself
+  // the v1 frame's own preference; the v2 workspace's sidebar always stands
   const navigationHidden = createNavigationHidden(props.navigationHidden ?? false);
   followStoredNavigationHidden(navigationHidden);
   return (

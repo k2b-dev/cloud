@@ -41,6 +41,8 @@ export type LookupProps = {
    * most one code; a choice calls `onChange` with that one.
    */
   single?: boolean;
+  /** Words in the empty search field, such as "Name oder Adresse"; the field keeps its name from `label`. */
+  placeholder?: string;
 };
 
 /** How long typing must pause before a search loads, and how long a load may run before its placeholders show. */
@@ -242,6 +244,7 @@ export const Lookup = (props: LookupProps) => {
           ref={field}
           type="search"
           aria-label={t().search({ field: props.label })}
+          placeholder={props.placeholder}
           aria-controls={listId()}
           autocomplete="off"
           spellcheck={false}

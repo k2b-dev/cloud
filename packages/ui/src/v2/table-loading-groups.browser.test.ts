@@ -39,7 +39,7 @@ for (const width of [1440, 390])
             if (path !== "/") return route.fulfill({ path: resolve(dist, `.${path}`) });
             return route.fulfill({
               contentType: "text/html",
-              body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+              body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
             });
           });
           const query = new URLSearchParams({ ...(plain ? { plain: "" } : {}), ...(virtual ? { virtual: "" } : {}) });

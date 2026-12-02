@@ -179,12 +179,12 @@ const buildCss = async (entry: string): Promise<string> => {
 };
 
 // The fonts Core serves, so rows have their real heights and icons show.
-const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css")));
+const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
 const fonts = async () => {
   const icons = await Bun.file(resolve(uiDist, "tabler.css")).text();
   return {
     css:
-      (await Bun.file(resolve(uiDist, "plex.css")).text()).replaceAll("./fonts/", "/fonts/") +
+      (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "/fonts/") +
       icons.replace(/\.\/tabler-icons-[\w-]+\.woff2(\?[^)]*)?/, "/tabler-icons.woff2"),
     icons: resolve(uiDist, /tabler-icons-[\w-]+\.woff2/.exec(icons)![0]),
   };

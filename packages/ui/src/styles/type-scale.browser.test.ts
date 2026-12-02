@@ -11,7 +11,7 @@ const ui = resolve(import.meta.dir, "../..");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
 // The shipped faces, so text metrics are the same in Chromium and WebKit.
 const assets = "http://k2b-ui.test/";
-const fonts = readFileSync(resolve(ui, "dist/plex.css"), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`);
+const fonts = readFileSync(resolve(ui, "dist/onest.css"), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`);
 const TEST_TIMEOUT = 20_000;
 const entry = resolve(import.meta.dir, "type-scale.fixture.ts");
 const fixture = `
@@ -84,9 +84,7 @@ const load = async () => {
       '<body class="k2b-ui" data-theme="light" style="margin:0"><div id="app" style="height:48rem"></div></body></html>',
   );
   await page.evaluate(() =>
-    Promise.all(
-      ["400 13px 'IBM Plex Sans'", "500 13px 'IBM Plex Sans'", "600 13px 'IBM Plex Sans'"].map((font) => document.fonts.load(font)),
-    ),
+    Promise.all(["400 13px 'Onest'", "500 13px 'Onest'", "600 13px 'Onest'"].map((font) => document.fonts.load(font))),
   );
   await page.addScriptTag({ content: script });
   await page.locator('[data-probe="button-md"]').waitFor();

@@ -31,9 +31,9 @@ const withPage = async (run: (page: Page) => Promise<void>, options: { width?: n
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
-    // the words stand in the real IBM Plex Sans the app ships (packages/ui/dist), so the pictures and the measures are
+    // the words stand in the real Onest the app ships (packages/ui/dist), so the pictures and the measures are
     // what a person sees, not a wider fallback font
-    const html = `<!doctype html><html lang="de"${options.dark ? ' class="dark"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/plex.css"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`;
+    const html = `<!doctype html><html lang="de"${options.dark ? ' class="dark"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`;
     await page.route("http://k2-time.test/**", async (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === "/") return route.fulfill({ contentType: "text/html", body: html });
@@ -43,7 +43,7 @@ const withPage = async (run: (page: Page) => Promise<void>, options: { width?: n
     await page.addScriptTag({ content: bundle });
     await page.waitForFunction(() => window.__mounted === true);
     await page.evaluate(async () => {
-      await Promise.all(["400 14px", "500 12px", "500 14px"].map((font) => document.fonts.load(`${font} 'IBM Plex Sans'`)));
+      await Promise.all(["400 14px", "500 12px", "500 14px"].map((font) => document.fonts.load(`${font} 'Onest'`)));
     });
     await settled(page);
     await run(page);
