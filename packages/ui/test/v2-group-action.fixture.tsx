@@ -1,4 +1,4 @@
-import { List, ListGroup, Pane, Row, Section, Table, Workspace } from "../src/v2";
+import { Chip, List, ListGroup, Pane, Row, Section, Table, Workspace } from "../src/v2";
 
 export const GroupActionFixture = (props: { actions?: boolean; grid?: boolean }) => (
   <Workspace>
@@ -22,7 +22,7 @@ export const GroupActionFixture = (props: { actions?: boolean; grid?: boolean })
           sticky={props.grid}
           group={() => ({
             key: "open",
-            head: () => "Open",
+            head: () => <Chip status="warn">Open</Chip>,
             meta: "2",
             count: "2",
             action: props.actions === false ? undefined : { label: "Show workshops", href: "#workshops" },

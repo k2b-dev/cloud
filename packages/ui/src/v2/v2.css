@@ -3530,6 +3530,10 @@
   align-items: baseline;
   gap: 8px;
 }
+/* A state in a group head shares its 20 px text slot, so the standard 24 px chip cannot grow the fixed head. */
+.k2-ui .k2-group-row > .k2-chip {
+  height: 20px;
+}
 .k2-ui .k2-table[data-grid] tr[data-group] > td > .k2-group-row {
   position: sticky;
   left: 0;

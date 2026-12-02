@@ -16,7 +16,7 @@ Open invoices with a status row: the lead says how many, the figures follow, the
 
 <Example recipe="table" height="440" default="Rows" />
 
-Grouped table heads reserve a fixed 43 px at every width, with 16 px above their one text line and 6 px below it. The shared `--k2-h-group`, `--k2-group-before` and `--k2-group-after` tokens also define the space for loading group bars. A group action stays a quiet text link on the same baseline without changing that height.
+Grouped table heads reserve a fixed 43 px at every width, with 16 px above their one text line and 6 px below it. The shared `--k2-h-group`, `--k2-group-before` and `--k2-group-after` tokens also define the space for loading group bars. A group action stays a quiet text link on the same baseline without changing that height. A state Chip in the head takes its 20 px text slot rather than the standard 24 px chip height.
 
 ## A list beside the open entry
 

@@ -86,9 +86,14 @@ for (const width of [1440, 390])
             const rhythm = await action.evaluate((element) => {
               const head = element.closest("td, .k2-bar")!;
               const style = getComputedStyle(head);
-              return { height: head.getBoundingClientRect().height, above: style.paddingTop, below: style.paddingBottom };
+              const height = head.getBoundingClientRect().height;
+              const display = element.style.display;
+              element.style.display = "none";
+              const without = head.getBoundingClientRect().height;
+              element.style.display = display;
+              return { height, without, above: style.paddingTop, below: style.paddingBottom };
             });
-            expect(rhythm).toEqual({ height: 43, above: "16px", below: "6px" });
+            expect(rhythm).toEqual({ height: 43, without: 43, above: "16px", below: "6px" });
           }
           // Each case starts without a hash, so the previous case's fragment cannot stand in for this one's. Playwright's
           // page.url() follows navigation events and can trail a same-document jump, so read the document's own hash once

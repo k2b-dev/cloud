@@ -123,17 +123,21 @@ const mockup: Record<keyof typeof screens, Record<number, Record<string, [string
       head: ['.k2-ws-main > [data-slot="head"] > .k2-bar', "250,1 1125x56"],
       status: ['[data-k2-part="StatusRow"]', "250,57 1125x52"],
       firstHead: ["thead th:nth-child(2)", "294,109 260x36"],
-      group: ["tbody tr[data-group]", "250,145 1724x36"],
-      row: ["tbody tr:nth-child(2)", "250,181 1724x40"],
-      personCell: ["tbody tr:nth-child(2) td:nth-child(5)", "806,181 176x40"],
+      // look.md rule 6: “Keep mockup group heads 43 px high” (16 + 20 + 6 + 1).
+      // #5059 item 32 applies that rule to Table, replacing this older 36 px column-head pin.
+      // Only the group grows; data rows retain the approved 40 px height.
+      group: ["tbody tr[data-group]", "250,145 1724x43"],
+      row: ["tbody tr:nth-child(2)", "250,188 1724x40"],
+      personCell: ["tbody tr:nth-child(2) td:nth-child(5)", "806,188 176x40"],
     },
     // The mockup has no head here (its path gives way to the phone bar). The head keeps its bar for the table's own
     // search as a symbol (#4139), so everything under it starts 56 px lower than in the mockup.
     390: {
       head: ['.k2-ws-main > [data-slot="head"] > .k2-bar', "0,0 390x56"],
       status: ['[data-k2-part="StatusRow"]', "0,56 390x52"],
-      phoneGroup: [".k2-table-phone .k2-bar", "0,108 390x36"],
-      phoneRow: [".k2-table-phone .k2-row", "0,144 390x53"],
+      // The same 43 px group on the phone; its clear line overlaps the preceding line by one pixel (rule 6).
+      phoneGroup: [".k2-table-phone .k2-bar", "0,107 390x43"],
+      phoneRow: [".k2-table-phone .k2-row", "0,150 390x53"],
     },
   },
 };

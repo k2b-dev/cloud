@@ -55,7 +55,9 @@ test("selectable two-line table rows keep 52 px, top-aligned text and a centred 
       expect(row.lines).toBe(2);
       expect(row.cut).toBe(false);
     }
-    expect(await page.locator("tr[data-group]").evaluate((row) => row.getBoundingClientRect().height)).toBe(36);
+    // look.md rule 6 fixes group heads at 43 px; #5059 item 32 replaces the older column-head height of 36.
+    // The data rows above retain their independent 52 px contract (#5097).
+    expect(await page.locator("tr[data-group]").evaluate((row) => row.getBoundingClientRect().height)).toBe(43);
   } finally {
     await page.close();
   }
