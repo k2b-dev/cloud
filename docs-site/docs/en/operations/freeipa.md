@@ -104,6 +104,21 @@ the service account does not give them administrative access.
 Excluded groups remain available while Cloud evaluates sync scope. Cloud does
 not mirror those groups or their membership and hierarchy edges.
 
+When Cloud adds or removes a FreeIPA group member, or deletes a FreeIPA group,
+it refreshes each affected account's effective groups through `user_show` using
+the service account. Direct and inherited memberships determine the account's
+full-user profile and administrator role immediately, including paths through
+groups omitted from the display mirror.
+
+Cloud clears the previous effective groups before this read. If the read fails,
+the affected account stays a guest without group-derived roles, and the change
+reports that FreeIPA was updated but memberships could not be refreshed. Run a
+FreeIPA synchronization to restore the current memberships. Changes made outside
+Cloud, including group renames, take effect at the next synchronization.
+
+Demoting an account to a local guest clears its effective FreeIPA memberships,
+as does switching its provider to local. Local group memberships remain.
+
 ## Email changes through Cloud
 
 Cloud rejects a new account email or an actual email change if another account

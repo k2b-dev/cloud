@@ -3,9 +3,18 @@ import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { toPgUuidArray } from "../postgres";
 import { ensureFreeIpaMutationAvailable, getIpaUrl } from "./guard";
-import { updateProfileForAffectedUsers, updateUserIpaProfile } from "./profile";
+import { getAffectedIpaUserIds, refreshUserIpaProfiles } from "./profile";
 
 type DbRow = Record<string, unknown>;
+
+const refreshProfiles = async (userIds: string[]): Promise<MutationResult<void>> =>
+  (await refreshUserIpaProfiles(userIds))
+    ? { ok: true, data: undefined }
+    : {
+        ok: false,
+        error: "FreeIPA was updated, but effective memberships could not be refreshed. Run a FreeIPA synchronization to retry.",
+        status: 502,
+      };
 
 type IpaGroupRow = {
   id: string;
@@ -418,8 +427,9 @@ export const del = async (params: { ipaSession: string; id: string }): Promise<M
   });
   if (response.error) return ipaMutationError(response);
 
+  const affectedUsers = await getAffectedIpaUserIds(group.id);
   await sql`DELETE FROM auth.groups WHERE id = ${group.id}`;
-  return { ok: true, data: undefined };
+  return refreshProfiles(affectedUsers);
 };
 
 export const makePosix = async (params: { ipaSession: string; id: string }): Promise<MutationResult<{ gidnumber: number | null }>> => {
@@ -495,25 +505,30 @@ export const addMember = async (params: {
   });
   if (response.error) return ipaMutationError(response);
 
-  const result = response.result?.result as Record<string, unknown> | undefined;
+  const result: Record<string, unknown> | null = response.result;
   const memberFailed = (result?.failed as Record<string, unknown> | undefined)?.member as Record<string, unknown> | undefined;
-  if (userUid && Array.isArray(memberFailed?.user) && memberFailed.user.length > 0) {
-    return { ok: false, error: (memberFailed.user[0] as [string, string])[1] || "Failed to add user to group", status: 400 };
-  }
-  if (childGroup && Array.isArray(memberFailed?.group) && memberFailed.group.length > 0) {
-    return { ok: false, error: (memberFailed.group[0] as [string, string])[1] || "Failed to add group to group", status: 400 };
-  }
+  const userError =
+    userUid && Array.isArray(memberFailed?.user) && memberFailed.user.length > 0
+      ? (memberFailed.user[0] as [string, string])[1] || "Failed to add user to group"
+      : null;
+  const groupError =
+    childGroup && Array.isArray(memberFailed?.group) && memberFailed.group.length > 0
+      ? (memberFailed.group[0] as [string, string])[1] || "Failed to add group to group"
+      : null;
 
-  if (params.user) {
+  const affectedUsers: string[] = [];
+  if (params.user && !userError) {
     await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${params.user}, ${group.id}) ON CONFLICT DO NOTHING`;
-    await updateUserIpaProfile(params.user);
+    affectedUsers.push(params.user);
   }
-  if (childGroup) {
+  if (childGroup && !groupError) {
     await sql`INSERT INTO auth.group_groups_v2 (parent_group_id, child_group_id) VALUES (${group.id}, ${childGroup.id}) ON CONFLICT DO NOTHING`;
-    await updateProfileForAffectedUsers(childGroup.id);
+    affectedUsers.push(...(await getAffectedIpaUserIds(childGroup.id)));
   }
 
-  return { ok: true, data: undefined };
+  const refreshed = await refreshProfiles(affectedUsers);
+  const error = userError ?? groupError;
+  return refreshed.ok && error ? { ok: false, error, status: 400 } : refreshed;
 };
 
 export const removeMember = async (params: {
@@ -553,40 +568,30 @@ export const removeMember = async (params: {
   });
   if (response.error) return ipaMutationError(response);
 
-  const result = response.result?.result as Record<string, unknown> | undefined;
+  const result: Record<string, unknown> | null = response.result;
   const memberFailed = (result?.failed as Record<string, unknown> | undefined)?.member as Record<string, unknown> | undefined;
-  if (userUid && Array.isArray(memberFailed?.user) && memberFailed.user.length > 0) {
-    return { ok: false, error: (memberFailed.user[0] as [string, string])[1] || "Failed to remove user from group", status: 400 };
-  }
-  if (childGroup && Array.isArray(memberFailed?.group) && memberFailed.group.length > 0) {
-    return { ok: false, error: (memberFailed.group[0] as [string, string])[1] || "Failed to remove group from group", status: 400 };
-  }
+  const userError =
+    userUid && Array.isArray(memberFailed?.user) && memberFailed.user.length > 0
+      ? (memberFailed.user[0] as [string, string])[1] || "Failed to remove user from group"
+      : null;
+  const groupError =
+    childGroup && Array.isArray(memberFailed?.group) && memberFailed.group.length > 0
+      ? (memberFailed.group[0] as [string, string])[1] || "Failed to remove group from group"
+      : null;
 
-  if (params.user) {
+  const affectedUsers: string[] = [];
+  if (params.user && !userError) {
     await sql`DELETE FROM auth.user_groups_v2 WHERE user_id = ${params.user} AND group_id = ${group.id}`;
-    await updateUserIpaProfile(params.user);
+    affectedUsers.push(params.user);
   }
-  if (childGroup) {
-    const affectedUsers = await sql<DbRow[]>`
-      WITH RECURSIVE child_groups AS (
-        SELECT ${childGroup.id}::uuid AS group_id
-        UNION
-        SELECT gg.child_group_id
-        FROM auth.group_groups_v2 gg
-        JOIN child_groups cg ON gg.parent_group_id = cg.group_id
-      )
-      SELECT DISTINCT ug.user_id
-      FROM auth.user_groups_v2 ug
-      JOIN child_groups cg ON ug.group_id = cg.group_id
-    `;
-
+  if (childGroup && !groupError) {
+    affectedUsers.push(...(await getAffectedIpaUserIds(childGroup.id)));
     await sql`DELETE FROM auth.group_groups_v2 WHERE parent_group_id = ${group.id} AND child_group_id = ${childGroup.id}`;
-    for (const row of affectedUsers) {
-      await updateUserIpaProfile(row.user_id as string);
-    }
   }
 
-  return { ok: true, data: undefined };
+  const refreshed = await refreshProfiles(affectedUsers);
+  const error = userError ?? groupError;
+  return refreshed.ok && error ? { ok: false, error, status: 400 } : refreshed;
 };
 
 export const addManager = async (params: {
