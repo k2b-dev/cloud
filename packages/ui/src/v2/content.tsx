@@ -1763,7 +1763,7 @@ export const Table = <T,>(props: TableProps<T>) => {
                   >
                     {(item) =>
                       "group" in item ? (
-                        <div class="k2-bar" role="presentation">
+                        <div class="k2-bar" data-group="" role="presentation">
                           <div class="k2-bar-start k2-group-row">
                             {item.group.head()}
                             <Show when={item.group.count ?? item.group.meta}>

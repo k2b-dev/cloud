@@ -292,7 +292,7 @@ The primitives draw two lines. Do not add your own.
   `ListGroup action` and `TableGroup.action` put one quiet text action after
   the name and count on the same baseline; its small size comes from the
   place. `ListGroup` has no fixed-height prop and makes the first head
-  38 px; name that height gap. Sections follow rule 9.
+  38 px; name that height gap. Table group heads share the fixed 43 px height and 16/6 padding at every width, including with an action. Loading group bars use `--k2-h-group` too. Sections follow rule 9.
   The first row under a head has no line.
 - A **detail sub-head**, inside a detail column's section, has 16 px above
   and 4 px below. It is not another section head or a hint inside one.

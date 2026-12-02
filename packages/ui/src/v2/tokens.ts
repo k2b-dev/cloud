@@ -50,6 +50,7 @@ export const heights = {
   tabs: 44,
   bar: 40,
   columns: 36,
+  group: 43,
   row: 40,
   /** A row that leads with a thing's mark of 32 px (a file's thumbnail, a folder), in a table or a list. */
   rowMark: 44,

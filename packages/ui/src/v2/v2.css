@@ -88,6 +88,9 @@
   --k2-h-tabs: 44px;
   --k2-h-bar: 40px;
   --k2-h-columns: 36px;
+  --k2-h-group: 43px;
+  --k2-group-before: 16px;
+  --k2-group-after: 6px;
   --k2-h-row: 40px;
   --k2-h-row-mark: 44px;
   --k2-h-row2: 52px;
@@ -3095,12 +3098,22 @@
   padding-block: 8px;
   vertical-align: top;
 }
-/* a group's head row is one short line in every table, as high as the column heads, its words in the middle; it never
-   takes the height of two-line rows */
+/* Group heads share the list's rhythm, independently of column heads or two-line data rows. Loading group bars
+   use the same height token. The action's negative margins keep its 28 px target inside the 20 px text line. */
 .k2-ui .k2-table tr[data-group] > td {
-  height: var(--k2-h-columns);
-  padding-block: 0;
-  vertical-align: middle;
+  position: relative;
+  height: var(--k2-h-group);
+  padding-block: var(--k2-group-before) var(--k2-group-after);
+  border-bottom: 0;
+  vertical-align: top;
+  font-weight: 600;
+}
+/* Paint on the preceding row's last pixel, as ListGroup does, so two lines never meet at the seam. */
+.k2-ui .k2-table tr[data-group] > td::before {
+  content: "";
+  position: absolute;
+  inset: -1px 0 auto;
+  border-top: var(--k2-hairline);
 }
 .k2-ui .k2-table th:first-child,
 .k2-ui .k2-table td:first-child {
@@ -3123,7 +3136,7 @@
   display: flex;
   align-items: baseline;
   gap: 8px;
-  padding: 16px var(--k2-edge) 6px;
+  padding: var(--k2-group-before) var(--k2-edge) var(--k2-group-after);
   border-top: var(--k2-hairline);
   font: var(--k2-t-row);
   font-weight: 600;
@@ -3509,9 +3522,8 @@
   border-radius: 2px;
 }
 .k2-ui .k2-table[data-grid] tr[data-group] > td {
-  height: var(--k2-h-columns);
   background: var(--k2-n50);
-  padding: 0;
+  padding-inline: 0;
 }
 .k2-ui .k2-group-row {
   display: inline-flex;
@@ -3627,6 +3639,16 @@
 .k2-ui .k2-table-phone .k2-bar {
   background: var(--k2-n50);
   height: var(--k2-h-columns);
+}
+.k2-ui .k2-table-phone .k2-bar[data-group] {
+  position: relative;
+  margin-top: -1px;
+  height: var(--k2-h-group);
+  padding-block: var(--k2-group-before) var(--k2-group-after);
+  border-top: var(--k2-hairline);
+  border-bottom: 0;
+  align-items: baseline;
+  font-weight: 600;
 }
 /* a person leads a row of the phone form as a small mark, like in the cell (12 px after it, as after every lead) */
 .k2-ui .k2-table-phone .k2-row[data-avatar] > .k2-row-lead {

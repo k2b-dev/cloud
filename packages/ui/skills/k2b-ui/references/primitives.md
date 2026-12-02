@@ -556,7 +556,7 @@ for the next three), `select: { selected, onChange, all, row }` (a box
 column; pair it with `StatusRow selection`), `current` (the open row's key,
 tinted), `sticky` (first column stays while scrolling sideways), `group(row)
 => { key, head: () => JSX, meta?, count?, action? }` (tinted group rows;
-`action` is one quiet text action after the head and figures, also on the phone), `sort: { column,
+`action` is one quiet text action after the head and figures, also on the phone; the head stays 43 px high with 16/6 px vertical padding, independently of column-head and data-row heights), `sort: { column,
 direction }` (the column sorted now: an arrow and darker words in its head,
 `aria-sort` on it), `phone(row) => { lines, avatar?, time?, marks?
 }` (on the phone each row becomes a two-line row instead: `time` top right,

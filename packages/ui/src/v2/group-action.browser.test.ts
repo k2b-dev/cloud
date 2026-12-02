@@ -82,6 +82,14 @@ for (const width of [1440, 390])
           expect(geometry.gap).toBeLessThanOrEqual(8);
           expect(geometry.head).toBe(geometry.without);
           expect(Math.abs(geometry.baselineGap)).toBeLessThanOrEqual(0.5);
+          if (label === "Show workshops") {
+            const rhythm = await action.evaluate((element) => {
+              const head = element.closest("td, .k2-bar")!;
+              const style = getComputedStyle(head);
+              return { height: head.getBoundingClientRect().height, above: style.paddingTop, below: style.paddingBottom };
+            });
+            expect(rhythm).toEqual({ height: 43, above: "16px", below: "6px" });
+          }
           await page.keyboard.press("Tab");
           expect(await action.evaluate((element) => element === document.activeElement)).toBe(true);
           await page.keyboard.press("Enter");
