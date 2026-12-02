@@ -539,11 +539,26 @@ describe("Pulse on v2", () => {
       expect(await tab.locator('[data-k2-part="Canvas"][aria-label="Diagramm"]').count()).toBe(1);
       await shoot(tab, "sql-result-1440");
       // Replacing a populated result with an empty one clears the old rows while the key map changes.
-      await tab.route("**/sql", (route) =>
-        route.request().method() === "POST" ? route.fulfill({ json: { ...sqlTestResult, rows: [], rowCount: 0 } }) : route.fallback(),
-      );
+      const empty = Promise.withResolvers<void>();
+      await tab.route("**/sql", async (route) => {
+        if (route.request().method() !== "POST") return route.fallback();
+        await empty.promise;
+        return route.fulfill({ json: { ...sqlTestResult, rows: [], rowCount: 0 } });
+      });
       await tab.getByRole("button", { name: "Ausführen" }).click();
-      await tab.getByText("0 Zeilen", { exact: false }).first().waitFor();
+      try {
+        await tab.getByRole("button", { name: "Abbrechen", exact: true }).waitFor();
+        // "0 Zeilen" also matches the "10.000 Zeilen" limit while the request is still pending.
+        expect(await tab.getByText(/^0 Zeilen · /).count()).toBe(0);
+        expect(await tab.locator('[data-k2-part="Table"] tbody tr[data-loading]').count()).toBeGreaterThan(0);
+      } finally {
+        empty.resolve();
+      }
+      await tab.getByRole("button", { name: "Ausführen" }).waitFor();
+      await tab
+        .getByText(/^0 Zeilen · /)
+        .first()
+        .waitFor();
       expect(await tab.locator('[data-k2-part="Table"] tbody tr').count()).toBe(0);
       expect(errors).toEqual([]);
     } finally {

@@ -162,6 +162,14 @@ test("HeadSearch brings the head search along", async () => {
   expect(modules["v2/head-search.tsx"]).toBeGreaterThan(0);
 }, 60_000);
 
+test("Cells brings its cells along, and an island without Cells loads none of them", async () => {
+  const [light, cells] = await Promise.all([
+    islandModules(lean),
+    islandModules(`import { Cells, Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Cells, Menu, Nav, Workspace);\n`),
+  ]);
+  expect(cells["v2/layout.tsx"]! - (light["v2/layout.tsx"] ?? 0)).toBeGreaterThan(0);
+}, 60_000);
+
 // A field (its frame: label line, deed, message) and a setting ("geändert · vorher …", its catalog) come with `Field`
 // and `Setting`, never with the `Input` a nav's search uses: `Field.Row` is attached with a pure `Object.assign`, as
 // `Avatar.Stack` is, since a top-level `Field.Row = …` kept the whole frame in every island (#4223, 2.3 KB). The
