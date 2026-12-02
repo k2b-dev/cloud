@@ -1,4 +1,5 @@
 import { clipboard } from "@k2b/stdlib/browser";
+import { mutation } from "@k2b/stdlib/solid";
 import { Button, Check, Choice, Dialog, Facts, Field, Notice, Text, useToast } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { apiClient } from "../../api/client";
@@ -11,7 +12,14 @@ import { useVenueWords } from "./messages";
 export function CalendarSubscriptionDialog(props: { open: boolean; url: string; onRenewed: (url: string) => void; close: () => void }) {
   const { t } = useVenueWords();
   const toast = useToast();
-  const [busy, setBusy] = createSignal(false);
+  const renewal = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      const response = await apiClient.calendar.my.renew.$post({}, { init: { signal: abortSignal } });
+      if (!response.ok) throw new Error(await readError(response, t().renewCalendarLinkFailed));
+      props.onRenewed((await response.json()).href);
+      toast(t().calendarLinkRenewed, { status: "ok" });
+    },
+  });
   const renew = async () => {
     const agreed = await Dialog.confirm({
       title: t().renewCalendarLink,
@@ -20,28 +28,18 @@ export function CalendarSubscriptionDialog(props: { open: boolean; url: string; 
       cancel: t().cancel,
     });
     if (!agreed) return;
-    setBusy(true);
-    try {
-      const response = await apiClient.calendar.my.renew.$post({});
-      if (!response.ok) throw new Error(await readError(response, t().renewCalendarLinkFailed));
-      props.onRenewed((await response.json()).href);
-      toast(t().calendarLinkRenewed, { status: "ok" });
-    } catch (failure) {
-      toast(failure instanceof Error ? failure.message : t().renewCalendarLinkFailed, { status: "bad" });
-    } finally {
-      setBusy(false);
-    }
+    await renewal.mutate();
   };
   return (
     <Dialog
       title={t().subscribeCalendar}
       open={props.open}
       onOpenChange={(open) => {
-        if (!open && !busy()) props.close();
+        if (!open && !renewal.loading()) props.close();
       }}
       foot={
         <>
-          <Button busy={busy()} onClick={() => void renew()}>
+          <Button mutation={renewal} failed={(error) => error.message} action={renew}>
             {t().renewLink}
           </Button>
           <Button variant="primary" icon="calendar-plus" href={webcalUrl(props.url)}>

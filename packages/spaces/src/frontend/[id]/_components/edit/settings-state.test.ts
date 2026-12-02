@@ -20,6 +20,7 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
   const calls: string[] = [];
   let permission: "none" | "read" | "write" | "admin" = "read";
   let spaceExists = true;
+  let destinationsFailed = false;
   let configuredWormholes: MutationResult<SpaceWormhole[]> = { ok: true, data: [] };
 
   const space = {
@@ -66,6 +67,11 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
       },
       wormhole: {
         actorForUser: () => ({ subject: { type: "user", userId: USER_ID }, resourceBoundSpaceId: null }),
+        listDestinations: async () => {
+          calls.push("wormholes.listDestinations");
+          if (destinationsFailed) throw new Error("Unavailable");
+          return { ok: true, data: [] };
+        },
         listConfigured: async () => {
           calls.push("wormholes.listConfigured");
           return configuredWormholes;
@@ -80,6 +86,7 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
       projectColumns: async (items: unknown[]) => items,
       projectTags: async (items: unknown[]) => items,
       projectWormholes: async (items: unknown[]) => items,
+      projectWormholeDestinations: async (items: unknown[]) => items,
       projectSpaceDetail: async (detail: { id: string }) => ({ ...detail, id: "Space1" }),
     },
   }));
@@ -90,10 +97,18 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
     calls.splice(0);
     permission = "read";
     spaceExists = true;
+    destinationsFailed = false;
     configuredWormholes = { ok: true, data: [] };
   });
 
   describe("Space settings context", () => {
+    test("other settings views leave destinations unread for the interaction query", async () => {
+      permission = "admin";
+      const result = await loadSpaceSettingsContext({ user: { id: USER_ID }, spaceId: SPACE_ID, settings });
+      if (!result.ok) throw new Error("Expected settings");
+      expect(result.data.wormholeDestinations).toBeUndefined();
+      expect(calls).not.toContain("wormholes.listDestinations");
+    });
     test("returns member settings without loading administrator data", async () => {
       const result = await loadSpaceSettingsContext({ user: { id: USER_ID }, spaceId: SPACE_ID, settings });
 
@@ -113,7 +128,12 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
 
     test("loads all administrator-only settings in one context", async () => {
       permission = "admin";
-      const result = await loadSpaceSettingsContext({ user: { id: USER_ID }, spaceId: SPACE_ID, settings });
+      const result = await loadSpaceSettingsContext({
+        user: { id: USER_ID },
+        spaceId: SPACE_ID,
+        settings,
+        includeWormholeDestinations: true,
+      });
 
       expect(result.ok).toBe(true);
       if (!result.ok) return;
@@ -127,7 +147,22 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
         "wormholes.listConfigured",
         "githubToken.has",
         "space.deletionScope",
+        "wormholes.listDestinations",
       ]);
+    });
+
+    test("a failed destination read is an explicit failed snapshot", async () => {
+      permission = "admin";
+      destinationsFailed = true;
+      const result = await loadSpaceSettingsContext({
+        user: { id: USER_ID },
+        spaceId: SPACE_ID,
+        settings,
+        includeWormholeDestinations: true,
+      });
+      if (!result.ok) throw new Error("Expected settings");
+      expect(result.data.wormholeDestinations).toBeNull();
+      expect(calls.filter((call) => call === "wormholes.listDestinations")).toHaveLength(1);
     });
 
     test("fails closed before loading settings data", async () => {

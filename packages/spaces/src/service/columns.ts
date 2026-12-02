@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { toPgUuidArray } from "@k2b/cloud/services";
 import { type BoardColumn, orderBoardColumns } from "@/board-columns";
 import type { CreateColumn, MutationResult, SpaceColumn, SpaceVirtualColumn, SpaceVirtualColumnKind, UpdateColumn } from "@/contracts";
 import { withShortId } from "../lib/short-id";
@@ -44,6 +45,18 @@ const selectColumns = async (db: typeof sql, spaceId: string): Promise<SpaceColu
  * List columns for a space
  */
 export const list = (params: { spaceId: string }): Promise<SpaceColumn[]> => selectColumns(sql, params.spaceId);
+
+/** Read destination columns together, preserving each Space's board order. */
+export const listForSpaces = async (spaceIds: string[]): Promise<SpaceColumn[]> => {
+  if (spaceIds.length === 0) return [];
+  const rows = await sql<DbColumn[]>`
+    SELECT c.id, c.space_id, c.name, c.color, c.rank::text AS rank, c.is_done, c.created_at
+    FROM spaces.columns c
+    WHERE c.space_id = ANY(${toPgUuidArray(spaceIds)}::uuid[])
+    ORDER BY c.rank, c.short_id COLLATE "C"
+  `;
+  return rows.map(mapToColumn);
+};
 
 /**
  * The column a new task lands in when the caller names none: the first column that is not done, in board order

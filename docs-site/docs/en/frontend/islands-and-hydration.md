@@ -271,15 +271,16 @@ For later loads, choose from the request's purpose:
 - **Empty stays empty** while loading again, including a filter change or
   explicit reload. Keep the empty result; do not guess row placeholders.
 
-For v2 screens, `Loading rows lines` supplies list placeholders and
-`Table loading={{ rows, lines }}` keeps the column head and column layout.
+For v2 screens, `Loading` supplies list placeholders with the slots of the
+rows that will arrive (`rows` or `groups`, `lines`, `lead`, `action`, `time`,
+`marks`, `end`), and `Table loading={{ rows, lines }}` keeps the column head,
+the column layout and, in a grouped table, its group heads.
 `Facts loading` and `Cells.Cell loading` keep existing values unseen under
 bars so wrapping and value height stay reserved. Keep those values supplied
 when a replacement needs placeholders; leave their `loading` props off for
 quiet refetches. These primitives retain labels and heads; they do not
-blank an entire data area. `Loading lead="mark"` or `"avatar"` reserves the
-lead of the rows that will arrive; table placeholders have no per-cell lead
-shape prop. Compose reserved bands where needed; do not invent props to hide
+blank an entire data area. Table placeholders have no per-cell lead shape
+prop. Compose reserved bands where needed; do not invent props to hide
 those gaps.
 `StatusRow loading` only reserves a busy indicator in chrome; it does not
 replace placeholders in the result area.
