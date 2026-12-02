@@ -236,6 +236,11 @@ chooses the columns from the data in the owning screen, without table CSS.
 name this gap when porting a mockup that needs the two-line exception.
 If an unbreakable name cannot fit whole, keep it available in the detail
 and name the layout gap; do not split the word to pretend it fits.
+A two-line row with a time or amount keeps its action in its own column
+at every width. Three-line rows also reserve that column without a time,
+so marks and text never overlap. One-line rows and two-line rows without
+a time keep their deed under the text on the phone.
+
 A number is never cut. A two-line list row uses its two styles for its two lines (the name,
 then `--k2-t-meta`, 12px/16px), so a state in it is colour only. `Row`
 has 8 px padding above and below, a 20 px name line (`--k2-t-row`), and a
@@ -270,6 +275,9 @@ For later loads, choose from the request's purpose:
   after them. Existing rows keep their position and size.
 - **Empty stays empty** while it loads again, including after a filter
   change or explicit reload. Keep the empty result; never guess row placeholders.
+
+Retry above means data that never loaded. The retry of a failed refresh keeps
+the content: [failed loads](data.md#failed-loads).
 
 In a result area being replaced, draw the shape that will arrive, with no
 visible real labels, numbers, buttons, "N of M · Load more", or group heads.
@@ -378,7 +386,7 @@ The primitives draw two lines. Do not add your own.
 
 ### 7. Colour only for problems
 
-An OK state is a small dot and the plain word in normal ink, without a
+An OK state is normal: a small grey dot and the plain word in normal ink, without a
 ground ("● Liefert"). A warning is an amber dot with its word in amber,
 in the row's weight; a failure a red dot with its word in red, also in the
 row's weight. Colour and mark carry the state; a paused or empty
