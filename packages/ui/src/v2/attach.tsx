@@ -25,10 +25,9 @@ const sidebarKey = Symbol.for("k2b.ui.v2.toggleSidebar");
 // the way the sidebar's seam shuts and opens the sidebar (also in layout.tsx)
 const collapseKey = Symbol.for("k2b.ui.v2.collapseSidebar");
 // the options of the page's frame entry (`attachWorkspaces`), which a Workspace that attaches itself (an island) uses too
-// a sidebar an island narrowed or opened before the page's frame entry was there to hear it
-const untoldKey = Symbol.for("k2b.ui.v2.untoldSidebar");
 const pageKey = Symbol.for("k2b.ui.v2.pageOptions");
-const pageOptions = (): AttachOptions | undefined => Reflect.get(document, pageKey);
+// … or, before the page's frame entry is there, the last change of a sidebar it has not heard of
+const pageOptions = (): AttachOptions | boolean | undefined => Reflect.get(document, pageKey);
 const toasterKey = Symbol.for("k2b.ui.v2.toaster");
 const island = "solid-island, solid-client";
 
@@ -352,17 +351,18 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
     // The sidebar is its rail, by its seam or where the columns leave it no more room, or it is not. A change closes an open
     // menu of the sidebar, whose place moves, and a focus on what this state does not show (a fold, a symbol's menu) goes
     // to the seam, or where the seam is away to the open place, so it is never lost.
-    let held: Element | undefined;
+    let held: Element | null = null;
     const shown = (part: Element) => part.getClientRects().length > 0;
     for (const part of [aside, seam]) {
       // a focus that came before the frame did counts too
-      if (document.activeElement && part.contains(document.activeElement)) held = document.activeElement;
-      listen(part, "focusin", (event) => {
-        held = event.target instanceof Element ? event.target : undefined;
-      });
-      listen(part, "focusout", (event) => {
+      const hold = () => {
+        if (part.contains(document.activeElement)) held = document.activeElement;
+      };
+      hold();
+      listen(part, "focusin", hold);
+      listen(part, "focusout", () => {
         // the browser lets go of what is hidden now: that focus is still to be handed on
-        if (event.target instanceof Element && shown(event.target)) held = undefined;
+        if (held && shown(held)) held = null;
       });
     }
     const settle = () => {
@@ -370,7 +370,7 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
       menu?.click();
       const lost = menu ?? held;
       if (!lost || shown(lost)) return;
-      held = undefined;
+      held = null;
       const places = [...aside.querySelectorAll<HTMLElement>('[aria-current="page"], a[href], button:not([disabled])')];
       const target = shown(seam) ? seam : places.find(shown);
       const hand = () => {
@@ -382,22 +382,25 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
       // a menu gives its focus back once it has closed, to a button that is gone by now
       requestAnimationFrame(hand);
     };
+    const tell = (collapsed: boolean) => {
+      // the page's mark follows, so a Workspace an island renders later starts the same way (`WorkspaceLayout`)
+      document.querySelector("[data-k2-workspace-layout]")?.toggleAttribute("data-sidebar-collapsed", collapsed);
+      const page = pageOptions();
+      const told = options.onSidebarCollapsedChange ?? (typeof page === "object" ? page.onSidebarCollapsedChange : undefined);
+      told?.(collapsed);
+      // the page's frame entry is not there yet: it hears the last change once it is
+      if (!told && typeof page !== "object") Reflect.set(document, pageKey, collapsed);
+    };
     const set = (collapsed: boolean) => {
       if (element.hasAttribute("data-collapsed") === collapsed) return;
       element.toggleAttribute("data-collapsed", collapsed);
       settle();
       wakeSeam?.();
-      // the page's mark follows, so a Workspace an island renders later starts the same way (`WorkspaceLayout`)
-      document.querySelector("[data-k2-workspace-layout]")?.toggleAttribute("data-sidebar-collapsed", collapsed);
-      const tell = options.onSidebarCollapsedChange ?? pageOptions()?.onSidebarCollapsedChange;
-      if (tell) tell(collapsed);
-      // the page's frame entry is not there yet: it tells this one once it is
-      else Reflect.set(document, untoldKey, collapsed);
+      tell(collapsed);
     };
     // the rail's hints load with it, so the first symbol under the pointer already says its name
     let narrow: boolean | undefined;
     const look = () => {
-      frame = 0;
       if (!aside.clientWidth) return;
       const now = aside.clientWidth <= 56;
       if (now) void load().catch(() => {});
@@ -407,24 +410,19 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
     };
     // in the next frame, never in the observer's own turn: what loads there watches sizes itself, which WebKit reports as
     // a resize loop
-    let frame = 0;
     const rail = new ResizeObserver(() => {
-      frame ||= requestAnimationFrame(look);
+      requestAnimationFrame(look);
     });
     rail.observe(aside);
     stops.push(() => {
       rail.disconnect();
-      cancelAnimationFrame(frame);
       // a sidebar that stays without its rail (its Nav holds something without a symbol now) lets go of the rail's menu too
       if (aside.isConnected) settle();
     });
     // what the seam did before the frame was there: the frame does it again, so the page hears it
     const early: unknown = Reflect.get(element, collapseKey);
     Reflect.set(element, collapseKey, set);
-    if (typeof early === "boolean") {
-      element.toggleAttribute("data-collapsed", !early);
-      set(early);
-    }
+    if (typeof early === "boolean") tell(early);
     stops.push(() => Reflect.deleteProperty(element, collapseKey));
     // Mod+Alt+S and `toggleWorkspaceSidebar`; where the columns leave it no more room than its rail, nothing to toggle
     const toggleSidebar = (): boolean => {
@@ -538,9 +536,8 @@ export const attachWorkspaces = (options: AttachOptions = {}, root: ParentNode =
     .filter((element) => !element.closest(island))
     .map((element) => attachWorkspace(element, options));
   // a Workspace in an island attaches itself, and hands its changes to the same options
+  const untold = pageOptions();
   Reflect.set(document, pageKey, options);
-  const untold: unknown = Reflect.get(document, untoldKey);
-  Reflect.deleteProperty(document, untoldKey);
   if (typeof untold === "boolean") options.onSidebarCollapsedChange?.(untold);
   return () => {
     for (const stop of stops) stop();
