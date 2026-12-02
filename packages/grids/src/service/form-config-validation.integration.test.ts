@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { err, fail, ok } from "@k2b/stdlib";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { testFor, testInfra } from "../../../../scripts/fixtures/test-infra";
 import { fromPublicFormConfig } from "../api/form-api-shared";
 import { createAuthenticatedFormRoutes } from "../api/form-authenticated-routes";
@@ -336,6 +337,75 @@ postgresTest("a form's linked defaults come with the titles the visitor's own pi
       [hidden.shortId]: "Internal camera",
     });
   } finally {
+    await sql`DELETE FROM grids.bases WHERE id = ${fixture.baseId}::uuid`;
+    await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
+  }
+});
+
+postgresTest("a public form names every linked default, and its queries do not grow with the relations that share a table", async () => {
+  const fixture = await createFixture();
+  const userId = Bun.randomUUIDv7();
+  const meter = await meterSql();
+  try {
+    await sql`
+      INSERT INTO auth.users (id, uid, provider, profile, display_name, given_name, sn)
+      VALUES (${userId}::uuid, ${`form-label-budget-${userId}`}, 'local', 'user', 'Form Label User', 'Form', 'User')
+    `;
+    const [access] = await sql<{ id: string }[]>`
+      INSERT INTO auth.access (user_id, permission) VALUES (${userId}::uuid, 'read') RETURNING id::text
+    `;
+    await sql`INSERT INTO grids.base_access (base_id, access_id) VALUES (${fixture.baseId}::uuid, ${access!.id}::uuid)`;
+    const records = Array.from({ length: 51 }, () => ({ id: Bun.randomUUIDv7(), shortId: testShortId() }));
+    for (const [index, record] of records.entries())
+      await sql`INSERT INTO grids.records (id, short_id, table_id, data) VALUES
+        (${record.id}::uuid, ${record.shortId}, ${fixture.targetTableId}::uuid, ${{ [fixture.targetNameFieldId]: `Public ${index}` }}::jsonb)`;
+    const relations = Array.from({ length: 12 }, () => Bun.randomUUIDv7());
+    for (const [index, id] of relations.entries())
+      await sql`INSERT INTO grids.fields (id, short_id, table_id, name, type, config, position) VALUES
+        (${id}::uuid, ${testShortId()}, ${fixture.sourceTableId}::uuid, ${`Contact ${index}`}, 'relation',
+          ${{ targetTableId: fixture.targetTableId, cardinality: "multiple" }}::jsonb, ${10 + index})`;
+    const fields = await listByTable(fixture.sourceTableId);
+    const read = async (fieldIds: string[], recordIds: string[], filtered: boolean) => {
+      let labels: Record<string, string> = {};
+      const statements = await meter.during(async () => {
+        labels = await initialFormRelationLabels({
+          form: {
+            tableId: fixture.sourceTableId,
+            config: {
+              fields: fieldIds.map((fieldId) => ({
+                kind: "user_input" as const,
+                fieldId,
+                defaultValue: recordIds,
+                ...(filtered ? { relationFilter: { fieldId: fixture.targetNameFieldId, op: "startsWith" as const, value: "Public" } } : {}),
+              })),
+            },
+          },
+          fields,
+          viewer: { userId, userGroups: [], serviceAccountId: null },
+        });
+      });
+      return { labels, statements };
+    };
+    // more defaults than one lookup answers, each with its title
+    const all = Object.fromEntries(records.map((record, index) => [record.shortId, `Public ${index}`]));
+    for (const filtered of [false, true])
+      expect(
+        (
+          await read(
+            relations.slice(0, 1),
+            records.map((record) => record.id),
+            filtered,
+          )
+        ).labels,
+      ).toEqual(all);
+    // unfiltered relations share their queries; each filtered one adds its own, and nothing else
+    const one = [records[0]!.id];
+    expect((await read(relations, one, false)).statements).toHaveLength((await read(relations.slice(0, 1), one, false)).statements.length);
+    const single = (await read(relations.slice(0, 1), one, true)).statements.length;
+    expect((await read(relations, one, true)).statements).toHaveLength(single + relations.length - 1);
+    expect(single).toBeLessThanOrEqual(5);
+  } finally {
+    await meter.close();
     await sql`DELETE FROM grids.bases WHERE id = ${fixture.baseId}::uuid`;
     await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
   }

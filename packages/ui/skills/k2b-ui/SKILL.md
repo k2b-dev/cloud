@@ -68,7 +68,7 @@ and three gold references with what makes them 12/10: [gold](references/gold.md)
 - a written brief; **one hero** from real data that answers the screen's question;
 - **identity**: the app's colour where it means something, a sign for every thing;
 - **density** of the gold references, at the numbers of the look;
-- **every state** drawn: empty, loading in its shape, failed, worst case;
+- **SSR first**, then **every state** drawn: empty, later loading in its shape, failed, worst case;
 - **rhythm, clean and flat**: clear and quiet 1 px lines, more air before a group (rule 9), no box in a box, colour only for state; **nothing moves**;
 - **every width designed** (390 is not a squeezed desktop), real fonts.
 
@@ -111,7 +111,7 @@ place: [primitives](references/primitives.md).
   a Cloud app a page opts in with `ui: "v2"` on its layout; elsewhere the
   page template puts `class="k2-ui"` on `<body>`.
 - A screen returns one server-rendered `Workspace`; the server fills every initial table, list and record: no client-side first load or first-paint skeleton.
-- Only browser interactions are islands (`.island.tsx`); `attachWorkspaces()` wakes the server frame. Every later load (filter, page, refetch, detail, retry) shows placeholders with the result's rows, heights, columns, lead slots and reserved bands: nothing moves ([loading](references/look.md#loading-without-real-content)).
+- Only browser interactions are islands (`.island.tsx`); `attachWorkspaces()` wakes the server frame. Later loads that replace a result use its exact shape; quiet refetches keep content, load-more appends placeholders, empty stays empty ([loading](references/look.md#loading-without-real-content)).
 - Strings come from the app's message catalog. A v2 island imports only from
   `@k2b/ui/v2`, also `useLocale`.
 
@@ -166,7 +166,7 @@ place: [primitives](references/primitives.md).
 | a free drawing (map, plan) | `Canvas` inside a primitive | `content.tsx`, `record.tsx` |
 | a chart in a v2 screen | `Chart` from `@k2b/ui` (data types in `@k2b/ui/charts`) with `style={{ height: "100%" }}` in a `Canvas` with `height`, directly in its `Section`; no data: `Empty` in place of the `Canvas` | – |
 | nothing to show (yet) | `Empty` holds the sentence and one way out; the hero only the number + one short word; a table takes `empty` | `states.tsx`, `table.tsx` |
-| server data: load, change, still loading | `query.create` / `query.createInfinite` from the server's `initial` (`enabled` for an interaction), `mutation.create` bound to `Button mutation` ([data](references/data.md)); later loads: `Loading rows lines`, `Table loading`, `Facts loading`, `Cells.Cell loading`; keep exact result geometry, blank whole-pane content and reserve bands; limits and query state: [loading](references/look.md#loading-without-real-content) | `states.tsx` |
+| server data: load, change, still loading | `query.create` / `query.createInfinite` from the server's `initial` (`enabled` for an interaction), `mutation.create` bound to `Button mutation` ([data](references/data.md)); a later load that replaces the result: `Loading rows lines`, `Table loading`, `Facts loading`, `Cells.Cell loading`; exact result geometry and reserved bands; quiet refetch, load-more and empty rules: [loading](references/look.md#loading-without-real-content) | `mockup/starter.html` |
 | data that never loaded; a failed refresh or "load more" beside content that stays | `Failed` holds the sentence + retry; the hero only the number or "–" + one short word. Beside kept content a `Notice tone="bad"` with a retry, mounted through the retry ([failed loads](references/data.md#failed-loads)) | `states.tsx` |
 | a search in a head | `HeadSearch` with `label`, `value`, `onInput` (its symbol, "/" and its words come with it); with `end` for a filter | – |
 | a search in a status row | `Input type="search"` with `icon`, `onKeyDown`, `ref`, `end` | – |

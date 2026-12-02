@@ -301,8 +301,8 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
                   ? "Ob das Formular angekommen ist, ist nicht bestätigt.\nVerwerfen"
                   : "Das Formular wurde nicht gesendet.\nDiese Anzahl ist nicht verfügbar.",
               );
-              // the card is never lower than the action beside it
-              expect((await notice.boundingBox())!.height).toBeGreaterThanOrEqual(36);
+              // the card is never lower than the action: 36 px beside it, 44 px under it on the phone
+              expect((await notice.boundingBox())!.height).toBeGreaterThanOrEqual(view.width < 768 ? 44 : 36);
               // the action stays where it was pressed (its scroll may have brought it into view first)
               const action = tab.locator(".gp-pub-foot button[type=submit]");
               const after = (await action.boundingBox())!;
