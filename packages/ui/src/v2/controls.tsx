@@ -39,8 +39,8 @@ import type { Action, Person } from "./types";
 export type FieldIds = {
   /** The id of the one control the label names. */
   control: string;
-  /** The id of the label line. */
-  label: string;
+  /** The id of the label line, when the field has a label. */
+  label?: string;
   invalid: boolean;
   required: boolean;
   name?: string;
@@ -57,8 +57,8 @@ export type FieldIds = {
 const FieldContext = createContext<FieldIds>();
 
 export type FieldProps = {
-  /** The question of the field, above the control; inline content may mark a required question. */
-  label: JSX.Element;
+  /** The question above the control; omit it when the control names itself, such as a consent Check. */
+  label?: JSX.Element;
   /** Plain text for the title hint when `label` is inline content; a string label supplies its own hint. */
   labelText?: string;
   /** The name the value is sent under; the control inside takes it. */
@@ -85,12 +85,12 @@ export type FieldProps = {
 };
 
 /**
- * A field: a label of 20 px (at most two lines for long names), the control of 36 px, a hint or error under it.
+ * A field: an optional label of 20 px (at most two lines), the control of 36 px, a hint or error under it.
  * Long names wrap and end in an ellipsis; the complete label stays the control’s name.
  * String labels supply their title hint; pass `labelText` for inline content.
  */
 export const Field = /* @__PURE__ */ Object.assign((props: FieldProps) => <FieldFrame field={props} />, {
-  /** Fields side by side on one grid; one column on the phone. */
+  /** Fields share label bottoms and control starts, with hints below; independent stacked fields on the phone. */
   Row: (props: {
     /** The `Field`s side by side. */
     children: JSX.Element;
@@ -101,7 +101,9 @@ export const Field = /* @__PURE__ */ Object.assign((props: FieldProps) => <Field
   ),
 });
 
-export type SettingProps = Omit<FieldProps, "optional" | "required"> & {
+export type SettingProps = Omit<FieldProps, "optional" | "required" | "label"> & {
+  /** The name of the setting. */
+  label: JSX.Element;
   /**
    * The value before an unsaved change, such as "12 Std.": the setting then says "geändert · vorher 12 Std." below
    * its control, so a page that saves as a whole shows what will change.
@@ -151,7 +153,9 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
   const control = createUniqueId();
   const label = createUniqueId();
   const message = createUniqueId();
-  // The control is made first, so the field knows whether it labels one control or names a group of choices; the
+  const labelContent = resolveChildren(() => props.label);
+  const hasLabel = () => labelContent.toArray().some((value) => value !== "");
+  // The control is made before the label line, so the field knows whether it labels one control or names a group; the
   // order is the same on the server and in the browser.
   let grouped = false;
   let named: (() => void) | undefined;
@@ -159,7 +163,9 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
     <FieldContext.Provider
       value={{
         control,
-        label,
+        get label() {
+          return hasLabel() ? label : undefined;
+        },
         get invalid() {
           return !!props.error;
         },
@@ -183,7 +189,6 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
       {props.children}
     </FieldContext.Provider>
   );
-  const labelContent = resolveChildren(() => props.label);
   const labelLine = (
     <>
       <span class="k2-field-name">{labelContent()}</span>
@@ -210,7 +215,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
   // the deed stands beside the name, never in it: a button inside a <label> would be pressed with it. It comes before
   // the control, as it stands, so Tab reaches the name's deed and then the value (the grid places both)
   const deed = (
-    <Show when={props.action}>
+    <Show when={hasLabel() && props.action}>
       {(action) => (
         <span class="k2-field-action">
           <ActionButton action={action()} variant="text" />
@@ -221,18 +226,22 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
   const was = frame.was;
   // A group of choices is named by its label line; one control is labelled by it.
   return grouped ? (
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: only labelled fields carry a group role and its accessible name.
     <div
       class="k2-field"
       data-k2-part={part}
       data-setting={setting}
-      data-action={props.action ? "" : undefined}
+      data-action={hasLabel() && props.action ? "" : undefined}
+      data-unlabelled={hasLabel() ? undefined : ""}
       data-was={props.was ? "" : undefined}
-      role="group"
-      aria-labelledby={label}
+      role={hasLabel() ? "group" : undefined}
+      aria-labelledby={hasLabel() ? label : undefined}
     >
-      <span class="k2-field-label" id={label} title={labelText()}>
-        {labelLine}
-      </span>
+      <Show when={hasLabel()}>
+        <span class="k2-field-label" id={label} title={labelText()}>
+          {labelLine}
+        </span>
+      </Show>
       {deed}
       {content}
       {was}
@@ -243,13 +252,16 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
       class="k2-field"
       data-k2-part={part}
       data-setting={setting}
-      data-action={props.action ? "" : undefined}
+      data-action={hasLabel() && props.action ? "" : undefined}
+      data-unlabelled={hasLabel() ? undefined : ""}
       data-was={props.was ? "" : undefined}
     >
-      {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: a pointer shortcut like a native label's; the control it names is the keyboard target. A <label for> would press the button and open its list. */}
-      <span class="k2-field-label" id={label} title={labelText()} onClick={() => named?.()}>
-        {labelLine}
-      </span>
+      <Show when={hasLabel()}>
+        {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: a pointer shortcut like a native label's; the control it names is the keyboard target. A <label for> would press the button and open its list. */}
+        <span class="k2-field-label" id={label} title={labelText()} onClick={() => named?.()}>
+          {labelLine}
+        </span>
+      </Show>
       {deed}
       {content}
       {was}
@@ -260,12 +272,15 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
       class="k2-field"
       data-k2-part={part}
       data-setting={setting}
-      data-action={props.action ? "" : undefined}
+      data-action={hasLabel() && props.action ? "" : undefined}
+      data-unlabelled={hasLabel() ? undefined : ""}
       data-was={props.was ? "" : undefined}
     >
-      <label class="k2-field-label" id={label} for={control} title={labelText()}>
-        {labelLine}
-      </label>
+      <Show when={hasLabel()}>
+        <label class="k2-field-label" id={label} for={control} title={labelText()}>
+          {labelLine}
+        </label>
+      </Show>
       {deed}
       {content}
       {was}
@@ -293,6 +308,8 @@ type InputBase = {
    * a path then opens it over the content's first row.
    */
   type?: "text" | "email" | "number" | "search" | "tel" | "url" | "password";
+  /** An amount at the end of the field, with tabular figures; pair with `end` for its unit. */
+  align?: "end";
   /** A Tabler icon before the text, such as `search`. */
   icon?: string;
   /** A text of several lines: it shows `rows` lines at least and grows with its words up to ten lines, then scrolls. */
@@ -327,7 +344,7 @@ type InputBase = {
    * function that takes it.
    */
   ref?: HTMLInputElement | HTMLTextAreaElement | ((element: HTMLInputElement | HTMLTextAreaElement) => void);
-  /** At the end inside the field: a symbol, or a ghost icon button such as the filter of a search. */
+  /** At the end inside the field: a quiet unit, a symbol, or a ghost icon button such as the filter of a search. */
   end?: JSX.Element;
   /** The value cannot be changed now: a grey well; the browser leaves it out of a form that is sent. */
   disabled?: boolean;
@@ -496,7 +513,7 @@ export const Input = (props: InputProps) => {
     autofocus: isServer ? props.autofocus : undefined,
     placeholder: props.placeholder,
     value: props.value ?? "",
-    "aria-label": field ? undefined : props.label,
+    "aria-label": field?.label ? undefined : props.label,
     "aria-invalid": field?.invalid ? ("true" as const) : undefined,
     "aria-describedby": field?.described,
     required: field?.required || undefined,
@@ -534,6 +551,7 @@ export const Input = (props: InputProps) => {
       data-invalid={field?.invalid ? "" : undefined}
       data-disabled={props.disabled ? "" : undefined}
       data-multiline={props.multiline ? "" : undefined}
+      data-align={props.align}
       data-search={props.type === "search" ? "" : undefined}
       style={props.multiline && props.rows !== undefined ? custom({ "--k2-rows": String(props.rows) }) : undefined}
     >
@@ -713,7 +731,7 @@ export const Select = (props: SelectProps) => {
             aria-haspopup="listbox"
             aria-expanded="false"
             aria-labelledby={field?.label}
-            aria-label={field ? undefined : props.label}
+            aria-label={field?.label ? undefined : props.label}
             aria-describedby={[field?.described, failed() ? failure : undefined].filter(Boolean).join(" ") || undefined}
             aria-invalid={field?.invalid ? "true" : undefined}
             aria-required={field?.required ? "true" : undefined}
@@ -840,7 +858,7 @@ export const CodeInput = (props: CodeInputProps) => {
     >
       <code.Control
         id={field?.control}
-        aria-label={field ? undefined : props.label}
+        aria-label={field?.label ? undefined : props.label}
         aria-invalid={field?.invalid ? "true" : undefined}
         aria-describedby={field?.described}
       />
@@ -1059,7 +1077,7 @@ export const TagsInput = (props: TagsInputProps) => {
           }}
           placeholder={values().length ? undefined : props.placeholder}
           aria-labelledby={field?.label}
-          aria-label={field ? undefined : props.label}
+          aria-label={field?.label ? undefined : props.label}
           aria-invalid={field?.invalid || rejected() ? "true" : undefined}
           aria-describedby={[field?.described, refused() || overflow() ? noticeId : undefined].filter(Boolean).join(" ") || undefined}
           inputMode={email() ? "email" : undefined}
@@ -1183,7 +1201,12 @@ export const ImageInput = (props: ImageInputProps) => {
   }));
   const name = () => props.name ?? field?.name;
   return (
-    <pick.Root class="k2-image" data-k2-part="ImageInput" role={field ? undefined : "group"} aria-label={field ? undefined : props.label}>
+    <pick.Root
+      class="k2-image"
+      data-k2-part="ImageInput"
+      role={field?.label ? undefined : "group"}
+      aria-label={field?.label ? undefined : props.label}
+    >
       <pick.Dropzone class="k2-image-preview" data-round={props.round ? "" : undefined}>
         <Show when={value()} fallback={<Icon name="photo" />}>
           {(source) => <img src={source()} alt="" />}
@@ -1280,7 +1303,7 @@ export const Slider = (props: SliderProps) => {
       class="k2-slider"
       data-k2-part="Slider"
       data-disabled={props.disabled ? "" : undefined}
-      aria-label={field ? undefined : props.label}
+      aria-label={field?.label ? undefined : props.label}
       aria-labelledby={field?.label}
       aria-describedby={field?.described}
     >
@@ -1364,7 +1387,7 @@ export const ColorInput = (props: ColorInputProps) => {
       data-k2-part="ColorInput"
       data-disabled={props.disabled ? "" : undefined}
       data-swatches-only={props.custom === false ? "" : undefined}
-      aria-label={field ? undefined : props.label}
+      aria-label={field?.label ? undefined : props.label}
     >
       <Show when={props.custom !== false}>
         <span class="k2-color-head">
@@ -1397,8 +1420,8 @@ export const ColorInput = (props: ColorInputProps) => {
         <color.Swatches
           class="k2-color-swatches"
           // the swatches alone are the control: the field's label names them (else the picker's own name)
-          aria-labelledby={props.custom === false && field && !props.label ? field.label : undefined}
-          aria-label={props.custom === false && field && !props.label ? undefined : (props.label ?? t().colorCode)}
+          aria-labelledby={props.custom === false && field?.label && !props.label ? field.label : undefined}
+          aria-label={props.custom === false && field?.label && !props.label ? undefined : (props.label ?? t().colorCode)}
         >
           <For each={props.swatches}>
             {(swatch) => <color.SwatchItem class="k2-color-preset" value={swatch} aria-label={t().color({ value: swatch })} />}
@@ -1512,7 +1535,7 @@ export const DateInput = (props: DateInputProps) => {
         autocomplete="off"
         value={text()}
         placeholder={props.placeholder}
-        aria-label={field ? undefined : props.label}
+        aria-label={field?.label ? undefined : props.label}
         aria-invalid={invalid() ? "true" : undefined}
         aria-describedby={field?.described}
         title={unreadable() ? t().unreadable : undefined}
@@ -1675,7 +1698,7 @@ export const TimeInput = (props: TimeInputProps) => {
         value={text()}
         placeholder={props.placeholder}
         disabled={props.disabled}
-        aria-label={field ? undefined : props.label}
+        aria-label={field?.label ? undefined : props.label}
         aria-invalid={invalid() ? "true" : undefined}
         aria-describedby={field?.described}
         title={unreadable() ? t().timeUnreadable({ example: timeExample(locale()) }) : undefined}
@@ -1738,7 +1761,7 @@ export const DateTimeInput = (props: DateTimeInputProps) => {
       data-k2-part="DateTimeInput"
       role="group"
       aria-labelledby={field?.label}
-      aria-label={field ? undefined : props.label}
+      aria-label={field?.label ? undefined : props.label}
       aria-describedby={field?.described}
     >
       {/* each part is named by its own word; the field's label names the pair */}
@@ -1803,6 +1826,7 @@ export const Check = (props: CheckProps) => {
           // with a description inside the label, the box takes its name from its words alone: the line describes it
           aria-labelledby={props.description ? named : undefined}
           aria-describedby={[field?.described, props.description ? described : undefined].filter(Boolean).join(" ") || undefined}
+          aria-invalid={field?.invalid ? "true" : undefined}
           required={field?.required || undefined}
           disabled={props.disabled}
           onChange={(event) => {
@@ -1991,7 +2015,7 @@ const ChoiceGroup = (props: ChoiceProps) => {
       class="k2-choices"
       data-k2-part="Choice"
       role={props.multiple ? "group" : "radiogroup"}
-      aria-label={field ? undefined : props.label}
+      aria-label={field?.label ? undefined : props.label}
       aria-labelledby={field?.label}
       aria-describedby={field?.described}
       aria-disabled={props.disabled ? "true" : undefined}
@@ -2007,6 +2031,8 @@ const ChoiceGroup = (props: ChoiceProps) => {
               name={props.name}
               value={option.value}
               checked={on()}
+              aria-invalid={field?.invalid ? "true" : undefined}
+              aria-describedby={field?.described}
               // points: the group is required; boxes: while none is chosen the first one says "choose at least one",
               // so the form asks for one, and no box sounds mandatory on its own
               required={(field?.required && !props.multiple) || undefined}

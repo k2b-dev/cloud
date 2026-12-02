@@ -36,6 +36,7 @@ import { useOverlayMessages } from "./overlay-messages";
 import { Empty, PlaceholderValue } from "./states";
 import { type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
 import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, type Person, type Status, type Width } from "./types";
+import { retainedWidth, type WidthPersistence, widthCookieAttrs, writeWidthCookie } from "./width-cookie";
 import { useWorkspaceMessages } from "./workspace-messages";
 
 // ── Grip ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -510,6 +511,7 @@ export const Workspace = (props: WorkspaceProps) => {
 type SplitEntry = {
   readonly width?: ColumnWidth;
   readonly label?: string;
+  readonly persistIndex?: number;
   /** A context column (`side`): the split lets it give way to the end of the main column where it lacks the room. */
   readonly side?: PaneProps["side"];
   /** What the pane needs: its minimum, or what a split inside it needs beside each other, whichever is more. */
@@ -520,6 +522,7 @@ type SplitEntry = {
   /** The pane's width in px while its grip has moved it. */
   size?: Accessor<number | undefined>;
   resize?: (px: number) => void;
+  persistence?: ReturnType<typeof widthCookieAttrs>;
 };
 /** The place of a declared detail while none is open: a pane without a width, which needs no room of its own. */
 const emptyDetail: SplitEntry = { need: 0, detail: true };
@@ -540,6 +543,8 @@ export type PaneProps = {
   status?: JSX.Element;
   /** A column that can be dragged wider: its minimum and default width; `{ fixed }`: one width, no grip. Only inside `Pane.Split`. */
   width?: ColumnWidth;
+  /** Stable cookie slot (0–63) inside a persistent split. Omit to keep this pane transient; never reuse a slot. */
+  persistIndex?: number;
   /** The name of the column and of its grip, such as "List". */
   label?: string;
   /**
@@ -644,6 +649,9 @@ export const Pane = (props: PaneProps) => {
     },
     get label() {
       return props.label;
+    },
+    get persistIndex() {
+      return props.persistIndex;
     },
     get side() {
       return props.side;
@@ -750,6 +758,9 @@ export const Pane = (props: PaneProps) => {
       data-k2-column=""
       aria-label={props.label}
       data-width={props.width ? "" : undefined}
+      data-k2-width-key={entry.persistence?.["data-k2-width-key"]}
+      data-k2-width-index={entry.persistence?.["data-k2-width-index"]}
+      data-k2-width-max={entry.persistence?.["data-k2-width-max"]}
       data-detail={props.detail ? "" : undefined}
       data-phone={sheet() ? "sheet" : undefined}
       data-sheet-head={sheet() && head() ? "" : undefined}
@@ -810,11 +821,28 @@ export const Pane = (props: PaneProps) => {
  * between them; where a pane has a `width`, its line carries a grip.
  */
 Pane.Split = (props: {
+  /** Stable cookie key, server-read widths, and the largest retained width. Panes opt in with `persistIndex`. */
+  persist?: WidthPersistence;
   /** The panes side by side; a pane that is not there is `undefined`. */
   children: JSX.Element;
 }) => {
   const [entries, setEntries] = createSignal<readonly SplitEntry[]>([]);
   const register = (entry: SplitEntry) => {
+    const index = entry.persistIndex;
+    const persist = props.persist;
+    // Explicit slots survive conditional siblings and a pane that unmounts and returns in the same split.
+    if (index !== undefined && Number.isInteger(index) && index >= 0 && index < 64 && draggable(entry.width) && persist) {
+      const initial = retainedWidth(persist, index, entry.width);
+      if (initial !== undefined) entry.resize?.(initial);
+      entry.persistence = widthCookieAttrs(persist, index);
+      const resize = entry.resize;
+      const width = entry.width;
+      entry.resize = (px) => {
+        const next = retainedWidth({ ...persist, widths: [px] }, 0, width) ?? px;
+        resize?.(next);
+        writeWidthCookie(persist.key, index, next);
+      };
+    }
     setEntries((list) => [...list, entry]);
     onCleanup(() => setEntries((list) => list.filter((other) => other !== entry)));
   };
@@ -894,7 +922,7 @@ const SplitBody = (props: {
         // the flexible panes beside it give way down to their minimum (a pane with a width keeps it)
         let slack = 0;
         for (const other of split.children) if (other.matches(".k2-pane:not([data-width])")) slack += slackOf(other);
-        return { now, max: now + slack };
+        return { now, max: Math.min(now + slack, moving.persistence?.["data-k2-width-max"] ?? Infinity) };
       },
     };
   };

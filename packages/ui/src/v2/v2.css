@@ -3333,6 +3333,17 @@
   vertical-align: top;
   margin-block: -2px;
 }
+/* Amounts share the text baseline. A 32 px badge reaches 6 px into the air around its 20 px line;
+   a 20 px mark needs no negative margin. Neither changes the cell's first line or the circle's size. */
+.k2-ui .k2-table .k2-cell-line > .k2-chip[data-kind="amount"],
+.k2-ui .k2-table .k2-cell-line > .k2-inline > .k2-chip[data-kind="amount"] {
+  vertical-align: baseline;
+  margin-block: -6px;
+}
+.k2-ui .k2-table .k2-cell-line > .k2-chip[data-kind="amount"][data-variant="mark"],
+.k2-ui .k2-table .k2-cell-line > .k2-inline > .k2-chip[data-kind="amount"][data-variant="mark"] {
+  margin-block: 0;
+}
 .k2-ui .k2-table td:last-child > .k2-btn[data-variant="text"]:nth-last-child(1 of :not([popover], [data-slot$="-content"])) {
   margin-right: -8px;
 }
@@ -3378,6 +3389,17 @@
   vertical-align: middle;
   white-space: nowrap;
   background: var(--k2-surface);
+}
+/* A selectable grid keeps the two-line row contract, including top-aligned text and a centred selection box. */
+.k2-ui .k2-table[data-grid][data-lines="2"] tr:not([data-group]) > td {
+  height: var(--k2-h-row2);
+  padding-block: 8px 7px;
+  vertical-align: top;
+  white-space: normal;
+}
+.k2-ui .k2-table[data-grid][data-lines="2"] tr:not([data-group]) > td[data-select] {
+  padding-block: 0;
+  vertical-align: middle;
 }
 .k2-ui .k2-table[data-grid] tr:last-child td {
   border-bottom: var(--k2-table-end, var(--k2-hairline));
@@ -3426,11 +3448,6 @@
 }
 .k2-ui .k2-table[data-grid] tbody tr[data-selected] > td {
   background: var(--k2-blue-tint);
-}
-/* The quiet line under a tinted row leaves, as in study B: the tint parts it. The line keeps its pixel, so nothing moves. */
-.k2-ui .k2-row:is([data-current], [data-selected]),
-.k2-ui .k2-table tbody tr:is([aria-current], [data-selected]) > td {
-  border-bottom-color: transparent;
 }
 /* In dark the quiet text of a tinted row moves 60 % towards the muted text (n500 → n600), so it keeps 4.5:1 on the
    tint of every app colour, white included; so does the quiet text of a band in the app's tint. */
@@ -4047,16 +4064,22 @@
 }
 .k2-ui .k2-chip[data-kind="amount"] {
   height: 32px;
-  padding: 0 12px 0 6px;
+  padding: calc((32px - 2px - 1lh) / 2) 12px calc((32px - 2px - 1lh) / 2) 6px;
   gap: 8px;
   font: var(--k2-t-lead);
-  background: var(--k2-surface);
-  color: var(--k2-text);
+  /* Optional app tokens are readable inks; derive the faint fill from the same ink. Without a token the mix is
+     surface on surface, preserving the neutral default. Apps supply an ink for each theme at 4.5:1 on its tint. */
+  background: color-mix(in srgb, var(--k2-amount-in, var(--k2-surface)) 10%, var(--k2-surface));
+  color: var(--k2-amount-in, var(--k2-text));
   border: 1px solid var(--k2-line-control);
 }
 .k2-ui .k2-chip[data-kind="amount"][data-direction="out"] {
-  background: var(--k2-n100);
-  color: var(--k2-text-2);
+  background: color-mix(in srgb, var(--k2-amount-out, var(--k2-n100)) 10%, var(--k2-n100));
+  color: var(--k2-amount-out, var(--k2-text-2));
+}
+/* The words supply the flex box's baseline; the circle stays centred on their cap height. */
+.k2-ui .k2-chip[data-kind="amount"] > .k2-chip-text {
+  align-self: baseline;
 }
 .k2-ui .k2-chip[data-kind="amount"] > .k2-icon {
   width: 20px;
@@ -4066,6 +4089,21 @@
   place-items: center;
   background: var(--k2-surface);
   font-size: 13px;
+}
+.k2-ui .k2-chip[data-kind="amount"][data-variant="mark"] {
+  height: auto;
+  padding: 0;
+  font: inherit;
+  background: none;
+  border: 0;
+}
+.k2-ui .k2-chip[data-kind="amount"][data-variant="mark"] > .k2-icon {
+  background: none;
+  border: 1px solid currentColor;
+}
+/* Amounts in rows share the row's type, whether drawn as a badge or a mark. */
+.k2-ui :is(.k2-row, .k2-table tbody) .k2-chip[data-kind="amount"] {
+  font: inherit;
 }
 .k2-ui .k2-dot {
   width: 8px;
@@ -5104,6 +5142,9 @@
   border-radius: var(--k2-r-round);
   background: var(--k2-blue);
 }
+.k2-ui .k2-mark-input[aria-invalid="true"] + :is(.k2-check, .k2-radio) {
+  border-color: var(--k2-bad);
+}
 .k2-ui .k2-switch {
   display: inline-block;
   vertical-align: top;
@@ -5342,6 +5383,10 @@
   color: var(--k2-subtle);
   opacity: 1;
 }
+.k2-ui .k2-input[data-align="end"] > :is(input, textarea) {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
 /* A text of several lines shows `rows` lines at least (3: 80 px) and grows with its text up to ten lines, then it
    scrolls. The browser sizes it to its text (`field-sizing`); where it cannot, Input sets its height as you type. */
 .k2-ui .k2-input[data-multiline] {
@@ -5411,11 +5456,32 @@
   padding: 0 var(--k2-edge);
   min-width: 0;
 }
+/* Empty rows and rows of standalone controls keep their own height. */
+.k2-ui .k2-frow:where(:has(> .k2-field)) {
+  grid-template-rows: minmax(20px, auto) auto auto;
+  row-gap: 4px;
+}
+/* Every child keeps one column and the full height; only Fields share the inner tracks. */
+.k2-ui .k2-frow > * {
+  grid-row: 1 / -1;
+}
+.k2-ui .k2-frow > .k2-field {
+  grid-template-rows: subgrid;
+}
+.k2-ui .k2-frow > .k2-field:where([data-unlabelled]) {
+  grid-row: 2 / -1;
+}
+.k2-ui .k2-frow > .k2-field > :is(.k2-field-label, .k2-field-action) {
+  align-self: end;
+}
 .k2-ui .k2-field {
   display: grid;
   grid-template-rows: minmax(20px, auto) auto auto;
   row-gap: 4px;
   min-width: 0;
+}
+.k2-ui .k2-field:where([data-unlabelled]) {
+  grid-template-rows: none;
 }
 .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > .k2-field {
   padding: 0 var(--k2-edge);
@@ -9568,6 +9634,24 @@
   }
   .k2-ui .k2-frow {
     grid-auto-flow: row;
+    grid-template-rows: none;
+    row-gap: 12px;
+  }
+  .k2-ui .k2-frow > * {
+    grid-row: auto;
+  }
+  .k2-ui .k2-frow > .k2-field {
+    grid-row: auto;
+    grid-template-rows: minmax(20px, auto) auto auto;
+  }
+  .k2-ui .k2-frow > .k2-field:where([data-unlabelled]) {
+    grid-template-rows: none;
+  }
+  .k2-ui .k2-frow > .k2-field > .k2-field-label {
+    align-self: center;
+  }
+  .k2-ui .k2-frow > .k2-field > .k2-field-action {
+    align-self: auto;
   }
   .k2-ui .k2-steps {
     grid-template-columns: minmax(0, 1fr);
@@ -9861,6 +9945,13 @@
   width: 60%;
   height: 1lh;
   background: linear-gradient(var(--k2-n100) 0 0) left center / 100% 12px no-repeat;
+}
+/* A loading lead uses the same mark/avatar boxes and row rules as the data that replaces it. */
+.k2-ui .k2-row-lead > :is(.k2-mk, .k2-av) > .k2-skel {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--k2-n100);
 }
 .k2-ui .k2-loading > .k2-row:nth-of-type(3n + 2) > .k2-row-l1 > .k2-skel,
 .k2-ui .k2-table tr[data-loading]:nth-child(3n + 2) .k2-skel {

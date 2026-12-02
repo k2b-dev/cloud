@@ -174,11 +174,14 @@ Codes such as `B-05-1` and `EP-2023` use the row's font and size, with
 tabular figures. Monospace is for reading or copying sign by sign, such as
 a `Facts` value with `mono` and `copy`, not for another voice in a row.
 
-An amount in a table is a plain right-aligned number in the row font, with
-tabular figures and its sign. If direction needs colour, use colour OR
-weight, never both; no pill per row. `Chip amount="in"` or `"out"` is only
-for a single amount in a head or headline. Today both directions use AI
-plum and differ by their arrow; do not imply direction colours exist.
+An amount in a table is right-aligned in the row font, with tabular figures
+and its sign. For direction, `Chip amount="in"` / `"out"` may stand in a row:
+as a badge, or `variant="mark"` for the arrow in a circle and the number
+without a badge ground. Both keep the row's weight, so colour adds no third
+type style. The host may set `--k2-amount-in` and `--k2-amount-out` as readable
+inks for each theme; the badge derives a 10% tint. Without them, incoming is
+text on the surface and outgoing secondary text on n100. The arrow names
+the direction in the inherited locale.
 
 Codes and names stay whole: never `EP-20…`. For a long table name, use
 free width first (`Table` column `rest`), then drop a secondary column,
@@ -263,7 +266,9 @@ The primitives draw two lines. Do not add your own.
   apart: a head from its content, a column head from the rows, a list from
   its detail, one section from the next, a frame.
 - The quiet line (`--k2-hairline-subtle`, n100, where your version of
-  `@k2b/ui` has it) separates rows of a list or table.
+  `@k2b/ui` has it) separates every pair of rows of a list or table, including
+  selected, current and tinted rows. The last list or plain table row draws
+  no bottom line; a grid table keeps its existing clear end line.
 - No lines between the columns of a table, and never two lines at one
   edge.
 - Air carries the same hierarchy, measured **text edge to text edge**:
