@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { measureV2Layout } from "@k2b/ui/v2/testing";
+import { measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page, Route } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
 import { aiAreaBrowserFixture } from "./AiArea.browser-fixture";
@@ -912,10 +912,10 @@ for (const area of ["budget", "model"] as const)
     // "Everyone signed in" is on offer while nothing is typed, so the empty result below is the search's answer.
     await page.getByRole("option").first().waitFor();
     await search.fill("zzz");
-    await page.waitForFunction(() => document.querySelectorAll('[role="option"]').length === 0);
+    await page.getByRole("option").first().waitFor({ state: "hidden" });
     await search.fill("Ada");
     await page.getByRole("option", { name: /Ada Renz/ }).waitFor();
-    expect(await page.getByRole("option").count()).toBe(1);
+    expect(await visibleCount(page.getByRole("option"))).toBe(1);
     await page.getByRole("option", { name: /Ada Renz/ }).click();
     await search.waitFor({ state: "hidden" });
     await main().getByText("Ada Renz", { exact: true }).first().waitFor();
@@ -958,7 +958,7 @@ test("the person picker is a single choice: moving or extending the highlight ad
   await page.keyboard.press("Shift+ArrowDown");
   await page.keyboard.press("Shift+ArrowUp");
   // the search stays open and the rule holds only its group: nothing was added by moving
-  expect(await search.isVisible()).toBe(true);
+  await search.waitFor({ state: "visible" });
   expect(await main().getByText("Ada Renz", { exact: true }).count()).toBe(0);
   expect(await main().getByText("Adam Berg", { exact: true }).count()).toBe(0);
   const highlighted = await page.evaluate(() => document.activeElement?.textContent ?? "");
