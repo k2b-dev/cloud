@@ -367,6 +367,10 @@ describe("Hosts on v2", () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
+    let releaseRetry!: () => void;
+    const retryHeld = new Promise<void>((resolve) => {
+      releaseRetry = resolve;
+    });
     let reads = 0;
     await context.route("**/api/ipa-hosts/settings/sync-cron", async (route) => {
       reads += 1;
@@ -374,6 +378,7 @@ describe("Hosts on v2", () => {
         await held;
         await route.fulfill({ status: 503, json: {} });
       } else {
+        await retryHeld;
         await route.fulfill({ json: { cron: "*/5 * * * *", timezone: "Europe/Berlin" } });
       }
     });
@@ -392,10 +397,15 @@ describe("Hosts on v2", () => {
       await dialog.locator("[data-k2-part=Failed]").waitFor();
       expect(reads).toBe(1);
       await dialog.getByRole("button", { name: "Erneut versuchen" }).click();
-      await dialog.getByRole("textbox", { name: "Zeitplan (Cron)" }).waitFor();
-      expect(reads).toBe(2);
+      await input.waitFor();
+      expect(await input.isDisabled()).toBe(true);
+      releaseRetry();
+      // The field is already visible while its read runs; wait for its own usable state.
+      await dialog.locator("input:not(:disabled)").waitFor();
       expect(await dialog.locator("[data-k2-part=Failed]").count()).toBe(0);
       expect(await input.isDisabled()).toBe(false);
+      expect(await input.inputValue()).toBe("*/5 * * * *");
+      expect(reads).toBe(2);
       await settled(tab);
       const loaded = await dialog.locator("[data-k2-part=Field]").boundingBox();
       expect(loading).not.toBeNull();
@@ -405,6 +415,7 @@ describe("Hosts on v2", () => {
       expect(errors).toEqual([]);
     } finally {
       release();
+      releaseRetry();
       await context.close();
     }
   }, 30_000);
