@@ -229,7 +229,9 @@ for (const width of [1440, 390])
           { cut: 0, height: 24 },
           { cut: 0, height: 24 },
         ]);
-        expect(await page.locator("[data-k2-part=StatusRow]").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height))).toEqual([52, 52]);
+        expect(
+          await page.locator("[data-k2-part=StatusRow]").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height)),
+        ).toEqual([52, 52]);
         expect((await measureV2Layout(page)).problems).toEqual([]);
       }
       expect(errors).toEqual([]);
