@@ -177,6 +177,7 @@ export function publicFormFixture(
     if (options.linked) add("F11", "Leihrad", "relation", ["REC001", "REC002"], {}, { targetTableId: "TABLE2" });
   }
   return {
+    visitor: null,
     recipient: publicHouse(Boolean(options.worst)),
     publicToken: "frm_test",
     fields,

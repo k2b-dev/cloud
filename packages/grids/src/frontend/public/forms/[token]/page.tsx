@@ -3,7 +3,7 @@ import { MinimalLayout } from "@k2b/cloud/ssr";
 import { toPublicForm } from "../../../../api/form-api-shared";
 import { initialFormRelationLabels } from "../../../../api/form-relation-lookup";
 import { apiMessages } from "../../../../api/messages";
-import { currentActorViewer } from "../../../../api/permissions";
+import { currentActorUserId, currentActorViewer } from "../../../../api/permissions";
 import { toPublicFields } from "../../../../api/public-dto";
 import { ssr } from "../../../../config";
 import { planFormComputedFields } from "../../../../form-computed-fields";
@@ -114,6 +114,7 @@ export default ssr<AuthContext>(async (c) => {
         fields={fields}
         inlineTargetFields={inlineTargetFields}
         relationLabels={relationLabels}
+        visitor={currentActorUserId(c)}
         dateConfig={dateConfig}
       />
     </MinimalLayout>

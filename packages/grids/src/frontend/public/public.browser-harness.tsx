@@ -19,6 +19,7 @@ const fixture = publicFormFixture({
 });
 if (search.has("message")) fixture.form.config.successMessage = "Wir melden uns morgen bei dir.";
 if (search.has("redirect")) fixture.form.config.redirectUrl = "/share/grids/forms/finished";
+fixture.visitor = search.get("visitor");
 const org = { name: publicHouse(worst), logo: "/branding/logo" };
 render(
   () => (

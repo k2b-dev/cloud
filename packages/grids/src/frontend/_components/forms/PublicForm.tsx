@@ -9,6 +9,7 @@ import { FormComputedSummary } from "./FormComputedSummary";
 import { createFormSections, focusFormField } from "./FormSections";
 import { buildFormSubmitPayload, buildInitialValues, type FrontendField, type InlineCreateState, userInputEntriesOf } from "./form-fields";
 import { formValidationFailures } from "./form-validation-failures";
+import { createKeptAttempt } from "./kept-attempt";
 import { gridsFormMessages } from "./messages";
 import { normalizeNumberInput } from "./number-input";
 import { PublicFormField } from "./PublicFormField";
@@ -35,6 +36,8 @@ export type PublicFormProps = {
   /** Titles of the linked records the form starts with, by record ID: only those this visitor may see. */
   relationLabels?: Record<string, string>;
   dateConfig?: DateContext;
+  /** The signed-in visitor, or null: an unconfirmed send is brought up again only for the one who made it. */
+  visitor: string | null;
   /** Who receives the answers: the installation's name, for the foot's note. */
   recipient: string;
 };
@@ -114,8 +117,21 @@ export default function PublicForm(props: PublicFormProps) {
     setInlineCreates((current) => ({ ...current, [fieldId]: drafts }));
     setDirty(true);
   };
+  // a send nobody confirmed comes back after a reload as it stood: locked, with its retry
+  const kept = createKeptAttempt(`${props.publicToken}:${props.visitor ?? ""}`, (attempt) => {
+    if (pending()) return;
+    setValues(attempt.values);
+    setInlineCreates(attempt.inlineCreates);
+    setRelationLabels((current) => ({ ...current, ...attempt.relationLabels }));
+    setPending(attempt.payload);
+    setLocked(true);
+    setRefusal({ title: p().notConfirmed });
+    setDirty(true);
+  });
   const again = () => {
     messageFrame(false);
+    kept.drop();
+    setDirty(false);
     setValues(initialValues());
     setInlineCreates({});
     setAttempted(false);
@@ -125,6 +141,11 @@ export default function PublicForm(props: PublicFormProps) {
     setDone(false);
     setReceipt([]);
     setRelationLabels(props.relationLabels ?? {});
+  };
+  const discard = () => {
+    again();
+    const first = entries[0];
+    if (first) focusFormField(formRef, first.fieldId, sections);
   };
 
   onMount(() => {
@@ -169,13 +190,23 @@ export default function PublicForm(props: PublicFormProps) {
         .map((entry) => fieldsById.get(entry.fieldId))
         .filter((field): field is FrontendField => Boolean(field && !field.deletedAt));
       const retrying = pending() !== null;
-      const payload =
-        pending() ?? buildFormSubmitPayload(fields, values(), inlineCreates(), { omitEmpty: true, idempotencyKey: crypto.randomUUID() });
+      const idempotencyKey = crypto.randomUUID();
+      const payload = pending() ?? buildFormSubmitPayload(fields, values(), inlineCreates(), { omitEmpty: true, idempotencyKey });
       setPending(payload);
+      if (!retrying)
+        kept.keep({
+          payload: { ...payload, idempotencyKey },
+          values: values(),
+          inlineCreates: inlineCreates(),
+          relationLabels: relationLabels(),
+        });
       const response = await apiClient.forms.public[":token"].submit.$post({ param: { token: props.publicToken }, json: payload });
       if (!response.ok) {
         // a refusal is final: the person may change the form; anything else keeps this exact attempt for a retry
-        if (!retrying && [400, 401, 403, 404, 422].includes(response.status)) setPending(null);
+        if (!retrying && [400, 401, 403, 404, 422].includes(response.status)) {
+          setPending(null);
+          kept.drop();
+        }
         setLocked(pending() !== null);
         // a failed server may have kept the answers before it failed, and a refused retry says nothing about the first send;
         // what a broken server says is no sentence for a visitor
@@ -186,6 +217,7 @@ export default function PublicForm(props: PublicFormProps) {
         });
         return;
       }
+      kept.drop();
       setDirty(false);
       const redirect = props.form.config.redirectUrl;
       if (redirect) {
@@ -249,7 +281,12 @@ export default function PublicForm(props: PublicFormProps) {
   const refusalNotice = () => {
     const found = refusal();
     return found ? (
-      <Notice tone="bad" inset title={found.text ? found.title : undefined}>
+      <Notice
+        tone="bad"
+        inset
+        title={found.text ? found.title : undefined}
+        actions={locked() ? [{ label: p().discard, onClick: discard, disabled: submitting() }] : undefined}
+      >
         {found.text ?? found.title}
       </Notice>
     ) : undefined;
