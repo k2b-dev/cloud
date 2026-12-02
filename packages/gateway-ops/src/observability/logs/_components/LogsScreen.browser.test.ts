@@ -317,6 +317,7 @@ describe("the log list on v2", () => {
       answer: (call) => (call === 1 ? { status: 503 } : { delay: 1_000 }),
     });
     try {
+      const original = await tab.getByRole("row", { name: /Upstream mail: Zeitüberschreitung nach 30 s/ }).elementHandle();
       await tab.route(`${origin}/api/logging/cleanup?**`, (route) => route.fulfill({ json: { deleted: 2 } }));
       await tab.getByRole("button", { name: "More log actions" }).click();
       await tab.getByRole("menuitem", { name: "Clean up old entries…" }).click();
@@ -324,7 +325,7 @@ describe("the log list on v2", () => {
       await tab.getByText("Deleted 2 entries").waitFor();
       const failure = tab.locator('[data-k2-part="Notice"][data-tone="bad"]');
       await failure.waitFor({ state: "visible" });
-      const original = await tab.getByRole("row", { name: /Upstream mail: Zeitüberschreitung nach 30 s/ }).elementHandle();
+      expect(await original!.evaluate((element) => element.isConnected)).toBe(true);
       const strip = await failure.elementHandle();
       const height = (await failure.boundingBox())!.height;
       expect(await tab.locator('[data-k2-part="Failed"]').count()).toBe(0);
@@ -345,31 +346,30 @@ describe("the log list on v2", () => {
     }
   }, 60_000);
 
-  test("a failed filter read keeps the last result beside a stable retry strip", async () => {
+  test("a failed search replaces the old logs and retries with loading rows for that search", async () => {
     for (const view of [desktop, { width: 390, height: 844, touch: true }]) {
       const { context, tab, errors, calls } = await open(view, "/admin/observability/logs?time=last-15m&live=off", {
         answer: (call) => (call === 1 ? { status: 503 } : { delay: 1_000 }),
       });
       try {
+        const row = tab.locator('[data-k2-part="Table"] tbody tr, .k2-table-phone [data-k2-part="Row"]');
+        const count = await visibleCount(row);
         const search = tab.getByRole("searchbox", { name: "Search messages" });
         await search.fill("Greylisting");
         await search.press("Enter");
-        const failure = tab.locator('[data-k2-part="Notice"][data-tone="bad"]');
+        const failure = tab.locator('[data-k2-part="Failed"]');
         await failure.waitFor({ state: "visible" });
-        const row = tab.locator('[data-k2-part="Table"] tbody tr, .k2-table-phone [data-k2-part="Row"]').filter({ visible: true }).first();
-        const original = await row.elementHandle();
-        const strip = await failure.elementHandle();
-        const height = (await failure.boundingBox())!.height;
-        expect(await tab.locator('[data-k2-part="Failed"]').count()).toBe(0);
+        expect(await visibleCount(row)).toBe(0);
+        expect(await tab.locator('[data-k2-part="Notice"][data-tone="bad"]').count()).toBe(0);
+        expect(await tab.locator("body").innerText()).not.toContain("Upstream mail: Zeitüberschreitung nach 30 s");
         const requested = tab.waitForRequest(listRequest);
         await failure.getByRole("button", { name: "Retry" }).click();
         await requested;
-        expect(await strip!.evaluate((element) => element.isConnected)).toBe(true);
-        // settled: the deliberately held retry must preserve the strip height before its response.
-        expect((await failure.boundingBox())!.height).toBe(height);
-        expect(await original!.evaluate((element) => element.isConnected)).toBe(true);
-        expect(await tab.locator('tr[data-loading], [data-k2-part="Loading"]').count()).toBe(0);
-        await failure.waitFor({ state: "detached" });
+        expect(await tab.locator('[data-k2-part="Failed"], [data-k2-part="Empty"]').count()).toBe(0);
+        const placeholder =
+          view === desktop ? '[data-k2-part="Table"] tr[data-loading]' : '.k2-table-phone [data-k2-part="Loading"] .k2-row';
+        expect(await visibleCount(tab.locator(placeholder))).toBe(count);
+        expect(await tab.locator("body").innerText()).not.toContain("Upstream mail: Zeitüberschreitung nach 30 s");
         await tab.getByText("3 of 3 entries").waitFor({ state: "visible" });
         expect(calls).toHaveLength(2);
         expect(errors).toEqual([]);

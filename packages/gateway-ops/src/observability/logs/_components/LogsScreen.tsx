@@ -12,6 +12,7 @@ import {
   FilterBar,
   Input,
   ListOrder,
+  Loading,
   Menu,
   Nav,
   Notice,
@@ -131,13 +132,14 @@ export default function LogsScreen(props: LogsScreenProps) {
     },
   });
   const data = () => snapshot.data()?.value;
+  const sameSource = () => snapshot.data()?.source === source();
   const rows = createMemo(() => (data()?.entries ?? []).map((entry) => format().row(entry, props.today)));
   const active = () => snapshot.loading() || snapshot.refreshing();
   const readFailed = createMemo<boolean>((failed) => Boolean(snapshot.error()) || (snapshot.refreshing() && failed), false);
   const refreshing = () =>
-    readMode() === "replace" && !readFailed() && (active() || (!snapshot.error() && snapshot.data()?.source !== source()));
-  const error = () => !data() && (snapshot.data()?.error || readFailed());
-  const liveFailed = () => Boolean(data()) && readMode() === "quiet" && readFailed();
+    readMode() === "replace" && (!readFailed() || !sameSource()) && (active() || (!snapshot.error() && !sameSource()));
+  const error = () => (!data() && (snapshot.data()?.error || readFailed())) || (!sameSource() && readFailed() && !active());
+  const liveFailed = () => sameSource() && Boolean(data()) && readMode() === "quiet" && readFailed();
   const load = async (next: LogsState, quiet = false): Promise<boolean> => {
     // A timer never interrupts a person's read, and a failed SSR read waits for their retry.
     if (quiet && (active() || !data() || snapshot.data()?.source !== source())) return true;
@@ -376,13 +378,13 @@ export default function LogsScreen(props: LogsScreenProps) {
                 base={base()}
                 icons={{ time: "clock", level: "alert-triangle", source: "server", request: "id" }}
                 names={{ source: (state().filters.source ?? []).map((source) => ({ value: source, label: source })) }}
-                results={t().entries({ count: number(total()) })}
+                results={sameSource() ? t().entries({ count: number(total()) }) : undefined}
               />
               <StatusRow
-                lead={data() ? t().entriesOf({ count: number(rows().length), total: number(total()) }) : t().unavailable}
+                lead={sameSource() && data() ? t().entriesOf({ count: number(rows().length), total: number(total()) }) : t().unavailable}
                 loading={refreshing()}
                 facts={[
-                  ...(!data()
+                  ...(!sameSource() || !data()
                     ? []
                     : [
                         { value: number(data()?.levels.error ?? 0), after: t().errors },
@@ -408,73 +410,75 @@ export default function LogsScreen(props: LogsScreenProps) {
               </Notice>
             )}
           </Show>
-          <Show when={data() && readFailed() && (readMode() !== "quiet" || !live())}>
+          <Show when={sameSource() && data() && readFailed() && (readMode() !== "quiet" || !live())}>
             <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void snapshot.refresh() }]}>
               {t().storeUnavailable}
             </Notice>
           </Show>
           <Show when={!error()} fallback={<Failed text={t().storeUnavailable} onRetry={() => void load(state())} />}>
-            <Table
-              label={t().logs}
-              rows={rows()}
-              loading={refreshing() && rows().length > 0 ? { rows: visibleRowCount(), lines: 1 } : false}
-              rowKey={(row) => row.id}
-              sticky
-              current={props.entry ?? undefined}
-              group={state().group ? groupOf : undefined}
-              open={(row) => ({ href: href({ entry: row.id }) })}
-              empty={
-                changed()
-                  ? {
-                      icon: "filter-off",
-                      text: t().noMatches,
-                      action: { label: t().resetFilters, icon: "filter-off", href: logsHref(query(), base()) },
-                    }
-                  : { icon: "list-search", text: t().noEntries }
-              }
-              phone={(row) => ({
-                lines: [row.message, [row.source, row.requestId, row.duration].filter(Boolean).join(" · ")],
-                time: row.time.slice(-12, -4),
-                marks: levelChip(row.level),
-              })}
-              columns={[
-                { title: t().at, width: { min: 110, default: 120 }, cell: (row) => row.time },
-                { title: t().level, width: { min: 96, default: 110 }, cell: (row) => levelChip(row.level) },
-                { title: t().source, width: { min: 90, default: 120 }, cell: (row) => row.source, drop: true },
-                { title: t().message, width: { min: 240, default: 480 }, cell: (row) => row.message },
-                {
-                  title: t().request,
-                  width: { min: 90, default: 120 },
-                  cell: (row) => {
-                    const id = row.requestId;
-                    // an ID longer than the request filter allows stays text: the list could not keep that filter
-                    return id && fitsRequestFilter(id) ? (
-                      <Button variant="text" title={t().onlyThisRequest} onClick={() => showRequest(id)}>
-                        {id}
-                      </Button>
-                    ) : (
-                      (id ?? "—")
-                    );
-                  },
-                  drop: true,
-                },
-                { title: t().duration, width: { min: 80, default: 100 }, align: "end", cell: (row) => row.duration ?? "—", drop: true },
-              ]}
-            />
-            <Show when={pages() > 1}>
-              <Bar
-                start={<Text type="meta">{t().pageOf({ page: page(), pages: pages() })}</Text>}
-                end={
-                  <>
-                    <Button icon="chevron-left" href={href({ page: page() - 1 })} disabled={refreshing() || page() <= 1}>
-                      {t().previous}
-                    </Button>
-                    <Button href={href({ page: page() + 1 })} disabled={refreshing() || page() >= pages()} forward>
-                      {t().next}
-                    </Button>
-                  </>
+            <Show when={!(readFailed() && !sameSource() && active() && rows().length === 0)} fallback={<Loading />}>
+              <Table
+                label={t().logs}
+                rows={rows()}
+                loading={refreshing() && rows().length > 0 ? { rows: visibleRowCount(), lines: 1 } : false}
+                rowKey={(row) => row.id}
+                sticky
+                current={props.entry ?? undefined}
+                group={state().group ? groupOf : undefined}
+                open={(row) => ({ href: href({ entry: row.id }) })}
+                empty={
+                  changed()
+                    ? {
+                        icon: "filter-off",
+                        text: t().noMatches,
+                        action: { label: t().resetFilters, icon: "filter-off", href: logsHref(query(), base()) },
+                      }
+                    : { icon: "list-search", text: t().noEntries }
                 }
+                phone={(row) => ({
+                  lines: [row.message, [row.source, row.requestId, row.duration].filter(Boolean).join(" · ")],
+                  time: row.time.slice(-12, -4),
+                  marks: levelChip(row.level),
+                })}
+                columns={[
+                  { title: t().at, width: { min: 110, default: 120 }, cell: (row) => row.time },
+                  { title: t().level, width: { min: 96, default: 110 }, cell: (row) => levelChip(row.level) },
+                  { title: t().source, width: { min: 90, default: 120 }, cell: (row) => row.source, drop: true },
+                  { title: t().message, width: { min: 240, default: 480 }, cell: (row) => row.message },
+                  {
+                    title: t().request,
+                    width: { min: 90, default: 120 },
+                    cell: (row) => {
+                      const id = row.requestId;
+                      // an ID longer than the request filter allows stays text: the list could not keep that filter
+                      return id && fitsRequestFilter(id) ? (
+                        <Button variant="text" title={t().onlyThisRequest} onClick={() => showRequest(id)}>
+                          {id}
+                        </Button>
+                      ) : (
+                        (id ?? "—")
+                      );
+                    },
+                    drop: true,
+                  },
+                  { title: t().duration, width: { min: 80, default: 100 }, align: "end", cell: (row) => row.duration ?? "—", drop: true },
+                ]}
               />
+              <Show when={pages() > 1}>
+                <Bar
+                  start={<Text type="meta">{t().pageOf({ page: page(), pages: pages() })}</Text>}
+                  end={
+                    <>
+                      <Button icon="chevron-left" href={href({ page: page() - 1 })} disabled={refreshing() || page() <= 1}>
+                        {t().previous}
+                      </Button>
+                      <Button href={href({ page: page() + 1 })} disabled={refreshing() || page() >= pages()} forward>
+                        {t().next}
+                      </Button>
+                    </>
+                  }
+                />
+              </Show>
             </Show>
           </Show>
         </Pane>
@@ -493,7 +497,7 @@ export default function LogsScreen(props: LogsScreenProps) {
         onOpenChange={setCleanupOpen}
         onDone={(deleted) => {
           toast(t().deleted({ count: deleted }), { status: "ok" });
-          setReadMode(data() ? "quiet" : "replace");
+          setReadMode(sameSource() && data() ? "quiet" : "replace");
           // A confirming read must start after the deletion, even when an older read is already running.
           void snapshot.invalidate().catch(() => {});
         }}

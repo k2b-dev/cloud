@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
+import { describeV2Page, measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../ui/test/browser";
@@ -202,82 +202,91 @@ describe("the runs list on v2", () => {
     }
   }, 60_000);
 
-  test("a later read keeps the custom run rows until shared Loading fits, then reports failures with Retry", async () => {
+  test("a failed search replaces the previous runs or minutes, including their figures, and retries with loading rows", async () => {
     for (const view of [desktop, { width: 390, height: 844, touch: true }]) {
-      const { context, tab, errors, calls } = await open(view, "/admin/observability/runs?kind=job", {
-        answer: (call) => ({ delay: 1_000, ...(call === 1 ? { status: 503 } : {}) }),
-      });
-      try {
-        expect(calls).toEqual([]);
-        const row = view === desktop ? ".gw-rn-tbl tbody tr:not(.gw-rn-grp)" : ".gw-rn-rows > li:not(.gw-rn-rgrp)";
-        const count = await tab.locator(row).count();
-        const original = await tab.locator(row).first().elementHandle();
-        const height = (await tab.locator(row).first().boundingBox())!.height;
-        const search = tab.getByRole("searchbox", { name: "Search runs" });
-        await search.fill("Postfach");
-        const requested = tab.waitForRequest(listRequest);
-        await search.press("Enter");
-        await requested;
-        // Shared Loading has a zero-width title line here and different row heights (#5096).
-        // Until that primitive fits, the custom Canvas keeps its rows during the read.
-        expect(await tab.locator('.gw-rn-tbl tr[data-loading], .gw-rn-rows [data-k2-part="Loading"]').count()).toBe(0);
-        expect(await tab.locator(row).count()).toBe(count);
-        // settled: the deliberately held later read retains the rows in their original places.
-        expect((await tab.locator(row).first().boundingBox())!.height).toBe(height);
-        await shoot(tab, `later-load-light-${view.width}`);
-        const failure = tab.locator('[data-k2-part="Notice"][data-tone="bad"]');
-        await failure.waitFor({ state: "visible" });
-        const strip = await failure.elementHandle();
-        const stripHeight = (await failure.boundingBox())!.height;
-        expect(await original!.evaluate((element) => element.isConnected)).toBe(true);
-        expect(await tab.locator('[data-k2-part="Failed"]').count()).toBe(0);
-        await shoot(tab, `failure-light-${view.width}`);
-        const retried = tab.waitForRequest(listRequest);
-        await tab.getByRole("button", { name: "Retry" }).click();
-        await retried;
-        expect(await strip!.evaluate((element) => element.isConnected)).toBe(true);
-        // settled: the deliberately held retry must preserve the strip height before its response.
-        expect((await failure.boundingBox())!.height).toBe(stripHeight);
-        expect(await original!.evaluate((element) => element.isConnected)).toBe(true);
-        expect(await tab.locator('.gw-rn-tbl tr[data-loading], .gw-rn-rows [data-k2-part="Loading"]').count()).toBe(0);
-        await failure.waitFor({ state: "detached" });
-        expect(calls).toHaveLength(2);
-        expect(errors).toEqual([]);
-      } finally {
-        await context.close();
+      for (const address of ["/admin/observability/runs?kind=job", "/admin/observability/runs?tab=minutes"]) {
+        const { context, tab, errors, calls } = await open(view, address, {
+          answer: (call) => ({ delay: 1_000, ...(call === 1 ? { status: 503 } : {}) }),
+        });
+        try {
+          expect(calls).toEqual([]);
+          const minutes = address.includes("tab=minutes");
+          const row = minutes
+            ? '[data-k2-part="Table"] tbody tr, .k2-table-phone [data-k2-part="Row"]'
+            : ".gw-rn-tbl tbody tr, .gw-rn-rows > li";
+          const count = await visibleCount(tab.locator(row));
+          const search = tab.getByRole("searchbox", { name: "Search runs" });
+          await search.fill("Postfach");
+          const requested = tab.waitForRequest((request) => new URL(request.url()).pathname.startsWith("/api/gateway/runs"));
+          await search.press("Enter");
+          await requested;
+          const placeholder =
+            view === desktop ? '[data-k2-part="Table"] tr[data-loading]' : '.k2-table-phone [data-k2-part="Loading"] .k2-row';
+          expect(await visibleCount(tab.locator(placeholder))).toBe(count);
+          if (!minutes) await shoot(tab, `later-load-light-${view.width}`);
+          const failure = tab.locator('[data-k2-part="Failed"]');
+          await failure.waitFor({ state: "visible" });
+          expect(await visibleCount(tab.locator(row))).toBe(0);
+          expect(await tab.locator('[data-k2-part="Notice"][data-tone="bad"]').count()).toBe(0);
+          expect(await tab.locator(".gw-rn-band, .gw-rn-cs").count()).toBe(0);
+          expect(await tab.locator("body").innerText()).not.toContain("Suchindex nachziehen");
+          if (!minutes) await shoot(tab, `failure-light-${view.width}`);
+          const retried = tab.waitForRequest((request) => new URL(request.url()).pathname.startsWith("/api/gateway/runs"));
+          await tab.getByRole("button", { name: "Retry" }).click();
+          await retried;
+          expect(await tab.locator('[data-k2-part="Failed"], [data-k2-part="Empty"]').count()).toBe(0);
+          expect(await visibleCount(tab.locator(placeholder))).toBe(count);
+          expect(await tab.locator("body").innerText()).not.toContain("Suchindex nachziehen");
+          await tab.waitForFunction(() => !window.document.querySelector('[aria-busy="true"]'));
+          await tab.locator(row).filter({ visible: true }).first().waitFor({ state: "visible" });
+          expect(calls).toHaveLength(2);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
       }
     }
   }, 60_000);
 
-  test("a failed minutes refresh keeps its rows and the retry strip mounted", async () => {
+  test("a failed same-source refresh keeps the run or minute row elements beside a stable retry strip", async () => {
     for (const view of [desktop, { width: 390, height: 844, touch: true }]) {
-      const { context, tab, errors, calls } = await open(view, "/admin/observability/runs?tab=minutes", {
-        answer: (call) => ({ delay: 1_000, ...(call === 1 ? { status: 503 } : {}) }),
-      });
-      try {
-        const search = tab.getByRole("searchbox", { name: "Search runs" });
-        await search.fill("Postfach");
-        await search.press("Enter");
-        const failure = tab.locator('[data-k2-part="Notice"][data-tone="bad"]');
-        await failure.waitFor({ state: "visible" });
-        const row = tab.locator('[data-k2-part="Table"] tbody tr, .k2-table-phone [data-k2-part="Row"]').filter({ visible: true }).first();
-        const original = await row.elementHandle();
-        const strip = await failure.elementHandle();
-        const height = (await failure.boundingBox())!.height;
-        expect(await tab.locator('[data-k2-part="Failed"], [data-k2-part="Empty"]').count()).toBe(0);
-        const requested = tab.waitForRequest((request) => new URL(request.url()).pathname === "/api/gateway/runs/minutes");
-        await failure.getByRole("button", { name: "Retry" }).click();
-        await requested;
-        expect(await strip!.evaluate((element) => element.isConnected)).toBe(true);
-        // settled: the deliberately held retry must preserve the strip height before its response.
-        expect((await failure.boundingBox())!.height).toBe(height);
-        expect(await original!.evaluate((element) => element.isConnected)).toBe(true);
-        expect(await tab.locator('tr[data-loading], [data-k2-part="Loading"]').count()).toBe(0);
-        await failure.waitFor({ state: "detached" });
-        expect(calls).toHaveLength(2);
-        expect(errors).toEqual([]);
-      } finally {
-        await context.close();
+      for (const address of ["/admin/observability/runs?kind=job", "/admin/observability/runs?tab=minutes"]) {
+        const { context, tab, errors, calls } = await open(view, address, {
+          answer: (call) => ({ delay: 1_000, ...(call === 1 ? { status: 503 } : {}) }),
+        });
+        try {
+          const row = tab
+            .locator(
+              address.includes("tab=minutes")
+                ? '[data-k2-part="Table"] tbody tr, .k2-table-phone [data-k2-part="Row"]'
+                : ".gw-rn-tbl tbody tr:not(.gw-rn-grp), .gw-rn-rows > li:not(.gw-rn-rgrp)",
+            )
+            .filter({ visible: true })
+            .first();
+          const original = await row.elementHandle();
+          const search = tab.getByRole("searchbox", { name: "Search runs" });
+          await search.press("Enter");
+          const failure = tab.locator('[data-k2-part="Notice"][data-tone="bad"]');
+          await failure.waitFor({ state: "visible" });
+          expect(await original!.evaluate((element) => element.isConnected)).toBe(true);
+          const strip = await failure.elementHandle();
+          const height = (await failure.boundingBox())!.height;
+          expect(await tab.locator('[data-k2-part="Failed"], [data-k2-part="Empty"]').count()).toBe(0);
+          const requested = tab.waitForRequest((request) => new URL(request.url()).pathname.startsWith("/api/gateway/runs"));
+          await failure.getByRole("button", { name: "Retry" }).click();
+          await requested;
+          expect(await strip!.evaluate((element) => element.isConnected)).toBe(true);
+          // settled: the deliberately held retry must preserve the strip height before its response.
+          expect((await failure.boundingBox())!.height).toBe(height);
+          expect(await original!.evaluate((element) => element.isConnected)).toBe(true);
+          expect(await tab.locator('tr[data-loading], [data-k2-part="Loading"]').count()).toBe(0);
+          await failure.waitFor({ state: "detached" });
+          expect(calls).toHaveLength(2);
+          expect(calls[0]).toBe(calls[1]);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
       }
     }
   }, 60_000);

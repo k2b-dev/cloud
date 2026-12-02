@@ -14,6 +14,7 @@ import {
   HeadSearch,
   Icon,
   ListOrder,
+  Loading,
   Menu,
   type NavProps,
   Notice,
@@ -163,6 +164,7 @@ export default function RunsScreen(props: RunsScreenProps) {
   const figures = () => snapshot.data()?.list?.figures ?? {};
   const timeline = () => snapshot.data()?.list?.timeline ?? null;
   const minutes = () => snapshot.data()?.minutes;
+  const sameSource = () => snapshot.data()?.source === source();
   const loading = () => snapshot.loading() || snapshot.refreshing() || (!snapshot.error() && snapshot.data()?.source !== source());
   const failed = createMemo<boolean>((failed) => Boolean(snapshot.error()) || (snapshot.refreshing() && failed), false);
   const load = (next: RunsState) => {
@@ -527,7 +529,7 @@ export default function RunsScreen(props: RunsScreenProps) {
               source: "code",
               channel: "send",
             }}
-            results={lead()}
+            results={sameSource() ? lead() : undefined}
             names={props.names}
           />
         </>
@@ -541,25 +543,25 @@ export default function RunsScreen(props: RunsScreenProps) {
         )}
       </Show>
       <For each={notes()}>{(note) => <Notice tone="note">{note}</Notice>}</For>
-      <For each={parts().filter((part) => part.error)}>
+      <For each={sameSource() ? parts().filter((part) => part.error) : []}>
         {(part) => (
           <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void load(state()) }]}>
             {t().unavailable({ kind: kindLabel(part.kind) })}
           </Notice>
         )}
       </For>
-      <Show when={failed() && snapshot.data()?.list}>
+      <Show when={sameSource() && failed() && snapshot.data()?.list}>
         <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void load(state()) }]}>
           {t().unavailable({ kind: t().runs })}
         </Notice>
       </Show>
-      <Show when={unreadFigures()}>
+      <Show when={sameSource() && unreadFigures()}>
         <Notice tone="bad">{t().figuresUnavailable}</Notice>
       </Show>
       <Canvas label={t().runs}>
         <div class="gw-rn" data-open={props.run ? "" : undefined}>
           {/* the hero band: the failed runs of the window free, the figures beside them, the exceptions in one line */}
-          <Show when={!props.run && hero()}>
+          <Show when={sameSource() && !props.run && hero()}>
             {(shown) => (
               <div class="gw-rn-band">
                 <div class="gw-rn-hrow">
@@ -607,7 +609,7 @@ export default function RunsScreen(props: RunsScreenProps) {
           </Show>
 
           {/* the job lanes while only jobs show and no run is open beside them: a lane opens its source, a tick its run */}
-          <Show when={!props.run && shownTimeline()}>
+          <Show when={sameSource() && !props.run && shownTimeline()}>
             {(shown) => (
               <section class="gw-rn-cs" aria-label={t().timelineTitle}>
                 <div class="gw-rn-cshead">
@@ -656,13 +658,32 @@ export default function RunsScreen(props: RunsScreenProps) {
           {/* A run opens beside the list; loaded groups keep their places while another result is read. */}
           {/* the count and the order of the list, quiet above it: the tab and the hero already say what matters */}
           <div class="gw-rn-listhead" aria-busy={loading() ? "true" : undefined}>
-            <span>{lead()}</span>
+            <span>{sameSource() ? lead() : null}</span>
             <ListOrder query={query()} state={state()} onChange={change} />
           </div>
-          {/* Shared Loading cannot yet fit these custom rows (#5096). Keep their content during reads. */}
+          {/* Another source uses the public table's row placeholders; same-source refreshes keep the custom rows. */}
           <Show
-            when={!failed() || snapshot.data()?.list}
-            fallback={<Failed text={t().unavailable({ kind: t().runs })} onRetry={() => void load(state())} />}
+            when={sameSource() && snapshot.data()?.list}
+            fallback={
+              <Show when={loading()} fallback={<Failed text={t().unavailable({ kind: t().runs })} onRetry={() => void load(state())} />}>
+                <Show when={rows().length > 0} fallback={<Loading />}>
+                  <Table
+                    label={t().runs}
+                    rows={rows()}
+                    rowKey={(row) => `${row.ref.kind}:${row.ref.id}`}
+                    loading={{ rows: rows().length + groups().length, lines: 1 }}
+                    phone={(row) => ({ lines: [row.name, row.detail] })}
+                    columns={[
+                      { title: t().run, cell: (row) => row.name },
+                      { title: t().status, cell: (row) => statusLabel(row.status) },
+                      { title: t().app, cell: (row) => appLabel(row.appId), drop: true },
+                      { title: t().started, cell: (row) => startedAt(row.at) },
+                      { title: t().duration, cell: (row) => (row.durationMs === null ? null : duration()(row.durationMs)), drop: true },
+                    ]}
+                  />
+                </Show>
+              </Show>
+            }
           >
             <Show
               when={rows().length > 0}
@@ -778,7 +799,7 @@ export default function RunsScreen(props: RunsScreenProps) {
           </Show>
         </div>
       </Canvas>
-      <Show when={!failed() || snapshot.data()?.list}>
+      <Show when={sameSource() || (loading() && !failed())}>
         {/* each kind beside others shows its newest; its own list pages through all of it */}
         <Show when={parts().length > 1 && parts().some((part) => part.more)}>
           <Bar
@@ -856,10 +877,10 @@ export default function RunsScreen(props: RunsScreenProps) {
               names={props.names}
             />
             <StatusRow
-              lead={t().minutesLead({ count: number(data()?.count ?? 0), n: data()?.count ?? 0 })}
+              lead={sameSource() ? t().minutesLead({ count: number(data()?.count ?? 0), n: data()?.count ?? 0 }) : t().minutesUnavailable}
               loading={loading()}
               facts={
-                data()?.p95DurationMs != null
+                sameSource() && data()?.p95DurationMs != null
                   ? [
                       { before: "P95", value: ms(data()?.p95DurationMs ?? null) },
                       { before: t().longest, value: ms(data()?.maxDurationMs ?? null) },
@@ -871,16 +892,26 @@ export default function RunsScreen(props: RunsScreenProps) {
         }
       >
         <Notice tone="note">{t().minutesNote}</Notice>
-        <Show when={failed() && data() !== null}>
+        <Show when={sameSource() && failed() && data() !== null}>
           <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void load(state()) }]}>
             {t().minutesUnavailable}
           </Notice>
         </Show>
-        <Show when={data() !== null} fallback={<Failed text={t().minutesUnavailable} onRetry={() => void load(state())} />}>
+        <Show
+          when={data() !== null && (sameSource() || (loading() && (data()?.minutes.length ?? 0) > 0))}
+          fallback={
+            <Show
+              when={loading() && data() !== null}
+              fallback={<Failed text={t().minutesUnavailable} onRetry={() => void load(state())} />}
+            >
+              <Loading />
+            </Show>
+          }
+        >
           <Table
             label={t().minutesTab}
             rows={data()?.minutes ?? []}
-            loading={loading() && !failed() && (data()?.minutes.length ?? 0) > 0 ? { rows: data()!.minutes.length, lines: 2 } : false}
+            loading={loading() && !sameSource() && (data()?.minutes.length ?? 0) > 0 ? { rows: data()!.minutes.length, lines: 2 } : false}
             rowKey={(row) => `${row.at}:${row.appId}:${row.source}:${row.category}:${row.name}`}
             sticky
             empty={
@@ -907,7 +938,7 @@ export default function RunsScreen(props: RunsScreenProps) {
               { title: t().longest, width: { min: 100, default: 110 }, align: "end", cell: (row) => ms(row.maxDurationMs), drop: true },
             ]}
           />
-          <Show when={minutePages() > 1}>
+          <Show when={minutePages() > 1 && (sameSource() || !failed())}>
             <Bar
               start={<Text type="meta">{t().pageOf({ page: page(), pages: minutePages() })}</Text>}
               end={
@@ -998,7 +1029,7 @@ export default function RunsScreen(props: RunsScreenProps) {
                   label: t().runs,
                   icon: "list",
                   // all runs where every kind counts them, else what the list holds with "+" (as its group heads say)
-                  count: props.tab === "runs" ? (total() ?? `${number(rows().length)}+`) : undefined,
+                  count: props.tab === "runs" && sameSource() ? (total() ?? `${number(rows().length)}+`) : undefined,
                   href: runsHref(query(), state()),
                   current: props.tab === "runs",
                 },
