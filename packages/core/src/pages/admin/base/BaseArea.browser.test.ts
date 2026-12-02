@@ -225,7 +225,7 @@ test("legacy cleanup stays successful when the follow-up read fails", async () =
   await page.getByText("2 legacy settings deleted.", { exact: true }).waitFor();
   await page.getByText("Could not load legacy settings.", { exact: true }).waitFor();
   expect(await page.getByRole("table", { name: "Legacy settings" }).getByText("mail.old_relay_host").count()).toBe(0);
-  expect(await page.getByText("No legacy settings found.", { exact: true }).isVisible()).toBe(true);
+  await page.getByText("No legacy settings found.", { exact: true }).waitFor({ state: "visible" });
   expect(fixture.legacyDeletes()).toBe(before + 1);
   expect(errors).toEqual([]);
 });

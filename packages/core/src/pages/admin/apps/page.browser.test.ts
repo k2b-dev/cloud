@@ -48,6 +48,80 @@ afterAll(async () => {
   fixture?.close();
 }, 20_000);
 
+for (const kind of ["keys", "tokens", "domains"] as const) {
+  test(`${kind}: a failed confirmation keeps its rows and the retry strip mounted until recovery`, async () => {
+    for (const width of [1440, 390]) {
+      fixture.reset();
+      await open(kind === "domains" ? "?app=lager&view=domains" : "?app=mail&view=keys", width);
+      if (kind === "tokens") await page.getByRole("button", { name: /Tokens für Host-Betrieb/ }).click();
+      const list = page.getByRole("list", {
+        name: kind === "domains" ? "Domains" : kind === "tokens" ? "Tokens für Host-Betrieb" : "Aktiv",
+        exact: true,
+      });
+      await list.waitFor();
+      const retained = await list.elementHandle();
+      const names = await list.locator("[data-k2-part=Row]").allTextContents();
+      const path =
+        kind === "domains"
+          ? "**/api/admin/apps/lager/domains"
+          : kind === "keys"
+            ? "**/api/admin/apps/mail/keys?*"
+            : "**/api/admin/identity/workloads/mail/credentials?*";
+      let reads = 0;
+      let release = async () => {};
+      let started = () => {};
+      const requested = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      await page.route(path, async (route) => {
+        if (route.request().method() !== "GET") return route.continue();
+        reads += 1;
+        if (reads === 1) return route.fulfill({ status: 503, json: { message: "unavailable" } });
+        release = () => route.continue();
+        started();
+      });
+      try {
+        const name = kind === "domains" ? "bestand.example.de" : kind === "tokens" ? "host-override" : "produktion-2026-10";
+        await page.getByRole("button", { name: `Aktionen für ${name}` }).click();
+        await page.getByRole("menuitem", { name: kind === "domains" ? "Entfernen …" : "Widerrufen …" }).click();
+        await page
+          .getByRole("alertdialog")
+          .getByRole("button", { name: kind === "domains" ? "Entfernen" : "Widerrufen" })
+          .click();
+        const strip = notice(
+          kind === "domains"
+            ? "Die Domains konnten nicht geladen werden."
+            : kind === "keys"
+              ? "Die Schlüssel konnten nicht geladen werden."
+              : "Die Tokens konnten nicht geladen werden.",
+        );
+        await strip.waitFor();
+        const stripElement = await strip.elementHandle();
+        await settled(page);
+        const height = (await strip.boundingBox())!.height;
+        expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
+        expect(await list.locator("[data-k2-part=Row]").allTextContents()).toEqual(names);
+        await strip.getByRole("button", { name: "Erneut versuchen" }).click();
+        await requested;
+        await strip.getByRole("button").waitFor({ state: "visible" });
+        // settled: the held retry is the subject; measure the mounted strip before its response arrives.
+        expect((await strip.boundingBox())!.height).toBe(height);
+        expect(await stripElement!.evaluate((element) => element.isConnected)).toBe(true);
+        expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
+        expect(await list.locator("[data-k2-part=Row]").allTextContents()).toEqual(names);
+        expect(await page.locator("[data-k2-part=Failed]").count()).toBe(0);
+        await release();
+        release = async () => {};
+        await strip.waitFor({ state: "detached" });
+        expect(reads).toBe(2);
+      } finally {
+        await release();
+        await page.unroute(path);
+      }
+    }
+  }, 40_000);
+}
+
 test("keys and domains keep the SSR result, including read failures, without a hydration GET", async () => {
   const reads: string[] = [];
   page.on("request", (request) => {

@@ -294,6 +294,52 @@ test("an unread device section stays unread without a hydration request or failu
   }
 });
 
+test("a failed device follow-up keeps its recovery actions, rows and retry strip mounted", async () => {
+  let reads = 0;
+  let release = async () => {};
+  let started = () => {};
+  const requested = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const { page, close } = await open(views[0]!, false, "more", (route, path) => {
+    if (path === "/manage/devices") {
+      reads += 1;
+      if (reads === 1) return route.fulfill({ status: 403, json: { code: "REAUTHENTICATE" } });
+      release = () => route.fulfill({ json: { items: [], nextCursor: null } });
+      started();
+      return;
+    }
+    return route.fulfill({ status: 404 });
+  });
+  try {
+    const row = page.locator('[data-k2-part="Row"]').first();
+    const retained = await row.elementHandle();
+    await page.getByRole("button", { name: t.more, exact: true }).click();
+    const strip = page.locator('[data-k2-part="Notice"][data-tone="bad"]').filter({ hasText: t.recent });
+    await strip.waitFor();
+    await strip.getByRole("button", { name: t.reauthenticate, exact: true }).waitFor();
+    expect(await page.getByRole("button", { name: t.tryAgain, exact: true }).count()).toBe(1);
+    const stripElement = await strip.elementHandle();
+    await settled(page);
+    const height = (await strip.boundingBox())!.height;
+    await strip.getByRole("button", { name: t.tryAgain, exact: true }).click();
+    await requested;
+    await strip.waitFor();
+    // settled: the held retry must retain its error strip and the previously loaded device.
+    expect((await strip.boundingBox())!.height).toBe(height);
+    expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
+    expect(await stripElement!.evaluate((element) => element.isConnected)).toBe(true);
+    await strip.getByRole("button", { name: t.reauthenticate, exact: true }).waitFor();
+    await release();
+    release = async () => {};
+    await strip.waitFor({ state: "detached" });
+    expect(reads).toBe(2);
+  } finally {
+    await release();
+    await close();
+  }
+});
+
 test("load more appends device placeholders after the retained devices", async () => {
   let release = async () => {};
   let started = () => {};

@@ -5,7 +5,7 @@ import { copyToClipboard } from "@k2b/stdlib/browser";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Bar, Button, Dialog, Failed, List, Loading, Menu, Notice, Row, Section, Text, useToast } from "@k2b/ui/v2";
-import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import StateWord from "../_area/StateWord";
 import { groupFingerprint, type KeyEntry, TokenDialog } from "./keys-dialogs";
 import { keysMessages } from "./keys-messages";
@@ -74,7 +74,6 @@ export default function Keys(props: KeysProps) {
   const [tokenPage, setTokenPage] = createSignal(1);
   const [tokenRevision, setTokenRevision] = createSignal(0);
   const [accountStatus, setAccountStatus] = createSignal(props.accountStatus);
-  const [keyRead, setKeyRead] = createSignal<"confirm" | "replace">("confirm");
   const [tokenRead, setTokenRead] = createSignal<"confirm" | "replace">("confirm");
   let tokenResultPage = props.tokens ? 1 : undefined;
 
@@ -85,8 +84,7 @@ export default function Keys(props: KeysProps) {
       data: props.initialKeys ? { items: props.initialKeys, lastRejectedStart: props.initialRejection } : null,
     },
     isSameSource: (a, b) => a.revision === b.revision,
-    load: async (_, { abortSignal, cause }): Promise<KeyList | null> => {
-      setKeyRead(cause.type === "refresh" ? "replace" : "confirm");
+    load: async (_, { abortSignal }): Promise<KeyList | null> => {
       const response = await keysApi[":appId"].keys.$get(
         { param: { appId: props.app.id }, query: { page: "1", perPage: "500" } },
         { init: { signal: abortSignal } },
@@ -113,6 +111,8 @@ export default function Keys(props: KeysProps) {
       return { items: body.items, total: body.total, hasNext: body.hasNext };
     },
   });
+  const keyReadFailed = createMemo<boolean>((failed) => Boolean(keys.error()) || (keys.refreshing() && failed), false);
+  const tokenReadFailed = createMemo<boolean>((failed) => Boolean(tokens.error()) || (tokens.refreshing() && failed), false);
   const refreshAfterToken = () => {
     setTokenRevision((value) => value + 1);
     keysState.setRevision((value) => value + 1);
@@ -301,8 +301,13 @@ export default function Keys(props: KeysProps) {
           </Notice>
         )}
       </Show>
-      <Show when={keys.error() || (keys.data() === null && !keys.refreshing())}>
+      <Show when={keys.data() === null && !keys.refreshing()}>
         <Failed text={t().loadFailed} onRetry={() => void keys.refresh()} />
+      </Show>
+      <Show when={keys.data() !== null && keyReadFailed()}>
+        <Notice tone="bad" primary={{ label: t().retry, icon: "refresh", disabled: keys.refreshing(), onClick: () => void keys.refresh() }}>
+          {t().loadFailed}
+        </Notice>
       </Show>
       <Show when={keys.data() !== null || keys.refreshing()}>
         <Show when={active().length >= 2}>
@@ -321,10 +326,7 @@ export default function Keys(props: KeysProps) {
             </Show>
           }
         >
-          <Show
-            when={keyRead() === "confirm" || !keys.refreshing()}
-            fallback={<Loading rows={keys.data() === null ? 1 : current().length} lines={3} />}
-          >
+          <Show when={keys.data() !== null} fallback={<Loading rows={1} lines={3} />}>
             <List label={t().active}>
               <For each={current()}>{(key) => <KeyRow key={key} />}</For>
             </List>
@@ -337,11 +339,9 @@ export default function Keys(props: KeysProps) {
             onToggle={() => setShowRevoked((open) => !open)}
           />
           <Show when={showRevoked()}>
-            <Show when={keyRead() === "confirm" || !keys.refreshing()} fallback={<Loading rows={revoked().length} lines={3} />}>
-              <List label={t().revoked}>
-                <For each={revoked()}>{(key) => <KeyRow key={key} />}</For>
-              </List>
-            </Show>
+            <List label={t().revoked}>
+              <For each={revoked()}>{(key) => <KeyRow key={key} />}</For>
+            </List>
           </Show>
         </Show>
       </Show>
@@ -358,12 +358,23 @@ export default function Keys(props: KeysProps) {
           actions={[{ label: t().tokenCreate, icon: "plus", onClick: () => setTokenDialogOpen(true) }]}
         >
           <Show when={tokenProblem()}>{(problem) => <Notice tone="bad">{problem()}</Notice>}</Show>
-          <Show when={tokens.error()}>
+          <Show when={tokens.error() && tokens.data() === undefined}>
             <Failed text={t().tokensFailed} onRetry={() => void tokens.refresh()} />
+          </Show>
+          <Show when={tokens.data() !== undefined && tokenReadFailed()}>
+            <Notice
+              tone="bad"
+              primary={{ label: t().retry, icon: "refresh", disabled: tokens.refreshing(), onClick: () => void tokens.refresh() }}
+            >
+              {t().tokensFailed}
+            </Notice>
           </Show>
           <Show when={!tokens.error() || tokens.data() !== undefined}>
             <Show
-              when={(!tokens.loading() && (!tokens.refreshing() || tokenRead() === "confirm")) || tokens.data()?.items.length === 0}
+              when={
+                (!tokens.loading() && (!tokens.refreshing() || tokenRead() === "confirm" || tokenReadFailed())) ||
+                tokens.data()?.items.length === 0
+              }
               fallback={<Loading rows={tokens.data()?.items.length ?? 1} lines={2} />}
             >
               <Show when={(tokens.data()?.items.length ?? 0) > 0} fallback={<Text muted>{t().noTokens}</Text>}>

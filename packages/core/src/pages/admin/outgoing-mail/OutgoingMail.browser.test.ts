@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { measureV2Layout } from "@k2b/ui/v2/testing";
+import { measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors } from "../../../../../ui/test/browser";
 import { outgoingMailBrowserFixture } from "./OutgoingMail.browser-fixture";
@@ -59,6 +59,7 @@ test("the SSR send log makes no hydration GET and keeps its rows during confirma
     await button("Cancel mail").click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Cancel mail", exact: true }).click();
     await requested;
+    // settled: the held confirmation GET must keep the existing table geometry while it is pending.
     expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
     expect(await table.locator("tbody tr[data-loading]").count()).toBe(0);
     expect(await table.locator("tbody tr").count()).toBe(count);
@@ -111,7 +112,7 @@ for (const [kind, text, html] of [
       await button("Show content").click();
       await page.locator('[data-k2-part="Loading"]').waitFor();
       // The record metadata has no body-shape information: one block until the first read is known.
-      expect(await page.locator('[data-k2-part="Loading"] .k2-row').count()).toBe(1);
+      expect(await visibleCount(page.locator('[data-k2-part="Loading"] .k2-row'))).toBe(1);
     } finally {
       await release();
     }

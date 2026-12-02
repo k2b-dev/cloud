@@ -2,7 +2,7 @@ import { coreClient } from "@k2b/cloud/clients/core";
 import type { AiQuotaConfig } from "@k2b/cloud/shared";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { Check, Facts, Failed, Field, Input, Notice, Section, Text, useLocale } from "@k2b/ui/v2";
-import { createSignal, Show } from "solid-js";
+import { createMemo, createSignal, Show } from "solid-js";
 import { leavePage } from "../../../leave-page";
 import { aiAreaMessages } from "../../ai/messages";
 
@@ -44,6 +44,7 @@ export default function AiBackgroundBudget(props: {
     },
   });
   const state = snapshot.data;
+  const readFailed = createMemo<boolean>((failed) => Boolean(snapshot.error()) || (snapshot.refreshing() && failed), false);
   const loading = () => snapshot.loading() || snapshot.refreshing();
   const refresh = snapshot.refresh;
   const releaseMutation = mutation.create({
@@ -100,12 +101,14 @@ export default function AiBackgroundBudget(props: {
           { label: t().inspectBackgroundCosts, href: "/admin/ai?sec=usage&view=runs&kind=background&range=24h&sort=cost", forward: true },
         ]}
       >
-        <Show
-          when={loading() || (state() && !snapshot.error())}
-          fallback={<Failed text={t().brakeStateFailed} onRetry={() => void refresh()} />}
-        >
+        <Show when={state() && readFailed()}>
+          <Notice tone="bad" primary={{ label: t().refreshState, icon: "refresh", disabled: loading(), onClick: () => void refresh() }}>
+            {t().brakeStateFailed}
+          </Notice>
+        </Show>
+        <Show when={loading() || state()} fallback={<Failed text={t().brakeStateFailed} onRetry={() => void refresh()} />}>
           <Facts
-            loading={loading()}
+            loading={loading() && !(state() && readFailed())}
             items={[
               { label: t().brakeUsed, value: state() ? amount(state()!.used) : "" },
               { label: t().brakeReserved, value: state() ? amount(state()!.reserved) : "" },

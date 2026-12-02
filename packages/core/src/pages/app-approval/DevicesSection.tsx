@@ -32,9 +32,11 @@ export default function DevicesSection(props: {
   const toast = useToast();
   const install = useInstallApp(() => props.pairing?.appOrigin ?? "");
   const [readIntent, setReadIntent] = createSignal<"confirm" | "replace">("confirm");
+  const [readRequested, setReadRequested] = createSignal(props.initial != null);
   const devices = query.createInfinite<true, z.infer<typeof AppDevicesPageSchema>, string>({
     source: () => true,
-    initial: { source: true, pages: props.initial ? [props.initial] : [] },
+    enabled: readRequested,
+    initial: props.initial ? { source: true, pages: [props.initial] } : undefined,
     loadPage: async (_, { cursor, abortSignal }) =>
       parsed(
         await approvalApi.manage.devices.$get({ query: { after: cursor } }, approvalRequestOptions(abortSignal)),
@@ -49,7 +51,9 @@ export default function DevicesSection(props: {
   const activeDevices = createMemo(() => page()?.items.filter((device) => !device.revokedAt) ?? []);
   const busy = () => devices.loading() || devices.refreshing() || devices.loadingMore() || renameMutation.loading();
   const [actionError, setError] = createSignal<unknown>();
-  const error = () => actionError() ?? devices.error();
+  const readFailed = createMemo<boolean>((failed) => Boolean(devices.error()) || (devices.refreshing() && failed), false);
+  const readError = createMemo<unknown>((error) => devices.error() ?? (readFailed() ? error : undefined));
+  const error = () => actionError() ?? readError();
   const [editing, setEditing] = createSignal<string>();
   const [name, setName] = createSignal("");
   const [revoking, setRevoking] = createSignal<{ device: Pick<AppDeviceView, "id" | "name">; resume?: RevokeRequest }>();
@@ -118,6 +122,7 @@ export default function DevicesSection(props: {
   });
   const load = (more = false) => {
     setError(undefined);
+    setReadRequested(true);
     if (!more) setReadIntent("replace");
     return more ? devices.loadMore() : devices.refresh();
   };
@@ -160,7 +165,7 @@ export default function DevicesSection(props: {
         actions={
           props.availability === "configured"
             ? // pairing is its own page; the section leads there
-              devices.error()
+              devices.error() && !page()
               ? [
                   { label: t().pair, icon: "plus", disabled: !props.pairing, href: PAIR_PAGE },
                   { label: t().tryAgain, icon: "refresh", onClick: () => void load() },
@@ -180,7 +185,11 @@ export default function DevicesSection(props: {
         <Show when={props.availability !== "configured"}>
           <ApprovalNotice state={props.availability} admin={props.admin} settingsLink={props.admin} />
         </Show>
-        <ApprovalFeedback error={error()} />
+        <ApprovalFeedback
+          error={error()}
+          retry={page() && readFailed() && !actionError() ? () => void load() : undefined}
+          retrying={devices.refreshing()}
+        />
         <Show
           when={
             props.initial === null &&
@@ -195,7 +204,7 @@ export default function DevicesSection(props: {
         </Show>
         <Show
           when={
-            (!devices.loading() && (!devices.refreshing() || readIntent() === "confirm")) ||
+            (!devices.loading() && (!devices.refreshing() || readIntent() === "confirm" || readFailed())) ||
             (page() !== undefined && activeDevices().length === 0)
           }
           fallback={<Loading rows={page() ? activeDevices().length : 1} lines={2} />}
@@ -288,6 +297,7 @@ export default function DevicesSection(props: {
                 onClose={() => {
                   setRevoking(undefined);
                   setReadIntent("confirm");
+                  setReadRequested(true);
                   void devices.refresh();
                 }}
               />

@@ -116,7 +116,7 @@ test("changing an empty Linux inventory filter retains the empty state while its
       .click();
     await page.getByRole("option", { name: "Show all accounts" }).click();
     await requested;
-    expect(await empty.isVisible()).toBe(true);
+    await empty.waitFor({ state: "visible" });
     expect(await page.locator('[data-k2-part="Loading"]').count()).toBe(0);
     expect(await page.locator("table").count()).toBe(0);
   } finally {

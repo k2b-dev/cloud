@@ -106,7 +106,9 @@ test("an app Skill compares with its app version and goes back to it after one q
   await dialog.getByText("references/felder.md", { exact: true }).waitFor();
   expect(await dialog.getByText("SKILL.md", { exact: true }).isVisible()).toBe(true);
   await dialog.getByRole("button", { name: "Auf App-Version zurücksetzen" }).click();
-  const reset = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/ai-skills/sk0004/reset"));
+  const reset = page.waitForResponse(
+    (response) => response.request().method() === "POST" && response.url().endsWith("/ai-skills/sk0004/reset"),
+  );
   await page.getByRole("alertdialog").getByRole("button", { name: "Auf App-Version zurücksetzen", exact: true }).click();
   await reset;
   expect(sent("POST", "/api/admin/core/ai-skills/sk0004/reset")[0]?.body).toEqual({
@@ -169,6 +171,6 @@ test("a refused app Skill reset shows the server's reason", async () => {
   await dialog.getByRole("button", { name: "Auf App-Version zurücksetzen" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Auf App-Version zurücksetzen", exact: true }).click();
   await page.getByText("Synthetic fixture: the change was refused.", { exact: true }).waitFor();
-  expect(await dialog.isVisible()).toBe(true);
+  await dialog.waitFor({ state: "visible" });
   expect(errors).toEqual([]);
 });

@@ -3,7 +3,7 @@ import { dates } from "@k2b/stdlib";
 import { query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Chip, Dialog, Empty, Failed, List, Loading, Menu, type MenuEntry, Notice, Row } from "@k2b/ui/v2";
-import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import StateWord from "../_area/StateWord";
 import { failure, STALE } from "./domains-api";
 import { domainError, domainsMessages } from "./domains-messages";
@@ -33,7 +33,6 @@ export default function Domains(props: DomainsProps) {
   const [now, setNow] = createSignal(Date.now());
   const [clicked, setClicked] = createSignal<Record<string, number>>({});
   const [problem, setProblem] = createSignal<string | null>(null);
-  const [readIntent, setReadIntent] = createSignal<"confirm" | "replace">("confirm");
   /** Changes still to run when a promotion stopped halfway: the list is consistent, the request unfinished. */
   const [unfinished, setUnfinished] = createSignal<Array<{ host: string; redirectTo: string | null }> | null>(null);
   // Server time minus browser time: the 60 s window runs on the server's clock, the countdown on the browser's.
@@ -47,8 +46,7 @@ export default function Domains(props: DomainsProps) {
     source: () => ({ revision: domainsState.revision() }),
     initial: { source: { revision: domainsState.revision() }, data: props.initial },
     isSameSource: (a, b) => a.revision === b.revision,
-    load: async (_, { abortSignal, cause }): Promise<AppDomainEntry[] | null> => {
-      if (cause.type !== "refresh") setReadIntent("confirm");
+    load: async (_, { abortSignal }): Promise<AppDomainEntry[] | null> => {
       const response = await api[":appId"].domains.$get({ param: { appId: props.app.id } }, { init: { signal: abortSignal } });
       if (!response.ok) throw new Error(t().loadFailed);
       const date = Date.parse(response.headers.get("date") ?? "");
@@ -56,6 +54,7 @@ export default function Domains(props: DomainsProps) {
       return ((await response.json()) as { domains: AppDomainEntry[] }).domains;
     },
   });
+  const readFailed = createMemo<boolean>((failed) => Boolean(domains.error()) || (domains.refreshing() && failed), false);
   createEffect(
     on(
       () => domains.data(),
@@ -64,13 +63,9 @@ export default function Domains(props: DomainsProps) {
   );
   /** Reads the list again and keeps every action off until it is back, so no action starts from an old list. */
   const reconcile = async () => {
-    setReadIntent("confirm");
     await domains.refresh().catch(() => undefined);
   };
-  const retry = () => {
-    setReadIntent("replace");
-    return domains.refresh();
-  };
+  const retry = domains.refresh;
 
   /** Runs redirect changes in order; a refusal stops and stays visible, and a promotion stopped halfway can finish. */
   const change = async (host: string, steps: Array<{ host: string; redirectTo: string | null }>) => {
@@ -236,14 +231,16 @@ export default function Domains(props: DomainsProps) {
           </Notice>
         )}
       </Show>
-      <Show when={domains.error() || (domains.data() === null && !domains.refreshing())}>
+      <Show when={domains.data() === null && !domains.refreshing()}>
         <Failed text={t().loadFailed} onRetry={() => void retry()} />
       </Show>
+      <Show when={domains.data() !== null && readFailed()}>
+        <Notice tone="bad" primary={{ label: t().retry, icon: "refresh", disabled: domains.refreshing(), onClick: () => void retry() }}>
+          {t().loadFailed}
+        </Notice>
+      </Show>
       <Show when={domains.data() !== null || domains.refreshing()}>
-        <Show
-          when={!domains.refreshing() || readIntent() === "confirm" || (ordered().length === 0 && domains.data() !== null)}
-          fallback={<Loading rows={domains.data() === null ? 1 : ordered().length} lines={3} />}
-        >
+        <Show when={domains.data() !== null} fallback={<Loading rows={1} lines={3} />}>
           <Show when={ordered().length > 0} fallback={<Empty icon="world" text={t().empty} />}>
             <List label={t().title}>
               <For each={ordered()}>{(domain) => <DomainRow domain={domain} />}</For>

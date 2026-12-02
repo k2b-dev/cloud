@@ -779,6 +779,57 @@ test("budgets lead with the cost of 30 days, and the switch in the head turns ev
   expect((await write).postDataJSON()).toEqual(expect.objectContaining({ enabled: false, revision: 4 }));
 });
 
+for (const state of ["normal", "brake-unavailable"]) {
+  test(`the brake retries a failed read without losing ${state === "normal" ? "its retained facts and strip" : "its loading facts shape"}`, async () => {
+    let reads = 0;
+    let release = async () => {};
+    let started = () => {};
+    const requested = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    await page.route("**/api/admin/core/ai-quotas/background", (route) => {
+      reads += 1;
+      if (reads === 1) return json(route, { message: "unavailable" }, 503);
+      release = () => json(route, { used: 12.4, reserved: 0, unknown: 0, stoppedAt: null });
+      started();
+    });
+    try {
+      await goto(`sec=budgets&rule=brake&state=${state}`);
+      const section = main()
+        .locator('[data-k2-part="Section"]')
+        .filter({ has: page.getByText("Last 24 hours", { exact: true }) });
+      const facts = section.locator('[data-k2-part="Facts"]');
+      const text = state === "normal" ? await facts.innerText() : undefined;
+      if (state === "normal") await section.getByRole("button", { name: "Refresh", exact: true }).click();
+      else await section.locator('[data-k2-part="Failed"]').getByRole("button").click();
+      const error = section.locator(state === "normal" ? '[data-k2-part="Notice"]' : '[data-k2-part="Failed"]');
+      await error.waitFor();
+      const retained = await error.elementHandle();
+      await settled(page);
+      const height = (await error.boundingBox())!.height;
+      await error.getByRole("button").click();
+      await requested;
+      if (state === "normal") {
+        await error.waitFor();
+        // settled: hold the recovery response to measure the retained strip during Retry.
+        expect((await error.boundingBox())!.height).toBe(height);
+        expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
+        expect(await facts.innerText()).toBe(text);
+      } else {
+        await section.locator('[data-k2-part="Facts"][aria-busy="true"]').waitFor();
+        expect(await facts.locator("dt").count()).toBe(3);
+      }
+      await release();
+      release = async () => {};
+      await section.locator('[data-k2-part="Facts"]:not([aria-busy])').waitFor();
+      expect(reads).toBe(2);
+    } finally {
+      await release();
+      await page.unroute("**/api/admin/core/ai-quotas/background");
+    }
+  });
+}
+
 test("the brake keeps SSR success and failure until requested, then loads in its three Facts rows", async () => {
   for (const width of [1440, 390])
     for (const state of ["normal", "brake-unavailable"]) {

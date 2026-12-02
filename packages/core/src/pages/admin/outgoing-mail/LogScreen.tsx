@@ -118,7 +118,8 @@ export default function LogScreen(props: LogScreenProps) {
   const page = () => ({ ...props.page, ...pages.pages().at(-1), items: pages.pages().flatMap((page) => page.items) });
   const loading = () => pages.loading() || pages.refreshing();
   const loadingMore = pages.loadingMore;
-  const failed = () => pages.error()?.message ?? null;
+  const readFailed = createMemo<boolean>((failed) => Boolean(pages.error()) || (pages.refreshing() && failed), false);
+  const failed = createMemo<string | null>((message) => pages.error()?.message ?? (readFailed() ? message : null), null);
   const change = setState;
   const load = (quiet = false) => {
     setReadIntent(quiet ? "confirm" : "replace");
@@ -239,7 +240,11 @@ export default function LogScreen(props: LogScreenProps) {
         >
           <Show when={failed()}>
             {(message) => (
-              <Notice tone="bad" title={t().logFailed} primary={{ label: t().retry, icon: "refresh", onClick: () => void load() }}>
+              <Notice
+                tone="bad"
+                title={t().logFailed}
+                primary={{ label: t().retry, icon: "refresh", disabled: loading(), onClick: () => void load() }}
+              >
                 {message()}
               </Notice>
             )}
@@ -248,7 +253,7 @@ export default function LogScreen(props: LogScreenProps) {
             label={t().sendLog}
             rows={page().items}
             loading={
-              loading() && (readIntent() === "replace" || pages.pages()[0]?.source !== state()) && page().items.length
+              loading() && ((readIntent() === "replace" && !readFailed()) || pages.pages()[0]?.source !== state()) && page().items.length
                 ? { rows: page().items.length, lines: 1 }
                 : false
             }
