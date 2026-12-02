@@ -90,10 +90,15 @@ for (const width of [1440, 390])
             });
             expect(rhythm).toEqual({ height: 43, above: "16px", below: "6px" });
           }
+          // Each case starts without a hash, so the previous case's fragment cannot stand in for this one's. Playwright's
+          // page.url() follows navigation events and can trail a same-document jump, so read the document's own hash once
+          // it has become this case's (seen on CI: "#people" still reported after Enter on "Show workshops").
+          await page.evaluate(() => history.replaceState(null, "", location.pathname + location.search));
           await page.keyboard.press("Tab");
           expect(await action.evaluate((element) => element === document.activeElement)).toBe(true);
           await page.keyboard.press("Enter");
-          expect(new URL(page.url()).hash).toBe(hash);
+          await page.waitForFunction((expected) => location.hash === expected, hash);
+          expect(await page.evaluate(() => location.hash)).toBe(hash);
         }
       } finally {
         await page.close();
