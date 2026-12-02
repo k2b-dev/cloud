@@ -190,6 +190,50 @@ in its words. Its footer `Bar` saves with a default button.
 - On the phone the form is the page; `back` leads to the list.
 - States: `errors`, `saving`.
 
+## row-box.tsx: an editor for rows of several fields
+
+![positions of an offer at 1440 px](../images/row-box-1440.png)
+![positions of an offer at 390 px](../images/row-box-390.png)
+
+The positions of an offer in one `Section`, the totals beside them. Each row
+is one box in field height: quiet vertical lines part the fields inside it,
+space (8 px, floors 12 px) parts the rows, never a line. Many `Input`s in a
+grid read as a grid (4 rows of 7 fields are 28 boxes); this reads as rows.
+
+- **Port recipe, k2b-ui gap (#5197):** v2 has no such part; it comes beside
+  `ListEditor` (#5059 item 16) with this contract. The drawing stands in a
+  `Canvas`, the controls in its cells are the real `Input` and `Select`.
+  `pattern` is the approved CSS on v2 tokens alone (a mockup copies it and
+  marks the editor `data-v2="RowBox"`); `arrangement` is this editor's
+  columns and the frameless controls.
+- **When:** two or more fields per row, several alike rows that people add,
+  move and remove (positions, bank accounts, identifiers). **When not:** one
+  field per row beside fixed text (one field in the row), fields below each
+  other in a form (`Field`), data to read (`Table`).
+- **A state stands on its cell, never on the box or row:** `data-src="ai"`
+  (AI tint), `data-need` (warning tint and edge), `data-invalid` (red edge,
+  the sentence in `.zk-msg` under the box), `data-locked` (grey, no chevron),
+  focus (2 px blue inside the cell). States with an edge say why in words or
+  with a placeholder; the control carries `aria-invalid` and names its
+  sentence (gap: `Input` takes both only from its `Field`).
+- **Corners:** a cell at a corner of the box carries the box's inner radius
+  (`--zk-r`, the radius minus its line) there, in every arrangement, or the
+  box cuts the cell's edge.
+- **Long text is never cut:** the first cell grows with it, the others stay
+  on its first line. `data-floors` puts the text over the full width and the
+  other fields below with their labels (`data-l`): as the "long texts" view
+  and where the column is narrow.
+- **The editor follows its column, not the window** (container query): a
+  table from 641 px, two floors from 441 px, below that without grip and
+  without the derived net amount. On the phone a field is 44 px with 16 px
+  type and the row's menu stands in the box, top right.
+- **Keyboard:** Tab goes from cell to cell, then to the row's menu; Enter in
+  the last cell of the last row adds a row; Alt+Up and Alt+Down move the row
+  from any cell and keep the focus in it. Moving is spoken; the menu and the
+  grip do the same for the pointer.
+- `states`: long texts (floors), one row, empty, and `cells` (every state at
+  a first, middle and last cell).
+
 ## settings.tsx: settings with more than text
 
 ![settings at 1440 px](../images/settings-1440.png)

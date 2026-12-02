@@ -419,6 +419,23 @@ for (const [name, change, finding] of [
   }, 120_000);
 }
 
+const rowBox = readFileSync(join(kit, "../recipes/row-box.tsx"), "utf8").match(/const pattern = `([^`]*)`/)?.[1];
+const rowBoxScene = (style: string, box = "") => `<style>${rowBox}${style}</style>
+  <div class="zk" data-v2="RowBox" style="position:fixed;inset:100px 20px auto;grid-template-columns:1fr 80px 80px">
+    <div class="zk-row"><div class="zk-box" ${box}><div class="zk-c">Regal</div><div class="zk-c r" data-need>2</div><div class="zk-c r" data-invalid>14,50</div></div></div>
+    <div class="zk-row"><div class="zk-box"><div class="zk-c" data-src="ai">Bank</div><div class="zk-c r">1</div><div class="zk-c r">260,00</div></div></div>
+  </div>`;
+
+test("shoot accepts the row box and warns where a state, a line or a corner is wrong", async () => {
+  expect(rowBox).toContain(".zk-box");
+  expect(await shoot("rowbox", rowBoxScene(""))).not.toContain("row box:");
+  expect(await shoot("rowbox-state", rowBoxScene("", "data-invalid"))).toContain("row box: a state on the box or row");
+  expect(await shoot("rowbox-line", rowBoxScene(".zk-row { border-bottom: 1px solid red; }"))).toContain("row box: a line between rows");
+  expect(await shoot("rowbox-corner", rowBoxScene(".zk-box > .zk-c { border-radius: 0 !important; }"))).toContain(
+    "row box: a corner cell without the box's inner radius of 7 px",
+  );
+}, 120_000);
+
 test("shoot keeps an empty result empty during a later load", async () => {
   const empty = `<section data-v2="List" data-v2-load="later" data-v2-result="empty" style="position:fixed;inset:100px 20px auto">
     <p data-v2="Empty">Keine Einträge.</p>PLACEHOLDERS</section>`;

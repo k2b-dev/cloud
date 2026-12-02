@@ -101,6 +101,96 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
         await page.close();
       }
     }, 30_000);
+  for (const width of [1440, 1024, 390])
+    test(`a row box keeps its states on the cells and its corners whole at ${width} px`, async () => {
+      for (const state of [undefined, "long texts", "one row", "cells"]) {
+        const { page, errors } = await open(width, { name: "row-box.tsx", state });
+        try {
+          const found = await page.locator(".zk").evaluateAll((editors) => {
+            const problems: string[] = [];
+            const near = (a: number, b: number) => Math.abs(a - b) <= 1.1;
+            for (const editor of editors) {
+              const column = editor.getBoundingClientRect();
+              const rows = [...editor.querySelectorAll<HTMLElement>(".zk-row")];
+              rows.forEach((row, index) => {
+                const box = row.querySelector<HTMLElement>(".zk-box");
+                if (!box) return problems.push("a row without its box");
+                const at = box.getBoundingClientRect();
+                if (at.left < column.left - 0.5 || at.right > column.right + 0.5) problems.push(`row ${index} leaves its column`);
+                const line = getComputedStyle(row);
+                if (parseFloat(line.borderTopWidth) + parseFloat(line.borderBottomWidth) > 0) problems.push(`row ${index} draws a line`);
+                for (const mark of ["src", "need", "invalid", "locked", "focus"])
+                  if (box.hasAttribute(`data-${mark}`) || row.hasAttribute(`data-${mark}`)) problems.push(`row ${index} carries ${mark}`);
+                const next = rows[index + 1]?.getBoundingClientRect();
+                if (next && next.top - row.getBoundingClientRect().bottom < 7.5) problems.push(`row ${index} touches the next`);
+                for (const cell of box.querySelectorAll<HTMLElement>(".zk-c")) {
+                  const area = cell.getBoundingClientRect();
+                  if (area.width === 0) continue;
+                  const style = getComputedStyle(cell);
+                  const corner = (x: boolean, y: boolean, radius: string, name: string) => {
+                    if (x && y && parseFloat(radius) !== 7) problems.push(`${cell.textContent}: ${name} ${radius}`);
+                  };
+                  const [left, right] = [near(area.left, at.left + 1), near(area.right, at.right - 1)];
+                  const [top, bottom] = [near(area.top, at.top + 1), near(area.bottom, at.bottom - 1)];
+                  corner(left, top, style.borderTopLeftRadius, "top left");
+                  corner(right, top, style.borderTopRightRadius, "top right");
+                  corner(left, bottom, style.borderBottomLeftRadius, "bottom left");
+                  corner(right, bottom, style.borderBottomRightRadius, "bottom right");
+                  if (cell.scrollWidth > cell.clientWidth + 1) problems.push(`${cell.textContent} is cut`);
+                }
+              });
+            }
+            return problems;
+          });
+          expect([state, found]).toEqual([state, []]);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+          expect(errors).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }
+    }, 60_000);
+  test("a row box is written with the keyboard alone", async () => {
+    const { page, errors } = await open(1440, { name: "row-box.tsx" });
+    try {
+      const named = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+      const texts = () => page.locator(".zk textarea").evaluateAll((areas) => areas.map((area) => (area as HTMLTextAreaElement).value));
+      await page.getByRole("textbox", { name: "Beschreibung, Position 1", exact: true }).focus();
+      for (const next of ["Menge", "Einheit", "Preis"]) {
+        await page.keyboard.press("Tab");
+        expect(await named()).toBe(`${next}, Position 1`);
+      }
+      // Enter moves nowhere but in the last cell of the last row
+      await page.keyboard.press("Enter");
+      expect((await texts()).length).toBe(4);
+      // Alt moves the row from any cell and keeps the focus in it; a Select does not open
+      await page.getByRole("combobox", { name: "Einheit, Position 2", exact: true }).focus();
+      await page.keyboard.press("Alt+ArrowDown");
+      await settled(page);
+      expect(await named()).toBe("Einheit, Position 3");
+      expect((await texts())[2]).toBe("Sitzbank mit Klappe");
+      expect(await page.getByRole("listbox").count()).toBe(0);
+      expect(await page.getByRole("status").filter({ hasText: "Position 3 von 4" }).count()).toBe(1);
+      await page.keyboard.press("Alt+ArrowUp");
+      await settled(page);
+      expect((await texts())[1]).toBe("Sitzbank mit Klappe");
+      await page.getByRole("textbox", { name: "Preis, Position 4", exact: true }).focus();
+      await page.keyboard.press("Enter");
+      await settled(page);
+      expect((await texts()).length).toBe(5);
+      expect(await named()).toBe("Beschreibung, Position 5");
+      // the error is named at its control
+      const price = page.getByRole("textbox", { name: "Preis, Position 4", exact: true });
+      expect(await price.getAttribute("aria-invalid")).toBe("true");
+      await price.fill("58,00");
+      await settled(page);
+      expect(await price.getAttribute("aria-invalid")).toBe(null);
+      expect(await page.locator(".zk-msg").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
   for (const width of [1440, 390])
     test(`conversation has one head and a full-width composer at ${width} px`, async () => {
       const { page, errors } = await open(width, { name: "conversations.tsx" });
