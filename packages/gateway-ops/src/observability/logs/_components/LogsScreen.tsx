@@ -109,8 +109,9 @@ export default function LogsScreen(props: LogsScreenProps) {
   const live = () => !liveOff() && endsNow(state()) && page() === 1;
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
 
+  // The grouping arranges the rows of the page; it asks for no other rows, so it is no part of the source.
   const sourceFor = (next: LogsState, nextPage: number) => {
-    const params = query().serialize(next);
+    const params = query().serialize({ ...next, group: undefined });
     params.set("per_page", String(LOGS_PER_PAGE));
     if (nextPage > 1) params.set("page", String(nextPage));
     return params.toString();

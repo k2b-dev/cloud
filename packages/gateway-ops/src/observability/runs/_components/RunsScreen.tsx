@@ -668,7 +668,7 @@ export default function RunsScreen(props: RunsScreenProps) {
           </div>
           {/* Another source uses blank cells in this same port; quiet refreshes keep the mounted rows. */}
           <Show
-            when={snapshot.data()?.list && (sameSource() || loading())}
+            when={snapshot.data()?.list && (sameSource() || (loading() && (rows().length > 0 || !failed())))}
             fallback={
               <Show when={loading()} fallback={<Failed text={t().runsUnavailable} onRetry={() => void load(state())} />}>
                 <Loading />
@@ -958,7 +958,8 @@ export default function RunsScreen(props: RunsScreenProps) {
           </Notice>
         </Show>
         <Show
-          when={data() !== null && (sameSource() || (loading() && (data()?.minutes.length ?? 0) > 0))}
+          // an empty result stays empty while another is read; a failed source's retry claims no result
+          when={data() !== null && (sameSource() || (loading() && ((data()?.minutes.length ?? 0) > 0 || !failed())))}
           fallback={
             <Show
               when={loading() && data() !== null}

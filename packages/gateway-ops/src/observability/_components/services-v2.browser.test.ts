@@ -294,6 +294,44 @@ describe("the service pages of Observability on v2", () => {
     }
   }, 60_000);
 
+  test("a run that is accepted after its row left the page starts no outcome read and says nothing", async () => {
+    let reads = 0;
+    const { context, tab, errors } = await open(desktop, "sync", "/admin/observability/nats/sync", {
+      api: (route) => {
+        if (route.request().method() !== "POST") {
+          reads++;
+          return route.fulfill({ json: { completed: true, error: null } });
+        }
+        return route.fulfill({ status: 404, json: { message: "answered by the page" } });
+      },
+    });
+    try {
+      // a transport that answers although its caller left: only then the follow-up itself has to stop
+      await tab.evaluate(() => {
+        const network = window.fetch;
+        Object.assign(window, { answerRun: () => undefined });
+        window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+          const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+          if (method !== "POST") return network(input, init);
+          return new Promise<Response>((resolve) =>
+            Object.assign(window, { answerRun: () => resolve(Response.json({ runId: "late-run" })) }),
+          );
+        }) as typeof fetch;
+      });
+      await tab.getByRole("button", { name: "Jetzt ausführen" }).first().click();
+      await tab.getByRole("alertdialog").getByRole("button", { name: "Jetzt ausführen" }).click();
+      await tab.locator('[aria-busy="true"]').first().waitFor();
+      await tab.evaluate(() => window.dispatchEvent(new Event("harness-leave")));
+      await tab.evaluate(() => Reflect.get(window, "answerRun")());
+      await settled(tab);
+      expect(reads).toBe(0);
+      expect(await tab.locator(".k2-toast").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("diagnostics access keeps pasted content, saves from the head and forgets the secret afterwards", async () => {
     const puts: { url: string; body: unknown }[] = [];
     for (const view of [desktop, phone]) {

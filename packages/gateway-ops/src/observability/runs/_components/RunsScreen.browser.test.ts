@@ -101,7 +101,7 @@ type View = { width: number; height: number; touch: boolean };
 const desktop: View = { width: 1440, height: 900, touch: false };
 
 /** How the list API answers one call: `delay` holds the answer back, `status` fails it. */
-type Answer = { delay?: number; status?: number; until?: Promise<void> };
+type Answer = { delay?: number; status?: number; until?: Promise<void>; empty?: boolean };
 
 const open = async (view: View, address: string, options: { locale?: string; state?: string; answer?: (call: number) => Answer } = {}) => {
   const context: BrowserContext = await browser.newContext({
@@ -132,6 +132,10 @@ const open = async (view: View, address: string, options: { locale?: string; sta
       if (how.until) await how.until;
       if (how.delay) await new Promise((done) => setTimeout(done, how.delay));
       if (how.status) return route.fulfill({ status: how.status, json: { message: "Unavailable" } });
+      if (how.empty) {
+        const { minutes: _, ...rest } = fixtureMinutes(1);
+        return route.fulfill({ json: { minutes: { ...rest, minutes: [], count: 0 } } });
+      }
       const answer = answerList(url, options.state);
       return route.fulfill({ status: answer.status, json: answer.json });
     }
@@ -200,6 +204,35 @@ describe("the runs list on v2", () => {
       } finally {
         await context.close();
       }
+    }
+  }, 60_000);
+
+  test("an empty result of the minutes stays empty while another is read", async () => {
+    const held = Promise.withResolvers<void>();
+    const { context, tab, errors } = await open(desktop, "/admin/observability/runs?tab=minutes", {
+      answer: (call) => (call === 1 ? { empty: true } : { until: held.promise }),
+    });
+    try {
+      const search = tab.getByRole("searchbox", { name: "Search runs" });
+      await search.fill("nothing");
+      await search.press("Enter");
+      const empty = tab.getByText("No runs match these filters.");
+      await empty.waitFor();
+      const mounted = await empty.elementHandle();
+      await search.fill("another");
+      const requested = tab.waitForRequest((request) => new URL(request.url()).search.includes("another"));
+      await search.press("Enter");
+      await requested;
+      await settled(tab);
+      expect(await visibleCount(empty)).toBe(1);
+      expect(await visibleCount(tab.locator('[data-k2-part="Loading"], tr[data-loading]'))).toBe(0);
+      expect(await mounted!.evaluate((element) => element.isConnected)).toBe(true);
+      held.resolve();
+      await empty.waitFor({ state: "detached" });
+      expect(errors).toEqual([]);
+    } finally {
+      held.resolve();
+      await context.close();
     }
   }, 60_000);
 

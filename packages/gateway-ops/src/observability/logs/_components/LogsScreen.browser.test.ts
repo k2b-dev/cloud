@@ -589,6 +589,32 @@ describe("the log list on v2", () => {
     }
   }, 60_000);
 
+  test("a group change is no other result: a live refresh that fails after it keeps the rows and the next one catches up", async () => {
+    const { context, tab, errors, calls } = await open(desktop, "/admin/observability/logs?time=last-15m", {
+      answer: (call) => (call === 1 ? { status: 503 } : {}),
+    });
+    try {
+      const row = tab.getByRole("row", { name: /Upstream mail: Zeitüberschreitung nach 30 s/ });
+      await tab.getByRole("button", { name: "No groups" }).click();
+      await tab.getByRole("menuitemradio", { name: "minute" }).click();
+      await tab.waitForURL(/group=minute/);
+      expect(calls).toEqual([]);
+      await tab.waitForFunction(() => window.document.body.innerText.includes("the log store does not answer"), undefined, {
+        timeout: 12_000,
+      });
+      expect(await row.isVisible()).toBe(true);
+      expect(await tab.locator('[data-k2-part="Failed"]').count()).toBe(0);
+      const next = await tab.waitForRequest(listRequest, { timeout: 20_000 });
+      expect(new URL(next.url()).searchParams.has("group")).toBe(false);
+      await tab.waitForFunction(() => !window.document.body.innerText.includes("the log store does not answer"));
+      expect(await row.isVisible()).toBe(true);
+      expect(calls).toHaveLength(2);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("a filter writes the address, loads the list, and a reload shows the same entries", async () => {
     const { context, tab, errors, calls } = await open(desktop, "/admin/observability/logs?time=last-15m");
     try {

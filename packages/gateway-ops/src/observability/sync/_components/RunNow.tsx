@@ -1,7 +1,7 @@
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Button, Chip, confirm, Inline, useToast } from "@k2b/ui/v2";
-import { createSignal, Show } from "solid-js";
+import { createSignal, onCleanup, Show } from "solid-js";
 import { z } from "zod";
 import { gatewayOpsMessages } from "../../../messages";
 import { syncApiClient } from "../client";
@@ -34,6 +34,7 @@ export default function RunNow(props: Props) {
       );
       if (!response.ok) throw new Error(o().checkFailed);
       const result = outcomeSchema.parse(await response.json());
+      if (abortSignal.aborted) return;
       setOutcome(result);
       if (result.error) toast(result.error, { status: "bad" });
     },
@@ -49,6 +50,7 @@ export default function RunNow(props: Props) {
         throw new Error(body.success ? body.data.message : t().syncRunNowFailed);
       }
       const result = acceptedSchema.parse(await response.json());
+      if (abortSignal.aborted) return;
       setRequestId(null);
       setRunId(result.runId);
       setOutcome({ completed: false, error: null });
@@ -57,8 +59,15 @@ export default function RunNow(props: Props) {
       await check.mutate(result.runId);
     },
   });
+  // A row that leaves the page ends its calls; nothing they find out later starts a read or says anything.
+  let left = false;
+  onCleanup(() => {
+    left = true;
+    start.abort();
+    check.abort();
+  });
   const run = async () => {
-    if (!(await confirm({ title: t().runNow, description: o().confirmRun, confirm: t().runNow }))) return;
+    if (!(await confirm({ title: t().runNow, description: o().confirmRun, confirm: t().runNow })) || left) return;
     const intentId = requestId() ?? crypto.randomUUID();
     setRequestId(intentId);
     return start.mutate(intentId);

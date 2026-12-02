@@ -2,12 +2,12 @@ import { coreClient } from "@k2b/cloud/clients/core";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Band, Check, Notice, Text } from "@k2b/ui/v2";
-import { createSignal, Show } from "solid-js";
+import { createSignal, onCleanup, Show } from "solid-js";
 import { browserMessages } from "./messages";
 
 /**
  * "Collect Web Vitals": the switch writes the core setting, then reads it back; the state shows only what the server
- * confirmed. A failed or unclear save says so with a retry.
+ * confirmed. A failed or unclear save says so with a retry. Leaving the page aborts a save that still runs.
  */
 export default function CollectionSwitch(props: { enabled: boolean | null }) {
   const locale = useLocale();
@@ -20,6 +20,7 @@ export default function CollectionSwitch(props: { enabled: boolean | null }) {
         { init: { signal: abortSignal } },
       );
       if (!response.ok) throw new Error("save");
+      if (abortSignal.aborted) return;
       const confirmed = await coreClient.admin.core.settings["web-vitals"].$get({}, { init: { signal: abortSignal } });
       if (!confirmed.ok) throw new Error("read");
       const state = await confirmed.json();
@@ -28,6 +29,7 @@ export default function CollectionSwitch(props: { enabled: boolean | null }) {
     },
     onError: () => setEnabled(null),
   });
+  onCleanup(() => save.abort());
   return (
     <>
       <Band>
