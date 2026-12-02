@@ -132,7 +132,7 @@ for (const width of [1440, 390])
       await page.getByRole("button", { name: "Empty state", exact: true }).click();
       await page.getByRole("button", { name: "No invoice", exact: true }).click();
       const state = page.locator('[data-k2-part="Empty"]');
-      const clear = state.getByRole("button");
+      const clear = state.getByRole("button", { name: "Clear selection", exact: true });
       await clear.waitFor();
       await settled(page);
       const place = () =>

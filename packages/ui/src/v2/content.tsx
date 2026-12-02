@@ -23,7 +23,6 @@ import {
 import { Dynamic, isServer } from "solid-js/web";
 import { renderSafeMarkdown } from "../content/MarkdownView";
 import { useLocale } from "../intl/locale";
-import { useUiMessages } from "../intl/messages";
 import { announce } from "./announce";
 import { useBehaviorMessages } from "./behavior/messages";
 import { useGrip } from "./behavior/resize";
@@ -1077,7 +1076,6 @@ export const Table = <T,>(props: TableProps<T>) => {
     onCleanup(() => observer.disconnect());
   };
   const t = useTreeMessages();
-  const ui = useUiMessages();
   const said = useBehaviorMessages();
   const grid = () => selection() !== undefined || props.sticky === true;
   // A touch on the head gives its column grips a target of a fingertip until a touch or a click lands elsewhere; a tap
@@ -2328,7 +2326,7 @@ export const Table = <T,>(props: TableProps<T>) => {
   const clearing = (state: EmptyProps): Pick<EmptyProps, "action" | "secondary"> => {
     const select = selection();
     if (!select || select.selected.length === 0) return {};
-    const clear = { label: ui().clearSelection, onClick: () => select.onChange([]) };
+    const clear = { label: t().clearSelection, onClick: () => select.onChange([]) };
     return state.action ? { secondary: clear } : { action: clear };
   };
   return (
