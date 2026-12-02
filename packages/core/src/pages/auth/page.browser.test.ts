@@ -314,15 +314,15 @@ describe("sign-in page in a browser", () => {
       const tab = await open(view, "?method=guest&credential=legacy", { locale: "de", theme });
       try {
         const hint = tab.getByText(authMessages.resolve(["de"]).t.selfRegistrationHint, { exact: true });
-        expect(await hint.textContent()).toContain("E‑Mail‑Adresse");
+        expect(await hint.textContent()).toContain("E-\u2060Mail-\u2060Adresse");
         await settled(tab);
         expect(
           await hint.evaluate((element) => {
             const text = element.firstChild!;
-            const index = text.textContent!.indexOf("E‑Mail‑Adresse");
+            const index = text.textContent!.indexOf("E-\u2060Mail-\u2060Adresse");
             const range = document.createRange();
             range.setStart(text, index);
-            range.setEnd(text, index + "E‑Mail‑Adresse".length);
+            range.setEnd(text, index + "E-\u2060Mail-\u2060Adresse".length);
             return range.getClientRects().length;
           }),
         ).toBe(1);

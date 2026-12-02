@@ -295,7 +295,7 @@ const measure = async (name: Name, width: number, locale: Locale, theme: "light"
           const lede = document.querySelector(".cv-lede");
           const text = lede?.firstChild;
           if (!text || text.nodeType !== Node.TEXT_NODE) return [];
-          return [...(text.textContent ?? "").matchAll(/E[‑-]Mail[‑-]Adresse/g)].map((match) => {
+          return [...(text.textContent ?? "").matchAll(/E-\u2060?Mail-\u2060?Adresse/g)].map((match) => {
             const range = document.createRange();
             range.setStart(text, match.index);
             range.setEnd(text, match.index + match[0].length);
@@ -376,7 +376,7 @@ describe("Core visitor pages on v2", () => {
   ] as const)
     test(`reception follow-up: reset request ${theme} at ${width}`, async () => {
       const page = await measure("reset-request", width, "de", theme, `reset-request-${theme}-${width}`);
-      expect(page.emailWords).toEqual([{ word: "E‑Mail‑Adresse", lines: 1 }]);
+      expect(page.emailWords).toEqual([{ word: "E-\u2060Mail-\u2060Adresse", lines: 1 }]);
     }, 30_000);
 
   for (const name of Object.keys(pages) as Name[])

@@ -23,7 +23,7 @@ test("German visitor prose keeps E-Mail-Adresse together while form labels keep 
     t.organizationEmailDescription,
     t.resetRequestDescription,
   ]) {
-    expect(sentence).toContain("E‑Mail‑Adresse");
+    expect(sentence).toContain("E-\u2060Mail-\u2060Adresse");
     expect(sentence).not.toContain("E-Mail-Adresse");
   }
   expect(t.emailAddress).toBe("E-Mail-Adresse");
