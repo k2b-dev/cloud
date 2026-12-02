@@ -379,9 +379,12 @@ export type RowLines = readonly [JSX.Element] | readonly [JSX.Element, JSX.Eleme
 export type RowProps = {
   /**
    * One to three lines; the role follows the position: one line 40 px, two lines 52 px (the second quiet, 12 px),
-   * three lines 72 px (the second a row, the third quiet). A row of three lines cuts each line with "…".
+   * three lines 72 px (the second a row, the third quiet). One- and two-line rows allow two title lines, then "…".
+   * A row of three lines cuts each line with "…", including its one-line title, to keep its fixed shape.
    */
   lines: RowLines;
+  /** Full title hint for inline JSX. A string title supplies its own hint; its full text always names the row. */
+  titleText?: string;
   /** A quiet note after the title, such as a count or an address. */
   meta?: JSX.Element;
   /** The lead: a quiet symbol for what the row is … */
@@ -527,6 +530,10 @@ export const Row = (props: RowProps) => {
   const inList = useContext(ListContext);
   // Parts passed as JSX are made once and read from here: reading a prop again would make its JSX again.
   const text = createMemo(() => props.lines);
+  const titleHint = () => {
+    const first = text()[0];
+    return props.titleText ?? (typeof first === "string" ? first : undefined);
+  };
   const lines = () => text().length;
   // a task's tick is its lead: such a row is ticked off, not chosen
   const selection = () => (props.tick ? undefined : props.select);
@@ -635,6 +642,7 @@ export const Row = (props: RowProps) => {
               type="button"
               class="k2-row-open"
               aria-labelledby={title}
+              title={titleHint()}
               draggable={props.drag ? false : undefined}
               onClick={() => props.onOpen?.()}
             />
@@ -647,6 +655,7 @@ export const Row = (props: RowProps) => {
             draggable={props.drag ? false : undefined}
             href={props.href ?? ""}
             aria-labelledby={title}
+            title={titleHint()}
             onNavigate={props.onNavigate}
             onClick={() => props.onOpen?.()}
           />
@@ -742,7 +751,7 @@ export const Row = (props: RowProps) => {
         </Show>
       </span>
       <span class="k2-row-l1">
-        <span class="k2-row-title" id={title}>
+        <span class="k2-row-title" id={title} title={titleHint()}>
           {text()[0]}
         </span>
         <Show when={meta() !== undefined}>

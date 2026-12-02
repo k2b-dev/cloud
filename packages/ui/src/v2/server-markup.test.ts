@@ -27,6 +27,24 @@ const { Reactions } = await import("./reactions");
 const { checkReactionMessages } = await import("./reaction-messages");
 const { Demo: FieldOverflowDemo, MarkedLabel, longLabel } = await import("../../test/v2-field-overflow.demo");
 
+test("Row sends its full title and hint before hydration, including an explicit inline JSX hint", () => {
+  const name = "Replacement documents for the workshop and accounting team";
+  for (const inline of [false, true]) {
+    const markup = renderToString(() =>
+      createComponent(Row, {
+        lines: [inline ? createComponent(Text, { children: name }) : name],
+        titleText: inline ? name : undefined,
+        href: "/documents/one",
+      }),
+    );
+    expect(markup).toContain(`title="${name}"`);
+    const title = markup.match(/class="k2-row-title" id="([^"]+)"/)?.[1];
+    expect(title).toBeDefined();
+    expect(markup).toContain(`aria-labelledby="${title}"`);
+    expect(markup).toContain(name);
+  }
+});
+
 test("a real mutation result binds without a cast and renders loading on the server", async () => {
   const result = Promise.withResolvers<{ name: string }>();
   const save = mutation.create({

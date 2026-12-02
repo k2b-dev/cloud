@@ -203,7 +203,10 @@ then `--k2-t-meta`, 12px/16px), so a state in it is colour only. `Row`
 has 8 px padding above and below, a 20 px name line (`--k2-t-row`), and a
 52 px minimum for two lines (`--k2-h-row2`); its content and hairline can
 make it taller. The starter keeps a 56 px minimum on the phone and lets
-a single over-long word in a list wrap instead of cutting it; table names
+a single over-long word in a list wrap instead of cutting it. A `Row`
+title in a one- or two-line row takes at most two lines, then "…", with its full accessible name
+and hint (`titleText` for inline JSX); ordinary words stay whole. A three-line
+row keeps its fixed 72 px shape: its title stays on one line with "…". Table names
 keep word boundaries.
 
 A row chosen for pairing uses `Row select={{ selected, onChange }}`:

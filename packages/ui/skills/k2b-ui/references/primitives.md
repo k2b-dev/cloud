@@ -440,7 +440,11 @@ Parts read on their own are `Section`s. A `Row`:
 - `meta` (quiet note after the title, a count), `time` (top right). Title
   and `meta` share the first line in equal parts, and each takes only what
   it needs: a count or a number stays whole, a long note is cut with "…",
-  and the title breaks only when it is longer than its part.
+  and in one- and two-line rows the title wraps to at most two lines, then "…".
+  Three-line rows keep each line, including the title, on one line with "…"
+  to preserve their fixed 72 px shape. Wrapping titles keep whole words;
+  a token breaks only when it cannot fit a line. The full title names the
+  row and supplies its hint; pass `titleText` for an inline JSX title.
 - `marks` (chips, icons, avatars bottom right): use them with 3 lines; on a
   2-line row they add a third line. The third line shares its width with
   the marks, so keep it a preview text that may be cut, never an amount.

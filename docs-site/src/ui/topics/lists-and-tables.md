@@ -18,6 +18,8 @@ Open invoices with a status row: the lead says how many, the figures follow, the
 
 ## A list beside the open entry
 
+In one- and two-line Rows, the title wraps at word boundaries to at most two lines, then ends with “…”; only a token wider than the line breaks inside a word. A three-line Row keeps its fixed 72 px shape: each line, including the title, stays on one line and ends with “…” when too long. The full title remains its accessible name and hint. String titles supply the hint; for inline JSX, pass the same words as `titleText`. The compact Nav list keeps its one-line title.
+
 Sources of Pulse: two-line rows, the open one tinted, its detail beside the list. The open entry is in the address, so reload and back show the same. On the phone the detail leaves and an entry opens as its own page.
 
 <Example recipe="list-detail" height="560" default="Open" />

@@ -2596,11 +2596,17 @@
   align-items: baseline;
   column-gap: 8px;
 }
-/* in a row of one or two lines the title wraps (it is what the row is about); the quiet note after it is cut */
+/* The title keeps whole words, breaking a token only when it cannot fit a line. Its full text names the row and
+   supplies its hint; at most two lines show before the ellipsis. */
 .k2-ui .k2-row-title {
   font-weight: 400;
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
 }
 .k2-ui .k2-row-l1 > .k2-row-meta {
   font: var(--k2-t-meta);
@@ -2635,7 +2641,10 @@
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
-/* a row of three lines cuts each line with "…", its title too: the row keeps its 72 px */
+/* A row of three lines cuts each line with "…", its title too: the row keeps its 72 px shape. */
+.k2-ui .k2-row[data-lines="3"] > .k2-row-l1 > .k2-row-title {
+  display: block;
+}
 .k2-ui .k2-row[data-lines="3"] > .k2-row-l1 > .k2-row-title,
 .k2-ui .k2-row[data-lines="3"] > .k2-row-l2,
 .k2-ui .k2-row[data-lines="3"] > .k2-row-l3 {
