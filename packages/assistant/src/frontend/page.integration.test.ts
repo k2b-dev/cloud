@@ -12,7 +12,6 @@ import * as rail from "@k2b/cloud/services/rail-snapshot";
 import { Hono } from "hono";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
-import { aiConfigRequestScope } from "../../../cloud/src/ai/config-reads";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 
 // The statements one server load of Gustav's page costs, against a migrated database: the first view of an open chat
@@ -89,8 +88,6 @@ suite("Gustav's page on the server", () => {
 
   const request = (href: string) => {
     const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
-    // As `defineApp` mounts it: the page's GET reads the AI configuration once.
-    app.use("*", aiConfigRequestScope);
     app.use("*", async (c, next) => {
       c.set("actor", { kind: "user", user, sessionKind: "app" });
       c.set("accessSubject", { type: "user", userId: user.id });
@@ -128,11 +125,12 @@ suite("Gustav's page on the server", () => {
 });
 
 /**
- * Measured on the test VM (02.12.): 32 statements. 56 before a GET read the AI configuration once (`aiConfigRequestScope`,
- * mounted above as `defineApp` does), and 61 before the open chat was handed to its views instead of being read again per
- * view. None is read per chat. A new statement on this path shows here first.
+ * Measured on the test VM (27.11.): 56 statements (61 before the open chat was handed to its views instead of being read
+ * again per view), and none is read per chat. This app has no `defineApp` around it, so about 30 of them are
+ * `@k2b/cloud/ai` reading its configuration again per function. In the running app, where a GET reads it once (#4484),
+ * the same view costs 32 (measured 02.12. with the request scope mounted). A new statement on this path shows here first.
  */
-const STATEMENTS = 32;
+const STATEMENTS = 56;
 /**
  * The island's props for that view as the page writes them, measured with it (28.11.): 20,479 B in their comment
  * (`<!--ssr-props:…-->`, #4510). Before: 45,181 B as an escaped attribute, and 247,042 B while the sidebar carried a
