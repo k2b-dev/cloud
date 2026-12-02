@@ -243,7 +243,7 @@ export default function PublicInbox(props: { token: string; share: PublicShare; 
           }
         />
         <Show when={names.pages().length > 0 && namesFailed()}>
-          <Notice tone="bad" inset actions={[{ label: b().retry, disabled: names.refreshing(), onClick: retryNames }]}>
+          <Notice tone="bad" inset actions={[{ label: b().retry, icon: "refresh", onClick: retryNames }]}>
             {failedMessage()}
           </Notice>
         </Show>

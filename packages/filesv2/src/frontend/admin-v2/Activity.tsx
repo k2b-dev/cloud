@@ -356,7 +356,7 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
               </div>
             </Show>
             <Show when={labelsFailed()}>
-              <Notice tone="bad" inset actions={[{ label: a().retry, disabled: labelsLoading(), onClick: () => void labelRead.refresh() }]}>
+              <Notice tone="bad" inset actions={[{ label: a().retry, icon: "refresh", onClick: () => void labelRead.refresh() }]}>
                 {a().basesFailed}
               </Notice>
             </Show>

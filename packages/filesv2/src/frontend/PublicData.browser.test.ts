@@ -432,9 +432,13 @@ test.each([1440, 390])(
       const rowsHeight = (await names.boundingBox())!.height;
       await shot(page, "inbox-names-failure", width);
       const retried = page.waitForRequest("**/share/filesv2/inbox/test-token/api?*");
-      await notice.getByRole("button", { name: "Try again" }).click();
+      const retry = notice.getByRole("button", { name: "Try again" });
+      await retry.focus();
+      await retry.press("Enter");
       await retried;
       await settled(page);
+      expect(await retry.isEnabled()).toBe(true);
+      expect(await retry.evaluate((node) => node === document.activeElement)).toBe(true);
       expect(await strip!.evaluate((node) => node.isConnected)).toBe(true);
       expect(await receipt!.evaluate((node) => node.isConnected)).toBe(true);
       expect(Math.abs((await notice.boundingBox())!.height - height)).toBeLessThanOrEqual(1);

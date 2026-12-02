@@ -131,9 +131,14 @@ test.each([1440, 390])(
       });
       for (const read of [0, 1]) {
         const requested = page.waitForRequest("**/api/filesv2/admin/activity/bases*");
-        await notice.getByRole("button", { name: "Erneut versuchen" }).click();
+        const answered = page.waitForResponse("**/api/filesv2/admin/activity/bases*");
+        const retry = notice.getByRole("button", { name: "Erneut versuchen" });
+        await retry.focus();
+        await retry.press("Enter");
         await requested;
         await settled(page);
+        expect(await retry.isEnabled()).toBe(true);
+        expect(await retry.evaluate((node) => node === document.activeElement)).toBe(true);
         expect(await strip!.evaluate((node) => node.isConnected)).toBe(true);
         expect(await original!.evaluate((node) => node.isConnected)).toBe(true);
         expect(await rows.textContent()).toContain("Ansicht Front Eiche.jpg");
@@ -142,9 +147,9 @@ test.each([1440, 390])(
         expect(Math.abs((await rows.boundingBox())!.height - rowsHeight)).toBeLessThanOrEqual(1);
         await shot(page, "activity-labels-retry", width);
         gates[read]!.release();
+        await (await answered).finished();
+        await settled(page);
         if (read === 0) {
-          await notice.getByRole("button", { name: "Erneut versuchen" }).waitFor({ state: "visible" });
-          await page.waitForFunction(() => !document.querySelector('[data-k2-part="Notice"] button')?.hasAttribute("disabled"));
           await shot(page, "activity-labels-failure", width);
         }
       }
@@ -206,9 +211,13 @@ test.each([1440, 390])(
       expect(await dialog.locator('[data-k2-part="Failed"]').count()).toBe(0);
       await shot(page, "versions-refresh-failure", width);
       const requested = page.waitForRequest("**/api/filesv2/admin/versions*");
-      await notice.getByRole("button", { name: "Erneut versuchen" }).click();
+      const retry = notice.getByRole("button", { name: "Erneut versuchen" });
+      await retry.focus();
+      await retry.press("Enter");
       await requested;
       await settled(page);
+      expect(await retry.isEnabled()).toBe(true);
+      expect(await retry.evaluate((node) => node === document.activeElement)).toBe(true);
       expect(await strip!.evaluate((node) => node.isConnected)).toBe(true);
       expect(await row!.evaluate((node) => node.isConnected)).toBe(true);
       expect(await dialog.locator('[data-k2-part="Loading"]').count()).toBe(0);
