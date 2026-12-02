@@ -966,6 +966,10 @@ test("the person picker is a single choice: moving or extending the highlight ad
   await search.waitFor({ state: "hidden" });
   const added = highlighted.includes("Adam Berg") ? "Adam Berg" : "Ada Renz";
   await main().getByText(added, { exact: true }).first().waitFor();
-  expect(await main().getByText(added === "Ada Renz" ? "Adam Berg" : "Ada Renz", { exact: true }).count()).toBe(0);
+  expect(
+    await main()
+      .getByText(added === "Ada Renz" ? "Adam Berg" : "Ada Renz", { exact: true })
+      .count(),
+  ).toBe(0);
   expect(errors).toEqual([]);
 });
