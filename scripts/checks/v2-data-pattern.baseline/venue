@@ -1,0 +1,10 @@
+# v2 screens with hand-made busy signals beside raw transports, or queries without server data (#5101): <file> | <count>.
+# Every package has its own list. The lists only shrink and must be gone to close #5080.
+# The rule never raises counts or adds entries.
+# `bun scripts/check.ts v2-data-pattern --fix` lowers or removes entries whose findings are gone.
+packages/venue/src/frontend/_components/venue-workspace/public-page-editor.tsx | 3
+packages/venue/src/frontend/public/[slug]/feedback/GuestFeedback.port.island.tsx | 1
+packages/venue/src/frontend/screens/LinkDialogs.tsx | 1
+packages/venue/src/frontend/screens/SignupDialog.tsx | 1
+packages/venue/src/frontend/screens/VenueOverviewScreen.tsx | 2
+packages/venue/src/frontend/screens/VenueSettingsScreen.tsx | 3

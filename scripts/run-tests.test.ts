@@ -586,6 +586,7 @@ test("a package's test parts run every file: the rest part excludes exactly what
     ["packages/cloud", "@k2b/cloud"],
     ["packages/mail", "@k2b/cloud-app-mail"],
     ["packages/notebooks", "@k2b/cloud-app-notebooks"],
+    ["packages/spaces", "@k2b/cloud-app-spaces"],
     ["packages/ui", "@k2b/ui"],
   ] as const) {
     const { scripts } = (await Bun.file(join(workspaceRoot, workspace, "package.json")).json()) as { scripts: Record<string, string> };
@@ -603,7 +604,9 @@ test("a package's test parts run every file: the rest part excludes exactly what
       const folder = [join(workspaceRoot, workspace, path), join(workspaceRoot, path)].some(
         (candidate) => existsSync(candidate) && statSync(candidate).isDirectory(),
       );
-      expect(scripts["test:part:rest"]).toContain(`--path-ignore-patterns '${path}${folder ? "/**" : "*"}'`);
+      // A part may also name the end of a path, where a route folder with brackets ("[id]") holds its directory.
+      const ignored = [`${path}${folder ? "/**" : "*"}`, `**/${path}**`];
+      expect(ignored.some((pattern) => scripts["test:part:rest"]!.includes(`--path-ignore-patterns '${pattern}'`))).toBeTrue();
     }
     // Every other ignore pattern of the rest part is the behavior-test pattern that all parts share.
     expect(scripts["test:part:rest"]!.match(/--path-ignore-patterns '/g)?.length).toBe(directories.length + 1);
