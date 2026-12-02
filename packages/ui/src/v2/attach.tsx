@@ -2,6 +2,7 @@ import { resolveUiMessages } from "../intl/messages";
 import { keyboardPlatform } from "../intl/shortcut";
 import type { GripHandle, Live } from "./attach-live";
 import type { ConfirmOptions } from "./overlays";
+import type { RailParts } from "./rail-base";
 import type { ToastOptions } from "./toast";
 import { resolveWorkspaceMessages } from "./workspace-messages";
 
@@ -350,13 +351,30 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
   if (element.hasAttribute("data-collapsible") && aside && seam) {
     const focus = document.activeElement;
     let gone = false;
-    const rail = import("./rail-base").then(
-      (base) => (gone ? undefined : { keep: base.keepSidebar, ...base.mountRail(aside, seam, host, focus) }),
-      () => undefined,
-    );
+    // Without its module the rail keeps no focus and saves nothing. A load that fails is tried again by the next use
+    // (a press on the seam, a focus in the sidebar); a change made meanwhile is saved once it is there.
+    let rail: Promise<({ keep: (collapsed: boolean) => boolean } & RailParts) | undefined> | undefined;
+    let unsaved = false;
+    const loadRail = () => {
+      rail ??= import("./rail-base").then(
+        (base) => {
+          if (gone) return undefined;
+          if (unsaved) base.keepSidebar(element.hasAttribute("data-collapsed"));
+          unsaved = false;
+          return { keep: base.keepSidebar, ...base.mountRail(aside, seam, host, focus) };
+        },
+        () => {
+          rail = undefined;
+          return undefined;
+        },
+      );
+      return rail;
+    };
+    void loadRail();
+    listen(aside, "focusin", () => void loadRail());
     stops.push(() => {
       gone = true;
-      void rail.then((parts) => parts?.stop());
+      void rail?.then((parts) => parts?.stop());
     });
     const tell = (collapsed: boolean) => {
       const page = () => {
@@ -365,7 +383,8 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
       };
       const told = options.onSidebarCollapsedChange ?? page()?.onSidebarCollapsedChange;
       told?.(collapsed);
-      void rail.then((parts) => {
+      void loadRail().then((parts) => {
+        unsaved = !parts;
         // the mark's cookie keeps it; else the page's frame entry hears it, also one that came meanwhile or still comes
         if (parts?.keep(collapsed) || told) return;
         const entry = page();
@@ -377,7 +396,7 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
       if (element.hasAttribute("data-collapsed") === collapsed) return;
       const held = document.activeElement;
       element.toggleAttribute("data-collapsed", collapsed);
-      void rail.then((parts) => parts?.settle(held));
+      void loadRail().then((parts) => parts?.settle(held));
       wakeSeam?.();
       tell(collapsed);
     };

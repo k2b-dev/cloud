@@ -75,7 +75,8 @@ column grips: render a `Table` with column widths inside one. A Workspace with
 `collapsible={navRail}` (off by default) narrows its sidebar to a rail of symbols by its
 seam: dragged below half the sidebar's minimum it snaps to the rail, dragged out
 again it opens, and Enter on the seam does both. Cloud keeps the rail in the
-app's workspace cookie, so the next page renders it from the server. Make
+app's workspace cookie, so the next page renders it from the server. A rail
+module that failed to load is tried again with the next use of the sidebar. Make
 only the parts with browser behavior islands, such as a table whose rows open
 on a press or a sidebar entry with `onClick`; a Workspace inside an island
 still attaches itself, but its frame then loads with the island.
