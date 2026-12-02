@@ -1317,9 +1317,9 @@ describe("Assistant on v2", () => {
     }, 60_000);
   // The views take the chat's place beside the tabs, and leave the panel's history as the page's: Back and forward and
   // a reload show the same. A file edited in a tab keeps its draft through all of it.
-  for (const view of panelViews)
+  for (const [view, path] of [...panelViews.map((each) => [each, "/app/assistant/panel"] as const), [wide, "/app/assistant"] as const])
     test(`${view.name}: an edited file keeps its draft while Waiting for you and Code are open, and the way back shows it`, async () => {
-      const { context, page, errors } = await open(view, "/app/assistant/panel", { tabs: "file", waiting: true });
+      const { context, page, errors } = await open(view, path, { tabs: "file", waiting: true });
       try {
         const tabs = page.locator('[data-k2-part="Pane"][aria-label="Offene Tabs des Chats"]');
         const editor = tabs.locator(".k2b-content-file-view__editor textarea");
@@ -1331,21 +1331,22 @@ describe("Assistant on v2", () => {
         const draft = async () => editor.inputValue();
         expect(await draft()).toBe("Noch nicht gespeichert");
         const toView = async (search: string, pane: string) => {
-          await page.evaluate((query) => {
-            history.pushState(null, "", `/app/assistant/panel${query}`);
+          await page.evaluate((href) => {
+            history.pushState(null, "", href);
             dispatchEvent(new PopStateEvent("popstate"));
-          }, search);
+          }, `${path}${search}`);
           await page.locator(`[data-k2-part="Pane"][aria-label="${pane}"]`).waitFor();
-          expect(await draft()).toBe("Noch nicht gespeichert");
-          // The view is in front; the tabs give way but stay.
-          await tabs.waitFor({ state: "hidden" });
+          // The view is in front; the tabs give way. In the panel they stay in the page, where the draft can be read.
+          if (path.endsWith("/panel")) expect(await draft()).toBe("Noch nicht gespeichert");
+          await tabs.waitFor({ state: path.endsWith("/panel") ? "hidden" : "detached" });
         };
         await toView("?approvals=1", "Wartet auf dich");
         await page.goBack();
         await page.locator(".k2b-chat-composer").waitFor();
         expect(await draft()).toBe("Noch nicht gespeichert");
         await toView("?code=1", "Code");
-        await page.locator('[data-k2-part="Back"]').getByRole("link").click();
+        if (path.endsWith("/panel")) await page.locator('[data-k2-part="Back"]').getByRole("link").click();
+        else await page.goBack();
         await page.locator(".k2b-chat-composer").waitFor();
         expect(await draft()).toBe("Noch nicht gespeichert");
         expect(errors).toEqual([]);

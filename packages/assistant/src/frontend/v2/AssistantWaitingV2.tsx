@@ -2,7 +2,7 @@ import type { AiOpenQuestion } from "@k2b/cloud/ai";
 import Approvals from "@k2b/cloud/approvals/list";
 import { useLocale } from "@k2b/ui";
 import { type Action, Band, Button, Canvas, Empty, Failed, List, Loading, Pane, Row, Section, StatusRow, useToast } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, type JSX, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import type { WaitingAutomation } from "../../waiting-automations";
 import { type AssistantApprovalsViewProps, createWaitingPage } from "../AssistantApprovalsView";
 import { automationMessages } from "../AssistantWaitingAutomations";
@@ -10,14 +10,25 @@ import { WAITING_KIND_ICON } from "../AssistantWaitingStrip";
 import { assistantMessages } from "../messages";
 import { iconName } from "./assistant-nav";
 
-/** An entry's title, which names its row and is how the controller finds that row (`waiting-questions-page.ts`). */
-const EntryTitle = (props: { entry: { id: string; short: string } }) => (
-  <span data-waiting-question={props.entry.id}>{props.entry.short}</span>
-);
+type Entry = { id: string; short: string };
+/** The lines of an entry's row. Its title names the row and is how the controller finds it (`waiting-questions-page.ts`). */
+const entryLines = (entry: Entry, note: string | undefined | null | false): [JSX.Element] | [JSX.Element, JSX.Element] => {
+  const title = <span data-waiting-question={entry.id}>{entry.short}</span>;
+  return note ? [title, note] : [title];
+};
 
-/** The entry of an id in a live list; while its row leaves, the last one it was. */
-const byId = <T extends { id: string }>(list: () => readonly T[], id: string): (() => T) =>
-  createMemo<T>((before) => list().find((item) => item.id === id) ?? before, list().find((item) => item.id === id)!);
+/**
+ * A list of entries, each with its row. Keyed by id: an entry that changes (its chat's new title) is a new object, and
+ * its row stays the same row with the focus in it; a row that leaves keeps the last entry it showed. A component, not a
+ * call in the JSX: a call reads the entries where it stands, so every live change would build the list anew.
+ */
+const Entries = <T extends Entry>(props: { label: string; items: readonly T[]; row: (entry: () => T) => JSX.Element }) => (
+  <List label={props.label}>
+    <For each={props.items.map((item) => item.id)}>
+      {(id) => props.row(createMemo<T, T | undefined>((before) => props.items.find((item) => item.id === id) ?? before!))}
+    </For>
+  </List>
+);
 
 /**
  * Waiting for you on v2: one statement of how much waits, then the approvals, the secrets and the versions Gustav asks
@@ -40,8 +51,7 @@ export default function AssistantWaitingV2(
   const a = () => automationMessages.resolve([locale()]).t;
   const toast = useToast();
   const page = createWaitingPage(props);
-  // Where the controller finds an entry's title after loading more, to focus its row (a v2 Pane and Row take no ref).
-  onMount(() => page.setElement(document.body));
+  const more = () => void page.loadMore();
   // The one count of what waits, the same as the sidebar's badge and the row above the field.
   const total = () => props.total();
   const [restoring, setRestoring] = createSignal<string | null>(null);
@@ -61,29 +71,23 @@ export default function AssistantWaitingV2(
     await page.refreshAutomations();
     setRestoring(null);
   };
-  // A component, not a call in the JSX: a call reads the entries where it stands, so every live change would build the
-  // list anew and take the focus from its rows.
-  const QuestionRows = (rows: { questions: readonly AiOpenQuestion[] }) => (
-    <List label={t().waitingForYou}>
-      {/* By id: an entry that changes (its chat's new title) is a new object, and its row stays the same row. */}
-      <For each={rows.questions.map((question) => question.id)}>
-        {(id) => {
-          const question = byId(() => rows.questions, id);
-          return (
+  const Questions = (part: { icon: string; title: string; questions: readonly AiOpenQuestion[] }) => (
+    <Show when={part.questions.length > 0}>
+      <Section icon={part.icon} title={part.title} count={part.questions.length}>
+        <Entries
+          label={t().waitingForYou}
+          items={part.questions}
+          row={(question) => (
             <Row
               icon={iconName(WAITING_KIND_ICON[question().kind], "alert-circle")}
-              lines={
-                question().conversationTitle
-                  ? [<EntryTitle entry={question()} />, t().waitingInChat({ title: question().conversationTitle! })]
-                  : [<EntryTitle entry={question()} />]
-              }
+              lines={entryLines(question(), question().conversationTitle && t().waitingInChat({ title: question().conversationTitle! }))}
               onOpen={() => props.onJump(question())}
               action={{ label: t().waitingView, onClick: () => props.onJump(question()) }}
             />
-          );
-        }}
-      </For>
-    </List>
+          )}
+        />
+      </Section>
+    </Show>
   );
   const automationAction = (entry: WaitingAutomation) =>
     entry.archivedChat
@@ -127,42 +131,27 @@ export default function AssistantWaitingV2(
                   </Canvas>
                 </Section>
               </Show>
-              <Show when={page.secrets().length > 0}>
-                <Section icon="key" title={t().waitingSecrets} count={page.secrets().length}>
-                  <QuestionRows questions={page.secrets()} />
-                </Section>
-              </Show>
-              <Show when={page.versions().length > 0}>
-                <Section icon="power" title={t().waitingVersions} count={page.versions().length}>
-                  <QuestionRows questions={page.versions()} />
-                </Section>
-              </Show>
+              <Questions icon="key" title={t().waitingSecrets} questions={page.secrets()} />
+              <Questions icon="power" title={t().waitingVersions} questions={page.versions()} />
               <Show when={page.automationsShow()}>
                 <Section icon="stack-2" title={a().heading} count={page.shownAutomations()?.length}>
                   <Show when={page.shownAutomations()} fallback={<Failed text={a().failed} onRetry={page.loadAutomations} />}>
                     {(entries) => (
-                      <List label={a().heading}>
-                        <For each={entries().map((entry) => entry.id)}>
-                          {(id) => {
-                            const entry = byId(entries, id);
-                            return (
-                              <Row
-                                icon="alert-circle"
-                                lines={
-                                  entry().reason
-                                    ? [
-                                        <EntryTitle entry={entry()} />,
-                                        entry().archivedChat ? a().chat_missing_archived : a()[entry().reason!],
-                                      ]
-                                    : [<EntryTitle entry={entry()} />]
-                                }
-                                href={entry().archivedChat ? entry().href : undefined}
-                                action={automationAction(entry())}
-                              />
-                            );
-                          }}
-                        </For>
-                      </List>
+                      <Entries
+                        label={a().heading}
+                        items={entries()}
+                        row={(entry) => (
+                          <Row
+                            icon="alert-circle"
+                            lines={entryLines(
+                              entry(),
+                              entry().reason && (entry().archivedChat ? a().chat_missing_archived : a()[entry().reason!]),
+                            )}
+                            href={entry().archivedChat ? entry().href : undefined}
+                            action={automationAction(entry())}
+                          />
+                        )}
+                      />
                     )}
                   </Show>
                 </Section>
@@ -171,20 +160,15 @@ export default function AssistantWaitingV2(
           )}
         </Show>
       </Show>
-      <Show
-        when={page.paging().failed}
-        fallback={
-          <Show when={page.paging().cursor}>
-            <Band>
-              <Button variant="text" icon="chevron-down" busy={page.paging().loading} onClick={() => void page.loadMore()}>
-                {t().waitingLoadMore}
-              </Button>
-            </Band>
-          </Show>
-        }
-      >
-        <Failed text={t().waitingFailed} onRetry={() => void page.loadMore()} />
-      </Show>
+      {page.paging().failed ? (
+        <Failed text={t().waitingFailed} onRetry={more} />
+      ) : page.paging().cursor ? (
+        <Band>
+          <Button variant="text" icon="chevron-down" busy={page.paging().loading} onClick={more}>
+            {t().waitingLoadMore}
+          </Button>
+        </Band>
+      ) : null}
       <Show when={props.end} keyed>
         {(end) => (
           <Canvas label={t().waitingForYou}>

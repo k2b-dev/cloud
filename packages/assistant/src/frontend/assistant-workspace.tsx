@@ -199,6 +199,7 @@ import { assistantMessages } from "./messages";
 import { createAssistantNextMessage } from "./next-message";
 import { placeMessages } from "./place-messages";
 import { quotaText } from "./quota-messages";
+import { openAssistantPrefsModal } from "./rare-dialogs";
 import { finishedPlanShown, shownTasks, type TaskHostChoice, taskHostOpen } from "./task-host";
 import { useAssistantCopy, useAssistantText } from "./ui-copy";
 import { type ChatPanelActions, ChatPanelV2 } from "./v2/ChatPanelV2";

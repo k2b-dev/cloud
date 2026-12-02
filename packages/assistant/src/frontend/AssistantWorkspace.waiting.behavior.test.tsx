@@ -276,7 +276,7 @@ test("a run that starts in the open chat and in another marks both rows without 
       row.getAttribute("href")?.split("conversation=")[1],
       row.querySelector('[data-name="loader-2"]')
         ? "running"
-        : row.querySelector('.k2-dot[data-status="ok"]')
+        : row.querySelector('.k2-dot[data-status="new"]')
           ? "unread"
           : row.querySelector('.k2-dot[data-status="warn"]')
             ? "waiting"

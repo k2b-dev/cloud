@@ -104,12 +104,11 @@ const mount = (chats: AiConversation[], openConversation = async (_id: string) =
   cleanups.push(dispose);
   const items = (groups: readonly NavGroup[]): NavItem[] => groups.flatMap((group) => group.items ?? []);
   const row = (id: string) => items(nav!.groups()).find((item) => item.href?.endsWith(`conversation=${id}`))!;
-  const entry = (id: string, label: string) => {
-    const menu = row(id).menu as readonly MenuEntry[];
-    return menu.find((item) => typeof item === "object" && "label" in item && item.label === label) as
-      | { label: string; disabled?: boolean; onClick?: () => unknown }
-      | undefined;
-  };
+  // A chat's own menu, as its row opens it.
+  const entry = (id: string, label: string) =>
+    nav!
+      .chatMenu(chats.find((chat) => chat.id === id)!)
+      .find((item): item is Extract<MenuEntry, { label: string }> => typeof item === "object" && "label" in item && item.label === label);
   return { dom, row, entry, updated, setActive, setActiveProject };
 };
 const search = () => contextCommandsWithShortcuts().find((command) => command.id === "assistant.search");
