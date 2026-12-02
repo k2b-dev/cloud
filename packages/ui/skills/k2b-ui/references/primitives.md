@@ -127,10 +127,6 @@ The working surface of an app: one per screen.
   Cloud page with `ui: "v2"` has the entry; a standalone app renders one
   `.client.tsx` on the page:
   `export default () => { onMount(() => onCleanup(attachWorkspaces())); return null; }`.
-  **Phone navigation gap (#5059 item 39):** `Workspace` has no phone menu
-  button or navigation sheet; attaching it does not supply them. A
-  standalone mockup draws both; the host owns them during the port until
-  v2 provides them (look rule 11, separate from the 44 px head-height gap).
 
 ### Pane
 
