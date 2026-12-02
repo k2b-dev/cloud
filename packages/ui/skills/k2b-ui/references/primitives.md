@@ -245,13 +245,25 @@ without the page around it and without a script, such as a legal text.
 
 ### Cells and Cells.Cell
 
-2–4 equal cells with a line between; stacked on the phone. A cell:
-`icon`, `color` (data colour of its area), `label`, `value`, `meta`,
+2–4 equal cells with a line between; stacked on the phone. Keep only the
+four key statements here; put any further figures in a named `Section`
+with `Facts`, rather than squeezing more cells into the strip. A cell:
+`icon`, `color` (data colour of its area), `label`, `count` (a short number
+beside the label, with its own room before the chevron), `current` (app
+tint and `aria-current`, with or without a link), `value`, `meta`,
 `href` (adds a chevron), `trend` (a `Spark` at the end of the value, such
 as orders per day this week), `loading` (a bar lies on value and `meta`;
 what is there keeps its room unseen under it, a value not there yet is one
 line; symbol and label stay, a `trend` keeps its place unseen). Use for the
 key statements of a record or the home of a place.
+For overview numbers with a target elsewhere, use `href`: it stretches
+the label link over the cell and draws the quiet chevron at its end, not
+after the number. That placement is a gap for a mockup needing “›” right
+after its value. Keep the cell plain if its target is already shown here;
+never add a `Text href` inside a linked cell. Link each target once per
+screen ([content links](look.md#content-links)).
+State values keep their `Chip` or dot and word in their tone; they are
+never links. Put the destination on `Cells.Cell href`, not on its state.
 
 ### Figures
 
@@ -265,8 +277,19 @@ pane under 600 px the rest share equal columns under the main figure). Only wher
 the page's question, once per screen, at the top; never decoration.
 `Figures.List` (`figures`, `label`) is the figures alone, for a statement
 a ported screen draws in its `Canvas`: put it at the end of that row.
+The main `Figures` value has no `href`. A secondary `Figure.link` is
+`{ label, href, onNavigate? }`: quiet meta words followed by “›” beside
+the value; the number itself is not a link. Name the missing main-number
+link and secondary-number link gaps rather than invent props. Omit a
+secondary link when its target is visible here or linked elsewhere on the
+screen. Draw an overview number link with quiet “›” in a mockup/approved
+port only when the target is elsewhere ([content links](look.md#content-links)).
 
 ### Tiles
+
+`TileStat` has no `href` or chevron prop: its counts stay inside the card's
+one link. Name that overview-number gap when the count needs a separate
+target or its own “›”; never add a nested link to imitate it.
 
 Like things to press, such as attachments: `items: { icon, title, meta?,
 href?, onNavigate?, color?, copy?, menu? }[]`, `more` (an action after them), `label`.
@@ -365,6 +388,11 @@ loads and when it fails. No `src`: no cover, never an empty band.
 
 ### Section
 
+For a fuller list elsewhere, give `more` its `href`. Link that
+list here or from its overview number, once per screen; omit `more` when
+the complete target already stands on this page. Its default “›” is not
+a way to content already visible ([content links](look.md#content-links)).
+
 A titled part: `icon`, `color` (icon on a tinted tile), `title`, `count`,
 `meta` (a quiet note after the count, such as the day of a day list:
 "Today 5 Mon 30 Nov"; cut with "…" before the deeds where the line has no
@@ -387,6 +415,8 @@ none. The section owns that line, so a
 `Notice` that ends it meets its line. A long title (a
 question, a name) wraps onto more lines and the head grows with it; no word
 is cut. Put `Row`s directly in a section, or a `Digest`, `Facts`, `Group`s.
+A detail form may put `Field` and `Field.Row` directly in a `Section`;
+use `Band` for a form without a section title.
 A section of a list that people fold (Chat's sections) takes `open` and
 `onOpenChange`: a chevron at the end of its head folds it, the app keeps the
 state, and the section keeps its head, rhythm and line, without a frame (a
@@ -421,7 +451,11 @@ head is 38 px, with 12 px top padding and no border. It has no fixed-height
 prop. `action` is one quiet text action after the name and count, on their
 baseline, sized by the place like a text action in `Tools`. Mockups keep
 heads at 43 px and measure text-edge ratios (look rule 6); name the height gap.
-Parts read on their own are `Section`s. A `Row`:
+Parts read on their own are `Section`s. A linked `Row href` owns its one
+destination: no links or navigation buttons inside its lines, meta, marks
+or end. Keep those values plain; a menu or an in-place deed may remain.
+The implementation permits separate controls beside its stretched title
+link; this content rule deliberately uses only the row's link. A `Row`:
 
 - `lines`: 1–3 texts. 1 line 40 px, 2 lines 52 px (second quiet), 3 lines
   72 px (mail: sender, subject, preview).
@@ -448,7 +482,9 @@ Parts read on their own are `Section`s. A `Row`:
   colour, symbol, word): under the lines on the title's text edge; they
   wrap to more lines instead of being cut, on the phone too, and the row
   grows only when they are there.
-- `action` (one framed button at the end; under the text on the phone; its
+- `action` (one framed button; in two-line rows with a time or amount and
+  three-line rows it keeps its own column on the phone too, with marks
+  before it. Other phone rows put it under the text; its
   name is its words and then the row's title, "Ansehen Angebot Küche", so
   rows with the same deed are told apart: name nothing yourself; on the
   phone a finger hits 44 px of it, its look unchanged),
@@ -628,6 +664,15 @@ out a little), `muted`, `tone` (`ok`, `warn`, `bad`, `ai`, `draft`, and
 (underlined words that lead somewhere; blue is only for the main action),
 `newTab` (with `href`: opens in a new tab, so a form beside the words keeps
 what was filled in, such as terms to accept).
+Every value that refers to a person, place, document or other destination
+uses `Text href`: it renders an `a`, keeps the surrounding ink and draws
+an underline with a 3 px offset. Do not add a blue tone. A leading `Mark`
+suppresses the underline until hover/focus: keep a value link to words
+when it must stay underlined. No `Text href` inside a linked `Row` or
+`Cells.Cell`; each thing is linked once per screen. Overview numbers use
+a quiet “›” only for a target elsewhere ([content links](look.md#content-links)).
+A state word, `Chip` or count with a state tone is not a reference: keep
+its dot and word in their tone, without `Text href`; the tile/head links.
 Without `type`, text takes the role of its place.
 `title` gives text its full words as a tooltip where its place may cut it:
 the title of an open entry in its detail's head takes two lines, then "…".
@@ -683,14 +728,15 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
   "in Arbeit"), `tag` (+ `color`), `amount` (`out` or `in`), `ai`, or
   plain; `icon`; `onClick` or `href` makes it a control, `pressed` marks an
   active filter. Never a colour without a word. `status` is `ok`, `warn`
-  or `bad` where the state asks for something, else one of three that ask
+  or `bad`: `ok` is normal, with a quiet grey dot; a problem uses amber or red.
+  Three other states ask
   for nothing: `neutral` (a grey dot: it is so, "Online", "Entwurf"),
   `open` (a hollow ring: not yet or closed now, "Öffnet Sa. um 10:00"),
   `running` (a blue ring that turns, still for less motion: "Läuft").
   Colour stays for state only; "Pausiert" is `warn` or `open`.
-  `amount="in"` uses text on the surface; `"out"` uses secondary text on n100, both with a control border and direction arrow; supply the sign in the text. The host may set `--k2-amount-in` / `--k2-amount-out` as readable inks per theme (4.5:1 on their tint and surface); the badge derives a 10% tint from the one ink. `variant="mark"` keeps the arrow in a circle and the number without a badge ground. Both may stand in rows, where they inherit the row's type; the arrow names its direction in the inherited locale.
-  With `status`, `quiet` drops the tinted round: the dot in the colour of
-  the state and its word, on the chip's height. A state that asks for
+  `amount="in"` uses text on the surface; `"out"` uses secondary text on n100, both with a control border and direction arrow; supply the sign in the text. The host may set `--k2-amount-in` / `--k2-amount-out` as readable inks per theme (4.5:1 on their tint and surface); the badge derives a 10% tint from the one ink. `variant="mark"` keeps the arrow in a circle and the number without a badge ground. Table amounts default to plain tabular numbers; in an app with an approved money-direction language both may stand in rows, where they inherit the row's type and weight; the arrow names its direction in the inherited locale.
+  With `status`, `quiet` drops the tinted round: a grey dot for `ok`,
+  a coloured dot for `warn` or `bad`, and its word on the chip's height. A state that asks for
   nothing keeps its word in the ink of the text ("● Aktiv"); `warn` and
   `bad` colour their word too, keeping the row's weight ("● Dringend"). Colour and mark carry the state. Use it for a column of states in a dense table or list, where a
   chip on every line is too loud.
@@ -827,7 +873,7 @@ screens. Compact buttons keep 28 px.
   Bind `mutation.create()` from `@k2b/stdlib/solid`: `<Button mutation={save} action={() => save.mutate(vars)}>Speichern</Button>`.
   Pending/loading is busy; each new failure reports once in the page toaster (a detached region without Workspace).
   `failed="Nicht gespeichert"` sets the sentence, `failed={(error) => error.message}` shows the server's words; `failed={false}` leaves a fixable error at its place.
-  Rows may share one mutation: only the pressed button is busy and reports, and Retry repeats that row.
+  A row deed that runs on its own (delete, revoke) gets one mutation per row id (kept in a map by id); rows share one only when one call at a time is right (only the pressed button is busy and reports, a press on another row is dropped).
   A submit button binds the same mutation as the form onSubmit; retry uses action, else mutation.retry().
   Do not toast again in onError when a Button reports. A dialog's Cancel calls mutation.abort().
 - `Setting`: `label`, `name`, `hint`, `error`, `was` ("12 Std.": an unsaved
@@ -846,7 +892,8 @@ screens. Compact buttons keep 28 px.
   control), `optional` (one quiet word at the end of the label line: a unit
   such as "Sekunden", or "optional"), `action` (one quiet deed at the end
   of the label line instead, such as "Auf Standard zurücksetzen"; the field
-  keeps its height), one control as child. `Field.Row`
+  keeps its height), one control as child. Place fields directly in a
+  `Band`, or in a titled `Section` for a detail form. `Field.Row`
   aligns label bottoms and control tops across fields, with hints and errors below their controls (independent stacked fields on the phone). Labels of `Field`
   and `Setting` wrap to at most two lines, breaking a long token only when
   necessary, then end in an ellipsis. The complete label stays the control’s
@@ -1149,8 +1196,11 @@ screens. Compact buttons keep 28 px.
   head itself is hidden unless it holds a search, which stays as its symbol.
   In an `Inline` with a chip (a folder's sharing) the path behaves the same,
   and on the phone it gives way there too while the chip stays.
-- `Steps`: `label`, `items: { label, meta?, state: "done" | "now" | "next"
+- `Steps`: `label`, `items: { label, meta?, state: "done" | "now" | "next" | "late"
   }[]`; a way of a few steps, such as a delivery's way inside its `Group`.
+  A `late` step requires `reason`: visible words such as “14 days overdue”,
+  also read by assistive technology. Its mark is an amber warning, never a
+  completion tick; only `now` has `aria-current="step"`.
   Measures and picture: [Steps in the look](look.md#steps-a-things-way).
 - `Notice`: `tone` `note`, `ai`, `bad`, `warn`; `title`, `meta`, `icon`,
   `actions` (≤ 2 text buttons; `disabled` on one that cannot be taken
@@ -1161,7 +1211,11 @@ screens. Compact buttons keep 28 px.
   framed in its tone, rounded; such as "Kurz gesagt" or an internal note
   above a conversation; `icon={false}` drops the sign, its words then start
   at the inner edge, as the internal note). Use it for errors with a way out instead of
-  "try again" buttons of your own.
+  "try again" buttons of your own. Without a title its sign and adjacent
+  deeds centre on the first text line, even when the message wraps. A
+  phone deed under the text leaves the sign at that first line; a short
+  band stays vertically centred. With a title, adjacent deeds align with
+  its first line; phone deeds below the text keep their place.
 - `Digest`: the newest few without lines: `items: { icon, color?, date,
   title, state: { icon, label, tone? }, text, href? }[]`, or `activity`:
   who did what, `{ person, text, time, place?, href?, onNavigate? }[]`
@@ -1251,11 +1305,10 @@ screens. Compact buttons keep 28 px.
   with rounded corners), never both. When the head has no room, the ids give
   way first (always on the phone), then the name is cut with "…"; the
   head's actions keep their place. On the phone the head is one row of
-  57 px, and kinds without room beside the name leave it. With `wrap` (a
-  page whose name is its whole identity, such as a place's visitor page) a
-  name too long for one line takes a second line on the phone before it is
-  cut; the head grows from 57 to 73 px, so a rename from one line to two
-  moves the content below by 16 px.
+  57 px, and kinds without room beside the name leave it. With `wrap`, the full name stays visible on desktop and phone,
+  breaking between words and inside a token only when it cannot fit. The
+  head grows with the name before hydration; mounting keeps the same
+  height. Renaming to a longer name can move the content below.
 
 ### SplitButton
 
@@ -1414,12 +1467,26 @@ status row above it never move.
   waits and cannot be retried there, such as an error page; data to load
   again is `Failed`).
 - `Loading`: `rows` (3 when not set; give as many as usually come),
-  `lines` (1, 2 or 3, as the rows that will come), `lead` (`mark` or
-  `avatar`, matching their lead so its size and the text edge stay in place). It stands where the
-  `List` will stand; a `Table` takes `loading` itself.
+  `lines` (1, 2 or 3 text slots, as `Row.lines`), `lead` (`icon`, `mark` or
+  `avatar`), `action` (`icon` for a button with a symbol), `time`, `marks` (reserve the result's corresponding
+  slots, including the action's own line on the phone), `end` (`text` for
+  words after the action, `button` for one icon button, such as "…"; words
+  share the title's baseline, so leaving them out moves that line). For wrapping, give
+  each text slot's visual line count: `lines={{ wide: [1, 1], narrow: [1, 2] }}`
+  reserves a two-slot row whose second slot wraps to two lines below 768 px.
+  Both tuples have the same length. Measure representative result text at
+  the same available width; unknown content cannot be predicted. Three-slot
+  rows truncate, so normally use one visual line per slot. `groups={[2, 3]}`
+  replaces `rows` with two `ListGroup` heads and five rows;
+  `groups={[{ rows: 2, head: "section" }]}` reserves a `Section` head,
+  its two rows and its bottom spacing and line. It stands where the
+  result will stand; a `Table` takes `loading` itself and retains existing
+  group heads and their row counts during later loads. Reserved controls
+  take no focus, and loading is announced once.
 - `Failed`: `text` (what could not be loaded and what stays as it is),
-  `onRetry`; the button says "Erneut versuchen". Only for data that failed
-  to load once, in its place. Never in a status row: a connection that
+  `onRetry`; the button says "Erneut versuchen". Only for data that never
+  loaded, in its place; beside content that stays, a `Notice` strip with a
+  retry ([failed loads](data.md#failed-loads)). Never in a status row: a connection that
   retries on its own says so in the `StatusRow` without a button, and
   something a person must fix is a `Notice` that names the deed.
 

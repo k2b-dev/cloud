@@ -90,7 +90,7 @@ export default function SpaceMembers() {
               {(member) => (
                 <Row
                   avatar={{ name: member.name, initials: member.initials, color: member.color }}
-                  lines={[member.name, member.role]}
+                  lines={[<Text href={`/people/${member.id}`}>{member.name}</Text>, member.role]}
                   end={<Menu label={`Aktionen für ${member.name}`} items={deeds(member)} />}
                 />
               )}
@@ -103,7 +103,10 @@ export default function SpaceMembers() {
               {(invitation) => (
                 <Row
                   icon="mail"
-                  lines={[invitation.email, invitation.sent]}
+                  lines={[
+                    invitation.reachable ? <Text href={`mailto:${invitation.email}`}>{invitation.email}</Text> : invitation.email,
+                    invitation.sent,
+                  ]}
                   action={{ label: "Erneut senden", icon: "send", onClick: () => resend(invitation) }}
                 />
               )}

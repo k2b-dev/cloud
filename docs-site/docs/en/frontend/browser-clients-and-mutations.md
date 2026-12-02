@@ -146,7 +146,11 @@ another call:
 if ((await update.mutate(values)) === "success") close();
 ```
 
-Release a local busy flag set before `mutate()` in `finally` after awaiting the
+In a v2 island, bind the mutation to its button instead of keeping a busy flag:
+`<Button mutation={archive} action={() => archive.mutate(vars)}>` is busy while
+the call runs and reports its failure (see
+[The one pattern for v2 islands](/en/docs/frontend/server-backed-island-state#the-one-pattern-for-v2-islands)).
+Where a local busy flag remains, release it in `finally` after awaiting the
 call, because a dropped call runs no hook. Errors thrown by abort hooks reject
 the call's Promise; `abort()` itself returns synchronously without throwing them.
 

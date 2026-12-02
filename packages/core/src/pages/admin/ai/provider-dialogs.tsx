@@ -1,4 +1,5 @@
 import type { AiProvider, AiProviderType } from "@k2b/cloud/shared";
+import { query as dataQuery, mutation } from "@k2b/stdlib/solid";
 import {
   Bar,
   Button,
@@ -17,7 +18,7 @@ import {
   useLocale,
   useToast,
 } from "@k2b/ui/v2";
-import { createResource, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { CappedNote, capped } from "../_area/capped";
 import { aiAreaHref } from "./area";
 import { AiAdminError, aiAdminApi, aiSlug, readAiAdmin, reloadAiArea } from "./client";
@@ -155,8 +156,8 @@ export function AddProviderDialog(props: { open: boolean; onClose: () => void })
   const [headers, setHeaders] = createSignal<{ name: string; value: string }[]>([]);
   const [id, setId] = createSignal("");
   const [test, setTest] = createSignal<TestResult | null>(null);
-  const [testing, setTesting] = createSignal(false);
-  const [saving, setSaving] = createSignal(false);
+  const testing = () => runTestMutation.loading();
+  const saving = () => saveMutation.loading();
   const [error, setError] = createSignal("");
   const info = () => (type() ? aiProviderTypeInfo(type()!) : null);
   const providerId = () => id() || aiSlug(name() || (type() ? aiProviderTypeLabel(t(), type()!) : ""));
@@ -166,7 +167,8 @@ export function AddProviderDialog(props: { open: boolean; onClose: () => void })
         .filter((header) => header.name.trim())
         .map((header) => [header.name.trim(), header.value]),
     );
-  const canSave = () => Boolean(type() && name().trim() && providerId() && (info()?.url !== "required" || url().trim()) && !saving());
+  const canSave = (): boolean =>
+    Boolean(type() && name().trim() && providerId() && (info()?.url !== "required" || url().trim()) && !saving());
   // While a write runs nothing closes the dialog: Escape, the close button and a press outside wait for it.
   const close = (open: boolean) => {
     if (!open && !saving()) props.onClose();
@@ -179,79 +181,113 @@ export function AddProviderDialog(props: { open: boolean; onClose: () => void })
     queueMicrotask(() => nameField?.focus());
   };
 
-  const runTest = async () => {
-    const current = type();
-    if (!current) return;
-    setTesting(true);
-    setTest(null);
-    try {
-      const response = await aiAdminApi.providers.test.$post({
-        json: {
-          type: current,
-          baseUrl: url().trim() || null,
-          ...(key().trim() ? { apiKey: key().trim() } : {}),
-          ...(info()?.headers && headers().length ? { headers: headerRecord() } : {}),
-        },
-      });
-      setTest(await readAiAdmin<TestResult>(response, t().testFailNet));
-    } catch (failure) {
-      setTest({ status: "error", message: failure instanceof Error ? failure.message : t().testFailNet });
-    } finally {
-      setTesting(false);
-    }
-  };
+  const runTestMutation = mutation.create({
+    onBefore: () => ({ intent: { type: type(), url: url(), key: key(), info: info(), headers: headers(), headerRecord: headerRecord() } }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      const current = intent.type;
+      if (!current) return;
 
-  const save = async () => {
-    const current = type();
-    if (!current || !canSave()) return;
-    setSaving(true);
-    setError("");
-    try {
-      let provider =
-        created() ??
-        (await readAiAdmin<AiProvider>(
-          await aiAdminApi.providers.$post({
+      setTest(null);
+      try {
+        const response = await aiAdminApi.providers.test.$post(
+          {
             json: {
-              id: providerId(),
               type: current,
-              label: name().trim(),
-              baseUrl: url().trim() || null,
-              dataBoundary: boundary(),
-              enabled: true,
-              logo: null,
+              baseUrl: intent.url.trim() || null,
+              ...(intent.key.trim() ? { apiKey: intent.key.trim() } : {}),
+              ...(intent.info?.headers && intent.headers.length ? { headers: intent.headerRecord } : {}),
             },
-          }),
-          t().saveFailed,
-        ));
-      setCreated(provider);
-      if (key().trim()) {
-        provider = await readAiAdmin<AiProvider>(
-          await aiAdminApi.providers[":id"].credential.$put({
-            param: { id: provider.id },
-            json: { revision: provider.revision, apiKey: key().trim() },
-          }),
-          t().saveFailed,
+          },
+          { init: { signal: abortSignal } },
         );
-        setCreated(provider);
-        setKey("");
+        setTest(await readAiAdmin<TestResult>(response, t().testFailNet));
+      } catch (failure) {
+        if (abortSignal.aborted) throw failure;
+        setTest({ status: "error", message: failure instanceof Error ? failure.message : t().testFailNet });
+        throw failure;
       }
-      if (info()?.headers && headers().some((header) => header.name.trim())) {
-        provider = await readAiAdmin<AiProvider>(
-          await aiAdminApi.providers[":id"].headers.$put({
-            param: { id: provider.id },
-            json: { revision: provider.revision, headers: headerRecord() },
-          }),
-          t().saveFailed,
-        );
+    },
+  });
+  const runTest = async () => runTestMutation.mutate();
+
+  const saveMutation = mutation.create({
+    onBefore: () => ({
+      intent: {
+        type: type(),
+        canSave: canSave(),
+        providerId: providerId(),
+        name: name(),
+        url: url(),
+        boundary: boundary(),
+        key: key(),
+        info: info(),
+        headers: headers(),
+        headerRecord: headerRecord(),
+      },
+    }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      const current = intent.type;
+      if (!current || !intent.canSave) return;
+
+      setError("");
+      try {
+        let provider =
+          created() ??
+          (await readAiAdmin<AiProvider>(
+            await aiAdminApi.providers.$post(
+              {
+                json: {
+                  id: intent.providerId,
+                  type: current,
+                  label: intent.name.trim(),
+                  baseUrl: intent.url.trim() || null,
+                  dataBoundary: intent.boundary,
+                  enabled: true,
+                  logo: null,
+                },
+              },
+              { init: { signal: abortSignal } },
+            ),
+            t().saveFailed,
+          ));
         setCreated(provider);
-        setHeaders([]);
+        if (intent.key.trim()) {
+          provider = await readAiAdmin<AiProvider>(
+            await aiAdminApi.providers[":id"].credential.$put(
+              {
+                param: { id: provider.id },
+                json: { revision: provider.revision, apiKey: intent.key.trim() },
+              },
+              { init: { signal: abortSignal } },
+            ),
+            t().saveFailed,
+          );
+          setCreated(provider);
+          setKey("");
+        }
+        if (intent.info?.headers && intent.headers.some((header) => header.name.trim())) {
+          provider = await readAiAdmin<AiProvider>(
+            await aiAdminApi.providers[":id"].headers.$put(
+              {
+                param: { id: provider.id },
+                json: { revision: provider.revision, headers: intent.headerRecord },
+              },
+              { init: { signal: abortSignal } },
+            ),
+            t().saveFailed,
+          );
+          setCreated(provider);
+          setHeaders([]);
+        }
+        return reloadAiArea(aiAreaHref({ sec: "providers", p: provider.id }, { o: "models" }));
+      } catch (failure) {
+        if (abortSignal.aborted) throw failure;
+        setError(failure instanceof Error ? failure.message : t().saveFailed);
+        throw failure;
       }
-      reloadAiArea(aiAreaHref({ sec: "providers", p: provider.id }, { o: "models" }));
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : t().saveFailed);
-      setSaving(false);
-    }
-  };
+    },
+  });
+  const save = async () => saveMutation.mutate();
 
   const line = () => testLine(t(), test(), testing());
   return (
@@ -265,7 +301,14 @@ export function AddProviderDialog(props: { open: boolean; onClose: () => void })
           <Button disabled={saving()} onClick={() => close(false)}>
             {t().cancel}
           </Button>
-          <Button variant="primary" icon="arrow-right" busy={saving()} disabled={!canSave()} onClick={() => void save()}>
+          <Button
+            variant="primary"
+            icon="arrow-right"
+            disabled={!canSave()}
+            mutation={saveMutation}
+            failed={false}
+            action={() => void save()}
+          >
             {t().saveAndPick}
           </Button>
         </>
@@ -361,9 +404,10 @@ export function AddProviderDialog(props: { open: boolean; onClose: () => void })
             <Inline>
               <Button
                 icon={test() && test()!.status !== "ok" ? "refresh" : "plug-connected"}
-                busy={testing()}
                 disabled={saving()}
-                onClick={() => void runTest()}
+                mutation={runTestMutation}
+                failed={false}
+                action={() => void runTest()}
               >
                 {test() && test()!.status !== "ok" ? t().retry : t().testConn}
               </Button>
@@ -416,18 +460,31 @@ export function AddModelsDialog(props: {
 }) {
   const t = useT();
   const toast = useToast();
-  const [list, { refetch }] = createResource(
-    () => (props.open ? props.providerId : false),
-    async (id) => {
-      const response = await aiAdminApi.providers[":id"]["available-models"].$get({ param: { id } });
-      return (await readAiAdmin<{ models: AvailableModel[] }>(response, t().amFail)).models;
+  const available = dataQuery.create({
+    source: () => props.providerId,
+    enabled: () => props.open,
+    load: async (id, { abortSignal }) => {
+      const response = await aiAdminApi.providers[":id"]["available-models"].$get({ param: { id } }, { init: { signal: abortSignal } });
+      return { id, models: (await readAiAdmin<{ models: AvailableModel[] }>(response, t().amFail)).models };
     },
-  );
-  const [modelIds, { refetch: refetchIds }] = createResource(
-    () => props.open,
-    async () =>
-      (await readAiAdmin<{ models: { id: string }[] }>(await aiAdminApi.models.$get(), t().loadFailed)).models.map((model) => model.id),
-  );
+  });
+  const list = () => (available.data()?.id === props.providerId ? available.data()?.models : undefined);
+  const availableFailed = createMemo<boolean>((failed) => Boolean(available.error()) || (available.refreshing() && failed), false);
+  const availableLoading = () => (available.loading() || available.refreshing()) && !(list() !== undefined && availableFailed());
+  const refetch = available.refresh;
+  const knownIds = dataQuery.create({
+    source: () => props.open,
+    enabled: () => props.open,
+    load: async (_, { abortSignal }) =>
+      (
+        await readAiAdmin<{ models: { id: string }[] }>(
+          await aiAdminApi.models.$get(undefined, { init: { signal: abortSignal } }),
+          t().loadFailed,
+        )
+      ).models.map((model) => model.id),
+  });
+  const modelIds = knownIds.data;
+  const refetchIds = knownIds.refresh;
   const [ids, setIds] = createSignal<Record<string, string>>({});
   const [query, setQuery] = createSignal("");
   const [selected, setSelected] = createSignal<string[]>([]);
@@ -435,7 +492,7 @@ export function AddModelsDialog(props: {
   const [manualId, setManualId] = createSignal("");
   const [manualKind, setManualKind] = createSignal<"chat" | "decision">("chat");
   const [decisionContext, setDecisionContext] = createSignal<number | null>(null);
-  const [saving, setSaving] = createSignal(false);
+  const saving = () => addMutation.loading();
   const [error, setError] = createSignal("");
   const close = (open: boolean) => {
     if (!open && !saving()) props.onClose();
@@ -448,7 +505,7 @@ export function AddModelsDialog(props: {
         (!q || `${model.providerModel} ${model.label ?? ""}`.toLowerCase().includes(q)),
     );
   };
-  const showManual = () => manual() || (list.state === "ready" && (list() ?? []).length === 0);
+  const showManual = () => manual() || (list() !== undefined && (list() ?? []).length === 0);
   const facts = (model: AvailableModel) =>
     model.kind === "live-transcription"
       ? t().kindLiveAudio
@@ -489,40 +546,48 @@ export function AddModelsDialog(props: {
     const values = Object.values(proposed());
     return values.every((id) => id && !(modelIds() ?? []).includes(id)) && new Set(values).size === values.length;
   };
-  const add = async () => {
-    if (picks().some((model) => model.kind === "decision" && !model.contextWindow)) {
-      setError(t().decisionHelp);
-      return;
-    }
-    if (saving() || !count() || modelIds.state !== "ready" || !idsValid()) return;
-    setSaving(true);
-    setError("");
-    try {
-      const body = picks().map((model) => ({
-        id: proposed()[model.providerModel]!,
-        providerModel: model.providerModel,
-        label: model.label ?? model.providerModel.split("/").at(-1) ?? model.providerModel,
-        kind: props.providerType === "vllm-realtime" ? ("live-transcription" as const) : (model.kind ?? ("chat" as const)),
-        capabilities:
-          props.providerType === "vllm-realtime" || model.kind === "live-transcription"
-            ? ["live-transcription" as const]
-            : model.kind === "transcription"
-              ? ["transcription" as const]
-              : [],
-        contextWindow: model.contextWindow ?? null,
-        ...(model.outputTokenLimit ? { outputTokenLimit: model.outputTokenLimit } : {}),
-      }));
-      const created = await readAiAdmin<{ models: { id: string }[] }>(
-        await aiAdminApi.providers[":id"].models.$post({ param: { id: props.providerId }, json: body }),
-        t().saveFailed,
-      );
-      toast(t().addedToast({ p: created.models.length }), { status: "ok" });
-      reloadAiArea(aiAreaHref({ sec: "providers", p: props.providerId, m: created.models[0]?.id ?? "" }));
-    } catch (failure) {
-      setError(failure instanceof AiAdminError || failure instanceof Error ? failure.message : t().saveFailed);
-      setSaving(false);
-    }
-  };
+  const addMutation = mutation.create({
+    onBefore: () => ({ intent: { count: count(), proposed: proposed(), picks: picks() } }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      if (intent.picks.some((model) => model.kind === "decision" && !model.contextWindow)) {
+        setError(t().decisionHelp);
+        return;
+      }
+      if (!intent.count || knownIds.loading() || !!knownIds.error() || modelIds() === undefined || !idsValid()) return;
+
+      setError("");
+      try {
+        const body = intent.picks.map((model) => ({
+          id: intent.proposed[model.providerModel]!,
+          providerModel: model.providerModel,
+          label: model.label ?? model.providerModel.split("/").at(-1) ?? model.providerModel,
+          kind: props.providerType === "vllm-realtime" ? ("live-transcription" as const) : (model.kind ?? ("chat" as const)),
+          capabilities:
+            props.providerType === "vllm-realtime" || model.kind === "live-transcription"
+              ? ["live-transcription" as const]
+              : model.kind === "transcription"
+                ? ["transcription" as const]
+                : [],
+          contextWindow: model.contextWindow ?? null,
+          ...(model.outputTokenLimit ? { outputTokenLimit: model.outputTokenLimit } : {}),
+        }));
+        const created = await readAiAdmin<{ models: { id: string }[] }>(
+          await aiAdminApi.providers[":id"].models.$post(
+            { param: { id: props.providerId }, json: body },
+            { init: { signal: abortSignal } },
+          ),
+          t().saveFailed,
+        );
+        toast(t().addedToast({ p: created.models.length }), { status: "ok" });
+        return reloadAiArea(aiAreaHref({ sec: "providers", p: props.providerId, m: created.models[0]?.id ?? "" }));
+      } catch (failure) {
+        if (abortSignal.aborted) throw failure;
+        setError(failure instanceof AiAdminError || failure instanceof Error ? failure.message : t().saveFailed);
+        throw failure;
+      }
+    },
+  });
+  const add = async () => addMutation.mutate();
   const decision = () => props.providerType === "openai-compatible" && manualKind() === "decision";
 
   return (
@@ -544,9 +609,10 @@ export function AddModelsDialog(props: {
           <Button
             variant="primary"
             icon="plus"
-            busy={saving()}
-            disabled={count() === 0 || modelIds.state !== "ready" || !idsValid()}
-            onClick={() => void add()}
+            disabled={count() === 0 || knownIds.loading() || !!knownIds.error() || modelIds() === undefined || !idsValid()}
+            mutation={addMutation}
+            failed={false}
+            action={() => void add()}
           >
             {t().amAddN({ p: count() })}
           </Button>
@@ -589,23 +655,25 @@ export function AddModelsDialog(props: {
           </Show>
         </Show>
       </Show>
-      <Show when={list.state === "pending" || list.state === "refreshing"}>
-        <Loading rows={5} lines={2} />
+      <Show when={availableLoading() && list()?.length !== 0}>
+        <Loading rows={list()?.length ?? 1} lines={2} />
       </Show>
-      <Show when={list.state === "errored"}>
+      <Show when={availableFailed()}>
         <Notice
           tone="bad"
           title={t().amFail}
-          actions={[{ label: t().amManual, icon: "pencil", onClick: () => setManual(true) }]}
-          primary={{ label: t().retry, icon: "refresh", onClick: () => void refetch() }}
+          actions={[
+            { label: t().amManual, icon: "pencil", onClick: () => setManual(true) },
+            { label: t().retry, icon: "refresh", onClick: () => void refetch() },
+          ]}
         >
           {t().listFailBanner}
         </Notice>
       </Show>
-      <Show when={list.state === "ready" && (list() ?? []).length === 0}>
+      <Show when={list() !== undefined && (list() ?? []).length === 0}>
         <Empty icon="list-search" text={`${t().amEmpty}. ${t().amEmptySub}`} />
       </Show>
-      <Show when={list.state === "ready" && (list() ?? []).length > 0}>
+      <Show when={!availableLoading() && list() !== undefined && (list() ?? []).length > 0}>
         <Input type="search" icon="search" label={t().amSearch} placeholder={t().amSearch} value={query()} onInput={setQuery} />
         {/* k2b-ui gap: a list of choices with a quiet second line (Check has one label); the facts follow the name */}
         {/* k2b-ui gap: virtual Table (MW, #4211); a provider offers hundreds of models, so the first matches show and the search reaches the rest */}
@@ -661,7 +729,7 @@ export function AddModelsDialog(props: {
           </For>
         </Disclosure>
       </Show>
-      <Show when={modelIds.error}>
+      <Show when={knownIds.error()}>
         <Failed text={t().loadFailed} onRetry={() => void refetchIds()} />
       </Show>
     </Dialog>
