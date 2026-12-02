@@ -8153,6 +8153,42 @@
 .k2-ui .k2-dialog[data-wide]:not([data-presentation="sheet"]) {
   width: 720px;
 }
+/* A dialog that is a whole task in columns (choosing files: places, a folder, what is open beside it). One fixed size,
+   so a folder that opens or a preview that loads moves nothing; the content lays out its columns and fills the body,
+   and each column scrolls on its own. The head and the foot stand over and under columns, so each gets its clear line
+   (rule 9: a head from its content). On the phone the sheet takes the window's height. */
+.k2-ui .k2-dialog[data-stage]:not([data-presentation="sheet"]) {
+  width: min(1120px, calc(100vw - 64px));
+  max-width: none;
+  height: min(720px, calc(100dvh - 64px));
+}
+.k2-ui .k2-dialog[data-stage][data-presentation="sheet"] {
+  height: calc(100dvh - 48px);
+}
+.k2-ui .k2-dialog[data-stage] > .k2-dialog-body {
+  flex: 1 1 auto;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+.k2-ui .k2-dialog[data-stage] > .k2-dialog-body > * {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.k2-ui .k2-dialog[data-stage] > [data-slot="head"] {
+  border-bottom: var(--k2-hairline);
+}
+.k2-ui .k2-dialog[data-stage] > [data-slot="foot"] {
+  border-top: var(--k2-hairline);
+}
+/* The foot's status: one quiet line before the buttons, which give it the room they do not need. */
+.k2-ui .k2-dialog-status {
+  flex: 1 1 auto;
+  min-width: 0;
+  font: var(--k2-t-row);
+  color: var(--k2-muted);
+  overflow-wrap: anywhere;
+}
 .k2-ui .k2-dialog > .k2-slot > .k2-bar {
   border-bottom: 0;
   position: relative;

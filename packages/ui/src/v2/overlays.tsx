@@ -41,6 +41,18 @@ export type DialogProps = {
    * of 480, within the window. On the phone it is the same sheet.
    */
   wide?: boolean;
+  /**
+   * A dialog that is a whole task in columns, such as choosing files: the places, a folder and the file in focus beside
+   * them. 1120 × 720 px within the window, and it keeps that size while its columns change, so
+   * nothing in it moves when a folder opens or a preview loads. The content lays itself out and fills the dialog; each
+   * column scrolls on its own. On the phone the sheet takes the window's height.
+   */
+  stage?: boolean;
+  /**
+   * One quiet line at the start of the foot, beside its buttons: what the choice holds or why the main action waits,
+   * such as "3 Dateien · 1,5 von 25 MB". Screen readers hear it when it changes.
+   */
+  status?: JSX.Element;
 };
 
 /** What takes the focus first in a dialog: a field, a link or a button in its content, else an action of its foot. */
@@ -104,6 +116,8 @@ const DialogRoot = (props: DialogProps) => {
   };
   const [more, setMore] = createSignal<"above" | "below" | "both">();
   const measure = (body: HTMLElement) => {
+    // a stage never scrolls as a whole: its columns scroll on their own, and its head and foot carry their lines anyway
+    if (props.stage) return setMore(undefined);
     const above = body.scrollTop > 0;
     const below = body.scrollTop + body.clientHeight < body.scrollHeight - 1;
     setMore(above && below ? "both" : above ? "above" : below ? "below" : undefined);
@@ -143,6 +157,7 @@ const DialogRoot = (props: DialogProps) => {
       class="k2-dialog"
       data-k2-part="Dialog"
       data-wide={props.wide ? "" : undefined}
+      data-stage={props.stage ? "" : undefined}
       data-more={more()}
       backdrop={{ class: "k2-backdrop" }}
       // the first field takes the focus, not the close button; without one the first action of the foot
@@ -178,6 +193,12 @@ const DialogRoot = (props: DialogProps) => {
       </div>
       <div class="k2-slot" data-slot="foot" ref={foot}>
         <div class="k2-bar">
+          {/* rendered also when empty, so the first change of its words is announced */}
+          <Show when={props.status !== undefined}>
+            <div class="k2-bar-start k2-dialog-status" role="status">
+              {props.status}
+            </div>
+          </Show>
           <div class="k2-bar-end">{props.foot}</div>
         </div>
       </div>

@@ -109,8 +109,13 @@ const PaneSeam = (props: { grip?: SeamGrip }) => (
 export type SeamProps = {
   /** The grip's name, such as the column's: "Breite der Trefferliste". */
   label: string;
-  /** The width of the column before the seam, in px. */
+  /** The width of the column before the seam, in px; with `after`, of the column after it. */
   value: number;
+  /**
+   * The width belongs to the column after the seam, such as a preview at the end of a row: it grows as the grip moves
+   * towards the start, and the arrow keys move the grip the way they point.
+   */
+  after?: boolean;
   /** Called with the new width while the grip moves, and with `reset` on Enter or a double click. */
   onChange: (px: number) => void;
   /** The narrowest the column gets. */
@@ -137,11 +142,11 @@ export const Seam = (props: SeamProps) => (
         width: { min: props.min, default: props.reset },
         value: () => props.value,
         onChange: (px) => props.onChange(px),
-        direction: () => 1,
+        direction: () => (props.after ? -1 : 1),
         measure: (grip) => {
           // grip → seam → this root, which stands between the two columns of the row
           const host = grip.parentElement?.parentElement;
-          const column = host?.previousElementSibling;
+          const column = props.after ? host?.nextElementSibling : host?.previousElementSibling;
           const row = host?.parentElement;
           if (!column || !row) return undefined;
           const now = column.getBoundingClientRect().width;
