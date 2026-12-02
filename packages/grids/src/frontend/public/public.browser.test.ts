@@ -325,7 +325,10 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
               expect(new Set(look.choices)).toEqual(new Set([prepare === "refused" ? "0.5" : "1"]));
             }
             if (prepare === "date")
-              await tab.locator("[data-grids-form-field=F6]").evaluate((field) => field.scrollIntoView({ block: "center" }));
+              await tab
+                .locator("[data-grids-form-field=F6] input")
+                .first()
+                .evaluate((field) => field.scrollIntoView({ block: "center" }));
             if (prepare === "receipt") {
               await send(tab);
               await tab.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
