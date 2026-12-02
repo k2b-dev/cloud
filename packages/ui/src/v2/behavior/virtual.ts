@@ -300,8 +300,7 @@ export const useVirtualRows = (options: {
         if (target === window) scroller?.dispatchEvent(new Event("scroll"));
         schedule();
       };
-      const connect = () => {
-        const next = chooseScroller();
+      const connect = (next: HTMLElement) => {
         if (next === scroller) return;
         disconnect?.();
         target?.removeEventListener("scroll", onScroll);
@@ -312,8 +311,7 @@ export const useVirtualRows = (options: {
         target.addEventListener("scroll", onScroll, { passive: true });
         target.addEventListener("scrollend", save);
       };
-      const measure = () => {
-        connect();
+      const place = () => {
         const shown = root.getClientRects().length > 0;
         setVisible(shown);
         if (!shown || !scroller) return;
@@ -324,6 +322,10 @@ export const useVirtualRows = (options: {
           (scroller === document.documentElement ? 0 : scroller.getBoundingClientRect().top);
         core?.refresh();
         read();
+      };
+      const measure = () => {
+        connect(chooseScroller());
+        place();
       };
       const key = options.restoreKey?.();
       if (key) {
@@ -353,7 +355,15 @@ export const useVirtualRows = (options: {
       window.addEventListener("pagehide", save);
       window.addEventListener("resize", measure);
       document.addEventListener("click", save, true);
-      const observer = new ResizeObserver(measure);
+      // Connecting observes the new scroller. Begun inside a delivery, a scroller above the delivered boxes stays
+      // undelivered ("ResizeObserver loop completed with undelivered notifications"), so it waits for the next frame.
+      let reconnect = 0;
+      const observer = new ResizeObserver(() => {
+        place();
+        if (chooseScroller() === scroller) return;
+        cancelAnimationFrame(reconnect);
+        reconnect = requestAnimationFrame(measure);
+      });
       // Observe ancestors too: opening a contextual panel can change the owning scrollport without changing row height.
       for (let element: HTMLElement | null = root; element; element = element.parentElement) observer.observe(element);
       const focusIn = (event: FocusEvent) => {
@@ -381,6 +391,7 @@ export const useVirtualRows = (options: {
         setVisible(false);
         save();
         if (frame) cancelAnimationFrame(frame);
+        cancelAnimationFrame(reconnect);
         observer.disconnect();
         disconnect?.();
         stop?.();

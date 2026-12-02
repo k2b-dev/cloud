@@ -25,12 +25,29 @@ const withPage = async (width: number, virtual: boolean, keyed: boolean, run: (p
     await page.evaluate(
       (config) => {
         window.__keyedTableConfig = config;
+        window.__observedInDelivery = [];
+        let delivering = false;
+        window.ResizeObserver = class extends window.ResizeObserver {
+          constructor(callback: ResizeObserverCallback) {
+            super((entries, observer) => {
+              delivering = true;
+              callback(entries, observer);
+              delivering = false;
+            });
+          }
+          override observe(target: Element, options?: ResizeObserverOptions) {
+            if (delivering) window.__observedInDelivery.push(target.className || target.tagName);
+            super.observe(target, options);
+          }
+        };
       },
       { virtual, keyed },
     );
     await page.addScriptTag({ content: client });
     await settled(page);
     await run(page);
+    // A box first observed inside a delivery can stay undelivered, which WebKit reports now and then as a loop error.
+    expect(await page.evaluate(() => window.__observedInDelivery)).toEqual([]);
     expect(errors).toEqual([]);
   } finally {
     await page.close();
@@ -295,6 +312,33 @@ for (const virtual of [false, true])
       await settled(page);
       expect(await row.getAttribute("data-tree-row")).toBeNull();
       expect(await row.getAttribute("aria-level")).toBeNull();
+    });
+  });
+
+for (const virtual of [false, true])
+  test(`duplicate row keys in a tree, virtual=${virtual}: the keyboard walks the rows that show`, async () => {
+    await withPage(1440, virtual, true, async (page) => {
+      await page.evaluate(() => {
+        window.__keyedTable.tree(true);
+        const [r0, r1, r2] = window.__keyedTable.rows();
+        window.__keyedTable.replace([r0!, r1!, { ...r1!, name: "Duplicate entry" }, r2!]);
+      });
+      await settled(page);
+      const rows = page.locator("tbody tr[data-tree-row]");
+      expect(await rows.evaluateAll((all) => all.map((row) => row.querySelector("a")?.getAttribute("href")))).toEqual(["#r0", "#r1", "#r2"]);
+      expect(await rows.evaluateAll((all) => all.map((row) => [row.ariaPosInSet, row.ariaSetSize]))).toEqual([
+        ["1", "3"],
+        ["2", "3"],
+        ["3", "3"],
+      ]);
+      const open = () => page.evaluate(() => document.activeElement?.closest("tr")?.querySelector("a")?.getAttribute("href"));
+      await rows.nth(1).focus();
+      await page.keyboard.press("ArrowDown");
+      expect(await open()).toBe("#r2");
+      await page.keyboard.press("ArrowUp");
+      expect(await open()).toBe("#r1");
+      await page.keyboard.press("ArrowUp");
+      expect(await open()).toBe("#r0");
     });
   });
 

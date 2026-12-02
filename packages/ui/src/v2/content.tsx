@@ -1123,38 +1123,49 @@ export const Table = <T,>(props: TableProps<T>) => {
 
   // What shows, in reading order: the rows, the children of open rows under them, and a "Weitere laden" row after a
   // level that has more. Without `tree`, the rows themselves.
+  // A repeated key shows its first row only. Drawing, selection, places and the keys all read this one list.
+  let warnedDuplicate = false;
   const flat = createMemo((): ({ row: T; tree?: TreePlace } | { more: MoreRow })[] => {
     const tree = treeConfig();
-    if (!tree) return pageRows().map((row) => ({ row }));
+    const seen = new Set<string>();
+    const first = (row: T) => {
+      const rowKey = props.rowKey?.(row);
+      if (rowKey === undefined) return true;
+      if (seen.has(rowKey)) {
+        if (DEV && !warnedDuplicate) {
+          warnedDuplicate = true;
+          console.warn(`Table: duplicate rowKey "${rowKey}". Row keys must be unique.`);
+        }
+        return false;
+      }
+      seen.add(rowKey);
+      return true;
+    };
+    if (!tree) return pageRows().flatMap((row) => (first(row) ? [{ row }] : []));
     const open = new Set(expanded());
     const out: ({ row: T; tree: TreePlace } | { more: MoreRow })[] = [];
     const walk = (list: readonly T[], parent: T | null, parentKey: string | null, level: number) => {
       const more = parent === null ? (continuation()?.hasMore() ? true : undefined) : tree.loadMore ? tree.more?.(parent) : undefined;
-      // a level that pages says its whole size: the loaded rows and those still to come, -1 while nobody knows it
-      const size = more === undefined ? list.length : more === true ? -1 : list.length + more;
+      const shown: TreePlace[] = [];
       list.forEach((row, index) => {
+        if (!first(row)) return;
         const rowKey = key(row, index);
         const branch = tree.branch(row);
         const isOpen = branch && open.has(rowKey) && tree.children(row) !== undefined;
-        out.push({ row, tree: { level, parent: parentKey, position: index + 1, size, branch, expanded: isOpen } });
+        const place = { level, parent: parentKey, position: shown.length + 1, size: 0, branch, expanded: isOpen };
+        shown.push(place);
+        out.push({ row, tree: place });
         if (isOpen) walk(tree.children(row) ?? [], row, rowKey, level + 1);
       });
-      if (more !== undefined) out.push({ more: { parent: parentKey, level, count: more, position: list.length + 1, size } });
+      // a level that pages says its whole size: the loaded rows and those still to come, -1 while nobody knows it
+      const size = more === undefined ? shown.length : more === true ? -1 : shown.length + more;
+      for (const place of shown) place.size = size;
+      if (more !== undefined) out.push({ more: { parent: parentKey, level, count: more, position: shown.length + 1, size } });
     };
     walk(pageRows(), null, null, 1);
     return out;
   });
-  const shownRows = createMemo(() => {
-    const rows = flat().flatMap((entry) => ("row" in entry ? [entry] : []));
-    if (!props.rowKey) return rows;
-    const seen = new Set<string>();
-    return rows.filter((entry, index) => {
-      const rowKey = key(entry.row, index);
-      if (seen.has(rowKey)) return false;
-      seen.add(rowKey);
-      return true;
-    });
-  });
+  const shownRows = createMemo(() => flat().flatMap((entry) => ("row" in entry ? [entry] : [])));
   // the shape of the placeholders while the rows load
   const loading = () => {
     const shape = props.loading;
@@ -1197,7 +1208,6 @@ export const Table = <T,>(props: TableProps<T>) => {
   let phoneBody: HTMLDivElement | undefined;
   let lastItems = new Map<string, TableItem<T>>();
   let lastGroups = new Map<string, { group: TableGroup }[]>();
-  let warnedDuplicate = false;
   const items = createMemo((): TableItem<T>[] => {
     // insertBefore moves existing keyed elements but browsers can blur their focused descendant. Restore only
     // that surviving control, and only if focus fell back to the body rather than moving to another control.
@@ -1226,13 +1236,6 @@ export const Table = <T,>(props: TableProps<T>) => {
       }
       const row = entry.row;
       const rowKey = key(row, index);
-      if (props.rowKey && kept.has(rowKey)) {
-        if (DEV && !warnedDuplicate) {
-          warnedDuplicate = true;
-          console.warn(`Table: duplicate rowKey "${rowKey}". Row keys must be unique.`);
-        }
-        continue;
-      }
       const group = rowGroups().get(row);
       if (group && group.key !== last) {
         // Separate runs of the same group keep separate heads. Group and row keys have independent namespaces.

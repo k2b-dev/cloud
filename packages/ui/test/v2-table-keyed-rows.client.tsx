@@ -6,6 +6,8 @@ type Entry = { id: string; name: string; value: number };
 declare global {
   interface Window {
     __keyedTableConfig: { virtual: boolean; keyed: boolean };
+    /** The boxes a page began to observe inside a ResizeObserver delivery. */
+    __observedInDelivery: string[];
     __keyedTable: {
       replace: (rows: Entry[]) => void;
       rows: () => Entry[];
