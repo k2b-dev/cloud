@@ -140,4 +140,22 @@ test("a capability widget renders its bound view through WidgetBlockTree in SSR 
   // the blocks are for a page opened before views: this page draws the view alone
   expect(html).not.toContain("Reload the page");
   expect(render(JSON.parse(JSON.stringify(input)))).toBe(html);
+  // an answer that names its tile stands in the head, with its note above the view and its link behind the title
+  const answer = input.answered["spaces/today"];
+  const own = { ...answer, widget: { ...answer.widget, title: "Studio", meta: "2 of 9", href: "/app/spaces/studio" } };
+  const ownInput = { ...input, answered: { "spaces/today": own } };
+  const named = render(ownInput);
+  for (const text of ["Studio", "2 of 9", "/app/spaces/studio"]) expect(named).toContain(text);
+  expect(named.indexOf("2 of 9")).toBeLessThan(named.indexOf("A capability answer"));
+  // the state stays first: a view that opens with a Status has the note under it
+  const status = { kind: "Status" as const, items: [{ tone: "warning" as const, text: "Two apps need attention" }] };
+  const stateInput = {
+    ...input,
+    answered: {
+      "spaces/today": { ...own, widget: { ...own.widget, view: { version: 1 as const, blocks: [status, ...own.widget.view.blocks] } } },
+    },
+  };
+  const state = render(stateInput);
+  expect(state.indexOf("Two apps need attention")).toBeLessThan(state.indexOf("2 of 9"));
+  expect(state.indexOf("2 of 9")).toBeLessThan(state.indexOf("A capability answer"));
 });
