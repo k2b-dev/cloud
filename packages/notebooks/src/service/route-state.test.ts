@@ -3,6 +3,7 @@ import { notebooksService } from "./index";
 import { loadEditableNoteRouteData } from "./route-state";
 
 const base = {
+  requestId: "route-state-test",
   notebookId: "11111111-1111-4111-8111-111111111111",
   notebookShortId: "book01",
   origin: "https://cloud.example.test",
@@ -84,8 +85,17 @@ test("the authorized route snapshot carries authors, outgoing links, and tags in
     expect(result.state.detail.initialActivity).toEqual({ data: [], nextCursor: null });
     expect(activityRead).toHaveBeenCalledWith({ notebookId: base.notebookId, noteId, userId: base.userId, bypassAccess: false, limit: 10 });
     activityRead.mockRejectedValueOnce(new Error("Activity unavailable"));
-    const failed = await loadEditableNoteRouteData({ ...base, href: "/app/notebooks/book01/notes/note01" });
-    expect(failed.kind === "ok" && failed.state.detail.initialActivity).toBeNull();
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const failed = await loadEditableNoteRouteData({ ...base, href: "/app/notebooks/book01/notes/note01" });
+      expect(failed.kind === "ok" && failed.state.detail.initialActivity).toBeNull();
+      expect(logged).toHaveBeenCalledWith("[notebooks:route-state]", "Activity snapshot failed", {
+        requestId: base.requestId,
+        error: "Activity unavailable",
+      });
+    } finally {
+      logged.mockRestore();
+    }
   } finally {
     note.mockRestore();
     backlinks.mockRestore();

@@ -33,6 +33,7 @@ export default function NewNotebookDialog(props: {
   templates: readonly TemplateSummary[];
   source: NewNotebookSource | null;
   onClose: () => void;
+  onLeave: () => void;
 }) {
   const locale = useLocale();
   const t = () => notebooksPageMessages.resolve([locale()]).t;
@@ -104,6 +105,7 @@ export default function NewNotebookDialog(props: {
         if (!response.ok) throw new Error(await reasonOf(response, fallback));
         const created: unknown = await response.json().catch(() => null);
         if (!created || typeof created !== "object" || !("id" in created) || typeof created.id !== "string") throw new Error(fallback);
+        props.onLeave();
         navigateTo(`/app/notebooks/${created.id}`);
         return new Promise<never>(() => {});
       } catch (error) {

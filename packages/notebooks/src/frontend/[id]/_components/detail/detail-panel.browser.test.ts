@@ -415,7 +415,7 @@ test("server activity is visible without a hydration request, including an expli
   }
 }, 60_000);
 
-test("later backlinks append one loading row for each row in the last page and keep the loaded links", async () => {
+test("later backlinks append a full page of loading rows when enough links remain and keep the loaded links", async () => {
   const { page, release: releaseOpen } = await open(1440, false, "linked");
   let release = () => {};
   const gate = new Promise<void>((resolve) => {
@@ -443,6 +443,37 @@ test("later backlinks append one loading row for each row in the last page and k
     release();
     await links.locator("[data-k2-part=Loading]").waitFor({ state: "detached" });
     expect(await links.locator(".nb-lrow").count()).toBe(200);
+  } finally {
+    release();
+    releaseOpen();
+    await page.close();
+  }
+}, 60_000);
+
+test("the last backlinks page reserves only the known remaining rows", async () => {
+  const { page, release: releaseOpen } = await open(1440, false, "linked");
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/notebooks/book01/notes/note01/backlinks?*", async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const pageNumber = Number(query.get("page"));
+    if (pageNumber === 3) await gate;
+    if (!page.isClosed()) await route.fulfill({ json: backlinksPage(pageNumber, Number(query.get("per_page"))) });
+  });
+  try {
+    const links = page.locator(section("Verlinkt von"));
+    await (await moreBacklinks(page)).click();
+    await page.waitForFunction(() => document.body.textContent?.includes("200 von 250"));
+    await (await moreBacklinks(page)).click();
+    const loading = links.locator("[data-k2-part=Loading]");
+    await loading.waitFor();
+    expect(await loading.locator(".k2-row").count()).toBe(50);
+    expect(await links.locator(".nb-lrow").count()).toBe(200);
+    release();
+    await loading.waitFor({ state: "detached" });
+    expect(await links.locator(".nb-lrow").count()).toBe(250);
   } finally {
     release();
     releaseOpen();

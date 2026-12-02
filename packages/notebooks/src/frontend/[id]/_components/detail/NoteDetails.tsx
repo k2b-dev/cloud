@@ -851,7 +851,8 @@ export default function NoteDetails(props: NoteDetailsProps) {
   const activityComplete = () => !activityFailed() && !noteActivity.hasMore() && (activityExpanded() || hiddenActivity() === 0);
   const retryActivity = () => {
     if (activityRead === "older") void noteActivity.loadMore();
-    else setActivitySnapshot((snapshot) => ({ ...snapshot, retry: snapshot.retry + 1 }));
+    else if (activitySnapshot().page === null) setActivitySnapshot((snapshot) => ({ ...snapshot, retry: snapshot.retry + 1 }));
+    else void noteActivity.refresh();
   };
 
   // ── Drawing (v2) ──────────────────────────────────────────────────────
@@ -1130,7 +1131,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
                     </For>
                   </div>
                   <Show when={backlinksLoading()}>
-                    <Loading rows={Math.max(1, currentBacklinkPages().at(-1)?.data.length ?? 1)} lines={1} />
+                    <Loading rows={Math.max(1, Math.min(BACKLINKS_PAGE, backlinksTotal() - backlinks().length))} lines={1} />
                   </Show>
                   {/* A failed page keeps the loaded rows and says so with Retry. */}
                   <Show when={backlinksFailed()}>

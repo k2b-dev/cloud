@@ -292,6 +292,32 @@ for (const width of [390, 1440])
     }
   }, 60_000);
 
+for (const way of ["direct", "card", "switcher"] as const)
+  test(`${way}: creation removes the dialog query from the history entry before leaving`, async () => {
+    const path =
+      way === "direct" ? "/app/notebooks?new=blank&lang=de" : way === "switcher" ? "/app/notebooks?switcher&new=blank" : "/app/notebooks";
+    const page = await open(1440, path);
+    try {
+      if (way === "card") await start(page, "Leeres Notizbuch");
+      if (way === "switcher") await page.getByRole("button", { name: "Notizbuch aus Vorlage" }).click();
+      const dialog = dialogOf(page);
+      await dialog.waitFor();
+      if (way !== "switcher") await dialog.getByRole("textbox", { name: "Name" }).fill("Inventur 2027");
+      await page.evaluate(() => window.history.replaceState({ ...window.history.state, creationTest: true }, ""));
+      await dialog.getByRole("button", { name: "Anlegen" }).click();
+      await page.waitForURL((url) => url.pathname === (way === "switcher" ? "/app/notebooks/fromtemplate" : "/app/notebooks/newbook"));
+      await page.goBack();
+      expect(new URL(page.url()).pathname).toBe("/app/notebooks");
+      expect(new URL(page.url()).searchParams.has("new")).toBe(false);
+      expect(await page.evaluate(() => window.history.state.creationTest)).toBe(true);
+      if (way === "direct") expect(new URL(page.url()).searchParams.get("lang")).toBe("de");
+      if (way === "switcher") expect(new URL(page.url()).searchParams.has("switcher")).toBe(true);
+      await dialogOf(page).waitFor({ state: "hidden" });
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
 test("a name or description longer than the server keeps says so in the dialog and sends nothing", async () => {
   const page = await open();
   try {

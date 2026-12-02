@@ -341,6 +341,50 @@ describe("the note details on v2: recovery and pagination", () => {
     }
   });
 
+  test("retrying a failed live refresh preserves the loaded activity pages", async () => {
+    const { WORKSPACE_EVENT } = await import("../sidebar/workspace-events");
+    let failing = false;
+    let refreshed = false;
+    answer = (url) => {
+      if (failing) return Response.json({ message: "Unavailable" }, { status: 503 });
+      if (url.searchParams.has("cursor")) return Response.json({ data: [activity(5)], nextCursor: null });
+      return Response.json({
+        data: Array.from({ length: 5 }, (_, index) => {
+          const item = activity(index);
+          return refreshed && index === 0 ? { ...item, actor: { ...item.actor, displayName: "Refreshed author" } } : item;
+        }),
+        nextCursor: "older",
+      });
+    };
+    const dispose = await renderPanel();
+    try {
+      button("1 weitere anzeigen")!.click();
+      button("Ältere laden")!.click();
+      await until(() => authors().length === 6);
+      failing = true;
+      window.dispatchEvent(
+        new CustomEvent(WORKSPACE_EVENT, {
+          detail: {
+            cursor: null,
+            event: { v: 1, type: "note.updated", notebookId: "Book01", note: { id: "Note01" } },
+            cover: (coverage: Promise<void>) => void coverage.catch(() => undefined),
+          },
+        }),
+      );
+      await until(() => Boolean(dom.root.querySelector("[role=alert]")));
+      expect(authors()).toHaveLength(6);
+      failing = false;
+      refreshed = true;
+      button("Neu laden")!.click();
+      await until(() => authors().includes("Refreshed author"));
+      expect(authors()).toEqual(["Refreshed author", "Author 1", "Author 2", "Author 3", "Author 4", "Author 5"]);
+      expect(requests.map((url) => url.searchParams.get("cursor"))).toEqual(["older", null, null, "older"]);
+      expect(dom.root.querySelector("[role=alert]")).toBeNull();
+    } finally {
+      dispose();
+    }
+  });
+
   test("the header names the next note's editor, not the last edit of the note it came from", async () => {
     const { NOTE_SOFT_NAVIGATED_EVENT } = await import("./events");
     let release = () => {};

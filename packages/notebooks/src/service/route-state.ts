@@ -1,3 +1,4 @@
+import { logger } from "@k2b/cloud/services";
 import { extractNamedBlockSummaries, type NamedBlockSummary } from "@k2b/editor/markdown/lib/named-blocks";
 import type { NoteAuthors, NotebookActivityActor } from "../lib/activity-actions";
 import type { NoteCover, NoteLook } from "../lib/note-appearance";
@@ -10,6 +11,8 @@ import { notebooksService } from "./index";
 import type { Backlink } from "./links";
 import type { Note } from "./notes";
 import { extractTags } from "./tags";
+
+const log = logger("notebooks:route-state");
 
 export type NoteActivitySnapshot = {
   data: {
@@ -106,6 +109,7 @@ export type NotebookRouteStateResponse =
   | { kind: "fallback"; reason: "invalid-target" | "not-found" | "readonly" };
 
 type LoadSelectedNoteParams = {
+  requestId: string;
   notebookId: string;
   notebookShortId: string;
   noteId: string;
@@ -168,7 +172,13 @@ export const loadSelectedNoteRouteState = async (params: LoadSelectedNoteParams)
         bypassAccess: params.bypassAccess,
         limit: NOTE_ACTIVITY_PAGE,
       })
-      .catch(() => null),
+      .catch((error: unknown) => {
+        log.error("Activity snapshot failed", {
+          requestId: params.requestId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return null;
+      }),
   ]);
 
   return {
