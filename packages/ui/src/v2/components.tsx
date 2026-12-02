@@ -239,7 +239,7 @@ const NavEnd = (props: { item: NavItem; hintId?: string }) => {
       {/* one place for the dot or the running mark, so an entry without either renders as it did before */}
       <Show when={props.item.dot}>
         <Show when={status()} fallback={<NavRunning label={t().running} />}>
-          {(dot) => <Dot status={dot()} />}
+          {(dot) => <Dot status={dot() === "ok" ? "new" : dot()} />}
         </Show>
       </Show>
       <Show when={props.item.count !== undefined}>

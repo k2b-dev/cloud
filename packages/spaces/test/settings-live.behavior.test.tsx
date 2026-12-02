@@ -61,6 +61,7 @@ const context = (name: string): SpaceSettingsContext => ({
   accessEntries: [],
   apiKeys: [],
   wormholes: [],
+  wormholeDestinations: [],
   githubTokenConfigured: false,
   deletion: null,
 });

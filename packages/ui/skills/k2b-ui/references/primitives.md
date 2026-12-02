@@ -576,6 +576,42 @@ the number as `meta`, the state chip in `end`, the deed as `action`.
 
 ### Table
 
+Unbounded rows use `VirtualList` for a list, or `Table virtual={{ restoreKey, lines? }}` for a table. Both use the same
+ui-sdk virtualizer. `VirtualList` replaces `List`/`For`: `items` is the app's flattened rows, including the server page, `rowKey` is stable,
+`label` names it, `restoreKey` is stable within the URL, `lines` matches the child `Row` (and `marked` reserves its
+one-line mark/avatar), `children(row, index)` makes only mounted rows. `group(row) => { key, label, count? }` groups
+consecutive rows with sticky heads. Ordinary `List` loads none of the virtualization code.
+
+Table selection covers loaded rows only; selecting all loaded rows leaves a mixed header while another page exists.
+
+Both take `paging`, the structural slice `Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore">`
+from `@k2b/stdlib/solid`. Use its query pattern; the UI owns no cursor or page store:
+
+```tsx
+const q = query.createInfinite({
+  source: () => props.filter,
+  initial: { source: props.filter, pages: [props.firstPage] },
+  loadPage: (filter, { cursor, abortSignal }) => readRows({ filter, cursor, signal: abortSignal }),
+  getNextCursor: (page) => page.nextCursor,
+});
+const rows = createMemo(() => q.pages().flatMap((page) => page.items));
+<Table rows={rows()} columns={columns} rowKey={(row) => row.id} virtual={{ restoreKey: "entries" }} paging={q} />
+```
+
+For `VirtualList`, pass the same rows as `items={rows()}` and the same `paging={q}`. The app owns deduplication and
+updates to any loaded row. The query owns SSR pages, cancellation, source changes, request coalescing, cursor progress
+and atomic invalidation. The UI calls `loadMore()` 600 px ahead, rechecks after empty pages, reserves three placeholders
+of the real row shape, and shows `Failed` with retry while `error()` is set. No automatic retry or load-more button. Empty pages yield one frame; ten consecutive empty pages stop automatic loading with retry. A new query or replaced row range resets that stop. Retry calls the query’s `loadMore()`; it may do nothing during a canonical refresh, and `error()` can also describe a failed refresh. The app owns refresh recovery. Page announcements count appended rows in the inherited locale and stay silent during restoration.
+
+SSR sends the first page; hydration keeps its visible elements. Four overscan rows each side, one focused row and
+one sticky head bound the mounted range. Fixed row shapes only: no wrapping or expanding content. Virtual `Row`
+titles stay on one line with “…”; their full text still names the row. Row indices and
+list positions describe the loaded sequence; unknown totals are -1. Arrow keys/Home/End reach recycled rows.
+Reload/back save only offset and loaded count under URL/restoreKey and re-request pages up to that count.
+A failed page ends restoration at the loaded range with retry in view. Restore tree expansion through the route or `tree.expanded`. Browser find-in-page sees only mounted rows: offer server
+search/filtering. Export/print from the dataset, not the DOM. Measured budgets and the full contract live in
+[Lists and tables](/en/ui/v2/lists-and-tables#virtuallist).
+
 `columns: Column<T>[]`, `rows: T[]`, `label`, `color` (as on `List`: the
 open row in the tint of the app it belongs to, a chosen row blue; rows part
 with the quiet line, the column head with the clear one). A column: `title`, `cell(row)`
@@ -626,15 +662,14 @@ with `group`. `rows` are the top level; an open row's `children` stand under
 it, 20 px further in per level (at most eight steps). `children(row)` is
 `undefined` while not loaded; `load(row, { signal })` fetches them the first
 time the row opens (the arrow turns, a rejection leaves a red mark, opening
-again retries). `more(row | null)` says that more children (or top rows)
-exist (`true` or a count), and a last row "Weitere laden" calls
-`loadMore(row | null)`; the focus goes on to the first new row. The table
+again retries). `more(row)` says that more children exist (`true` or a count); its placeholder tail automatically calls
+`loadMore(row, { signal })` as it approaches. Root pages use `paging={q}` and app-owned `rows`. Add `virtual` to recycle tree rows; paging alone keeps loaded rows mounted. A branch page must add rows or end its level, since it has no cursor to prove progress. Forward the signal; unmount aborts requests. The table
 is then a treegrid: one Tab stop, Up/Down/Home/End move, Right opens and
 enters, Left closes (also a row that is still loading: its late answer
 opens nothing) and goes to the parent, Enter opens the row, Space selects
 with `select` (the boxes are no Tab stops). A level that pages says its
 whole size (`aria-setsize`, -1 while `more` is `true`); a page that
-fails says so on its "Weitere laden" row, and Enter tries again; the focus
+fails shows `Failed` with retry at its tail, and Enter on the tail tries again; the focus
 follows the new rows only while it waited on that row. `expanded` left out: the table keeps it, starting
 with the way to `current`. On the phone only the top level shows.
 
@@ -741,7 +776,8 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
   "in Arbeit"), `tag` (+ `color`), `amount` (`out` or `in`), `ai`, or
   plain; `icon`; `onClick` or `href` makes it a control, `pressed` marks an
   active filter. Never a colour without a word. `status` is `ok`, `warn`
-  or `bad`: `ok` is normal, with a quiet grey dot; a problem uses amber or red.
+  or `bad`: `ok` is normal; its dot is green inside the chip's own green ground and grey in a `quiet`
+  chip, where it stands on its own; a problem uses amber or red.
   Three other states ask
   for nothing: `neutral` (a grey dot: it is so, "Online", "Entwurf"),
   `open` (a hollow ring: not yet or closed now, "Öffnet Sa. um 10:00"),
@@ -1102,7 +1138,7 @@ screens. Compact buttons keep 28 px.
   end of a long group; it starts with the entry's words),
   `menu` (its deeds, such as pin and hide: a "…" over its count that shows
   under the pointer and with the focus; Tab always reaches it),
-  `nested`, `dot` (`"ok"` for something new, `"warn"`/`"bad"` for a
+  `nested`, `dot` (`"ok"` for something new, drawn green, `"warn"`/`"bad"` for a
   problem there, `"running"` for work that runs now: a small turning mark
   in the dot's place that says "Läuft"), `color` (the place's data colour:
   its symbol becomes its `Mark`, the same as in its rows and on its card),
