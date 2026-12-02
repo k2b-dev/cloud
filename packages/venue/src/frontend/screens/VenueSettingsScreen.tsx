@@ -19,6 +19,7 @@ import {
   ImageInput,
   Input,
   List,
+  Loading,
   Menu,
   Nav,
   Notice,
@@ -113,12 +114,14 @@ export default function VenueSettingsScreen(props: VenueSettingsProps) {
     },
   });
   const settings = () => settingsQuery.data() ?? props.initial;
+  const [readKind, setReadKind] = createSignal<"confirm" | "retry">("confirm");
   const [linking, setLinking] = createSignal(false);
   const venue = () => settings().venue;
   const blocked = () => settingsQuery.loading() || settingsQuery.refreshing() || Boolean(settingsQuery.error()) || change.loading();
 
   /** A confirming read keeps the current settings and focus mounted. A read failure blocks another write. */
-  const reread = async (success?: string) => {
+  const reread = async (success?: string, kind: "confirm" | "retry" = "confirm") => {
+    setReadKind(kind);
     await settingsQuery.refresh();
     if (!settingsQuery.error() && success) toast(success, { status: "ok" });
   };
@@ -128,7 +131,7 @@ export default function VenueSettingsScreen(props: VenueSettingsProps) {
       await reread(intent.success);
     },
     // These deeds start in a menu, which has no bound Button to report them.
-    onError: (error, _context, run) => toast(error.message, { status: "bad", retry: () => void run.retry() }),
+    onError: (error) => toast(error.message, { status: "bad" }),
   });
   const write = async (run: (signal: AbortSignal) => Promise<void>, success: string) => {
     if (blocked()) {
@@ -222,8 +225,15 @@ export default function VenueSettingsScreen(props: VenueSettingsProps) {
               tabs={tabs()}
             />
           </Canvas>
-          <Show when={settingsQuery.error()}>
-            <Failed text={t().savedSettingsRefreshFailed} onRetry={() => void reread()} />
+          <Show
+            when={readKind() === "retry" && settingsQuery.refreshing()}
+            fallback={
+              <Show when={settingsQuery.error()}>
+                <Failed text={t().savedSettingsRefreshFailed} onRetry={() => void reread(undefined, "retry")} />
+              </Show>
+            }
+          >
+            <Loading rows={1} lines={2} />
           </Show>
           <Show when={props.tab === "general"}>
             <GeneralForm venue={venue()} blocked={blocked()} onSaved={(success) => reread(success)} />

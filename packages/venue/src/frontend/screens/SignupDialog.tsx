@@ -84,7 +84,7 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
   const [onlyFree, setOnlyFree] = createSignal(true);
   const [followingWeeks, setFollowingWeeks] = createSignal(false);
   const [changed, setChanged] = createSignal(false);
-  const [readKind, setReadKind] = createSignal<"refresh" | "more">("refresh");
+  const [readKind, setReadKind] = createSignal<"refresh" | "retry" | "more">("refresh");
   const [error, setError] = createSignal<string | null>(null);
   const actions = createActionKeys((message) => toast(message, { status: "bad" }));
   const hasTemplates = () => props.dashboard.templates.some((template) => template.active);
@@ -107,8 +107,8 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
     pages.abort();
     actions.abortAll();
   });
-  const refreshSlots = () => {
-    setReadKind("refresh");
+  const refreshSlots = (kind: "refresh" | "retry" = "refresh") => {
+    setReadKind(kind);
     return pages.refresh();
   };
   const loadMore = () => {
@@ -118,6 +118,7 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
   const loaded = () => pages.pages().flatMap((page) => page.slots);
   const placeholderRows = () =>
     visibleSignupSlots(pages.pages().length ? loaded() : props.dashboard.slots.filter(isSlotActive), props.userId, onlyFree()).length;
+  const morePlaceholderRows = () => Math.max(1, visibleSignupSlots(pages.pages().at(-1)?.slots ?? [], props.userId, onlyFree()).length);
   const slotPlaceholders = () =>
     placeholderRows() > 0 ? <Loading rows={placeholderRows()} lines={2} lead="mark" /> : <Text muted>{t().loadingShifts}</Text>;
   const days = () => groupSlotsByDay(visibleSignupSlots(loaded(), props.userId, onlyFree()));
@@ -252,7 +253,10 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
           <Check switch label={t().onlyFree} checked={onlyFree()} onChange={setOnlyFree} />
           <Check label={t().alsoFollowingWeeks({ count: FOLLOWING_WEEKS })} checked={followingWeeks()} onChange={setFollowingWeeks} />
           <Show when={!pages.loading()} fallback={slotPlaceholders()}>
-            <Show when={pages.pages().length > 0} fallback={<Failed text={t().loadShiftsFailed} onRetry={() => void refreshSlots()} />}>
+            <Show
+              when={pages.pages().length > 0}
+              fallback={<Failed text={t().loadShiftsFailed} onRetry={() => void refreshSlots("retry")} />}
+            >
               <For
                 each={days()}
                 fallback={
@@ -302,11 +306,15 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
                   </Section>
                 )}
               </For>
-              <Show when={pages.loadingMore() && placeholderRows() > 0}>
-                <Loading rows={placeholderRows()} lines={2} lead="mark" />
-              </Show>
-              <Show when={pages.error()}>
-                <Failed text={t().loadShiftsFailed} onRetry={() => void (readKind() === "more" ? loadMore() : refreshSlots())} />
+              <Show
+                when={pages.loadingMore() || (readKind() === "retry" && pages.refreshing())}
+                fallback={
+                  <Show when={pages.error()}>
+                    <Failed text={t().loadShiftsFailed} onRetry={() => void (readKind() === "more" ? loadMore() : refreshSlots("retry"))} />
+                  </Show>
+                }
+              >
+                <Loading rows={pages.loadingMore() ? morePlaceholderRows() : Math.max(1, placeholderRows())} lines={2} lead="mark" />
               </Show>
               <Bar
                 start={

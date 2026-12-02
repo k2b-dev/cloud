@@ -101,7 +101,11 @@ export function PublicPageEditor(props: {
       return PublicStatusSchema.parse(await response.json());
     },
   });
-  const refreshPreview = () => previewQuery.invalidate().catch(() => undefined);
+  const [previewRead, setPreviewRead] = createSignal<"quiet" | "retry">("quiet");
+  const refreshPreview = (kind: "quiet" | "retry" = "quiet") => {
+    setPreviewRead(kind);
+    return previewQuery.invalidate().catch(() => undefined);
+  };
   // Every confirmed change reloads the workspace data, so the preview follows it, also changes made in the settings.
   createEffect(
     on(
@@ -111,7 +115,7 @@ export function PublicPageEditor(props: {
     ),
   );
   const previewFailed = () => Boolean(previewQuery.error()) || previewQuery.data() === null;
-  const previewWaiting = () => previewQuery.refreshing() && previewQuery.data() === null;
+  const previewWaiting = () => previewQuery.refreshing() && (previewRead() === "retry" || previewQuery.data() === null);
   const previewSectionCount = () => props.dashboard.sections.filter((section) => section.enabled).length;
 
   const [selectedSectionId] = createSignal(props.initialSectionId);
@@ -568,12 +572,10 @@ export function PublicPageEditor(props: {
             when={!previewWaiting()}
             fallback={
               // k2b-ui gap: Loading reserves the known section rows, but not the public renderer's cards and hours.
-              <Show when={previewSectionCount() > 0}>
-                <Loading rows={previewSectionCount()} lines={2} />
-              </Show>
+              <Loading rows={Math.max(1, previewSectionCount())} lines={2} />
             }
           >
-            <Show when={!previewFailed()} fallback={<Failed text={t().previewFailed} onRetry={() => void refreshPreview()} />}>
+            <Show when={!previewFailed()} fallback={<Failed text={t().previewFailed} onRetry={() => void refreshPreview("retry")} />}>
               <Show when={previewQuery.data()}>
                 {(status) => (
                   // k2b-ui gap (lane PS: MinimalLayout ui="v2" and a public page recipe): the public page is not on v2 yet; its own components draw the preview in a canvas.
