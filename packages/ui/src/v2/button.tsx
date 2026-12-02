@@ -144,10 +144,13 @@ export const Button = (props: ButtonProps) => {
   // says so once loaded; until then every bound button is busy).
   const [elsewhere, setElsewhere] = createSignal(false);
   const busy = () => props.busy || (["pending", "loading"].includes(props.mutation?.status() ?? "") && !elsewhere());
-  const off = () => props.disabled || busy();
+  // while another bound button's call runs, this one takes no press (the mutation would drop it) and shows so
+  const off = () => props.disabled || busy() || elsewhere();
   // A bound button reports the failures of its mutation; the watcher loads after mount, so an island pays for it only
   // in the browser. It starts from the settle seen at mount and reports a failure that came while it loaded.
   let press: (() => void) | undefined;
+  // a press before the watcher has loaded (a quick first click): the settle it came after, handed over when it loads
+  let early: [since: number | null] | undefined;
   if (props.mutation) {
     const owner = getOwner();
     let active = true;
@@ -157,7 +160,7 @@ export const Button = (props: ButtonProps) => {
     onMount(() => {
       const seen = props.mutation?.settledAt() ?? null;
       void import("./button-failure").then(({ watchButtonFailures }) => {
-        if (active) press = runWithOwner(owner, () => watchButtonFailures(props, seen, () => active, setElsewhere));
+        if (active) press = runWithOwner(owner, () => watchButtonFailures(props, seen, () => active, setElsewhere, early));
       });
     });
   }
@@ -176,7 +179,7 @@ export const Button = (props: ButtonProps) => {
       name={props.href ? undefined : props.name}
       value={props.href ? undefined : props.value}
       disabled={props.href ? undefined : props.disabled}
-      aria-disabled={(props.href && props.disabled) || busy() ? "true" : undefined}
+      aria-disabled={(props.href && props.disabled) || busy() || elsewhere() ? "true" : undefined}
       aria-busy={busy() ? "true" : undefined}
       aria-pressed={props.href === undefined && props.pressed !== undefined ? (props.pressed ? "true" : "false") : undefined}
       aria-label={props.label}
@@ -187,7 +190,8 @@ export const Button = (props: ButtonProps) => {
       onClick={(event: MouseEvent & { currentTarget: HTMLElement; target: Element }) => {
         if (off()) event.preventDefault();
         else {
-          press?.();
+          if (press) press();
+          else if (props.mutation) early = [props.mutation.settledAt()];
           props.action?.();
           props.onClick?.(event);
         }
