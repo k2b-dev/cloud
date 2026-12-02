@@ -7,6 +7,11 @@ import type { Block } from "./schema";
 type TextOptions = { locale?: string; timeZone?: string };
 const plain = (value: unknown): string => (value == null ? "—" : Array.isArray(value) ? value.join(", ") : String(value));
 const quote = (value: string): string => JSON.stringify(value);
+/** Hours of the day with a fraction as a clock time: 9.5 is 09:30. */
+const hours = (value: number): string => {
+  const minutes = Math.round(value * 60);
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+};
 
 /** Plain text for terminals and MCP. The caller applies terminal control-character escaping. */
 export function blocksText(blocks: readonly Block[], options: TextOptions = {}): string {
@@ -203,6 +208,47 @@ export function blocksText(blocks: readonly Block[], options: TextOptions = {}):
         ]
           .filter(Boolean)
           .join("\n");
+      case "Timeline":
+        // As on screen: a span outside the bar's hours is not there.
+        return [
+          node.label,
+          ...node.spans
+            .filter((span) => span.end > node.from && span.start < node.to)
+            .map((span) => `${hours(span.start)}–${hours(span.end)} ${span.label}`),
+        ].join("\n");
+      case "List":
+        return [
+          node.title,
+          ...node.items.map((item) => {
+            const at = (path: string[] | undefined) => (path ? blockDataAtPath(item, path) : undefined);
+            const people = at(node.row.people);
+            const units = at(node.row.units) as { filled?: unknown; total?: unknown } | undefined;
+            const action = at(node.row.action?.href);
+            return [
+              [at(node.row.time), plain(at(node.row.title))].filter((part) => part !== undefined && part !== null).join(" "),
+              at(node.row.subtitle),
+              at(node.row.meta),
+              at(node.row.person),
+              Array.isArray(people) ? people.join(", ") : undefined,
+              units && typeof units === "object" ? `${plain(units.filled)}/${plain(units.total)}` : undefined,
+              at(node.row.href),
+              node.row.action && typeof action === "string" ? `${node.row.action.label}: ${action}` : undefined,
+            ]
+              .filter((value) => value !== undefined && value !== null)
+              .join(" · ");
+          }),
+          node.items.length === 0 ? (node.empty ?? "No items.") : undefined,
+        ]
+          .filter(Boolean)
+          .join("\n");
+      case "Figure":
+        return [node.value, node.text, node.range?.label, node.foot].filter(Boolean).join("\n");
+      case "Ticks":
+        return [node.label, node.foot].filter(Boolean).join("\n");
+      case "Status":
+        return node.items.map((item) => item.text).join("\n");
+      case "Links":
+        return [node.label, ...node.items.map((item) => `${item.label}: ${item.href}`)].join("\n");
       case "Chart": {
         if (!node.description) return [node.title, node.empty].join("\n");
         const table = chartTable(node.description, locale);
@@ -275,6 +321,24 @@ export function blocksSummary(blocks: readonly Block[]): string {
         break;
       case "Button":
         descriptions.push(`button ${quote(node.label)}`);
+        break;
+      case "Timeline":
+        descriptions.push(`timeline (${node.spans.length} spans)`);
+        break;
+      case "List":
+        descriptions.push(`list (${node.items.length})`);
+        break;
+      case "Figure":
+        descriptions.push(`figure ${quote(node.value)}`);
+        break;
+      case "Ticks":
+        descriptions.push(`ticks ${quote(node.label)}`);
+        break;
+      case "Status":
+        descriptions.push(`status (${node.items.length})`);
+        break;
+      case "Links":
+        descriptions.push(`links (${node.items.length})`);
         break;
     }
   };

@@ -97,6 +97,7 @@ try {
       const page = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 900 } });
       const layouts = new Map();
       const geometryLayouts = new Map();
+      const moreLayouts = new Map();
       for (const entry of states) {
         const [label, state] = entry.includes("=") ? entry.split("=") : [`${name}-${entry}`, entry];
         // a fresh page per state: a state that changed the page must not leak into the next one
@@ -125,6 +126,8 @@ try {
           failed = true;
           continue;
         }
+        // Let font-dependent mockup fitting and its resulting layout finish before reading geometry.
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         // Mockup roles, not library APIs; see references/mockups.md. Inspect initial positions after fonts have
         // loaded, before the measurement probes can change the DOM. All findings stay non-fatal.
         const threadAndOverlays = await page.evaluate(() => {
@@ -534,12 +537,98 @@ try {
         });
         for (const finding of largeApp) console.warn(`${label} ${width}: large app: ${finding}`);
         const stateWords = state.split("-");
+        // Append loads preserve visible rows; empty reloads preserve the empty message. Explicit marks avoid
+        // guessing from application text or CSS classes. These mockup roles are documented in mockups.md.
+        const partial = await page.evaluate(() => {
+          const rowMark = '[data-v2="Row"], [data-v2^="Row "]';
+          // Decorative placeholders normally have aria-hidden; they still occupy visible geometry.
+          const visible = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+          const measurable = (element) => {
+            const rect = element.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0;
+          };
+          const empty = [...document.querySelectorAll('[data-v2-result="empty"]')].filter(
+            (region) => region.closest('[data-v2-load="later"], [data-v2-load="more"]') && measurable(region),
+          );
+          return {
+            emptyPlaceholders: empty.some((region) =>
+              [...region.querySelectorAll('[data-v2-placeholder], [data-v2="Loading"], [data-v2^="Loading "]')].some(measurable),
+            ),
+            regions: [...document.querySelectorAll("[data-v2-anchor]")].filter(visible).map((region) => {
+              const owner = region.closest('[data-v2^="Pane"]') ?? region;
+              const frame = owner.getBoundingClientRect();
+              return {
+                id: region.dataset.v2Anchor,
+                more: region.dataset.v2Load === "more",
+                rows: [...region.querySelectorAll(rowMark)]
+                  .filter((row) => row.closest("[data-v2-anchor]") === region && visible(row) && measurable(row))
+                  .map((row) => {
+                    const rect = row.getBoundingClientRect();
+                    return {
+                      key: row.dataset.v2RowKey,
+                      placeholder: row.hasAttribute("data-v2-placeholder"),
+                      x: rect.left - frame.left + owner.scrollLeft,
+                      y: rect.top - frame.top + owner.scrollTop,
+                      width: rect.width,
+                      height: rect.height,
+                    };
+                  }),
+              };
+            }),
+          };
+        });
+        if (partial.emptyPlaceholders) console.warn(`${label} ${width}: empty reload: row placeholders in an empty result; keep it empty`);
+        if (stateWords.every((word) => ["default", "loading", "more", "detail"].includes(word))) {
+          const mode = stateWords.includes("detail") ? "detail" : "list";
+          const pending = stateWords.includes("loading");
+          if (!pending || partial.regions.some((region) => region.more)) {
+            moreLayouts.set(`${mode}-${pending ? "more" : "default"}`, partial.regions);
+            const before = moreLayouts.get(`${mode}-default`);
+            const during = moreLayouts.get(`${mode}-more`);
+            for (const region of during?.filter((region) => region.more) ?? []) {
+              const differences = [];
+              const retained = region.rows.filter((row) => !row.placeholder);
+              const placeholders = region.rows.filter((row) => row.placeholder);
+              const firstPlaceholder = region.rows.findIndex((row) => row.placeholder);
+              if (firstPlaceholder >= 0 && region.rows.slice(firstPlaceholder).some((row) => !row.placeholder))
+                differences.push("placeholders must follow retained rows");
+              if (placeholders.some((row) => retained.some((other) => row.y < other.y + other.height - 1)))
+                differences.push("placeholder overlaps retained rows");
+              const original = before?.find((other) => other.id === region.id);
+              if (before && !original) differences.push(`missing loaded region ${region.id}`);
+              if (original) {
+                const keys = (rows) => rows.map((row) => row.key);
+                const expected = keys(original.rows);
+                const actual = keys(retained);
+                if (
+                  expected.some((key) => !key) ||
+                  actual.some((key) => !key) ||
+                  new Set(expected).size !== expected.length ||
+                  new Set(actual).size !== actual.length ||
+                  JSON.stringify(expected) !== JSON.stringify(actual)
+                )
+                  differences.push("retained row keys differ; keep every loaded row visible, in order, with a unique data-v2-row-key");
+                for (const row of original.rows) {
+                  const other = retained.find((other) => other.key === row.key);
+                  if (!other) continue;
+                  for (const field of ["x", "y", "width", "height"]) {
+                    const delta = Math.abs(row[field] - other[field]);
+                    if (delta > 1) differences.push(`row ${row.key} ${field} differs ${delta.toFixed(1)} px`);
+                  }
+                }
+              }
+              for (const difference of differences.slice(0, 5)) console.warn(`${label} ${width}: load-more geometry: ${difference}`);
+            }
+          }
+        }
         if (stateWords.includes("loading")) {
           const loading = await page.evaluate(() => {
             const findings = [];
+            const retained = '[data-v2-load="more"], [data-v2-result="empty"]';
             for (const pane of document.querySelectorAll('[data-v2^="Pane"]')) {
-              if (!pane.checkVisibility()) continue;
-              const visible = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+              if (!pane.checkVisibility() || pane.closest(retained)) continue;
+              const visible = (element) =>
+                element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !element.closest(retained);
               const heads = [...pane.querySelectorAll('[data-v2^="ListGroup"]')].filter(visible);
               const buttons = [...pane.querySelectorAll('button, [role="button"], a.btn, [data-v2^="Button"]')].filter(visible);
               const walker = document.createTreeWalker(pane, NodeFilter.SHOW_TEXT);

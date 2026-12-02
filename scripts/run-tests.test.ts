@@ -20,6 +20,8 @@ import {
   suiteWeight,
   type TestSuite,
   type TestWeights,
+  unitSuiteCapSeconds,
+  unitSuiteTimeNotice,
 } from "./run-tests";
 
 const workspaceRoot = join(import.meta.dir, "..");
@@ -465,8 +467,7 @@ for (const mode of ["unit", "webkit", "integration"] as const) {
       // weighted 693 s, ran 1000 s in green runs and stopped its shard at the 20-minute budget (#4386). A suite at the
       // cap still fits the target when it runs as much over its weight as a suite's maximum is over its median run
       // (ui rest 900 -> 1000 s, 1.11x). A larger suite splits into `test:part:*` scripts.
-      const cap = 0.9 * shardTargetMinutes() * 60;
-      const heavy = all.filter((suite) => suiteWeight(suite.name, weights) > cap);
+      const heavy = all.filter((suite) => suiteWeight(suite.name, weights) > unitSuiteCapSeconds);
       expect(heavy.map((suite) => suite.name)).toEqual([]);
     }
     if (mode === "integration") {
@@ -479,78 +480,99 @@ for (const mode of ["unit", "webkit", "integration"] as const) {
   });
 }
 
-test("CI unit shards run every UI test file exactly once, including the fixture and packed-consumer check", async () => {
-  const cwd = join(workspaceRoot, "packages/ui");
-  const files = await listTestFiles(cwd);
-  const { scripts } = z.object({ scripts: z.record(z.string(), z.string()) }).parse(await Bun.file(join(cwd, "package.json")).json());
-  const filesForScript = (script: string): string[] => {
-    const commands = script.split(" && ").filter((part) => part.startsWith("bun test "));
-    expect(commands).toHaveLength(1);
-    const command = commands[0];
-    if (!command) throw new Error(`missing bun test command: ${script}`);
-    // These scripts use paths and ignore patterns. Reject other flags rather than silently losing coverage.
-    const args = [...command.matchAll(/'([^']*)'|(\S+)/g)].map((match) => match[1] ?? match[2]!);
-    const paths: string[] = [];
-    const ignores: Bun.Glob[] = [];
-    for (let index = 2; index < args.length; index += 1) {
-      const arg = args[index]!;
-      if (arg === "--path-ignore-patterns") ignores.push(new Bun.Glob(args[++index]!));
-      else {
-        expect(arg.startsWith("-")).toBeFalse();
-        expect(arg.startsWith("./")).toBeTrue();
-        paths.push(arg.slice(2));
+test.each(["ui", "spaces", "notebooks"])(
+  "CI unit shards run every %s test file exactly once, including behavior tests",
+  async (workspace) => {
+    const cwd = join(workspaceRoot, "packages", workspace);
+    const files = await listTestFiles(cwd);
+    const { scripts } = z.object({ scripts: z.record(z.string(), z.string()) }).parse(await Bun.file(join(cwd, "package.json")).json());
+    const filesForScript = (script: string): string[] => {
+      const commands = script.split(" && ").filter((part) => part.startsWith("bun test "));
+      expect(commands).toHaveLength(1);
+      const command = commands[0];
+      if (!command) throw new Error(`missing bun test command: ${script}`);
+      // These scripts use paths and ignore patterns. Reject other flags rather than silently losing coverage.
+      const args = [...command.matchAll(/'([^']*)'|(\S+)/g)].map((match) => match[1] ?? match[2]!);
+      const paths: string[] = [];
+      const ignores: Bun.Glob[] = [];
+      for (let index = 2; index < args.length; index += 1) {
+        const arg = args[index]!;
+        if (arg === "--isolate") continue;
+        if (arg === "--path-ignore-patterns") ignores.push(new Bun.Glob(args[++index]!));
+        else {
+          expect(arg.startsWith("-")).toBeFalse();
+          paths.push(arg);
+        }
       }
-    }
-    return files.filter(
-      (file) => paths.some((path) => file === path || file.startsWith(`${path}/`)) && !ignores.some((glob) => glob.match(file)),
-    );
-  };
-  // The filesystem is the coverage contract, including files outside src/ and test/.
-  const expected = files;
-  const workflow = z
-    .object({
-      jobs: z.object({
-        unit: z.object({
-          steps: z.array(z.object({ run: z.string().optional() })),
+      // Bun resolves ./ paths from cwd; unprefixed arguments filter file names by substring.
+      return files.filter(
+        (file) =>
+          (paths.length === 0 ||
+            paths.some((path) =>
+              path.startsWith("./") ? file === path.slice(2) || file.startsWith(`${path.slice(2)}/`) : file.includes(path),
+            )) &&
+          !ignores.some((glob) => glob.match(file)),
+      );
+    };
+    // The filesystem is the coverage contract, including files outside src/ and test/.
+    const expected = files;
+    const workflow = z
+      .object({
+        jobs: z.object({
+          unit: z.object({
+            steps: z.array(z.object({ run: z.string().optional() })),
+          }),
         }),
-      }),
-    })
-    .parse(Bun.YAML.parse(await Bun.file(join(workspaceRoot, ".github/workflows/ci.yml")).text()));
-  const job = workflow.jobs.unit;
-  const command = job.steps.find((step) => step.run?.startsWith("bun run test "))?.run;
-  if (!command) throw new Error("unit job needs its test runner command");
-  // Every UI change runs the full set (scripts/affected-workspaces.ts), so the full shard count covers it.
-  const total = fullCounts.unit;
-  const options = parseArgs(
-    command
-      .replace("${{ matrix.shard }}", "1")
-      .replace("${{ strategy.job-total }}", String(total))
-      .replace('--workspaces "${{ needs.changes.outputs.workspaces }}"', "--workspaces all")
-      .split(" ")
-      .slice(3),
-  );
-  expect(options.integration).toBeFalse();
-  expect(Boolean(options.browser)).toBeFalse();
-  const shards = await Promise.all(
-    Array.from({ length: total }, (_, index) => discoverTestSuites(workspaceRoot, { ...options, shard: { index: index + 1, total } })),
-  );
-  const suites = shards.flat().filter((suite) => suite.cwd === cwd);
-  const selected: string[] = [];
-  let packedChecks = 0;
-  for (const suite of suites) {
-    if (suite.name === "@k2b/ui behavior") {
-      selected.push(...suite.command.filter((arg) => behaviorTest.test(arg)).map((file) => file.slice(cwd.length + 1)));
-      continue;
+      })
+      .parse(Bun.YAML.parse(await Bun.file(join(workspaceRoot, ".github/workflows/ci.yml")).text()));
+    const job = workflow.jobs.unit;
+    const command = job.steps.find((step) => step.run?.startsWith("bun run test "))?.run;
+    if (!command) throw new Error("unit job needs its test runner command");
+    // Use the full shard count to cover shared UI, Spaces and Notebooks suites.
+    const total = fullCounts.unit;
+    const options = parseArgs(
+      command
+        .replace("${{ matrix.shard }}", "1")
+        .replace("${{ strategy.job-total }}", String(total))
+        .replace('--workspaces "${{ needs.changes.outputs.workspaces }}"', "--workspaces all")
+        .split(" ")
+        .slice(3),
+    );
+    expect(options.integration).toBeFalse();
+    expect(Boolean(options.browser)).toBeFalse();
+    const shards = await Promise.all(
+      Array.from({ length: total }, (_, index) => discoverTestSuites(workspaceRoot, { ...options, shard: { index: index + 1, total } })),
+    );
+    const suites = shards.flat().filter((suite) => suite.cwd === cwd);
+    const selected: string[] = [];
+    let packedChecks = 0;
+    for (const suite of suites) {
+      if (suite.name.endsWith(" behavior")) {
+        selected.push(...suite.command.filter((arg) => behaviorTest.test(arg)).map((file) => file.slice(cwd.length + 1)));
+        continue;
+      }
+      const script = scripts[suite.command[2]!];
+      if (!script) throw new Error(`missing test part: ${suite.name}`);
+      if (script.includes("bun run scripts/check-packed-consumer.ts")) packedChecks += 1;
+      selected.push(...filesForScript(script));
     }
-    const script = scripts[suite.command[2]!];
-    if (!script) throw new Error(`missing UI test part: ${suite.name}`);
-    if (script.includes("bun run scripts/check-packed-consumer.ts")) packedChecks += 1;
-    selected.push(...filesForScript(script));
-  }
-  expect([...filesForScript(scripts.test!), ...files.filter((file) => behaviorTest.test(file))].toSorted()).toEqual(expected.toSorted());
-  expect(packedChecks).toBe(1);
-  expect(selected.toSorted()).toEqual(expected.toSorted());
-  expect(new Set(selected).size).toBe(expected.length);
+    expect([...filesForScript(scripts.test!), ...files.filter((file) => behaviorTest.test(file))].toSorted()).toEqual(expected.toSorted());
+    expect(packedChecks).toBe(workspace === "ui" ? 1 : 0);
+    expect(selected.toSorted()).toEqual(expected.toSorted());
+    expect(new Set(selected).size).toBe(expected.length);
+  },
+);
+
+test("an observed unit suite above the planning cap warns even when its stored weight still fits", () => {
+  expect(unitSuiteCapSeconds).toBe(810);
+  // The stale Spaces weight passed the planning guard; its completed queue run exceeded the planning cap.
+  expect(504.8).toBeLessThan(unitSuiteCapSeconds);
+  expect(unitSuiteTimeNotice("@k2b/cloud-app-spaces", 835.1)).toBe(
+    "::warning title=Unit test suite above its size cap::@k2b/cloud-app-spaces took 835.1 s, over the 810 s unit-suite cap; split it into test:part:* scripts and refresh scripts/test-weights.json from CI measurements",
+  );
+  expect(unitSuiteTimeNotice("@k2b/cloud-app-spaces", 825.8)).toContain("::warning");
+  expect(unitSuiteTimeNotice("part at the cap", 810)).toBeUndefined();
+  expect(unitSuiteTimeNotice("@k2b/cloud-app-spaces rest", 506.8)).toBeUndefined();
 });
 
 test("a suite well above its weight is named, so the weights are refreshed before its shard reaches the budget", () => {
@@ -605,7 +627,9 @@ test("a package's test parts run every file: the rest part excludes exactly what
         (candidate) => existsSync(candidate) && statSync(candidate).isDirectory(),
       );
       // A part may also name the end of a path, where a route folder with brackets ("[id]") holds its directory.
-      const ignored = [`${path}${folder ? "/**" : "*"}`, `**/${path}**`];
+      // Literal directory names such as [id] must be escaped when used in an ignore glob.
+      const literal = path.replace(/[\\*?[\]{}]/g, "\\$&");
+      const ignored = [`${literal}${folder ? "/**" : "*"}`, `**/${path}**`];
       expect(ignored.some((pattern) => scripts["test:part:rest"]!.includes(`--path-ignore-patterns '${pattern}'`))).toBeTrue();
     }
     // Every other ignore pattern of the rest part is the behavior-test pattern that all parts share.

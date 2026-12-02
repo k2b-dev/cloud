@@ -65,15 +65,17 @@ decides.
    or more than two styles; mono is for a `Facts` value read/copied sign by
    sign. A red 500 state beside a 600 name and a 12 px mono code fails this
    bar.
-5. **Every state, drawn.** Empty (says what comes and how), loading (in
-   the shape of what comes, no spinners), failed (in place, with one way
+5. **SSR first, then every state, drawn.** The server fills every initial
+   table, list and record; no first-paint loading screen. Empty (says what
+   comes and how), later loading (in the result's shape, no spinners; [refetch, load-more
+   and empty rules](look.md#loading-without-real-content)), failed (in place, with one way
    to try again), and the worst case: long names, unbreakable addresses,
    a thousand rows, huge numbers (a number is never cut: its column takes
    the width of the largest value it can hold, and the text beside it gives
    way). Every number on the screen agrees with
    the state (an empty list has no hero of 6), and with no list there is
    no open entry: the detail says what comes next instead.
-   A loading data area has only placeholders: no real labels, numbers,
+   A data area being replaced has only placeholders: no real labels, numbers,
    buttons, pagination or group heads; late bands reserve their space.
    `shoot.mjs` warns on visible real content in loading panes and compares
    marked anchors with default at the same width/theme/detail mode.
@@ -95,7 +97,8 @@ decides.
    edge, no gradient. The state colours (green, amber, red) only for
    state, the filled blue only for the one primary action, the app colour
    only for identity (point 3):
-   OK is normal: a quiet grey dot and its word; a problem has a coloured dot with its word in
+   OK standing on its own is normal: a quiet grey dot and its word (inside a chip with a ground the dot keeps the
+   chip's green; an unread or new mark is a signal, not a state); a problem has a coloured dot with its word in
    that colour (a state column in a table is fine as dot and word, a pill in
    every row is not). Only the open row is tinted.
 7. **Nothing moves.** Within a state nothing jumps: a loaded image, an
