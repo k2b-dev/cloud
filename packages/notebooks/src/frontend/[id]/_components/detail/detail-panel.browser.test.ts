@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser } from "../../../../../../ui/test/browser";
 import type { DetailPanelHarness } from "./detail-panel.browser-harness";
 
@@ -29,6 +29,24 @@ const activityPage = {
   })),
   nextCursor: null,
 };
+const rowShapes = (rows: Locator) =>
+  rows.evaluateAll((elements) =>
+    elements.map((row) => {
+      const bounds = row.getBoundingClientRect();
+      const title = row.querySelector(".k2-row-l1")!.getBoundingClientRect();
+      const avatar = row.querySelector(".k2-row-lead > .k2-av")?.getBoundingClientRect();
+      const time = row.querySelector(".k2-row-time")!.getBoundingClientRect();
+      return {
+        height: bounds.height,
+        titleLeft: title.left - bounds.left,
+        titleTop: title.top - bounds.top,
+        avatar: avatar
+          ? { left: avatar.left - bounds.left, top: avatar.top - bounds.top, width: avatar.width, height: avatar.height }
+          : null,
+        time: { right: bounds.right - time.right, top: time.top - bounds.top, height: time.height },
+      };
+    }),
+  );
 for (const width of [1440, 390]) {
   test(`${width}: a later backlinks page shows loading in one place`, async () => {
     const { page } = await open(width, false, "page-loading");
@@ -42,19 +60,28 @@ for (const width of [1440, 390]) {
         if (!page.isClosed()) await route.fulfill({ json: { data: [], pagination: { total: 3, has_next: false } } });
       });
       const links = page.locator(section("Verlinkt von"));
-      const loaded = await links.locator(".nb-lrow").first().elementHandle();
-      const before = await links.locator(".nb-lrow").first().boundingBox();
+      const loaded = await links.locator("[data-k2-part=List] > .k2-row").first().elementHandle();
+      const before = await links.locator("[data-k2-part=List] > .k2-row").first().boundingBox();
       await (await moreBacklinks(page)).click();
       await links.locator('[data-k2-part="Loading"]').waitFor();
       await settle(page);
       expect(await visibleCount(links.getByRole("button"))).toBe(0);
       expect(await loaded!.evaluate((element) => element.isConnected)).toBe(true);
-      expect(await links.locator(".nb-lrow").first().boundingBox()).toEqual(before);
+      expect(await links.locator("[data-k2-part=List] > .k2-row").first().boundingBox()).toEqual(before);
+      const real = await rowShapes(links.locator("[data-k2-part=List] > .k2-row"));
+      const pending = await rowShapes(links.locator('[data-k2-part="Loading"] .k2-row'));
+      // The final row of each List omits its hairline; compare the same position in both lists.
+      for (const [index, shape] of pending.entries()) expect(shape).toEqual(real[index === pending.length - 1 ? real.length - 1 : 0]!);
+      for (const barWidth of await links
+        .locator('[data-k2-part="Loading"] .k2-skel')
+        .evaluateAll((bars) => bars.map((bar) => bar.getBoundingClientRect().width)))
+        expect(barWidth).toBeGreaterThan(0);
+      console.info("exact backlinks shapes", width, { real: real[0], pending: pending[0] });
       console.info(
         "backlinks row geometry",
         width,
         await links.evaluate((element) => ({
-          row: element.querySelector(".nb-lrow")!.getBoundingClientRect().height,
+          row: element.querySelector("[data-k2-part=List] > .k2-row")!.getBoundingClientRect().height,
           loading: [...element.querySelectorAll('[data-k2-part="Loading"] .k2-row')].map((row) => row.getBoundingClientRect().height),
           lineWidths: [...element.querySelectorAll('[data-k2-part="Loading"] .k2-skel')].map((line) => line.getBoundingClientRect().width),
         })),
@@ -104,6 +131,7 @@ for (const width of [1440, 390]) {
 
   test(`${width}: later activity loading reserves each avatar row and hides its control`, async () => {
     const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: "light" });
+    await page.clock.setFixedTime(new Date("2026-10-16T19:30:00.000Z"));
     let release = () => {};
     const gate = new Promise<void>((done) => {
       release = done;
@@ -127,6 +155,11 @@ for (const width of [1440, 390]) {
         ),
       }));
       console.info("activity row geometry", width, geometry);
+      const real = await rowShapes(activity.locator(":scope > .k2-row"));
+      const pending = await rowShapes(loading.locator(".k2-row"));
+      for (const shape of pending) expect(shape).toEqual(real[0]!);
+      for (const barWidth of geometry.firstLineWidths) expect(barWidth).toBeGreaterThan(0);
+      console.info("exact activity shapes", width, { real: real[0], pending: pending[0] });
       expect(geometry.rows.length).toBeGreaterThan(0);
       expect(geometry.loading.every((height) => height === geometry.rows[0])).toBe(true);
       expect(await activity.getByRole("button", { name: "Ältere laden" }).count()).toBe(0);
@@ -536,12 +569,12 @@ test("later backlinks append a full page of loading rows when enough links remai
   });
   try {
     const links = page.locator(section("Verlinkt von"));
-    const first = await links.locator(".nb-lrow").first().elementHandle();
+    const first = await links.locator("[data-k2-part=List] > .k2-row").first().elementHandle();
     await (await moreBacklinks(page)).click();
     await links.locator("[data-k2-part=Loading]").waitFor();
-    expect(await links.locator(".nb-lrow").count()).toBe(100);
+    expect(await links.locator("[data-k2-part=List] > .k2-row").count()).toBe(100);
     const heights = await links.evaluate((element) => ({
-      result: element.querySelector(".nb-lrow")?.getBoundingClientRect().height,
+      result: element.querySelector("[data-k2-part=List] > .k2-row")?.getBoundingClientRect().height,
       loading: element.querySelector("[data-k2-part=Loading]")?.getBoundingClientRect().height,
     }));
     console.info("backlink loading geometry (100 rows)", heights);
@@ -551,7 +584,7 @@ test("later backlinks append a full page of loading rows when enough links remai
     expect(await first?.evaluate((element) => element.isConnected)).toBe(true);
     release();
     await links.locator("[data-k2-part=Loading]").waitFor({ state: "detached" });
-    expect(await links.locator(".nb-lrow").count()).toBe(200);
+    expect(await links.locator("[data-k2-part=List] > .k2-row").count()).toBe(200);
   } finally {
     release();
     releaseOpen();
@@ -579,10 +612,10 @@ test("the last backlinks page reserves only the known remaining rows", async () 
     const loading = links.locator("[data-k2-part=Loading]");
     await loading.waitFor();
     expect(await visibleCount(loading.locator(".k2-row"))).toBe(50);
-    expect(await links.locator(".nb-lrow").count()).toBe(200);
+    expect(await links.locator("[data-k2-part=List] > .k2-row").count()).toBe(200);
     release();
     await loading.waitFor({ state: "detached" });
-    expect(await links.locator(".nb-lrow").count()).toBe(250);
+    expect(await links.locator("[data-k2-part=List] > .k2-row").count()).toBe(250);
   } finally {
     release();
     releaseOpen();
@@ -590,7 +623,7 @@ test("the last backlinks page reserves only the known remaining rows", async () 
   }
 }, 60_000);
 
-test.skip("backlink loading rows match the loaded row height (waits for shared Loading row heights #5101)", async () => {
+test("backlink loading rows match the loaded row height", async () => {
   const { page, release: releaseOpen } = await open(1440, false, "linked");
   let release = () => {};
   const gate = new Promise<void>((resolve) => {
@@ -605,7 +638,7 @@ test.skip("backlink loading rows match the loaded row height (waits for shared L
     await (await moreBacklinks(page)).click();
     const loading = links.locator("[data-k2-part=Loading]");
     await loading.waitFor();
-    const row = await links.locator(".nb-lrow").first().boundingBox();
+    const row = await links.locator("[data-k2-part=List] > .k2-row").first().boundingBox();
     expect((await loading.boundingBox())?.height).toBe((row?.height ?? 0) * 100);
   } finally {
     release();

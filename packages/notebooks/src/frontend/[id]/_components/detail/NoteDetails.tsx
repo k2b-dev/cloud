@@ -1124,23 +1124,25 @@ export default function NoteDetails(props: NoteDetailsProps) {
                   <h3 id="nb-details-linked-by">
                     {t().linkedBy} <em>{formatCount(backlinksTotal())}</em>
                   </h3>
-                  <div class="nb-lrows">
-                    <For each={backlinks()}>
-                      {(link) => (
-                        <a class="nb-lrow" href={linkItem(link).href}>
-                          <span class="nb-nm">{linkItem(link).title}</span>
-                          <span class="nb-meta">{linkItem(link).trailing ?? relative(link.updatedAt)}</span>
-                        </a>
-                      )}
-                    </For>
+                  <div class="nb-section-frame">
+                    <List label={t().linkedBy}>
+                      <For each={backlinks()}>
+                        {(link) => (
+                          <Row
+                            href={linkItem(link).href}
+                            lines={[linkItem(link).title]}
+                            time={linkItem(link).trailing ?? relative(link.updatedAt)}
+                          />
+                        )}
+                      </For>
+                    </List>
+                    <Show when={backlinksLoading()}>
+                      <Loading rows={Math.max(1, Math.min(BACKLINKS_PAGE, backlinksTotal() - backlinks().length))} lines={1} time />
+                    </Show>
                   </div>
-                  <Show when={backlinksLoading()}>
-                    {/* k2b-ui gap: Loading has no trailing time slot, and its first skeleton line can collapse in a grid (#5101). */}
-                    <Loading rows={Math.max(1, Math.min(BACKLINKS_PAGE, backlinksTotal() - backlinks().length))} lines={1} />
-                  </Show>
                   {/* A failed page keeps the loaded rows and says so with Retry. */}
                   <Show when={backlinksFailed()}>
-                    <div class="nb-notice-frame">
+                    <div class="nb-section-frame">
                       <Notice
                         inset
                         tone="bad"
@@ -1400,7 +1402,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
           </Show>
           <Show
             when={!noteActivity.loading() && !(noteActivity.refreshing() && activityFailed() && activityItems().length === 0)}
-            fallback={<Loading rows={Math.max(1, visibleActivity().length)} lines={2} lead="avatar" />}
+            fallback={<Loading rows={Math.max(1, visibleActivity().length)} lines={2} lead="avatar" time />}
           >
             <Index each={visibleActivity()}>
               {(item) => (
@@ -1417,7 +1419,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
               )}
             </Index>
             <Show when={noteActivity.loadingMore()}>
-              <Loading rows={Math.max(1, noteActivity.pages().at(-1)?.data.length ?? 1)} lines={2} lead="avatar" />
+              <Loading rows={Math.max(1, noteActivity.pages().at(-1)?.data.length ?? 1)} lines={2} lead="avatar" time />
             </Show>
             <Show when={activityComplete()}>
               <Row
