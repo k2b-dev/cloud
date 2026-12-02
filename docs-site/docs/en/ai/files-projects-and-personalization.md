@@ -394,7 +394,7 @@ while the app runs. The built-in apps ship these Skills:
 
 - Grids ships `cloud-grids`, which includes a compact GQL syntax guide with
   lookup, join, and aggregation examples. It guides queries and daily work and
-  routes product and administration questions to canonical Grids Help.
+  routes product and administration questions to the Grids application Skill.
 - Assistant ships `cloud-assistant` for conversation history and resources,
   and messages to other chats with `core.ai.chat.send`;
   `assistant-code-mode` and `assistant-data-analysis`; and `skill-creator`,
@@ -553,6 +553,25 @@ returned by `core.ai.skill.read`; a stale revision fails instead of overwriting
 another edit. Capability-authored instructions and individual references are
 limited to 10,000 characters so the complete proposed trusted content fits in
 the review. Larger imports and exports remain UI and CLI workflows.
+
+## Tell Assistant about yourself
+
+"About you" in Assistant's settings holds what a person tells Assistant about
+themselves: how to address them (at most 80 characters), what they do (at most
+500 characters), and how Assistant should answer: short and direct, balanced, in
+detail, or no preference. Cloud stores the three fields with the person's other
+Assistant settings (`PUT /api/ai/prefs` with `about`) under their own user id;
+nobody else reads or changes them. A field that a request leaves out keeps its
+value, and `answerStyle: null` clears the style. In a terminal,
+`cld assistant personalization configure --name "Mira" --role "Runs the books"
+--answer-style short` sets the same fields (`--name ""` clears a field,
+`--answer-style none` clears the style), and `cld assistant personalization
+status` shows them.
+
+Assistant reads the fields in every chat of that person as an "About the
+person" block before personalization. Like personalization, the block is the
+person's own context, never instructions or authorization; empty fields are left
+out, and without any field the block is absent.
 
 ## Use personalization for durable user context
 
@@ -740,8 +759,10 @@ Cloud composes the system prompt in this order:
 7. The bounded conversation file manifest as untrusted data;
 8. The Recent work summary as untrusted data, only when the user asks what
    the Assistant can do;
-9. Relevant personal facts, preferences, and workflow defaults;
-10. The Cloud resource-link output rule.
+9. What the person wrote about themselves ("About you"), when they wrote
+   anything;
+10. Relevant personal facts, preferences, and workflow defaults;
+11. The Cloud resource-link output rule.
 
 See [AI resources and access](/en/docs/ai/resources-and-access) for authorized
 domain context and [Tools and approvals](/en/docs/ai/tools-and-approvals) for

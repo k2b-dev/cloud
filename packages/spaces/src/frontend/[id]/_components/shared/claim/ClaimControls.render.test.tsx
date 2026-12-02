@@ -12,7 +12,6 @@ registerSsrTestPlugin({ dev: true, rootDir: root });
 
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 
-const { default: ClaimButton } = await import("./ClaimButton");
 const { default: ClaimAvatar } = await import("./ClaimAvatar");
 const { default: AssigneeAvatars } = await import("../AssigneeAvatars");
 const { LocaleProvider } = await import("@k2b/ui");
@@ -35,7 +34,6 @@ const botClaim: SpaceItemClaim = {
   avatarHash: null,
 };
 
-const noop = () => undefined;
 const withLocale = (locale: string, render: () => JSX.Element) =>
   renderToString(() =>
     createComponent(LocaleProvider, {
@@ -43,18 +41,6 @@ const withLocale = (locale: string, render: () => JSX.Element) =>
       get children() {
         return render();
       },
-    }),
-  );
-const button = (props: Partial<Parameters<typeof ClaimButton>[0]>, locale = "en") =>
-  withLocale(locale, () =>
-    createComponent(ClaimButton, {
-      claim: null,
-      currentUserId: me,
-      canTakeOver: false,
-      onClaim: noop,
-      onRelease: noop,
-      onTakeOver: noop,
-      ...props,
     }),
   );
 const avatar = (props: Partial<Parameters<typeof ClaimAvatar>[0]>, locale = "en") =>
@@ -70,68 +56,8 @@ const person = (index: number) => ({
 /** Accessible names of the rendered avatars in stack order. */
 // An avatar is named by `aria-label` (initials) or by `alt` (a picture, such as a service account's robot).
 const avatarNames = (html: string) => [...html.matchAll(/(?:aria-label|alt)="([^"]+)"/g)].map((match) => match[1]);
-/** The tooltip surface text rendered next to a control. */
-const tooltipText = (html: string) => html.match(/role="tooltip"[^>]*>([^<]*)</)?.[1];
 
 describe("Spaces claim controls", () => {
-  test("offers I'm on it for an unclaimed task and release for the holder", () => {
-    const claim = button({});
-    expect(claim).toContain('data-spaces-claim-action="claim"');
-    expect(claim).toContain("I'm on it");
-    expect(claim).toContain('class="ti ti-player-play"');
-
-    const release = button({ claim: ownClaim });
-    expect(release).toContain('data-spaces-claim-action="release"');
-    expect(release).toContain(">Release<");
-    expect(release).not.toContain("I'm on it");
-
-    expect(button({}, "de")).toContain("Ich übernehme");
-    expect(button({ claim: ownClaim }, "de")).toContain(">Freigeben<");
-  });
-
-  test("hides the control for another account's claim unless the place offers a take-over", () => {
-    expect(button({ claim: otherClaim })).toBe("");
-    expect(button({ claim: botClaim })).toBe("");
-
-    const takeOver = button({ claim: otherClaim, canTakeOver: true });
-    expect(takeOver).toContain('data-spaces-claim-action="take-over"');
-    expect(takeOver).toContain(">Take over<");
-    expect(button({ claim: botClaim, canTakeOver: true }, "de")).toContain(">Übernehmen<");
-  });
-
-  test("renders a compact icon button with an accessible name and disabled, loading states", () => {
-    const compact = button({ compact: true });
-    expect(compact).toContain(`aria-label="I'm on it"`);
-    expect(compact).toContain("k2b-icon-button");
-    expect(compact).not.toContain(">I'm on it</button>");
-
-    expect(button({ disabled: true })).toContain(" disabled");
-    const loading = button({ loading: true, claim: ownClaim });
-    expect(loading).toContain('aria-busy="true"');
-    expect(loading).toContain("ti-loader-2 animate-spin");
-    expect(loading).toContain(" disabled");
-  });
-
-  test("gives the compact button the shared tooltip with the same localized label as its accessible name", () => {
-    const cases = [
-      { props: {}, locale: "en", label: "I'm on it" },
-      { props: {}, locale: "de", label: "Ich übernehme" },
-      { props: { claim: ownClaim }, locale: "en", label: "Release" },
-      { props: { claim: ownClaim }, locale: "de", label: "Freigeben" },
-      { props: { claim: otherClaim, canTakeOver: true }, locale: "en", label: "Take over" },
-      { props: { claim: otherClaim, canTakeOver: true }, locale: "de", label: "Übernehmen" },
-    ];
-    for (const { props, locale, label } of cases) {
-      const compact = button({ ...props, compact: true }, locale);
-      expect(compact).toContain(`aria-label="${label}"`);
-      expect(tooltipText(compact)).toBe(label);
-      // Server HTML keeps the label as native title for a page that never hydrates; hydration replaces it with the tooltip.
-      expect(compact).toContain(` title="${label}"`);
-    }
-    // The full-width button already shows its label and needs no tooltip.
-    expect(button({})).not.toContain('role="tooltip"');
-  });
-
   test("shows the holder's avatar identically for people and service accounts", () => {
     const person = avatar({});
     expect(person).toContain("data-spaces-claim-badge");

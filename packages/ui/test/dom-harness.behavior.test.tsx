@@ -33,4 +33,34 @@ else
       dispose = render(() => <Menu label="Weitere Aktionen" items={[{ label: "Umbenennen", onClick: () => {} }]} />, dom.root);
       expect(dom.root.querySelector('button[aria-label="Weitere Aktionen"]')).not.toBeNull();
     });
+
+    for (const drain of [false, true]) {
+      test(`a closed SDK question ${drain ? "drains its focus timers before teardown" : "fails teardown with pending focus timers"}`, async () => {
+        const { createQuestion } = await import("../src/v2/behavior/overlays");
+        const question = createQuestion<void>();
+        dispose = render(() => {
+          const dialog = question.useDialog();
+          return (
+            <>
+              <button type="button">Opener</button>
+              <dialog.Popup>
+                <dialog.Title>Confirm</dialog.Title>
+                <dialog.Close value="confirm">Yes</dialog.Close>
+              </dialog.Popup>
+            </>
+          );
+        }, dom.root);
+        dom.root.querySelector<HTMLButtonElement>("button")!.focus();
+        const answer = question.ask(undefined);
+        dom.document.querySelector<HTMLButtonElement>('[role="alertdialog"] button')!.click();
+        expect(await answer).toBe(true);
+        dispose();
+        dispose = undefined;
+        if (drain) {
+          await dom.settlePopupTimers();
+          await dom.cleanup();
+        } else expect(() => dom.cleanup()).toThrow("pending popup timer");
+        expect(globalThis.document).toBeUndefined();
+      });
+    }
   });

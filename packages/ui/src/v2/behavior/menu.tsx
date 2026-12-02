@@ -13,7 +13,7 @@ import { splitProps } from "solid-js";
 import { type Handle, keyed, type Props, part, popupComponent, type SlotComponent, slotComponent, usePrimitive } from "./adapter";
 import { bindSlot } from "./bind";
 import { useBehaviorMessages } from "./messages";
-import type { OverlayOptions } from "./overlays";
+import { holdSheetOpen, type OverlayOptions } from "./overlays";
 
 export type MenuLevelParts = {
   /** Opens the menu. In a submenu it is an item of the parent menu. */
@@ -83,9 +83,18 @@ let contextAreas = 0;
 
 const levelParts = (handle: MenuHandle, choices: Choices): MenuLevelParts => {
   handle.instance.use(menuCheckable);
+  const Content = popupComponent(handle, "content");
   return {
     Trigger: slotComponent(handle, "trigger", "button"),
-    Popup: popupComponent(handle, "content"),
+    Popup: (props) => (
+      <Content
+        {...props}
+        ref={(element: HTMLElement) => {
+          holdSheetOpen(element);
+          props.ref?.(element);
+        }}
+      />
+    ),
     Item: slotComponent(handle, "item", "div"),
     LinkItem: slotComponent(handle, "item", "a"),
     NavLinkItem: slotComponent(handle, "item", Link),

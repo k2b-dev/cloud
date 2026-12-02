@@ -30,6 +30,7 @@ import { CloudChartBlock, CloudExplorerView } from "#chat-charts";
 import { importOnDemand } from "../browser/reload";
 import { type DescriptionObject, descriptionTable } from "../descriptions/description-table";
 import { formatDescriptionChange, formatDescriptionNumber } from "../descriptions/format";
+import { isV2Block, V2Block } from "./BlockKinds";
 import { DetailPanel, StatsPanel } from "./BlockPanels";
 import { BlockActions, useBlockFrame } from "./block-actions";
 import { blockFileName, figuresCopy, saveBlob, tableCopy, tableCsv, wholeTable } from "./block-copy";
@@ -741,6 +742,13 @@ function Leaf(props: {
 }) {
   const words = () => blockWords(props.locale);
   const block = props.block;
+  // The v2 kinds stand in a v2 scope of their own: their parts read v2's tokens, which every Cloud page loads.
+  if (isV2Block(block))
+    return (
+      <div class="k2-ui cloud-blocks__v2">
+        <V2Block block={block} locale={props.locale} />
+      </div>
+    );
   switch (block.kind) {
     case "Section":
       return (

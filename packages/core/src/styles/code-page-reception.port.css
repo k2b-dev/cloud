@@ -1,0 +1,71 @@
+/* MOCKUP PORT (01.12.): a public Code page in the visitor pages' Empfang frame, from the approved mockup
+   cloud-dev/core-besucherseiten-v2 v3 (variant A, `30-umfrage`, `32-umfrage-danke`; mock `.codeframe`, `.prov`). The
+   frame itself is the shared `MinimalLayout reception` (document width, column from the frame's top edge); this file
+   only shapes the Code page inside it (`.code-page-host[data-frame="reception"]`, hosting's `frame: "reception"`): one
+   card on the frame's surface (card radius, 1 px line) whose head row is the feat/code label, then the page. The row is
+   Cloud's, outside the sandboxed frame, so the page can neither cover nor fake it, and a visitor reads "no passwords"
+   before the first field: whose page it is on the left with its ⓘ, the warning on the right, as the mockup's bar
+   (8 px 12 px 8 px 14 px, the canvas, a line under it, meta type). The whole row opens the label's card. On the phone
+   the warning keeps its full sentence and wraps under the owner. It reads tokens only and never names a v2 class. */
+
+.code-page-host[data-frame="reception"] {
+  padding-bottom: 0;
+  border-radius: var(--k2-r-card);
+  box-shadow: 0 0 0 1px var(--k2-line);
+  background: var(--k2-surface);
+}
+.code-page-host[data-frame="reception"] > .code-page-host__frame {
+  border-radius: 0 0 var(--k2-r-card) var(--k2-r-card);
+}
+.code-page-host[data-frame="reception"] > .code-page-provenance {
+  position: static;
+  display: block;
+  height: auto;
+  padding: 0;
+  background: none;
+}
+.code-page-host[data-frame="reception"] > .code-page-provenance::before {
+  display: none;
+}
+.code-page-host[data-frame="reception"] .k2b-hover-card-trigger.code-page-provenance__pill {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px 12px;
+  width: 100%;
+  max-width: none;
+  height: auto;
+  min-height: 36px;
+  padding: 8px 12px 8px 14px;
+  border-bottom: 1px solid var(--k2-line);
+  border-radius: var(--k2-r-card) var(--k2-r-card) 0 0;
+  background: var(--k2-canvas);
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  text-align: start;
+  white-space: normal;
+}
+.code-page-host[data-frame="reception"] .k2b-hover-card-trigger.code-page-provenance__pill:is(:hover, [data-open]) {
+  color: var(--k2-subtle);
+  background: var(--k2-n100);
+}
+.code-page-host[data-frame="reception"] .k2b-hover-card-trigger.code-page-provenance__pill:focus-visible {
+  outline-offset: -2px;
+}
+/* whose page it is leads on the left; the warning and a script grant stand on the right */
+.code-page-host[data-frame="reception"] .code-page-provenance__owner {
+  order: -1;
+  margin-right: auto;
+  color: var(--k2-text-2);
+  font-weight: 500;
+}
+.code-page-host[data-frame="reception"] .code-page-provenance__password > .code-page-provenance__divider {
+  display: none;
+}
+.code-page-host[data-frame="reception"] .code-page-provenance__long {
+  display: inline;
+}
+.code-page-host[data-frame="reception"] .code-page-provenance__short {
+  display: none;
+}

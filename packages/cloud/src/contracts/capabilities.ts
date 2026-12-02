@@ -643,6 +643,29 @@ export const CloudResourceMetadataSchema = z
 
 export type CloudResourceMetadata = z.infer<typeof CloudResourceMetadataSchema>;
 
+/** At most this many Actions stand beside one search result. */
+export const CLOUD_RESOURCE_ACTIONS_MAX = 3;
+
+/**
+ * One of the app's own Actions on a resource it lists, such as "Antworten" on a message: the resource is the Action's
+ * target, `input` its input without the target. A search shows it beside the result's preview and runs it as the person
+ * through the normal Action pipeline; its policy decides whether Cloud asks first.
+ */
+export const CloudResourceActionSchema = z
+  .object({
+    action: CapabilityLocalIdSchema.describe("An own Action whose target is the result's type."),
+    input: z.record(z.string(), z.unknown()).describe("Its input; the result is the target."),
+    label: z.string().trim().min(1).max(40).optional().describe("Short words in the caller's locale; the Action's title by default."),
+    icon: z
+      .string()
+      .regex(/^ti ti-[a-z0-9-]+$/)
+      .optional(),
+    primary: z.boolean().optional().describe("The main Action, which Mod+Enter runs; one at most."),
+  })
+  .strict();
+
+export type CloudResourceAction = z.infer<typeof CloudResourceActionSchema>;
+
 export const CloudResourceViewSchema = z
   .object({
     ref: CloudResourceRefSchema.describe("Stable identity of the result."),
@@ -652,13 +675,30 @@ export const CloudResourceViewSchema = z
     icon: z.string().min(1).max(120).optional().describe("Optional presentation icon."),
     context: CloudResourceReferenceSchema.shape.context,
     status: CloudResourceReferenceSchema.shape.status,
+    location: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .regex(/^[^\n\r]*$/, "One line")
+      .optional()
+      .describe("Where the resource lives, as the caller sees it, without a date: a mailbox, a base, a folder path."),
     priority: z.number().int().min(0).max(9).optional().describe("App-local relevance hint from zero to nine."),
     metadata: z.array(CloudResourceMetadataSchema).max(20).optional().describe("Small structured metadata shown with the result."),
     links: z.array(CapabilitySemanticLinkSchema).min(1).max(10).describe("Semantic links for the resource."),
+    actions: z
+      .array(CloudResourceActionSchema)
+      .max(CLOUD_RESOURCE_ACTIONS_MAX)
+      .refine((actions) => actions.filter((action) => action.primary).length <= 1, "At most one Action is primary")
+      .optional()
+      .describe("Up to three of the app's own Actions on the resource, shown beside its search preview."),
   })
   .strict();
 
 export type CloudResourceView = z.infer<typeof CloudResourceViewSchema>;
+
+/** Known resources one lookup may describe at once: the 20 references Core keeps per person as recently opened. */
+export const UNIVERSAL_SEARCH_LOOKUP_MAX = 20;
 
 export const UniversalSearchInputSchema = z
   .object({
@@ -668,6 +708,14 @@ export const UniversalSearchInputSchema = z
       "Optional resource containing the search results; must be an explicitly supported scope type.",
     ),
     limit: z.number().int().min(1).max(100).describe("Maximum number of results to return."),
+    refs: z
+      .array(CloudResourceRefSchema)
+      .min(1)
+      .max(UNIVERSAL_SEARCH_LOOKUP_MAX)
+      .optional()
+      .describe(
+        "Only for a Query that declares lookup: up to 20 of this app's resources to describe instead of searching; gone or unreadable ones are left out.",
+      ),
   })
   .strict();
 
@@ -796,6 +844,11 @@ export type CapabilityUniversalSearchDefinition = {
   tags: readonly CapabilitySearchTagDefinition[];
   /** Local resource types whose contents this Query can search. */
   scopeTypes?: readonly string[];
+  /**
+   * The Query also answers `refs`: the same result view for known resources the caller may still read, such as the ones
+   * a person opened recently. A resource that is gone or no longer readable is simply not in the answer.
+   */
+  lookup?: boolean;
 };
 
 export type CapabilitySchemaPresentation = Readonly<Record<string, string>>;
@@ -1252,7 +1305,11 @@ export const CapabilityQueryManifestSchema = CapabilityOperationManifestBaseSche
   /** Dashboard metadata for this Query; absent for ordinary Queries. */
   widget: CapabilityWidgetManifestSchema.optional(),
   universalSearch: z
-    .object({ tags: z.array(CapabilitySearchTagManifestSchema).max(100), scopeTypes: z.array(CapabilityLocalIdSchema).max(100).optional() })
+    .object({
+      tags: z.array(CapabilitySearchTagManifestSchema).max(100),
+      scopeTypes: z.array(CapabilityLocalIdSchema).max(100).optional(),
+      lookup: z.literal(true).optional(),
+    })
     .strict()
     .optional(),
 }).strict();

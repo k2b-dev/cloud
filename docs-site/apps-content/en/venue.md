@@ -210,12 +210,11 @@ HTTP 422 with code `MALFORMED_IMAGE`. Other formats stay unchanged. See
 Venues owns schedules, assignments, opening status, public content, feedback,
 and its application API. Cloud supplies actors and access subjects, resource
 authorization, resource-bound API keys, dashboard widgets, application
-discovery, and the shared Help surface.
+discovery.
 
-## Find detailed product help
+## Related developer documentation
 
-Open **Help** inside Venues for setup, schedules, shift signup, public sections,
-feedback, calendar links, permissions, and troubleshooting. Developers can
+Developers can
 read [Resource authorization](/en/docs/identity/authorization),
 [Resource API keys](/en/docs/identity/resource-api-keys), and
 [Dashboard widgets](/en/docs/platform/dashboard-widgets) for the shared

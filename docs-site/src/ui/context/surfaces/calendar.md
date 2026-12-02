@@ -15,6 +15,11 @@ On a v1 page the calendar is a card with its own edge and rounded corners. In
 a v2 screen, put it in a `Canvas`: there it lies flat, without an edge or
 corners of its own, so the lines of the structure around it stand once.
 
+Day groups and event details inherit the section heading level: `h2` on a
+page, `h3` inside a v2 `Dialog`. Set `headingLevel` (2–5) when the host places
+the calendar deeper in its outline. People and links in an event detail
+use the next level.
+
 ## Import
 
 ```tsx
@@ -64,7 +69,7 @@ same in every application:
 - `attendees` (`{ name, src?, status? }`) show as faces where there is room.
   A week or day band shows up to three and then "+n", and the day list shows
   one. The compact month shows none. The time always stays whole; faces give
-  way first. Without `src`, a face shows initials. The accessible name adds
+  way first. Without `src`, a face shows initials. The accessible description adds
   how many people there are.
 - `links` (`{ label, href, icon? }`) show only in the entry's detail, never
   inside the entry, which is a link or button itself. Week and day bands and
@@ -77,7 +82,7 @@ same in every application:
 
 `checked` marks a to-do or deadline in every view. `true` strikes the title
 through, also in the month. `false` turns the entry red once its time has
-passed, with a soft red fill and a red edge, and the accessible name says
+passed, with a soft red fill and a red edge, and the accessible description says
 "overdue". The day and week views with `dayHours` also draw the check.
 
 Without `onEventActivate`, activating an entry opens the calendar's own
@@ -96,7 +101,10 @@ plain surface with a dashed edge instead of a solid one; hover and selection
 tint it like an event. `href` or `getEventHref` makes an event a canonical
 link. Hover darkens the surface of an event that opens or links; it never
 moves the event or adds a shadow.
-`accessibleDetail` adds short text to the event's accessible name for state
+The visible content names each event, including custom content and its visible
+time format. Its accessible description adds the complete time or date range,
+people and link counts, and nonvisual state.
+`accessibleDetail` adds short text to that description for state
 that its content shows only visually, such as a priority flag in a custom
 `renderEvent` output.
 
@@ -146,6 +154,19 @@ stops beside the hour gutter, not under it.
 The head starts with "Today ‹ › title": the title comes last, so a longer
 month or week name never moves Today or the arrows. `toolbarContent` follows
 the title, and the views and `toolbarActions` end the row.
+
+`toolbarContent` can also be a function receiving `{ weekLabel }`: the localized
+ISO week label of the first visible day in week view, or `null` in other views.
+It follows the same live visible-day state as the grid corner, including a
+Sunday-first week. Keep the title's width reservation when placing it after the
+title, so paging across a year boundary leaves its position stable.
+
+For a host menu, set `shortcutsButton={false}` and call
+`controller.openShortcuts()` on the controller received through `controller`.
+Focus the host menu's trigger before opening it so closing the dialog returns there. Existing calendar
+commands and their keys are unchanged; the host registers its own help key.
+The returned promise resolves on close. A menu that manages its own focus return
+can focus its trigger again after awaiting it.
 
 Limit the switcher with `views`, or leave it out with `viewSwitcher={false}`
 when the page shows the views elsewhere, such as tabs in its head; the view
@@ -296,20 +317,22 @@ row cuts the event off, the bar ends in a torn, zigzag edge. When the bar has
 room for its title and a date, the torn end names where the event continues,
 for example “until 13” and “from 7” (“bis 13.” and “seit 7.” in German), with
 the month when that day lies outside the shown month (“until Nov 3”); a
-narrow bar leaves the date out. A bar's accessible name names the whole
+narrow bar leaves the date out. A bar's accessible description names the whole
 range, for example “Fair setup, October 7 to October 13”. Pointing at one bar
 of an event highlights its bars in the other rows. One-day events stack below
 the bars of their day in start-time order and show the start time before the
 title, which `renderEvent` receives as `context.leadingTime`.
 
-Each cell draws as many rows as fit its measured height. A day with more
+Each cell draws as many rows as fit its height. A day with more
 entries gives its last row to “+N more”, which counts every entry of the day
 that is not drawn, hidden bars included; days that fit keep all their rows.
 A bar is drawn only when it fits on every day it covers, so a count never
 cuts it. “+N more” and Space open the day list: every entry of the day, “Open
 day”, and, with `renderQuickCreate`, “New event”. The cells' size depends
 only on the grid, never on their content, so resizing changes the counts and
-moves nothing. The server renders three rows until the browser has measured.
+moves nothing. The stylesheet picks the row count from the cell's height
+with container queries, so the server's picture is already the final one and
+hydrating changes no entry and no count.
 On a narrow screen the entries keep their titles at a tighter padding, and
 the count shows only “+N”. Dragging a bar with `onEventDrop` moves the event
 by as many days as the pointer moved and highlights the days it would cover.
@@ -442,7 +465,12 @@ sees. `onVisibleDateChange(date, last, focus)` reports the first and the last
 day on screen, with the first as `focus`, once the view opened and whenever
 scrolling changed them, for example to keep the first in the URL or to count
 what is in view; the header title, the view switcher, and the previous and
-next links follow the first too. A `date` outside `range` puts its day on
+next links follow the first too. A week grid under `display: none` reports no
+visible dates. When shown again, it keeps the reader's day and hour while that
+day is still loaded and `date` is unchanged; otherwise it opens at `date`.
+Navigation accepted while hidden opens its target when shown. A grid first shown
+after mounting hidden also opens at `date`. Returning to the last reported
+day cancels a pending report for another day. A `date` outside `range` puts its day on
 screen as soon as `range` covers it, so a host may change `date` first and
 load the days after. A `date` that names the first day on screen keeps the
 reader's place, so a host that writes the reported day back into `date` does
@@ -505,6 +533,63 @@ Day and week views accept `startHour`, `endHour`, `visibleStartHour`, and
 `visibleEndHour`. `hideAllDay` and `allDayMaxHeightRem` control the all-day
 lane. `selectedDate`, `selectedEventId`, and `dayBadges` add host-owned
 selection and compact status context.
+
+When the host sends only part of each day's events, `omittedByDay` supplies
+the number of entries it left out, keyed by `YYYY-MM-DD` like `dayBadges`.
+Month and mobile-month overflow counts add these to the supplied events that
+do not fit. A day with omitted entries shows "+N" even if every supplied
+event fits or none were supplied. Only positive integers count; other values
+are ignored. Day and week views show omitted counts beside the date heading,
+without assigning a time to entries the host has not sent. With `dayHours`,
+overlapping timed entries retain their own overflow buttons.
+
+`loadDay(dayKey, signal)` optionally supplies the full list behind every
+month, day, and week overflow opening. It replaces that list with the returned
+entries, including those absent from `events`; it does not change the grid.
+The popover shows list placeholders while loading and an error with Retry
+when loading fails. Long lists scroll inside the viewport while the date title
+stays visible. Tab reaches each entry; Escape returns to the overflow button
+that opened the list. Closing aborts the signal and discards late answers;
+opening again loads again, without a cache. The loader runs only in the
+browser when a list opens. Without it, overflow lists keep showing their
+supplied entries. Mobile-month keeps its link to the day agenda.
+
+Use `planCalendarSnapshot` on the server to bound the events you send. It
+shares the Calendar’s date normalization, spanning-bar layout, month fitting,
+and capped time-band layout. Pass the same date, range, timezone, week start,
+and `dayHours` as the Calendar. Its `shownIds` select the supplied snapshot;
+pass its `omittedByDay` straight through. An entry drawn on any included day
+stays in the snapshot on all its days. The returned counts exclude those
+retained entries, so they are not counted twice.
+
+```tsx
+const snapshot = planCalendarSnapshot({
+  view: "month", date, range, events: allEvents, timeZone: "Europe/Berlin",
+});
+const ids = new Set(snapshot.shownIds);
+<Calendar
+  view="month" date={date} range={range} timeZone="Europe/Berlin"
+  events={allEvents.filter((event) => ids.has(event.id))}
+  omittedByDay={snapshot.omittedByDay}
+  loadDay={loadFullDay}
+/>;
+```
+
+The planner keeps every entry that can appear in an initial month cell from
+one row up to `MONTH_MAX_LANES` (16), including the overflow lane. Hiding a high spanning
+bar in a shorter cell can reveal singles that the tallest cell hides, so
+planning only the tallest cell would change its overflow count. Time views
+keep `CALENDAR_TIME_MAX_LANES` (2) overlapping bands and count the rest.
+Shorter month cells choose their entries and counts from the same snapshot.
+
+Time planning requires `dayHours` and keeps the spans and markers alongside the capped bands. Its per-day
+omitted count appears beside the date; any supplied timed overlaps retain
+their own overflow buttons. The planner reads no viewport, current clock,
+Solid state, or DOM. Without `range`, it plans the month, week, or day of
+`date`; with `range`, it plans that range, including the month’s padding days.
+Supply the full set of overlapping events for that range. The constants are
+also public for callers that need to describe the limits; neither is a daily
+event limit.
 
 The day and week views mark their own scroller with `k2b-detail-trail`, so
 applications add nothing beside an
@@ -635,6 +720,7 @@ type CalendarExternalDrag = {
 };
 
 type CalendarController = {
+  openShortcuts: () => Promise<void>;
   quickCreate: (create?: string) => void;
   createTarget: () => CalendarEventTimeChange;
   dragIn: (event: PointerEvent, item: CalendarExternalDrag, onDrop: (slot: CalendarEventTimeChange) => void) => void;
@@ -654,6 +740,32 @@ type CalendarEventTimeChange = {
 
 ```
 
+### Calendar lane limits
+
+```ts
+const MONTH_MAX_LANES = 16;
+const CALENDAR_TIME_MAX_LANES = 2;
+```
+
+Import these alongside `Calendar` and `planCalendarSnapshot` from `@k2b/ui`.
+
+### Snapshot planner
+
+```ts
+type CalendarSnapshotOptions = {
+  events: readonly CalendarEvent[];
+  date: Date | string;
+  dateConfig?: DateContext;
+  timeZone?: string;
+  firstDayOfWeek?: 0 | 1;
+  range?: CalendarRange;
+} & ({ view: "month" } | { view: "week" | "day"; dayHours: readonly [number, number] });
+
+type CalendarSnapshot = { shownIds: string[]; omittedByDay: Record<string, number> };
+
+function planCalendarSnapshot(options: CalendarSnapshotOptions): CalendarSnapshot;
+```
+
 ### Calendar props
 
 ```ts
@@ -666,6 +778,8 @@ type CalendarProps<V extends string = never> = {
   visibleStartHour?: number;
   visibleEndHour?: number; allDayMaxHeightRem?: number; hideAllDay?: boolean; selectedDate?: Date | string;
   selectedEventId?: string; dayBadges?: Record<string, CalendarDayBadge>;
+  omittedByDay?: Record<string, number>;
+  loadDay?: (dayKey: string, signal: AbortSignal) => Promise<CalendarEvent[]>;
   getViewHref?(view: CalendarView | V): string; getDateHref?(date: Date, view: CalendarView | V): string;
   getEventHref?: (event: CalendarEvent) => string | undefined;
   renderEvent?: (event: CalendarEvent, context: CalendarEventRenderContext) => JSX.Element;
@@ -680,13 +794,15 @@ type CalendarProps<V extends string = never> = {
   onSelectionChange?: (range: CalendarEventTimeChange | null) => void;
   selectionMenu?: (range: CalendarEventTimeChange, controls: CalendarSelectionControls) => readonly DropdownItem[];
   renderQuickCreate?: (range: CalendarEventTimeChange, controls: CalendarQuickCreateControls) => JSX.Element;
-  toolbarActions?: JSX.Element; toolbarContent?: JSX.Element;
+  toolbarActions?: JSX.Element;
+  toolbarContent?: JSX.Element | ((state: { weekLabel: string | null }) => JSX.Element);
+  shortcutsButton?: boolean;
   commands?: readonly CalendarCommand[]; onCommandsChange?: (commands: readonly CalendarCommand[]) => void;
   controller?: (controller: CalendarController) => void; class?: string;
 };
 ```
 
-Dates accept `Date` or parseable strings. Prefer date-only strings for calendar days and offset-bearing ISO instants for timed events. Recurrence is metadata; the host supplies the occurrences to display. `dayBadges` is keyed by `YYYY-MM-DD`. `dateConfig` uses [DateContext](/en/ui/content/intl#date-and-locale-options).
+Dates accept `Date` or parseable strings. Prefer date-only strings for calendar days and offset-bearing ISO instants for timed events. Recurrence is metadata; the host supplies the occurrences to display. `dayBadges` and `omittedByDay` are keyed by `YYYY-MM-DD`. `dateConfig` uses [DateContext](/en/ui/content/intl#date-and-locale-options).
 
 Defaults: `view="month"`, week starts Monday unless overridden, `visibleStartHour=0`, `visibleEndHour=24`, `startHour=8`, `endHour=18`, and `allDayMaxHeightRem=7`. Visible hours bound the grid; start/endHour mark business hours. Boolean features are opt-in except the single-click activation defaults described above. `onNavigate` uses [LinkNavigateEvent](/en/ui/getting-started#icons-tones-and-navigation); `onNavigateHref` is the separate string callback without a document view transition. `onPrefetch` receives the canonical URL to preload. Callbacks do not persist edits.
 
@@ -713,15 +829,13 @@ detail and a click with a modifier still follow it.
 Canonical links remain available before mount. Date cells, navigation,
 events, and interaction handles have text or accessible labels. Color is
 supplementary to event title, time, and metadata.
-A timed event's accessible name combines its title and time range in the
-render locale, for example “Review, 09:00 to 10:00” or “Review, 09:00 bis
-10:00”; an all-day event uses its title alone. `accessibleDetail` follows
-after a comma, for example “Review, 09:00 to 10:00, Priority: High”. Before
-it, the name says “done” or “overdue” for `checked`, and how many people and
-links the entry has, for example “Review, 09:00 to 10:00, 3 people, 2 links”. The name
-replaces the event's visible content for screen readers, so custom
-`renderEvent` output that shows state only as an icon or color passes that
-state here.
+An event keeps its visible content as its accessible name. Its description adds
+the complete time or date range in the render locale, such as “Review, 09:00
+to 10:00” or “Review, 09:00 bis 10:00”, followed by done or overdue state,
+people and link counts, and `accessibleDetail`. Custom `renderEvent` output
+keeps its visible words in the name; state shown only through an icon or
+color belongs in `accessibleDetail`. Date cells and week headers likewise
+keep their visible text as their name and describe the complete date.
 
 The day and week views scroll to `startHour` once they mount: smoothly by
 default, and at once when the person prefers reduced motion. With `dayHours`

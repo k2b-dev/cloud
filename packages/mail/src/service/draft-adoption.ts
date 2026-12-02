@@ -7,10 +7,10 @@ import { mailDraftDocumentLog } from "./draft-document-log";
 
 export const humanDraftEditor = (context: MailRequestContext): boolean => userBackedActor(context) != null;
 
-type Target = { db: typeof sql; draftId: string; signal?: AbortSignal };
+type Target = { db: typeof sql; mailboxId: string; draftId: string; signal?: AbortSignal };
 
 /** Recover human provenance even when publication outlived its SQL transaction. */
-export const refreshDraftAdoption = async ({ db, draftId, signal }: Target): Promise<Date | string | null> => {
+export const refreshDraftAdoption = async ({ db, mailboxId, draftId, signal }: Target): Promise<Date | string | null> => {
   const [row] = await db<
     {
       adopted_at: Date | string | null;
@@ -22,7 +22,7 @@ export const refreshDraftAdoption = async ({ db, draftId, signal }: Target): Pro
     }[]
   >`SELECT adopted_at, edit_mode, doc_state, doc_cursor, doc_generation,
       GREATEST(COALESCE(doc_seq, 0), COALESCE(doc_idle_through, 0))::text AS coverage
-    FROM mail.drafts WHERE id = ${draftId}::uuid FOR UPDATE`;
+    FROM mail.drafts WHERE id = ${draftId}::uuid AND mailbox_id = ${mailboxId}::uuid FOR UPDATE`;
   if (!row || row.adopted_at !== null) return row?.adopted_at ?? null;
   if (row.edit_mode !== "shared" || !row.doc_state) return null;
   const topic = mailDraftDocumentLog.topic();
@@ -38,7 +38,8 @@ export const refreshDraftAdoption = async ({ db, draftId, signal }: Target): Pro
   });
   if (!edited) return null;
   const [adopted] = await db<{ adopted_at: Date | string }[]>`UPDATE mail.drafts
-    SET adopted_at = COALESCE(adopted_at, now()) WHERE id = ${draftId}::uuid RETURNING adopted_at`;
+    SET adopted_at = COALESCE(adopted_at, now())
+    WHERE id = ${draftId}::uuid AND mailbox_id = ${mailboxId}::uuid RETURNING adopted_at`;
   return adopted?.adopted_at ?? null;
 };
 
@@ -50,7 +51,8 @@ export const refreshDraftAdoption = async ({ db, draftId, signal }: Target): Pro
 export const requireDraftContentWrite = async (params: Target & { context: MailRequestContext }): Promise<Result<void>> => {
   const adopted = await refreshDraftAdoption(params);
   if (adopted === null || humanDraftEditor(params.context)) return ok();
-  const [draft] = await params.db<{ author_kind: string }[]>`SELECT author_kind FROM mail.drafts WHERE id = ${params.draftId}::uuid`;
+  const [draft] = await params.db<{ author_kind: string }[]>`SELECT author_kind FROM mail.drafts
+    WHERE id = ${params.draftId}::uuid AND mailbox_id = ${params.mailboxId}::uuid`;
   return draft?.author_kind === "service_account"
     ? fail({ code: "DRAFT_ADOPTED", status: 409, message: draftAdoptionMessages.resolve(["en"]).t.adopted })
     : ok();

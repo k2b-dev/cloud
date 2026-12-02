@@ -84,9 +84,9 @@ describe("Files administration on UI v2", () => {
     test.skip("requires the package DOM runner", () => {});
     return;
   }
-  let cleanup = () => {};
+  let cleanup = async () => {};
   afterEach(async () => {
-    cleanup();
+    await cleanup();
     await settle();
     requests.length = 0;
     refreshes = 0;
@@ -96,9 +96,13 @@ describe("Files administration on UI v2", () => {
     dom.root.className = "k2b-ui";
     delegateEvents(["click"]);
     const dispose = render(view, dom.root);
-    cleanup = () => {
-      dispose();
-      dom.cleanup();
+    cleanup = async () => {
+      try {
+        dispose();
+        await dom.settlePopupTimers();
+      } finally {
+        await dom.cleanup();
+      }
     };
     return dom;
   };
@@ -167,7 +171,7 @@ describe("Files administration on UI v2", () => {
       if (state.notice) expect(text(dom)).toContain(state.notice);
       else expect(dom.root.querySelector(".fa-hobs")).toBeNull();
       expect(text(dom).includes("checked ")).toBe(state.checked);
-      cleanup();
+      await cleanup();
     }
   });
 
@@ -391,7 +395,7 @@ describe("Files administration on UI v2", () => {
         expect(requests[0]).toMatchObject({ kind: "versions", input: { query: { name: "alice", path: "report.txt" } } });
         expect(lastDialog(dom)?.textContent).toContain("home/alice/report.txt");
       }
-      cleanup();
+      await cleanup();
     }
   });
 });

@@ -9,7 +9,17 @@ import { assertBlockData, assertNoDroppedBlockKeys } from "./data";
 import { checkExplorer } from "./explorer";
 import { checkFormFields } from "./forms";
 import { withoutForeignReferenceTitles } from "./references";
-import { BLOCK_LIMITS, type Block, BlockPathSchema, BlockReferenceSchema, BlockSchema } from "./schema";
+import {
+  BLOCK_LIMITS,
+  type Block,
+  BlockPathSchema,
+  BlockReferenceSchema,
+  BlockSchema,
+  blockDataColor,
+  blockIcon,
+  blockLabel,
+  blockShort,
+} from "./schema";
 
 export type BlockHost = "page" | "result" | "review" | "preview" | "widget";
 /** Tile budgets: one 172 px board row holds three content rows; two rows and their gap hold eight. */
@@ -81,6 +91,63 @@ const mapped = (item: unknown, path: string[], required = false): unknown => {
   return value;
 };
 
+const LIST_STATES = new Set(["past", "current"]);
+const LIST_PEOPLE = 8;
+/** A row's or a place's link stays in Cloud: it has no room to name another host, as a `Link` block does. */
+function validateCloudLink(href: string, host: BlockHost, ctx: BlockContext): void {
+  if (href.startsWith("https://")) throw new Error("blocks_foreign_path");
+  validateBlockLink(href, host, ctx);
+}
+/** Each row's mapped values have the shape the renderer draws; links follow the host's rules. */
+function checkList(node: Extract<Block, { kind: "List" }>, host: BlockHost, ctx: BlockContext): void {
+  const optional = (value: unknown, ok: (value: unknown) => boolean) => {
+    if (value !== undefined && value !== null && !ok(value)) throw new Error("blocks_mapping");
+  };
+  // Each line of a row is as long as a label (200) and its time as short as a figure (24): a row has one line to hold it.
+  const text = (value: unknown) => blockLabel.safeParse(value).success;
+  const short = (value: unknown) => blockShort.safeParse(value).success;
+  const link = (value: unknown) => {
+    if (typeof value !== "string") return false;
+    validateCloudLink(value, host, ctx);
+    return true;
+  };
+  const row = node.row;
+  for (const item of node.items) {
+    mapped(item, row.id, true);
+    if (!blockLabel.safeParse(mapped(item, row.title, true)).success) throw new Error("blocks_mapping");
+    for (const path of [row.subtitle, row.meta, row.person]) if (path) optional(mapped(item, path), text);
+    if (row.time) optional(mapped(item, row.time), short);
+    if (row.icon) optional(mapped(item, row.icon), (value) => blockIcon.safeParse(value).success);
+    if (row.color) optional(mapped(item, row.color), (value) => blockDataColor.safeParse(value).success);
+    if (row.state) optional(mapped(item, row.state), (value) => typeof value === "string" && LIST_STATES.has(value));
+    if (row.people)
+      optional(
+        mapped(item, row.people),
+        (value) =>
+          Array.isArray(value) &&
+          value.length <= LIST_PEOPLE &&
+          value.every((name) => typeof name === "string" && blockLabel.safeParse(name).success && name.trim() !== ""),
+      );
+    if (row.units)
+      optional(mapped(item, row.units), (value) => {
+        const filled = blockDataAtPath(value, ["filled"]);
+        const total = blockDataAtPath(value, ["total"]);
+        return (
+          typeof filled === "number" &&
+          typeof total === "number" &&
+          Number.isInteger(filled) &&
+          Number.isInteger(total) &&
+          filled >= 0 &&
+          total >= 1 &&
+          total <= 24 &&
+          filled <= total
+        );
+      });
+    if (row.href) optional(mapped(item, row.href), link);
+    if (row.action) optional(mapped(item, row.action.href), link);
+  }
+}
+
 /** Every rule of an explorer its shape cannot state: column references, distinct values, marks and axes. */
 function checkExplorerBlock(node: Extract<Block, { kind: "Explorer" }>): void {
   const issues: { path: (string | number)[]; message: string }[] = [];
@@ -151,6 +218,10 @@ export function validateBlocks(value: unknown, host: BlockHost, ctx: BlockContex
   const check = (node: Block, depth: number): void => {
     if (++nodes > nodeLimit || depth > BLOCK_LIMITS.depth) throw new Error("blocks_limit");
     if (node.kind === "Section") node.children.forEach((child) => check(child, depth + 1));
+    // The widget kinds belong to results, approvals and search previews; a Code page draws its own panels.
+    if (host === "page" && ["Timeline", "List", "Figure", "Ticks", "Status", "Links"].includes(node.kind)) throw new Error("blocks_host");
+    if (node.kind === "Links") node.items.forEach((item) => validateCloudLink(item.href, host, ctx));
+    if (node.kind === "List") checkList(node, host, ctx);
     if (node.kind === "Explorer") {
       // Code pages draw their own panels; an explorer is a view of a result, an approval or a search preview.
       if (host === "page") throw new Error("blocks_host");

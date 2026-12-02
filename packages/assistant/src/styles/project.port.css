@@ -444,48 +444,10 @@
 .gs-fields.gs-wide {
   max-width: 760px;
 }
-.gs-label {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font: var(--k2-t-meta);
-  color: var(--k2-n600);
-}
-.gs .gs-field {
-  width: 100%;
-  min-height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--k2-line-control);
-  border-radius: var(--k2-r-control);
-  background: var(--k2-surface);
-  font: var(--k2-t-row);
-  color: var(--k2-n950);
-}
-.gs .gs-area {
-  min-height: 84px;
-  padding: 8px 10px;
-  resize: vertical;
-}
-.gs .gs-field:focus-visible {
-  outline: none;
-  border-color: var(--k2-blue);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--k2-blue) 16%, transparent);
-}
-.gs .gs-field[aria-invalid="true"] {
-  border-color: var(--k2-bad);
-}
-.gs .gs-field:disabled {
-  background: var(--k2-n50);
-  color: var(--k2-n600);
-}
 .gs-hint,
 .gs-none {
   font: var(--k2-t-meta);
   color: var(--k2-n500);
-}
-.gs-error {
-  font: var(--k2-t-meta);
-  color: var(--k2-bad);
 }
 .gp .gs-btn {
   display: inline-flex;

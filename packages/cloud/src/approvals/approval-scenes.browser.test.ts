@@ -124,7 +124,7 @@ const open = async (scene: string, width: number, theme: "light" | "dark" = "lig
 
 /**
  * A clipboard the page writes and the test reads. Chromium grants the real one. WebKit's Playwright knows no clipboard
- * permission, so there, as in the help panel and message row tests, a recorder takes the page's writes: `writeText`,
+ * permission, so there, as in the message row tests, a recorder takes the page's writes: `writeText`,
  * and `write` with the text of its item, which Copy writes beside the HTML table.
  */
 const useClipboard = async (page: Page) => {
@@ -908,6 +908,10 @@ describe("Approval scenes", () => {
         );
         expect(looks.length).toBe(3);
         expect(new Set(looks).size).toBe(1);
+        // every place heads the card with the kind and the app, and says when the request expires at its end
+        const heads = await page.locator(".cloud-approval-frame .k2b-notice-card__eyebrow").allTextContents();
+        expect(heads.length).toBe(3);
+        for (const head of heads) expect(head).toMatch(/^Freigabe · \S.*Läuft ab in 9 Min\.$/);
         expect(await noOverflow(page)).toBe(0);
         await shot(page, `24-freigabe-ueberall-${theme}-${width}`);
       } finally {

@@ -65,6 +65,7 @@ const fromNav = (groups: readonly NavGroup[], foot: readonly NavItem[]): V2Navig
     const common = {
       id,
       label: item.label,
+      ...(item.hint ? { description: item.hint } : {}),
       ...(item.icon ? { icon: `ti ti-${item.icon}` } : {}),
       ...(item.count !== undefined ? { badge: item.count } : {}),
       ...(item.current ? { active: true } : {}),

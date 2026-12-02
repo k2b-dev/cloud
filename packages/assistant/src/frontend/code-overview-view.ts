@@ -19,6 +19,7 @@ import {
   needsPerson,
   withCardExtras,
 } from "./code-overview";
+import { codeStateLabel } from "./code-status";
 import { codeViewMessages } from "./code-view-messages";
 import { assistantMessages } from "./messages";
 
@@ -83,14 +84,18 @@ export const runWord = (state: CodeCardRun["state"], t: Messages) =>
 /** Each state's tone, Tabler symbol (without its prefix) and word. */
 export const STATE: Record<
   CodeCardStatus,
-  { tone: "success" | "ai" | "danger" | "warning" | "neutral"; icon: string; word: (t: Messages) => string }
+  {
+    tone: "success" | "ai" | "danger" | "warning" | "neutral";
+    icon: string;
+    word: (t: Messages, locale: string, pauseReason?: string | null) => string;
+  }
 > = {
   on: { tone: "success", icon: "circle-check", word: (t) => t.appsStateOn },
   running: { tone: "ai", icon: "loader-2", word: (t) => t.appsStateRunning },
   chat_missing: { tone: "danger", icon: "alert-circle", word: (t) => t.appsStateChatMissing },
   failed: { tone: "danger", icon: "alert-circle", word: (t) => t.appsStateFailed },
   access_missing: { tone: "warning", icon: "lock", word: (t) => t.appsStateAccess },
-  paused: { tone: "warning", icon: "player-pause", word: (t) => t.appsStatePaused },
+  paused: { tone: "warning", icon: "player-pause", word: (_t, locale, reason) => codeStateLabel("paused", locale, reason) },
   draft: { tone: "neutral", icon: "circle-dashed", word: (t) => t.appsStateDraft },
   deleting: { tone: "neutral", icon: "trash", word: (t) => t.appsStateDeleting },
 };
@@ -161,7 +166,8 @@ export type CodeOverviewProps = {
   userId: string;
   timeZone: string;
   initial?: CodeOverviewPage | null;
-  onCreateInChat: () => void;
+  /** Starts a chat with Gustav; an example sentence lands in its field, unsent. */
+  onCreateInChat: (prompt?: string) => void;
 };
 
 /**

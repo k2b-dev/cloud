@@ -159,7 +159,7 @@ describe("Assistant sidebar", () => {
       );
       const selectedRows = await selectHtml(html, "a.is-active, button.is-active, div.is-active");
       expect(selectedRows.length).toBeGreaterThan(0);
-      const selectedTitle = activeView === "code" ? "My apps &amp; automations" : "Projects";
+      const selectedTitle = activeView === "code" ? "Code" : "Projects";
       expect(selectedRows.some((row) => row.attributes.title === selectedTitle)).toBe(true);
       expect(selectedRows.some((row) => row.attributes.href?.includes("conversation=retained"))).toBe(false);
     }

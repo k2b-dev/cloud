@@ -12,11 +12,9 @@ import {
   senderIdentities,
 } from "../../../../../service";
 import { requestContactDirectory } from "../../../../../service/contact-directory";
-import MailDraftSeedComposerPage from "../../../../_components/MailDraftSeedComposerPage.island";
 import { mailDraftReturnHref } from "../../../../_components/mail-compose-route";
 import { readMailComposerPanesFromCookieHeader } from "../../../../_components/mail-composer-panes";
 import MailSeedComposePageV2 from "../../../../_components/v2/MailSeedComposePageV2.island";
-import { readMailV2Pilot, showsMailV2 } from "../../../../mail-v2-pilot";
 import { mailPageMessages } from "../../../../pages-messages";
 import { pageReadStatus, projectComposeData, resolveSsrMailboxId } from "../../../../ssr-public-boundary";
 
@@ -82,8 +80,6 @@ export default ssr<AuthContext>(async (c) => {
     liveDictation: liveDictation.available,
     contactDirectory: directory,
   };
-  // the same pilot as the mailbox page: who writes in Mail on v2 also gets this window on v2
-  const ui = showsMailV2(readMailV2Pilot(c), currentUserEmail) ? "v2" : undefined;
   return () => (
     <Layout
       c={c}
@@ -91,10 +87,10 @@ export default ssr<AuthContext>(async (c) => {
       fullPage
       focusMode
       flushCanvas={popout}
-      ui={ui}
+      ui="v2"
       title={[{ title: t.breadcrumbMail, href: returnHref }, { title: t.newMessage }]}
     >
-      {ui === "v2" ? <MailSeedComposePageV2 {...page} /> : <MailDraftSeedComposerPage {...page} />}
+      <MailSeedComposePageV2 {...page} />
     </Layout>
   );
 });

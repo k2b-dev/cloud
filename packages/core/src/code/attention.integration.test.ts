@@ -4,6 +4,7 @@ import * as catalog from "@k2b/cloud/capabilities/server";
 import type { User } from "@k2b/cloud/contracts";
 import type { RequestAuthority } from "@k2b/cloud/server";
 import { migrateApprovals } from "@k2b/cloud/services/approvals";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAppApproval } from "../migrate/core/app-approval";
 import { migrate as migrateAudit } from "../migrate/core/audit";
@@ -18,7 +19,7 @@ import { clearCodeAttentionCache, listCodeAttention, readCodeSummary } from "./a
 import { listCodeAutomations } from "./automations";
 import { codeOwnerCatalogFixture } from "./owner-registration.fixture";
 import { CODE_SETTINGS, codeSettings } from "./settings";
-import { countOwnCodeRuns, createCode, createCodeVersion, insertCodeRun } from "./store";
+import { countCodeRunDays, countOwnCodeRuns, createCode, createCodeVersion, insertCodeRun, readCode } from "./store";
 import { readCodeWorkload } from "./workload-reader";
 
 const ids = {
@@ -263,6 +264,53 @@ databaseSuite()("Core Code that needs its administrators, and own run counts", (
     expect(await countOwnCodeRuns({ since: "2026-10-30T00:00:00.000Z" }, ctx(ids.manager))).toEqual({ runs: 3, failed: 1 });
     expect(await countOwnCodeRuns({ since: "2026-10-31T00:00:00.000Z" }, ctx(ids.other))).toEqual({ runs: 0, failed: 0 });
     await expect(countOwnCodeRuns({ since: "2026-10-20T00:00:00.000Z" }, ctx(ids.manager))).rejects.toThrow("7 days");
+  });
+
+  test("counts one Code's runs per local day for its chart, in one statement, and only for its readers", async () => {
+    managed.add("box-days");
+    const { code, versionId } = await mailboxCode("box-days");
+    // Berlin is UTC+1 after the clock change of 25.10.: 23:30 UTC on 29.10. is already the 30th there.
+    await finishedRun(code.id, versionId, "succeeded", new Date("2026-10-29T23:30:00.000Z"));
+    await finishedRun(code.id, versionId, "succeeded", new Date("2026-10-30T10:00:00.000Z"));
+    await finishedRun(code.id, versionId, "failed", new Date("2026-10-31T09:00:00.000Z"));
+    const cancelled = await insertCodeRun({ codeId: code.id, versionId, trigger: "manual", entrypoint: "sort", input: null });
+    const at = new Date("2026-10-31T10:00:00.000Z");
+    await sql`UPDATE code.runs SET state='cancelled',created_at=${at},started_at=${at},ended_at=${at} WHERE id=${cancelled}::uuid`;
+    // A run that has not ended is no result yet.
+    const running = await insertCodeRun({ codeId: code.id, versionId, trigger: "manual", entrypoint: "sort", input: null });
+    const now = new Date("2026-10-31T11:00:00.000Z");
+    await sql`UPDATE code.runs SET state='running',created_at=${now},started_at=${now} WHERE id=${running}::uuid`;
+
+    const input = { codeId: code.id, days: 3, timeZone: "Europe/Berlin" };
+    expect(await countCodeRunDays(input, ctx(ids.manager))).toEqual({
+      days: [
+        { day: "2026-10-29", succeeded: 0, failed: 0 },
+        { day: "2026-10-30", succeeded: 2, failed: 0 },
+        { day: "2026-10-31", succeeded: 0, failed: 2 },
+      ],
+    });
+    // In UTC the first run belongs to the 29th.
+    expect((await countCodeRunDays({ ...input, timeZone: "UTC" }, ctx(ids.manager))).days[0]).toEqual({
+      day: "2026-10-29",
+      succeeded: 1,
+      failed: 0,
+    });
+    // Every day of the window stands, at most 30.
+    expect((await countCodeRunDays({ ...input, days: 30 }, ctx(ids.manager))).days).toHaveLength(30);
+    await expect(countCodeRunDays({ ...input, timeZone: "Mars/Olympus" }, ctx(ids.manager))).rejects.toThrow("time zone");
+    // Someone who may not read the Code learns nothing about its runs.
+    await expect(countCodeRunDays(input, ctx(ids.other))).rejects.toThrow();
+
+    // The count is one grouped statement beyond reading the Code, whatever the number of runs or days.
+    const meter = await meterSql();
+    try {
+      const read = await meter.during(() => readCode(code.id, ctx(ids.manager)));
+      const counted = await meter.during(() => countCodeRunDays({ ...input, days: 30 }, ctx(ids.manager)));
+      expect(counted.length - read.length).toBe(1);
+      expect(counted.filter((statement) => statement.includes("generate_series"))).toHaveLength(1);
+    } finally {
+      await meter.close();
+    }
   });
 
   test("the Code behind a change links its page and run only for those who may read its owner", async () => {

@@ -5,7 +5,8 @@
  * - **edge:** a horizontal hairline or a tinted band reaches both edges of its column (within 1.5 px). A column edge
  *   is a vertical hairline, an element matched by `columns`, or the edge of `root`. One line may start further in: a
  *   row's own line that starts at the row's text (after its symbol or face, as in a nav's list) and reaches the end.
- * - **double:** no two parallel lines lie at most 1 px apart over more than 1 px of length, also across components.
+ * - **double:** no two parallel lines lie at most 1 px apart over more than 1 px of length, also across components. A
+ *   line on the same pixels as another is covered by it and seen as one.
  * - **near:** no two horizontal dividers lie less than 16 px apart over the same width (at least 60 px, and 90 % of the
  *   shorter one): they read as one doubled line, such as a Bar's line at the end of a Section above the Section's own.
  *   Frames and rounded boxes are no dividers.
@@ -525,13 +526,17 @@ function measureInPage(options: InPage): DomResult {
       const table = a.closest("table");
       return !!table && table === b.closest("table") && getComputedStyle(table).borderCollapse === "collapse";
     };
+    // Two lines on the same pixels are seen as one: the one painted last covers the other (a group head pulled one
+    // pixel up over the line of the row before it). Lines side by side, even touching, read as a doubled line.
+    // Only the same bounds (up to rounding error) are the same pixels: 0.2 px apart, two lines raster side by side at DPR 2.
+    const samePixels = (a: Line, b: Line) => Math.abs(a.across0 - b.across0) < 0.01 && Math.abs(a.across1 - b.across1) < 0.01;
     const double: string[] = [];
     for (const list of [hairlines(horizontal), hairlines(vertical)]) {
       list.sort((a, b) => a.across0 - b.across0);
       for (const [index, a] of list.entries())
         for (const b of list.slice(index + 1)) {
           if (b.across0 - a.across1 > 1) break;
-          if (a.element === b.element || a.round || b.round || collapsedPair(a.element, b.element)) continue;
+          if (a.element === b.element || a.round || b.round || collapsedPair(a.element, b.element) || samePixels(a, b)) continue;
           const shared = Math.min(a.along1, b.along1) - Math.max(a.along0, b.along0);
           if (shared > 1)
             double.push(
@@ -650,14 +655,21 @@ function measureInPage(options: InPage): DomResult {
       const box = control.getBoundingClientRect();
       let clipped = false;
       const shortened = [control, ...Array.from(control.querySelectorAll("*"))].filter(endsInEllipsis);
+      const words = textBoxes(control, (node) => shortened.some((part) => part.contains(node)));
+      // A label that has wrapped wholly out of the one line of a control that clips (a button that gave way to its
+      // symbol, such as the quiet "+ Filter" in a head) is out of sight and still the control's name: no finding. A
+      // label of which one line shows and another does not is cut.
+      const clips = getComputedStyle(control).overflowY !== "visible";
+      const out = (r: DOMRect) => clips && (r.top >= box.bottom - 0.5 || r.bottom <= box.top + 0.5);
+      if (words.length > 0 && words.every(out)) continue;
       for (const part of [control, ...Array.from(control.querySelectorAll("*"))]) {
         if (part !== control && hiddenName(part)) continue;
         const style = getComputedStyle(part);
         if (style.overflowX !== "visible" && part.scrollWidth > part.clientWidth + 1 && !endsInEllipsis(part)) clipped = true;
       }
       const clip = hardClipX(control);
-      for (const r of textBoxes(control, (node) => shortened.some((part) => part.contains(node))))
-        if (r.left < Math.max(box.left, clip.left) - 0.5 || r.right > Math.min(box.right, clip.right) + 0.5) clipped = true;
+      for (const r of words)
+        if (r.left < Math.max(box.left, clip.left) - 0.5 || r.right > Math.min(box.right, clip.right) + 0.5 || out(r)) clipped = true;
       // A button the end of a bar cuts before the page is alive folds into its "…" once the bar measures (`Bar`): on the
       // server's page the end cuts what it has no room for, from its start, so the parts at its end stay whole.
       const folds =
@@ -713,6 +725,72 @@ function measureInPage(options: InPage): DomResult {
         if (node === root) break;
       }
     }
+    // 4e. Controls that have no room: shown (not hidden on purpose) but squeezed to no width, or cut away whole by a box
+    // around them that clips; the overflow checks above see nothing of them, since nothing of them is left to stick out
+    // (W3 #4671: a filter bar of 24 px whose count had 0 px). A button a bar's end folds once the page is alive is no
+    // finding before that (as above).
+    for (const control of Array.from(root.querySelectorAll(options.controls))) {
+      if (control.parentElement?.closest(options.skip) || !control.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+        continue;
+      const style = getComputedStyle(control);
+      if (style.position === "absolute" || style.position === "fixed") continue;
+      const folds =
+        control.closest('.k2-bar:is([data-k2-part="Bar"], [data-status-row]):not([data-k2-fitted]) > .k2-bar-end') !== null &&
+        control.matches(options.folds);
+      if (folds) continue;
+      const box = control.getBoundingClientRect();
+      const clip = hardClipX(control);
+      const seen = Math.min(box.right, clip.right) - Math.max(box.left, clip.left);
+      if (box.width < 1 || seen < 1)
+        sticksOut.push(`control ${name(control)} "${labelOf(control)}" has no room: it shows ${round(Math.max(0, seen))} px of itself`);
+    }
+    // 4f. Two things in sight that lie over each other: a control over another control, or over a part of a filter
+    // bar's end, such as its count (W3 #4671: "Ansicht" over "41 offen", 18 px). One inside the other is no overlap; a
+    // panel that opens over the page, a head's search open over its neighbours and what floats over the page (`fixed`,
+    // the phone's main action) lie over others on purpose. An empty spacer (no words, no control in it) shows nothing a
+    // person could miss, so what lies over it hides nothing (W3 on Spaces: the gap under "Ansicht" over "Urgent").
+    // Each is measured as a person sees it, cut by every box around it that clips: a tab wrapped under the line of the
+    // tabs, or a kind that wrapped under a record's name, stands where nothing shows (#4671 gate: Accounts at 390). A
+    // control in content that rests (`inert`) is none: no one can press it, so what stands over it on purpose hides
+    // nothing a person could reach (an arranged Board's tools over the foot of a tile, #4671 gate).
+    const seenBox = (element: Element) => {
+      const r = element.getBoundingClientRect();
+      const clip = clipOf(element);
+      return {
+        left: Math.max(r.left, clip.left),
+        right: Math.min(r.right, clip.right),
+        top: Math.max(r.top, clip.top),
+        bottom: Math.min(r.bottom, clip.bottom),
+      };
+    };
+    const overlays =
+      "[popover], dialog, [role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox'], .k2-bar-end[data-k2-open-search]";
+    const inSight = Array.from(root.querySelectorAll(`${options.controls}, .k2-fbar-tail > *`)).filter(
+      (element) =>
+        (element.matches(options.controls) ||
+          (element.textContent ?? "").trim() !== "" ||
+          element.querySelector(options.controls) !== null) &&
+        !element.parentElement?.closest(options.skip) &&
+        !element.closest(overlays) &&
+        !element.closest("[inert]") &&
+        !element.matches(".k2-fab") &&
+        getComputedStyle(element).position !== "fixed" &&
+        element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+        element.getBoundingClientRect().width >= 1,
+    );
+    const seen = new Map(inSight.map((element) => [element, seenBox(element)] as const));
+    for (const [index, one] of inSight.entries())
+      for (const other of inSight.slice(index + 1)) {
+        if (one.contains(other) || other.contains(one)) continue;
+        const a = seen.get(one)!;
+        const b = seen.get(other)!;
+        const across = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const down = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (across > 1 && down > 1)
+          sticksOut.push(
+            `${name(one)} "${labelOf(one)}" and ${name(other)} "${labelOf(other)}" lie over each other by ${round(across)} px`,
+          );
+      }
     // Text that runs out of the box it stands in, where that box does not clip (by its overflow or a clip path), runs
     // under what stands beside it: a person sees it cut mid-word with no "…" (a lead under the chips at the end of its
     // row). It belongs cut with "…" in its own box. A box that is placed on its own (absolute, fixed) may stand outside
@@ -805,6 +883,7 @@ function measureInPage(options: InPage): DomResult {
 
     // 5. Type roles: every run of text that a person sees.
     const type = new Map<string, number>();
+    const phone = matchMedia("not all and (min-width: 768px)").matches;
     let texts = 0;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -818,7 +897,14 @@ function measureInPage(options: InPage): DomResult {
       const lineHeight = Number.parseFloat(style.lineHeight);
       const weight = Number(style.fontWeight);
       const prose = !!parent.closest(options.prose);
-      const sizeOk = options.sizes.includes(size) || (prose && size === 16);
+      // The phone's field values use 16 px to avoid focus zoom. This exception belongs only to those values,
+      // never to labels, field actions or ordinary body text, nor to a wide touch screen.
+      const phoneValue =
+        phone &&
+        !!parent.closest(
+          ".k2-input > textarea, .k2-input[data-select] .k2-input-value, .k2-input[data-tags] > .k2-chip, .k2-code-box, .k2-time-sep",
+        );
+      const sizeOk = options.sizes.includes(size) || ((prose || phoneValue) && size === 16);
       const lineOk = options.lineHeights.includes(lineHeight) || (prose && lineHeight === 22);
       if (sizeOk && lineOk && options.weights.includes(weight)) continue;
       const key = `${style.fontSize}/${style.lineHeight} ${weight} in ${name(parent)}`;

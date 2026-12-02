@@ -6,7 +6,6 @@ import { spacesTodayWidgetHandler } from "./api/widgets";
 import { spacesCapabilities } from "./capabilities";
 import { app, ssr } from "./config";
 import pageRoutes, { adminPages as adminPageRoutes } from "./frontend";
-import { spacesHelp } from "./help";
 import { migrate } from "./migrate";
 import { pwaRoutes } from "./pwa";
 import { spacesService } from "./service";
@@ -27,7 +26,6 @@ router.get("/pwa/spaces/*", auth.requireRole("*"), (c) => ssr.error(c, 404, { la
 const result = await app.start({
   capabilities: spacesCapabilities,
   fetch: router.fetch,
-  help: spacesHelp,
   openapi: apiRoutes,
   widgets: { today: spacesTodayWidgetHandler },
   lifecycle: {

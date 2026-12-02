@@ -96,7 +96,15 @@ for (const control of [
         await tick();
       }
       page
-        .control(control === "pause-menu" ? "Pause" : control === "resume-head" ? "Resume" : control === "run" ? "Run now" : "Run again …")
+        .control(
+          control === "pause-menu"
+            ? "Pause automations"
+            : control === "resume-head"
+              ? "Resume automations"
+              : control === "run"
+                ? "Run now"
+                : "Run again …",
+        )
         .click();
       await tick();
       if (isRerun) expect(confirm).toHaveBeenCalledTimes(1);
@@ -374,6 +382,7 @@ for (const refusal of ["paused", "approval", "conflict"] as const) {
               code: {
                 ...code,
                 state: refusal === "paused" ? "paused" : "active",
+                pauseReason: refusal === "paused" ? "manual" : null,
                 pausedBy: refusal === "paused" ? { name: "Lena" } : null,
                 pausedAt: "2026-11-14T12:49:04.000Z",
                 owner: { kind: "person", userId: "fixture-user" },
@@ -398,9 +407,9 @@ for (const refusal of ["paused", "approval", "conflict"] as const) {
       await tick();
       expect(notice.mock.calls[0]?.[1]?.duration).toBe(0);
       if (refusal === "paused") {
-        expect(page.control("Resume")).toBeDefined();
+        expect(page.control("Resume automations")).toBeDefined();
         expect(notice.mock.calls[0]?.[0]).toBe("Not started: Lena has since paused the automation.");
-        expect(page.dom.root.querySelector(".cloud-code__state")?.textContent).toContain("Paused");
+        expect(page.dom.root.querySelector(".cloud-code__state")?.textContent).toContain("Automations paused");
         expect(notice.mock.calls[0]?.[1]?.action).toBeNull();
       } else if (refusal === "approval") {
         expect(page.control("Run now")).toBeDefined();
