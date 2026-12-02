@@ -56,20 +56,14 @@ export type AssignmentReviewChange = {
   grantedTotal: number;
   removedTotal: number;
 };
-/** One bounded response for up to 50 conversations, including nested-group grants.
- * Only removals that actually end assigned-only access are reported as removed.
- */
-export const assignmentReviewChangeQuery = (
-  db: typeof sql,
-  params: {
-    mailboxId: string;
-    conversationIds: readonly string[];
-    assigneeUserIds: readonly string[];
-    mode: "add" | "remove" | "replace";
-    actorUserId: string | null;
-  },
-) =>
-  db<
+export const assignmentReviewChangeQuery = (params: {
+  mailboxId: string;
+  conversationIds: readonly string[];
+  assigneeUserIds: readonly string[];
+  mode: "add" | "remove" | "replace";
+  actorUserId: string | null;
+}) =>
+  sql<
     {
       requested: CapabilityPerson[];
       added: CapabilityPerson[];
@@ -126,10 +120,13 @@ export const assignmentReviewChangeQuery = (
       (SELECT count(*)::int FROM added) AS added_total, (SELECT count(*)::int FROM removed) AS removed_total
   `;
 
+/** One bounded response for up to 50 conversations, including nested-group grants.
+ * Only removals that actually end assigned-only access are reported as removed.
+ */
 export const loadAssignmentReviewChange = async (
-  params: Parameters<typeof assignmentReviewChangeQuery>[1],
+  params: Parameters<typeof assignmentReviewChangeQuery>[0],
 ): Promise<AssignmentReviewChange> => {
-  const [row] = await assignmentReviewChangeQuery(sql, params);
+  const [row] = await assignmentReviewChangeQuery(params);
   return {
     requested: row?.requested ?? [],
     added: row?.added ?? [],

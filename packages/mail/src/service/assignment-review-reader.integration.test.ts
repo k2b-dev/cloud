@@ -57,9 +57,16 @@ suiteFor("database", "valkey")("assignment review reachability and SQL budget", 
     const [row] = await sql.begin(async (tx) => {
       await tx`SET LOCAL jit = on`;
       await tx`SET LOCAL jit_above_cost = 100000`;
-      return tx<{ "QUERY PLAN": { JIT?: unknown }[] }[]>`EXPLAIN (ANALYZE, FORMAT JSON) ${assignmentReviewChangeQuery(sql, params)}`;
+      return tx<
+        { "QUERY PLAN": { Plan: { "Total Cost": number }; JIT?: unknown }[] }[]
+      >`EXPLAIN (ANALYZE, FORMAT JSON) ${assignmentReviewChangeQuery(params)}`;
     });
-    expect(row?.["QUERY PLAN"][0]?.JIT).toBeUndefined();
+    const plan = row?.["QUERY PLAN"][0];
+    if (!plan) throw new Error("Missing assignment review plan");
+    const cost = plan.Plan["Total Cost"];
+    console.info("MAIL_ASSIGNMENT_REVIEW_PLAN_COST", cost);
+    expect(cost, `assignment review estimated total cost ${cost}`).toBeLessThan(100_000);
+    expect(plan.JIT).toBeUndefined();
     const meter = await meterSql();
     try {
       const statements = await meter.during(async () => {
