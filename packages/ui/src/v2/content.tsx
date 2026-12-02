@@ -677,7 +677,7 @@ export const Row = (props: RowProps) => {
                           when={props.icon}
                           fallback={
                             <Show when={props.unread}>
-                              <Dot status="ok" />
+                              <Dot status="new" />
                             </Show>
                           }
                         >

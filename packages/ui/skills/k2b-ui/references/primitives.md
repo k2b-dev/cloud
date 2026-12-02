@@ -728,7 +728,8 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
   "in Arbeit"), `tag` (+ `color`), `amount` (`out` or `in`), `ai`, or
   plain; `icon`; `onClick` or `href` makes it a control, `pressed` marks an
   active filter. Never a colour without a word. `status` is `ok`, `warn`
-  or `bad`: `ok` is normal, with a quiet grey dot; a problem uses amber or red.
+  or `bad`: `ok` is normal; its dot is green inside the chip's own green ground and grey in a `quiet`
+  chip, where it stands on its own; a problem uses amber or red.
   Three other states ask
   for nothing: `neutral` (a grey dot: it is so, "Online", "Entwurf"),
   `open` (a hollow ring: not yet or closed now, "Öffnet Sa. um 10:00"),
@@ -1089,7 +1090,7 @@ screens. Compact buttons keep 28 px.
   end of a long group; it starts with the entry's words),
   `menu` (its deeds, such as pin and hide: a "…" over its count that shows
   under the pointer and with the focus; Tab always reaches it),
-  `nested`, `dot` (`"ok"` for something new, `"warn"`/`"bad"` for a
+  `nested`, `dot` (`"ok"` for something new, drawn green, `"warn"`/`"bad"` for a
   problem there, `"running"` for work that runs now: a small turning mark
   in the dot's place that says "Läuft"), `color` (the place's data colour:
   its symbol becomes its `Mark`, the same as in its rows and on its card),
