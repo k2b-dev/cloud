@@ -128,7 +128,7 @@ when a `Pane detail` beside the table has no `width`.
 
 ### `Failed "…" stands in a bar` (outline)
 
-"Erneut versuchen" belongs only where data that failed to load once would
+`Failed` belongs only where data that never loaded would
 stand. In a status row or bar, a connection that retries on its own says so
 in words (`StatusRow lead` or a fact) without a button; something a person
 must fix is a `Notice` that names the deed.
