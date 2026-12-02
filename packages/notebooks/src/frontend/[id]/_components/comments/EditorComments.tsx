@@ -16,6 +16,7 @@ import {
 import { changesBetween } from "../../../lib/yjs/lazy-collab";
 import { insertLink, toggleInlineMark } from "../editor/editor-actions";
 import { CommentMargin } from "./CommentMargin";
+import { useCommentsToast } from "./comment-controls";
 import { createCommentsStore } from "./comments-store";
 import { createCommentsUi, isOpen } from "./comments-ui";
 import { commentMessages } from "./messages";
@@ -68,6 +69,7 @@ export const createEditorComments = (options: {
 
   const ui = createCommentsUi({
     store,
+    toast: useCommentsToast(),
     canWrite: () => options.canWrite,
     me: options.me,
     t,

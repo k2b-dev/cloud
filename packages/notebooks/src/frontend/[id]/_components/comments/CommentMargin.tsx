@@ -140,7 +140,8 @@ export function CommentMargin(props: Props) {
   onMount(() => {
     const onClick = (event: MouseEvent) => {
       if (!ui.active()) return;
-      if (event.target instanceof Element && event.target.closest(INSIDE)) return;
+      // the path as it was dispatched: a toast's Undo or a menu's entry has left the page by the time the click arrives
+      if (event.composedPath().some((target) => target instanceof Element && target.matches(INSIDE))) return;
       ui.setActive(null);
     };
     document.addEventListener("click", onClick);

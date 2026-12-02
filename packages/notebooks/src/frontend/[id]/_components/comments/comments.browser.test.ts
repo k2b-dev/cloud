@@ -383,7 +383,7 @@ describe("inline comments", () => {
   }, 60_000);
 
   test("with dots beside the lines, the list opens as a dialog and a comment chosen there opens at its passage", async () => {
-    const page = await open("s=base&panel", 1440);
+    const page = await open("s=base&panel&readonly", 1440);
     try {
       await page.getByRole("button", { name: "Kommentare, 5 offen" }).click();
       await settle(page);

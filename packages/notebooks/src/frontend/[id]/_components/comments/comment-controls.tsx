@@ -1,5 +1,5 @@
 import { Button, Dialog, Empty, Failed, Field, Input, Loading, Menu, type MenuItem, Tools, useToast } from "@k2b/ui/v2";
-import type { JSX } from "solid-js";
+import { type JSX, Show } from "solid-js";
 
 /**
  * The v2 controls of the inline comments. The cards themselves are drawing beside the note's text in its Canvas (the
@@ -12,9 +12,18 @@ export const CommentTools = (props: { children: JSX.Element }) => <Tools>{props.
 
 /** One deed in a card's row: the primary one (Comment, Save, Accept) or a quiet one (Cancel, Reject, more replies). */
 export const CommentAction = (props: { label: string; primary?: boolean; busy?: boolean; disabled?: boolean; onClick: () => void }) => (
-  <Button variant={props.primary ? "primary" : "ghost"} busy={props.busy} disabled={props.disabled} onClick={() => props.onClick()}>
-    {props.label}
-  </Button>
+  <Show
+    when={props.primary}
+    fallback={
+      <Button variant="ghost" busy={props.busy} disabled={props.disabled} onClick={() => props.onClick()}>
+        {props.label}
+      </Button>
+    }
+  >
+    <Button variant="primary" busy={props.busy} disabled={props.disabled} onClick={() => props.onClick()}>
+      {props.label}
+    </Button>
+  </Show>
 );
 
 /** Resolve and "…" at the corner of a card. */
@@ -63,6 +72,9 @@ export const CommentsLoading = (props: { rows: number }) => <Loading rows={props
 /** The list's states in the sheet: a load that failed with its retry, and no comments yet. */
 export const CommentsFailed = (props: { text: string; onRetry: () => void }) => <Failed text={props.text} onRetry={props.onRetry} />;
 export const CommentsEmpty = (props: { text: string }) => <Empty icon="message-circle" text={props.text} />;
+
+/** The page's v2 toast for the comments' deeds: it stands above the comments' sheet, so its Undo can be pressed there. */
+export const useCommentsToast = () => useToast();
 
 /** A deed that failed, said in a toast. */
 export const useFailureToast = () => {

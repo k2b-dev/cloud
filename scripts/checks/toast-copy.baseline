@@ -216,7 +216,6 @@ packages/mail/src/frontend/mail-workspace.tsx | untitled | t().openViewFailed
 packages/mail/src/frontend/mail-workspace.tsx | untitled | t().restoreViewFailed
 packages/mail/src/frontend/mail-workspace.tsx | untitled | t().restoreViewFailed
 packages/mail/src/frontend/mail-workspace.tsx | untitled | t().settingsRefreshFailed
-packages/notebooks/src/frontend/[id]/_components/comments/CommentCard.tsx | untitled | t().actionFailed
 packages/notebooks/src/frontend/[id]/_components/comments/comments-ui.ts | untitled | error instanceof CommentRequestError ? error.message : options.t().actionFailed
 packages/notebooks/src/frontend/[id]/_components/comments/comments-ui.ts | untitled | options.t().actionFailed
 packages/notebooks/src/frontend/[id]/_components/comments/comments-ui.ts | untitled | options.t().undoFailed
