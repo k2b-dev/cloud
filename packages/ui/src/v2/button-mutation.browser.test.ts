@@ -265,7 +265,7 @@ test("a call no button pressed (a hotkey, a floating copy) is retried as it was 
   }
 });
 
-for (const now of ["enabled", "disabled", "busy", "gone"] as const)
+for (const now of ["enabled", "folded", "floating", "disabled", "busy", "hidden", "invisible", "gone"] as const)
   test(`Retry repeats the failed call and not what is selected now; a button that is ${now} then`, async () => {
     const page = await open("selection");
     const errors = pageErrors(page);
@@ -279,15 +279,32 @@ for (const now of ["enabled", "disabled", "busy", "gone"] as const)
       await page.evaluate(() => window.__buttonMutation.select("B"));
       if (now === "disabled") await page.evaluate(() => window.__buttonMutation.disable(true));
       if (now === "busy") await page.evaluate(() => window.__buttonMutation.occupy(true));
+      // "folded" and "floating" hide the button where its "…" or the floating button stands for it: those count
+      if (["hidden", "invisible", "folded", "floating"].includes(now))
+        await save.evaluate((button, now) => {
+          if (now === "hidden") button.parentElement!.style.display = "none";
+          if (now === "invisible") button.parentElement!.style.visibility = "hidden";
+          if (now === "folded") button.setAttribute("data-k2-folded", "");
+          if (now === "folded") button.style.display = "none";
+          if (now !== "floating") return;
+          button.setAttribute("data-floats", "");
+          button.style.display = "none";
+          const floating = document.createElement("button");
+          floating.className = "k2-btn k2-fab";
+          floating.style.display = "block";
+          floating.textContent = "Neu";
+          button.closest("[data-k2-workspace]")!.append(floating);
+        }, now);
       if (now === "gone") await page.evaluate(() => window.__buttonMutation.unmount());
       await settled(page);
       await toast.getByRole("button", { name: "Erneut versuchen" }).click();
-      if (now === "enabled") {
+      if (now === "enabled" || now === "folded" || now === "floating") {
         await status(page, "loading");
         expect(await page.evaluate(() => window.__buttonMutation.names())).toEqual(["A", "A"]);
         expect(await page.evaluate(() => window.__buttonMutation.state().actions)).toBe(1);
         await finish(page, "success");
         await toast.waitFor({ state: "detached" });
+        if (now !== "enabled") return;
         // a later press is about what is selected then
         await save.click();
         await startWork(page);

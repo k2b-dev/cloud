@@ -5,8 +5,8 @@ import { SPACE_SWATCHES } from "../../../_components/space-colors";
 import { useSpaceMessages } from "../../messages";
 
 /**
- * A name and a colour in a dialog, for a new or a renamed tag or status. The owning section closes it. A save that fails
- * keeps it open; Retry sends what the fields say then, so it never overwrites a newer edit. The save belongs to this
+ * A name and a colour in a dialog, for a new or a renamed tag or status. The owning section closes it after a save, and
+ * keeps it open while the fields say something newer than what was saved (`unchanged`). A save that fails keeps it open; Retry sends what the fields say then, so it never overwrites a newer edit. The save belongs to this
  * dialog: after it closed there is nothing left to retry.
  */
 export function NameColorDialog(props: {
@@ -16,7 +16,7 @@ export function NameColorDialog(props: {
   namePlaceholder: string;
   confirmLabel: string;
   busy?: boolean;
-  onSave: (data: { name: string; color: string }, signal: AbortSignal) => unknown;
+  onSave: (data: { name: string; color: string }, signal: AbortSignal, unchanged: () => boolean) => unknown;
   onClose: () => void;
 }) {
   const m = useSpaceMessages();
@@ -30,7 +30,7 @@ export function NameColorDialog(props: {
         setMissing(true);
         throw new Error(m.nameRequired);
       }
-      await props.onSave(data, abortSignal);
+      await props.onSave(data, abortSignal, () => name().trim() === data.name && color() === data.color);
     },
   });
   const busy = () => Boolean(props.busy) || saving.loading();

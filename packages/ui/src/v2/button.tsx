@@ -159,6 +159,7 @@ export const Button = (props: ButtonProps) => {
   // A bound button reports the failures of its mutation; the watcher loads after mount, so an island pays for it only
   // in the browser. It starts from the settle seen at mount and reports a failure that came while it loaded.
   let press: (() => void) | undefined;
+  let element: HTMLElement | undefined;
   // a press before the watcher has loaded (a quick first click): the settle it came after, handed over when it loads
   let early: [since: number | null] | undefined;
   if (props.mutation) {
@@ -176,7 +177,7 @@ export const Button = (props: ButtonProps) => {
               props,
               seen,
               () => active,
-              () => !off(),
+              () => (off() ? undefined : element),
               setElsewhere,
               early,
             ),
@@ -215,6 +216,9 @@ export const Button = (props: ButtonProps) => {
           props.action?.();
           props.onClick?.(event);
         }
+      }}
+      ref={(button: HTMLElement) => {
+        element = button;
       }}
       class="k2-btn"
       data-k2-part="Button"

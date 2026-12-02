@@ -134,7 +134,8 @@ copied: hand over a snapshot that nothing changes later.
 A form's save is about the form itself. Its mutation takes no variables and
 reads the fields when it runs, and it belongs to the form (or its dialog). A
 Retry then sends what the person typed since and never overwrites it with the
-older values, and it is refused once the form is gone. Check the fields inside
+older values, and it is refused once the form is gone or hidden. After a
+success, close the form only when its fields still say what was sent. Check the fields inside
 the mutation too, because a Retry does not run `action`.
 
 A deed that asked first does not ask again on Retry: it repeats exactly the
@@ -161,7 +162,7 @@ After `await`, read the outcome, not `error()` or `data()`, which may describe
 another call:
 
 ```ts
-if ((await update.mutate(values)) === "success") close();
+if ((await archive.mutate(id)) === "success") announce("Archived");
 ```
 
 In a v2 island, bind the mutation to its button instead of keeping a busy flag:

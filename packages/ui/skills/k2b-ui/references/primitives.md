@@ -935,7 +935,7 @@ screens. Compact buttons keep 28 px.
   `failed="Nicht gespeichert"` sets the sentence, `failed={(error) => error.message}` shows the server's words; `failed={false}` leaves a fixable error at its place.
   A row deed that runs on its own (delete, revoke) gets one mutation per row id (kept in a map by id); rows share one only when one call at a time is right (only the pressed button is busy and reports, a press on another row is dropped).
   Retry in the toast repeats the failed call with its variables and never runs `action` again; with every bound button
-  gone, disabled or busy it does nothing and says so. Pass the target as variables; a form's save takes none and reads
+  gone, hidden, disabled or busy it does nothing and says so. Pass the target as variables; a form's save takes none and reads
   its fields when it runs. What follows a success stands in `onSuccess`. An adapter without `failure()` offers no Retry. A submit button binds the same mutation as the form onSubmit.
   Do not toast again in onError when a Button reports. A dialog's Cancel calls mutation.abort().
 - `Setting`: `label`, `name`, `hint`, `error`, `was` ("12 Std.": an unsaved

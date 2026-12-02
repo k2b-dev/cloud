@@ -387,6 +387,82 @@ for (const view of [wide, phone])
     }
   }, 60_000);
 
+for (const first of ["save", "retry"] as const)
+  test(`what is typed while a status is saved stays open as an edit of it (${first})`, async () => {
+    const sent: { method: string; path: string; name: string }[] = [];
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    const { context, tab } = await open(wide, "", "/app/spaces/Space1/settings?tab=workflow", (url, route) => {
+      const method = route.request().method();
+      if (!/\/columns(\/|$)/.test(url.pathname) || (method !== "POST" && method !== "PATCH")) return undefined;
+      sent.push({ method, path: url.pathname, name: route.request().postDataJSON().name });
+      if (first === "retry" && sent.length === 1) return Response.json({ message: "Status refused" }, { status: 500 });
+      return sent.length === (first === "retry" ? 2 : 1) ? pending : Response.json({ id: "Col009" });
+    });
+    try {
+      await tab.getByRole("button", { name: "New status", exact: true }).click();
+      const dialog = tab.getByRole("dialog");
+      const name = dialog.getByRole("textbox", { name: "Name", exact: true });
+      await name.fill("A");
+      await dialog.getByRole("button", { name: "Create status", exact: true }).click();
+      if (first === "retry") {
+        const retry = tab.getByRole("button", { name: "Try again", exact: true });
+        await retry.waitFor();
+        await name.fill("B");
+        await retry.click();
+      }
+      await dialog.locator('[aria-busy="true"]').waitFor();
+      await name.fill("C");
+      finish(Response.json({ id: "Col009" }));
+      // the dialog now edits the status that was made: saving again makes no second one
+      const save = dialog.getByRole("button", { name: "Save", exact: true });
+      await save.waitFor();
+      expect(await name.inputValue()).toBe("C");
+      await save.click();
+      await dialog.waitFor({ state: "detached" });
+      expect(sent.at(-1)).toMatchObject({ method: "PATCH", path: expect.stringMatching(/\/columns\/Col009$/), name: "C" });
+      expect(sent.map((call) => call.name)).toEqual(first === "retry" ? ["A", "B", "C"] : ["A", "C"]);
+    } finally {
+      finish(Response.json({}));
+      await context.close();
+    }
+  }, 60_000);
+
+test("a colour picked while a wormhole is saved stays open as an edit of it", async () => {
+  const sent: { method: string; path: string; color: string }[] = [];
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  const { context, tab } = await open(wide, "wormholes", "/app/spaces/Space1/settings?tab=integrations", (url, route) => {
+    const method = route.request().method();
+    if (!/\/wormholes(\/|$)/.test(url.pathname) || (method !== "POST" && method !== "PATCH")) return undefined;
+    sent.push({ method, path: url.pathname, color: route.request().postDataJSON().color.toLowerCase() });
+    return sent.length === 1 ? pending : Response.json({ id: "Worm09" });
+  });
+  try {
+    await tab.getByRole("button", { name: "New wormhole", exact: true }).click();
+    const dialog = tab.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Create wormhole", exact: true }).click();
+    await dialog.locator('[aria-busy="true"]').waitFor();
+    await dialog.getByRole("option", { name: /#ef4444/i }).click();
+    finish(Response.json({ id: "Worm09" }));
+    const save = dialog.getByRole("button", { name: "Save", exact: true });
+    await save.waitFor();
+    await save.click();
+    await dialog.waitFor({ state: "detached" });
+    expect(sent).toMatchObject([
+      { method: "POST", color: "#6366f1" },
+      { method: "PATCH", path: expect.stringMatching(/\/wormholes\/Worm09$/), color: "#ef4444" },
+    ]);
+  } finally {
+    finish(Response.json({}));
+    await context.close();
+  }
+}, 60_000);
+
 test("a wormhole save keeps its dialog through Escape, then reports a failure beside the entered values", async () => {
   let finish!: (response: Response) => void;
   const pending = new Promise<Response>((resolve) => {

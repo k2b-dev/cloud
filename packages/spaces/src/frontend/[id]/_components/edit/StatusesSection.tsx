@@ -54,14 +54,15 @@ export function StatusesSection(props: {
   onCleanup(() => props.onDirtyChange(false));
 
   /** Saves the dialog's status; the dialog's own mutation runs it. */
-  const saveStatus = async (id: string, json: { name: string; color: string }, signal: AbortSignal) => {
+  const saveStatus = async (id: string, json: { name: string; color: string }, signal: AbortSignal, unchanged: () => boolean) => {
     const route = apiClient[":id"].columns;
     const res =
       id === "new"
         ? await route.$post({ param: { id: props.spaceId }, json }, { init: { signal } })
         : await route[":columnId"].$patch({ param: { id: props.spaceId, columnId: id }, json }, { init: { signal } });
     if (!res.ok) throw new Error(await readErrorMessage(res, id === "new" ? m.createStatusFailed : m.updateStatusFailed));
-    setEditingId(null);
+    // an edit made while the save ran stays open, as an edit of the status that was saved
+    setEditingId(unchanged() ? null : (await res.json()).id);
     props.onWorkspaceChange?.();
     reconcile();
   };
@@ -245,7 +246,7 @@ export function StatusesSection(props: {
             initialColor={editingColumn()?.color}
             namePlaceholder={m.statusNamePlaceholder}
             confirmLabel={id() === "new" ? m.createStatus : m.save}
-            onSave={(data, signal) => saveStatus(id(), data, signal)}
+            onSave={(data, signal, unchanged) => saveStatus(id(), data, signal, unchanged)}
             onClose={() => setEditingId(null)}
           />
         )}
