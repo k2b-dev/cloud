@@ -4,6 +4,7 @@ import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import * as settings from "../settings";
 import { preserveTestSettings } from "../settings/settings.test-fixture";
+import { add as addIpaGroup } from "./groups";
 import { syncFromIpa, syncUser } from "./sync";
 
 // A full sync reconciles every FreeIPA account in the database, so this suite owns its database.
@@ -122,6 +123,30 @@ suiteFor(
     });
     await syncFromIpa();
     expect((await sql`SELECT external_id FROM auth.groups WHERE name='cloud'`)[0]?.external_id).toBe("ipauniqueid:group-cloud");
+  });
+
+  test("group external IDs follow the directory and survive an omitted ID", async () => {
+    directory = [{ uid: "ada", mail: "ada@example.test", entry: "entry-ada" }];
+    teams = { team: ["ada"] };
+    teamEntries = { team: "first-entry" };
+    await syncFromIpa();
+    const [before] = await sql`SELECT id,external_id FROM auth.groups WHERE name='team'`;
+    expect(before?.external_id).toBe("ipauniqueid:first-entry");
+    teamEntries = { team: "replacement-entry" };
+    await syncFromIpa();
+    expect((await sql`SELECT id,external_id FROM auth.groups WHERE name='team'`)[0]).toEqual({
+      id: before?.id,
+      external_id: "ipauniqueid:replacement-entry",
+    });
+    teamEntries = {};
+    await syncFromIpa();
+    expect((await sql`SELECT external_id FROM auth.groups WHERE name='team'`)[0]?.external_id).toBe("ipauniqueid:replacement-entry");
+    rpc.mockResolvedValueOnce({ id: 0, error: null, result: { result: { ipauniqueid: ["added-again"] } } });
+    expect((await addIpaGroup({ ipaSession: "fictional-session", cn: "team" })).ok).toBe(true);
+    expect((await sql`SELECT external_id FROM auth.groups WHERE name='team'`)[0]?.external_id).toBe("ipauniqueid:added-again");
+    rpc.mockResolvedValueOnce({ id: 0, error: null, result: { result: {} } });
+    expect((await addIpaGroup({ ipaSession: "fictional-session", cn: "team" })).ok).toBe(true);
+    expect((await sql`SELECT external_id FROM auth.groups WHERE name='team'`)[0]?.external_id).toBe("ipauniqueid:added-again");
   });
 
   test("a directory group rename still reconciles when its external ID stays the same", async () => {
