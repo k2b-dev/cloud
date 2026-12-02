@@ -88,9 +88,6 @@ export const createLocalCallRecovery = (options: Pick<CloudCliOptions, "server">
   };
   const remove = async (call: LocalCall) => {
     const path = pathOf(call);
-    await unlink(path).catch((error: unknown) => {
-      if (!hasCode(error, "ENOENT")) throw error;
-    });
     const prefix = `.${basename(path, ".json")}.`;
     for (const name of await readdir(directory).catch((error: unknown) => {
       if (hasCode(error, "ENOENT")) return [];
@@ -101,6 +98,9 @@ export const createLocalCallRecovery = (options: Pick<CloudCliOptions, "server">
           if (!hasCode(error, "ENOENT")) throw error;
         });
     }
+    await unlink(path).catch((error: unknown) => {
+      if (!hasCode(error, "ENOENT")) throw error;
+    });
   };
   const pending = async (ctx: CloudCliContext, call: LocalCall, signal: AbortSignal): Promise<boolean | null> => {
     // Same 30 s request budget as ACP; Bash otherwise has no work deadline while opening this GET.
@@ -263,7 +263,6 @@ export const createLocalCallRecovery = (options: Pick<CloudCliOptions, "server">
           skipped = true;
           return false;
         }
-        workSignal.throwIfAborted();
         return true;
       });
     } catch (error) {

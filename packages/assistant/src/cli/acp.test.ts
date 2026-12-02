@@ -15,6 +15,7 @@ import {
   type SessionNotification,
 } from "@agentclientprotocol/sdk";
 import type { AiConversation, AiPendingTurnAction, AiPeopleModels, AiStoredMessage, AiStreamSseEvent, AiTurnBlock } from "@k2b/cloud/ai";
+import { CloudAiLocalBashOutputSchema } from "@k2b/cloud/ai/browser";
 import type { CloudCliContext } from "@k2b/cloud/cli";
 import module from "../cli";
 import { createAcpAgent, runAcpConnection } from "./acp";
@@ -1280,6 +1281,36 @@ for (const status of [404, 409, 400, 413])
       });
     expect(await readdir(h.callDirectory)).toEqual([]);
   });
+
+test("Bash redelivery after session close omits a deleted full-output file", async () => {
+  let posts = 0;
+  const h = await harness({
+    forms: true,
+    activeTurn: true,
+    intercept: (path, method) => {
+      if (method === "POST" && path.includes("/actions/") && ++posts === 1) return Response.json({}, { status: 503 });
+      if (path.endsWith("/conversations/chat"))
+        return Response.json({ conversation: initialConversation(), activeTurn: { turnId: "turn", status: "waiting_for_action" } });
+    },
+  });
+  const bash = tool("local_bash", "awaiting_client", { command: "printf X >> marker; printf '%070000d' 0" });
+  h.streams.push([h.block(bash)]);
+  await expect(h.send("Run")).rejects.toThrow("503");
+  const first = h.requests.filter((r) => r.method === "POST" && r.path.includes("/actions/"))[0]?.body;
+  if (!first || typeof first !== "object" || !("result" in first)) throw new Error("Missing Bash result");
+  const outputPath = CloudAiLocalBashOutputSchema.parse(first.result).outputPath;
+  if (!outputPath) throw new Error("Missing full Bash output path");
+  expect(await Bun.file(outputPath).exists()).toBe(true);
+  await h.acp.request("session/close", { sessionId: h.session.sessionId });
+  expect(await Bun.file(outputPath).exists()).toBe(false);
+  await h.acp.request("session/resume", { sessionId: h.session.sessionId, cwd: h.cwd, mcpServers: [] });
+  h.streams.push([h.block(bash), h.done()]);
+  expect(await h.send("Continue")).toEqual({ stopReason: "end_turn" });
+  const resent = h.requests.filter((r) => r.method === "POST" && r.path.includes("/actions/")).at(-1)?.body;
+  expect(resent).toMatchObject({ result: { status: "completed", stderr: expect.stringContaining("no longer available") } });
+  expect(JSON.stringify(resent)).not.toContain(outputPath);
+  expect(await Bun.file(join(h.cwd, "marker")).text()).toBe("X");
+});
 
 test("a local append whose result did not reach Cloud is sent again after resume, never run twice", async () => {
   let failDelivery = true;

@@ -1,11 +1,11 @@
 import type { AiStoredMessage, AiStreamSseEvent, AiTurnBlock } from "@k2b/cloud/ai";
-import { parseAiSse, parseAiTodoPlan } from "@k2b/cloud/ai/browser";
+import { CloudAiLocalBashOutputSchema, parseAiSse, parseAiTodoPlan } from "@k2b/cloud/ai/browser";
 import type { CloudCliContext } from "@k2b/cloud/cli";
 import type { CapabilityDecision, CodeApproval } from "../chat-code/runtime/capabilities";
 import { printCapabilityView } from "./capability-table";
 import { createCloudLinkRewriter } from "./cloud-links";
 import { printDeliveredBlock } from "./delivered-blocks";
-import { type LocalCallRecovery, localCallFailure } from "./local-call-recovery";
+import { type LocalCallRecovery, localCallFailure, redeliveredLocalResult } from "./local-call-recovery";
 import { localToolTarget } from "./local-tool-target";
 import { AI_API, jsonRequest } from "./shared";
 import { terminalSafeModelText, terminalSafeText } from "./terminal";
@@ -381,6 +381,11 @@ export const streamAssistantTurn = async (input: {
       if (receipt?.state === "delivered" || receipt?.state === "running") return null;
       if (receipt) {
         if (ctx.options.output === "text") ctx.error(terminalSafeText(`${block.name}: already ran, sending its result again`));
+        if (receipt.tracked && block.name === "local_bash") {
+          const bash = CloudAiLocalBashOutputSchema.safeParse(receipt.result);
+          if (bash.success && bash.data.outputPath && !(await Bun.file(bash.data.outputPath).exists()))
+            receipt.result = redeliveredLocalResult(block.name, receipt.result);
+        }
       } else {
         keepClientCallReceipt(receipts, key, { state: "running" });
         try {

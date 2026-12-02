@@ -93,8 +93,8 @@ is private to your OS account (0700; files 0600). Results can contain command
 output. cld removes entries after delivery or after Cloud confirms the call
 has ended; age alone never removes them. Keep this folder when recovering a
 chat. File tools refuse it and moves of its ancestors; approved Bash still
-has your OS account's access. Resent Bash results omit the previous session's
-full output file, which may have been removed. If a claim cannot be saved,
+has your OS account's access. Resent Bash results can omit the previous session's
+full output file and say when it is unavailable. If a claim cannot be saved,
 the step fails before running and names its storage path. If only saving the
 result fails, cld warns and still sends it from memory.
 If the pending-call check fails before the effect starts, cld releases its

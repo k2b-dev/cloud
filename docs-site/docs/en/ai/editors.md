@@ -171,8 +171,8 @@ the message reaches Cloud sends nothing.
 restart or with two editors, as long as they share your user account and state
 folder and run this version or newer. This covers Bash, writes, downloads,
 and moves. If its result does not reach Cloud, the next message sends the saved
-result again. A resent Bash result omits the previous session's full output
-file, which may have been removed.
+result again. A resent Bash result can omit the previous session's full output
+file; it says when that output is unavailable.
 
 If `cld` stops while a step runs, its outcome is unknown: `cld` says so and
 does not repeat it. Check the files or the command, which may still be running.
