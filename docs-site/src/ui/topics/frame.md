@@ -14,7 +14,7 @@ Open orders of a workshop: the sidebar holds the app's places, the head holds th
 
 ## Collapse the sidebar
 
-No button hides the sidebar. Drag its seam narrower than half the sidebar's minimum and it snaps shut; the seam then stays at the start of the workspace, and dragging it out again opens the sidebar at least at its minimum. The seam is a separator in the Tab order, named "Seitenleiste – ziehen oder Eingabe zum Einklappen": the arrows move it, the arrow past the minimum shuts the sidebar and the other arrow opens it, Enter shuts and opens it, and Mod+Alt+S does the same from anywhere. A sidebar that shuts while it holds the focus hands the focus to its seam. Cloud keeps the state in the app's workspace cookie, so the next page comes collapsed from the server. `collapsible={false}` keeps a sidebar open.
+No button hides the sidebar. Drag its seam narrower than half the sidebar's minimum and it snaps shut; the seam then stays at the start of the workspace, and dragging it out again opens the sidebar at least at its minimum. The seam is a separator in the Tab order, named "Seitenleiste – ziehen oder Eingabe zum Einklappen": the arrows move it, the arrow past the minimum shuts the sidebar and the other arrow opens it, Enter shuts and opens it, and Mod+Alt+S does the same from anywhere. A sidebar that shuts while it holds the focus hands the focus to its seam. While the sidebar is collapsed or a drawer, the `Nav primary` (such as "Neue Rechnung") stands at the start of the head, beside the drawer's button, so creating never hides; the phone floats `Workspace primary` instead. Cloud keeps the state in the app's workspace cookie, so the next page comes collapsed from the server. `collapsible={false}` keeps a sidebar open.
 
 ## Tablet and phone
 

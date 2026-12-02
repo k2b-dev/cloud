@@ -104,7 +104,8 @@ const measure = (page: Page) =>
     };
     const title = document.querySelector(".k2-nav-title")!;
     const mark = box(title.querySelector(":scope > .k2-icon")!);
-    const search = box(title.querySelector(".k2-btn")!);
+    // the last of the name's buttons ends 12 px from the column's edge
+    const search = box([...title.querySelectorAll(".k2-btn")].at(-1)!);
     const count = entry("Nachrichten").querySelector(".k2-ni-count")!;
     const fold = entry("Rechnungsausgang");
     return {
@@ -207,6 +208,68 @@ test("390 px: the phone shows no sidebar entry; the platform's menu holds them",
     async (page) => {
       const shown = await page.$$eval(".k2-ni", (items) => items.filter((item) => item.getClientRects().length > 0).length);
       expect(shown).toBe(0);
+    },
+    { width: 390, touch: true },
+  );
+});
+
+/** The head's start: the drawer's button, the sidebar's main action and where the head's words begin. */
+const headStart = (page: Page) =>
+  page.evaluate(() => {
+    const main = document.querySelector(".k2-ws-main")!.getBoundingClientRect();
+    const shown = (element: Element | null) => (element && element.getClientRects().length > 0 ? element.getBoundingClientRect() : null);
+    const toggle = shown(document.querySelector(".k2-ws-toggle"));
+    const primary = shown(document.querySelector(".k2-ws-primary"));
+    const words = document.querySelector(".k2-ws-main > [data-slot='head'] .k2-bar-start")!.getBoundingClientRect();
+    const head = document.querySelector(".k2-ws-main > [data-slot='head'] .k2-bar")!.getBoundingClientRect();
+    const at = (r: DOMRect | null) =>
+      r && {
+        left: Math.round(r.left - main.left),
+        right: Math.round(r.right - main.left),
+        middle: Math.round(r.top + r.height / 2 - head.top),
+      };
+    return {
+      toggle: at(toggle),
+      primary: at(primary),
+      name: document.querySelector(".k2-ws-primary .k2-btn")?.getAttribute("aria-label") ?? null,
+      words: Math.round(words.left - main.left),
+      headMiddle: Math.round(head.height / 2),
+    };
+  });
+
+test("the sidebar's main action stands at the start of the head only while the sidebar does not", async () => {
+  // open: the action stands in the sidebar's name row only
+  await withPage(async (page) => {
+    expect(await headStart(page)).toMatchObject({ toggle: null, primary: null, words: 20 });
+    // collapsed by its seam: the action at the start of the head, its icon on the text edge, the words past it
+    await page.locator(".k2-ws-side + .k2-seam > .k2-grip").focus();
+    await page.keyboard.press("Enter");
+    await page.locator(".k2-ws-side").waitFor({ state: "hidden" });
+    await settled(page);
+    const shut = await headStart(page);
+    expect(shut.toggle).toBeNull();
+    expect(shut.primary).toEqual({ left: 10, right: 46, middle: shut.headMiddle });
+    expect(shut.name).toBe("Neue Rechnung");
+    expect(shut.words).toBe(54);
+  });
+  // a drawer (the app's area narrower than the sidebar beside its column): beside the drawer's button, 4 px after it
+  await withPage(
+    async (page) => {
+      await page.addStyleTag({ content: "#root { right: 400px; }" });
+      await page.locator(".k2-ws-toggle").waitFor({ state: "visible" });
+      await settled(page);
+      const drawer = await headStart(page);
+      expect(drawer.toggle).toEqual({ left: 10, right: 46, middle: drawer.headMiddle });
+      expect(drawer.primary).toEqual({ left: 50, right: 86, middle: drawer.headMiddle });
+      expect(drawer.words).toBe(94);
+    },
+    { width: 1024 },
+  );
+  // the phone floats the Workspace's primary instead
+  await withPage(
+    async (page) => {
+      await page.locator(".k2-fab").waitFor({ state: "visible" });
+      expect((await headStart(page)).primary).toBeNull();
     },
     { width: 390, touch: true },
   );

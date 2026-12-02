@@ -1,4 +1,5 @@
 import { type Accessor, createContext, type JSX } from "solid-js";
+import type { Action } from "./types";
 
 /**
  * A column of the workspace and what it needs at least: its minimum, or 400 px for a column without a width; a detail
@@ -31,3 +32,10 @@ export const OverPage = (props: { children: JSX.Element }) => (
     <InnerContext.Provider value={undefined}>{props.children}</InnerContext.Provider>
   </ColumnsContext.Provider>
 );
+
+/**
+ * The main action of the sidebar's first `Nav` (`Nav primary`, such as "Neue Rechnung"), which the `Workspace` shows at
+ * the start of its head while the sidebar does not stand (a drawer, or collapsed). The Nav hands it over while it is
+ * made, so the server's head has it; it gives back its release, for when that Nav goes.
+ */
+export const SidebarPrimaryContext = createContext<(primary: Accessor<Action | undefined>) => (() => void) | undefined>();

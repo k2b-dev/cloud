@@ -1,16 +1,22 @@
-import { Nav, Pane, Text, Workspace } from "../src/v2";
+import { Bar, Nav, Pane, Text, Workspace } from "../src/v2";
+
+const create = { label: "Neue Rechnung", icon: "plus", onClick: () => {} };
 
 // A sidebar as the approved compact mockup draws it (01.12.): the app's name with its search, two groups with labels,
 // plain entries with counts, a fold with a quiet line under its name that holds the open entry one level further in,
-// and groups of money with amounts as counts. The numbers of nav-compact.browser.test come from that mockup.
+// and groups of money with amounts as counts; its main action ("Neue Rechnung") also stands in the head while the
+// sidebar is collapsed or a drawer. The numbers of nav-compact.browser.test come from that mockup.
 export function Demo() {
   return (
     <Workspace
+      head={<Bar start={<Text type="lead">Wir bekommen</Text>} />}
+      primary={create}
       sidebar={
         <Nav
           title="Auftrag"
           icon="briefcase"
           actions={[{ label: "Im Auftrag suchen", icon: "search", onClick: () => {} }]}
+          primary={create}
           groups={[
             {
               label: "Kunden",

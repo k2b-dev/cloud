@@ -26,7 +26,7 @@ import { Announcer } from "./announce";
 import { type Fold, InBarStart, watchFold } from "./bar-fold";
 import { type GripOptions, useGrip } from "./behavior/resize";
 import { ActionButton, CopyButton } from "./button";
-import { type Column, ColumnsContext, type DetailEmpty, InnerContext } from "./columns-context";
+import { type Column, ColumnsContext, type DetailEmpty, InnerContext, SidebarPrimaryContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { MarkCheck } from "./controls";
 import { linkOr } from "./link";
@@ -321,7 +321,17 @@ export const Workspace = (props: WorkspaceProps) => {
   // A part passed as JSX is made once, here, and read from here: reading the prop again would make it again (the
   // server's `Show` reads `when` more than once), and the browser would look for nodes the server never sent.
   const id = createUniqueId();
-  const sidebar = resolveChildren(() => props.sidebar);
+  // the main action of the sidebar's first Nav, which stands at the start of the head while the sidebar does not stand
+  const [navPrimary, setNavPrimary] = createSignal<Accessor<Action | undefined>>();
+  const claimPrimary = (primary: Accessor<Action | undefined>) => {
+    if (untrack(navPrimary)) return undefined;
+    setNavPrimary(() => primary);
+    return () => setNavPrimary(undefined);
+  };
+  const headPrimary = () => navPrimary()?.();
+  const sidebar = resolveChildren(() => (
+    <SidebarPrimaryContext.Provider value={claimPrimary}>{props.sidebar}</SidebarPrimaryContext.Provider>
+  ));
   const head = resolveChildren(() => props.head);
   const top = resolveChildren(() => props.top);
   // `detailEmpty` written as an object in JSX is a getter that makes its hero anew on every read: read it once here.
@@ -435,6 +445,7 @@ export const Workspace = (props: WorkspaceProps) => {
       data-k2-ws={id}
       data-collapsible={collapsible() ? "" : undefined}
       data-collapsed={collapsed() ? "" : undefined}
+      data-nav-primary={sidebar() && headPrimary() ? "" : undefined}
       // the room its sidebar's grip leaves the columns, for the grip of a server's workspace (`attachWorkspace`)
       data-k2-room={sidebar() ? room() : undefined}
       data-k2-accent={accent() ? "" : undefined}
@@ -468,6 +479,14 @@ export const Workspace = (props: WorkspaceProps) => {
               >
                 <Icon name="layout-sidebar" />
               </button>
+              {/* the sidebar's main action, while the sidebar is a drawer or collapsed (v2.css); the phone floats it */}
+              <Show when={headPrimary()}>
+                {(action) => (
+                  <span class="k2-ws-primary">
+                    <ActionButton action={action()} variant="ghost" iconOnly />
+                  </span>
+                )}
+              </Show>
             </Show>
             {head()}
           </div>
