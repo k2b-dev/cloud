@@ -302,12 +302,16 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
                   : "Das Formular wurde nicht gesendet.\nDiese Anzahl ist nicht verfügbar.",
               );
               // the card is never lower than the action: 36 px beside it, 44 px under it on the phone
-              expect((await notice.boundingBox())!.height).toBeGreaterThanOrEqual(view.width < 768 ? 44 : 36);
+              const card = (await notice.boundingBox())!;
+              expect(card.height).toBeGreaterThanOrEqual(view.width < 768 ? 44 : 36);
               // the action stays where it was pressed (its scroll may have brought it into view first)
               const action = tab.locator(".gp-pub-foot button[type=submit]");
               const after = (await action.boundingBox())!;
               expect(after.y + (await tab.evaluate(() => window.scrollY))).toBe(before.y + scrolled);
               expect(after.x + after.width).toBe(before.x + before.width);
+              // one line beside one line: both stand on the same middle
+              if (prepare === "refused" && view.width >= 768)
+                expect(Math.abs(card.y + card.height / 2 - (after.y + after.height / 2))).toBeLessThanOrEqual(1);
               expect(after.height).toBe(before.height);
               expect(await action.isEnabled()).toBe(true);
               // an attempt kept for a retry is locked and looks it; a refusal the person can answer stays open

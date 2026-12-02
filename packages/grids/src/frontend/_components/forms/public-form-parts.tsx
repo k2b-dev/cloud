@@ -135,6 +135,8 @@ export function PublicFormFoot(props: {
   error?: string;
   /** The notice of a send that did not arrive; it stands in the note's place, so the action keeps its own. */
   refusal?: JSX.Element;
+  /** The notice is one line, so its words stand on the line of the action beside it, whatever its deed adds to its height. */
+  refusalLine?: boolean;
   onlyTo: string;
   action: JSX.Element;
 }) {
@@ -151,7 +153,11 @@ export function PublicFormFoot(props: {
           </p>
         }
       >
-        {(refusal) => <div class="gp-pub-refusal">{refusal()}</div>}
+        {(refusal) => (
+          <div class="gp-pub-refusal" data-line={props.refusalLine ? "" : undefined}>
+            {refusal()}
+          </div>
+        )}
       </Show>
       <span>{props.action}</span>
     </div>

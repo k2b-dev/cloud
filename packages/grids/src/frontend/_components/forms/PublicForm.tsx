@@ -369,6 +369,7 @@ export default function PublicForm(props: PublicFormProps) {
         <PublicFormFoot
           error={failureCount() ? p().missingAnswers({ count: failureCount() }) : undefined}
           refusal={refusalNotice()}
+          refusalLine={!refusal()?.text}
           onlyTo={p().onlyTo({ name: props.recipient })}
           action={
             <Button variant="primary" type="submit" icon={locked() ? "refresh" : "send"} busy={submitting()}>

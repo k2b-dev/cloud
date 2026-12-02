@@ -85,6 +85,9 @@
 .gp-pub-a4 [data-line="row"] span:last-child { justify-self: end; width: 70%; }
 .gp-pub-a4 [data-line="total"] { justify-self: end; width: 35%; height: 10px; margin-top: 8px; background: var(--gp-paper-strong); }
 
+@media (min-width: 768px) {
+  .gp-pub-refusal[data-line] { height: calc(var(--k2-h-control) + 24px); align-content: center; }
+}
 @media not all and (min-width: 768px) {
   .gp-pub-cell[data-narrow] > * { max-width: none; }
   .gp-pub-foot { flex-direction: column-reverse; align-items: stretch; gap: 12px; }
