@@ -15,6 +15,7 @@ import {
   WIDGET_REQUEST_MAX_ID_LENGTH,
   WIDGET_SETTING_NAME_MAX_LENGTH,
   WIDGET_SETTINGS_MAX_FIELDS,
+  WidgetResponseSchema,
   type WidgetStreamLine,
   widgetKey,
 } from "../contracts/widgets";
@@ -543,6 +544,17 @@ describe("capability widgets", () => {
         view: { version: 1, blocks: [{ kind: "Detail", title: "Weather", items: payload.data.facts }] },
       },
     });
+    // a page opened before views reads `blocks` by the old contract: it says how to see the tile
+    const answered = (lines[1] as { widget: unknown }).widget;
+    expect(WidgetResponseSchema.parse(answered).blocks).toEqual([
+      {
+        kind: "status",
+        tone: "info",
+        title: "Lade die Seite neu",
+        message: "Diese Kachel braucht die aktuelle Version der Startseite.",
+        icon: "ti ti-refresh",
+      },
+    ]);
     expect(JSON.stringify(lines)).not.toContain("must not leave Core");
     expect(JSON.stringify(lines)).not.toContain('"data"');
   });

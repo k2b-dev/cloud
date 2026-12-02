@@ -1170,16 +1170,14 @@ const notePdfError = (error: unknown, locale?: string): { message: string; statu
 // ==========================
 //
 // This Hono is mounted at `/api/notebooks`, so its sub-routes become:
-//   /api/notebooks/widget/*  — dashboard widget endpoints (own auth)
 //   /api/notebooks/ws/*      — Yjs realtime collab WebSocket (own auth)
 //   /api/notebooks/...       — CRUD endpoints (auth.requireRole("authenticated"))
 //
-// Widget + WS mount BEFORE the auth middleware so they keep their own
+// The WebSocket mounts BEFORE the auth middleware so it keeps its own
 // permission gating instead of inheriting `requireRole("authenticated")`.
 
 import wsRoutes from "../ws";
 import templatesRoutes from "./templates";
-import widgetRoutes from "./widgets";
 
 // Keyed by the Hono context: bodyLimit replaces c.req.raw before the handler runs.
 const notePdfAdmissions = new WeakMap<
@@ -1256,7 +1254,6 @@ const app = new Hono<AuthContext>()
   .use("/search/*", middleware.noTransform())
   .use("/:id/route-state", middleware.noTransform())
   .use("/:id/route-state/*", middleware.noTransform())
-  .route("/widget", widgetRoutes)
   .route("/ws", wsRoutes)
   .use(rateLimit())
   .use(auth.requireRole("authenticated"))

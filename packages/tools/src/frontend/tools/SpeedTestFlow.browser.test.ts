@@ -23,7 +23,7 @@ beforeAll(async () => {
       if (url.pathname === "/entry.js")
         return new Response(harness, { headers: { "Content-Type": "application/javascript; charset=utf-8" } });
       return new Response(
-        `<!doctype html><html lang="de" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css"></head><body class="k2b-ui" style="margin:0;height:100vh"><div id="app" class="k2-ui" style="display:flex;height:100%"></div><script src="/entry.js"></script></body></html>`,
+        `<!doctype html><html lang="de" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css"></head><body class="k2b-ui" style="margin:0;height:100vh"><div id="app" class="k2-ui" data-k2-host-navigation style="display:flex;height:100%"></div><script src="/entry.js"></script></body></html>`,
         { headers: { "Content-Type": "text/html" } },
       );
     },

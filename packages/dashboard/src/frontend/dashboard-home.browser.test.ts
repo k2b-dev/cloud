@@ -341,6 +341,8 @@ describe("the dashboard on v2 in a browser", () => {
           widget: {
             title: "Today",
             headline: "Ready for today",
+            // for a page opened before views; this one draws the view alone
+            blocks: [{ kind: "status", tone: "info", title: "Reload the page" }],
             view: {
               version: 1,
               blocks: [
