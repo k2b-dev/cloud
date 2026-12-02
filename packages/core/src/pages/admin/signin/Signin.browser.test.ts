@@ -96,12 +96,18 @@ test("the filter bar keeps the list in the address and loads it in place", async
   expect(errors).toEqual([]);
 }, 30_000);
 
-test("changing an empty Linux inventory filter reserves result rows while its read is pending", async () => {
+test("changing an empty Linux inventory filter retains the empty state while its read is pending", async () => {
   await goto("/admin/signin/linux?state=empty");
   expect(fixture.linuxRequests).toEqual([]);
   let release = async () => {};
+  let started = () => {};
+  const requested = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const empty = page.locator("[data-k2-part=Empty]");
   await page.route("**/api/admin/core/linux-identities?*", (route) => {
     release = () => route.continue();
+    started();
   });
   try {
     await page
@@ -109,9 +115,10 @@ test("changing an empty Linux inventory filter reserves result rows while its re
       .first()
       .click();
     await page.getByRole("option", { name: "Show all accounts" }).click();
-    const table = page.locator('table[aria-busy="true"]');
-    await table.waitFor();
-    expect(await table.locator("tbody tr[data-loading]").count()).toBeGreaterThan(0);
+    await requested;
+    expect(await empty.isVisible()).toBe(true);
+    expect(await page.locator('[data-k2-part="Loading"]').count()).toBe(0);
+    expect(await page.locator("table").count()).toBe(0);
   } finally {
     await release();
   }

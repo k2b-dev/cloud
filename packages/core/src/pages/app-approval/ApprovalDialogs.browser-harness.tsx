@@ -34,21 +34,26 @@ render(
           availability="configured"
           pairing={{ userId, name: "Jonas Beispiel", appOrigin: "https://login.example.test" }}
           initial={
-            mode === "loadfail"
-              ? null
-              : {
-                  nextCursor: null,
-                  items: [
-                    {
-                      id: "00000000-0000-4000-8000-000000000601",
-                      name: "Jonas' iPhone 15 Pro",
-                      createdAt: "2026-09-01T10:00:00.000Z",
-                      lastUsedAt: "2026-10-16T09:14:00.000Z",
-                      revokedAt: null,
-                      assisted: false,
-                    },
-                  ],
-                }
+            mode === "unread"
+              ? undefined
+              : mode === "loadfail"
+                ? null
+                : {
+                    nextCursor: mode === "more" ? "next-page" : null,
+                    items:
+                      mode === "empty"
+                        ? []
+                        : [
+                            {
+                              id: "00000000-0000-4000-8000-000000000601",
+                              name: "Jonas' iPhone 15 Pro",
+                              createdAt: "2026-09-01T10:00:00.000Z",
+                              lastUsedAt: "2026-10-16T09:14:00.000Z",
+                              revokedAt: null,
+                              assisted: false,
+                            },
+                          ],
+                  }
           }
         />
       )}

@@ -70,7 +70,6 @@ export default function LegacySection(props: { items: LegacyRow[] }) {
       <Table
         label={t().legacySettings}
         rows={items()}
-        loading={snapshot.loading() || snapshot.refreshing() ? { rows: items().length, lines: 1 } : false}
         rowKey={(row) => row.key}
         empty={{ icon: "circle-check", text: t().noLegacySettings }}
         phone={(row) => ({ lines: [row.key, row.updated] })}

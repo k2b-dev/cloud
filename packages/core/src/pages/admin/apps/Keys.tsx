@@ -74,6 +74,9 @@ export default function Keys(props: KeysProps) {
   const [tokenPage, setTokenPage] = createSignal(1);
   const [tokenRevision, setTokenRevision] = createSignal(0);
   const [accountStatus, setAccountStatus] = createSignal(props.accountStatus);
+  const [keyRead, setKeyRead] = createSignal<"confirm" | "replace">("confirm");
+  const [tokenRead, setTokenRead] = createSignal<"confirm" | "replace">("confirm");
+  let tokenResultPage = props.tokens ? 1 : undefined;
 
   const keys = query.create({
     source: () => ({ revision: keysState.revision() }),
@@ -82,7 +85,8 @@ export default function Keys(props: KeysProps) {
       data: props.initialKeys ? { items: props.initialKeys, lastRejectedStart: props.initialRejection } : null,
     },
     isSameSource: (a, b) => a.revision === b.revision,
-    load: async (_, { abortSignal }): Promise<KeyList | null> => {
+    load: async (_, { abortSignal, cause }): Promise<KeyList | null> => {
+      setKeyRead(cause.type === "refresh" ? "replace" : "confirm");
       const response = await keysApi[":appId"].keys.$get(
         { param: { appId: props.app.id }, query: { page: "1", perPage: "500" } },
         { init: { signal: abortSignal } },
@@ -97,13 +101,15 @@ export default function Keys(props: KeysProps) {
     enabled: showTokens,
     initial: props.tokens ? { source: { page: 1, revision: 0 }, data: props.tokens } : undefined,
     isSameSource: (a, b) => a.page === b.page && a.revision === b.revision,
-    load: async (source, { abortSignal }): Promise<Tokens> => {
+    load: async (source, { abortSignal, cause }): Promise<Tokens> => {
+      setTokenRead(cause.type === "refresh" || source.page !== tokenResultPage ? "replace" : "confirm");
       const response = await workloads[":appId"].credentials.$get(
         { param: { appId: props.app.id }, query: { page: String(source.page), perPage: String(PER_PAGE) } },
         { init: { signal: abortSignal } },
       );
       if (!response.ok) throw new Error(t().tokensFailed);
       const body = (await response.json()) as Tokens;
+      tokenResultPage = source.page;
       return { items: body.items, total: body.total, hasNext: body.hasNext };
     },
   });
@@ -295,10 +301,10 @@ export default function Keys(props: KeysProps) {
           </Notice>
         )}
       </Show>
-      <Show
-        when={!keys.error() && (keys.data() !== null || keys.refreshing())}
-        fallback={<Failed text={t().loadFailed} onRetry={() => void keys.refresh()} />}
-      >
+      <Show when={keys.error() || (keys.data() === null && !keys.refreshing())}>
+        <Failed text={t().loadFailed} onRetry={() => void keys.refresh()} />
+      </Show>
+      <Show when={keys.data() !== null || keys.refreshing()}>
         <Show when={active().length >= 2}>
           <Notice tone="note" icon="refresh">
             {t().rotation}
@@ -308,14 +314,17 @@ export default function Keys(props: KeysProps) {
           <Text muted>{t().noneActive}</Text>
         </Show>
         <Show
-          when={current().length > 0 || keys.loading() || keys.refreshing()}
+          when={current().length > 0 || keys.data() === null}
           fallback={
             <Show when={list().length === 0}>
               <Text muted>{props.neverStarted ? t().emptyNew : t().emptyEnv({ name: props.app.name })}</Text>
             </Show>
           }
         >
-          <Show when={!keys.loading() && !keys.refreshing()} fallback={<Loading rows={current().length || 2} lines={3} />}>
+          <Show
+            when={keyRead() === "confirm" || !keys.refreshing()}
+            fallback={<Loading rows={keys.data() === null ? 1 : current().length} lines={3} />}
+          >
             <List label={t().active}>
               <For each={current()}>{(key) => <KeyRow key={key} />}</For>
             </List>
@@ -328,7 +337,7 @@ export default function Keys(props: KeysProps) {
             onToggle={() => setShowRevoked((open) => !open)}
           />
           <Show when={showRevoked()}>
-            <Show when={!keys.loading() && !keys.refreshing()} fallback={<Loading rows={revoked().length} lines={3} />}>
+            <Show when={keyRead() === "confirm" || !keys.refreshing()} fallback={<Loading rows={revoked().length} lines={3} />}>
               <List label={t().revoked}>
                 <For each={revoked()}>{(key) => <KeyRow key={key} />}</For>
               </List>
@@ -349,10 +358,13 @@ export default function Keys(props: KeysProps) {
           actions={[{ label: t().tokenCreate, icon: "plus", onClick: () => setTokenDialogOpen(true) }]}
         >
           <Show when={tokenProblem()}>{(problem) => <Notice tone="bad">{problem()}</Notice>}</Show>
-          <Show when={!tokens.error()} fallback={<Failed text={t().tokensFailed} onRetry={() => void tokens.refresh()} />}>
+          <Show when={tokens.error()}>
+            <Failed text={t().tokensFailed} onRetry={() => void tokens.refresh()} />
+          </Show>
+          <Show when={!tokens.error() || tokens.data() !== undefined}>
             <Show
-              when={!tokens.loading() && !tokens.refreshing()}
-              fallback={<Loading rows={tokens.data()?.items.length || PER_PAGE} lines={2} />}
+              when={(!tokens.loading() && (!tokens.refreshing() || tokenRead() === "confirm")) || tokens.data()?.items.length === 0}
+              fallback={<Loading rows={tokens.data()?.items.length ?? 1} lines={2} />}
             >
               <Show when={(tokens.data()?.items.length ?? 0) > 0} fallback={<Text muted>{t().noTokens}</Text>}>
                 <List label={t().tokensTitle}>

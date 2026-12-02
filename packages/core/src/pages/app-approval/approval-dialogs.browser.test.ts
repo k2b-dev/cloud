@@ -278,3 +278,52 @@ test("a failed SSR device read waits for retry without showing an empty list", a
     await close();
   }
 });
+
+test("an unread device section stays unread without a hydration request or failure", async () => {
+  let reads = 0;
+  const { page, close } = await open(views[0]!, false, "unread", (route) => {
+    reads += 1;
+    return route.fulfill({ status: 503, json: { code: "UNAVAILABLE" } });
+  });
+  try {
+    await settled(page);
+    expect(reads).toBe(0);
+    expect(await page.locator('[data-k2-part="Failed"], [data-k2-part="Empty"], [data-k2-part="Loading"]').count()).toBe(0);
+  } finally {
+    await close();
+  }
+});
+
+test("load more appends device placeholders after the retained devices", async () => {
+  let release = async () => {};
+  let started = () => {};
+  const requested = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const { page, close } = await open(views[0]!, false, "more", (route, path) => {
+    if (path === "/manage/devices") {
+      release = () => route.fulfill({ json: { items: [], nextCursor: null } });
+      started();
+      return;
+    }
+    return route.fulfill({ status: 404 });
+  });
+  try {
+    const row = page.locator('[data-k2-part="Row"]').first();
+    const retained = await row.elementHandle();
+    await page.getByRole("button", { name: t.more, exact: true }).click();
+    await requested;
+    await page.locator('[data-k2-part="Loading"]').waitFor();
+    expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
+    expect(
+      await page.evaluate(() => {
+        const row = document.querySelector('[data-k2-part="Row"]')!;
+        const loading = document.querySelector('[data-k2-part="Loading"]')!;
+        return !!(row.compareDocumentPosition(loading) & Node.DOCUMENT_POSITION_FOLLOWING);
+      }),
+    ).toBe(true);
+  } finally {
+    await release();
+    await close();
+  }
+});

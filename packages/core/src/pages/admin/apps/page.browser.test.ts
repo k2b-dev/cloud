@@ -65,31 +65,30 @@ test("keys and domains keep the SSR result, including read failures, without a h
   expect(reads).toEqual([]);
 });
 
-test("domain refresh uses documented three-line placeholders for every current row", async () => {
+test("domain confirmation refresh keeps the rows and their menu mounted", async () => {
   for (const width of [1440, 390]) {
     fixture.reset();
     await open("?app=lager&view=domains", width);
     const list = page.getByRole("list", { name: "Domains", exact: true });
-    const count = await list.locator('[data-k2-part="Row"]').count();
-    const height = (await list.boundingBox())!.height;
+    const retained = await list.elementHandle();
+    const count = await list.locator("[data-k2-part=Row]").count();
     let release = async () => {};
+    let started = () => {};
+    const requested = new Promise<void>((resolve) => {
+      started = resolve;
+    });
     await page.route("**/api/admin/apps/lager/domains", (route) => {
       release = () => route.continue();
+      started();
     });
     try {
       await page.getByRole("button", { name: "Aktionen für bestand.example.de" }).click();
       await page.getByRole("menuitem", { name: "Entfernen …" }).click();
       await page.getByRole("alertdialog").getByRole("button", { name: "Entfernen" }).click();
-      const placeholders = page.locator('[data-k2-part="Loading"]');
-      await placeholders.waitFor();
-      expect(await placeholders.locator('.k2-row[data-lines="3"]').count()).toBe(count);
-      // Loading has no List/Row loading API yet (#5101/#5096); keep the exact row count and report its geometry gap.
-      console.info("Core List/Row loading geometry", {
-        width,
-        rows: count,
-        resultHeight: height,
-        loadingHeight: (await placeholders.boundingBox())!.height,
-      });
+      await requested;
+      expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
+      expect(await list.locator("[data-k2-part=Row]").count()).toBe(count);
+      expect(await page.locator("[data-k2-part=Loading]").count()).toBe(0);
     } finally {
       await release();
       await page.unroute("**/api/admin/apps/lager/domains");

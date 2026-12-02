@@ -9,22 +9,7 @@ import {
 } from "@k2b/cloud/contracts";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
-import {
-  Button,
-  DatePicker,
-  Dialog,
-  Empty,
-  Field,
-  Loading,
-  Menu,
-  Notice,
-  Row,
-  Section,
-  Select,
-  Text,
-  useLocale,
-  useToast,
-} from "@k2b/ui/v2";
+import { Button, DatePicker, Dialog, Empty, Field, Menu, Notice, Row, Section, Select, Text, useLocale, useToast } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, Index, on, onCleanup, onMount, Show } from "solid-js";
 import { useAccountMessages } from "./AccountWorkspace";
 import type { AccountMessages } from "./messages";
@@ -240,55 +225,49 @@ export default function QuietTimeSection(props: { initial: NotificationQuietSett
         <Show when={snapshot.error()}>
           <Notice tone="bad">{t().quietHoursLoadFailed}</Notice>
         </Show>
-        <Show when={!snapshot.loading() && !snapshot.refreshing()} fallback={<Loading rows={1} lines={2} />}>
-          <Row
-            mark={{ icon: settings().state.active ? "moon" : "moon-off", color: QUIET_COLOR }}
-            lines={[settings().state.active ? statusLabel(settings(), t(), now(), context()) : t().pauseNotPaused, t().quietDescription]}
-            end={
-              <Menu
-                label={t().pauseUntil}
-                disabled={saving()}
-                items={[
-                  ...presets().map((preset) => ({ label: preset.label, icon: "player-pause", onClick: () => void pause(preset.value) })),
-                  { label: t().customDate, icon: "calendar", onClick: openCustom },
-                  ...(pausedUntil()
-                    ? ["separator" as const, { label: t().pauseResume, icon: "player-play", onClick: () => void pause(null) }]
-                    : []),
-                ]}
-              >
-                {pausedUntil() ? t().pauseChange : t().pauseTitle}
-              </Menu>
-            }
-          />
-        </Show>
-        <Show
-          when={(!snapshot.loading() && !snapshot.refreshing()) || hours().periods.length === 0}
-          fallback={<Loading rows={hours().periods.length} lines={2} />}
-        >
-          <Index each={hours().periods} fallback={<Empty icon="clock" text={t().quietNoPeriods} />}>
-            {(period, index) => (
-              <Row
-                mark={{ icon: "clock", color: QUIET_COLOR }}
-                lines={[t().quietPeriodTitle({ from: period().start, to: period().end }), days(period())]}
-                end={
-                  <Menu
-                    label={t().quietPeriodActions}
-                    disabled={saving()}
-                    items={[
-                      { label: t().change, icon: "pencil", onClick: () => setEditing({ index, period: period() }) },
-                      {
-                        label: t().quietRemovePeriod,
-                        icon: "trash",
-                        danger: true,
-                        onClick: () => void saveHours({ ...hours(), periods: hours().periods.filter((_, position) => position !== index) }),
-                      },
-                    ]}
-                  />
-                }
-              />
-            )}
-          </Index>
-        </Show>
+
+        <Row
+          mark={{ icon: settings().state.active ? "moon" : "moon-off", color: QUIET_COLOR }}
+          lines={[settings().state.active ? statusLabel(settings(), t(), now(), context()) : t().pauseNotPaused, t().quietDescription]}
+          end={
+            <Menu
+              label={t().pauseUntil}
+              disabled={saving()}
+              items={[
+                ...presets().map((preset) => ({ label: preset.label, icon: "player-pause", onClick: () => void pause(preset.value) })),
+                { label: t().customDate, icon: "calendar", onClick: openCustom },
+                ...(pausedUntil()
+                  ? ["separator" as const, { label: t().pauseResume, icon: "player-play", onClick: () => void pause(null) }]
+                  : []),
+              ]}
+            >
+              {pausedUntil() ? t().pauseChange : t().pauseTitle}
+            </Menu>
+          }
+        />
+        <Index each={hours().periods} fallback={<Empty icon="clock" text={t().quietNoPeriods} />}>
+          {(period, index) => (
+            <Row
+              mark={{ icon: "clock", color: QUIET_COLOR }}
+              lines={[t().quietPeriodTitle({ from: period().start, to: period().end }), days(period())]}
+              end={
+                <Menu
+                  label={t().quietPeriodActions}
+                  disabled={saving()}
+                  items={[
+                    { label: t().change, icon: "pencil", onClick: () => setEditing({ index, period: period() }) },
+                    {
+                      label: t().quietRemovePeriod,
+                      icon: "trash",
+                      danger: true,
+                      onClick: () => void saveHours({ ...hours(), periods: hours().periods.filter((_, position) => position !== index) }),
+                    },
+                  ]}
+                />
+              }
+            />
+          )}
+        </Index>
         {/* how the periods work belongs to the periods, not to the zone */}
         <Show when={hours().periods.length > 0}>
           <Text muted type="meta">

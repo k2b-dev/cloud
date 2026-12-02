@@ -21,7 +21,6 @@ import {
   Field,
   Icon,
   Input,
-  Loading,
   Row,
   Section,
   Text,
@@ -570,36 +569,31 @@ export const useAppDevices = (props: { userId: string; initial: PwaDeviceView[];
       count={devices().length}
       actions={[{ label: t().pwaPair, icon: "plus", onClick: () => open() }]}
     >
-      <Show when={!deviceList.loading() && !deviceList.refreshing()} fallback={<Loading rows={devices().length || 1} lines={2} />}>
-        <Show
-          when={devices().length}
-          fallback={
-            <Empty icon="device-mobile" text={t().pwaNoPhones} action={{ label: t().pwaPair, icon: "plus", onClick: () => open() }} />
-          }
-        >
-          <For each={devices()}>
-            {(device) => (
-              <Row
-                mark={{ ...ACCOUNT_KINDS.phone, icon: icon(device.platform) }}
-                lines={[
-                  device.name,
-                  `${device.current ? `${t().pwaThisPhone} · ` : ""}${t().pwaLastUsed({ when: day(device.lastUsedAt) })}`,
-                ]}
-                end={
-                  <Button
-                    variant="ghost"
-                    icon="trash"
-                    label={t().pwaRemoveDevice({ name: device.name })}
-                    disabled={removing()}
-                    mutation={removeMutation}
-                    failed={t().pwaFailedToast}
-                    action={() => void remove(device)}
-                  />
-                }
-              />
-            )}
-          </For>
-        </Show>
+      <Show
+        when={devices().length}
+        fallback={
+          <Empty icon="device-mobile" text={t().pwaNoPhones} action={{ label: t().pwaPair, icon: "plus", onClick: () => open() }} />
+        }
+      >
+        <For each={devices()}>
+          {(device) => (
+            <Row
+              mark={{ ...ACCOUNT_KINDS.phone, icon: icon(device.platform) }}
+              lines={[device.name, `${device.current ? `${t().pwaThisPhone} · ` : ""}${t().pwaLastUsed({ when: day(device.lastUsedAt) })}`]}
+              end={
+                <Button
+                  variant="ghost"
+                  icon="trash"
+                  label={t().pwaRemoveDevice({ name: device.name })}
+                  disabled={removing()}
+                  mutation={removeMutation}
+                  failed={t().pwaFailedToast}
+                  action={() => void remove(device)}
+                />
+              }
+            />
+          )}
+        </For>
       </Show>
     </Section>
   );

@@ -71,11 +71,12 @@ const page = (screen: string) =>
   `<body class="k2b-ui k2-ui"><div id="root"></div><script src="/harness.js"></script></body></html>`;
 
 /** Opens a screen at `address`; `api` answers "METHOD /path" in order, everything else is a 404. */
-const open = async (screen: string, address: string, api: Api) => {
+const open = async (screen: string, address: string, api: Api, clock?: Date) => {
   const context: BrowserContext = await browser.newContext({ viewport: { width: 1280, height: 860 }, reducedMotion: "reduce" });
   // Date starts at a fixed instant, so dates the page computes are the same on every day the test runs.
-  await context.addInitScript(pinPageClock, Date.parse(PINNED));
+  if (!clock) await context.addInitScript(pinPageClock, Date.parse(PINNED));
   const tab = await context.newPage();
+  if (clock) await tab.clock.install({ time: clock });
   tab.setDefaultTimeout(10_000);
   const errors = pageErrors(tab);
   const seen: Seen = [];
@@ -133,6 +134,48 @@ const pinPageClock = (at: number) => {
 const dialog = (tab: Page) => tab.locator('[data-k2-part="Dialog"]');
 
 describe("account deeds on v2", () => {
+  test("a quiet-time boundary keeps the pause row, open menu and keyboard focus mounted", async () => {
+    const { context, tab, errors } = await open("quiet-timer", "/me/notifications", {}, new Date(PINNED));
+    let release = async () => {};
+    let started = () => {};
+    const requested = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    await tab.route("**/api/me/notifications/quiet", (route) => {
+      release = () =>
+        route.fulfill({
+          json: {
+            doNotDisturbUntil: null,
+            quietHours: { timeZone: "Europe/Berlin", periods: [{ days: [1, 2, 3, 4, 5], start: "22:00", end: "07:00" }] },
+            state: { active: false, reason: null, until: null, nextStart: null },
+          },
+        });
+      started();
+    });
+    try {
+      const pause = tab.getByRole("button", { name: "Pause", exact: true });
+      const retained = await pause.elementHandle();
+      await pause.click();
+      const item = tab.getByRole("menuitem", { name: "For 1 hour", exact: true });
+      await item.focus();
+      const focused = await item.elementHandle();
+      await tab.clock.fastForward(3_601_001);
+      await requested;
+      expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
+      expect(await focused!.evaluate((element) => element === document.activeElement)).toBe(true);
+      expect(await tab.getByRole("menu").count()).toBe(1);
+      expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
+      await release();
+      release = async () => {};
+      await settled(tab);
+      expect(await focused!.evaluate((element) => element === document.activeElement)).toBe(true);
+    } finally {
+      await release();
+      await context.close();
+    }
+    expect(errors).toEqual([]);
+  }, 30_000);
+
   test("adding a passkey with an old sign-in asks to confirm the identity and comes back to the dialog with the name", async () => {
     const { context, tab, errors, seen, navigations } = await open("security", "/me/security", {
       "POST /api/me/passkeys/registration/start": [{ status: 403, json: { code: "REAUTHENTICATE", message: "Sign in again." } }],

@@ -22,7 +22,7 @@ const PAIR_PAGE = "/me/security/pair";
 
 /** The paired sign-in app devices of the signed-in person, as a section of the security page. */
 export default function DevicesSection(props: {
-  initial: z.infer<typeof AppDevicesPageSchema> | null;
+  initial: z.infer<typeof AppDevicesPageSchema> | null | undefined;
   availability: ApprovalAvailability;
   admin?: boolean;
   pairing?: { userId: string; name: string; appOrigin: string };
@@ -31,6 +31,7 @@ export default function DevicesSection(props: {
   const t = () => appApprovalMessages.resolve([locale()]).t;
   const toast = useToast();
   const install = useInstallApp(() => props.pairing?.appOrigin ?? "");
+  const [readIntent, setReadIntent] = createSignal<"confirm" | "replace">("confirm");
   const devices = query.createInfinite<true, z.infer<typeof AppDevicesPageSchema>, string>({
     source: () => true,
     initial: { source: true, pages: props.initial ? [props.initial] : [] },
@@ -117,6 +118,7 @@ export default function DevicesSection(props: {
   });
   const load = (more = false) => {
     setError(undefined);
+    if (!more) setReadIntent("replace");
     return more ? devices.loadMore() : devices.refresh();
   };
   const renameMutation = mutation.create({
@@ -139,6 +141,7 @@ export default function DevicesSection(props: {
   const rename = async (device: AppDeviceView) => {
     if ((await renameMutation.mutate({ device, name: name().trim() })) !== "success") return;
     if (!disposed) setEditing(undefined);
+    setReadIntent("confirm");
     await devices.refresh();
   };
   const editingDevice = () => activeDevices().find((device) => device.id === editing());
@@ -178,17 +181,24 @@ export default function DevicesSection(props: {
           <ApprovalNotice state={props.availability} admin={props.admin} settingsLink={props.admin} />
         </Show>
         <ApprovalFeedback error={error()} />
-        <Show when={!page() && !devices.loading() && !devices.refreshing() && !devices.error() && props.availability === "configured"}>
+        <Show
+          when={
+            props.initial === null &&
+            !page() &&
+            !devices.loading() &&
+            !devices.refreshing() &&
+            !devices.error() &&
+            props.availability === "configured"
+          }
+        >
           <Failed text={t().failure} onRetry={() => void load()} />
         </Show>
         <Show
-          when={!devices.loading() && !devices.refreshing() && !devices.loadingMore()}
-          fallback={
-            <Loading
-              rows={activeDevices().length + (devices.loadingMore() ? APP_APPROVAL_LIMITS.pageSize : 0) || APP_APPROVAL_LIMITS.pageSize}
-              lines={2}
-            />
+          when={
+            (!devices.loading() && (!devices.refreshing() || readIntent() === "confirm")) ||
+            (page() !== undefined && activeDevices().length === 0)
           }
+          fallback={<Loading rows={page() ? activeDevices().length : 1} lines={2} />}
         >
           <Show when={page()}>
             <Show
@@ -229,6 +239,9 @@ export default function DevicesSection(props: {
               </For>
             </Show>
           </Show>
+        </Show>
+        <Show when={devices.loadingMore()}>
+          <Loading rows={APP_APPROVAL_LIMITS.pageSize} lines={2} />
         </Show>
       </Section>
       <Dialog
@@ -274,7 +287,8 @@ export default function DevicesSection(props: {
                 resume={current().resume}
                 onClose={() => {
                   setRevoking(undefined);
-                  void load();
+                  setReadIntent("confirm");
+                  void devices.refresh();
                 }}
               />
             )}

@@ -33,6 +33,7 @@ export default function Domains(props: DomainsProps) {
   const [now, setNow] = createSignal(Date.now());
   const [clicked, setClicked] = createSignal<Record<string, number>>({});
   const [problem, setProblem] = createSignal<string | null>(null);
+  const [readIntent, setReadIntent] = createSignal<"confirm" | "replace">("confirm");
   /** Changes still to run when a promotion stopped halfway: the list is consistent, the request unfinished. */
   const [unfinished, setUnfinished] = createSignal<Array<{ host: string; redirectTo: string | null }> | null>(null);
   // Server time minus browser time: the 60 s window runs on the server's clock, the countdown on the browser's.
@@ -46,7 +47,8 @@ export default function Domains(props: DomainsProps) {
     source: () => ({ revision: domainsState.revision() }),
     initial: { source: { revision: domainsState.revision() }, data: props.initial },
     isSameSource: (a, b) => a.revision === b.revision,
-    load: async (_, { abortSignal }): Promise<AppDomainEntry[] | null> => {
+    load: async (_, { abortSignal, cause }): Promise<AppDomainEntry[] | null> => {
+      if (cause.type !== "refresh") setReadIntent("confirm");
       const response = await api[":appId"].domains.$get({ param: { appId: props.app.id } }, { init: { signal: abortSignal } });
       if (!response.ok) throw new Error(t().loadFailed);
       const date = Date.parse(response.headers.get("date") ?? "");
@@ -62,7 +64,12 @@ export default function Domains(props: DomainsProps) {
   );
   /** Reads the list again and keeps every action off until it is back, so no action starts from an old list. */
   const reconcile = async () => {
+    setReadIntent("confirm");
     await domains.refresh().catch(() => undefined);
+  };
+  const retry = () => {
+    setReadIntent("replace");
+    return domains.refresh();
   };
 
   /** Runs redirect changes in order; a refusal stops and stays visible, and a promotion stopped halfway can finish. */
@@ -229,11 +236,14 @@ export default function Domains(props: DomainsProps) {
           </Notice>
         )}
       </Show>
-      <Show
-        when={!domains.error() && (domains.data() !== null || domains.refreshing())}
-        fallback={<Failed text={t().loadFailed} onRetry={() => void domains.refresh()} />}
-      >
-        <Show when={!domains.loading() && !domains.refreshing()} fallback={<Loading rows={ordered().length || 2} lines={3} />}>
+      <Show when={domains.error() || (domains.data() === null && !domains.refreshing())}>
+        <Failed text={t().loadFailed} onRetry={() => void retry()} />
+      </Show>
+      <Show when={domains.data() !== null || domains.refreshing()}>
+        <Show
+          when={!domains.refreshing() || readIntent() === "confirm" || (ordered().length === 0 && domains.data() !== null)}
+          fallback={<Loading rows={domains.data() === null ? 1 : ordered().length} lines={3} />}
+        >
           <Show when={ordered().length > 0} fallback={<Empty icon="world" text={t().empty} />}>
             <List label={t().title}>
               <For each={ordered()}>{(domain) => <DomainRow domain={domain} />}</For>

@@ -10,6 +10,7 @@ import {
   Dialog,
   Facts,
   FilterBar,
+  Loading,
   type NavProps,
   Notice,
   Pane,
@@ -85,15 +86,17 @@ export default function LogScreen(props: LogScreenProps) {
   const [retentionOpen, setRetentionOpen] = createSignal(false);
   const [record, setRecord] = createSignal(props.message);
   const [contentRequest, setContentRequest] = createSignal<string | null>(null);
+  const [readIntent, setReadIntent] = createSignal<"confirm" | "replace">("confirm");
   const busy = () => contentQuery.loading() || cancelMutation.loading() || cancelBatchMutation.loading();
   const time = (iso: string) =>
     new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short", timeZone: props.timeZone }).format(new Date(iso));
   const appName = (appId: string) => props.apps.find((app) => app.appId === appId)?.name ?? appId;
 
-  const pages = query.createInfinite<LogState, MailPage<AdminMailRecord>, string>({
+  const pages = query.createInfinite<LogState, MailPage<AdminMailRecord> & { source: LogState }, string>({
     source: state,
-    initial: { source: props.state, pages: [props.page] },
-    loadPage: async (current, { cursor, abortSignal }) => {
+    initial: { source: props.state, pages: [{ ...props.page, source: props.state }] },
+    loadPage: async (current, { cursor, abortSignal, cause }) => {
+      if (cause.type === "source") setReadIntent("replace");
       const filter = logFilter(current);
       const response = await api.messages.$get(
         {
@@ -108,7 +111,7 @@ export default function LogScreen(props: LogScreenProps) {
         { init: { signal: abortSignal } },
       );
       if (!response.ok) throw new Error(await errorText(response, t().logFailed));
-      return (await response.json()) as MailPage<AdminMailRecord>;
+      return { ...((await response.json()) as MailPage<AdminMailRecord>), source: current };
     },
     getNextCursor: (page) => page.nextCursor,
   });
@@ -117,7 +120,10 @@ export default function LogScreen(props: LogScreenProps) {
   const loadingMore = pages.loadingMore;
   const failed = () => pages.error()?.message ?? null;
   const change = setState;
-  const load = () => pages.refresh();
+  const load = (quiet = false) => {
+    setReadIntent(quiet ? "confirm" : "replace");
+    return pages.refresh();
+  };
   const loadMore = pages.loadMore;
 
   const contentQuery = query.create({
@@ -148,7 +154,7 @@ export default function LogScreen(props: LogScreenProps) {
       if (!response.ok) throw new Error(await errorText(response, t().cancelFailed));
       setRecord((await response.json()) as AdminMailRecord);
       toast(t().cancelDone, { status: "ok" });
-      void load();
+      void load(true);
     },
   });
   const cancel = async () => cancelMutation.mutate();
@@ -169,7 +175,7 @@ export default function LogScreen(props: LogScreenProps) {
         ? await api.messages[":id"].$get({ param: { id: current.id } }, { init: { signal: abortSignal } }).catch(() => undefined)
         : undefined;
       if (fresh?.ok) setRecord((await fresh.json()) as AdminMailRecord);
-      void load();
+      void load(true);
     },
   });
   const cancelBatch = async (batchId: string) => cancelBatchMutation.mutate([batchId]);
@@ -233,7 +239,7 @@ export default function LogScreen(props: LogScreenProps) {
         >
           <Show when={failed()}>
             {(message) => (
-              <Notice tone="bad" title={t().logFailed}>
+              <Notice tone="bad" title={t().logFailed} primary={{ label: t().retry, icon: "refresh", onClick: () => void load() }}>
                 {message()}
               </Notice>
             )}
@@ -242,8 +248,8 @@ export default function LogScreen(props: LogScreenProps) {
             label={t().sendLog}
             rows={page().items}
             loading={
-              loading() || loadingMore()
-                ? { rows: (page().items.length || SEND_LOG_PAGE_SIZE) + (loadingMore() ? SEND_LOG_PAGE_SIZE : 0), lines: 1 }
+              loading() && (readIntent() === "replace" || pages.pages()[0]?.source !== state()) && page().items.length
+                ? { rows: page().items.length, lines: 1 }
                 : false
             }
             rowKey={(row) => row.id}
@@ -266,6 +272,10 @@ export default function LogScreen(props: LogScreenProps) {
               { title: t().statusLabel, width: { min: 120, default: 130 }, cell: (row) => <MailChip status={row.status} /> },
             ]}
           />
+          {/* k2b-ui gap: Table has no append-loading slot; documented Row placeholders follow the retained table. */}
+          <Show when={loadingMore()}>
+            <Loading rows={SEND_LOG_PAGE_SIZE} lines={1} />
+          </Show>
           <Show when={page().nextCursor}>
             <Bar
               end={
@@ -359,12 +369,13 @@ export default function LogScreen(props: LogScreenProps) {
               <Show when={purged()}>
                 <Text muted>{t().contentPurged}</Text>
               </Show>
-              <Show when={contentQuery.loading() || contentQuery.refreshing() || body()}>
-                <Facts
-                  loading={contentQuery.loading() || contentQuery.refreshing()}
-                  items={[{ label: t().contentSection, value: body()?.text ? <Prose>{body()!.text}</Prose> : "" }]}
-                />
+              <Show when={contentQuery.loading() || contentQuery.refreshing()}>
+                {/* k2b-ui gap: Prose has no loading shape; the first body has no known text/HTML shape yet. */}
+                <Show when={!body() || body()?.text}>
+                  <Loading rows={1} lines={1} />
+                </Show>
               </Show>
+              <Show when={!contentQuery.loading() && !contentQuery.refreshing() && body()?.text}>{(text) => <Prose>{text()}</Prose>}</Show>
               <Show when={body()}>
                 {(value) => (
                   <>

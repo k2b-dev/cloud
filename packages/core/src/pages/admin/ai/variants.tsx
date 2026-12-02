@@ -92,7 +92,7 @@ export function VariantDialog(props: {
           ).assignments
         : [],
   });
-  const slots = usage.data;
+  const slots = () => (usage.loading() || usage.refreshing() || usage.stale() || usage.error() ? undefined : usage.data());
   const update = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
   const isStandard = () => props.variant?.id === props.model.id;
   const variantId = () => (props.variant ? props.variant.id : `${props.model.id}:${aiSlug(draft().label) || "…"}`);

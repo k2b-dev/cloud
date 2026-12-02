@@ -35,7 +35,7 @@ afterAll(async () => {
   fixture?.close();
 });
 
-test("the SSR send log makes no hydration GET and preserves its table shape during refresh", async () => {
+test("the SSR send log makes no hydration GET and keeps its rows during confirmation refresh", async () => {
   const reads: string[] = [];
   page.on("request", (request) => {
     if (request.method() === "GET" && /\/api\/admin\/core\/outgoing-mail\/messages/.test(request.url())) reads.push(request.url());
@@ -46,15 +46,22 @@ test("the SSR send log makes no hydration GET and preserves its table shape duri
   const height = (await table.boundingBox())!.height;
   expect(reads).toEqual([]);
   let release = async () => {};
+  let started = () => {};
+  const requested = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const retained = await table.locator("tbody tr").first().elementHandle();
   await page.route("**/api/admin/core/outgoing-mail/messages?*", (route) => {
     release = () => route.continue();
+    started();
   });
   try {
     await button("Cancel mail").click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Cancel mail", exact: true }).click();
-    await table.locator("tbody tr[data-loading]").first().waitFor();
-    expect(await table.getAttribute("aria-busy")).toBe("true");
-    expect(await table.locator("tbody tr[data-loading]").count()).toBe(count);
+    await requested;
+    expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
+    expect(await table.locator("tbody tr[data-loading]").count()).toBe(0);
+    expect(await table.locator("tbody tr").count()).toBe(count);
     expect(Math.abs((await table.boundingBox())!.height - height)).toBeLessThanOrEqual(1);
   } finally {
     await release();
@@ -62,6 +69,63 @@ test("the SSR send log makes no hydration GET and preserves its table shape duri
   await page.waitForFunction(() => document.querySelector('table[aria-busy="true"]') === null);
   expect(errors).toEqual([]);
 }, 30_000);
+
+test("load more appends mail placeholders after the retained table", async () => {
+  await goto("/admin/outgoing-mail/log?more=1");
+  const retained = await page.locator("table tbody tr").first().elementHandle();
+  let release = async () => {};
+  await page.route("**/api/admin/core/outgoing-mail/messages?*", (route) => {
+    release = () => route.continue();
+  });
+  try {
+    await button("Load more").click();
+    await page.locator('[data-k2-part="Loading"]').waitFor();
+    expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
+    expect(await page.locator("table tbody tr[data-loading]").count()).toBe(0);
+    expect(
+      await page.evaluate(() => {
+        const table = document.querySelector("table")!;
+        const loading = document.querySelector('[data-k2-part="Loading"]')!;
+        return !!(table.compareDocumentPosition(loading) & Node.DOCUMENT_POSITION_FOLLOWING);
+      }),
+    ).toBe(true);
+  } finally {
+    await release();
+    await page.unroute("**/api/admin/core/outgoing-mail/messages?*");
+  }
+  expect(errors).toEqual([]);
+}, 30_000);
+
+for (const [kind, text, html] of [
+  ["text", "Plain mail body", null],
+  ["HTML", null, "<p>HTML mail body</p>"],
+  ["both", "Plain mail body", "<p>HTML mail body</p>"],
+] as const)
+  test(`mail content renders only its ${kind} blocks without repeating the section title`, async () => {
+    await goto("/admin/outgoing-mail/log?message=aaaaaaaa-0000-4000-8000-000000000001");
+    let release = async () => {};
+    await page.route("**/api/admin/core/outgoing-mail/messages/*/content", (route) => {
+      release = () => route.fulfill({ json: { purged: false, text, html } });
+    });
+    try {
+      await button("Show content").click();
+      await page.locator('[data-k2-part="Loading"]').waitFor();
+      // The record metadata has no body-shape information: one block until the first read is known.
+      expect(await page.locator('[data-k2-part="Loading"] .k2-row').count()).toBe(1);
+    } finally {
+      await release();
+    }
+    await page.locator('[data-k2-part="Loading"]').waitFor({ state: "detached" });
+    expect(await page.locator('[data-k2-part="Prose"]').count()).toBe(text ? 1 : 0);
+    expect(
+      await page
+        .locator("dt")
+        .filter({ hasText: /^Content$/ })
+        .count(),
+    ).toBe(0);
+    if (html) await page.getByText(html, { exact: true }).waitFor();
+    expect(errors).toEqual([]);
+  }, 30_000);
 
 test("every section keeps the v2 rules at every width, with no loader in the first picture", async () => {
   for (const path of [

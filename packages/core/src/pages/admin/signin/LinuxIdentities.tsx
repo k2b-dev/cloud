@@ -42,6 +42,7 @@ export function useLinuxIdentities(props: { initial: LinuxOverview; state: Linux
   const [progress, setProgress] = createSignal({ done: 0, total: 0 });
   let stopRequested = false;
   let disposed = false;
+  const [readIntent, setReadIntent] = createSignal<"confirm" | "replace">("confirm");
   onCleanup(() => {
     disposed = true;
     stopRequested = true;
@@ -50,7 +51,8 @@ export function useLinuxIdentities(props: { initial: LinuxOverview; state: Linux
   const snapshot = query.create({
     source: () => linuxHref(querySpec(), state(), after()),
     initial: { source: linuxHref(querySpec(), props.state, props.after), data: props.initial },
-    load: async (_, { abortSignal }): Promise<LinuxOverview> => {
+    load: async (_, { abortSignal, cause }): Promise<LinuxOverview> => {
+      if (cause.type === "source") setReadIntent("replace");
       const response = await api.$get(
         { query: { after: after() ?? undefined, search: state().search ?? "", scope: state().filters.scope ?? "ready" } },
         { init: { signal: abortSignal } },
@@ -62,7 +64,10 @@ export function useLinuxIdentities(props: { initial: LinuxOverview; state: Linux
   const overview = () => snapshot.data() ?? props.initial;
   const loading = () => snapshot.loading() || snapshot.refreshing();
   const loadError = snapshot.error;
-  const load = snapshot.refresh;
+  const load = (quiet = false) => {
+    setReadIntent(quiet ? "confirm" : "replace");
+    return snapshot.refresh();
+  };
   const config = () => overview().config;
   const dirty = () => replace() || JSON.stringify(draft()) !== JSON.stringify(editableConfig(config()));
   const valid = createMemo(() => LinuxIdentityConfigurationSchema.safeParse(draft()).success);
@@ -94,11 +99,11 @@ export function useLinuxIdentities(props: { initial: LinuxOverview; state: Linux
         );
         if (!response.ok) {
           const error = await responseError(response);
-          if (error.message === "setting_unreadable") await load();
+          if (error.message === "setting_unreadable") await load(true);
           throw error;
         }
         const saved = await response.json();
-        await load();
+        await load(true);
         setDraft(saved);
         setReplace(false);
         setEditing(saved.enabled);
@@ -140,7 +145,7 @@ export function useLinuxIdentities(props: { initial: LinuxOverview; state: Linux
         setPrepareError(error instanceof Error ? error : new Error("error"));
         throw error;
       } finally {
-        if (!disposed) await load();
+        if (!disposed) await load(true);
       }
     },
   });
@@ -171,6 +176,7 @@ export function useLinuxIdentities(props: { initial: LinuxOverview; state: Linux
     after,
     overview,
     loading,
+    replacing: () => loading() && readIntent() === "replace",
     draft,
     replace,
     setReplace,
@@ -408,8 +414,7 @@ export function LinuxContent(props: { linux: Linux }) {
                     row: (row) => `${t().select}: ${row.uid}`,
                   }
             }
-            // The Linux overview endpoint pages 50 accounts (POSIX_PAGE_SIZE); an empty filter still reserves its next result.
-            loading={linux.loading() ? { rows: rows().length || 50, lines: 2 } : false}
+            loading={linux.replacing() && rows().length ? { rows: rows().length, lines: 2 } : false}
             empty={{
               icon: "users",
               text: scope() === "ready" ? t().emptyReady : t().empty,
