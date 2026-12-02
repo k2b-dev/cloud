@@ -595,8 +595,11 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
   /** The form's own retry; a lookup that failed has one too. */
   const retry = (tab: Page) => tab.locator(".gp-pub-foot button[type=submit]", { hasText: "Erneut versuchen" });
   /** Sends the form and gets no confirmation: the server fails after the request arrived. */
+  const leaving = new WeakSet<Page>();
   const unconfirmed = async (tab: Page) => {
-    tab.on("dialog", (dialog) => void dialog.accept());
+    // the page asks before it is left with answers nobody confirmed; the visitor leaves
+    if (!leaving.has(tab)) tab.on("dialog", (dialog) => void dialog.accept());
+    leaving.add(tab);
     submitAnswer = { status: 500, json: { message: "Internal Server Error" } };
     await tab.getByRole("textbox", { name: "Name", exact: true }).fill("Ada Renz");
     await tab.getByRole("button", { name: "Absenden", exact: true }).click();
