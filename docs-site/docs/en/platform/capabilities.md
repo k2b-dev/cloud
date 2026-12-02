@@ -1941,7 +1941,7 @@ type CapabilityResult<T> = {
     href: string;
     title?: string;
   }>;
-  widget?: { title?: string; note?: string };
+  widget?: { title?: string; icon?: string; note?: string };
 };
 ```
 

@@ -546,7 +546,7 @@ describe("capability widgets", () => {
     expect(JSON.stringify(lines)).not.toContain("must not leave Core");
     expect(JSON.stringify(lines)).not.toContain('"data"');
   });
-  test("a tile takes its own title and note and opens the answer's link; a bad title fails the tile", async () => {
+  test("a tile takes its own title, sign and note and opens the answer's link; a bad title fails the tile", async () => {
     const answer = async (extra: Record<string, unknown>) => {
       const routes = createWidgetRoutes({
         authenticate,
@@ -559,8 +559,9 @@ describe("capability widgets", () => {
       { rel: "edit", href: "/app/weather/edit" },
       { rel: "open", href: "/app/weather/hamburg" },
     ];
-    expect((await answer({ widget: { title: "Hamburg", note: "1 of 3" }, links })).widget).toMatchObject({
+    expect((await answer({ widget: { title: "Hamburg", note: "1 of 3", icon: "ti ti-cloud-rain" }, links })).widget).toMatchObject({
       title: "Hamburg",
+      icon: "ti ti-cloud-rain",
       meta: "1 of 3",
       href: "/app/weather/hamburg",
     });

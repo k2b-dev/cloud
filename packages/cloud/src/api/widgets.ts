@@ -169,7 +169,7 @@ const callProvider = async (options: {
         status: "ok",
         widget: {
           title: result.data.widget?.title ?? widget.title,
-          icon: widget.appIcon,
+          icon: result.data.widget?.icon ?? widget.appIcon,
           ...(result.data.widget?.note ? { meta: result.data.widget.note } : {}),
           ...(open ? { href: open.href } : {}),
           ...(result.data.summary ? { headline: result.data.summary.trim().slice(0, 80).trimEnd() } : {}),

@@ -111,8 +111,9 @@ The dashboard binds the view to the result's `data`, checks it for the
 the tile. The trimmed `summary`, capped at 80 characters, supplies the
 headline under the dashboard greeting.
 
-The result may also carry `widget: { title?, note? }`, for the tile alone:
+The result may also carry `widget: { title?, icon?, note? }`, for the tile alone:
 `title` (at most 80 characters) replaces the Query's title in the tile's head,
+`icon` (a Tabler class such as `ti ti-cloud-rain`) the application's icon there,
 and `note` (at most 120) stands as one quiet line above the view, or under the
 `Status` the view opens with. The tile
 opens the result's first `open` link, otherwise the application. Return
