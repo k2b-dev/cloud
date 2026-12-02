@@ -11889,6 +11889,13 @@
   .k2-ui .k2-facts[data-fixed] {
     grid-template-columns: 104px minmax(0, 1fr);
   }
+  /* label and value stand side by side there, so they share their line as on the desktop */
+  .k2-ui .k2-facts[data-fixed] > .k2-fact-pair > :is(dt, dd) {
+    padding: 6px 0;
+  }
+  .k2-ui .k2-facts[data-fixed] > .k2-fact-pair > dd > .k2-btn {
+    margin: -4px -6px -4px 0;
+  }
 }
 
 /* A code to compare at a glance (CodeFigure): large, monospaced, in groups, centred in its place. */
