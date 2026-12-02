@@ -343,3 +343,24 @@ test("a focus that came before the sidebar could narrow is handed on as well", a
     { open: true },
   );
 });
+
+test("the room that goes as the frame attaches takes no focus with it", async () => {
+  await withPage(
+    async (page) => {
+      await page.evaluate(() => window.__railOn?.(false));
+      await page.locator(".k2-ws:not([data-collapsible])").waitFor({ state: "attached" });
+      await page.locator(SEAM).focus();
+      // attached anew and narrowed in one task, before the frame has seen its width
+      await page.evaluate(() => {
+        window.__railOn?.(true);
+        document.getElementById("root")!.style.right = "424px";
+      });
+      await width(page, 56);
+      await page.waitForFunction(() => {
+        const now = document.activeElement;
+        return now?.closest(".k2-ws-side") !== null && (now?.getClientRects().length ?? 0) > 0;
+      });
+    },
+    { width: 1024, open: true },
+  );
+});

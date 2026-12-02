@@ -395,7 +395,8 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
       if (!aside.clientWidth) return;
       const now = aside.clientWidth <= 56;
       if (now) void load().catch(() => {});
-      if (narrow !== undefined && now !== narrow) settle();
+      // at first too: the room may have gone since the frame was attached
+      if (now !== narrow) settle();
       narrow = now;
     });
     rail.observe(aside);
