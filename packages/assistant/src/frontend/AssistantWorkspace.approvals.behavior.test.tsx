@@ -6,7 +6,7 @@ import { createDomTestHarness } from "../../../ui/test/dom";
 const load = async () => {
   const dom = createDomTestHarness();
   try {
-    // The page on v2: the sidebar's "Waiting for you" and chat rows, the head's "New chat".
+    // The page on v2: the sidebar's "Waiting for you", its chat rows and its "New chat".
     return (await import("./AssistantWorkspace.island")).default;
   } finally {
     dom.cleanup();
@@ -99,9 +99,8 @@ test("New chat and the chat row leave the approvals view opened over an empty ch
     expect(dom.window.location.search).toBe("?approvals=1");
     expect(approvalsView()).not.toBeNull();
     expect(composer()).toBeNull();
-    const newChat = [...dom.root.querySelectorAll<HTMLButtonElement>('[data-slot="head"] button')].find(
-      (button) => button.textContent?.trim() === "New chat",
-    )!;
+    // No head row above the page: New chat is a symbol at the top of the sidebar.
+    const newChat = dom.root.querySelector<HTMLButtonElement>('[data-k2-part="Nav"] button[aria-label="New chat"]')!;
     newChat.click();
     await Bun.sleep(0);
     expect(approvalsView()).toBeNull();
