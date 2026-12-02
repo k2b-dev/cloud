@@ -14,6 +14,17 @@ Cloud has two kinds of tests. Unit, render, and behavior tests run anywhere.
 Integration tests need real infrastructure and run only when you point them at
 it explicitly.
 
+Unit tests must also pass with no `CLOUD_TEST_*` targets. CI supplies Valkey,
+so its infrastructure preload initializes the platform clients; without a
+target, it deliberately leaves them uninitialized. Tests that construct SQL
+fragments or spy on native client methods must call `initializeTestPlatform()`
+from `scripts/fixtures/platform.ts` in their setup and close their clients in
+teardown. This creates native handles without requiring a server; database
+executions still need a stub or a gated integration suite. Partial module mocks
+must preserve the real module's other exports instead of relying on the preload
+having loaded them. `scripts/fixtures/platform-offline.test.ts` checks these
+fixtures with all infrastructure targets removed, including in CI.
+
 ## Run every check
 
 ```bash
@@ -253,6 +264,21 @@ instead. The `one-shot-visibility` check rejects new one-shot visibility
 assertions in browser tests, suites, and harnesses. Known findings live in
 `scripts/checks/one-shot-visibility.baseline`. Its counts can only decrease;
 `bun scripts/check.ts one-shot-visibility --fix` lowers them.
+
+Count what a person sees, not what the DOM holds. A component can keep parts it
+does not draw at the current size: a table keeps its phone rows beside its
+table, and a month cell keeps rows for other heights. A raw `count()` or
+`querySelectorAll(…).length` counts those too, so the test passes or fails for
+the wrong reason. Count with `visibleCount(locator)` and read with
+`visibleTexts(locator)` from `@k2b/ui/v2/testing`, or use a `:visible` selector
+or `locator.filter({ visible: true })`. The `visible-counts` check rejects new
+raw counts of rows, items, and segments (`.k2-row`, `__row`, `__item`,
+`__segment`, `__more`, `-item` classes, and the `row`, `listitem`, and `option`
+roles) in browser tests, suites, and harnesses. A line comment
+`// all-forms: <reason>` on the statement or directly above allows a count of
+every form on purpose, such as the size of the DOM. Known findings live in
+`scripts/checks/visible-counts.baseline`. Its counts can only decrease;
+`bun scripts/check.ts visible-counts --fix` lowers them.
 
 Scroll-driven animations, such as the navigation label fade in `@k2b/ui`,
 keep running and never finish. Before waiting for page animations to stop or
@@ -1364,8 +1390,10 @@ deterministic per process; the `o` mark never appears in `readableId()` output,
 so fixture IDs stay apart from service-generated IDs.
 
 Never cut a random UUID or `Math.random()` to short-ID length: the small space
-repeats and fails a unique index at random. `bun run check` flags this with the
-`test-short-ids` rule.
+repeats and fails a unique index at random. Truncated SQL hashes such as
+`substr(md5(seed || row_id), 1, 6)` have the same collision risk, even with
+distinct inputs. The `test-short-ids` rule flags both forms, including SQL
+hash inputs split across template interpolations.
 
 ### Statement budgets for hot paths
 
@@ -1473,7 +1501,7 @@ affected workspaces: the changed ones, every workspace that depends on them
 through its `package.json`, and every workspace whose source names a path in
 them. A workspace whose tests walk every workspace (through `packageIds()`,
 `appIds()`, `workspacePackages()` or a `packages/*` glob), such as Cloud's
-help corpus test, runs with every selection. A moved file counts at its old and
+capability catalog test, runs with every selection. A moved file counts at its old and
 its new path. WebKit also runs when the selection holds a workspace with
 browser tests. The workspace root suites under `tests/` and `scripts/` always run.
 The full set runs when a change touches a shared workspace (`packages/cloud`,
@@ -1513,6 +1541,12 @@ measurements; Chromium runs inside the unit suites. Equal weights use the suite
 name to order suites; the least-loaded shard wins, with suite count and shard
 index breaking load ties. No unit suite weighs more than nine tenths of the
 15-minute target; a larger one splits into `test:part:*` scripts of its package.
+The unit runner also checks this 810-second planning cap against each completed
+suite's observed time. An overrun emits a warning naming the suite, its elapsed
+time, the cap and the weight-refresh hint before the next suite starts. It does
+not change the exit code or stop the shard because runner speeds vary.
+Runner tests verify that UI, Spaces and Notebooks parts cover every test file exactly once,
+including behavior tests and files inside bracketed route directories.
 A shard names each suite that ran more than 1.2 times its weight, so the table
 is refreshed before the shard reaches its budget. Each suite runs in a session of
 its own. A process that is still running in that session after the suite
@@ -1587,6 +1621,12 @@ refreshed weights and adjust the matrix together; keep the 20-minute execution
 budget unchanged. Refresh after browser suites grow or timings drift, even
 when the jobs still pass. An outdated table can balance predicted times while
 leaving actual times far apart.
+
+Each completed green suite immediately reports when it exceeds its planning
+weight by more than 20%, including the median estimate used for a new or
+renamed suite. The annotation remains available if a later suite exhausts the
+shard budget. Refresh those measurements before queueing the change; a new
+suite's median estimate is not evidence that a long browser flow fits it.
 
 The runner tests check that every unit, WebKit, and integration suite is
 assigned exactly once and each predicted shard fits its target. WebKit must
@@ -1667,6 +1707,25 @@ bun run --cwd packages/ui build
 bun --no-env-file scripts/heavy.ts bun scripts/check-cloud-packed-consumer.ts --release
 ```
 
+Both the Cloud and UI packed-consumer installs inherit the repository's minimum
+release age. If Bun explicitly blocks dependency resolution on that policy, the
+check reports `PACKED_CONSUMER_RELEASE_AGE_BLOCKED` and retains Bun's original
+output with the package, required range, and age limit. Inspect that dependency:
+its required version must reach the configured age, or the upstream dependency
+range must be corrected. The check stays failed because consumer validation is
+incomplete. It does not retry, skip validation, or relax the age policy.
+
+The Cloud consumer install uses `scripts/ci-install.ts` with its isolated
+environment and captured output. In CI (`CI=true`), it gets two minutes per
+attempt and one retry only after exceeding that total-time limit. Local runs
+keep the existing 300-second limit and do not retry. A CI retry removes that consumer's partial `node_modules`, retaining
+the tarballs, manifest, age policy and download cache. Ordinary failures,
+including age blocks, fail immediately. Eight recent green packed jobs measured
+p50 1.50 s and p95/max 5.60 s from the install label to the next step, including
+the intervening isolation checks. Other packed commands keep their existing
+bounds. After exhausting the permitted attempts, the error explicitly names
+the install stall and preserves the captured Bun output.
+
 The release checks parse with the `release-please` root devDependency, which
 `bun install` provides, so they need no download. The `release-please-version`
 check keeps it on the version that the comment of `main.yml`'s
@@ -1697,6 +1756,36 @@ buffer to 8 MiB, so a slow browser cannot stall a test server's response; see
 [When a page never fires load](#when-a-page-never-fires-load). The
 `ci-install` check rejects direct dependency installs in workflows. Only the release workflow keeps a plain `bun ci`, because it can
 finish an older release from a commit without the install action.
+
+Dockerfiles copy the same standalone helper and run
+`bun scripts/ci-install.ts --image --ignore-scripts`, followed by their
+existing production or workspace filters. Image mode uses
+`bun install --frozen-lockfile`. Image installs have no total-time limit by
+default, preserving source and development builds on slow operator networks.
+The optional `INSTALL_LIMIT_SECONDS` build argument opts into a limit, with
+integer seconds from 1 to 2,147,483 to stay within the timer's supported range.
+CI image builds, including nightly browser smoke, explicitly pass `120`.
+The argument declared in the dependencies stage is inherited by `deps-dev`;
+independent build stages declare their own. CI measurements support that
+CI-only bound: 38 uncached layers across eight green runs took p50 7.8 s,
+p95 12.9 s and at most 16.2 s. They do not bound operator installs.
+Only an attempt exceeding the opted-in limit is retried once, after removing
+partial workspace installs while retaining the download cache. Other failures
+stop at once. Warning/error markers inside BuildKit are plain build-log text,
+not GitHub annotations, because BuildKit prefixes their output.
+The `ci-image-builds` rule requires the explicit CI build argument on build-push
+actions and literal `docker build` / `docker buildx build` commands at the start
+of a run-step command. The `ci-install` rule also requires an
+`ARG INSTALL_LIMIT_SECONDS` declaration in each Dockerfile using the image helper.
+Its install detection strips leading Docker RUN `--flag` words, then checks
+literal first command words: `bun` (or a path ending in `/bun`) followed by `ci`,
+`install` or `i`, optionally after assignment words. It checks JSON exec forms,
+plain `sh -c` / `bash -c` command strings, and shell heredocs with no command or
+an explicit `sh` / `bash` prefix. Commands after shell separators are checked;
+comments and echo/data arguments are ignored. Continuations require a backslash
+at the end of the line, with no trailing whitespace. This is not a full shell
+interpreter: control words such as `if`, `env` / `exec` prefixes, other `sh -c`
+forms, variable-expanded commands and npm can remain outside detection.
 
 The standalone `cld` test compiles the release target. On Linux x64, Bun
 downloads that target's runtime into its install cache on first use. The

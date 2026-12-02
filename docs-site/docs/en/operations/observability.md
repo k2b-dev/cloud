@@ -159,7 +159,7 @@ SSR responses expose `Server-Timing` durations in milliseconds for `auth`,
 `settings`, `runtime`, `ssr_data`, `ssr_finalize`, and `ssr_render`. Each phase
 measures its own work; `ssr_render` includes HTML serialization and the
 template, and for a page with the Cloud shell also reading the shell's data
-(rail, announcements, Help), which a page without the shell skips. Phases absent from a request remain absent. These timings exclude
+(rail, announcements), which a page without the shell skips. Phases absent from a request remain absent. These timings exclude
 network transfer and browser work.
 
 Browser collection is **off by default**. Enable the Core setting
@@ -269,10 +269,15 @@ or an app without the platform middleware), the gateway derives one with the
 with `:n`, keeps at most eight segments, and reports `(other)` after 200
 distinct derived templates per app.
 
-The `Upstream unavailable` log carries the same redacted template without the
-200-template limit, the error type, and a transport error code such as
-`ECONNREFUSED` or `ENOTFOUND`. It never includes the error message or the
-query.
+The gateway logs `Upstream unavailable` for unreachable apps,
+`Upstream connection closed` for peer closes, `Upstream timed out` for its
+request deadline or Bun's socket timer, and `Gateway resources exhausted` for local port or file
+descriptor exhaustion. These logs carry the same redacted template without
+the 200-template limit, the error type, and a transport error code where
+available, such as `ECONNREFUSED` or `ENOTFOUND`. They never include the error
+message or the query. A close or failed request alone does not mean the app
+is unavailable; see [Silent HTTP requests](/en/docs/operations/scaling-and-shutdown#diagnose-silent-http-requests)
+for status and telemetry codes.
 
 When a client disconnects before the application answers, the gateway cancels
 the upstream request and records status 499 with the derived template. Such a

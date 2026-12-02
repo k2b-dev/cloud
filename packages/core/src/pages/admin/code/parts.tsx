@@ -30,7 +30,7 @@ export function CodeHead(props: { section: CodeAreaSection; start?: JSX.Element;
  * The state of an automation: running is a neutral dot and word; waiting for an approval is yours to decide; paused
  * is a problem in its colour; a draft or a deletion is quiet (identity B, rule 7).
  */
-export function CodeStatus(props: { code: Pick<CodeAdminCode, "status" | "pauseReason"> }) {
+export function CodeStatus(props: { code: Pick<CodeAdminCode, "status" | "pauseReason" | "pausedByName"> }) {
   const t = useCodeText();
   return (
     <Show

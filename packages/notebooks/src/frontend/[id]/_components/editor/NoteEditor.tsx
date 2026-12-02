@@ -38,12 +38,13 @@ import * as Y from "yjs";
 import { apiClient } from "@/api/client";
 import type { NoteAuthors } from "../../../../lib/activity-actions";
 import type { AnnotationProjection } from "../../../../lib/annotation-contracts";
-import { extractHeadingLines, headingAtLine } from "../../../../lib/note-insights";
+import type { NoteLook } from "../../../../lib/note-appearance";
+import { extractHeadingLines, headingAtLine, outlineSections } from "../../../../lib/note-insights";
 import { deriveNoteTitle } from "../../../../lib/note-title";
 import { inheritPresentationMode, requestedPresentationMode } from "../../../../lib/presentation-url";
 import { notebookTableOptions } from "../../../../lib/table-options";
 import type { Backlink } from "../../../../service/links";
-import type { NoteDetailRelations } from "../../../../service/route-state";
+import type { NoteActivitySnapshot, NoteDetailRelations } from "../../../../service/route-state";
 import { editor } from "../../../lib/editor";
 import { extractAttachmentIds } from "../../../lib/editor/attachment-url";
 import { cloudLinkPasteExtension } from "../../../lib/editor/cloud-link-paste";
@@ -52,6 +53,7 @@ import { queryBlockMessages } from "../../../lib/editor/query-block-messages";
 import { createQueryBlockPreviews } from "../../../lib/editor/query-blocks";
 import { cellFormattingKeys, tableCellPresence, tableCellSearch } from "../../../lib/editor/shared-editor";
 import { consumeInitialTitleSelection, handleSoftNoteNavigationRequests, type SoftNavigationResult } from "../../../lib/soft-navigation";
+import { extractTags } from "../../../lib/tag-extract";
 import type { YjsProviderOptions } from "../../../lib/yjs";
 import { applyToYText, changesBetween, rebaseOnto } from "../../../lib/yjs/lazy-collab";
 import {
@@ -67,6 +69,7 @@ import {
   type ActiveHeadingEventDetail,
   ATTACHMENTS_UPDATE_EVENT,
   DETAIL_PANEL_STATE_EVENT,
+  EDITOR_ADD_TAG_EVENT,
   EDITOR_COPY_EVENT,
   EDITOR_DOWNLOAD_EVENT,
   EDITOR_INSERT_ATTACHMENT_EVENT,
@@ -84,6 +87,7 @@ import {
   SIDEBAR_FILTER_CHANGED_EVENT,
   SYNC_STATE_EVENT,
   SYNC_STATE_REQUEST_EVENT,
+  TAGS_UPDATE_EVENT,
   TASKS_UPDATE_EVENT,
   TOC_SCROLL_EVENT,
   TOC_UPDATE_EVENT,
@@ -104,7 +108,7 @@ import type { Attachment, AttachmentRef } from "./attachments-client";
 import { formatBytes, insertAttachment, MAX_ATTACHMENT_SIZE_BYTES, maybeShrinkOversizeImage, uploadAndInsert } from "./attachments-client";
 import EditorToolbar, { formattingKeymap, pillScrollPadding } from "./EditorToolbar";
 import { EmptyNoteTemplates } from "./EmptyNoteTemplates";
-import { caretFormat, sameCaretFormat } from "./editor-actions";
+import { caretFormat, sameCaretFormat, startTagAtEnd } from "./editor-actions";
 import { createLinkedHeadingJump, type LinkedHeading } from "./linked-heading";
 import { createNoteNavigationCoordinator, headingFromHash, resolveSameNotebookNoteTarget } from "./note-navigation";
 import { NOTE_PREVIEW_ID } from "./note-preview";
@@ -152,6 +156,8 @@ type EditorInstanceProps = {
   liveDictation?: boolean;
   /** The page half of the tool pill and the phone's round button; the workspace draws them (NotePageControls). */
   pagePill?: () => JSX.Element;
+  /** The note's symbol and cover above its title (look/NoteLook.tsx); the workspace draws it, as it draws the preview's. */
+  lookHead?: () => JSX.Element;
   pageSheet?: (comments: { open: number; onOpen: () => void }, writing: () => DropdownItem[]) => JSX.Element;
   /** The note's comments from the server response; a note opened in the page loads its own. */
   initialAnnotations?: AnnotationProjection | null;
@@ -161,6 +167,7 @@ const CURSOR_IDLE_TIMEOUT_MS = 8_000;
 const liveDictationSource = createLiveDictationSource({ app: "notebooks" });
 
 type SoftNavigatedDetail = {
+  initialActivity?: NoteActivitySnapshot | null;
   noteAuthors: NoteAuthors;
   noteId: string;
   noteTitle: string;
@@ -177,6 +184,8 @@ type SoftNavigatedDetail = {
   backlinksTotal: number;
   relations: NoteDetailRelations;
   namedBlocks: ReturnType<typeof extractNamedBlockSummaries>;
+  /** The note's symbol and cover. */
+  look?: NoteLook;
 };
 
 type LoadedNote = {
@@ -619,6 +628,10 @@ function EditorInstance(
     (provider?.hasUnsentChanges() ?? false);
   /** Leaving waits only while this editor's own edits are on their way; an ended session has its own bar and prompt. */
   const holdsLeave = () => collabStarted() && !syncEnded.ended() && hasUnsentChanges();
+  /** Whether edits are on their way, as a signal for the pill's "Saving …" (EditorToolbar); set where the sync reports a change. */
+  const [unsent, setUnsent] = createSignal(false);
+  const followUnsent = () => setUnsent(hasUnsentChanges());
+  createEffect(on(device, followUnsent));
 
   // Normally the authorized Y.Doc loads before typing and the first keystroke is device-backed.
   // Explicit tab-only input during an outage stays in the editor until an authorized read succeeds.
@@ -642,6 +655,7 @@ function EditorInstance(
     undoManager?.stopCapturing();
     setCollabActive(true);
     syncState.unsentChanged();
+    followUnsent();
     syncEnded.refresh();
     notifySent();
   };
@@ -816,6 +830,7 @@ function EditorInstance(
     onConnectionChange: (value) => {
       setConnected(value);
       syncState.connectionChanged(value);
+      followUnsent();
       structureChanged();
     },
     onHistoryIncomplete: () => setHistoryIncomplete(true),
@@ -827,6 +842,7 @@ function EditorInstance(
       settleFirstEdits();
       if (!provider?.hasUnsentChanges()) setStorageExhausted(false);
       syncState.ready();
+      followUnsent();
       syncEnded.ready();
       structureChanged();
     },
@@ -838,6 +854,7 @@ function EditorInstance(
     onUnsentChange: () => {
       if (!provider?.hasUnsentChanges()) setStorageExhausted(false);
       syncState.unsentChanged();
+      followUnsent();
       syncEnded.refresh();
       structureChanged();
       notifySent();
@@ -1086,9 +1103,11 @@ function EditorInstance(
       });
       window.dispatchEvent(new CustomEvent(NOTE_TITLE_CHANGED_EVENT, { detail: { noteId: props.noteId, title } }));
     }
-    // The headings parsed above are the outline too; a second parse would double the cost on long notes.
-    window.dispatchEvent(new CustomEvent(TOC_UPDATE_EVENT, { detail: headingLines.map(({ line: _line, ...item }) => item) }));
+    // The headings parsed above are the outline too, with each section's tasks and digest for the details; a second parse
+    // would double the cost on long notes.
+    window.dispatchEvent(new CustomEvent(TOC_UPDATE_EVENT, { detail: outlineSections(md, headingLines) }));
     window.dispatchEvent(new CustomEvent(TASKS_UPDATE_EVENT, { detail: extractTaskProgress(md) }));
+    window.dispatchEvent(new CustomEvent(TAGS_UPDATE_EVENT, { detail: extractTags(md) }));
     window.dispatchEvent(new CustomEvent(ATTACHMENTS_UPDATE_EVENT, { detail: extractAttachmentIds(md) }));
     window.dispatchEvent(new CustomEvent(NAMED_BLOCKS_UPDATE_EVENT, { detail: extractNamedBlockSummaries(md) }));
   };
@@ -1269,6 +1288,10 @@ function EditorInstance(
     if (!view || !detail || !deviceReady() || props.readOnly || syncEnded.ended()) return;
     insertAttachment(view, detail);
   };
+  const onAddTag = () => {
+    const view = editorView();
+    if (view && deviceReady() && !props.readOnly && !syncEnded.ended()) startTagAtEnd(view);
+  };
 
   const onPaste = (event: ClipboardEvent) => {
     if (!deviceReady() || syncEnded.ended()) return;
@@ -1407,6 +1430,7 @@ function EditorInstance(
     window.addEventListener(EDITOR_DOWNLOAD_EVENT, onDownload);
     window.addEventListener(EDITOR_PDF_EVENT, onPdf);
     window.addEventListener(EDITOR_INSERT_ATTACHMENT_EVENT, onInsertAttachment);
+    window.addEventListener(EDITOR_ADD_TAG_EVENT, onAddTag);
     window.addEventListener(DETAIL_PANEL_STATE_EVENT, onPanelState);
 
     themeObserver = new MutationObserver(() => {
@@ -1444,6 +1468,7 @@ function EditorInstance(
     window.removeEventListener(EDITOR_DOWNLOAD_EVENT, onDownload);
     window.removeEventListener(EDITOR_PDF_EVENT, onPdf);
     window.removeEventListener(EDITOR_INSERT_ATTACHMENT_EVENT, onInsertAttachment);
+    window.removeEventListener(EDITOR_ADD_TAG_EVENT, onAddTag);
     window.removeEventListener(DETAIL_PANEL_STATE_EVENT, onPanelState);
     themeObserver?.disconnect();
     documentAbort.abort();
@@ -1508,6 +1533,8 @@ function EditorInstance(
         tabIndex={-1}
         aria-label={props.readOnly || syncEnded.ended() ? t().readonlySurface : t().editorSurface}
       >
+        {/* The note's symbol and cover stand above its text, outside the document; they scroll away with it. */}
+        {props.lookHead?.()}
         <div ref={commentsHost} class="notebook-comments-host" style={{ "min-height": `${commentsExtent()}px` }}>
           <TextEditor
             label={props.readOnly || syncEnded.ended() ? t().readonlySurface : t().editorSurface}
@@ -1640,6 +1667,7 @@ function EditorInstance(
             <Show when={!props.readOnly}>
               <EditorToolbar
                 connected={!collabStarted() || connected()}
+                unsent={unsent()}
                 editor={editorState}
                 notebookId={props.notebookId}
                 noteId={props.noteId}

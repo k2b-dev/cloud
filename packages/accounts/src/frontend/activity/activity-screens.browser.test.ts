@@ -83,7 +83,7 @@ const page = (state: State) =>
   `<!doctype html><html lang="de" class="light" data-state='${JSON.stringify(state)}'><head><meta charset="utf-8">` +
   `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${origin}/tabler-icons.css">` +
   `<style>${css}</style><style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
-  `<body class="k2b-ui k2-ui"><div id="root"></div><script src="/harness.js"></script></body></html>`;
+  `<body class="k2b-ui k2-ui" data-k2-host-navigation><div id="root"></div><script src="/harness.js"></script></body></html>`;
 
 type Seen = { pages: string[]; previews: unknown[]; created: unknown[]; finalized: unknown[]; retried: string[]; entities: string[] };
 
@@ -289,6 +289,42 @@ describe("the activity page on v2", () => {
       expect(errors).toEqual([]);
     } finally {
       await context.close();
+    }
+  }, 60_000);
+
+  test("a failed recipient review keeps the draft, reports once and retries from the button", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors, seen } = await open(view, `/app/accounts/activity/notifications/${BATCH_ID}`, { status: "draft" });
+      const release = Promise.withResolvers<void>();
+      let attempts = 0;
+      try {
+        await tab.route("**/api/accounts/notifications/batches/preview", async (route) => {
+          attempts++;
+          if (attempts > 1) return route.fallback();
+          await release.promise;
+          return route.fulfill({ status: 503, json: { message: "Die Empfänger konnten nicht geprüft werden." } });
+        });
+        const review = tab.getByRole("button", { name: "Versand prüfen" }).first();
+        await review.click();
+        await tab.waitForFunction(() => document.querySelector('[data-k2-part="Button"][aria-busy="true"]') !== null);
+        expect(await review.isDisabled()).toBe(true);
+        expect(await tab.locator('[data-k2-part="Dialog"]').count()).toBe(0);
+        await shoot(tab, `batch-review-busy-light-${view.name}`);
+        release.resolve();
+        const failure = tab.getByText("Die Empfänger konnten nicht geprüft werden.", { exact: true });
+        await failure.waitFor();
+        expect(await failure.count()).toBe(1);
+        expect(await review.getAttribute("aria-busy")).toBeNull();
+        await shoot(tab, `batch-review-failed-light-${view.name}`);
+        await tab.getByRole("button", { name: "Erneut versuchen" }).click();
+        await tab.locator('[data-k2-part="Dialog"]').waitFor();
+        expect(attempts).toBe(2);
+        expect(seen.previews).toHaveLength(1);
+        expect(errors).toEqual([]);
+      } finally {
+        release.resolve();
+        await context.close();
+      }
     }
   }, 60_000);
 

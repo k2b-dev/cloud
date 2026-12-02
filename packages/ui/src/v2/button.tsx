@@ -1,4 +1,15 @@
-import { createUniqueId, type JSX, children as resolveChildren, Show } from "solid-js";
+import type { MutationResult } from "@k2b/stdlib/solid";
+import {
+  createSignal,
+  createUniqueId,
+  getOwner,
+  type JSX,
+  onCleanup,
+  onMount,
+  children as resolveChildren,
+  runWithOwner,
+  Show,
+} from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { linkOr } from "./link";
@@ -6,7 +17,29 @@ import { Icon } from "./marks";
 import { ActionMenu } from "./menu";
 import type { Action, OnNavigate } from "./types";
 
+/**
+ * What a Button reads of a mutation. `failure` is optional for an adapter over another mutation: without it the toast of
+ * a failure offers no Retry.
+ */
+export type ButtonMutation = Pick<MutationResult<unknown, never>, "status" | "settledAt" | "error"> &
+  Partial<Pick<MutationResult<unknown, never>, "failure">>;
+
 type ButtonBase = {
+  /**
+   * The mutation this button reflects, including calls from a form or hotkey. Several buttons may share one, such as a
+   * reorder: only the pressed one turns busy and reports. Cancel calls its abort() itself.
+   */
+  mutation?: ButtonMutation;
+  /**
+   * The press, usually () => save.mutate(vars). Runs alongside onClick unless disabled or busy. Pass what the deed is
+   * about as `vars`: the toast's Retry repeats the failed call with them and does not run `action` again.
+   */
+  action?: () => unknown;
+  /**
+   * The final failure sentence, or one made from the error (`(error) => error.message` for the server's words); false
+   * leaves reporting to an error at its place.
+   */
+  failed?: string | false | ((error: Error) => string);
   /**
    * The weight of the action: `primary` filled blue (one per page), `secondary` framed (default), `ghost` without a
    * frame, `text` a quiet text button in a head or at the end of a row. The height comes from the place.
@@ -50,6 +83,14 @@ type ButtonBase = {
   pressed?: boolean;
   /** `submit` sends the form the button stands in; `button` by default. */
   type?: "button" | "submit";
+  /**
+   * With `submit`: the `id` of the form it sends, when the button does not stand inside it, such as a form of the server
+   * whose fields are hidden.
+   */
+  form?: string;
+  /** With `submit`: the name and value the form sends for this button, so two buttons send two answers (Deny, Allow). */
+  name?: string;
+  value?: string;
   /**
    * @deprecated Every control of a head stays on the phone now; only `floats` leaves it. `keep` changes nothing and
    * goes with the next breaking release.
@@ -107,7 +148,43 @@ export const Button = (props: ButtonProps) => {
   // A busy button takes no second press, as a disabled one, but keeps its look under the turning sign and keeps the
   // focus a press gave it (a native `disabled` would drop it): it says "disabled" and refuses the click, which also
   // stops a form being sent twice.
-  const off = () => props.disabled || props.busy;
+  // A bound button is busy while its mutation runs, unless another button bound to it started the call (its watcher
+  // says so once loaded; until then every bound button is busy).
+  const [elsewhere, setElsewhere] = createSignal(false);
+  const busy = () => props.busy || (["pending", "loading"].includes(props.mutation?.status() ?? "") && !elsewhere());
+  // while another bound button's call runs, this one takes no press (the mutation would drop it) and shows so
+  const off = () => props.disabled || busy() || elsewhere();
+  // Link reads this during a click; keep its condition out of JSX's lazily created memos.
+  const navigation = () => (off() || props.href === undefined || props.download ? undefined : props.onNavigate);
+  // A bound button reports the failures of its mutation; the watcher loads after mount, so an island pays for it only
+  // in the browser. It starts from the settle seen at mount and reports a failure that came while it loaded.
+  let press: (() => void) | undefined;
+  let element: HTMLElement | undefined;
+  // a press before the watcher has loaded (a quick first click): the settle it came after, handed over when it loads
+  let early: [since: number | null] | undefined;
+  if (props.mutation) {
+    const owner = getOwner();
+    let active = true;
+    onCleanup(() => {
+      active = false;
+    });
+    onMount(() => {
+      const seen = props.mutation?.settledAt() ?? null;
+      void import("./button-failure").then(({ watchButtonFailures }) => {
+        if (active)
+          press = runWithOwner(owner, () =>
+            watchButtonFailures(
+              props,
+              seen,
+              () => active,
+              () => (off() ? undefined : element),
+              setElsewhere,
+              early,
+            ),
+          );
+      });
+    });
+  }
   // with `about`, the name is the button's own (its words, or its label for a symbol) and then what it is about
   // (made only then, so the ids of every other button and of the page around it stay as they were)
   const self = props.about ? createUniqueId() : "";
@@ -116,12 +193,15 @@ export const Button = (props: ButtonProps) => {
     <Dynamic
       component={off() && props.href !== undefined ? "a" : linkOr(props.href, "button")}
       href={off() ? undefined : props.href}
-      onNavigate={off() || props.href === undefined || props.download ? undefined : props.onNavigate}
+      onNavigate={navigation()}
       download={off() || props.href === undefined || !props.download ? undefined : props.download === true ? "" : props.download}
       type={props.href ? undefined : (props.type ?? "button")}
+      form={props.href ? undefined : props.form}
+      name={props.href ? undefined : props.name}
+      value={props.href ? undefined : props.value}
       disabled={props.href ? undefined : props.disabled}
-      aria-disabled={(props.href && props.disabled) || props.busy ? "true" : undefined}
-      aria-busy={props.busy ? "true" : undefined}
+      aria-disabled={(props.href && props.disabled) || busy() || elsewhere() ? "true" : undefined}
+      aria-busy={busy() ? "true" : undefined}
       aria-pressed={props.href === undefined && props.pressed !== undefined ? (props.pressed ? "true" : "false") : undefined}
       aria-label={props.label}
       id={props.about ? self : undefined}
@@ -130,11 +210,19 @@ export const Button = (props: ButtonProps) => {
       aria-haspopup={props.menu ? "menu" : undefined}
       onClick={(event: MouseEvent & { currentTarget: HTMLElement; target: Element }) => {
         if (off()) event.preventDefault();
-        else props.onClick?.(event);
+        else {
+          if (press) press();
+          else if (props.mutation) early = [props.mutation.settledAt()];
+          props.action?.();
+          props.onClick?.(event);
+        }
+      }}
+      ref={(button: HTMLElement) => {
+        element = button;
       }}
       class="k2-btn"
       data-k2-part="Button"
-      data-busy={props.busy ? "" : undefined}
+      data-busy={busy() ? "" : undefined}
       data-variant={props.variant && props.variant !== "secondary" ? props.variant : undefined}
       data-icon-only={iconOnly() ? "" : undefined}
       data-menu={props.menu ? "" : undefined}
@@ -156,7 +244,7 @@ export const Button = (props: ButtonProps) => {
           <Icon name="chevron-right" />
         </Show>
         {/* the sign turns over the label, which keeps its place (and the button its width) unseen */}
-        <Show when={props.busy}>
+        <Show when={busy()}>
           <span class="k2-btn-busy" aria-hidden="true">
             <Icon name="loader-2" />
           </span>
@@ -202,6 +290,7 @@ export const ActionButton = (props: {
           onNavigate={props.action.onNavigate}
           onClick={() => props.action.onClick?.()}
           disabled={props.action.disabled}
+          busy={props.action.busy}
         >
           {props.action.label}
         </Button>
@@ -217,6 +306,7 @@ export const ActionButton = (props: {
           onNavigate={props.action.onNavigate}
           onClick={() => props.action.onClick?.()}
           disabled={props.action.disabled}
+          busy={props.action.busy}
         />
       )}
     </Show>

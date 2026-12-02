@@ -23,6 +23,47 @@ const field = (id = "FIELD1", type = "text"): PublicField => ({
   updatedAt: "2026-01-01T00:00:00.000Z",
 });
 
+for (const mode of ["create", "edit"] as const) {
+  domTest(`record ${mode} dialog still accepts false in a required boolean column`, async () => {
+    const dom = createDomTestHarness();
+    const { openRecordUpsertDialog } = await import("./RecordUpsertDialog");
+    const { dialogCore } = await import("@k2b/ui");
+    const attempts: Record<string, unknown>[] = [];
+    try {
+      const saved = openRecordUpsertDialog({
+        mode,
+        fields: [{ ...field("FIELD1", "boolean"), required: true }],
+        baseId: "BASE01",
+        record:
+          mode === "edit"
+            ? {
+                id: "RECORD",
+                tableId: "TABLE1",
+                version: 1,
+                data: { FIELD1: false },
+                deletedAt: null,
+                createdBy: null,
+                updatedBy: null,
+                createdAt: "2026-01-01T00:00:00.000Z",
+                updatedAt: "2026-01-01T00:00:00.000Z",
+              }
+            : undefined,
+        onSubmit: async (values) => {
+          attempts.push(values);
+        },
+      });
+      expect(dom.document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(false);
+      dom.document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+      expect(attempts).toEqual([{ FIELD1: false }]);
+      expect(await saved).toEqual({ FIELD1: false });
+    } finally {
+      dialogCore.close();
+      dom.cleanup();
+    }
+  });
+}
+
 domTest("computed column required values stay inline in the editor", async () => {
   const dom = createDomTestHarness();
   const { openComputedColumnDialog } = await import("../records-view/ComputedColumnDialog");

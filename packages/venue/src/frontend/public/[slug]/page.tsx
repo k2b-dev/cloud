@@ -12,7 +12,7 @@ import {
   parseVenuePublicRefresh,
   resolveVenuePublicOrigin,
 } from "../../public-runtime";
-import { GuestPage, GuestUnavailable, guestMeasure } from "./guest-page";
+import { GuestPage, GuestUnavailable, guestReception } from "./guest-page";
 import PublicVenuePage from "./PublicVenuePage.island";
 
 export default ssr(async (c) => {
@@ -50,11 +50,11 @@ export default ssr(async (c) => {
   }
   // Only a page that refreshes itself in place needs a script; the guest page reads without one.
   return () => (
-    <MinimalLayout c={c} ui="v2" measure={guestMeasure(status)}>
+    <MinimalLayout c={c} ui="v2" reception={guestReception(status, feedbackPath, t)}>
       {refresh ? (
         <PublicVenuePage venueId={id} initialStatus={status} displayHeight={displayHeight} feedbackUrl={feedbackPath} refresh />
       ) : status ? (
-        <GuestPage status={status} feedbackUrl={feedbackPath} phone={formatPhone} />
+        <GuestPage status={status} phone={formatPhone} />
       ) : (
         <GuestUnavailable />
       )}

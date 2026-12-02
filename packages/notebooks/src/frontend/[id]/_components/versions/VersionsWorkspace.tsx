@@ -16,6 +16,7 @@ import {
   Mark,
   Menu,
   type MenuEntry,
+  Notice,
   Pane,
   type Person,
   Tabs,
@@ -29,6 +30,7 @@ import { apiClient } from "@/api/client";
 import { renderNotebookBook } from "@/lib/book-renderer";
 import { buildNoteUrl, buildVersionsUrl } from "../../../params";
 import { notebookWorkspaceMessages } from "../../messages";
+import { NoteSymbolGlyph } from "../look/NoteLook";
 import { readErrorMessage } from "../settings/utils";
 import NotebookSidebarBody from "../sidebar/NotebookSidebarBody";
 import { useNotebookSidebar } from "../sidebar/notebook-sidebar-state";
@@ -58,6 +60,8 @@ export type VersionsWorkspaceProps = {
   ctx: NotebookContext;
   noteId: string;
   noteTitle: string;
+  /** The note's symbol, in the head's sign. */
+  noteIcon?: string | null;
   /** When the note was made, for the head's meta line; absent when the page has no note row. */
   noteCreatedAt?: string;
   isLocked: boolean;
@@ -137,6 +141,11 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
   });
   const versions = createMemo(() => versionPages.pages().flatMap((page) => page.data));
   const pagination = createMemo(() => versionPages.pages().at(-1)?.pagination ?? null);
+  const olderVersionsFailed = createMemo<boolean>(
+    (failed) => Boolean(versionPages.error()) || (versionPages.loadingMore() && failed),
+    false,
+  );
+  const olderVersionsError = createMemo((message: string) => versionPages.error()?.message ?? message, t().versionsCouldNotLoad);
 
   const loadVersionData = async (source: string, abortSignal: AbortSignal): Promise<LoadedVersionData> => {
     if (source === CURRENT_ID) return { source, data: { contentMd: props.currentContentMd, yjsSnapshot: "" } };
@@ -361,7 +370,7 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
             <div class="nb-vhead">
               <div class="nb-orow">
                 <span class="nb-sign" aria-hidden="true">
-                  <i class="ti ti-file-text" />
+                  <NoteSymbolGlyph icon={props.noteIcon} fallback="ti ti-file-text" />
                 </span>
                 <div class="nb-oname">
                   <h1 title={props.noteTitle || t().untitled}>{props.noteTitle || t().untitled}</h1>
@@ -473,20 +482,51 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
                       </section>
                     )}
                   </For>
+                  <Show when={versionPages.loadingMore()}>
+                    <div class="nb-vmore">
+                      <span class="sr-only" role="status" aria-live="polite">
+                        {t().loadingMore}
+                      </span>
+                      <div aria-hidden="true">
+                        <For
+                          each={Array.from({
+                            length: Math.max(1, Math.min(versionPages.pages().at(-1)?.data.length ?? 1, total() - versions().length)),
+                          })}
+                        >
+                          {() => (
+                            <div class="nb-vr nb-vr-loading">
+                              <span class="nb-vface" />
+                              <span class="nb-vt">
+                                <span class="nb-vbar">00:00</span>
+                              </span>
+                              <span class="nb-vm">
+                                <span class="nb-vbar" />
+                              </span>
+                            </div>
+                          )}
+                        </For>
+                      </div>
+                    </div>
+                  </Show>
                 </div>
               </Canvas>
               {/* An older page that failed keeps the loaded versions and says so after them, with the retry. */}
-              <Show when={versionPages.error()}>
-                <Failed text={versionPages.error()!.message} onRetry={() => void versionPages.loadMore()} />
+              <Show when={olderVersionsFailed()}>
+                <Notice
+                  tone="bad"
+                  actions={[
+                    {
+                      label: t().retry,
+                      icon: "refresh",
+                      onClick: () => void versionPages.loadMore(),
+                    },
+                  ]}
+                >
+                  {olderVersionsError()}
+                </Notice>
               </Show>
-              <Show when={pagination()?.has_next && !versionPages.error()}>
-                <Bar
-                  end={
-                    <Button busy={versionPages.loadingMore()} onClick={() => void versionPages.loadMore()}>
-                      {t().loadMore}
-                    </Button>
-                  }
-                />
+              <Show when={pagination()?.has_next && !olderVersionsFailed() && !versionPages.loadingMore()}>
+                <Bar end={<Button onClick={() => void versionPages.loadMore()}>{t().loadMore}</Button>} />
               </Show>
             </Show>
           </Pane>

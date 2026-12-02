@@ -295,6 +295,7 @@ export async function readCodeVersionCards(
       code: {
         state: code.state,
         activeVersionId: code.activeVersionId,
+        pauseReason: code.pauseReason,
         pausedAt: code.pausedAt ?? null,
         pausedBy: access.pausedByName ? { name: access.pausedByName } : null,
       },

@@ -147,7 +147,7 @@ update changes nothing in its schema.
 
 ## Postgres requires pg_textsearch
 
-Core or Notebooks setup, an application that publishes new Help content, Mail,
+Core or Notebooks setup, an application that publishes Skills, Mail,
 or a `psql` query fails with
 `pg_textsearch must be loaded via shared_preload_libraries` or
 `could not access file "$libdir/pg_textsearch"`. The database has optional BM25

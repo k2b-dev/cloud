@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { renderHelpMarkdown, renderMarkdownSync } from ".";
+import { renderMarkdownSync } from ".";
 
 describe("markdown links", () => {
   test("a web link is quiet prose text with a small arrow, one accessible link", () => {
@@ -66,12 +66,6 @@ describe("markdown links", () => {
     );
   });
 
-  test("Notebooks note and attachment links render their label as text outside Notebooks", () => {
-    const html = renderHelpMarkdown("Open [the plan](note://Abc123#restore) or [Seed order.pdf](attach://pQ45Rt).");
-
-    expect(html).toBe("<p>Open the plan or Seed order.pdf.</p>\n");
-  });
-
   test("numeric character references stay text and cannot rebuild markup or URL schemes", () => {
     const html = renderMarkdownSync(
       "&#60;script&#62;alert(1)&#60;/script&#62; &#x3c;img src=x onerror=alert(1)&#x3e; <&#106;avascript:alert(1)>",
@@ -86,12 +80,5 @@ describe("markdown links", () => {
 
     expect(html).not.toMatch(/<a\b[^>]*\sonmouseover="/);
     expect(html).toContain('aria-label="Page: x&quot; onmouseover=&quot;alert(1)"');
-  });
-
-  test("keeps help links in the current browsing context", () => {
-    const html = renderHelpMarkdown("[Next](/docs/next)");
-
-    expect(html).toContain('<a href="/docs/next" class="k2b-reference" data-reference="page" aria-label="Page: Next">');
-    expect(html).not.toContain('target="_blank"');
   });
 });

@@ -22,9 +22,27 @@ The workspace decides from its own width, on the server's page too, so nothing j
 - **Across list and detail:** `top` holds what belongs to the page as a whole, such as the figure of a mirror with its last sync and its exceptions. It stands under the head and spans every column, so it keeps its place and its width when an entry opens beside the list; a line parts it from the columns. On the phone it scrolls away with the list and gives way while an open entry is the page.
 - **A detail that grows:** the same part inside a `Pane detail`, under its one head: what it is on the left, who and what happened in a `Pane side` on the right. From a window of ~1680 px beside a list of 640 px it stands in two columns, below that in reading order.
 - **Phone (below 768 px):** the sidebar leaves, and every head action stays (`keep` is deprecated and changes nothing). The main action floats at the bottom right from `Workspace primary`; its twin in the head or in a status row carries `floats` and leaves there. A head gives way only when it holds nothing but where the page stands: its path, its search and that twin. Any other control, such as a menu "…", keeps the head at its height. The list is the page; an open entry is a page of its own.
+- **Standalone phone navigation:** a workspace with a sidebar supplies its menu button beside the location and views in one 44 px head, already at its final height in the server render. Put the location and `Tabs` in an `Inline` in `Bar start`: the active view's mark sits on the head's line, with 16 px between the location and first view on the phone (12 px on the desktop). It opens the same sidebar in a navigation sheet. Escape, a swipe or choosing an entry closes the sheet; its search, folds and scroll state stay. A host that already supplies a phone bar marks the v2 scope with `data-k2-host-search`, `data-k2-host-menu` or `data-k2-host-navigation`, as Cloud does, to keep one menu button, including inside nested `k2-ui` scopes. Use `data-k2-host-navigation` when the host offers neither search nor a page menu.
 - **One way back:** on the phone, the open entry's `Pane back` is the one way back to the list, with the list's address as `href`. Mark the close × of its head `Button closes`: it gives way there, so there are never two.
+- **Details as a sheet:** a detail that belongs to what stays beside it, such as a note's details, takes `phone="sheet"`: on the phone it opens as a sheet over the note instead of a page of its own. The note stays in sight behind it, dimmed, with its head; the sheet starts 14 px below the top with a grip and scrolls inside. A swipe down, a tap on the dimmed note, Escape and its head's × (`closes`, which stays here) all take its `back`, and while it is open the focus stays inside. It is a sheet from the server's first picture, so nothing moves when the page wakes; on a wide screen it is the detail beside as before.
 - **Narrow head:** below 600 px a head control with a symbol keeps only the symbol; its words stay its name. A menu keeps its chevron.
 - **The bar names the page:** a pane with `back` and no `head` of its own, such as an editor whose name stood in the workspace's head, shows its `label` after the way back on the phone: "‹ Werkstatt  Notizen.md". The way back takes at most half the bar and is cut first; its whole name stays its hint.
+
+## Keep dragged widths on reload
+
+`Pane.Split persist` and `Table persist` use the same standalone cookie contract. Read the request cookie on the server with `readWidthCookie(cookieHeader, key)` from `@k2b/ui/v2`. Pass `{ key, widths, max }` to `persist` on both the server and the island; pass only the decoded widths to the browser. The server already renders the retained widths, and hydration never reads a newer browser cookie to change them. A server-only workspace uses `attachWorkspaces()` to make its grips live and writes the same cookie.
+
+```tsx
+const persist = { key: "orders-list", widths: readWidthCookie(cookieHeader, "orders-list"), max: 640 };
+<Pane.Split persist={persist}>
+  <Pane label="Orders" persistIndex={0} width={{ min: 240, default: 320 }}>{orders}</Pane>
+  <Pane label="Order">{detail}</Pane>
+</Pane.Split>
+```
+
+Give each layout a stable, app-prefixed key of 1–64 letters, digits, underscores or hyphens; change the key when its meaning changes. Give each persisted pane a unique, stable `persistIndex` from 0 to 63; a pane without one stays transient. Keep its index when conditional siblings open, close or remount. Table columns use their array index, so keep their order stable. `max` is the application's largest retained width in CSS px, at least each resizable column's minimum. The grip also respects the available room. Missing or malformed values keep today's defaults; finite numbers are rounded and clamped to the column minimum and this maximum. Fixed columns and the table's rest column never take persisted widths.
+
+One `k2_widths_<key>` cookie holds a URI-encoded JSON array of pixel widths by pane slot or table column index (`null` for unchanged columns), at most 64 entries and 2048 encoded value bytes. Writes reuse `@k2b/stdlib` cookie utilities: one year, `Path=/`, `SameSite=Lax`, and `Secure` on HTTPS. Keep a small fixed set of layout keys per app. These preferences belong to the browser, contain no domain data and grant no access.
 
 ## No head without a reason
 
@@ -41,6 +59,7 @@ A head stands above the columns only when it adds something: the views of a list
 - They stand in the head `Bar start` beside the actions, or as the `head` of a `Pane`.
 - A tab without room hides whole and joins the menu tab ("Weitere"); its focus moves to the menu tab, never to the page.
 - The open tab stays on the line; it moves up beside the tabs that leave it room. Only where not even it has room does the menu tab stand for it.
+- The 2 px line uses the app's readable ink in each theme, including on the menu tab that stands for the open tab; without an app colour it keeps the default blue.
 
 ### Path
 
@@ -48,7 +67,7 @@ A head stands above the columns only when it adds something: the views of a list
 - It stands in the head `Bar start` instead of tabs, and takes the room the actions leave; the actions keep their words.
 - Without room the places before the page shorten first, each down to its own width or 12 characters; the page itself shortens last, with "…".
 - When the places do not fit even at that least, they go into a "…" that opens them as a menu: first the ones between the first place and the parent (from four places on), then all of them. The server sends every place, shortened; only a path without room even so folds, once, in the browser.
-- On the phone the head with a path is hidden, and the shell's bar names the page.
+- On the phone the shell's bar can name the page. A standalone workspace with a sidebar keeps its path beside the menu button.
 - In an `Inline` with a chip after it (a folder's sharing) the path behaves the same; on the phone it gives way there too while the chip stays.
 
 ## Parts
@@ -93,9 +112,15 @@ The app's places in the sidebar: groups with a heading and a deed, counts, dots,
 
 <Props of="Nav NavGroup NavItem" />
 
+An entry with `items` starts open for a current descendant at any depth, including on the server; a manual close lasts through model refreshes until another descendant becomes current, while unrelated folds keep their visit state.
+
+Set an entry's `hint` to a short explanation under its label, including on a folding entry. The quiet meta text wraps in full and stays visible while the fold is closed; entries without a hint keep their usual height. The hint uses the full row width beneath counts and status marks. It hides with the sidebar and shows in the drawer. Assistive technology reads the hint as the entry's description through `aria-describedby`; `spokenLabel` still supplies only the entry's name, so leave the hint out of it.
+
 ### Tabs
 
 Views of one thing; a menu tab at the end holds the views without a tab of their own.
+
+A tab that leads to another page can use `endIcon: "arrow-up-right", iconLabel: "opens another page"`: a trailing symbol in the label's colour with extra accessible words, also under More; without `iconLabel` the symbol is decorative, and `href` alone adds nothing.
 
 <Props of="Tabs Tab" />
 
@@ -116,7 +141,7 @@ Until they are fixed, use the nearest part and write `// k2b-ui gap: …` at tha
 
 ### Do
 
-- Put the app's places in `Nav`, its views in `Tabs`, and its main action in `Nav primary` and `Workspace primary` (or, where the page keeps a head, in the head with `floats`).
+- Put the app's places in `Nav` and its views in `Tabs`. The main actions follow one rule: creating something new is `Nav primary` (with `Workspace primary` for the phone), never a button in a head; an open object's main deed is the one filled button in its head with `floats` (and `Workspace primary` while it is the phone's page).
 - Render the detail only while the address names an entry, and give its `back` the list's address.
 - Declare `detail` and `detailEmpty` on the workspace when a detail opens beside the list. While nothing is open, `detailEmpty` may carry a `hero`: a picture of the place as a whole, such as a [`Heat`](/en/ui/v2/content) of the mails received per day with a line that sums it up.
 - Give a long list a `scrollKey`, so back and forward return to where it was.

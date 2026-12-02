@@ -2,11 +2,11 @@
 
 Form app in personal Code: a request form that creates a task in one Space, validates on the server, confirms on a page and lists the latest requests. Every signed-in person can reach the routes; this template checks the allowed person before reading or writing. Creating a task is a silent Action visible to others: by default a Cloud administrator approves the version.
 
-Owner: personal Code. Copy it into `code.tsx`, replace the fictional IDs and names, then check, test and submit as usual.
+Owner: personal Code. Copy it into `code.ts`, replace the fictional IDs and names, then check, test and submit as usual.
 
 <!-- check: personal -->
-```tsx
-import { app, Column, Field, Form, jsx, Link, Notice, Option, Page, spaces, Table } from "@sdk";
+```ts
+import { app, html, raw, spaces, type CodeHtml } from "@sdk";
 
 // Fictional Space ID; read the real one with spaces.space.list and keep it as a constant.
 const SPACE_ID = "Spc001";
@@ -17,33 +17,41 @@ const PRIORITIES = ["low", "medium", "high"] as const;
 type Priority = (typeof PRIORITIES)[number];
 type Values = { title: string; details: string; priority: string; due: string };
 type Errors = Partial<Record<keyof Values, string>>;
-// Leave optional props out instead of passing undefined.
-const issue = (message?: string) => (message ? { error: message } : {});
 
-const requestForm = (values: Values, errors: Errors = {}) => (
-  <Form width="half" title="New request" action="/request" submit="Send request">
-    <Field.Text name="title" label="What do you need?" value={values.title} {...issue(errors.title)} required />
-    <Field.Textarea name="details" label="Details" value={values.details} {...issue(errors.details)} />
-    <Field.Select name="priority" label="Priority" value={values.priority} {...issue(errors.priority)}>
-      {PRIORITIES.map(priority => <Option value={priority} label={priority[0]!.toUpperCase() + priority.slice(1)} />)}
-    </Field.Select>
-    <Field.Text name="due" label="Due date (YYYY-MM-DD)" value={values.due} {...issue(errors.due)} />
-  </Form>
-);
+// One field: its label, the control, and the error beside it.
+const field = (label: string, control: CodeHtml, error?: string) => html`
+  <label class="field"><span>${label}</span>${control}${error && html`<small class="error">${error}</small>`}</label>`;
+const invalid = (error?: string) => (error ? "true" : "false");
 
 const page = async (values: Values, errors: Errors = {}, created?: string) => {
   const { data: recent } = await spaces.task.list({ spaceId: SPACE_ID, status: "active", sort: "created", sortDesc: true, limit: 10 });
-  return (
-    <Page title="Requests" subtitle="Creates a task in the team Space" icon="ti ti-clipboard-list" color="blue">
-      {created ? <Notice tone="success" title="Request sent" text={`Task “${created}” was created.`} /> : null}
-      {requestForm(values, errors)}
-      <Table width="half" title="Latest requests" rows={recent.map(task => ({ title: task.title, created: task.createdAt.slice(0, 10) }))} empty="No open requests.">
-        <Column key="title" label="Request" />
-        <Column key="created" label="Created" />
-      </Table>
-      <Link label="Start a new request" href="/" />
-    </Page>
-  );
+  return html`
+    <title>Requests</title>
+    <main class="page">
+      <h1>Requests</h1>
+      <p class="muted">Creates a task in the team Space</p>
+      ${created && html`<p class="notice" data-tone="ok">Task “${created}” was created.</p>`}
+      <div class="grid">
+        <form method="post" action="./request" class="section">
+          <h2>New request</h2>
+          ${field("What do you need?", html`<input name="title" value="${values.title}" aria-invalid="${invalid(errors.title)}" required>`, errors.title)}
+          ${field("Details", html`<textarea name="details" rows="4" aria-invalid="${invalid(errors.details)}">${values.details}</textarea>`, errors.details)}
+          ${field("Priority", html`<select name="priority">${PRIORITIES.map(priority => html`
+            <option value="${priority}" ${priority === values.priority && raw("selected")}>${priority[0]!.toUpperCase() + priority.slice(1)}</option>`)}
+          </select>`, errors.priority)}
+          ${field("Due date", html`<input name="due" type="date" value="${values.due}" aria-invalid="${invalid(errors.due)}">`, errors.due)}
+          <button class="btn primary">Send request</button>
+        </form>
+        <section class="section">
+          <h2>Latest requests</h2>
+          ${recent.length === 0
+            ? html`<p class="muted">No open requests.</p>`
+            : html`<table class="table"><thead><tr><th>Request</th><th>Created</th></tr></thead>
+                <tbody>${recent.map(task => html`<tr><td>${task.title}</td><td>${task.createdAt.slice(0, 10)}</td></tr>`)}</tbody></table>`}
+        </section>
+      </div>
+    </main>
+  `;
 };
 
 const empty: Values = { title: "", details: "", priority: "medium", due: "" };
@@ -53,9 +61,7 @@ app.use(async (c, next) => {
   return next();
 });
 
-app.get("/", async c => {
-  return c.page(await page(empty));
-});
+app.get("/", () => page(empty));
 
 app.post("/request", async c => {
   const form = await c.req.formData();
@@ -72,7 +78,7 @@ app.post("/request", async c => {
   // Date.parse accepts 2026-02-31; a real calendar date survives the round trip.
   const realDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
   if (values.due && !realDate(values.due)) errors.due = "Use a real date such as 2026-12-01.";
-  if (Object.keys(errors).length) return c.page(await page(values, errors));
+  if (Object.keys(errors).length) return page(values, errors);
 
   // The key covers the complete request: sending the same form again after a lost answer creates one task,
   // while any other input is a different request.
@@ -85,7 +91,7 @@ app.post("/request", async c => {
     ...(values.due ? { deadline: values.due } : {}),
     idempotencyKey: key,
   });
-  return c.page(await page(empty, {}, task.title));
+  return page(empty, {}, task.title);
 });
 
 export default app;

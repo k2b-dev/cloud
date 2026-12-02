@@ -1,11 +1,12 @@
-import { createRenderEffect, createRoot, createSignal, onCleanup, Show } from "solid-js";
+import { createRenderEffect, createRoot, createSignal, on, onCleanup, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
-import { useDrawer } from "./behavior/overlays";
+import { useDialog, useDrawer } from "./behavior/overlays";
 import { type GripOptions, useGrip } from "./behavior/resize";
 import { custom } from "./marks";
-import { ConfirmDialog, type ConfirmOptions } from "./overlays";
+import { ConfirmDialog, type ConfirmOptions, usePhone } from "./overlays";
 import { type ToastOptions, Toasts } from "./toast";
+import { writeWidthCookie } from "./width-cookie";
 
 // The parts of an attached Workspace that need @ui-sdk/core: the sidebar's drawer, the alert dialog of
 // `Dialog.confirm` and the toaster. `attachWorkspace` loads this module on their first use, so a page whose person
@@ -25,6 +26,7 @@ export type Live = {
   openDrawer: () => void;
   ask: (options: ConfirmOptions) => Promise<boolean>;
   show: (message: string, options: ToastOptions | undefined, id: string) => void;
+  dismiss: (id: string) => void;
   stop: () => void;
 };
 
@@ -40,8 +42,8 @@ const Parts = (props: {
   const toggle = props.toggle;
   const aside = props.aside;
   const [open, setOpen] = createSignal(false);
-  const drawer = useDrawer(() => ({ open: open(), onOpenChange: setOpen, side: "start" }));
-  if (toggle) onCleanup(drawer.bindTrigger(toggle));
+  const phone = usePhone();
+  const [sheet, setSheet] = createSignal(phone());
   props.drawer((next) => setOpen(next(open())));
 
   // The drawer holds the sidebar's one stable box while it is open (the column is hidden then) and gives it back when it
@@ -51,6 +53,20 @@ const Parts = (props: {
   const body = aside?.querySelector<HTMLElement>(":scope > .k2-ws-side-body") ?? undefined;
   let panel: HTMLElement | undefined;
   let refocus = false;
+  createRenderEffect(
+    on(
+      phone,
+      (next) => {
+        // Capture focus before changing presentation: removing the old popup first loses its active element.
+        if (open()) {
+          refocus = (panel?.contains(document.activeElement) ?? false) || document.activeElement === toggle;
+          setOpen(false);
+        }
+        setSheet(next);
+      },
+      { defer: true },
+    ),
+  );
   const fill = (popup: HTMLElement) => {
     panel = popup;
     if (!aside || !body) return;
@@ -66,7 +82,10 @@ const Parts = (props: {
       // the drawer closed because the window grew: the focus it held goes to the column's current entry
       if (!refocus) return;
       refocus = false;
-      requestAnimationFrame(() => aside.querySelector<HTMLElement>('[aria-current="page"], a[href], button:not([disabled])')?.focus());
+      requestAnimationFrame(() => {
+        if (toggle && toggle.getClientRects().length > 0) toggle.focus();
+        else aside.querySelector<HTMLElement>('[aria-current="page"], a[href], button:not([disabled])')?.focus();
+      });
     });
   };
 
@@ -74,7 +93,7 @@ const Parts = (props: {
   // gone then, so a focus inside the drawer goes to the column's current entry once the entries are back there.
   const sizes = new ResizeObserver(() => {
     if (!open() || !toggle || toggle.getClientRects().length > 0) return;
-    refocus = panel?.contains(document.activeElement) ?? false;
+    refocus = (panel?.contains(document.activeElement) ?? false) || document.activeElement === toggle;
     setOpen(false);
   });
   sizes.observe(element);
@@ -87,18 +106,36 @@ const Parts = (props: {
       setOpen(false);
   };
 
+  // Both presentations use the same trigger, focus handling and stable sidebar body. A phone uses the dialog's
+  // existing sheet driver (including swipe dismissal); a tablet keeps the drawer from the start edge.
+  const Navigation = (props: { sheet?: boolean }) => {
+    const overlay = props.sheet
+      ? useDialog(() => ({ open: open(), onOpenChange: setOpen, presentation: "sheet" }))
+      : useDrawer(() => ({ open: open(), onOpenChange: setOpen, side: "start" }));
+    if (toggle) onCleanup(overlay.bindTrigger(toggle));
+    return (
+      <overlay.Popup
+        ref={fill}
+        class={props.sheet ? "k2-drawer k2-dialog" : "k2-drawer"}
+        data-k2-part="Drawer"
+        aria-label={t().sidebar}
+        style={custom({ "--k2-drawer-w": element.style.getPropertyValue("--k2-ws-side") || undefined })}
+        backdrop={{ class: "k2-backdrop" }}
+        onClick={pick}
+      >
+        <Show when={props.sheet}>
+          <div class="k2-dialog-grip" aria-hidden="true" />
+        </Show>
+      </overlay.Popup>
+    );
+  };
+
   return (
     <>
       <Show when={aside}>
-        <drawer.Popup
-          ref={fill}
-          class="k2-drawer"
-          data-k2-part="Drawer"
-          aria-label={t().sidebar}
-          style={custom({ "--k2-drawer-w": element.style.getPropertyValue("--k2-ws-side") || undefined })}
-          backdrop={{ class: "k2-backdrop" }}
-          onClick={pick}
-        />
+        <Show when={sheet()} fallback={<Navigation />}>
+          <Navigation sheet />
+        </Show>
       </Show>
       {/* it answers on the live host; the workspace keeps the asking function the page finds (`attachWorkspace`) */}
       <ConfirmDialog host={() => props.host} />
@@ -114,7 +151,12 @@ const Parts = (props: {
  * measures beside the others. The same as the grips of an island (`Seam` in layout.tsx, the column grip in
  * content.tsx), read from the page instead of from props.
  */
-type GripPlace = Pick<GripOptions, "measure" | "observe"> & { value: () => number; write: (px: number) => void; direction: 1 | -1 };
+type GripPlace = Pick<GripOptions, "measure" | "observe"> & {
+  value: () => number;
+  write: (px: number) => void;
+  direction: 1 | -1;
+  retained?: HTMLElement;
+};
 
 const pixels = (value: string | null | undefined) => Number.parseFloat(value ?? "") || 0;
 /** How much `element` can give: its rendered width above its own minimum. */
@@ -137,6 +179,7 @@ const placeOf = (grip: HTMLElement): GripPlace | undefined => {
     if (!(col instanceof HTMLElement) || !head || !scroller) return undefined;
     return {
       value: () => pixels(col.style.width),
+      retained: col,
       write: (px) => {
         col.style.width = `${px}px`;
       },
@@ -171,6 +214,7 @@ const placeOf = (grip: HTMLElement): GripPlace | undefined => {
   if (!(moving instanceof HTMLElement)) return undefined;
   return {
     ...property(moving, "--k2-pane-w"),
+    retained: moving,
     direction: moving === after ? -1 : 1,
     measure: () => {
       const rendered = moving.getBoundingClientRect().width;
@@ -196,13 +240,24 @@ const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
       label: () => grip.getAttribute("aria-label") ?? "",
       value,
       onChange: (px) => {
-        setValue(px);
-        place.write(px);
+        const retained = place.retained;
+        const key = retained?.dataset.k2WidthKey;
+        const max = Number(retained?.dataset.k2WidthMax);
+        const next = key && Number.isFinite(max) ? Math.max(pixels(grip.getAttribute("aria-valuemin")), Math.min(max, px)) : px;
+        setValue(next);
+        place.write(next);
+        if (key) writeWidthCookie(key, Number(retained?.dataset.k2WidthIndex), next);
       },
       min: () => pixels(grip.getAttribute("aria-valuemin")),
       reset: () => pixels(grip.dataset.reset),
       direction: () => place.direction,
-      measure: place.measure,
+      measure: (element) => {
+        const measured = place.measure(element);
+        const max = Number(place.retained?.dataset.k2WidthMax);
+        return measured && place.retained?.dataset.k2WidthKey && Number.isFinite(max)
+          ? { ...measured, max: Math.min(measured.max, max) }
+          : measured;
+      },
       observe: place.observe,
     });
     handle.ref(grip);
@@ -218,9 +273,11 @@ const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
     attribute("data-dragging", () => handle["data-dragging"]);
     grip.addEventListener("pointerdown", handle.onPointerDown);
     grip.addEventListener("keydown", handle.onKeyDown);
+    grip.addEventListener("dblclick", handle.onDblClick);
     onCleanup(() => {
       grip.removeEventListener("pointerdown", handle.onPointerDown);
       grip.removeEventListener("keydown", handle.onKeyDown);
+      grip.removeEventListener("dblclick", handle.onDblClick);
     });
     return { press: handle.onPointerDown, key: handle.onKeyDown, stop: dispose };
   });
@@ -248,6 +305,11 @@ export const mountLive = (element: HTMLElement, host: HTMLElement): Live => {
     show: (message, options, id) => {
       const show: unknown = region ? Reflect.get(region, toasterKey) : undefined;
       if (typeof show === "function") Reflect.apply(show, undefined, [message, options, id]);
+    },
+    dismiss: (id) => {
+      const show: unknown = region ? Reflect.get(region, toasterKey) : undefined;
+      const dismiss: unknown = typeof show === "function" ? Reflect.get(show, "dismiss") : undefined;
+      if (typeof dismiss === "function") Reflect.apply(dismiss, undefined, [id]);
     },
     stop,
   };

@@ -18,6 +18,19 @@
   gap: 0.875rem;
 }
 
+/* A tile reads from top to bottom, on the tile's own text edge; widths never create another grid inside the board. */
+.k2b-ui .cloud-blocks[data-host="widget"] {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-inline: var(--k2-edge);
+}
+
+/* The blocks of a section in a tile stand on the edge the section already stands on. */
+.k2b-ui .cloud-blocks[data-host="widget"] .cloud-blocks__section {
+  --k2-edge: 0px;
+}
+
 .k2b-ui .cloud-blocks__cell[data-span="2"] {
   grid-column: span 2;
 }
@@ -222,6 +235,16 @@
   text-decoration: underline;
   text-decoration-color: var(--k2b-border-strong);
   text-underline-offset: 2px;
+}
+
+/* Where a link leaves Cloud: its host and an arrow after the label, quieter and not underlined. */
+.k2b-ui .cloud-blocks__link-host {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  margin-inline-start: 0.375rem;
+  color: var(--k2b-text-muted);
+  text-decoration: none;
 }
 
 .k2b-ui .cloud-blocks__value {
@@ -726,4 +749,11 @@
     width: auto;
     max-width: none;
   }
+}
+
+/* The v2 kinds in a result, an approval or a search preview: their own v2 scope, flush with the blocks around them,
+   which stand on the column edge of the host without an inset of their own. */
+.k2b-ui .cloud-blocks__v2 {
+  --k2-edge: 0px;
+  min-width: 0;
 }

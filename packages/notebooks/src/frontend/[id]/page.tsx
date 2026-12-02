@@ -6,7 +6,7 @@ import { ssr } from "../../config";
 import { katexStylesHref } from "../../lib/katex-assets";
 import { notebooksPageMessages } from "../messages";
 import { buildNoteUrl } from "../params";
-import BookSurface from "./_components/book/BookSurface";
+import BookPage from "./_components/book/BookPage";
 import BookGraphWorkspace from "./_components/graph/BookGraphWorkspace.island";
 import NotebookGraphWorkspace from "./_components/graph/NotebookGraphWorkspace.island";
 import { parseGraphViewState } from "./_components/graph/view-state";
@@ -57,7 +57,6 @@ export default ssr<AuthContext>(async (c) => {
               : `/app/notebooks/${data.notebook.id}?mode=book`,
             canWrite: data.canWrite,
             locked: !!data.selectedNote?.lockedAt,
-            navigationHidden: data.ctx.navigationHidden,
             current: "graph",
             graphBack: data.graphBack,
           }}
@@ -84,11 +83,17 @@ export default ssr<AuthContext>(async (c) => {
         c={c}
         fullPage
         fullWidth
+        ui="v2"
         title={data.notebook.name}
+        // on the phone the shell bar names the notebook (and opens its pages), so the head keeps room for the views
+        headTitle="page"
       >
+        <link rel="stylesheet" href={katexStylesHref} />
         <RememberNotebook notebookId={data.notebook.id} />
         <NoteComposeCommand notebookId={data.notebook.id} canWrite={data.canWrite} />
-        <BookSurface
+        {/* Like the workspace, Book follows live changes, and a revoked grant or an ended session reloads it. */}
+        <WorkspaceEventBridge notebookId={data.notebook.id} appUrl={data.appUrl} initialCursor={data.ctx.workspaceCursor} />
+        <BookPage
           userId={data.ctx.userId}
           notebookId={data.notebook.id}
           notebookName={data.notebook.name}
@@ -102,11 +107,12 @@ export default ssr<AuthContext>(async (c) => {
           canWrite={data.canWrite}
           locked={!!data.selectedNote?.lockedAt}
           historyIncomplete={data.selectedNote?.historyIncomplete ?? false}
-          appUrl={data.appUrl}
           cursor={data.ctx.workspaceCursor}
-          navigationHidden={data.ctx.navigationHidden}
           fullWidth={data.ctx.fullWidth}
           openComments={data.bookOpenComments}
+          authors={data.bookAuthors}
+          updatedAt={data.selectedNote?.updatedAt ?? null}
+          now={data.now}
         />
       </Layout>
     );
@@ -170,6 +176,7 @@ export default ssr<AuthContext>(async (c) => {
           ctx={ctx}
           noteId={selectedNote?.id ?? selectedNoteId}
           noteTitle={selectedNote?.title ?? ""}
+          noteIcon={selectedNote?.icon ?? null}
           noteCreatedAt={selectedNote?.createdAt}
           isLocked={!!selectedNote?.lockedAt}
           currentContentMd={selectedNote?.contentMd ?? null}
@@ -228,6 +235,7 @@ export default ssr<AuthContext>(async (c) => {
                     initialAnnotations,
                     initialHref: currentHref,
                     initialDetail: {
+                      initialActivity: selectedRouteState?.initialActivity ?? null,
                       noteAuthors: selectedRouteState?.noteAuthors ?? { createdBy: null, lastEditedBy: null },
                       noteId: selectedNote.id,
                       noteTitle: selectedNote.title,
@@ -244,8 +252,11 @@ export default ssr<AuthContext>(async (c) => {
                       backlinksTotal,
                       relations,
                       namedBlocks,
+                      look: { icon: selectedNote.icon ?? null, cover: selectedNote.cover ?? null },
                     },
                   },
+                  look: { icon: selectedNote.icon ?? null, cover: selectedNote.cover ?? null },
+                  images: panelAttachments.filter((attachment) => attachment.kind === "image"),
                   preview: {
                     text: selectedNote.contentMd ?? "",
                     annotations: initialAnnotations ?? null,
@@ -256,6 +267,7 @@ export default ssr<AuthContext>(async (c) => {
                   details: showDetailPanel
                     ? {
                         presentationMode: ctx.presentationMode,
+                        initialActivity: selectedRouteState?.initialActivity ?? null,
                         noteAuthors: selectedRouteState?.noteAuthors,
                         mode: readonlyMode ? "read" : "edit",
                         initiallyOpen: readonlyMode ? true : detailPanelOpen,
@@ -273,6 +285,7 @@ export default ssr<AuthContext>(async (c) => {
                         notebookId: notebook.id,
                         noteId: selectedNote.id,
                         noteTitle: selectedNote.title,
+                        noteIcon: selectedNote.icon,
                         contentMd: selectedNote.contentMd,
                         createdAt: selectedNote.createdAt,
                         updatedAt: selectedNote.updatedAt,

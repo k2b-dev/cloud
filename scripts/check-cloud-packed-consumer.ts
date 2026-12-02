@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { z } from "zod";
+import { installPackedConsumer, packedConsumerCommandError } from "./fixtures/packed-consumer-command";
 import { checkPackedRuntime } from "./fixtures/packed-consumer-infrastructure";
 import { packedSiblings, resolvePackedConsumerPins } from "./fixtures/packed-consumer-pins";
 import { packedTypesMatch } from "./fixtures/packed-consumer-surface";
@@ -88,7 +89,7 @@ const run = async (label: string, cmd: string[], cwd: string, env: Record<string
   const timer = setTimeout(() => child.kill(), 300_000);
   try {
     const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
-    if (code !== 0) throw new Error(`${label} failed (${code})\n${stdout}\n${stderr}`);
+    if (code !== 0) throw packedConsumerCommandError({ cmd, code, stdout, stderr, label });
     return stdout;
   } finally {
     clearTimeout(timer);
@@ -307,11 +308,13 @@ export default await app.start({ fetch: router.fetch, port: Number(process.env.P
 `,
   );
   await Bun.write(join(consumer, "bunfig.toml"), await releaseAgePolicy());
-  await run(
-    "Install in fresh external repository",
-    [process.execPath, "install", "--ignore-scripts", "--registry=https://registry.npmjs.org"],
-    consumer,
-  );
+  console.log("Install in fresh external repository");
+  await installPackedConsumer({
+    label: "Install in fresh external repository",
+    cmd: [process.execPath, "install", "--ignore-scripts", "--registry=https://registry.npmjs.org"],
+    cwd: consumer,
+    env: cleanEnv,
+  });
   for (const name of ["@k2b/cloud", ...packedSiblings]) {
     const installed = await realpath(join(consumer, "node_modules", name));
     const sibling = packedSiblings.find((candidate) => candidate === name);

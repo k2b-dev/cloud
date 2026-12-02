@@ -112,7 +112,15 @@ export default function NotebooksStart(props: {
           />
         </Pane>
       </Workspace>
-      <NewNotebookDialog templates={props.templates} source={creating()} onClose={close} />
+      <NewNotebookDialog
+        templates={props.templates}
+        source={creating()}
+        onClose={close}
+        onLeave={() => {
+          window.history.replaceState(window.history.state, "", startUrl(null));
+          pushed = false;
+        }}
+      />
     </>
   );
 }

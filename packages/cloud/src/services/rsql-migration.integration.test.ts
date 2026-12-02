@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { suiteFor, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../_internal/process-identity";
 import { sql } from "../runtime/clients";
+import { settleBackgroundIndexBuilds } from "./concurrent-index";
 import { connectRsql } from "./rsql";
 import { migrateCodeRsqlNamespaces, migrateRsqlSettings } from "./rsql-migration";
 import { decryptValue, encryptValue } from "./settings/crypto";
@@ -85,5 +86,31 @@ suiteFor("database", "valkey")("platform RSQL upgrade", () => {
     await sql`INSERT INTO settings.entries(key,value) VALUES('rsql.url',${await encryptValue("http://rsql:8080")}),
       ('rsql.api_token',${await encryptValue("fixture-token")}),('rsql.allowed_targets','unreadable-fixture')`;
     await expect(connection()).rejects.toMatchObject({ code: "rsql_unavailable" });
+  });
+  test("an installation with placements gets the prefix index built next to live writes, not in the migration", async () => {
+    const index = async () =>
+      (
+        await sql<{ valid: boolean | null }[]>`
+          SELECT (SELECT indisvalid FROM pg_catalog.pg_index WHERE indexrelid = to_regclass('rsql.namespaces_app_object_c')) AS valid`
+      )[0]!.valid;
+    // As an earlier version left it: placements, no prefix index.
+    await sql`CREATE SCHEMA rsql; CREATE TABLE rsql.namespaces (
+      app_id TEXT NOT NULL, object_id TEXT NOT NULL, namespace TEXT NOT NULL UNIQUE,
+      server_url TEXT NOT NULL, PRIMARY KEY(app_id,object_id));
+      INSERT INTO rsql.namespaces VALUES ('grids', 'base:1', 'ns_1', 'http://rsql:8080')`.simple();
+    await sql.begin(async (tx) => {
+      await migrateRsqlSettings(tx);
+      // The migration's own transaction never builds it: a build there would hold placement writers (ShareLock) for
+      // its whole length.
+      const [held] = await tx<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_catalog.pg_locks
+        WHERE pid = pg_backend_pid() AND relation = 'rsql.namespaces'::regclass AND mode = 'ShareLock'`;
+      expect(held!.n).toBe(0);
+    });
+    expect(await settleBackgroundIndexBuilds()).toBe(true);
+    expect(await index()).toBe(true);
+    // A new installation's empty table gets it at once.
+    await sql`DROP SCHEMA rsql CASCADE`.simple();
+    await sql.begin(migrateRsqlSettings);
+    expect(await index()).toBe(true);
   });
 });

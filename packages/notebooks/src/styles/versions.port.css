@@ -85,6 +85,27 @@
   font: var(--k2-t-meta);
   color: var(--k2-n500);
 }
+/* Later pages keep the port's 46 px row, 24 px face, time column and name line. */
+.nb-versions .nb-vr-loading {
+  pointer-events: none;
+}
+.nb-versions .nb-vface {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--k2-n100);
+}
+.nb-versions .nb-vbar {
+  display: block;
+  color: transparent;
+  background: linear-gradient(var(--k2-n100), var(--k2-n100)) left center / 100% 8px no-repeat;
+}
+.nb-versions .nb-vm > .nb-vbar {
+  width: 120px;
+  max-width: 100%;
+  height: 16px;
+}
 
 .nb-vdiff {
   display: flex;

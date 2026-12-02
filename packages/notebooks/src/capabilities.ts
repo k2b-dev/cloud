@@ -53,6 +53,8 @@ import {
   NoteTreeInputSchema,
   PageTemplateListDataSchema,
   PageTemplateListInputSchema,
+  RecentNotesDataSchema,
+  RecentNotesInputSchema,
   TagListDataSchema,
   TagListInputSchema,
   TagNotesDataSchema,
@@ -61,8 +63,10 @@ import {
 import { notebookCapabilityMessages } from "./capability-messages";
 import { notebooksCapabilityPresentation } from "./capability-presentation";
 import { NoteComposeInputSchema } from "./commands";
+import { noteSignClass } from "./lib/note-appearance";
 import { noteContentHash, summarizeNoteEditBlocks } from "./lib/note-edit";
 import { noteReaderView } from "./note-reader-view";
+import { RECENT_NOTES_LIMIT, recentNotesView } from "./recent-notes-view";
 import { NOTEBOOK_RESOURCE_TYPE, NOTEBOOKS_APP_ID, readableNotebookPrincipals } from "./service/access";
 import * as activity from "./service/activity";
 import { notebookActivityRow } from "./service/activity-timeline";
@@ -457,7 +461,7 @@ const runNoteSearch = async (input: UniversalSearchInput, context: CapabilityExe
     ref: { type: "notebooks.note", id: note.shortId },
     title: note.title,
     preview: cleanSearchSnippet(snippet) ?? compactSnippet(note.contentMd),
-    icon: "ti ti-file-text",
+    icon: noteSignClass(note.icon, "ti ti-file-text"),
     priority: 8,
     metadata: [
       { label: t.type, value: t.note },
@@ -466,6 +470,31 @@ const runNoteSearch = async (input: UniversalSearchInput, context: CapabilityExe
     links: [{ rel: "open", href: `/app/notebooks/${notebook.shortId}/notes/${note.shortId}` }],
   }));
   return ok({ data });
+};
+
+/** The person's last changed notes; the dashboard draws them as a tile in the size it offers. */
+const runRecentNotes = async (_input: z.infer<typeof RecentNotesInputSchema>, context: CapabilityExecutionContext) => {
+  const t = capabilityMessages(context);
+  const scope = scopedNotebookId(context, "read");
+  if (!scope.ok) return scope;
+  // Recent notes are a person's: an account acting under its own grants has none.
+  if (!context.user || context.accessSubject.type !== "user") return fail(err.forbidden(t.recentUserRequired));
+  const notes = await noteStore.recentForUser({
+    userId: context.user.id,
+    limit: RECENT_NOTES_LIMIT[context.widget?.size ?? "large"],
+  });
+  return ok({
+    data: notes.map((note) => ({
+      id: note.shortId,
+      title: note.title,
+      notebook: note.notebookName,
+      updatedAt: new Date(note.updatedAt).toISOString(),
+    })),
+    view: recentNotesView(notes, {
+      locale: context.locale,
+      timeZone: dates.normalizeTimeZone((await coreSettings.get<string>("app.timezone"))?.trim(), "Europe/Berlin"),
+    }),
+  });
 };
 
 const runNotebookList = async (input: z.infer<typeof NotebookListInputSchema>, context: CapabilityExecutionContext) => {
@@ -1306,6 +1335,15 @@ export const notebooksCapabilities = defineCapabilities({
         scopeTypes: ["notebook"],
       },
       run: runNoteSearch,
+    },
+    recent: {
+      title: "Recent notes",
+      description: "Your most recently changed notes, newest first, with their notebooks. At most 5.",
+      input: RecentNotesInputSchema,
+      data: RecentNotesDataSchema,
+      openWorld: false,
+      widget: { sizes: ["medium", "large"], defaultSize: "medium", suggest: true },
+      run: runRecentNotes,
     },
     "notebook.list": {
       title: "List notebooks",

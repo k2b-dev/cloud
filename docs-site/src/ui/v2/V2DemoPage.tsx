@@ -222,7 +222,7 @@ export const PhoneBar = (props: V2Screen["phone"]) => (
 
 /**
  * The rail of the Cloud shell beside the app (56 px), drawn as the mockup has it: the logo, the apps with the open one
- * marked, search and help at the foot. A picture of the shell, not part of v2, so assistive technology skips it.
+ * marked and search at the foot. A picture of the shell, not part of v2, so assistive technology skips it.
  */
 export const RailPicture = (props: NonNullable<V2Screen["rail"]>) => (
   <div class="ui-v2-rail" aria-hidden="true">
@@ -238,9 +238,6 @@ export const RailPicture = (props: NonNullable<V2Screen["rail"]>) => (
     <span class="ui-v2-rail__app">
       <i class="ti ti-search" />
     </span>
-    <span class="ui-v2-rail__app">
-      <i class="ti ti-help" />
-    </span>
   </div>
 );
 
@@ -251,7 +248,7 @@ export const RailPicture = (props: NonNullable<V2Screen["rail"]>) => (
 export const V2ScreenPage = (props: { name: V2ScreenName; search?: string }) => {
   const screen: V2Screen = v2Screens[props.name];
   return (
-    <div class="k2-ui ui-v2-screen" style={screen.app ? { "--k2-app": screen.app } : undefined}>
+    <div class="k2-ui ui-v2-screen" data-k2-host-navigation style={screen.app ? { "--k2-app": screen.app } : undefined}>
       <PhoneBar {...screen.phone} />
       <Show when={screen.rail}>{(rail) => <RailPicture {...rail()} />}</Show>
       {/* the demo data is German, so the library's own words are too; islands read it from <html lang> (see server.tsx) */}

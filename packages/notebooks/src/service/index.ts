@@ -233,6 +233,7 @@ export const notebooksService = {
     save: notes.save,
     isLocked: notes.isLocked,
     lock: notes.lock,
+    setAppearance: notes.setAppearance,
     getRoomAccessState: notes.getRoomAccessState,
     getYjsStateWithCursor: notes.getYjsStateWithCursor,
     deliverAtRestoreRevision: notes.deliverAtRestoreRevision,
@@ -242,6 +243,8 @@ export const notebooksService = {
       list: notes.listVersions,
       getSnapshot: notes.getVersionSnapshot,
       getWithContent: notes.getVersionWithContent,
+      /** The newest version from before a time, with its text: what "changed since yesterday" compares against. */
+      latestBefore: notes.getLatestVersionBefore,
       restore: notes.restoreFromSnapshot,
       restoreInPlace: notes.restoreInPlace,
       restoreAsCopy: notes.restoreAsCopy,

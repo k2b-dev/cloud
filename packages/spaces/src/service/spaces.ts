@@ -292,15 +292,14 @@ export const listAdmin = async (params: {
       s.ical_token,
       s.created_at,
       s.updated_at,
-      COUNT(sa.access_id)::int AS permission_count
+      -- Counted per row of the page, so the page walks idx_spaces_name_lower in order and stops at its limit.
+      (SELECT COUNT(*)::int FROM spaces.space_access sa WHERE sa.space_id = s.id) AS permission_count
     FROM spaces.spaces s
-    LEFT JOIN spaces.space_access sa ON sa.space_id = s.id
     WHERE (
       ${pattern}::text IS NULL
       OR LOWER(s.name) LIKE ${pattern}
     )
     AND ${inView}
-    GROUP BY s.id, s.name, s.description, s.color, s.ical_token, s.created_at, s.updated_at
     ORDER BY LOWER(s.name) ASC, s.created_at ASC
     LIMIT ${params.pagination.limit}
     OFFSET ${params.pagination.offset}
@@ -507,6 +506,26 @@ export const get = async (params: { id: string }): Promise<Space | null> => {
     WHERE id = ${params.id}
   `;
   return row ? mapToSpace(row) : null;
+};
+
+/** What deleting a Space takes away, counted per kind; open as in the sidebar (not finished, not in a done column). */
+export type SpaceDeletionScope = { open: number; done: number; tags: number; templates: number };
+
+/** Counts what deleting the Space takes away, in one statement: a count per kind, each on the Space's own rows. */
+export const getDeletionScope = async (params: { id: string }): Promise<SpaceDeletionScope> => {
+  const [row] = await sql<{ open: number; total: number; tags: number; templates: number }[]>`
+    SELECT
+      (
+        SELECT COUNT(*)::int FROM spaces.items i
+        JOIN spaces.columns c ON c.id = i.column_id
+        WHERE i.space_id = ${params.id} AND i.completed_at IS NULL AND c.is_done = false
+      ) AS open,
+      (SELECT COUNT(*)::int FROM spaces.items WHERE space_id = ${params.id}) AS total,
+      (SELECT COUNT(*)::int FROM spaces.tags WHERE space_id = ${params.id}) AS tags,
+      (SELECT COUNT(*)::int FROM spaces.item_templates WHERE space_id = ${params.id}) AS templates
+  `;
+  const counts = row ?? { open: 0, total: 0, tags: 0, templates: 0 };
+  return { open: counts.open, done: counts.total - counts.open, tags: counts.tags, templates: counts.templates };
 };
 
 /**

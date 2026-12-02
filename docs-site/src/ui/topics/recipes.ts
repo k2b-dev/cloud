@@ -2,6 +2,7 @@ import { createComponent, type JSX } from "solid-js";
 import * as actions from "../../../../packages/ui/skills/k2b-ui/recipes/actions";
 import * as content from "../../../../packages/ui/skills/k2b-ui/recipes/content";
 import * as conversations from "../../../../packages/ui/skills/k2b-ui/recipes/conversations";
+import * as detailSheet from "../../../../packages/ui/skills/k2b-ui/recipes/detail-sheet";
 import * as dialogs from "../../../../packages/ui/skills/k2b-ui/recipes/dialogs";
 import * as files from "../../../../packages/ui/skills/k2b-ui/recipes/files";
 import * as filteredTable from "../../../../packages/ui/skills/k2b-ui/recipes/filtered-table";
@@ -15,6 +16,7 @@ import * as overview from "../../../../packages/ui/skills/k2b-ui/recipes/overvie
 import * as publicPage from "../../../../packages/ui/skills/k2b-ui/recipes/public-page";
 import * as record from "../../../../packages/ui/skills/k2b-ui/recipes/record";
 import * as recordGroups from "../../../../packages/ui/skills/k2b-ui/recipes/record-groups";
+import * as rowBox from "../../../../packages/ui/skills/k2b-ui/recipes/row-box";
 import * as settings from "../../../../packages/ui/skills/k2b-ui/recipes/settings";
 import * as settingsPage from "../../../../packages/ui/skills/k2b-ui/recipes/settings-page";
 import * as start from "../../../../packages/ui/skills/k2b-ui/recipes/start";
@@ -53,6 +55,7 @@ export const recipes = {
   actions,
   content,
   conversations,
+  "detail-sheet": detailSheet,
   dialogs,
   files,
   "filtered-table": filteredTable,
@@ -66,6 +69,7 @@ export const recipes = {
   overview,
   record,
   "record-groups": recordGroups,
+  "row-box": rowBox,
   "settings-page": settingsPage,
   settings,
   start,

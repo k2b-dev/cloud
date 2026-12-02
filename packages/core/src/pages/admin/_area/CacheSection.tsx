@@ -1,8 +1,8 @@
 import { coreClient } from "@k2b/cloud/clients/core";
 import { i18n } from "@k2b/stdlib";
+import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Section, useToast } from "@k2b/ui/v2";
-import { createSignal } from "solid-js";
 import { adminToasts } from "./toasts";
 
 const messages = i18n.define({
@@ -37,19 +37,20 @@ export default function CacheSection(props: { area: "settings" | "announcements"
   const t = () => messages.resolve([locale()]).t;
   const n = () => adminToasts.resolve([locale()]).t;
   const toast = useToast();
-  const [busy, setBusy] = createSignal(false);
-  const clear = async () => {
-    setBusy(true);
-    try {
+  const busy = () => clearMutation.loading();
+  const clearMutation = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
       const client = coreClient.admin.core;
-      const response = props.area === "settings" ? await client.settings.cache.$delete({}) : await client.announcements.cache.$delete({});
-      toast(response.ok ? n().cacheCleared : n().cacheNotCleared, { status: response.ok ? "ok" : "bad" });
-    } catch {
-      toast(n().cacheNotCleared, { status: "bad" });
-    } finally {
-      setBusy(false);
-    }
-  };
+      const response =
+        props.area === "settings"
+          ? await client.settings.cache.$delete({}, { init: { signal: abortSignal } })
+          : await client.announcements.cache.$delete({}, { init: { signal: abortSignal } });
+      if (!response.ok) throw new Error(n().cacheNotCleared);
+      toast(n().cacheCleared, { status: "ok" });
+    },
+    onError: (_error, _context, run) => toast(n().cacheNotCleared, { status: "bad", retry: () => void run.retry() }),
+  });
+  const clear = async () => clearMutation.mutate();
   return (
     <Section
       icon="database-cog"

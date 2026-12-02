@@ -25,6 +25,7 @@ import { bindSettingValue, resolveBoundSetting, settingOwners, unwrapSettingValu
 import { decryptValue, encryptValue } from "./crypto";
 import { SETTINGS, SETTINGS_MAP, type SettingDef, validateSettingValue } from "./defaults";
 import { SettingUnreadableError } from "./errors";
+import { lockLegalDocuments, touchesLegalDocuments } from "./legal-lock";
 import { ENCRYPTED_SETTING_PREFIX, encodeSecretCache, readSecretCache } from "./secret-cache";
 
 export { SettingUnreadableError } from "./errors";
@@ -79,7 +80,8 @@ const resolveFallback = (def: SettingDef | undefined): unknown => {
  * Read a single setting key. Tries Redis first, then DB.
  * On DB hit, populates Redis with TTL. On miss, returns env-fallback or default.
  */
-export const readKey = async (key: string): Promise<unknown> => (await bulkRead([key])).get(key);
+export const readKey = async (key: string, cacheMissDb?: SqlClient): Promise<unknown> =>
+  (await bulkRead([key], { db: cacheMissDb })).get(key);
 
 export const readKeyState = async (key: string, db: SqlClient = sql): Promise<SettingRead> => {
   const state = (await readStates([key], db)).get(key);
@@ -88,7 +90,10 @@ export const readKeyState = async (key: string, db: SqlClient = sql): Promise<Se
 };
 
 /** One warm MGET; strict readers refuse unreadable stored values instead of using defaults. */
-export const bulkRead = async (keys: readonly string[], options: { strict?: boolean } = {}): Promise<Map<string, unknown>> => {
+export const bulkRead = async (
+  keys: readonly string[],
+  options: { strict?: boolean; db?: SqlClient } = {},
+): Promise<Map<string, unknown>> => {
   const result = new Map<string, unknown>();
   if (keys.length === 0) return result;
   // Missing startup is a programming error, never a cache outage or unreadable row.
@@ -97,7 +102,7 @@ export const bulkRead = async (keys: readonly string[], options: { strict?: bool
   // resolve it from an independently cached secret.
   const boundKeys = keys.filter((key) => settingOwners(key).length > 0);
   if (boundKeys.length) {
-    const bound = await readStates(boundKeys);
+    const bound = await readStates(boundKeys, options.db);
     const unreadable = [...bound].find(([, state]) => state.stored === "unreadable");
     if (options.strict && unreadable) throw new SettingUnreadableError(unreadable[0]);
     const other = await bulkRead(
@@ -147,17 +152,19 @@ export const bulkRead = async (keys: readonly string[], options: { strict?: bool
   );
   await Promise.all(
     missing.map(async (key) => {
-      if (!unreadableCacheKeys.has(key)) fills.set(key, await claimCacheFill(REDIS_KEY(key), observed.get(key) ?? null));
+      // A caller's transaction may see uncommitted rows. Never publish those into the shared cache.
+      if (!options.db && !unreadableCacheKeys.has(key)) fills.set(key, await claimCacheFill(REDIS_KEY(key), observed.get(key) ?? null));
     }),
   );
   if (missing.length > 0) {
-    const rows = await sql<StoredRow[]>`SELECT key, value FROM settings.entries WHERE key = ANY(${toPgTextArray(missing)}::text[])`;
+    const db = options.db ?? sql;
+    const rows = await db<StoredRow[]>`SELECT key, value FROM settings.entries WHERE key = ANY(${toPgTextArray(missing)}::text[])`;
     const byKey = new Map(rows.map((row) => [row.key, row]));
     await Promise.all(
       missing.map(async (key) => {
         const row = byKey.get(key);
         if (!row) {
-          await completeCacheFill(REDIS_KEY(key), fills.get(key) ?? null, MISSING_SETTING, REDIS_TTL_SEC);
+          if (!options.db) await completeCacheFill(REDIS_KEY(key), fills.get(key) ?? null, MISSING_SETTING, REDIS_TTL_SEC);
           return;
         }
         try {
@@ -167,7 +174,7 @@ export const bulkRead = async (keys: readonly string[], options: { strict?: bool
           if (!validated.ok) throw new SettingUnreadableError(key);
           result.set(key, validated.value);
           const cachedValue = def?.kind === "secret" ? await encodeSecretCache(key, validated.value) : JSON.stringify(validated.value);
-          await completeCacheFill(REDIS_KEY(key), fills.get(key) ?? null, cachedValue, REDIS_TTL_SEC);
+          if (!options.db) await completeCacheFill(REDIS_KEY(key), fills.get(key) ?? null, cachedValue, REDIS_TTL_SEC);
         } catch {
           if (options.strict) throw new SettingUnreadableError(key);
           /* Preserve legacy undecryptable-row fallback behavior. */
@@ -331,6 +338,7 @@ export const writeKey = async (key: string, value: unknown, db?: SqlClient, opti
   const storedValue =
     def.kind === "image" && typeof validated.value === "string" ? stripImageDataUrlMetadata(validated.value) : validated.value;
   const write = async (tx: SqlClient) => {
+    if (touchesLegalDocuments([key])) await lockLegalDocuments(tx);
     await lockSettingChanges(tx, key);
     await resetChangedSettings(tx, key, validated.value);
     const encrypted = await encryptValue(
@@ -384,6 +392,7 @@ export const writeKey = async (key: string, value: unknown, db?: SqlClient, opti
 export const deleteKey = async (key: string, db?: SqlClient): Promise<void> => {
   const def = SETTINGS_MAP.get(key);
   const remove = async (tx: SqlClient) => {
+    if (touchesLegalDocuments([key])) await lockLegalDocuments(tx);
     await lockSettingChanges(tx, key);
     await resetChangedSettings(tx, key, resolveFallback(def));
     await tx`DELETE FROM settings.entries WHERE key = ${key}`;

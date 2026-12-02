@@ -91,7 +91,8 @@ const mockup: Record<keyof typeof screens, Record<number, Record<string, [string
   // akte-einlieferungen.html
   deliveries: {
     1440: {
-      section: [".k2-sec", "250,101 1125x945"],
+      // the pane's last section draws no line under it (#4887), so it ends 1 px above the mockup's 945
+      section: [".k2-sec", "250,101 1125x944"],
       group: [".k2-group", "270,185 1085x254"],
       groupHead: [".k2-gh", "271,186 1083x56"],
       steps: [".k2-steps", "271,286 1083x72"],
@@ -103,7 +104,8 @@ const mockup: Record<keyof typeof screens, Record<number, Record<string, [string
     },
     390: {
       // mockup v17: the steps stand 12 px apart on the phone, so all below them moves 16 px down
-      section: [".k2-sec", "0,101 390x1421"],
+      // no line under the pane's last section (#4887): 1 px above the mockup's 1421
+      section: [".k2-sec", "0,101 390x1420"],
       group: [".k2-group", "16,205 358x382"],
       groupHead: [".k2-gh", "17,206 356x84"],
       steps: [".k2-steps", "17,354 356x148"],
@@ -188,6 +190,9 @@ describe("v2 demo screens keep the mockup", () => {
         test(`${name} at ${width} px, DPR ${scale}`, async () => {
           const page = await show(name, width, scale);
           try {
+            // This frame already supplies the Cloud phone bar; the Workspace must not add another trigger.
+            expect(await page.locator(".ui-v2-screen[data-k2-host-navigation]").count()).toBe(1);
+            if (width < 768) await page.locator(".k2-ws-toggle").waitFor({ state: "hidden" });
             const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
             expect(layout.problems).toEqual([]);
             const boxes = await page.evaluate((parts) => {
@@ -479,7 +484,8 @@ describe("v2 demo screens keep the mockup", () => {
           atEnd: Math.round(box.right - Number.parseFloat(getComputedStyle(bar).paddingRight) - search.right),
         };
       });
-      expect(found).toEqual({ path: 0, search: [36, 36], atEnd: 0 });
+      // Phone fields grow to 44 px high; the folded icon keeps its 36 px place in the head.
+      expect(found).toEqual({ path: 0, search: [36, 44], atEnd: 0 });
     } finally {
       await page.close();
     }

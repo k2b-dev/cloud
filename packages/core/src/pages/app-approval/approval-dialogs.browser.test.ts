@@ -86,8 +86,11 @@ const head = (dark: boolean) =>
 const overflow = async (page: Page) => {
   await settled(page);
   return page.evaluate(() => {
-    const body = document.querySelector<HTMLElement>('[data-k2-part="Dialog"] .k2-dialog-body')!;
-    return body.scrollHeight - body.clientHeight;
+    // a dialog's body must not need scrolling; a page of its own must not scroll sideways
+    const body = document.querySelector<HTMLElement>('[data-k2-part="Dialog"] .k2-dialog-body');
+    if (body) return body.scrollHeight - body.clientHeight;
+    const page = document.documentElement;
+    return page.scrollWidth - page.clientWidth;
   });
 };
 
@@ -209,11 +212,12 @@ describe("approval on a paired device in a browser", () => {
         return route.fulfill({ status: 204 });
       });
       try {
-        const dialog = page.locator('[data-k2-part="Dialog"]');
+        // the pairing is a page of its own: its task in the Empfang column
+        const dialog = page.locator(".core-visit");
         await dialog.getByText("482913").waitFor({ timeout: 12_000 });
         const code = await overflow(page);
         if (shots) await page.screenshot({ path: join(shots, `pair-code-${view.name}-${theme}.png`) });
-        // a stray press outside keeps the pairing open
+        // a stray press beside it changes nothing
         await page.mouse.click(2, 2);
         expect(await dialog.count()).toBe(1);
         await dialog.getByRole("button", { name: t.confirm }).click();
@@ -238,7 +242,7 @@ test("identity confirmation keeps normal login method selection", async () => {
     new Date("2026-10-23T12:00:00Z"),
   );
   try {
-    await page.locator('[data-k2-part="Dialog"]').waitFor();
+    await page.locator(".core-visit").waitFor();
     await page.clock.fastForward(5000);
     await page.getByRole("button", { name: t.reauthenticate, exact: true }).click();
     await page.waitForURL("**/auth/login?**");
@@ -248,6 +252,129 @@ test("identity confirmation keeps normal login method selection", async () => {
     expect(target.searchParams.get("reauthenticate")).toBe("1");
     expect(target.searchParams.get("pairDevice")).toBe("00000000-0000-4000-8000-000000000042");
   } finally {
+    await close();
+  }
+});
+
+test("a failed SSR device read waits for retry without showing an empty list", async () => {
+  let reads = 0;
+  const { page, close } = await open(views[0]!, false, "loadfail", (route, path) => {
+    if (path === "/manage/devices") {
+      reads += 1;
+      return route.fulfill({ status: 503, json: { code: "UNAVAILABLE" } });
+    }
+    return route.fulfill({ status: 404 });
+  });
+  try {
+    const failed = page.locator('[data-k2-part="Failed"]');
+    await failed.waitFor();
+    expect(reads).toBe(0);
+    await failed.getByRole("button").click();
+    await page.locator('[data-k2-part="Notice"][data-tone="bad"]').waitFor();
+    expect(reads).toBe(1);
+    expect(await page.getByText(t.empty, { exact: true }).count()).toBe(0);
+    expect(await page.locator('[data-k2-part="Empty"]').count()).toBe(0);
+  } finally {
+    await close();
+  }
+});
+
+test("an unread device section stays unread without a hydration request or failure", async () => {
+  let reads = 0;
+  const { page, close } = await open(views[0]!, false, "unread", (route) => {
+    reads += 1;
+    return route.fulfill({ status: 503, json: { code: "UNAVAILABLE" } });
+  });
+  try {
+    await settled(page);
+    expect(reads).toBe(0);
+    expect(await page.locator('[data-k2-part="Failed"], [data-k2-part="Empty"], [data-k2-part="Loading"]').count()).toBe(0);
+  } finally {
+    await close();
+  }
+});
+
+test("a failed device follow-up keeps its recovery actions, rows and retry strip mounted", async () => {
+  let reads = 0;
+  let release = async () => {};
+  let started = () => {};
+  const requested = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const { page, close } = await open(views[0]!, false, "more", (route, path) => {
+    if (path === "/manage/devices") {
+      reads += 1;
+      if (reads === 1) return route.fulfill({ status: 403, json: { code: "REAUTHENTICATE" } });
+      release = () => route.fulfill({ json: { items: [], nextCursor: null } });
+      started();
+      return;
+    }
+    return route.fulfill({ status: 404 });
+  });
+  try {
+    const row = page.locator('[data-k2-part="Row"]').first();
+    const retained = await row.elementHandle();
+    await page.getByRole("button", { name: t.more, exact: true }).click();
+    const strip = page.locator('[data-k2-part="Notice"][data-tone="bad"]').filter({ hasText: t.recent });
+    await strip.waitFor();
+    await strip.getByRole("button", { name: t.reauthenticate, exact: true }).waitFor();
+    expect(await page.getByRole("button", { name: t.tryAgain, exact: true }).count()).toBe(1);
+    const stripElement = await strip.elementHandle();
+    await settled(page);
+    const height = (await strip.boundingBox())!.height;
+    const retry = strip.getByRole("button", { name: t.tryAgain, exact: true });
+    await retry.focus();
+    await retry.press("Enter");
+    await requested;
+    await retry.press("Enter");
+    await settled(page);
+    expect(await retry.isEnabled()).toBe(true);
+    expect(await retry.evaluate((element) => element === document.activeElement)).toBe(true);
+    expect(reads).toBe(2);
+    expect((await strip.boundingBox())!.height).toBe(height);
+    expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
+    expect(await stripElement!.evaluate((element) => element.isConnected)).toBe(true);
+    await strip.getByRole("button", { name: t.reauthenticate, exact: true }).waitFor();
+    await release();
+    release = async () => {};
+    await strip.waitFor({ state: "detached" });
+    expect(reads).toBe(2);
+  } finally {
+    await release();
+    await close();
+  }
+});
+
+test("load more appends device placeholders after the retained devices", async () => {
+  let release = async () => {};
+  let started = () => {};
+  const requested = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const { page, close } = await open(views[0]!, false, "more", (route, path) => {
+    if (path === "/manage/devices") {
+      release = () => route.fulfill({ json: { items: [], nextCursor: null } });
+      started();
+      return;
+    }
+    return route.fulfill({ status: 404 });
+  });
+  try {
+    const row = page.locator('[data-k2-part="Row"]').first();
+    const retained = await row.elementHandle();
+    await page.getByRole("button", { name: t.more, exact: true }).click();
+    await requested;
+    await page.locator('[data-k2-part="Loading"]').waitFor();
+    expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
+    expect(
+      await page.evaluate(() => {
+        const row = document.querySelector('[data-k2-part="Row"]')!;
+        const loading = document.querySelector('[data-k2-part="Loading"]')!;
+        return !!(row.compareDocumentPosition(loading) & Node.DOCUMENT_POSITION_FOLLOWING);
+      }),
+    ).toBe(true);
+  } finally {
+    await release();
     await close();
   }
 });

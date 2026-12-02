@@ -26,6 +26,8 @@ export type PageListEntry = {
   createdAt: string;
   updatedAt: string;
   lockedAt: string | null;
+  /** The page's symbol (lib/note-appearance.ts), or none. */
+  icon?: string | null;
   /** The page it stands under in the tree (its public ID), or null at the top: its menu moves it from there. */
   parentId: string | null;
   /** Whether pages stand under it: its menu warns that deleting it deletes them too. */
@@ -90,6 +92,7 @@ export const listPages = async (params: {
       created_at: Date;
       updated_at: Date;
       locked_at: Date | null;
+      icon: string | null;
       parent_short_id: string | null;
       has_children: boolean;
       tags: string[];
@@ -97,12 +100,12 @@ export const listPages = async (params: {
     }[]
   >`
     WITH page AS MATERIALIZED (
-      SELECT n.id, n.short_id, n.parent_id, n.title, n.content_md, n.created_at, n.updated_at, n.locked_at
+      SELECT n.id, n.short_id, n.parent_id, n.title, n.content_md, n.created_at, n.updated_at, n.locked_at, n.icon
       FROM ${source} ${condition}
       ORDER BY ${order}
       LIMIT ${params.limit} OFFSET ${params.offset}
     )
-    SELECT n.short_id, n.title, n.content_md, n.created_at, n.updated_at, n.locked_at,
+    SELECT n.short_id, n.title, n.content_md, n.created_at, n.updated_at, n.locked_at, n.icon,
       parent.short_id AS parent_short_id,
       EXISTS(SELECT 1 FROM notebooks.notes child WHERE child.parent_id = n.id) AS has_children,
       ARRAY(SELECT nt.tag FROM notebooks.note_tags nt WHERE nt.note_id = n.id ORDER BY nt.tag) AS tags,
@@ -146,6 +149,7 @@ export const listPages = async (params: {
       createdAt: row.created_at.toISOString(),
       updatedAt: row.updated_at.toISOString(),
       lockedAt: row.locked_at?.toISOString() ?? null,
+      icon: row.icon,
       parentId: row.parent_short_id,
       hasChildren: row.has_children,
       editors: parseEditors(row.editors),

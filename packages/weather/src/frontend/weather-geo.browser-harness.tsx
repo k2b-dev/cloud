@@ -36,5 +36,6 @@ render(
       )}
     </LocaleProvider>
   ),
-  document.getElementById("app")!,
+  // the Cloud shell's `#root` when the test draws the shell around the screen, else the bare page's `#app`
+  (document.getElementById("root") ?? document.getElementById("app"))!,
 );

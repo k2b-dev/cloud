@@ -7,7 +7,7 @@ import VersionsWorkspace, { type NoteVersion } from "./VersionsWorkspace";
  * The break-ui samples beside the three sample versions (`normal`): worst-case names (`worst`), non-Latin text
  * (`intl`), no versions (`empty`) and 1,200 versions of which the first page of 20 (`huge`).
  */
-export type VersionSample = "normal" | "worst" | "intl" | "empty" | "huge";
+export type VersionSample = "normal" | "worst" | "intl" | "empty" | "huge" | "paged";
 
 declare global {
   interface Window {
@@ -42,6 +42,7 @@ const normal: NoteVersion[] = [
   { ...version(3), createdAt: "2026-10-09T10:00:00.000Z" },
 ];
 const samples: Record<VersionSample, { title: string; versions: NoteVersion[]; total: number }> = {
+  paged: { title: "Runbook", versions: normal, total: 25 },
   normal: { title: "Runbook", versions: normal, total: 3 },
   worst: {
     title: "Statikberechnungsnachweisprüfungsergebnisprotokollzusammenfassung_final_v12_wirklich_final",

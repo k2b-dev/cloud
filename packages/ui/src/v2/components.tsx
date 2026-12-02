@@ -43,10 +43,12 @@ import { useWorkspaceMessages } from "./workspace-messages";
 type NavEntryBase = {
   /** The words of the entry. */
   label: string;
+  /** A quiet second line under the label: wraps in full and describes the entry, also while its fold is closed. */
+  hint?: string;
   /**
    * The entry's whole name for a screen reader where its words alone do not say what it shows, such as "988 weitere
    * Tabellen" for an entry "988 weitere" at the end of a long group. It starts with the entry's words (the name holds
-   * what is seen) and takes the place of the words and the count as the entry's name.
+   * what is seen) and takes the place of the words and the count as the entry's name. The hint stays its description.
    */
   spokenLabel?: string;
   /** A count at the end, such as unread mails: a number in the page's language and in full (12.345, never cut to "9.999+"); words such as "99+" stay as given. */
@@ -65,7 +67,7 @@ type NavEntryBase = {
 /**
  * An entry of the sidebar: a place to go (`icon`, `href` or `onClick`), or, with `items`, entries tucked away under
  * one entry that folds open, such as "Mehr" with the archive, the bin and spam. A folding entry has a chevron in the
- * place of the symbol, starts open while one of its entries is the open one, and remembers nothing.
+ * place of the symbol and starts open for a current descendant. A manual close lasts until another entry becomes current.
  */
 export type NavItem = NavEntryBase &
   (
@@ -227,7 +229,7 @@ const countIn = (count: number | string, locale: string) => (typeof count === "n
 /** The level of an entry: a top entry 1, `nested` 2; the entries of a folding entry one further in. */
 const levelOf = (item: NavItem, within?: number) => within ?? (item.nested ? 2 : 1);
 
-const NavEnd = (props: { item: NavItem }) => {
+const NavEnd = (props: { item: NavItem; hintId?: string }) => {
   const t = useUiMessages();
   const locale = useLocale();
   const status = (): Status | undefined => (props.item.dot === "running" ? undefined : props.item.dot);
@@ -237,11 +239,19 @@ const NavEnd = (props: { item: NavItem }) => {
       {/* one place for the dot or the running mark, so an entry without either renders as it did before */}
       <Show when={props.item.dot}>
         <Show when={status()} fallback={<NavRunning label={t().running} />}>
-          {(dot) => <Dot status={dot()} />}
+          {(dot) => <Dot status={dot() === "ok" ? "new" : dot()} />}
         </Show>
       </Show>
       <Show when={props.item.count !== undefined}>
         <span class="k2-ni-count">{countIn(props.item.count ?? "", locale())}</span>
+      </Show>
+      <Show when={props.item.hint}>
+        {(hint) => (
+          /* Read once through aria-describedby, outside the entry's accessible name. */
+          <span class="k2-ni-hint" id={props.hintId} aria-hidden="true">
+            {hint()}
+          </span>
+        )}
       </Show>
     </>
   );
@@ -277,42 +287,64 @@ const NavWithMenu = (props: { item: NavItem; level: number; menu: readonly MenuE
   );
 };
 
-const NavLink = (props: { item: NavItem; level: number }) => (
-  <Dynamic
-    component={linkOr(props.item.href, "button")}
-    type={props.item.href !== undefined ? undefined : "button"}
-    href={props.item.href}
-    onNavigate={props.item.href !== undefined ? props.item.onNavigate : undefined}
-    onClick={() => props.item.onClick?.()}
-    ref={(element: HTMLElement) => props.item.drop?.bind(element)}
-    class="k2-ni"
-    data-k2-part="Nav.Item"
-    aria-label={props.item.spokenLabel}
-    aria-current={props.item.current ? "page" : undefined}
-    data-level={props.level > 1 ? String(props.level) : undefined}
-  >
-    <Show
-      when={props.item.face}
-      fallback={
-        <Show when={props.item.color} fallback={<Icon name={props.item.icon ?? "point"} />}>
-          {(color) => <Mark icon={props.item.icon ?? "point"} color={color()} />}
-        </Show>
-      }
+const NavLink = (props: { item: NavItem; level: number }) => {
+  // Plain entries need no SSR context; allocate the description id only when a hint first appears.
+  let hintId: string | undefined;
+  const describedBy = createMemo(() => {
+    if (!props.item.hint) return undefined;
+    hintId ??= `${createUniqueId()}-hint`;
+    return hintId;
+  });
+  return (
+    <Dynamic
+      component={linkOr(props.item.href, "button")}
+      type={props.item.href !== undefined ? undefined : "button"}
+      href={props.item.href}
+      onNavigate={props.item.href !== undefined ? props.item.onNavigate : undefined}
+      onClick={() => props.item.onClick?.()}
+      ref={(element: HTMLElement) => props.item.drop?.bind(element)}
+      class="k2-ni"
+      data-k2-part="Nav.Item"
+      aria-label={props.item.spokenLabel}
+      aria-describedby={describedBy()}
+      data-hint={props.item.hint ? "" : undefined}
+      aria-current={props.item.current ? "page" : undefined}
+      data-level={props.level > 1 ? String(props.level) : undefined}
     >
-      {(face) => face().render()}
-    </Show>
-    <NavEnd item={props.item} />
-  </Dynamic>
-);
+      <Show
+        when={props.item.face}
+        fallback={
+          <Show when={props.item.color} fallback={<Icon name={props.item.icon ?? "point"} />}>
+            {(color) => <Mark icon={props.item.icon ?? "point"} color={color()} />}
+          </Show>
+        }
+      >
+        {(face) => face().render()}
+      </Show>
+      <NavEnd item={props.item} hintId={describedBy()} />
+    </Dynamic>
+  );
+};
+
+// A stable path survives a rebuilt navigation model, including count updates, but changes for another current page.
+const currentNavPath = (items: readonly NavItem[]): string[] | undefined => {
+  for (const item of items) {
+    const key = item.href ?? item.label;
+    if (item.current) return [key];
+    const child = item.items && currentNavPath(item.items);
+    if (child) return [key, ...child];
+  }
+};
 
 /** A folding entry: a button that shows or hides its entries below it, one level further in. */
 const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: number }) => {
   const id = createUniqueId();
-  const holdsCurrent = () => props.items.some((item) => item.current);
+  const current = createMemo(() => JSON.stringify(currentNavPath(props.items)));
+  const holdsCurrent = () => current() !== undefined;
   const [open, setOpen] = createSignal(untrack(holdsCurrent));
-  // an entry inside that becomes the open one shows itself
+  // Only navigation reopens a manually closed fold; fresh objects for the same page do not.
   createComputed(() => {
-    if (holdsCurrent()) setOpen(true);
+    if (current() !== undefined) setOpen(true);
   });
   return (
     <>
@@ -323,6 +355,8 @@ const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: numbe
         data-k2-part="Nav.Item"
         data-fold=""
         aria-label={props.item.spokenLabel}
+        aria-describedby={props.item.hint ? `${id}-hint` : undefined}
+        data-hint={props.item.hint ? "" : undefined}
         aria-expanded={open() ? "true" : "false"}
         aria-controls={id}
         data-holds-current={holdsCurrent() ? "" : undefined}
@@ -330,7 +364,7 @@ const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: numbe
         onClick={() => setOpen(!open())}
       >
         <Icon name={open() ? "chevron-down" : "chevron-right"} />
-        <NavEnd item={props.item} />
+        <NavEnd item={props.item} hintId={`${id}-hint`} />
       </button>
       {/* always there and hidden while closed: `attachWorkspace` folds the server's Nav */}
       <div class="k2-nav-fold" id={id} role="group" aria-labelledby={`${id}-fold`} hidden={!open()}>
@@ -440,6 +474,10 @@ export type Tab = {
   icon?: string;
   /** A quiet count after the name: a number in the page's language and in full (12.345, never cut to "9.999+"); words such as "99+" stay as given. */
   count?: number | string;
+  /** A quiet decorative Tabler icon after the name and count, also under More. */
+  endIcon?: string;
+  /** Extra words for assistive technology when `endIcon` carries meaning; appended to the tab's name. */
+  iconLabel?: string;
   /** The tab leads to this page … */
   href?: string;
   /** … opens it in place on a plain click, while the link still opens in a new tab (see `OnNavigate`) … */
@@ -473,6 +511,16 @@ const TabFace = (props: { tab: Tab }) => {
       <Show when={props.tab.count !== undefined}>
         <span class="k2-tab-count">{countIn(props.tab.count ?? "", locale())}</span>
       </Show>
+      <Show when={props.tab.endIcon}>
+        {(name) => (
+          <>
+            <Show when={props.tab.iconLabel}>{(label) => <span class="k2-hidden-text">{`, ${label()}`}</span>}</Show>
+            <span data-end="">
+              <Icon name={name()} />
+            </span>
+          </>
+        )}
+      </Show>
     </>
   );
 };
@@ -483,6 +531,8 @@ const asEntry = (tab: Tab, locale: string): MenuEntry => ({
   icon: tab.icon,
   meta: tab.count === undefined ? undefined : countIn(tab.count, locale),
   href: tab.href,
+  endIcon: tab.endIcon,
+  iconLabel: tab.iconLabel,
   onNavigate: tab.href !== undefined ? tab.onNavigate : undefined,
   onClick: tab.onClick,
   checked: tab.current ? true : undefined,
@@ -822,6 +872,9 @@ export const Path = (props: PathProps) => {
 
 /** A key figure: words before and after, the value itself in 600 (leave it out for words alone, such as "12 offen"). */
 export type StatusFact = {
+  /** The number's target; omit for state words or a target already on this page. */
+  href?: string;
+  onNavigate?: OnNavigate;
   /** Words before the value, such as "Summe". */
   before?: string;
   /** The value itself, in 600. */
@@ -831,6 +884,9 @@ export type StatusFact = {
 };
 
 export type StatusRowProps = {
+  /** The lead's target. A lead with a status stays a state and ignores this link. */
+  href?: string;
+  onNavigate?: OnNavigate;
   /**
    * The one main statement, such as "7 unread". Where it does not fit before the filters it is cut with "…", so it
    * never runs under them; with two filters that fold to their symbols, about a word stays down to a row of 320 px.
@@ -947,7 +1003,12 @@ export const StatusRow = (props: StatusRowProps) => {
               </Show>
               {/* where the lead is cut with "…", its whole statement stays as a hint on hover */}
               <span class="k2-status-lead" title={props.lead}>
-                {props.lead}
+                <Show when={props.href !== undefined && !props.status} fallback={props.lead}>
+                  <Dynamic component={linkOr(props.href, "span")} class="k2-number-link" href={props.href} onNavigate={props.onNavigate}>
+                    <span class="k2-number-link-value">{props.lead}</span>
+                    <span aria-hidden="true">›</span>
+                  </Dynamic>
+                </Show>
               </span>
               {/* the place of the loading mark is there while the row can refresh, so the mark moves nothing */}
               <Show when={props.loading !== undefined}>
@@ -965,11 +1026,50 @@ export const StatusRow = (props: StatusRowProps) => {
                 <span class="k2-status-facts">
                   <For each={props.facts}>
                     {(fact) => (
-                      <span class="k2-fact">
+                      <span
+                        class="k2-fact"
+                        ref={(element) => {
+                          onMount(() => {
+                            if (fact.href === undefined) return;
+                            const parent = element.parentElement!;
+                            let frame = 0;
+                            const measure = () => {
+                              frame = 0;
+                              const box = element.getBoundingClientRect();
+                              const limit = parent.getBoundingClientRect();
+                              element.inert = box.top >= limit.bottom - 1;
+                            };
+                            const later = () => {
+                              frame ||= requestAnimationFrame(measure);
+                            };
+                            const sizes = new ResizeObserver(later);
+                            sizes.observe(parent);
+                            sizes.observe(element);
+                            measure();
+                            onCleanup(() => {
+                              cancelAnimationFrame(frame);
+                              sizes.disconnect();
+                            });
+                          });
+                        }}
+                      >
                         {fact.before ?? ""}
                         {fact.before && fact.value !== undefined ? " " : ""}
                         <Show when={fact.value !== undefined}>
-                          <b>{fact.value}</b>
+                          <b>
+                            <Show when={fact.href !== undefined} fallback={fact.value}>
+                              <Dynamic
+                                component={linkOr(fact.href, "span")}
+                                class="k2-number-link"
+                                href={fact.href}
+                                onNavigate={fact.onNavigate}
+                                aria-label={[fact.before, fact.value, fact.after].filter((word) => word !== undefined).join(" ")}
+                              >
+                                <span class="k2-number-link-value">{fact.value}</span>
+                                <span aria-hidden="true">›</span>
+                              </Dynamic>
+                            </Show>
+                          </b>
                         </Show>
                         {fact.after ? ` ${fact.after}` : ""}
                       </span>
@@ -1070,37 +1170,51 @@ export type NoticeProps = NoticeBase &
 const toneIcon = { note: "note", ai: "sparkles", bad: "alert-circle", warn: "alert-triangle" } as const;
 
 /** A band with a sign, a sentence and its consequence, and at most two deeds. The tint is its edge. */
-export const Notice = (props: NoticeProps) => (
-  <div
-    class="k2-notice"
-    data-k2-part="Notice"
-    data-tone={props.tone}
-    data-title={props.title ? "" : undefined}
-    data-inset={props.inset ? "" : undefined}
-    data-bare={props.icon === false ? "" : undefined}
-    role={props.tone === "bad" ? "alert" : "note"}
-  >
-    <Show when={props.icon !== false}>
-      <Icon name={props.icon || toneIcon[props.tone]} />
-    </Show>
-    <Show when={props.title}>
-      <span class="k2-notice-title">
-        {props.title}
-        <Show when={props.meta}>
-          {" "}
-          <span class="k2-notice-meta">· {props.meta}</span>
-        </Show>
-      </span>
-    </Show>
-    <span class="k2-notice-text">{props.children}</span>
-    <Show when={props.actions?.length || props.primary}>
-      <span class="k2-notice-end">
-        <For each={props.actions}>{(action) => <ActionButton action={action} variant="text" />}</For>
-        <Show when={props.primary}>{(primary) => <ActionButton action={primary()} variant="secondary" />}</Show>
-      </span>
-    </Show>
-  </div>
-);
+export const Notice = (props: NoticeProps) => {
+  // Read the caller's getter in one owning computation; a child must not re-read cleared failure state during disposal.
+  const actions = createMemo(() => props.actions ?? []);
+  return (
+    <div
+      class="k2-notice"
+      data-k2-part="Notice"
+      data-tone={props.tone}
+      data-title={props.title ? "" : undefined}
+      data-inset={props.inset ? "" : undefined}
+      data-bare={props.icon === false ? "" : undefined}
+      role={props.tone === "bad" ? "alert" : "note"}
+    >
+      <Show when={props.icon !== false}>
+        <Icon name={props.icon || toneIcon[props.tone]} />
+      </Show>
+      <Show when={props.title}>
+        <span class="k2-notice-title">
+          {props.title}
+          <Show when={props.meta}>
+            {" "}
+            <span class="k2-notice-meta">· {props.meta}</span>
+          </Show>
+        </span>
+      </Show>
+      <span class="k2-notice-text">{props.children}</span>
+      <Show when={actions().length || props.primary}>
+        <span class="k2-notice-end">
+          {/* A deed keeps its words while busy: key those, so rebuilt action data keeps focus and a reorder cannot give it to another deed. */}
+          <For each={actions().map((action) => action.label)}>
+            {(_, index) => {
+              // A shrinking list keeps this deed's last value until For disposes it, never another read of the caller.
+              const action = createMemo<Action>(
+                (previous) => actions()[index()] ?? previous,
+                untrack(() => actions()[index()]!),
+              );
+              return <ActionButton action={action()} variant="text" />;
+            }}
+          </For>
+          <Show when={props.primary}>{(primary) => <ActionButton action={primary()} variant="secondary" />}</Show>
+        </span>
+      </Show>
+    </div>
+  );
+};
 
 // ── Digest ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -1258,11 +1372,17 @@ export type Step = {
   label: string;
   /** A quiet line under the step, such as a date or "10 von 18". */
   meta?: string;
-  /** Done (grey with a tick), the one running now (a blue ring), or still to come (empty). */
-  state: "done" | "now" | "next";
-};
+} & (
+  | { state: "done" | "now" | "next"; reason?: never }
+  | {
+      /** Late or overdue: an amber warning instead of a completion tick. */
+      state: "late";
+      /** Why it is late, in words, such as "14 days overdue". Visible and read by assistive technology. */
+      reason: string;
+    }
+);
 
-/** A way of a few steps: done ones grey with a tick, the running one a blue ring, the coming ones empty. */
+/** A way of a few steps: done grey, running blue, next empty, and late amber with its reason in words. */
 export type StepsProps = {
   /** The steps in their order. */
   items: readonly Step[];
@@ -1285,11 +1405,15 @@ export const Steps = (props: StepsProps) => (
             <Show when={step.state === "done"}>
               <Icon name="check" />
             </Show>
+            <Show when={step.state === "late"}>
+              <Icon name="exclamation-mark" />
+            </Show>
           </span>
           <span class="k2-step-label">{step.label}</span>
           <Show when={step.meta}>
             <span class="k2-t-meta">{step.meta}</span>
           </Show>
+          <Show when={step.state === "late" ? step.reason : undefined}>{(reason) => <span class="k2-t-meta">{reason()}</span>}</Show>
         </li>
       )}
     </For>
@@ -1341,16 +1465,14 @@ export type RecordHeadProps = {
    */
   tabs?: JSX.Element;
   /**
-   * On the phone a long name takes a second line before it is cut with "…", as a column's `wrap` lets its text take
-   * more lines: the head grows from 57 to 73 px, so a rename from one line to two moves the content below by 16 px.
-   * For a head whose name is the page's whole identity, such as a place's visitor page. Without it the phone head
-   * keeps one line. From 768 px the name keeps one line either way.
+   * Show the full name at every width, wrapping between words and breaking a token only when it cannot fit.
+   * The head grows with the name before hydration. Renaming to a longer name can move the content below.
    */
   wrap?: boolean;
   /**
    * A quiet line under the name, such as a run's "Job · Notizbücher · notebooks:reindex": the name and its line stand
    * in the head's 56 px, the mark or avatar before both. On the phone the line gives way to the name, as identifiers
-   * do, so it says nothing that is not also in the record. A name with a line keeps one line (`wrap` does not apply).
+   * do, so it says nothing that is not also in the record. With `wrap`, the name stays complete above the quiet line.
    */
   meta?: string;
   /**
@@ -1453,7 +1575,7 @@ const RecordLine = (props: RecordHeadProps) => (
       }
     >
       {(meta) => (
-        <div class="k2-record-name" data-meta="">
+        <div class="k2-record-name" data-meta="" data-wrap={props.wrap ? "" : undefined}>
           <h1 class="k2-record-title" data-k2-part="RecordHead">
             {props.name}
           </h1>
@@ -1483,3 +1605,29 @@ const RecordLine = (props: RecordHeadProps) => (
     </For>
   </>
 );
+
+// ── CodeFigure ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+export type CodeFigureProps = {
+  /** The code, such as "482913": it shows in groups (of three by default). */
+  value: string;
+  /** What the code is for assistive technology, such as "Vergleichscode"; it is read with the code itself. */
+  label: string;
+  /** Signs per group; 3 by default. */
+  group?: number;
+};
+
+/**
+ * A code a person compares with another screen or types elsewhere, such as the code a sign-in by app shows on both
+ * devices: large, monospaced, in groups, so two codes read the same at a glance. Not for secrets.
+ */
+export const CodeFigure = (props: CodeFigureProps) => {
+  const groups = () => props.value.match(new RegExp(`.{1,${Math.max(1, props.group ?? 3)}}`, "g")) ?? [props.value];
+  return (
+    <p class="k2-code-figure" data-k2-part="CodeFigure">
+      {/* read sign by sign, with what the code is for; the groups are for the eye */}
+      <span class="k2-hidden-text">{`${props.label}: ${props.value.split("").join(" ")}`}</span>
+      <For each={groups()}>{(group) => <span aria-hidden="true">{group}</span>}</For>
+    </p>
+  );
+};

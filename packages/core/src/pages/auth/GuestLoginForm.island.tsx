@@ -2,14 +2,22 @@ import { apiClient } from "@k2b/cloud/clients/core";
 import { accountCategory } from "@k2b/cloud/contracts";
 import { cookies } from "@k2b/stdlib/browser";
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Button, ButtonLink, NoticeCard, TextInput, useLocale } from "@k2b/ui";
-import { createSignal, onMount, Show } from "solid-js";
+import { useLocale } from "@k2b/ui";
+import { Button, Field, Input } from "@k2b/ui/v2";
+import { createSignal, createUniqueId, onMount, Show } from "solid-js";
 import { LOGIN_EMAIL_SIGN_IN_COOKIE } from "../app-approval/availability";
 import { signInAgainHref } from "../sign-out-others";
+import { VisitAction, VisitEmphasis, VisitFields, VisitGap, VisitQuiet } from "../visitor.port";
 import { afterSignInHref, confirmationRequestOptions } from "./login-redirect";
 import { authMessages } from "./messages";
+import { type SignInFrame, SignInTask } from "./SignInTask.port";
 
+/**
+ * Sign-in with an email link: the address, then "Schau in dein Postfach" with the code from the email; a link from the
+ * email (`token`) is checked at once.
+ */
 export default function GuestLoginForm(props: {
+  frame: SignInFrame;
   redirectTo?: string;
   token?: string;
   allowSelfRegistration: boolean;
@@ -68,78 +76,101 @@ export default function GuestLoginForm(props: {
     if (props.token) tokenMutation.mutate({});
   });
 
-  const error = () => (showTokenInput() ? tokenMutation.error() : emailMutation.error());
   const loading = () => emailMutation.loading() || tokenMutation.loading();
 
+  // the forms stand apart and hidden; their fields and buttons name them, so no form box stands in the column
+  const codeFormId = createUniqueId();
+  const emailFormId = createUniqueId();
+  // the address that was sent to, said in the heading's sentence; a link from the email has none
+  const sentTo = () => (props.token ? undefined : email().trim());
   return (
     <Show
       when={!showTokenInput()}
       fallback={
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            tokenMutation.mutate({});
-          }}
-          class="flex flex-col gap-4"
+        <SignInTask
+          frame={props.frame}
+          title={sentTo() ? t().checkInbox : undefined}
+          lede={sentTo() ? <VisitEmphasis text={t().linkSentLede({ address: sentTo()! })} part={sentTo()!} /> : undefined}
+          alone
         >
-          <NoticeCard tone="success">{t().checkEmail}</NoticeCard>
-
-          <TextInput
-            label={t().loginCode}
-            description={t().loginCodeDescription}
-            placeholder={t().loginCode}
-            icon="ti ti-key"
-            value={tokenInput}
-            onValueChange={setTokenInput}
-            autocomplete="one-time-code"
+          <form
+            id={codeFormId}
+            hidden
+            onSubmit={(e) => {
+              e.preventDefault();
+              tokenMutation.mutate({});
+            }}
           />
-
-          {error() && (
-            <NoticeCard tone="danger">
-              <span>{error()?.message}</span>
-              <ButtonLink href={signInAgainHref(props.redirectTo)} navigation="document" variant="text">
-                {t().backToSignIn}
-              </ButtonLink>
-            </NoticeCard>
-          )}
-
-          <Button type="submit" class="w-full justify-center py-2" loading={loading()} loadingLabel={t().verifying}>
-            {t().verify}
-          </Button>
-        </form>
+          <VisitGap>
+            <Field label={t().codeFromEmail} hint={t().noMailHint} error={tokenMutation.error()?.message}>
+              <Input
+                form={codeFormId}
+                icon="key"
+                value={tokenInput()}
+                onInput={setTokenInput}
+                placeholder={t().loginCode}
+                autocomplete="one-time-code"
+                spellcheck={false}
+                autocapitalize="off"
+                autofocus={!props.token}
+              />
+            </Field>
+          </VisitGap>
+          <VisitAction>
+            <Button variant="primary" type="submit" form={codeFormId} busy={loading()}>
+              {t().verify}
+            </Button>
+          </VisitAction>
+          <VisitQuiet
+            href={signInAgainHref(props.redirectTo)}
+            back
+            onClick={(event) => {
+              if (props.token) return;
+              event.preventDefault();
+              setShowTokenInput(false);
+            }}
+          >
+            {t().otherAddress}
+          </VisitQuiet>
+        </SignInTask>
       }
     >
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          emailMutation.mutate({});
-        }}
-        class="flex flex-col gap-4"
-      >
-        <TextInput
-          label={t().emailOrUsername}
-          description={props.allowSelfRegistration ? t().selfRegistrationEmailDescription : t().existingEmailDescription}
-          placeholder={t().emailOrUsernamePlaceholder}
-          type="text"
-          icon="ti ti-mail"
-          value={email}
-          onValueChange={setEmail}
-          autocomplete={props.forget ? "off" : "username"}
+      <SignInTask frame={props.frame}>
+        <form
+          id={emailFormId}
+          hidden
+          onSubmit={(e) => {
+            e.preventDefault();
+            emailMutation.mutate({});
+          }}
         />
-
-        {error() && (
-          <NoticeCard tone="danger">
-            <span>{error()?.message}</span>
-          </NoticeCard>
-        )}
-
-        <Button type="submit" size="lg" class="w-full justify-center" loading={loading()} loadingLabel={t().sendingLoginLink}>
-          <i class="ti ti-send" />
-          {t().sendLoginLink}
-        </Button>
-
-        <p class="text-sm text-dimmed">{props.allowSelfRegistration ? t().selfRegistrationHint : t().existingAccountHint}</p>
-      </form>
+        <VisitGap>
+          <VisitFields>
+            <Field
+              label={t().emailOrUsername}
+              hint={props.allowSelfRegistration ? t().selfRegistrationHint : t().existingAccountHint}
+              error={emailMutation.error()?.message}
+            >
+              <Input
+                form={emailFormId}
+                icon="mail"
+                value={email()}
+                onInput={setEmail}
+                placeholder={t().emailOrUsernamePlaceholder}
+                autocomplete={props.forget ? "off" : "username"}
+                autocapitalize="off"
+                spellcheck={false}
+                autofocus
+              />
+            </Field>
+          </VisitFields>
+        </VisitGap>
+        <VisitAction>
+          <Button variant="primary" type="submit" form={emailFormId} icon="send" busy={loading()}>
+            {t().sendLoginLink}
+          </Button>
+        </VisitAction>
+      </SignInTask>
     </Show>
   );
 }

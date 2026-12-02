@@ -36,6 +36,8 @@ export type DialogParts = {
   Title: SlotComponent;
   Description: SlotComponent;
   Close: SlotComponent;
+  /** Binds a trigger already rendered by the server, without a wrapper. */
+  bindTrigger: (element: HTMLElement) => () => void;
 };
 
 /**
@@ -119,7 +121,7 @@ const holdSheetBottom = (element: HTMLElement) => {
  * host. A tap scrolls nothing, so the scroll its press starts (a calendar's step that scrolls its day into view) is a
  * script's and is put back. Only touch moves the host: a wheel or the keys on a touch screen are put back too.
  */
-const holdSheetOpen = (element: HTMLElement) => {
+export const holdSheetOpen = (element: HTMLElement) => {
   const doc = element.ownerDocument;
   const view = doc.defaultView;
   if (!view) return;
@@ -211,13 +213,11 @@ export function useDialog(options: () => DialogOptions = () => ({})): DialogPart
     Title: slotComponent(handle, "title", "h2"),
     Description: slotComponent(handle, "description", "p"),
     Close: slotComponent(handle, "close", "button"),
+    bindTrigger: (element) => bindSlot(handle, "trigger", {}, element),
   };
 }
 
-export type DrawerParts = Omit<DialogParts, "Description"> & {
-  /** Makes a button someone else rendered (the server's) the trigger, without a wrapper; returns the unbinding. */
-  bindTrigger: (element: HTMLElement) => () => void;
-};
+export type DrawerParts = Omit<DialogParts, "Description">;
 
 /**
  * A modal panel from an edge of the window: focus moves in and stays in, Escape, a press beside it and a swipe back
@@ -323,7 +323,7 @@ export function usePopover(
   };
 }
 
-export type QuestionParts<Payload> = Omit<DialogParts, "Trigger"> & {
+export type QuestionParts<Payload> = Omit<DialogParts, "Trigger" | "bindTrigger"> & {
   /** What is asked now; read it while the dialog shows (it renders only while open). */
   payload: () => Payload | undefined;
 };

@@ -27,7 +27,8 @@ Applications and Code now use one installation-wide RSQL connection:
 Application database connection**. The same fields are also available under
 **Code → Limits**, or with `cld admin settings set`. For the token, use
 `--from <file|->`; never put credentials in command arguments. No Cloud
-environment variable is introduced. The image and platform client use RSQL 1.2.0.
+environment variable is introduced. The image and platform client use RSQL 1.2.1.
+Upgrade the RSQL server to 1.2.1 for safe concurrent namespace copies, imports and deletions.
 
 Upgrade all Core replicas and the platform together before deploying apps that
 consume the [application database API](/en/docs/platform/application-databases).

@@ -9,13 +9,32 @@ import { assertBlockData, assertNoDroppedBlockKeys } from "./data";
 import { checkExplorer } from "./explorer";
 import { checkFormFields } from "./forms";
 import { withoutForeignReferenceTitles } from "./references";
-import { BLOCK_LIMITS, type Block, BlockPathSchema, BlockReferenceSchema, BlockSchema } from "./schema";
+import {
+  BLOCK_LIMITS,
+  type Block,
+  BlockPathSchema,
+  BlockReferenceSchema,
+  BlockSchema,
+  blockDataColor,
+  blockIcon,
+  blockLabel,
+  blockShort,
+  WIDGET_BLOCK_KINDS,
+} from "./schema";
 
-export type BlockHost = "page" | "result" | "review" | "preview";
+export type BlockHost = "page" | "result" | "review" | "preview" | "widget";
+/** Tile budgets: one 172 px board row holds three content rows; two rows and their gap hold eight. */
+export const WIDGET_BLOCK_LIMITS = {
+  small: { nodes: 6, rows: 3, columns: 2, formFields: 2 },
+  medium: { nodes: 8, rows: 3, columns: 4, formFields: 3 },
+  large: { nodes: 16, rows: 8, columns: 6, formFields: 6 },
+} as const;
 export type BlockContext = {
   appId: string;
   appPrefixes: readonly string[];
   codeId?: string;
+  /** Required when validating a dashboard tile. */
+  widgetSize?: keyof typeof WIDGET_BLOCK_LIMITS;
   /** Complete result or review when checking its envelope budget. */
   envelope?: unknown;
 };
@@ -42,7 +61,7 @@ export function validateBlockLink(href: string, host: BlockHost, ctx: BlockConte
     codeOwnPath(ctx.codeId ?? ctx.appId, href);
     return;
   }
-  if (host === "result" && href.startsWith("https://")) {
+  if ((host === "result" || host === "widget") && href.startsWith("https://")) {
     if (/[\\\u0000-\u0020\u007f]/.test(href)) throw new Error("blocks_foreign_path");
     const url = new URL(href);
     if (url.protocol !== "https:" || !url.hostname || url.username || url.password) throw new Error("blocks_foreign_path");
@@ -52,7 +71,7 @@ export function validateBlockLink(href: string, host: BlockHost, ctx: BlockConte
     return;
   }
   const pathname = blockPathname(href);
-  if (host !== "result") return;
+  if (host !== "result" && host !== "widget") return;
   if (!inApp(pathname, ctx) && !/^\/open\/[a-z][a-z0-9-]*\.[a-z][a-z0-9._-]*\/~[^/]+$/.test(pathname))
     throw new Error("blocks_foreign_path");
 }
@@ -73,6 +92,67 @@ const mapped = (item: unknown, path: string[], required = false): unknown => {
   return value;
 };
 
+const LIST_STATES = new Set(["past", "current"]);
+const LIST_PEOPLE = 8;
+/** A row's or a place's link stays in Cloud: it has no room to name another host, as a `Link` block does. */
+function validateCloudLink(href: string, host: BlockHost, ctx: BlockContext): void {
+  if (href.startsWith("https://")) throw new Error("blocks_foreign_path");
+  validateBlockLink(href, host, ctx);
+}
+/** Each row's mapped values have the shape the renderer draws; links follow the host's rules. */
+function checkList(node: Extract<Block, { kind: "List" }>, host: BlockHost, ctx: BlockContext): void {
+  const optional = (value: unknown, ok: (value: unknown) => boolean) => {
+    if (value !== undefined && value !== null && !ok(value)) throw new Error("blocks_mapping");
+  };
+  // Each line of a row is as long as a label (200) and its time as short as a figure (24): a row has one line to hold it.
+  const text = (value: unknown) => blockLabel.safeParse(value).success;
+  const short = (value: unknown) => blockShort.safeParse(value).success;
+  const link = (value: unknown) => {
+    if (typeof value !== "string") return false;
+    validateCloudLink(value, host, ctx);
+    return true;
+  };
+  const row = node.row;
+  for (const item of node.items) {
+    mapped(item, row.id, true);
+    if (!blockLabel.safeParse(mapped(item, row.title, true)).success) throw new Error("blocks_mapping");
+    for (const path of [row.subtitle, row.meta, row.person]) if (path) optional(mapped(item, path), text);
+    if (row.time) optional(mapped(item, row.time), short);
+    if (row.icon) optional(mapped(item, row.icon), (value) => blockIcon.safeParse(value).success);
+    if (row.color) optional(mapped(item, row.color), (value) => blockDataColor.safeParse(value).success);
+    if (row.state) optional(mapped(item, row.state), (value) => typeof value === "string" && LIST_STATES.has(value));
+    if (row.people)
+      optional(
+        mapped(item, row.people),
+        (value) =>
+          Array.isArray(value) &&
+          value.length <= LIST_PEOPLE &&
+          value.every((name) => typeof name === "string" && blockLabel.safeParse(name).success && name.trim() !== ""),
+      );
+    if (row.units) {
+      const value = mapped(item, row.units);
+      const places = (() => {
+        const filled = blockDataAtPath(value, ["filled"]);
+        const total = blockDataAtPath(value, ["total"]);
+        return (
+          typeof filled === "number" &&
+          typeof total === "number" &&
+          Number.isInteger(filled) &&
+          Number.isInteger(total) &&
+          filled >= 0 &&
+          total >= 1 &&
+          total <= 24 &&
+          filled <= total
+        );
+      })();
+      // a list of filled places has places in every row
+      if (!places) throw new Error("blocks_mapping");
+    }
+    if (row.href) optional(mapped(item, row.href), link);
+    if (row.action) optional(mapped(item, row.action.href), link);
+  }
+}
+
 /** Every rule of an explorer its shape cannot state: column references, distinct values, marks and axes. */
 function checkExplorerBlock(node: Extract<Block, { kind: "Explorer" }>): void {
   const issues: { path: (string | number)[]; message: string }[] = [];
@@ -83,6 +163,10 @@ function checkExplorerBlock(node: Extract<Block, { kind: "Explorer" }>): void {
 
 /** Pure host validation of an already bound tree. Transport owners separately cap the complete envelope. */
 export function validateBlocks(value: unknown, host: BlockHost, ctx: BlockContext): Block[] {
+  if (host === "widget" && (!ctx.widgetSize || !Object.hasOwn(WIDGET_BLOCK_LIMITS, ctx.widgetSize))) throw new Error("blocks_host");
+  const widgetLimits = host === "widget" && ctx.widgetSize ? WIDGET_BLOCK_LIMITS[ctx.widgetSize] : undefined;
+  const nodeLimit = widgetLimits?.nodes ?? BLOCK_LIMITS.nodes;
+  const formFieldLimit = widgetLimits?.formFields ?? BLOCK_LIMITS.fields;
   const maxBytes =
     host === "page" ? BLOCK_LIMITS.bytes : host === "review" ? CAPABILITY_MAX_REVIEW_CONTENT_BYTES : CAPABILITY_MAX_RESULT_BYTES;
   assertBlockData(value, maxBytes);
@@ -101,17 +185,30 @@ export function validateBlocks(value: unknown, host: BlockHost, ctx: BlockContex
   if (!Array.isArray(value)) throw new Error("blocks_tree");
   // Walk the raw, data-only tree before Zod parses it. Reject excess forms/fields before any semantic work.
   let rawNodes = 0,
+    rawRows = 0,
     rawForms = 0,
     rawFields = 0;
   const preflight = (entries: unknown[], depth: number): void => {
     for (const entry of entries) {
-      if (++rawNodes > BLOCK_LIMITS.nodes || depth > BLOCK_LIMITS.depth) throw new Error("blocks_limit");
+      if (++rawNodes > nodeLimit || depth > BLOCK_LIMITS.depth) throw new Error("blocks_limit");
       const kind = blockDataAtPath(entry, ["kind"]);
+      if (widgetLimits) {
+        const rows =
+          kind === "Table"
+            ? blockDataAtPath(entry, ["rows"])
+            : kind === "Cards" || kind === "List"
+              ? blockDataAtPath(entry, ["items"])
+              : undefined;
+        if (Array.isArray(rows)) rawRows += rows.length;
+        const columns = kind === "Table" ? blockDataAtPath(entry, ["columns"]) : undefined;
+        if (rawRows > widgetLimits.rows || (Array.isArray(columns) && columns.length > widgetLimits.columns))
+          throw new Error("blocks_limit");
+      }
       if (kind === "Form" && entry && typeof entry === "object" && Object.hasOwn(entry, "then")) {
-        if ((host !== "result" && host !== "preview") || ++rawForms > 1) throw new Error("blocks_host");
+        if ((host !== "result" && host !== "preview" && host !== "widget") || ++rawForms > 1) throw new Error("blocks_host");
         const fields = blockDataAtPath(entry, ["fields"]);
         if (Array.isArray(fields)) rawFields += fields.length;
-        if (rawFields > BLOCK_LIMITS.fields) throw new Error("blocks_limit");
+        if (rawFields > formFieldLimit) throw new Error("blocks_limit");
       }
       if (kind === "Section") {
         const children = blockDataAtPath(entry, ["children"]);
@@ -129,15 +226,19 @@ export function validateBlocks(value: unknown, host: BlockHost, ctx: BlockContex
   const ids = new Set<string>();
   const selectors: string[] = [];
   const check = (node: Block, depth: number): void => {
-    if (++nodes > BLOCK_LIMITS.nodes || depth > BLOCK_LIMITS.depth) throw new Error("blocks_limit");
+    if (++nodes > nodeLimit || depth > BLOCK_LIMITS.depth) throw new Error("blocks_limit");
     if (node.kind === "Section") node.children.forEach((child) => check(child, depth + 1));
+    // The widget kinds belong to results and search previews; Code pages and approvals take other blocks.
+    if ((host === "page" || host === "review") && WIDGET_BLOCK_KINDS.has(node.kind)) throw new Error("blocks_host");
+    if (node.kind === "Links") node.items.forEach((item) => validateCloudLink(item.href, host, ctx));
+    if (node.kind === "List") checkList(node, host, ctx);
     if (node.kind === "Explorer") {
       // Code pages draw their own panels; an explorer is a view of a result, an approval or a search preview.
       if (host === "page") throw new Error("blocks_host");
       checkExplorerBlock(node);
     }
     if (node.kind === "Form" && "then" in node) {
-      if ((host !== "result" && host !== "preview") || ++forms > 1) throw new Error("blocks_host");
+      if ((host !== "result" && host !== "preview" && host !== "widget") || ++forms > 1) throw new Error("blocks_host");
       const kind = "query" in node.then ? "query" : "action";
       const identity = "query" in node.then ? node.then.query : node.then.action;
       if (!identity.startsWith(`${ctx.appId}.${kind}.`)) throw new Error("blocks_then_capability");

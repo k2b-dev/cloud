@@ -38,6 +38,23 @@ render(
             )}
           </For>
           <Row icon="database" lines={["kunden-stammdaten", "Frankfurt"]} end={<Chip status="ok">Aktiv</Chip>} />
+          <Row
+            icon="package"
+            lines={["Order 2026-42", "Oak dining table"]}
+            states={
+              <>
+                <Chip status="warn" quiet>
+                  Delayed
+                </Chip>
+                <Chip status="bad" quiet>
+                  Damaged
+                </Chip>
+              </>
+            }
+          />
+        </List>
+        <List label="Posteingang">
+          <Row unread lines={["Jonas Hartwig", "Rechnung"]} />
         </List>
       </Pane>
     </Workspace>

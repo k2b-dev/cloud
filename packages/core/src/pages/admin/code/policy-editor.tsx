@@ -1,5 +1,5 @@
-import { Bar, Button, Chip, Field, Notice, Row, Section, Select, useLocale, useToast } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { Notice, useLocale, useToast } from "@k2b/ui/v2";
+import { createEffect, createMemo, createSignal, on, onCleanup, Show } from "solid-js";
 import { z } from "zod";
 import {
   CODE_POLICY_ROWS,
@@ -11,7 +11,6 @@ import {
   codePolicyContracts,
   codePolicyPreset,
 } from "../../../code/policy-contracts";
-import { areaFormMessages } from "../_area/messages";
 import { CODE_POLICY_ROW_GROUPS } from "./area";
 import { CodeAdminRequestError, postCodeAdmin, reloadCodeArea } from "./client";
 import { useCodeText } from "./parts";
@@ -22,26 +21,37 @@ export type CodePolicyEditorProps = {
   /** `null` edits the default; a group UUID edits that group's rules, where a missing rule means "as default". */
   groupId: string | null;
   usage: Partial<Record<CodePolicyRow, number>>;
-  pausedHref: string;
+  /** The groups with their own rules, to name where a row differs from the default. */
+  groups: readonly { id: string; name: string }[];
 };
 
-type Cell = CodePolicyValue | "inherit";
+export type Cell = CodePolicyValue | "inherit";
 const VALUES: CodePolicyValue[] = ["automatic", "admin", "never"];
 const PreviewSchema = codePolicyContracts.preview.data.extend({ owners: z.record(z.string(), z.string().nullable()) });
 type Preview = z.infer<typeof PreviewSchema>;
 type Status = { kind: "idle" } | { kind: "saved"; paused: number } | { kind: "failed" } | { kind: "unknown" } | { kind: "conflict" };
 type Preset = CodePolicyDefinition["preset"];
 
+/** The rows as the mockup groups them: pages for others, network and AI, and reading and changing folded away. */
+export const PAGE_ROWS: CodePolicyRow[] = ["owner_data", "public_routes"];
+export const NET_ROWS: CodePolicyRow[] = ["internet", "ai", "ai_chat_you"];
+export const READ_ROWS: CodePolicyRow[] = ["read", "silent_you", "silent_draft", "silent_shared"];
+
 const keyOf = (rule: Pick<CodePolicyRule, "groupId" | "row">) => `${rule.groupId ?? ""}:${rule.row}`;
 const canonical = (definition: CodePolicyDefinition) =>
   JSON.stringify({ preset: definition.preset, rules: [...definition.rules].sort((a, b) => keyOf(a).localeCompare(keyOf(b))) });
 
 /** Read a cell: the default's value, or a group's own value / inherit. */
-const cellOf = (definition: CodePolicyDefinition, groupId: string | null, row: CodePolicyRow): Cell =>
+export const cellOf = (definition: CodePolicyDefinition, groupId: string | null, row: CodePolicyRow): Cell =>
   definition.rules.find((rule) => rule.groupId === groupId && rule.row === row)?.value ?? (groupId ? "inherit" : "never");
 
 /** Write a cell and mark the table custom unless it equals a named preset again. */
-const withCell = (definition: CodePolicyDefinition, groupId: string | null, row: CodePolicyRow, value: Cell): CodePolicyDefinition => {
+export const withCell = (
+  definition: CodePolicyDefinition,
+  groupId: string | null,
+  row: CodePolicyRow,
+  value: Cell,
+): CodePolicyDefinition => {
   const rules = definition.rules.filter((rule) => !(rule.groupId === groupId && rule.row === row));
   if (value !== "inherit") rules.push({ groupId, row, value });
   const next: CodePolicyDefinition = { preset: "custom", rules };
@@ -51,14 +61,13 @@ const withCell = (definition: CodePolicyDefinition, groupId: string | null, row:
 };
 
 /**
- * The policy on v2: one setting per row with its value beside it (Automatic, Admin approval, Never; a group adds "As
- * default"), the preset above, what the draft changes and pauses before saving, and recovery from a refused, lost or
- * concurrent save. The footer holds the count of changes, Discard and Save.
+ * The decisions of the policy editor, without its markup: the draft against what is stored, what the draft would pause
+ * (asked of the server, the newest draft wins), saving exactly the checked snapshot, and recovery from a refused, lost
+ * or concurrent save. `PolicyForm` draws it as the mockup does; `PolicyNotices` says how a save went.
  */
-export default function CodePolicyEditor(props: CodePolicyEditorProps) {
+export function createPolicyEditor(props: CodePolicyEditorProps) {
   const t = useCodeText();
   const locale = useLocale();
-  const f = () => areaFormMessages.resolve([locale()]).t;
   const toast = useToast();
   const [revision, setRevision] = createSignal(props.revision);
   const [baseline, setBaseline] = createSignal<CodePolicyDefinition>(props.definition);
@@ -187,29 +196,71 @@ export default function CodePolicyEditor(props: CodePolicyEditorProps) {
   };
 
   const cellLabel = (cell: Cell) => (cell === "inherit" ? t().inherit : t().value({ value: cell }));
-  const savedPaused = () => {
-    const current = status();
-    return current.kind === "saved" && current.paused > 0 ? current.paused : null;
-  };
   const presetLabel = (preset: Preset) =>
     ({ off: t().presetOff, admin: t().presetAdmin, open: t().presetOpen, custom: t().presetCustom })[preset];
   const presetSub = (preset: Preset) =>
     ({ off: t().presetOffSub, admin: t().presetAdminSub, open: t().presetOpenSub, custom: t().presetCustomSub })[preset];
-  /** The values of a row: "As default" first for a group, then the three values. */
-  const columns = (): Cell[] => [...(props.groupId ? (["inherit"] as const) : []), ...VALUES];
-  const tableGroups = () => CODE_POLICY_ROW_GROUPS.filter((group) => group.key !== "grpAsk");
-  const askRows = () => CODE_POLICY_ROW_GROUPS.find((group) => group.key === "grpAsk")?.rows ?? [];
   const pauses = () => ready()?.result.total ?? 0;
-  const affected = (): string => {
-    if (previewState() === "failed") return t().previewFailed;
-    const result = previewState() === "idle" ? ready()?.result : undefined;
-    if (!result) return t().checking;
-    if (!result.total) return t().pausesNone;
-    const names = result.items.map((item) => item.title).join(", ");
-    const more = result.total > result.items.length ? ` ${t().confirmMore({ n: result.total - result.items.length })}` : "";
-    return `${t().pausesNamed({ n: result.total })} ${names}${more}`;
-  };
 
+  return {
+    t,
+    groupId: props.groupId,
+    usage: props.usage,
+    draft,
+    baseline,
+    dirty,
+    ready,
+    saving,
+    status,
+    changedRows,
+    edit,
+    save,
+    rebase,
+    pauses,
+    cellLabel,
+    presetLabel,
+    presetSub,
+    /** A named preset replaces every row; "Custom" follows from changing a row and is no preset to choose. */
+    choosePreset: (preset: Preset) => {
+      if (preset !== "custom") edit(codePolicyPreset(preset));
+    },
+    /** The values of a row: "As default" first for a group, then the three values. */
+    columns: (): Cell[] => [...(props.groupId ? (["inherit"] as const) : []), ...VALUES],
+    askRows: () => CODE_POLICY_ROW_GROUPS.find((group) => group.key === "grpAsk")?.rows ?? [],
+    /** The name of a group with its own rules; null for a rule whose group this list does not name. */
+    groupName: (id: string): string | null => props.groups.find((group) => group.id === id)?.name ?? null,
+    /** How the folded rows stand, value by value: "Lesen und Nur für die eigene Person: Automatisch · …". */
+    foldedSummary: () => {
+      const list = new Intl.ListFormat(locale(), { type: "conjunction" });
+      const byValue = new Map<Cell, string[]>();
+      for (const row of READ_ROWS) {
+        const cell = cellOf(draft(), props.groupId, row);
+        byValue.set(cell, [...(byValue.get(cell) ?? []), t().rowLabel({ row })]);
+      }
+      return [...byValue].map(([cell, labels]) => `${list.format(labels)}: ${cellLabel(cell)}`).join(" · ");
+    },
+    /** What saving the draft pauses, named, while the server is asked or could not answer. */
+    affected: (): string => {
+      if (previewState() === "failed") return t().previewFailed;
+      const result = previewState() === "idle" ? ready()?.result : undefined;
+      if (!result) return t().checking;
+      if (!result.total) return t().pausesNone;
+      const names = result.items.map((item) => item.title).join(", ");
+      const more = result.total > result.items.length ? ` ${t().confirmMore({ n: result.total - result.items.length })}` : "";
+      return `${t().pausesNamed({ n: result.total })} ${names}${more}`;
+    },
+  };
+}
+export type CodePolicyEditor = ReturnType<typeof createPolicyEditor>;
+
+/** How the last save went: what it paused, a concurrent change, a refusal, or an answer that never came. */
+export function PolicyNotices(props: { editor: CodePolicyEditor; pausedHref: string }) {
+  const e = props.editor;
+  const t = e.t;
+  const savedPaused = () => {
+    const current = e.status();
+    return current.kind === "saved" && current.paused > 0 ? current.paused : null;
+  };
   return (
     <>
       <Show when={savedPaused()}>
@@ -219,20 +270,20 @@ export default function CodePolicyEditor(props: CodePolicyEditorProps) {
           </Notice>
         )}
       </Show>
-      <Show when={status().kind === "conflict"}>
+      <Show when={e.status().kind === "conflict"}>
         <Notice
           tone="warn"
           icon="users"
           title={t().conflictTitle}
           actions={[
             { label: t().showTheirs, onClick: () => reloadCodeArea() },
-            { label: t().recheckMine, onClick: () => void rebase() },
+            { label: t().recheckMine, onClick: () => void e.rebase() },
           ]}
         >
           {t().conflictSub}
         </Notice>
       </Show>
-      <Show when={status().kind === "unknown"}>
+      <Show when={e.status().kind === "unknown"}>
         <Notice
           tone="warn"
           title={t().policyUnknownTitle}
@@ -241,112 +292,18 @@ export default function CodePolicyEditor(props: CodePolicyEditorProps) {
           {t().unknownPolicySub}
         </Notice>
       </Show>
-      <Show when={status().kind === "failed"}>
+      <Show when={e.status().kind === "failed"}>
         <Notice
           tone="bad"
           title={t().saveFailedTitle}
           actions={[
-            { label: t().retrySave, onClick: () => void save(), disabled: !ready() || saving() },
-            { label: t().discard, onClick: () => edit(baseline()), disabled: saving() },
+            { label: t().retrySave, onClick: () => void e.save(), disabled: !e.ready() || e.saving() },
+            { label: t().discard, onClick: () => e.edit(e.baseline()), disabled: e.saving() },
           ]}
         >
           {t().saveFailedSub}
         </Notice>
       </Show>
-      <Show when={!props.groupId}>
-        <Section icon="adjustments" title={t().appliesToAll}>
-          {/* slot for #4208/#4223 (DP): this field becomes a Setting row with `was`; until then the unsaved change's old value stands in the hint */}
-          <Field
-            label={t().presets}
-            hint={
-              draft().preset !== baseline().preset
-                ? `${presetSub(draft().preset)} · ${f().changedWas({ value: presetLabel(baseline().preset) })}`
-                : presetSub(draft().preset)
-            }
-          >
-            <Select
-              options={(["off", "admin", "open", "custom"] as const).map((preset) => ({
-                value: preset,
-                label: presetLabel(preset),
-                // "Custom" follows from changing a row; it is no preset to choose
-                disabled: preset === "custom",
-              }))}
-              value={draft().preset}
-              disabled={saving()}
-              onChange={(preset) => {
-                if (preset === "off" || preset === "admin" || preset === "open") edit(codePolicyPreset(preset));
-              }}
-            />
-          </Field>
-        </Section>
-      </Show>
-      <For each={tableGroups()}>
-        {(group) => (
-          <Section title={group.key === "grpRead" ? t().grpReadSection : t()[group.key]}>
-            <For each={group.rows}>
-              {(row) => {
-                const changed = () => changedRows().includes(row);
-                const hint = () => `${t().rowExample({ row })} · ${t().automationCount({ n: props.usage[row] ?? 0 })}`;
-                return (
-                  // slot for #4208/#4223 (DP): this field becomes a Setting row with `was`; until then the unsaved change's old value stands in the hint
-                  <Field
-                    name={`code-policy-${row}`}
-                    label={t().rowLabel({ row })}
-                    hint={
-                      changed() ? `${hint()} · ${f().changedWas({ value: cellLabel(cellOf(baseline(), props.groupId, row)) })}` : hint()
-                    }
-                  >
-                    <Select
-                      options={columns().map((cell) => ({ value: cell, label: cellLabel(cell) }))}
-                      value={cellOf(draft(), props.groupId, row)}
-                      disabled={saving()}
-                      onChange={(value) => {
-                        const cell = columns().find((entry) => entry === value);
-                        if (cell) edit(withCell(draft(), props.groupId, row, cell));
-                      }}
-                    />
-                  </Field>
-                );
-              }}
-            </For>
-          </Section>
-        )}
-      </For>
-      <Show when={!props.groupId}>
-        <Section icon="lock" title={t().alwaysHuman} count={askRows().length} summary={t().alwaysHumanSub}>
-          <For each={askRows()}>{(row) => <Row icon="lock" lines={[t().rowLabel({ row }), t().rowExample({ row })]} />}</For>
-        </Section>
-      </Show>
-      <Show when={dirty() && status().kind === "idle"}>
-        <Notice tone={pauses() > 0 ? "warn" : "note"} icon="list-details" title={t().whatChanges}>
-          {[
-            ...changedRows().map(
-              (row) =>
-                `„${t().rowLabel({ row })}“: ${cellLabel(cellOf(baseline(), props.groupId, row))} → ${cellLabel(cellOf(draft(), props.groupId, row))}.`,
-            ),
-            ...(draft().preset !== baseline().preset
-              ? [`${t().presets}: ${presetLabel(baseline().preset)} → ${presetLabel(draft().preset)}.`]
-              : []),
-            affected(),
-          ].join(" ")}
-        </Notice>
-      </Show>
-      {/* the footer of a settings form (look rule f): the count of unsaved changes, Discard and Save */}
-      <Bar
-        end={
-          <>
-            <Show when={dirty()}>
-              <Chip yours>{t().changes({ n: changedRows().length || 1 })}</Chip>
-            </Show>
-            <Button disabled={!dirty() || saving()} onClick={() => edit(baseline())}>
-              {t().discard}
-            </Button>
-            <Button variant="primary" busy={saving()} disabled={!dirty() || !ready()} onClick={() => void save()}>
-              {pauses() > 0 ? t().saveAndPause({ n: pauses() }) : t().saveNow}
-            </Button>
-          </>
-        }
-      />
     </>
   );
 }

@@ -1,15 +1,24 @@
 import { AppWorkspace, Button, createNavigation, type NavigationItem, NoticeCard, Placeholder, useLocale } from "@k2b/ui";
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { bookPager } from "../../../../lib/book-pager";
+import { noteEmoji, noteSignClass } from "../../../../lib/note-appearance";
 import { withPresentationMode } from "../../../../lib/presentation-url";
 import type { SidebarTreeState } from "../../../../lib/sidebar-tree";
 import { buildGraphUrl, buildNoteUrl, buildTagPageUrl } from "../../../params";
 import { notebookWorkspaceMessages } from "../../messages";
 import { focusTreeRow } from "../sidebar/NoteTree";
-import { createNavigationHidden, followStoredNavigationHidden } from "../sidebar/navigation-visibility";
 import { createNotebookSwitcher } from "../sidebar/notebook-switcher";
 import { createSidebarTree, type SidebarTree } from "../sidebar/sidebar-tree";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
-import { BOOK_SNAPSHOT_EVENT, type BookMetadata, requestBookNavigation } from "./book-state";
+import {
+  answerBookState,
+  BOOK_PAGER_EVENT,
+  BOOK_SNAPSHOT_EVENT,
+  type BookMetadata,
+  type BookPagerDetail,
+  requestBookNavigation,
+  requestBookState,
+} from "./book-state";
 import { bookMessages } from "./messages";
 
 export type BookTreeNode = { id: string; title: string; children: BookTreeNode[] };
@@ -27,12 +36,26 @@ export type BookNavigatorProps = {
   canWrite?: boolean;
   locked?: boolean;
   /** The notebook navigation preference: a hidden contents list renders no page titles at all. */
-  navigationHidden: boolean;
+  navigationHidden?: boolean;
   /** The Book page this navigation stands beside, when it is its footer item; the open note then is not the current page. */
   current?: "graph";
   /** While the graph shows: the page it opened from, which its Links item keeps. */
   graphBack?: string;
+  /** The way into the workspace at the top; Book's own head offers the views instead. On by default. */
+  workspaceEntry?: boolean;
 };
+
+/** A page's title; a page whose symbol is an emoji shows it first, in the place of the row's icon. */
+const BookRowLabel = (props: { title: string; emoji: string | null }) => (
+  <Show when={props.emoji} fallback={props.title}>
+    <span class="flex min-w-0 items-center gap-1.5">
+      <span class="nb-row-emoji" aria-hidden="true">
+        {props.emoji}
+      </span>
+      <span class="k2b-truncate-fade">{props.title}</span>
+    </span>
+  </Show>
+);
 
 /**
  * One level of the reading order as far as it is loaded, with rows that load earlier or more pages. A branch that has
@@ -72,8 +95,10 @@ function BookTreeLevel(props: { parentId: string | null; tree: SidebarTree; note
         {(node) => (
           <AppWorkspace.NavTree.Item
             id={node.id}
-            label={node.title}
-            icon="ti ti-file-text"
+            // the reading order lists its chapters by name (cloud-dev/notebooks-v2-mockup v1, screen 6); a chapter that
+            // carries a symbol of its own shows it (notebooks-editor-pill v4)
+            label={<BookRowLabel title={node.title} emoji={noteEmoji(node.icon)} />}
+            icon={node.icon && !noteEmoji(node.icon) ? noteSignClass(node.icon, "ti ti-file-text") : undefined}
             href={withPresentationMode(buildNoteUrl(props.notebookId, node.id), "book")}
             hasChildren={node.hasChildren}
           >
@@ -113,9 +138,11 @@ export function useBookNavigator(props: BookNavigatorProps) {
   const [state, setState] = createSignal(props);
   // The reading order a level at a time, as the workspace sidebar loads it.
   const tree = createSidebarTree({ notebookId: () => props.notebookId, initial: props.navigation, sort: () => "title", book: true });
-  // Book view's contents list is the notebook navigation and follows the same hidden preference.
-  const navigationHidden = createNavigationHidden(props.navigationHidden);
-  followStoredNavigationHidden(navigationHidden);
+  const sendPlace = () => {
+    const selectedNoteId = state().selectedNoteId;
+    const detail: BookPagerDetail = { selectedNoteId, pager: bookPager(tree.levels(), selectedNoteId) };
+    window.dispatchEvent(new CustomEvent<BookPagerDetail>(BOOK_PAGER_EVENT, { detail }));
+  };
   // A page load also unfolds the open note, so its sub-notes stay reachable before or without JavaScript.
   // After that, folding belongs to the reader: opening another note only reveals it, and its own
   // sub-notes and every later snapshot of the same note (live refreshes) leave the folds as they are.
@@ -135,11 +162,22 @@ export function useBookNavigator(props: BookNavigatorProps) {
     };
     window.addEventListener(BOOK_SNAPSHOT_EVENT, update);
     window.addEventListener(WORKSPACE_EVENT, onWorkspaceEvent);
+    onCleanup(answerBookState(sendPlace));
+    requestBookState();
     onCleanup(() => {
       window.removeEventListener(BOOK_SNAPSHOT_EVENT, update);
       window.removeEventListener(WORKSPACE_EVENT, onWorkspaceEvent);
     });
   });
+  // The way on from the open page reads its first sub-page: a page opened in place loads them without unfolding its
+  // branch. A failed load waits for the reader's Retry, so it never repeats on its own.
+  createEffect(() => {
+    const id = state().selectedNoteId;
+    if (!id || tree.error() || !tree.findNote(id)?.hasChildren || tree.level(id) || tree.isPending(id)) return;
+    void tree.preload(id).catch(() => undefined);
+  });
+  // Book's chapter line and its Back / Next cards follow the levels this navigation holds (BookPager).
+  createEffect(sendPlace);
   // The graph starts from the open note and keeps Book, so its links lead into Book; Close returns to the page it opened from.
   const graphHref = () =>
     buildGraphUrl(props.notebookId, state().selectedNoteId, "book", props.current === "graph" ? props.graphBack : state().currentHref);
@@ -149,7 +187,7 @@ export function useBookNavigator(props: BookNavigatorProps) {
   // Both entries fill the same slot, so switching between them never moves the contents list.
   const workspaceEntry = () => {
     const current = state();
-    if (!current.canWrite) return null;
+    if (!current.canWrite || props.workspaceEntry === false) return null;
     if (current.selectedNoteId && !current.locked)
       return { label: t().write, icon: "ti ti-pencil", href: withPresentationMode(current.currentHref, "write") };
     return {
@@ -170,7 +208,8 @@ export function useBookNavigator(props: BookNavigatorProps) {
           </AppWorkspace.SidebarItem>
         )}
       </Show>
-      <AppWorkspace.SidebarSection title={t().notes}>
+      {/* the reading order as the mockup names it: chapters, by name alone (cloud-dev/notebooks-v2-mockup v1, screen 6) */}
+      <AppWorkspace.SidebarSection title={t().chapters}>
         {/* A level that could not load says so, and Retry reads every open level again. */}
         <Show when={tree.error()}>
           <NoticeCard role="alert" tone="danger" title={t().navigationFailed}>
@@ -184,7 +223,7 @@ export function useBookNavigator(props: BookNavigatorProps) {
           fallback={<Placeholder variant="inline" align="left" icon="ti ti-file-text" description={t().empty} />}
         >
           <AppWorkspace.NavTree
-            ariaLabel={t().notes}
+            ariaLabel={t().chapters}
             selectedId={currentNoteId()}
             expandedIds={tree.expandedIds()}
             onExpandedIdsChange={(ids) => {
@@ -255,10 +294,11 @@ export function useBookNavigator(props: BookNavigatorProps) {
         : []),
     ];
   };
-  const noteEntry = (node: { id: string; title: string; hasChildren: boolean }): NavigationItem => ({
+  const noteEntry = (node: { id: string; title: string; hasChildren: boolean; icon?: string | null }): NavigationItem => ({
     id: `note:${node.id}`,
-    label: node.title,
-    icon: "ti ti-file-text",
+    // by name, as the mockup does, with the chapter's own symbol when it has one
+    label: [noteEmoji(node.icon), node.title].filter(Boolean).join(" "),
+    icon: node.icon && !noteEmoji(node.icon) ? noteSignClass(node.icon, "ti ti-file-text") : undefined,
     ...readingPage(withPresentationMode(buildNoteUrl(props.notebookId, node.id), "book")),
     active: currentNoteId() === node.id,
     // The sheet shows the same folds as the sidebar tree and hands its toggles back to this island.
@@ -280,7 +320,7 @@ export function useBookNavigator(props: BookNavigatorProps) {
       ...(tree.error()
         ? [{ id: "retry", label: t().retry, description: t().navigationFailed, icon: "ti ti-refresh", action: "retry" }]
         : []),
-      { id: "notes", label: t().notes, children: levelEntries(null) },
+      { id: "notes", label: t().chapters, children: levelEntries(null) },
       ...(state().tags.length
         ? [
             {
@@ -314,7 +354,7 @@ export function useBookNavigator(props: BookNavigatorProps) {
       if (id.startsWith("note:")) tree.setOpen(id.slice("note:".length), open);
     },
   });
-  return { t, workspaceText, state, navigationHidden, navigation, graphHref, switcher, mobileNavigation };
+  return { t, workspaceText, state, navigation, graphHref, switcher, mobileNavigation };
 }
 
 /**

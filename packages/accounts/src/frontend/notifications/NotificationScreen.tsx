@@ -1,4 +1,5 @@
 import { formatNumber } from "@k2b/cloud/shared";
+import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
   Avatar,
@@ -136,7 +137,6 @@ export default function NotificationScreen(props: NotificationScreenProps) {
   const { showChanges, openPage } = usePageSwap();
   const query = createMemo(() => recipientsQuery(locale()));
   const [state, setState] = createSignal<RecipientsState>(props.state);
-  const [busy, setBusy] = createSignal<"finalize" | "retry" | "delete" | null>(null);
   const [preview, setPreview] = createSignal<Preview | null>(null);
   const [errorOf, setErrorOf] = createSignal<RecipientRow | null>(null);
   const draft = () => props.batch.status === "draft";
@@ -161,46 +161,48 @@ export default function NotificationScreen(props: NotificationScreenProps) {
     void showChanges();
   };
 
-  /** "Review and send": the recipients as they are now, then the second look in the dialog. */
-  const review = async () => {
-    setBusy("finalize");
-    try {
-      const res = await apiClient.notifications.batches.preview.$post({ json: { selection: props.batch.selection } });
+  /** Review the current recipients before the second look in the dialog. */
+  const review = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      const res = await apiClient.notifications.batches.preview.$post(
+        { json: { selection: props.batch.selection } },
+        { init: { signal: abortSignal } },
+      );
       if (!res.ok) throw new Error(await readError(res, t().previewRecipientsFailed));
       const next = (await res.json()) as Preview;
       if (next.deliverableCount === 0) throw new Error(t().noDeliverableBatch);
-      setPreview(next);
-    } catch (error) {
-      fail(error);
-    } finally {
-      setBusy(null);
-    }
-  };
-  const retryFailed = async () => {
-    setBusy("retry");
-    try {
-      const res = await apiClient.notifications.batches[":id"]["retry-failed"].$post({ param: { id: props.batch.id } });
+      return next;
+    },
+    // also after a Retry of the failure's toast, which repeats the call without the button's action
+    onSuccess: (next) => setPreview(next),
+  });
+  const retry = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      const res = await apiClient.notifications.batches[":id"]["retry-failed"].$post(
+        { param: { id: props.batch.id } },
+        { init: { signal: abortSignal } },
+      );
       if (!res.ok) throw new Error(await readError(res, t().retryRecipientsFailed));
+    },
+    onSuccess: () => {
       toast(words().retriedToast, { status: "ok" });
       void showChanges();
-    } catch (error) {
-      fail(error);
-    } finally {
-      setBusy(null);
-    }
-  };
+    },
+  });
+  // Menu actions keep their existing error reporting because Menu has no mutation binding.
+  const deletion = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      const res = await apiClient.notifications.batches[":id"].$delete(
+        { param: { id: props.batch.id } },
+        { init: { signal: abortSignal } },
+      );
+      if (!res.ok) throw new Error(await readError(res, t().deleteDraftFailed));
+    },
+    onError: fail,
+  });
   const deleteDraft = async () => {
     if (!(await Dialog.confirm({ title: t().deleteDraft, description: t().deleteDraftConfirm, confirm: t().deleteDraft }))) return;
-    setBusy("delete");
-    try {
-      const res = await apiClient.notifications.batches[":id"].$delete({ param: { id: props.batch.id } });
-      if (!res.ok) throw new Error(await readError(res, t().deleteDraftFailed));
-      void openPage(kindHref("notifications"));
-    } catch (error) {
-      fail(error);
-    } finally {
-      setBusy(null);
-    }
+    if ((await deletion.mutate()) === "success") void openPage(kindHref("notifications"));
   };
   const retryRecipient = async (row: RecipientRow) => {
     try {
@@ -217,9 +219,9 @@ export default function NotificationScreen(props: NotificationScreenProps) {
 
   const primary = () =>
     draft()
-      ? { label: t().finalize, icon: "send", onClick: () => void review(), disabled: Boolean(props.blocked) }
+      ? { label: t().finalize, icon: "send", onClick: () => void review.mutate(), disabled: Boolean(props.blocked) || review.loading() }
       : props.batch.errorCount > 0
-        ? { label: t().retryFailed, icon: "refresh", onClick: () => void retryFailed(), disabled: false }
+        ? { label: t().retryFailed, icon: "refresh", onClick: () => void retry.mutate(), disabled: retry.loading() }
         : undefined;
 
   return (
@@ -248,9 +250,14 @@ export default function NotificationScreen(props: NotificationScreenProps) {
                     variant="primary"
                     floats
                     icon={action().icon}
-                    busy={busy() === "finalize" || busy() === "retry"}
-                    disabled={action().disabled}
-                    onClick={action().onClick}
+                    mutation={draft() ? review : retry}
+                    failed={
+                      draft()
+                        ? (review.error()?.message ?? t().previewRecipientsFailed)
+                        : (retry.error()?.message ?? t().retryRecipientsFailed)
+                    }
+                    disabled={Boolean(props.blocked) && draft()}
+                    action={action().onClick}
                   >
                     {action().label}
                   </Button>
@@ -515,42 +522,41 @@ function FinalizeDialog(props: { batch: BatchView; preview: Preview; close: (sen
   const t = useAccountsMessages();
   const locale = useLocale();
   const [confirmed, setConfirmed] = createSignal(false);
-  const [sending, setSending] = createSignal(false);
-  const [error, setError] = createSignal<string | null>(null);
-  const send = async () => {
-    if (!confirmed() || sending()) return;
-    setSending(true);
-    setError(null);
-    try {
-      const res = await apiClient.notifications.batches[":id"].finalize.$post({
-        param: { id: props.batch.id },
-        json: {
-          expectedSelectionHash: props.batch.selectionHash,
-          expectedDeliverableCount: props.preview.deliverableCount,
-          expectedRecipientHash: props.preview.recipientHash,
+
+  const sending = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      const res = await apiClient.notifications.batches[":id"].finalize.$post(
+        {
+          param: { id: props.batch.id },
+          json: {
+            expectedSelectionHash: props.batch.selectionHash,
+            expectedDeliverableCount: props.preview.deliverableCount,
+            expectedRecipientHash: props.preview.recipientHash,
+          },
         },
-      });
+        { init: { signal: abortSignal } },
+      );
       if (!res.ok) throw new Error(await readError(res, t().finalizeBatchFailed));
-      props.close(true);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
-    } finally {
-      setSending(false);
-    }
+    },
+  });
+  const error = () => sending.error()?.message;
+  const send = async () => {
+    if (!confirmed()) return;
+    if ((await sending.mutate()) === "success") props.close(true);
   };
   return (
     <Dialog
       title={t().finalizeNotificationBatch}
       open
       onOpenChange={(open) => {
-        if (!open && !sending()) props.close(false);
+        if (!open && !sending.loading()) props.close(false);
       }}
       foot={
         <>
-          <Button onClick={() => props.close(false)} disabled={sending()}>
+          <Button onClick={() => props.close(false)} disabled={sending.loading()}>
             {t().cancel}
           </Button>
-          <Button variant="primary" icon="send" busy={sending()} disabled={!confirmed()} onClick={() => void send()}>
+          <Button variant="primary" icon="send" mutation={sending} failed={false} disabled={!confirmed()} action={() => void send()}>
             {t().finalizeAndSend}
           </Button>
         </>

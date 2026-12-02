@@ -89,6 +89,321 @@
   }
 }
 
+/* A task (`measure="task"`) ends with its last part on every width, also when an island holds that part (a form):
+   no line under it, neither above the empty window on the phone nor beside the card's own edge. */
+.minimal-layout-main[data-measure="task"] .k2-pane > .k2-scroll > :last-child,
+.minimal-layout-main[data-measure="task"] .k2-pane > .k2-scroll > solid-island:last-child > :last-child {
+  border-bottom: 0;
+}
+
+/* Inside the task its parts (the words, the fields, the action line) part by space alone: one card, one head line,
+   no line between its bands, also when an island holds them. */
+.minimal-layout-main[data-measure="task"] .k2-pane > .k2-scroll > .k2-band,
+.minimal-layout-main[data-measure="task"] .k2-pane > .k2-scroll > solid-island > .k2-band {
+  border-bottom: 0;
+}
+
+/* The Empfang frame (`MinimalLayout reception`, besucherseiten-verlauf v2): the privacy screen's opaque wash of the
+   house colour behind the whole page, the plate of who runs this door, and one calm column; the footer stays quiet.
+   Four widths: a form, a share, a document, a place's wide page. Plain CSS on the server's markup: the column keeps
+   its place in every state, light and dark, from the phone to a wide screen. */
+.minimal-layout-main[data-reception] {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  padding: 48px 16px 7vh;
+  background: transparent;
+}
+
+/* Fixed to the window, including below the main. Keep it on the main so a place's inline primary colours it too.
+   Isolation holds the negative layer above the page surface and below every child, also without a footer. */
+.minimal-layout-main[data-reception]::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: var(--k2-surface);
+  background-image: linear-gradient(160deg, color-mix(in srgb, var(--k2-primary) 14%, var(--k2-surface)) 0%, var(--k2-surface) 75%);
+}
+
+/* On the wash the quiet tone takes 40 % of the next stronger step: the global --k2-subtle reads 4.33:1 at the wash's
+   strongest point, this one at least 4.5:1 in light and dark for any house colour, from black to white. It is worked
+   out on the main and the footer from the inherited tokens, then handed down as --k2-subtle to everything inside. */
+.minimal-layout-main[data-reception],
+.minimal-layout-footer[data-ui="v2"][data-reception] {
+  --reception-subtle: color-mix(in srgb, var(--k2-muted) 40%, var(--k2-subtle));
+}
+
+.minimal-layout-main[data-reception] > *,
+.minimal-layout-footer[data-ui="v2"][data-reception] > * {
+  --k2-subtle: var(--reception-subtle);
+}
+
+.minimal-layout > .minimal-layout-main[data-reception] {
+  height: auto;
+}
+
+/* `align: "top"`: one fixed start, near where a centred sign-in stands, so moving between its forms moves nothing */
+.minimal-layout-main[data-reception][data-align="top"] {
+  place-items: start center;
+  padding-top: clamp(48px, 21vh, 220px);
+}
+
+/* `align: "start"`: right under the frame's own top edge, for a tall task whose height only the browser learns */
+.minimal-layout-main[data-reception][data-align="start"] {
+  place-items: start center;
+  padding: 64px 24px 56px;
+}
+
+/* A short message stays in the middle on every width, including the phone. */
+.minimal-layout-main[data-reception][data-align="middle"] {
+  align-content: center;
+  padding-block: 48px;
+}
+
+.minimal-layout-main[data-reception][data-align="middle"] .minimal-reception-plate {
+  justify-content: center;
+  text-align: center;
+}
+
+.minimal-layout-main[data-reception][data-align="middle"] .minimal-reception-who {
+  flex: 0 1 auto;
+}
+
+.minimal-reception-col {
+  width: 100%;
+  max-width: 360px;
+  min-width: 0;
+}
+
+.minimal-layout-main[data-reception="share"] > .minimal-reception-col {
+  max-width: 480px;
+}
+
+.minimal-layout-main[data-reception="document"] > .minimal-reception-col {
+  max-width: 640px;
+}
+
+.minimal-layout-main[data-reception="wide"] > .minimal-reception-col {
+  max-width: 960px;
+}
+
+/* the plate: who runs this door; its name is the one large type of the page */
+.minimal-reception-plate {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+/* the logo keeps a square box whether it loads, fails or is wide: a wide logo fits inside it, nothing moves */
+.minimal-reception-logo {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-top: -5px;
+  object-fit: contain;
+  object-position: left center;
+}
+
+/* a place's sign: a strong tile in its colour with its symbol in the primary's ink, or its picture, as large as the house's logo */
+.minimal-reception-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-top: -5px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--k2-primary);
+  /* white, or near-black on a light colour: the primary's own ink keeps the symbol readable */
+  color: var(--k2-primary-ink);
+  font-size: 24px;
+}
+
+.minimal-reception-mark > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.minimal-reception-who {
+  flex: 1;
+  min-width: 0;
+}
+
+.minimal-reception-who > p {
+  margin: 0;
+}
+
+.minimal-reception-house {
+  font: var(--k2-t-figure);
+  letter-spacing: -0.01em;
+  color: var(--k2-text);
+  /* a long name breaks between its syllables, never in the middle of one; only a word too long for the line breaks */
+  overflow-wrap: break-word;
+  hyphens: auto;
+}
+
+.minimal-reception-meta {
+  margin-top: 4px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  overflow-wrap: anywhere;
+}
+
+.minimal-reception-plate > :last-child:not(.minimal-reception-who) {
+  flex: none;
+  align-self: center;
+}
+
+.minimal-reception-task {
+  margin-top: 40px;
+}
+
+/* Visitor fields ask questions: show every line and keep "optional" at the top end of the label. */
+.minimal-layout-main[data-reception] .k2-field:not([data-setting]) {
+  grid-template-rows: auto auto auto;
+}
+
+.minimal-layout-main[data-reception] .k2-field-label {
+  min-height: 0;
+  white-space: normal;
+  align-items: flex-start;
+}
+
+.minimal-layout-main[data-reception] .k2-frow {
+  grid-template-rows: auto auto auto;
+  padding: 0;
+  column-gap: 16px;
+  row-gap: 0;
+}
+
+.minimal-layout-main[data-reception] .k2-frow > .k2-field:not([data-setting]) {
+  grid-row: 1 / -1;
+  grid-template-rows: subgrid;
+}
+
+.minimal-layout-main[data-reception] .k2-field-name {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+/* on the phone the column starts at the top, the name a size smaller; the plate's action takes the full width under it */
+@media not all and (min-width: 768px) {
+  .minimal-layout-main[data-reception],
+  .minimal-layout-main[data-reception][data-align="top"],
+  .minimal-layout-main[data-reception][data-align="start"] {
+    place-items: start center;
+    padding: 40px 16px 32px;
+  }
+
+  .minimal-layout-main[data-reception][data-align="middle"] {
+    align-content: center;
+    padding-block: 40px;
+  }
+
+  .minimal-reception-house {
+    font: 600 26px/30px var(--k2-font);
+  }
+
+  .minimal-reception-task {
+    --k2-h-control: 44px;
+    margin-top: 28px;
+  }
+
+  .minimal-layout-main[data-reception] .k2-frow {
+    grid-auto-flow: row;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    row-gap: 20px;
+  }
+
+  .minimal-layout-main[data-reception] .k2-frow > .k2-field:not([data-setting]) {
+    grid-row: auto;
+    grid-template-rows: auto auto auto;
+  }
+
+  .minimal-reception-plate[data-action] {
+    flex-wrap: wrap;
+  }
+
+  .minimal-reception-plate[data-action] > :last-child {
+    flex-basis: 100%;
+    margin-top: 8px;
+  }
+}
+
+/* in the Empfang frame the legal links read as one line: a middle dot between them */
+.minimal-layout-footer[data-ui="v2"][data-reception] nav a + a::before {
+  content: "·";
+  padding-right: 8px;
+  margin-left: -8px;
+  color: var(--k2-subtle);
+}
+
+.minimal-layout-footer[data-ui="v2"][data-reception] {
+  /* The later sibling paints above the main's fixed wash, including its text and menus. */
+  position: relative;
+  z-index: 0;
+  column-gap: 20px;
+  padding-bottom: max(20px, env(safe-area-inset-bottom));
+  color: var(--reception-subtle);
+}
+
+/* on the phone the footer's parts stand under each other */
+@media not all and (min-width: 768px) {
+  .minimal-layout-footer[data-ui="v2"][data-reception] {
+    flex-direction: column;
+    gap: 8px;
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+  }
+}
+
+/* in the Empfang frame the language and theme menus are as quiet as the links: meta type, 28 px high where a pointer
+   aims (a finger keeps the control's height), 4 px apart */
+.minimal-layout-footer[data-ui="v2"][data-reception] [data-footer-preferences] {
+  column-gap: 4px;
+}
+
+@media not (any-pointer: coarse) {
+  .minimal-layout-footer[data-ui="v2"][data-reception] [data-footer-preferences] .k2-btn {
+    height: 28px;
+    padding: 0 8px;
+    gap: 6px;
+    border: 0;
+    font: var(--k2-t-meta);
+    font-weight: 500;
+    color: var(--k2-subtle);
+  }
+
+  .minimal-layout-footer[data-ui="v2"][data-reception] [data-footer-preferences] .k2-icon {
+    font-size: 14px;
+  }
+}
+
+/* the house that runs the door, quiet in the footer before the legal links, with its small logo, while a place shows
+   its own plate on top */
+.minimal-reception-operator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--k2-subtle);
+}
+
+.minimal-reception-operator > img {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  object-fit: contain;
+}
+
 /* The visitor footer on v2: the legal links and the language and theme menus, quiet, centred, in v2's words and
    lines. On touch screens every control is at least 44 px tall. */
 .minimal-layout-footer[data-ui="v2"] {
@@ -126,6 +441,10 @@
 }
 
 @media (any-pointer: coarse) {
+  .minimal-layout-footer[data-ui="v2"][data-reception] [data-footer-preferences] .k2-btn {
+    min-height: 44px;
+  }
+
   .minimal-layout-footer[data-ui="v2"] nav a {
     min-height: 44px;
   }

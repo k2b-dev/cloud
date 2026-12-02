@@ -2,10 +2,12 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import * as cloudServices from "@k2b/cloud/services";
-import * as layoutHelp from "@k2b/cloud/ssr/help";
+import { serializeAppWorkspaceLayoutState } from "@k2b/ui";
 import { Hono } from "hono";
 import { fromJSON } from "seroval";
 import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
+import { app as notebooksApp } from "../../config";
+import { katexStylesHref } from "../../lib/katex-assets";
 import type { PresentationMode } from "../../lib/presentation-mode";
 import { notebooksService } from "../../service";
 import * as notebookStore from "../../service/notebooks";
@@ -68,7 +70,6 @@ afterEach(() => {
 let railSnapshot: ReturnType<typeof stubRailSnapshot>;
 beforeEach(() => {
   railSnapshot = stubRailSnapshot();
-  spies.push(spyOn(layoutHelp, "preloadLayoutHelp").mockResolvedValue(null));
 });
 afterEach(() => railSnapshot.mockRestore());
 
@@ -178,7 +179,8 @@ test("an empty book shows its sidebar placeholder as one line below the pages he
   expect(await select(html, '[role="tree"]')).toEqual([]);
 });
 
-const renderBookPage = async (preferences: Record<string, unknown> = {}) => {
+/** `sidebarCollapsed`: the app's workspace cookie as Cloud's layout writes it, with the notebooks app registered. */
+const renderBookPage = async (preferences: Record<string, unknown> = {}, layout?: { sidebarCollapsed: boolean }) => {
   const page = (shortId: string, title: string, parentId: string | null = null) => ({
     id: `uuid-${shortId}`,
     shortId,
@@ -224,12 +226,17 @@ const renderBookPage = async (preferences: Record<string, unknown> = {}) => {
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user });
     c.set("user", user);
-    c.set("runtime", { apps: [] });
+    c.set("runtime", { apps: layout ? [{ ...notebooksApp.meta, nav: { href: "/app/notebooks", section: "primary" } }] : [] });
     await next();
   });
   app.get("/app/notebooks/:id/notes/:noteId", ...handler);
+  const cookies = [`settings-app-notebooks=${encodeURIComponent(JSON.stringify(preferences))}`];
+  if (layout)
+    cookies.push(
+      `cloud_workspace_notebooks=${serializeAppWorkspaceLayoutState({ version: 2, sidebarCollapsed: layout.sidebarCollapsed })}`,
+    );
   const response = await app.request("https://cloud.example.test/app/notebooks/book01/notes/note04?mode=book", {
-    headers: { "accept-language": "de", cookie: `settings-app-notebooks=${encodeURIComponent(JSON.stringify(preferences))}` },
+    headers: { "accept-language": "de", cookie: cookies.join("; ") },
   });
   expect(response.status).toBe(200);
   return response.text();
@@ -242,30 +249,39 @@ test("a book page is server-rendered with the start page first and the other pag
   expect(rows.map((row) => row.attributes["data-k2b-nav-tree-id"])).toEqual(["note04", "note01", "note03", "note02"]);
 });
 
-test("a book page with a hidden navigation is server-rendered without its contents list", async () => {
-  const html = await renderBookPage({ navigationHidden: true });
-  const [sidebar, ...others] = await select(html, "aside.k2b-app-workspace__sidebar");
+test("a book page renders its sidebar hidden when the app's workspace cookie says so, and shown otherwise", async () => {
+  for (const sidebarCollapsed of [true, false]) {
+    const html = await renderBookPage({}, { sidebarCollapsed });
+    const [workspace] = await select(html, "[data-k2-workspace]");
+    expect(workspace?.attributes["data-collapsible"]).toBe("");
+    expect(workspace?.attributes["data-collapsed"]).toBe(sidebarCollapsed ? "" : undefined);
+  }
+});
 
-  expect(others).toEqual([]);
-  expect(sidebar?.attributes.id).toBe("notebook-navigation");
-  expect(sidebar?.attributes.hidden).toBeDefined();
-  expect(await select(html, "aside.k2b-app-workspace__sidebar *")).toEqual([]);
-  expect(await select(html, '[role="tree"]')).toEqual([]);
-  expect(await select(html, '[data-app-workspace-resize="sidebar"]')).toEqual([]);
-  // The page itself stays readable, and Book view has no editor toolbar, so it offers the show control.
-  const [article] = await select(html, "#notebook-book-content h1");
-  expect(article?.text).toBe("Überblick");
-  expect((await select(html, 'button[aria-controls="notebook-navigation"]')).map((button) => button.attributes["aria-label"])).toEqual([
-    "Navigation einblenden",
-  ]);
-  // Phones keep the contents in the header menu.
-  expect(html).toContain("data-cloud-workspace-navigation");
+test("a book page is one v2 workspace with the reading order beside the note and math styles", async () => {
+  // The notebook's own navigation preference is the v1 frame's; the v2 workspace hides its sidebar by its own cookie.
+  for (const navigationHidden of [false, true]) {
+    const html = await renderBookPage({ navigationHidden });
+    expect(await select(html, "[data-k2-workspace]")).toHaveLength(1);
+    expect(await select(html, '[role="tree"] [data-k2b-nav-tree-id]')).toHaveLength(4);
+    const [article] = await select(html, '[data-k2-part="Canvas"] #notebook-book-content h1');
+    expect(article?.text).toBe("Überblick");
+    // the v1 frame is gone; phones keep the contents in the header menu
+    expect(await select(html, "aside.k2b-app-workspace__sidebar")).toEqual([]);
+    expect(html).toContain("data-cloud-workspace-navigation");
+    expect(html).toContain(`rel="stylesheet" href="${katexStylesHref}"`);
+  }
+  // also an empty notebook, which may show math as soon as a note arrives
+  expect(await renderEmptyNotebook("book")).toContain(`rel="stylesheet" href="${katexStylesHref}"`);
+});
 
-  const visible = await renderBookPage({ navigationHidden: false });
-  expect(await select(visible, '[role="tree"] [data-k2b-nav-tree-id]')).toHaveLength(4);
-  expect(await select(visible, '.k2b-icon-button[aria-controls="notebook-navigation"]:not([data-app-workspace-sidebar-toggle])')).toEqual(
-    [],
-  );
+test("on the phone the bar names the notebook, and that name is the button of the menu with its chapters", async () => {
+  const html = await renderBookPage();
+  // Layout shows the title as the menu's button where the page brings a navigation
+  expect(await select(html, ".layout-shell-content[data-workspace-navigation]")).toHaveLength(1);
+  const [title] = await select(html, ".layout-header .layout-header-title-menu");
+  expect(title?.attributes["aria-haspopup"]).toBe("dialog");
+  expect(title?.text).toBe("Empty notebook, Menü");
 });
 
 test.each(["write", "book"] as const)(
@@ -474,6 +490,9 @@ const renderEditorPage = async (
     versions?: { id: string; createdAt: string }[];
     /** More of the address, such as `&version=…`. */
     query?: string;
+    /** The note's symbol and cover. */
+    icon?: string;
+    cover?: { kind: "color" | "gradient" | "image"; value: string };
   } = {},
 ) => {
   const note = {
@@ -493,6 +512,8 @@ const renderEditorPage = async (
     createdAt: timestamp,
     updatedAt: timestamp,
     lockedAt: options.locked ? timestamp : null,
+    icon: options.icon ?? null,
+    cover: options.cover ?? null,
   };
   spies.push(spyOn(cloudServices, "get").mockResolvedValue("https://cloud.example.test"));
   spies.push(spyOn(notebooksService.notebook, "getByShortId").mockResolvedValue(notebook));
@@ -553,6 +574,49 @@ const renderEditorPage = async (
   expect(response.status).toBe(200);
   return response.text();
 };
+
+test("a note's symbol and cover stand in the first HTML above its text, outside it, with writers' controls", async () => {
+  const html = await renderEditorPage({ icon: "emoji:📦", cover: { kind: "image", value: "Att001" } });
+  const [look, ...others] = await select(html, "#notebook-note-preview .nb-look");
+  expect(others).toEqual([]);
+  expect(look?.attributes["data-cover"]).toBe("");
+  expect(look?.attributes["data-symbol"]).toBe("");
+  // the cover image is decoration; the symbol is the writer's button to change it
+  const [image] = await select(html, "#notebook-note-preview .nb-cover-img");
+  expect(image?.attributes.alt).toBe("");
+  expect(image?.attributes.src).toBe("/api/notebooks/book01/attachments/Att001/content?v=1");
+  const [symbol] = await select(html, "#notebook-note-preview button.nb-pageicon");
+  expect(symbol?.text).toBe("📦");
+  expect(symbol?.attributes["aria-label"]).toBe("Symbol ändern");
+  expect((await select(html, "#notebook-note-preview .nb-cover-act button")).map((button) => button.text)).toEqual([
+    "Titelbild ändern",
+    "Entfernen",
+  ]);
+  // with both set there is nothing to offer, and the title stays the first line of the text
+  expect(await select(html, ".nb-offers")).toEqual([]);
+  expect((await select(html, "#notebook-note-preview .notebook-note-preview__line"))[0]?.text).toBe("Wochenplan");
+});
+
+test("a note without a look offers a symbol and a cover to writers, and readers get no look at all", async () => {
+  const html = await renderEditorPage();
+  expect((await select(html, "#notebook-note-preview .nb-offers .nb-offer")).map((offer) => offer.text)).toEqual([
+    "Symbol hinzufügen",
+    "Titelbild hinzufügen",
+  ]);
+  expect(await select(await renderEditorPage({ mode: "readonly" }), ".nb-look")).toEqual([]);
+});
+
+test.each([{ mode: "readonly" as const }, { locked: true }])(
+  "readers see the symbol and the cover without any control (%j)",
+  async (options) => {
+    const html = await renderEditorPage({ ...options, icon: "ti:truck-loading", cover: { kind: "gradient", value: "sky" } });
+    const [symbol] = await select(html, "#notebook-note-preview .nb-pageicon");
+    expect(symbol?.attributes["aria-hidden"]).toBe("true");
+    expect(await select(html, "#notebook-note-preview .nb-pageicon i.ti-truck-loading")).toHaveLength(1);
+    expect(await select(html, '#notebook-note-preview .nb-cover[data-value="sky"]')).toHaveLength(1);
+    expect(await select(html, ".nb-look button")).toEqual([]);
+  },
+);
 
 test("a saved writable note has readable server text before its editor mounts", async () => {
   const html = await renderEditorPage();

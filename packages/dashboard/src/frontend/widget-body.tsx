@@ -1,3 +1,4 @@
+import { WidgetBlockTree } from "@k2b/cloud/blocks/ui";
 import type { WidgetBlock, WidgetFigureBlock, WidgetListItem } from "@k2b/cloud/contracts";
 import { Avatar, Chip, DayBar, Empty, Facts, Failed, Inline, List, Loading, Row, Text, Ticks, useLocale } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, type JSX, Match, on, onCleanup, Show, Switch } from "solid-js";
@@ -173,6 +174,7 @@ const Block = (props: { block: WidgetBlock; accent?: string; title?: string; dra
  */
 export function WidgetBody(props: {
   drawings: WidgetDrawings;
+  timeZone: string;
   widget: DashboardCatalogWidget;
   size: keyof typeof loadingRows;
   state: DashboardTileState;
@@ -194,6 +196,7 @@ export function WidgetBody(props: {
       ),
     );
   const answer = () => (props.state.status === "ok" ? props.state.widget : undefined);
+  const view = () => answer()?.view;
   return (
     <Switch>
       <Match when={answer()}>
@@ -202,11 +205,20 @@ export function WidgetBody(props: {
             <Show when={widget().meta}>
               <Text type="meta">{widget().meta}</Text>
             </Show>
-            <For each={widget().blocks}>
-              {(block): JSX.Element => (
-                <Block block={block} accent={props.widget.appAccent} title={widget().title} drawings={props.drawings} />
+            <Show
+              when={view()}
+              fallback={
+                <For each={widget().blocks}>
+                  {(block): JSX.Element => (
+                    <Block block={block} accent={props.widget.appAccent} title={widget().title} drawings={props.drawings} />
+                  )}
+                </For>
+              }
+            >
+              {(view) => (
+                <WidgetBlockTree blocks={view().blocks} locale={locale()} timeZone={props.timeZone} accent={props.widget.appAccent} />
               )}
-            </For>
+            </Show>
           </>
         )}
       </Match>

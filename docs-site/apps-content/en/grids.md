@@ -5,7 +5,7 @@ section: Work
 order: 140
 description: Structured data with bases, Views, Forms, Custom Apps, documents, and workflows.
 tags: [grids, tables, workflows]
-updated: 2026-11-15
+updated: 2026-12-01
 ---
 
 # Grids
@@ -58,12 +58,6 @@ invoices, referenced credit notes, and self-billing), SEPA SCT
 including UBL, XRechnung, SEPA direct debit, and instant payments, are not
 provided by these profiles. Unsupported SEPA characters are input errors;
 they are not silently replaced.
-
-The in-app Help overview links every Grids topic in English and German.
-Use **Field configuration reference** for field types and ID strategies,
-**Financial formats** for exact inputs and limits, and **Workflows** for the
-workflow, CLI, and API contracts. Agents should discover and read those Help
-pages rather than infer options from a UI label.
 
 The **Cloud resource** field (`resource`) links one resource from another Cloud
 application, for example a Files entry. Its config is `{}`. Values contain
@@ -318,6 +312,30 @@ plus its share in donut charts.
   other Relations, calculated fields, and Documents are not copied. A
   cancellation is named clearly, but Grids does not calculate amounts, taxes,
   or counter-bookings or generate a Document for it.
+### Bring back a backup (Grids v2 preview)
+
+While the operator has switched on the Grids v2 preview, a change of a table's
+fields that removes values keeps a backup of the base from before it. In the
+table's Versionen, **Zurückholen** brings that backup back; so does Undo in the
+message that confirms the change. Both ask first, because a restore resets the
+whole base, not one table: every table goes back to that state, and records
+changed since then go back too. What the base held until then stays as the new
+backup, so a restore can itself be undone. Records can be changed while the
+backup is copied; at the final switch there is a brief pause in which changes
+are refused with a request to try again in a moment.
+
+Before a restore switches the base, it delivers every pending record change of
+the generation it replaces. The restore event follows those changes; writes
+in the new generation follow it. If delivery cannot finish, the restore asks
+you to try again and keeps the current base. Open screens refetch their data
+after a restore, preserving their current view and unsaved edits. Settings and
+configuration screens also refetch after a schema change. Record events do
+not refetch these screens or dismiss an open schema-change preview. The event's
+`change` number increases across restores as well as within a generation. A
+retired generation can be removed once its drain committed with the switch
+and it is no longer the current backup; a lost cursor acknowledgement does
+not retain it indefinitely.
+
 ### Control record changes
 
 For Assistant discovery, `grids.gql.context` keeps the `fields` catalog compact. Request `kind: "list-columns"` with the parent `tableId` and `fieldId` to read an object list's column IDs, scalar settings, required flags and calculations. Follow the returned cursor; `data.list` contains its effective minimum and maximum row counts. Results use the same table permissions and byte budget as other context pages. An individual column that exceeds the result budget returns `BAD_INPUT`, not a silently truncated configuration. An optional `fieldId` also filters `kind: "fields"` to one field.
@@ -330,6 +348,7 @@ For Assistant discovery, `grids.gql.context` keeps the `fields` catalog compact.
   block in a Custom App.
 - Keep relationships between compatible Form inputs, such as a start date that
   must not follow its due date, in server-enforced cross-field validation.
+- Tick required checkboxes before sending a Form, including checkboxes whose default is unticked.
 ### Generate documents and evidence
 
 - Generate documents or PDFs from reviewed templates and record data.
@@ -634,13 +653,10 @@ checks still apply. Start pages remain unparameterized.
 Grids owns its bases, schema, records, queries, views, forms, dashboards,
 documents, and workflows. Cloud supplies identity, resource access,
 notifications, background execution, audit and observability primitives, PDF
-rendering, application discovery, and shared Help and administration surfaces.
+rendering, application discovery, and shared administration surfaces.
 
-## Find detailed product help
+## Related developer documentation
 
-Open **Help** inside Grids for the core model, schema, formulas, Views, Forms,
-Custom Apps, public publishing, documents, evidence exports, permissions, GQL,
-workflows, and troubleshooting.
 Developers can read [Resource authorization](/en/docs/identity/authorization),
 [Workflow overview](/en/docs/automation/workflow-overview), and
 [PDF and templates](/en/docs/platform/pdf-and-templates) for shared contracts
@@ -672,7 +688,6 @@ recursive filter tree and operand formats.
 Custom App authors can fetch `grids apps reference --json` for the generated
 input `definitionSchema`, including every option, enum, default and limit.
 Run `apps validate` for additional query, resource and permission checks.
-In-App Help's **Custom App API reference** explains the same contract for people.
 Forms may opt into `mode: edit` on a matching Record page, with versioned,
 all-or-nothing parent and related-row edits. Shared relation targets stay links,
 not inline editors. Base writers use `forms submit --record <id>`; App readers
@@ -686,6 +701,25 @@ values. They keep their controls mounted, including unsaved values. Later input
 changes do not override the user’s choice to open or close a section. Invalid inputs open their section before receiving
 focus; sections do not change required fields, validation, or submission rules.
 The form field editor configures this on the first field in a section.
+
+Public forms show the installation's name above the questions. Fields that may
+stay empty say **optional**; required fields have no asterisk. After a failed
+send, a note counts the fields that still need an answer, and each field keeps
+its own error. Single choices with up to four options appear as radio buttons
+when required or given an initial choice. Optional choices without an initial
+choice and longer option lists use a dropdown. Optional dropdowns can be cleared.
+When the server refuses the answers, its reason stands beside the send button and
+the fields stay open. When the server fails or the connection is lost, the form
+says that sending is not confirmed, locks the fields, and **Try again** sends the
+same answers once more. They are recorded only once.
+
+After a successful send, the confirmation shows **Your answers**, including the
+choice labels, formatted dates and amounts, and linked record titles. Empty
+answers, required checkboxes and values applied by the form author are omitted.
+Linked records whose title the visitor may not see appear as **Linked record**. This receipt lasts
+only until the visitor reloads the page or starts another answer. A configured
+success message replaces the sent-time line; a configured redirect still opens
+its destination.
 
 Object-list columns marked `detailsOnly` appear under additional details.
 This includes optional inputs as well as calculated helper values. Required

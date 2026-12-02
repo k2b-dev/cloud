@@ -65,7 +65,7 @@ export const recipeFixtures: RecipeFixture[] = [
   },
   {
     page: "ai/chat-interface.md",
-    fixtures: ["ai-ui.tsx"],
+    fixtures: ["ai-ui.tsx", "ai-model-field-v2.tsx"],
   },
   {
     page: "ai/chat-runtime-and-streaming.md",

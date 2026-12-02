@@ -23,7 +23,25 @@ const placementKey = (appId: string, objectId: string) => JSON.stringify([appId,
 
 export const forgetRsqlNamespace = (appId: string, objectId: string) => placements.delete(placementKey(appId, objectId));
 
-export async function resolveRsqlNamespace(appId: string, objectId: string, serverUrl: string) {
+/**
+ * Runs one placement statement within `signal`: an abort cancels it, also while it waits for a connection or a lock,
+ * and the promise settles with that cancellation before the caller goes on.
+ */
+export async function withinSignal<T>(query: PromiseLike<T> & { cancel(): unknown }, signal?: AbortSignal): Promise<T> {
+  if (!signal) return await query;
+  // A query runs once awaited: one that never starts needs no cancel.
+  signal.throwIfAborted();
+  // Bun's cancel() answers with the cancelled query, which rejects; the await below reports that rejection.
+  const cancel = () => void Promise.resolve(query.cancel()).catch(() => {});
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    return await query;
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
+export async function resolveRsqlNamespace(appId: string, objectId: string, serverUrl: string, signal?: AbortSignal) {
   const name = rsqlNamespaceName(appId, objectId);
   const key = placementKey(appId, objectId);
   const cached = placements.get(key);
@@ -34,8 +52,11 @@ export async function resolveRsqlNamespace(appId: string, objectId: string, serv
       return cached.namespace;
     }
   }
-  const [row] = await sql<{ namespace: string; server_url: string }[]>`
-    SELECT namespace,server_url FROM rsql.namespaces WHERE app_id=${appId} AND object_id=${objectId}`;
+  const [row] = await withinSignal(
+    sql<{ namespace: string; server_url: string }[]>`
+      SELECT namespace,server_url FROM rsql.namespaces WHERE app_id=${appId} AND object_id=${objectId}`,
+    signal,
+  );
   if (row && row.server_url !== serverUrl) throw new Error("rsql_unavailable");
   if (row) {
     placements.set(key, { namespace: row.namespace, serverUrl: row.server_url });
@@ -46,3 +67,33 @@ export async function resolveRsqlNamespace(appId: string, objectId: string, serv
   }
   return row?.namespace ?? name;
 }
+
+/** The first string after every string that starts with `prefix`, in code point order; null when none is. */
+const prefixEnd = (prefix: string): string | null => {
+  const points = [...prefix];
+  while (points.length) {
+    const last = points.pop()!.codePointAt(0)!;
+    if (last === 0x10ffff) continue;
+    // Surrogates are no characters; the next one after them is U+E000.
+    return points.join("") + String.fromCodePoint(last + 1 === 0xd800 ? 0xe000 : last + 1);
+  }
+  return null;
+};
+
+/**
+ * One page of an app's placed objects under a literal prefix. Ids compare as bytes (`COLLATE "C"`, code point order
+ * in UTF-8) in the bounds, the order and the index `namespaces_app_object_c`, so the index bounds the scan to the
+ * prefix's range under any database collation.
+ */
+export const placedObjectsQuery = (appId: string, prefix: string, after: string, limit: number) => {
+  const end = prefixEnd(prefix);
+  return end === null
+    ? sql<{ object_id: string }[]>`SELECT object_id FROM rsql.namespaces
+        WHERE app_id=${appId} AND object_id COLLATE "C" >= ${prefix} AND object_id COLLATE "C" > ${after}
+          AND starts_with(object_id, ${prefix})
+        ORDER BY object_id COLLATE "C" LIMIT ${limit}`
+    : sql<{ object_id: string }[]>`SELECT object_id FROM rsql.namespaces
+        WHERE app_id=${appId} AND object_id COLLATE "C" >= ${prefix} AND object_id COLLATE "C" < ${end}
+          AND object_id COLLATE "C" > ${after} AND starts_with(object_id, ${prefix})
+        ORDER BY object_id COLLATE "C" LIMIT ${limit}`;
+};

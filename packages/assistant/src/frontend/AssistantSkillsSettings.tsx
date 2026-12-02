@@ -1,4 +1,4 @@
-import { openAccessDialog } from "@k2b/cloud/access/ui";
+import { openAccessDialog } from "@k2b/cloud/access/v2";
 import type { AiSkill, AiSkillExtraFrontmatter, AiSkillReferenceInput, AiSkillSummary } from "@k2b/cloud/ai";
 import { isAiSkillManualOnly } from "@k2b/cloud/ai/browser";
 import { files as browserFiles } from "@k2b/stdlib/browser";
@@ -23,6 +23,7 @@ import {
 import { createEffect, createMemo, createResource, createSignal, For, Show } from "solid-js";
 import { assistantApi } from "../api/client";
 import { type AiSkillImport, downloadAiSkillMarkdown, downloadAiSkillZip, readAiSkillImport } from "./assistant-skill-files";
+import { SkillProjectsSection } from "./SkillProjectsSection";
 import { assistantBrowserText, useAssistantCopy, useAssistantText } from "./ui-copy";
 
 export type AssistantSkillEditorRequest = { skillId?: string; imported?: AiSkillImport };
@@ -89,17 +90,15 @@ const openSkillAccess = async (skill: AiSkillSummary): Promise<void> => {
     grantAccess: (principal, permission) => assistantApi.grantSkillAccess(skill.id, principal, permission),
     updateAccess: (accessId, permission) => assistantApi.updateSkillAccess(skill.id, accessId, permission),
     revokeAccess: (accessId) => assistantApi.revokeSkillAccess(skill.id, accessId),
+    // The dialog is v2: the projects that pass the Skill on stand as its own read-only section.
     extraSections: (
       <Show when={projects.length}>
-        <NoticeCard
-          tone="info"
+        <SkillProjectsSection
+          projects={projects}
           title={text("Access through projects")}
-          detail={text("Members of these projects can read and use this Skill. Editing permissions stay unchanged.")}
-        >
-          <ul class="flex flex-col gap-1">
-            <For each={projects}>{(project) => <li>{project.name ?? text("Project without access to its details")}</li>}</For>
-          </ul>
-        </NoticeCard>
+          summary={text("Members of these projects can read and use this Skill. Editing permissions stay unchanged.")}
+          unnamed={text("Project without access to its details")}
+        />
       </Show>
     ),
   });
@@ -533,10 +532,12 @@ export function AssistantSkillEditor(props: {
 }) {
   const text = useAssistantText();
   const copy = useAssistantCopy();
-  const [detail] = createResource(
+  const [loaded] = createResource(
     () => props.request.skillId,
     (skillId) => assistantApi.getSkill(skillId),
   );
+  // Reading a resource that failed throws; without its Skill the editor says why in its body.
+  const detail = () => (loaded.error ? undefined : loaded());
   const imported = props.request.imported;
   const initialFields = imported ? fieldsFromImport(imported) : emptySkill();
   const [fields, setFields] = createSignal<SkillFields>(initialFields);
@@ -611,10 +612,10 @@ export function AssistantSkillEditor(props: {
         closeDisabled={saving()}
       />
       <PanelDialog.Body scrollPreserveKey="assistant-skill-editor">
-        <Show when={!detail.loading} fallback={<Placeholder state="loading" title={text("Loading skill")} />}>
+        <Show when={!loaded.loading} fallback={<Placeholder state="loading" title={text("Loading skill")} />}>
           <Show
-            when={!detail.error}
-            fallback={<Placeholder state="error" title={text("Could not load skill")} description={detail.error?.message} />}
+            when={!loaded.error}
+            fallback={<Placeholder state="error" title={text("Could not load skill")} description={loaded.error?.message} />}
           >
             <div class="flex min-h-[32rem] flex-1 flex-col gap-4">
               <Show
@@ -746,7 +747,7 @@ export function AssistantSkillEditor(props: {
               variant="primary"
               onClick={() => void save()}
               loading={saving()}
-              disabled={invalid() || !dirty() || detail.loading}
+              disabled={invalid() || !dirty() || loaded.loading}
             >
               {text(props.request.skillId ? "Save skill" : "Create skill")}
             </Button>

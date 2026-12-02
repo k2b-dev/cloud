@@ -2,7 +2,8 @@ import { Dropdown, IconButton, useLocale } from "@k2b/ui";
 import { createMemo, type JSX, Show } from "solid-js";
 import type { SpaceItemTemplate } from "@/contracts";
 import { buildSpaceHref } from "@/routes";
-import { CreateMenu } from "../frontend/[id]/_components/sidebar/CreateMenu";
+import { createMenuModel } from "../frontend/[id]/_components/shared/create-menu";
+import { useSpaceMessages } from "../frontend/[id]/messages";
 import type { Outgoing } from "./create";
 import { myTasksMessages } from "./messages";
 import type { PwaStatus } from "./space";
@@ -24,7 +25,22 @@ type BarProps = {
 /** "New task" under the thumb, with the sentence that says why it is off, if it is. */
 export function AddBar(props: BarProps) {
   const locale = useLocale();
+  const spaceT = useSpaceMessages();
   const t = () => myTasksMessages.resolve([locale()]).t;
+  // The standalone PWA keeps its v1 presentation; the workspace's create control is v2.
+  const menu = createMemo(() =>
+    createMenuModel({
+      kind: "task",
+      templates: props.target?.templates ?? [],
+      t: spaceT,
+      locale: locale(),
+      choose: (choice) => {
+        if (choice.type === "blank") props.onOpen();
+        else if (choice.type === "template") props.onOpen(choice.template);
+        else if (props.target) window.location.assign(buildSpaceHref(props.target.shortId));
+      },
+    }),
+  );
   const label = (): JSX.Element => (
     <>
       <i class="ti ti-plus" aria-hidden="true" />
@@ -50,22 +66,20 @@ export function AddBar(props: BarProps) {
         }
       >
         {(target) => (
-          <CreateMenu
-            kind="task"
-            templates={target().templates}
-            title={t().newTaskIn({ space: target().name })}
+          <Dropdown.Root
+            items={menu().items}
+            search={menu().search}
+            label={menu().label}
+            icons="tile"
+            phone="sheet"
+            width="18.75rem"
+            sheetTop={() => <p class="px-3 pb-1 text-[0.9375rem] font-semibold">{t().newTaskIn({ space: target().name })}</p>}
             disabled={Boolean(props.blocked)}
-            choose={(choice) => {
-              if (choice.type === "blank") props.onOpen();
-              else if (choice.type === "template") props.onOpen(choice.template);
-              // The template editor lives in the Space on the web, where "+" offers "Create template" too.
-              else window.location.assign(buildSpaceHref(target().shortId));
-            }}
           >
             <Dropdown.Trigger appearance="plain" class="spaces-pwa-add__trigger" disabled={Boolean(props.blocked)}>
               {label()}
             </Dropdown.Trigger>
-          </CreateMenu>
+          </Dropdown.Root>
         )}
       </Show>
     </div>
