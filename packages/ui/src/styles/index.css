@@ -17640,6 +17640,25 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   color: var(--k2b-action);
 }
 
+/* The conversation's Send is the field's one key at its end: a quiet arrow while it cannot send, filled once it can. */
+/* It stands over the pill's border, as the field's other tools do, so the pill keeps its height. */
+.k2b-ui .k2b-chat-composer__field :is(.k2b-chat-composer__send, .k2b-chat-composer__stop) {
+  width: 2rem;
+  height: 2rem;
+  margin: calc(0.125rem - var(--k2b-edge-width)) calc(0.125rem - var(--k2b-edge-width)) calc(0.125rem - var(--k2b-edge-width)) 0;
+  border-radius: 999px;
+}
+
+.k2b-ui .k2b-chat-composer__field .k2b-chat-composer__send:not(:disabled),
+.k2b-ui .k2b-chat-composer__field .k2b-chat-composer__send:hover:not(:disabled) {
+  color: #ffffff;
+  background: var(--k2b-action-solid);
+}
+
+.k2b-ui .k2b-chat-composer__field .k2b-chat-composer__send:hover:not(:disabled) {
+  background: var(--k2b-action-solid-hover);
+}
+
 .k2b-ui .k2b-chat-composer__row > :is(.k2b-chat-composer__attach, .k2b-chat-composer__send, .k2b-chat-composer__stop),
 .k2b-ui .k2b-chat-composer__row .k2b-dropdown .k2b-chat-composer__attach {
   width: var(--k2b-chat-composer-control);
@@ -17775,6 +17794,12 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 
   .k2b-ui .k2b-chat-composer__field .k2b-chat-composer__icon-action.k2b-chat-composer__microphone-menu {
     width: 1.75rem;
+  }
+
+  .k2b-ui .k2b-chat-composer__field :is(.k2b-chat-composer__send, .k2b-chat-composer__stop) {
+    width: 2.25rem;
+    height: 2.25rem;
+    margin: calc(0.25rem - var(--k2b-edge-width));
   }
 
   .k2b-ui .k2b-chat-composer__format .k2b-chat-composer__icon-action {

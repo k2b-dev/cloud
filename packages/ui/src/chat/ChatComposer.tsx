@@ -1292,6 +1292,29 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
         action: () => chooseFiles(),
       });
     }
+    // In the conversation variant emoji and formatting are rare: they wait behind "+", the field keeps one key.
+    if (conversation()) {
+      const emoji = props.emoji;
+      if (emoji)
+        items.push({
+          icon: "ti ti-mood-smile",
+          label: chatMessages().insertEmoji,
+          disabled: editBlocked(),
+          action: () => {
+            const anchor = shellRef?.querySelector<HTMLElement>("[data-chat-composer-add]") ?? textareaRef;
+            if (anchor) reportChatFailure(() => emoji.onOpen({ anchor, insert: insertText }), props.onError);
+          },
+        });
+      if (props.formatting)
+        items.push({
+          icon: "ti ti-letter-case",
+          label: chatMessages().composerFormatting,
+          action: () => {
+            setFormattingOpen((open) => !open);
+            queueMicrotask(focus);
+          },
+        });
+    }
     for (const action of props.menuActions ?? []) {
       items.push({
         icon: action.icon,
@@ -2090,7 +2113,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
   );
   const attachChoice = () => (
     <Show
-      when={props.menuActions?.length}
+      when={props.menuActions?.length || (conversation() && (props.emoji || props.formatting))}
       fallback={
         <Show when={props.fileSelection}>
           {(selection) => (
@@ -3066,16 +3089,14 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
             {fileInput()}
             <div class="k2b-chat-composer__field" data-lines={fieldLines()}>
               {field()}
+              {/* One key at the field's end: dictation while the field is empty (or while it listens), Send with text. */}
               <div ref={fieldToolsRef} class="k2b-chat-composer__field-tools">
-                {formatToggle()}
-                {emojiButton()}
-                <Show when={props.dictation}>
+                {microphoneControl()}
+                <Show when={props.dictation && (liveDictation.active() || (!hasDraft() && !submitting()))} fallback={sendControl()}>
                   <DictationButton dictation={liveDictation} class="k2b-chat-composer__icon-action" cardAnchor={() => shellRef} />
                 </Show>
-                {microphoneControl()}
               </div>
             </div>
-            {sendControl()}
           </div>
         </Show>
         {/* Files dropped anywhere in the surrounding workspace area attach to the message. */}
