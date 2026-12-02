@@ -76,7 +76,6 @@
   font-size: 12px;
   font-weight: 400;
   line-height: 16px;
-  font-variant-numeric: tabular-nums;
 }
 .cloud-code__meta[data-one-line] {
   overflow: hidden;
@@ -430,7 +429,6 @@ a.cloud-code__row-main:focus-visible {
   font-size: 18px;
   font-weight: 600;
   line-height: 24px;
-  font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1034,10 +1032,9 @@ a.cloud-code__row-main:focus-visible {
   .cloud-code__tabs .k2b-view-tabs__tab {
     padding-inline: 0.5rem;
   }
-  /* A German date with its time takes 161 px in tabular figures, so its cell is wider than the last run's. */
   .cloud-code__lage {
-    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-    gap: 0.75rem 1rem;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0.75rem 1.25rem;
     padding: 0.75rem;
   }
   .cloud-code__lage .cloud-code__runs {

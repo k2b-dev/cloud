@@ -9,6 +9,9 @@
   container: wxp / inline-size;
   font: var(--k2-t-body);
   color: var(--k2-text);
+}
+/* the week, the hours and the measured values stand in columns */
+.wxp :is(.wxp-wk, .wxp-hr, .wxp-dl) {
   font-variant-numeric: tabular-nums;
 }
 .wxp :where(h1, h2, p, dl, dd) {
