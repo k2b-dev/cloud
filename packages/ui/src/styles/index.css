@@ -14758,8 +14758,8 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   outline-offset: calc(-1 * var(--k2b-focus-width));
 }
 
-/* Touch targets: on a coarse pointer the row's compact controls take taps in the shared 2.75rem area, as buttons do.
-   Controls are positioned, so a later one paints over an earlier one's area, and an area never reaches back over the
+/* Touch targets: on a coarse pointer the row's compact controls (copy, quote, thread bar, file chips) take taps in the
+   shared 2.75rem area, as buttons do. Controls are positioned, so a later one paints over an earlier one's area, and an area never reaches back over the
    control above it: the thread bar and the footer keep 0.625rem below media, files, and previews, a quote that opens a
    continuation keeps it below the row before, and a row that ends in them keeps it below. Reaction chips scroll in a
    clipping list, so the list reaches into that room above and below without taking layout. */
@@ -14768,10 +14768,18 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
     position: relative;
   }
 
-  .k2b-ui :is(.k2b-message-row__copy, button.k2b-message-row__quote, .k2b-message-row__thread)::after {
+  .k2b-ui
+    :is(.k2b-message-row__copy, button.k2b-message-row__quote, .k2b-message-row__thread, :is(button, a).k2b-message-row__file)::after {
     position: absolute;
     content: "";
     inset: min(0px, calc((100% - 2.75rem) / 2));
+  }
+
+  /* File chips are 1.75rem high, so their areas reach 0.5rem above and below: the chips keep that room above them
+     (the body's gap and this margin) and 1rem between wrapped lines, where the areas of two lines meet. */
+  .k2b-ui .k2b-message-row__files {
+    margin-top: 0.25rem;
+    row-gap: 1rem;
   }
 
   .k2b-ui

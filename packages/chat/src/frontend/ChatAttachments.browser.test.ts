@@ -102,8 +102,8 @@ describe("Chat attachments", () => {
         const box = await image.boundingBox();
         expect(box && Math.round((box.width / box.height) * 100)).toBe(133);
         await row.getByText("Raumplan.pdf").waitFor();
-        const document = row.getByRole("button", { name: /^Raumplan\.pdf\s*,\s*PDF · \d+ B$/ });
-        expect(await document.getAttribute("title")).toMatch(/^Raumplan\.pdf · PDF · \d+ B$/);
+        const file = row.getByRole("button", { name: /^Raumplan\.pdf\s*,\s*PDF · \d+ B$/ });
+        expect(await file.getAttribute("title")).toMatch(/^Raumplan\.pdf · PDF · \d+ B$/);
         expect(await composer.getByText("lager.png").count()).toBe(0);
         // An image opens in the Lightbox with "Save to Files" beside "Download"; the arrow key steps to the document.
         await image.click();

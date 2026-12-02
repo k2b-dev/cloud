@@ -1230,6 +1230,59 @@ describe(`MessageRow in ${browserName}`, () => {
     }
   }, 30_000);
 
+  test("on a touch screen wrapped file chips take taps in a 44 px area without taking their neighbours'", async () => {
+    const page = await open({
+      width: 390,
+      touch: true,
+      messages: [
+        {
+          id: "f1",
+          author: "nora",
+          text: "The files:",
+          minute: 1,
+          attachments: ["Lieferplan_Kalenderwoche_47_final.pdf", "Raumplan_Erdgeschoss_Halle_Sued.pdf", "Notizen.txt"].map((name) => ({
+            kind: "file" as const,
+            name,
+            alt: name,
+            open: true,
+          })),
+        },
+      ],
+    });
+    try {
+      type Box = { x: number; y: number; width: number; height: number };
+      const files = rowOf(page, "f1").locator(".k2b-message-row__file");
+      await settled(page);
+      const boxes = await Promise.all([0, 1, 2].map(async (index) => (await files.nth(index).boundingBox())!));
+      const [first, second] = boxes as [Box, Box];
+      // the chips stay small and wrap: the second one stands on a line of its own
+      expect(Math.round(first.height)).toBe(28);
+      expect(second.y).toBeGreaterThan(first.y + first.height);
+      // The area stops short of the text above: its last pixel row is still the bubble's (a tap there is the browser's
+      // touch adjustment to decide, so the test reads the hit target).
+      const bubble = (await rowOf(page, "f1").locator(".k2b-message-row__bubble").boundingBox())!;
+      const hit = await page.evaluate(
+        ([x, y]) => document.elementFromPoint(x!, y!)?.closest(".k2b-message-row__bubble, .k2b-message-row__file")?.className,
+        [bubble.x + 20, bubble.y + bubble.height - 1],
+      );
+      expect(hit).toBe("k2b-message-row__bubble");
+      const reach = (44 - first.height) / 2;
+      const tap = (box: Box, y: number) => page.touchscreen.tap(box.x + 20, y);
+      await tap(first, first.y - reach + 1);
+      await tap(first, first.y + first.height + reach - 1);
+      await tap(second, second.y - reach + 1);
+      await tap(second, second.y + second.height + reach - 1);
+      expect((await recorded(page)).opened).toEqual([
+        "Lieferplan_Kalenderwoche_47_final.pdf",
+        "Lieferplan_Kalenderwoche_47_final.pdf",
+        "Raumplan_Erdgeschoss_Halle_Sued.pdf",
+        "Raumplan_Erdgeschoss_Halle_Sued.pdf",
+      ]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
   (browserName === "chromium" ? test : test.skip)(
     "a touch hold on a chat reaction shows names without toggling",
     async () => {

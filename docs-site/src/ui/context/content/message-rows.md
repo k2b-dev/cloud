@@ -288,10 +288,10 @@ reply adds the bar like a new line; every later reply only changes its text.
 
 `origin` names where a message belongs: where a group starts, as quiet words
 after the time ("11:51 · Updates"), and for the reader's own message on the
-line under its bubble. A continuation that has no such line shows it as a
-quiet chip of fixed height under the message. It has a `label`, an optional
-`icon` (shown on the chip), and, with `onSelect`, it is a button that opens
-that place. Start a group where the place changes, so its line names it. Use it where messages from several places mix, such as the
+line under its bubble. A continuation belongs to its group's place and shows
+none, so a grouped sequence names its place once. It has a `label`, an
+optional `icon`, and, with `onSelect`, it is a button that opens that place.
+Start a group where the place changes, so its line names it. Use it where messages from several places mix, such as the
 threads of a chat in one timeline. `selectLabel` gives the button a fuller
 name, such as "Open thread Updates". Pass it from the row's first render, so
 it never adds a line later.

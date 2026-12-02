@@ -220,7 +220,10 @@ export type MessageRowProps = {
   onAddReaction?: (anchor: HTMLElement) => void;
   /** A bar of fixed height that opens the replies to this message. */
   thread?: MessageRowThread;
-  /** A chip of fixed height under the message that names where it belongs. */
+  /**
+   * Where the message belongs, as quiet words after the time where its group starts. A continuation belongs to its
+   * group's place and shows none: start a group where the place changes.
+   */
   origin?: MessageRowOrigin;
   /** The message is still being written, by a person or an automated author alike: a status line with "Stop". */
   progress?: MessageRowProgress;
@@ -860,8 +863,6 @@ export function MessageRow(props: MessageRowProps): JSX.Element {
             </button>
           )}
         </Show>
-        {/* where a group starts, the place stands in its meta line; a continuation that changes place keeps its chip */}
-        <Show when={!groupStart() ? props.origin : undefined}>{(origin) => <OriginChip origin={origin()} />}</Show>
         <Show when={hasFooter()}>
           <div class="k2b-message-row__footer">
             <Show when={ownMeta()}>

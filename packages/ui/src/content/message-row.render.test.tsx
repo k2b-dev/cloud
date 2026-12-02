@@ -71,15 +71,17 @@ describe("MessageRow", () => {
     expect(html).not.toContain("k2b-message-row__menu");
   });
 
-  test("names where a message belongs as quiet words after the time, a chip only where no meta line stands", () => {
+  test("names where a message belongs once, as quiet words after the time where its group starts", () => {
     const origin = { label: "Rechnung 4471", icon: "ti ti-hash" };
     const start = row({ origin });
     expect(start).toMatch(/class="k2b-message-row__meta">.*<time[^>]*>09:31<\/time><span class="k2b-message-row__origin" data-inline="">/);
     expect(textOf(start)).toBe("NB Nora Brandt 09:31 Rechnung 4471 Hello");
     const own = row({ own: true, origin });
     expect(own).toMatch(/class="k2b-message-row__own-meta"><time[^>]*>09:31<\/time><span class="k2b-message-row__origin" data-inline="">/);
-    const continued = row({ origin, groupStart: false });
-    expect(continued).toContain('<span class="k2b-message-row__origin"><i class="ti ti-hash"');
+    // A grouped sequence of one speaker in one place names the place once: the continuations show no chip.
+    const sequence = [start, row({ origin, groupStart: false, text: "Second" }), row({ origin, groupStart: false, text: "Third" })];
+    expect(sequence.join("").match(/k2b-message-row__origin/g)).toHaveLength(1);
+    expect(sequence.slice(1).map((html) => textOf(html).includes("Rechnung 4471"))).toEqual([false, false]);
   });
 
   test("continues a group with the text only and still names author and time for screen readers", () => {
