@@ -1,4 +1,5 @@
 import { type AccountDirectoryEntry, AccountDirectoryEntrySchema, type AccountDirectorySummary } from "@k2b/cloud/contracts";
+import { query as dataQuery } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
   Avatar,
@@ -132,11 +133,34 @@ export default function UsersScreen(props: UsersScreenProps) {
   );
   const [state, setState] = createSignal<UsersState>(props.state);
   const [page, setPage] = createSignal(props.page);
-  const [entries, setEntries] = createSignal<AccountDirectoryEntry[] | null>(props.entries);
-  const [total, setTotal] = createSignal(props.total);
-  const [now, setNow] = createSignal(new Date(props.now));
   const [ignored, setIgnored] = createSignal(props.ignored);
-  const [refreshing, setRefreshing] = createSignal(false);
+  const source = () => {
+    const params = query().serialize({ ...state(), group: undefined });
+    params.set("per_page", String(USERS_PER_PAGE));
+    if (page() > 1) params.set("page", String(page()));
+    return params.toString();
+  };
+  const accounts = dataQuery.create({
+    source,
+    initial: { source: source(), data: { source: source(), entries: props.entries, total: props.total, now: props.now } },
+    load: async (params, { abortSignal }) => {
+      const response = await fetch(`/api/accounts/accounts?${params}`, { signal: abortSignal });
+      if (!response.ok) throw new Error(t().loadFailed);
+      const body = ListResponseSchema.parse(await response.json());
+      return { source: params, entries: body.accounts, total: body.pagination.total, now: new Date().toISOString() };
+    },
+  });
+  // The server's rows are the first picture. A load for another filter or page shows placeholders in the shape of the
+  // rows it replaces, so nothing moves when they come (#5101); a refresh of the same rows keeps them, and an empty
+  // result keeps its empty state. A failed load shows Failed.
+  const entries = () => (accounts.error() ? null : (accounts.data()?.entries ?? null));
+  const placeholders = () => {
+    const shown = entries()?.length ?? 0;
+    return accounts.refreshing() && accounts.data()?.source !== source() && shown > 0 ? { rows: shown, lines: 2 as const } : undefined;
+  };
+  const total = () => accounts.data()?.total ?? props.total;
+  const now = () => new Date(accounts.data()?.now ?? props.now);
+  const refreshing = () => accounts.refreshing() || accounts.loading();
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const pages = () => Math.min(USERS_PAGE_MAX, Math.max(1, Math.ceil(total() / USERS_PER_PAGE)));
   const grouping = (): RowGrouping => state().group;
@@ -145,31 +169,6 @@ export default function UsersScreen(props: UsersScreenProps) {
   /** The list address a row carries to the user's page, its page included, so the way back lands where it left. */
   const context = () => href(state(), page()).slice(USERS_PAGE_PATH.length + 1);
   const href = (next: UsersState, nextPage = 1) => usersHref(query(), next, nextPage);
-
-  let controller: AbortController | undefined;
-  /** Loads the page for a state through the accounts API; the old rows stay until the new ones come. */
-  const load = async (next: UsersState, nextPage: number) => {
-    controller?.abort();
-    const current = new AbortController();
-    controller = current;
-    setRefreshing(true);
-    const params = query().serialize({ ...next, group: undefined });
-    params.set("per_page", String(USERS_PER_PAGE));
-    if (nextPage > 1) params.set("page", String(nextPage));
-    try {
-      const response = await fetch(`/api/accounts/accounts?${params}`, { signal: current.signal });
-      if (!response.ok) throw new Error(`accounts ${response.status}`);
-      const body = ListResponseSchema.parse(await response.json());
-      if (current.signal.aborted) return;
-      setEntries(body.accounts);
-      setTotal(body.pagination.total);
-      setNow(new Date());
-    } catch {
-      if (!current.signal.aborted) setEntries(null);
-    } finally {
-      if (controller === current) setRefreshing(false);
-    }
-  };
 
   /** The rows a state asks for: everything but the grouping, which only arranges the rows of the page. */
   const rowsOf = (value: UsersState) =>
@@ -187,7 +186,6 @@ export default function UsersScreen(props: UsersScreenProps) {
     restoring = undefined;
     if (restored !== undefined) {
       setPage(restored);
-      void load(next, restored);
       return;
     }
     if (rowsOf(next) === rowsOf(before)) return;
@@ -197,7 +195,6 @@ export default function UsersScreen(props: UsersScreenProps) {
       params.delete("page");
       history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
     }
-    void load(next, 1);
   };
 
   const search = (text: string) => {
@@ -216,7 +213,6 @@ export default function UsersScreen(props: UsersScreenProps) {
     };
     addEventListener("popstate", step, { capture: true });
     onCleanup(() => {
-      controller?.abort();
       removeEventListener("popstate", step, { capture: true });
     });
   });
@@ -411,10 +407,11 @@ export default function UsersScreen(props: UsersScreenProps) {
             </Notice>
           )}
         </Show>
-        <Show when={entries()} fallback={<Failed text={t().loadFailed} onRetry={() => void load(state(), page())} />}>
+        <Show when={entries()} fallback={<Failed text={t().loadFailed} onRetry={() => void accounts.refresh()} />}>
           <Table
             label={t().accounts}
             rows={rows()}
+            loading={placeholders()}
             rowKey={(row) => row.key}
             sticky
             group={grouped() ? groupOf : undefined}
