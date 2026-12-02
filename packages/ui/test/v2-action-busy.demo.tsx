@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import { Button, Empty, List, Notice, Pane, Row, Section, StatusRow, Text, Workspace } from "../src/v2";
 import { ActionButton } from "../src/v2/button";
 
@@ -9,6 +9,16 @@ export const Demo = () => {
   const [chosen, setChosen] = createSignal("none");
   const first = { label: "First option", onClick: () => setChosen("first") };
   const second = { label: "Second option", onClick: () => setChosen("second") };
+  const [finished, setFinished] = createSignal(0);
+  const [trackedRecovery, setTrackedRecovery] = createSignal(false);
+  const [failure, setFailure] = createSignal<{ retry: () => Promise<void> }>();
+  const recover = async (attempt: number) => {
+    setFailure(undefined);
+    await Promise.resolve();
+    setFinished(attempt);
+    if (attempt < 3) setFailure({ retry: () => recover(attempt + 1) });
+  };
+  setFailure({ retry: () => recover(1) });
   const retry = (label: string, icon?: string) => ({
     label,
     icon,
@@ -65,6 +75,35 @@ export const Demo = () => {
             Choose an option.
           </Notice>
           <Text>Chosen option: {chosen()}</Text>
+        </Section>
+        <Section
+          title="Retrying a replaced failure"
+          actions={[
+            {
+              label: "Use busy recovery",
+              onClick: () => {
+                setTrackedRecovery(true);
+                setFinished(0);
+                setFailure({ retry: () => recover(1) });
+              },
+            },
+          ]}
+        >
+          <Text>Completed recoveries: {finished()}</Text>
+          <Show when={failure()}>
+            {(current) => (
+              <Notice
+                tone="bad"
+                actions={
+                  current().retry
+                    ? [{ label: "Retry recovery", busy: trackedRecovery() ? false : undefined, onClick: () => current().retry() }]
+                    : undefined
+                }
+              >
+                The previous attempt failed. Try the current recovery.
+              </Notice>
+            )}
+          </Show>
         </Section>
       </Pane>
     </Workspace>

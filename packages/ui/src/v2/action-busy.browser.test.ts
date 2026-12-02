@@ -134,3 +134,18 @@ for (const width of [1440, 390])
       await page.getByText("Chosen option: second", { exact: true }).waitFor();
     });
   }, 20_000);
+
+for (const width of [1440, 390])
+  test(`${width}: a Notice retry may remove its failure and return a new retry closure`, async () => {
+    await withPage(width, async (page) => {
+      const retry = page.getByRole("button", { name: "Retry recovery", exact: true });
+      for (const tracked of [false, true]) {
+        if (tracked) await page.getByRole("button", { name: "Use busy recovery", exact: true }).click();
+        for (const attempt of [1, 2, 3]) {
+          await retry.click();
+          await page.getByText(`Completed recoveries: ${attempt}`, { exact: true }).waitFor();
+        }
+        await retry.waitFor({ state: "hidden" });
+      }
+    });
+  }, 20_000);
