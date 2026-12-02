@@ -16,7 +16,7 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { Cells, Pane, Tiles, Workspace } = await import("./layout");
 const { Check, Choice, Field, Input, Select } = await import("./controls");
 const { List, Row, Table, Text } = await import("./content");
-const { CodeFigure, Nav, Notice, Tabs } = await import("./components");
+const { CodeFigure, Nav, Notice, Steps, Tabs } = await import("./components");
 const { readWidthCookie, retainedWidth } = await import("./width-cookie");
 const { ActionButton, Button } = await import("./button");
 const { Empty } = await import("./states");
@@ -41,6 +41,20 @@ test("busy actions send their state, original name and spinner without native di
   expect(markup.match(/class="k2-btn-busy"/g)).toHaveLength(5);
   expect(markup.match(/class="k2-btn-label">Try again/g)).toHaveLength(4);
   expect(markup).not.toMatch(/ disabled(?:[ =>])/);
+});
+
+test("an overdue step arrives with its warning and reason before JavaScript", () => {
+  const markup = renderToString(() =>
+    createComponent(Steps, {
+      label: "Invoice progress",
+      items: [{ label: "Due", state: "late", reason: "14 days overdue" }],
+    }),
+  );
+  expect(markup).toContain('data-state="late"');
+  expect(markup).toContain('data-name="exclamation-mark"');
+  expect(markup).toContain("14 days overdue");
+  expect(markup).not.toContain('data-name="check"');
+  expect(markup).not.toContain('aria-current="step"');
 });
 
 test("a current cell sends its state, link and zero count before JavaScript", () => {
