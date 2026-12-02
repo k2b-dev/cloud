@@ -246,9 +246,9 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
                           </div>
                         </Show>
                       </div>
-                      <Show when={open()}>
+                      <Show when={open()} keyed>
                         {(share) => (
-                          <aside class="fa-det" aria-label={share().title}>
+                          <aside class="fa-det" aria-label={share.title}>
                             <div class="fa-rhead">
                               <a class="fa-pback" href={href({ open: undefined })}>
                                 <Icon name="chevron-left" />
@@ -256,22 +256,22 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
                               </a>
                               <div class="fa-nm">
                                 <span class="fa-mk" aria-hidden="true">
-                                  <Icon name={share().kind === "inbox" ? "upload" : "download"} />
+                                  <Icon name={share.kind === "inbox" ? "upload" : "download"} />
                                 </span>
                                 <div class="fa-trunc">
-                                  <h1>{share().title}</h1>
+                                  <h1>{share.title}</h1>
                                   <div class="fa-meta">
-                                    {kindWord(share())}
-                                    {share().passwordProtected ? ` · ${t().withPassword}` : ""} · {storageName(share())}
+                                    {kindWord(share)}
+                                    {share.passwordProtected ? ` · ${t().withPassword}` : ""} · {storageName(share)}
                                   </div>
                                 </div>
                                 <div class="fa-x">
                                   <Button variant="ghost" icon="x" label={t().close} href={href({ open: undefined })} />
                                 </div>
                               </div>
-                              <Show when={share().state === "active"}>
+                              <Show when={share.state === "active"}>
                                 <div class="fa-acts">
-                                  <RevocationButton share={share()} detail />
+                                  <RevocationButton share={share} detail />
                                 </div>
                               </Show>
                             </div>
@@ -279,31 +279,31 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
                               <Facts
                                 fixedLabels
                                 items={[
-                                  { label: t().folder, value: share().scope || "/" },
-                                  { label: t().created, value: `${share().createdBy} · ${f.date(share().createdAt)}` },
-                                  { label: t().expires, value: share().expiresAt ? f.when(share().expiresAt!) : t().noExpiry },
+                                  { label: t().folder, value: share.scope || "/" },
+                                  { label: t().created, value: `${share.createdBy} · ${f.date(share.createdAt)}` },
+                                  { label: t().expires, value: share.expiresAt ? f.when(share.expiresAt!) : t().noExpiry },
                                   {
                                     label: t().accesses,
-                                    value: share().lastAccessedAt
+                                    value: share.lastAccessedAt
                                       ? t().accessesValue({
-                                          count: f.count(share().accessCount),
-                                          when: f.when(share().lastAccessedAt!),
+                                          count: f.count(share.accessCount),
+                                          when: f.when(share.lastAccessedAt!),
                                         })
-                                      : f.count(share().accessCount),
+                                      : f.count(share.accessCount),
                                   },
-                                  ...(share().kind === "inbox"
+                                  ...(share.kind === "inbox"
                                     ? [
                                         {
                                           label: t().limits,
                                           value: t().limitsValue({
-                                            file: f.bytes(share().maxFileSize),
-                                            total: f.bytes(share().maxTotalSize),
+                                            file: f.bytes(share.maxFileSize),
+                                            total: f.bytes(share.maxTotalSize),
                                           }),
                                         },
-                                        { label: t().uploadedNames, value: share().showUploadNames ? t().namesShown : t().namesHidden },
+                                        { label: t().uploadedNames, value: share.showUploadNames ? t().namesShown : t().namesHidden },
                                       ]
                                     : []),
-                                  ...(share().note ? [{ label: t().note, value: share().note!, quote: true }] : []),
+                                  ...(share.note ? [{ label: t().note, value: share.note!, quote: true }] : []),
                                 ]}
                               />
                             </div>
