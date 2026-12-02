@@ -157,13 +157,20 @@ export const submitForm = async (params: {
   const payload: Record<string, unknown> = { ...params.submission.data, ...params.fixedValues };
   for (const entry of formFields) {
     if (entry.kind !== "user_input") continue;
+    const field = fieldsById.get(entry.fieldId);
     if (payload[entry.fieldId] === undefined && entry.defaultValue !== undefined && entry.defaultValue !== null) {
-      const field = fieldsById.get(entry.fieldId);
       payload[entry.fieldId] = field
         ? materializeFieldDefault({ ...field, defaultValue: entry.defaultValue }, { dateConfig: params.dateConfig })
         : entry.defaultValue;
     }
-    if (entry.required && (payload[entry.fieldId] === undefined || payload[entry.fieldId] === null || payload[entry.fieldId] === "")) {
+    // A person's required checkbox answer must be true. Trusted bindings are
+    // server-applied values and retain ordinary boolean storage validation.
+    const requiresTick =
+      field?.type === "boolean" &&
+      (entry.required || field.required) &&
+      !Object.prototype.hasOwnProperty.call(params.fixedValues ?? {}, entry.fieldId);
+    const value = payload[entry.fieldId];
+    if ((requiresTick && value !== true) || (entry.required && (value === undefined || value === null || value === ""))) {
       return fail(err.badInput(t.fieldRequired({ field: fieldName(entry.fieldId) })));
     }
   }
@@ -354,9 +361,11 @@ export const submitForm = async (params: {
             }
             if (
               (inlineEntry.required || targetField.required) &&
-              (draftPayload[inlineEntry.fieldId] === undefined ||
-                draftPayload[inlineEntry.fieldId] === null ||
-                draftPayload[inlineEntry.fieldId] === "")
+              (targetField.type === "boolean"
+                ? draftPayload[inlineEntry.fieldId] !== true
+                : draftPayload[inlineEntry.fieldId] === undefined ||
+                  draftPayload[inlineEntry.fieldId] === null ||
+                  draftPayload[inlineEntry.fieldId] === "")
             ) {
               throw err.badInput(rowMessage(t.fieldRequired({ field: inlineEntry.label?.trim() || targetField.name })));
             }

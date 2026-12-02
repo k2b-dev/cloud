@@ -106,6 +106,173 @@ beforeAll(async () => {
 });
 
 describe("form submission integration", () => {
+  for (const requiredBy of ["entry", "field"]) {
+    postgresTest(`required checkbox (${requiredBy}) rejects missing, null, false and a false default without writes`, async () => {
+      const item = fixture();
+      try {
+        await insertFixture(item);
+        const consentId = uuid();
+        await sql`INSERT INTO grids.fields (id, short_id, table_id, name, type, config, required, position)
+          VALUES (${consentId}::uuid, ${testShortId()}, ${item.sourceTableId}::uuid, 'Consent', 'boolean', '{}'::jsonb, ${requiredBy === "field"}, 4)`;
+        const form = formFor(item);
+        form.config.fields = [
+          { kind: "user_input", fieldId: item.sourceNameFieldId },
+          { kind: "user_input", fieldId: consentId, required: requiredBy === "entry" },
+        ];
+        for (const value of [undefined, null, false]) {
+          const result = await submitForm({
+            form,
+            actorId: null,
+            dateConfig: { locale: "en" },
+            submission: {
+              data: { [item.sourceNameFieldId]: "ORDER", ...(value === undefined ? {} : { [consentId]: value }) },
+              inlineCreates: {},
+            },
+          });
+          expect(result).toMatchObject({ ok: false, error: { code: "BAD_INPUT", message: "Field “Consent” is required." } });
+        }
+        form.config.fields[1] = { kind: "user_input", fieldId: consentId, required: requiredBy === "entry", defaultValue: false };
+        const defaulted = await submitForm({
+          form,
+          actorId: null,
+          dateConfig: { locale: "en" },
+          submission: { data: { [item.sourceNameFieldId]: "ORDER" }, inlineCreates: {} },
+        });
+        expect(defaulted).toMatchObject({ ok: false, error: { code: "BAD_INPUT", message: "Field “Consent” is required." } });
+        const [writes] = await sql<{ records: number; events: number; audits: number }[]>`
+          SELECT (SELECT count(*)::int FROM grids.records WHERE table_id = ${item.sourceTableId}::uuid) AS records,
+            (SELECT count(*)::int FROM grids.record_event_outbox WHERE base_id = ${item.baseId}::uuid) AS events,
+            (SELECT count(*)::int FROM grids.audit_log WHERE base_id = ${item.baseId}::uuid) AS audits`;
+        expect(writes).toEqual({ records: 0, events: 0, audits: 0 });
+        const accepted = await submitForm({
+          form,
+          actorId: null,
+          dateConfig: {},
+          submission: { data: { [item.sourceNameFieldId]: "ORDER", [consentId]: true }, inlineCreates: {} },
+        });
+        expect(accepted.ok).toBe(true);
+        const [stored] = await sql<
+          { data: Record<string, unknown> }[]
+        >`SELECT data FROM grids.records WHERE table_id = ${item.sourceTableId}::uuid`;
+        expect(stored?.data[consentId]).toBe(true);
+      } finally {
+        await cleanup(item);
+      }
+    });
+  }
+
+  postgresTest("optional checkbox and server-applied false values remain valid", async () => {
+    const item = fixture();
+    try {
+      await insertFixture(item);
+      const consentId = uuid();
+      await sql`INSERT INTO grids.fields (id, short_id, table_id, name, type, config, position)
+        VALUES (${consentId}::uuid, ${testShortId()}, ${item.sourceTableId}::uuid, 'Consent', 'boolean', '{}'::jsonb, 4)`;
+      const form = formFor(item);
+      form.config.fields = [
+        { kind: "user_input", fieldId: item.sourceNameFieldId },
+        { kind: "user_input", fieldId: consentId },
+      ];
+      expect(
+        (
+          await submitForm({
+            form,
+            actorId: null,
+            dateConfig: {},
+            submission: { data: { [item.sourceNameFieldId]: "Optional", [consentId]: false }, inlineCreates: {} },
+          })
+        ).ok,
+      ).toBe(true);
+      await sql`UPDATE grids.fields SET required = TRUE WHERE id = ${consentId}::uuid`;
+      form.config.fields[1] = { kind: "user_input", fieldId: consentId, required: true };
+      expect(
+        (
+          await submitForm({
+            form,
+            actorId: null,
+            dateConfig: {},
+            fixedValues: { [consentId]: false },
+            submission: { data: { [item.sourceNameFieldId]: "Fixed" }, inlineCreates: {} },
+          })
+        ).ok,
+      ).toBe(true);
+      form.config.fields[1] = { kind: "form_value", fieldId: consentId, value: false };
+      expect(
+        (
+          await submitForm({
+            form,
+            actorId: null,
+            dateConfig: {},
+            submission: { data: { [item.sourceNameFieldId]: "Managed" }, inlineCreates: {} },
+          })
+        ).ok,
+      ).toBe(true);
+      const rows = await sql<
+        { data: Record<string, unknown> }[]
+      >`SELECT data FROM grids.records WHERE table_id = ${item.sourceTableId}::uuid`;
+      expect(rows).toHaveLength(3);
+      expect(rows.every((row) => row.data[consentId] === false)).toBe(true);
+    } finally {
+      await cleanup(item);
+    }
+  });
+
+  for (const requiredBy of ["entry", "field"]) {
+    postgresTest(`inline checkbox (${requiredBy}) rolls back all rows for missing, null and false answers`, async () => {
+      const item = fixture();
+      try {
+        await insertFixture(item);
+        const consentId = uuid();
+        await sql`INSERT INTO grids.fields (id, short_id, table_id, name, type, config, required, position)
+          VALUES (${consentId}::uuid, ${testShortId()}, ${item.targetTableId}::uuid, 'Consent', 'boolean', '{}'::jsonb, ${requiredBy === "field"}, 1)`;
+        const form = formFor(item);
+        const relationEntry = form.config.fields?.find((entry) => entry.fieldId === item.relationFieldId);
+        if (relationEntry?.kind !== "user_input" || !relationEntry.inlineCreate) throw new Error("Missing inline fixture");
+        relationEntry.inlineCreate.fields?.push({ fieldId: consentId, required: requiredBy === "entry" });
+        for (const value of [undefined, null, false]) {
+          const result = await submitForm({
+            form,
+            actorId: null,
+            dateConfig: { locale: "en" },
+            submission: {
+              data: { [item.sourceNameFieldId]: "ORDER", [item.relationFieldId]: ["tmp_first", "tmp_second"] },
+              inlineCreates: {
+                [item.relationFieldId]: [
+                  { tempId: "tmp_first", data: { [item.targetNameFieldId]: "First", [consentId]: true } },
+                  {
+                    tempId: "tmp_second",
+                    data: { [item.targetNameFieldId]: "Second", ...(value === undefined ? {} : { [consentId]: value }) },
+                  },
+                ],
+              },
+            },
+          });
+          expect(result).toMatchObject({ ok: false, error: { code: "BAD_INPUT" } });
+          if (!result.ok) expect(result.error.message).toContain("Field “Consent” is required.");
+          const [writes] = await sql<{ records: number; events: number; audits: number }[]>`
+            SELECT (SELECT count(*)::int FROM grids.records WHERE table_id IN (${item.sourceTableId}::uuid, ${item.targetTableId}::uuid)) AS records,
+              (SELECT count(*)::int FROM grids.record_event_outbox WHERE base_id = ${item.baseId}::uuid) AS events,
+              (SELECT count(*)::int FROM grids.audit_log WHERE base_id = ${item.baseId}::uuid) AS audits`;
+          expect(writes).toEqual({ records: 0, events: 0, audits: 0 });
+        }
+        const accepted = await submitForm({
+          form,
+          actorId: null,
+          dateConfig: {},
+          submission: {
+            data: { [item.sourceNameFieldId]: "ORDER", [item.relationFieldId]: ["tmp_child"] },
+            inlineCreates: {
+              [item.relationFieldId]: [{ tempId: "tmp_child", data: { [item.targetNameFieldId]: "Child", [consentId]: true } }],
+            },
+          },
+        });
+        expect(accepted.ok).toBe(true);
+      } finally {
+        await cleanup(item);
+      }
+    });
+  }
+
   postgresTest("keeps empty inline object lists distinct from omitted defaults", async () => {
     const item = fixture();
     try {

@@ -348,6 +348,7 @@ For Assistant discovery, `grids.gql.context` keeps the `fields` catalog compact.
   block in a Custom App.
 - Keep relationships between compatible Form inputs, such as a start date that
   must not follow its due date, in server-enforced cross-field validation.
+- Tick required checkboxes before sending a Form, including checkboxes whose default is unticked.
 ### Generate documents and evidence
 
 - Generate documents or PDFs from reviewed templates and record data.
