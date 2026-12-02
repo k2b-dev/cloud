@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
+import { describeV2Page, measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { launchBrowser } from "../../../../../../ui/test/browser";
@@ -469,7 +469,7 @@ test("the last backlinks page reserves only the known remaining rows", async () 
     await (await moreBacklinks(page)).click();
     const loading = links.locator("[data-k2-part=Loading]");
     await loading.waitFor();
-    expect(await loading.locator(".k2-row").count()).toBe(50);
+    expect(await visibleCount(loading.locator(".k2-row"))).toBe(50);
     expect(await links.locator(".nb-lrow").count()).toBe(200);
     release();
     await loading.waitFor({ state: "detached" });
