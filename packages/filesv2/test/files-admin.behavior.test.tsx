@@ -401,7 +401,7 @@ describe("Files administration on UI v2", () => {
     expect(dialog.textContent).toContain("Old draft");
     dialog.querySelector<HTMLButtonElement>('button[aria-label^="Delete the version of"]')!.click();
     await flush();
-    expect(dialog.querySelector('tbody tr[aria-current="true"]')).not.toBeNull();
+    expect(dialog.querySelector("tbody tr[data-sel]")).not.toBeNull();
     const primary = () => buttonNamed(dialog, "Delete for good")!;
     const typed = [...dialog.querySelectorAll<HTMLInputElement>("input")].at(-1)!;
     typed.value = "report.txt";
@@ -430,7 +430,7 @@ describe("Files administration on UI v2", () => {
     await settle();
     const dialog = lastDialog(dom);
     expect(dialog.textContent).not.toContain("private backend detail");
-    expect(dialog.textContent).toContain("Failed");
+    expect(dialog.textContent).toContain("The versions could not be loaded.");
     buttonNamed(dialog, "Retry")!.click();
     await flush();
     expect(requests[1]!.signal.aborted).toBe(false);

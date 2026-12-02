@@ -53,6 +53,7 @@ beforeAll(async () => {
     async fetch(request) {
       const url = new URL(request.url);
       if (url.pathname === "/styles.css") return new Response(styles, { headers: { "Content-Type": "text/css" } });
+      if (url.pathname.startsWith("/ui/")) return new Response(Bun.file(resolve(ui, "dist", url.pathname.slice(4))));
       if (url.pathname.startsWith("/api/")) {
         sent.push({
           method: request.method,
@@ -64,7 +65,7 @@ beforeAll(async () => {
       const asset = assets.get(url.pathname.slice(1));
       if (asset) return new Response(asset, { headers: { "Content-Type": "application/javascript" } });
       return new Response(
-        `<!doctype html><html lang="de" class="light"><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css"></head><body class="k2b-ui" style="margin:0;height:100vh"><script id="cloud-shell-data" type="application/json">{"cloudOrigin":"https://cloud.example.org"}</script><div id="app" class="k2-ui" style="display:flex;height:100%"></div><script type="module" src="/entry.js"></script></body></html>`,
+        `<!doctype html><html lang="de" class="light"><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/ui/tabler.css"><link rel="stylesheet" href="/styles.css"></head><body class="k2b-ui" style="margin:0;height:100vh"><script id="cloud-shell-data" type="application/json">{"cloudOrigin":"https://cloud.example.org"}</script><div id="app" class="k2-ui" style="display:flex;height:100%"></div><script type="module" src="/entry.js"></script></body></html>`,
         { headers: { "Content-Type": "text/html" } },
       );
     },
@@ -103,7 +104,7 @@ test.each([1440, 390])(
     });
     try {
       await page.setViewportSize({ width, height: 900 });
-      const rows = page.locator(width === 1440 ? "table" : ".k2-table-phone");
+      const rows = page.locator(width === 1440 ? "table" : ".fa-prow").first();
       const original = await rows.elementHandle();
       const notice = page.locator('[data-k2-part="Notice"][data-tone="bad"]');
       await notice.waitFor();
@@ -206,6 +207,30 @@ test.each([1440, 390])(
       await notice.waitFor();
       await page.setViewportSize({ width, height: 900 });
       await settled(page);
+      const table = dialog.locator("table");
+      expect(await notice.textContent()).toContain("Die Versionen konnten nicht geladen werden.");
+      const textShape = await table.evaluate((node) => ({
+        width: node.getBoundingClientRect().width,
+        available:
+          node.parentElement!.clientWidth -
+          Number.parseFloat(getComputedStyle(node.parentElement!).paddingLeft) -
+          Number.parseFloat(getComputedStyle(node.parentElement!).paddingRight),
+        cells: [...node.querySelectorAll("th:not(:last-child), tbody td:not(:last-child)")].map((cell) => {
+          const range = document.createRange();
+          range.selectNodeContents(cell);
+          const box = range.getBoundingClientRect();
+          return { text: cell.textContent, fits: box.width <= cell.clientWidth, height: box.height };
+        }),
+      }));
+      expect(textShape.width).toBeLessThanOrEqual(textShape.available + 1);
+      expect(textShape.cells.every((cell) => cell.fits)).toBe(true);
+      // The port keeps date, size and comment on their original single text line, also at 390.
+      expect(textShape.cells.every((cell) => cell.height <= 21)).toBe(true);
+      const textEdge = (await table.boundingBox())!.x;
+      expect(Math.abs((await dialog.locator(".fa-t1").boundingBox())!.x - textEdge)).toBeLessThanOrEqual(1);
+      expect(Math.abs((await dialog.locator("code").boundingBox())!.x - textEdge)).toBeLessThanOrEqual(1);
+      expect(Math.abs((await dialog.locator(".fa-hint").boundingBox())!.x - textEdge)).toBeLessThanOrEqual(1);
+      expect(Math.abs((await notice.boundingBox())!.x - textEdge)).toBeLessThanOrEqual(1);
       const strip = await notice.elementHandle();
       const height = (await notice.boundingBox())!.height;
       expect(await dialog.locator('[data-k2-part="Failed"]').count()).toBe(0);
@@ -267,20 +292,30 @@ test("a failed server activity read waits for Retry and reports a failed retry i
   }
 }, 60_000);
 
-const activityLoading = async (width: number, strict = false) => {
+const activityLoading = async (width: number) => {
   const page = await open("aktivitaet");
   let release = () => {};
   try {
     await page.setViewportSize({ width, height: 900 });
     await settled(page);
     expect(sent).toEqual([]);
-    const selector = width === 1440 ? "table tbody tr:not([data-group]):visible" : ".k2-table-phone .k2-row:visible";
+    const selector = width === 1440 ? "table tbody tr:not([data-day]):visible" : ".fa-prow:visible";
+    const block = page.locator(width === 1440 ? "table" : ".fa-pday:visible, .fa-prow:visible");
+    const shape = () =>
+      block.evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const box = node.getBoundingClientRect();
+          return { x: box.x, y: box.y, width: box.width, height: box.height };
+        }),
+      );
+    const loaded = await shape();
     const count = await page.locator(selector).count();
-    const list = page.locator(width === 1440 ? "table" : ".k2-table-phone");
-    const height = await list.evaluate((node) => node.getBoundingClientRect().height);
-    const rowHeight = await page
-      .locator(selector)
-      .evaluateAll((nodes) => nodes.reduce((sum, node) => sum + node.getBoundingClientRect().height, 0));
+    const columns = await page.locator("table th").evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const box = node.getBoundingClientRect();
+        return { x: box.x, width: box.width };
+      }),
+    );
     await page.route("**/api/filesv2/activity*", async (route) => {
       await new Promise<void>((resolve) => {
         release = resolve;
@@ -297,46 +332,36 @@ const activityLoading = async (width: number, strict = false) => {
         },
       });
     });
+    const requested = page.waitForRequest("**/api/filesv2/activity*");
     await page.getByRole("searchbox").fill("Missing file");
     await page.getByRole("searchbox").press("Enter");
-    const placeholders = list.locator(width === 1440 ? "tbody tr[data-loading]:visible" : '[data-k2-part="Loading"] .k2-row:visible');
-    await placeholders.first().waitFor();
-    expect(await placeholders.count()).toBe(count);
+    await requested;
+    await page.locator('table[aria-busy="true"]').waitFor({ state: "attached" });
+    await settled(page);
+    expect(await page.locator(selector).count()).toBe(count);
+    expect(await page.locator(".fa").getByRole("status").count()).toBe(1);
+    expect(await shape()).toEqual(loaded);
     expect(
-      await page
-        .locator(width === 1440 ? '[data-k2-part="Table"]' : ".k2-table-phone")
-        .getByRole("status")
-        .count(),
-    ).toBe(1);
-    if (width === 1440) expect(await page.getByRole("columnheader").count()).toBe(6);
-    if (width === 1440) {
-      expect(
-        await list
-          .locator("tbody tr[data-loading] td .k2-skel")
-          .first()
-          .evaluate((node) => node.getBoundingClientRect().width),
-      ).toBeGreaterThan(1);
-    }
-    const pending = await list.evaluate((node) => node.getBoundingClientRect().height);
-    const pendingRows = await placeholders.evaluateAll((nodes) =>
-      nodes.reduce((sum, node) => sum + node.getBoundingClientRect().height, 0),
-    );
-    console.info(`activity geometry ${width}: loaded=${height}px placeholder=${pending}px gap=${pending - height}px`);
-    console.info(`activity row geometry ${width}: loaded=${rowHeight}px loading=${pendingRows}px`);
-    if (strict) {
-      expect(Math.abs(pending - height)).toBeLessThanOrEqual(1);
-      expect(Math.abs(pendingRows - rowHeight)).toBeLessThanOrEqual(1);
-    }
-    if (process.env.FILESV2_DATA_SHOTS) {
-      mkdirSync(process.env.FILESV2_DATA_SHOTS, { recursive: true });
-      await page.screenshot({
-        path: resolve(process.env.FILESV2_DATA_SHOTS, `activity-placeholders-light-${width}.png`),
-        fullPage: true,
+      await page.locator("table th").evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const box = node.getBoundingClientRect();
+          return { x: box.x, width: box.width };
+        }),
+      ),
+    ).toEqual(columns);
+    const bar = await page
+      .locator(width === 1440 ? "table tbody tr:not([data-day]) td" : ".fa-prow")
+      .first()
+      .evaluate((node) => {
+        const style = getComputedStyle(node, "::after");
+        return { width: Number.parseFloat(style.width), height: Number.parseFloat(style.height) };
       });
-    }
+    expect(bar.width).toBeGreaterThan(1);
+    expect(bar.height).toBeGreaterThan(1);
+    await shot(page, "activity-placeholders", width);
     release();
     await page.getByText("Nichts gefunden", { exact: true }).waitFor();
-    expect(await page.locator('tr[data-loading]:visible, [data-k2-part="Loading"]:visible').count()).toBe(0);
+    expect(await page.locator("table[data-loading], .fa-prow[data-loading]").count()).toBe(0);
   } finally {
     release();
     await page.close();
@@ -344,14 +369,10 @@ const activityLoading = async (width: number, strict = false) => {
 };
 
 test.each([1440, 390])(
-  "activity source changes keep the row count and table head while loading (%s)",
+  "activity source changes preserve port columns, groups and every row box while loading (%s)",
   (width) => activityLoading(width),
   60_000,
 );
-
-test.skip("Activity Table loading keeps group heads and row heights: shared Table gap, UP #5109 / #5059 item 34", async () => {
-  for (const width of [1440, 390]) await activityLoading(width, true);
-}, 60_000);
 
 /** Saving reloads this document. The old bar can detach before that reload commits. */
 const saveSettings = async (page: Page) => {

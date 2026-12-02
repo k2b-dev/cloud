@@ -425,6 +425,11 @@ test.each([1440, 390])(
       gates[1]!.release();
       const notice = page.locator('[data-k2-part="Notice"][data-tone="bad"]');
       await notice.waitFor();
+      await settled(page);
+      const noticeBox = (await notice.boundingBox())!;
+      const namesBox = (await names.boundingBox())!;
+      expect(Math.abs(noticeBox.x - namesBox.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(noticeBox.x + noticeBox.width - namesBox.x - namesBox.width)).toBeLessThanOrEqual(1);
       expect(await page.locator('[data-k2-part="Failed"]').count()).toBe(0);
       const strip = await notice.elementHandle();
       const receipt = await names.getByText("Receipt.pdf", { exact: true }).elementHandle();

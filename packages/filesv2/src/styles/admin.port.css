@@ -338,6 +338,30 @@
 .fa-t tbody tr:last-child td {
   border-bottom: 0;
 }
+/* Pending reads keep the port's own columns and row heights. Held values size the cells but are not exposed. */
+.fa-t[data-loading] tbody tr:not([data-day]) td,
+.fa-t tbody tr[data-loading] td {
+  position: relative;
+  color: transparent;
+}
+.fa-t[data-loading] tbody tr:not([data-day]) td > *,
+.fa-t tbody tr[data-loading] td > * {
+  visibility: hidden;
+}
+.fa-t[data-loading] tbody tr:not([data-day]) td::after,
+.fa-t tbody tr[data-loading] td::after {
+  content: "";
+  position: absolute;
+  inset-inline: 12px;
+  top: calc(50% - 5px);
+  height: 10px;
+  border-radius: 2px;
+  background: var(--k2-n100);
+}
+.fa-t[data-loading] tbody tr:not([data-day]) td:first-child::after,
+.fa-t tbody tr[data-loading] td:first-child::after {
+  left: var(--k2-edge);
+}
 .fa-t th:first-child,
 .fa-t td:first-child {
   padding-left: var(--k2-edge);
@@ -835,6 +859,18 @@ button.fa-open.fa-ttl {
   gap: 12px;
   color: var(--k2-n800);
 }
+.fa-versions {
+  padding-inline: var(--k2-edge);
+}
+.fa-dlg-feedback {
+  margin-inline: calc(-1 * var(--k2-edge));
+}
+.fa-dlg .fa-t[data-loading] tbody td:first-child::after {
+  left: 0;
+}
+.fa-dlg .fa-t[data-loading] tbody td:last-child::after {
+  right: 0;
+}
 .fa-pathbox {
   background: var(--k2-n50);
   border-radius: var(--k2-r-control);
@@ -953,6 +989,31 @@ button.fa-open.fa-ttl {
   .fa-prow:last-child {
     border-bottom: 0;
   }
+  .fa-prow[data-loading] {
+    position: relative;
+  }
+  .fa-prow[data-loading] > * {
+    visibility: hidden;
+  }
+  .fa-prow[data-loading]::before,
+  .fa-prow[data-loading]::after {
+    content: "";
+    position: absolute;
+    border-radius: 2px;
+    background: var(--k2-n100);
+  }
+  .fa-prow[data-loading]::before {
+    left: 16px;
+    top: calc(50% - 11px);
+    width: 22px;
+    height: 22px;
+  }
+  .fa-prow[data-loading]::after {
+    left: 50px;
+    right: 16px;
+    top: calc(50% - 10px);
+    height: 20px;
+  }
   .fa-l1 {
     font-weight: 500;
     color: var(--k2-n950);
@@ -1009,5 +1070,9 @@ button.fa-open.fa-ttl {
   }
   .fa-facts {
     grid-template-columns: 104px minmax(0, 1fr);
+  }
+  /* The dialog's text inset leaves 326 px at 390; 10 px cell gutters keep the port's single-line version rows. */
+  .fa-versions .fa-t :is(td, th) {
+    padding-inline: 10px;
   }
 }

@@ -260,7 +260,8 @@ describe("Files administration history", () => {
     ));
     setFilters({ when: "30", q: "New result" });
     await flush();
-    expect(text()).not.toContain("Old result");
+    expect(dom.root.querySelector('table[data-loading] tbody[aria-hidden="true"]')?.textContent).toContain("Old result");
+    expect(dom.root.querySelectorAll('.fa-prow[data-loading][aria-hidden="true"]')).toHaveLength(1);
     expect(dom.root.querySelector('[aria-busy="true"]')).not.toBeNull();
     loads[0]!.reply.reject(new Error("offline"));
     await flush();
@@ -327,7 +328,7 @@ describe("Files administration history", () => {
       for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
       return copy.textContent?.trim();
     };
-    const rows = [...table.querySelectorAll("tbody tr:not([data-group])")].map((row) => [...row.querySelectorAll("td")].map(spoken));
+    const rows = [...table.querySelectorAll("tbody tr:not([data-day])")].map((row) => [...row.querySelectorAll("td")].map(spoken));
     expect(rows[0]).toEqual(["20.10. 14:12", "Lukas Pohl", "LäuftVerschoben", "Messe 2026", "Team Vertrieb", "Web"]);
     expect(rows[1]).toEqual(["20.10. 09:12", "Ohne Eintrag in Cloud", "Weicht ab", "Preisliste_2026.xlsx", "Team Vertrieb", "bemerkt"]);
     expect(rows[2]?.slice(2, 3)).toEqual(["Endgültig gelöscht"]);
@@ -340,8 +341,8 @@ describe("Files administration history", () => {
       "Agent",
     ]);
     expect(rows[4]?.[2]).toBe("Ausgang unklarVerschoben");
-    // Both Table presentations use these same day groups; browser tests cover the phone viewport.
-    const days = [...table.querySelectorAll("tbody tr[data-group]")];
+    // Both port presentations use these same day groups; browser tests cover the phone viewport.
+    const days = [...table.querySelectorAll("tbody tr[data-day]")];
     expect(days[0]?.textContent).toContain("Heute");
   });
 
@@ -410,13 +411,13 @@ describe("Files administration history", () => {
     });
     buttonNamed(dom.root, "Ältere Einträge laden")!.click();
     await flush();
-    expect(dom.root.querySelectorAll('[data-k2-part="Loading"] .k2-row')).toHaveLength(2);
+    expect(dom.root.querySelectorAll('table tbody tr[data-loading][aria-hidden="true"]')).toHaveLength(2);
     loads[0]!.reply.resolve(page([entry({ action: "item.trash", before: side("groups/vertrieb/third.pdf", false) })], "oldest"));
     await flush();
     buttonNamed(dom.root, "Ältere Einträge laden")!.click();
     await flush();
-    expect(dom.root.querySelectorAll('[data-k2-part="Loading"] .k2-row')).toHaveLength(1);
-    expect(dom.root.querySelectorAll("table tbody tr:not([data-group])")).toHaveLength(3);
+    expect(dom.root.querySelectorAll('table tbody tr[data-loading][aria-hidden="true"]')).toHaveLength(1);
+    expect(dom.root.querySelectorAll("table tbody tr:not([data-day], [data-loading])")).toHaveLength(3);
     loads[1]!.reply.resolve(page([]));
     await flush();
   });
