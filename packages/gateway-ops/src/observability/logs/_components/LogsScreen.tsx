@@ -133,7 +133,15 @@ export default function LogsScreen(props: LogsScreenProps) {
   });
   const data = () => snapshot.data()?.value;
   const sameSource = () => snapshot.data()?.source === source();
-  const rows = createMemo(() => (data()?.entries ?? []).map((entry) => format().row(entry, props.today)));
+  // A row that a read brings back unchanged keeps its object, so its cells stay mounted and a focused control in them too.
+  const rows = createMemo<LogRow[]>((before) => {
+    const known = new Map(before.map((row) => [row.id, row]));
+    return (data()?.entries ?? []).map((entry) => {
+      const row = format().row(entry, props.today);
+      const old = known.get(row.id);
+      return old && JSON.stringify(old) === JSON.stringify(row) ? old : row;
+    });
+  }, []);
   const active = () => snapshot.loading() || snapshot.refreshing();
   const readFailed = createMemo<boolean>((failed) => Boolean(snapshot.error()) || (snapshot.refreshing() && failed), false);
   // The failure stays true through its retry, so old summaries return only with the new result.

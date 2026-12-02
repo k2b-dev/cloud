@@ -270,12 +270,20 @@ describe("the log list on v2", () => {
     }
   }, 60_000);
 
-  test.skip("later loading rows keep equal heights (waits for the shared Loading row height, lane UP #5059 item 34)", async () => {
+  // A message that wraps is not known before the read; every row on one line keeps its height exactly.
+  test("later loading rows keep the heights of the rows whose message stands on one line", async () => {
     for (const view of [desktop, { width: 390, height: 844, touch: true }]) {
       const { context, tab } = await open(view, "/admin/observability/logs?time=last-15m&live=off", { answer: () => ({ delay: 500 }) });
       try {
         const row = view === desktop ? '[data-k2-part="Table"] tbody tr' : '.k2-table-phone [data-k2-part="Row"]';
-        const height = (await tab.locator(row).first().boundingBox())!.height;
+        const heights = (rows: Element[]) =>
+          rows.map((row) => {
+            const title = row.querySelector(".k2-row-l1") ?? row;
+            const oneLine = title.getBoundingClientRect().height < 1.5 * Number.parseFloat(getComputedStyle(title).lineHeight);
+            return { height: row.getBoundingClientRect().height, oneLine: oneLine || row.tagName === "TR" };
+          });
+        const loaded = await tab.locator(row).evaluateAll(heights);
+        expect(loaded.filter((entry) => entry.oneLine).length).toBeGreaterThan(0);
         const search = tab.getByRole("searchbox", { name: "Search messages" });
         await search.fill("Greylisting");
         const requested = tab.waitForRequest(listRequest);
@@ -284,14 +292,16 @@ describe("the log list on v2", () => {
         const placeholder =
           view === desktop ? '[data-k2-part="Table"] tr[data-loading]' : '.k2-table-phone [data-k2-part="Loading"] .k2-row';
         // settled: the deliberately held later read is the state whose geometry must match.
-        expect((await tab.locator(placeholder).first().boundingBox())!.height).toBe(height);
+        const pending = await tab.locator(placeholder).evaluateAll(heights);
+        expect(pending).toHaveLength(loaded.length);
+        for (const [index, entry] of loaded.entries()) if (entry.oneLine) expect(pending[index]!.height).toBe(entry.height);
       } finally {
         await context.close();
       }
     }
   }, 60_000);
 
-  test.skip("a live confirmation read keeps the mounted row and keyboard focus (waits for #5109: plain Table rows remount on refetch)", async () => {
+  test("a live confirmation read keeps the mounted row and keyboard focus", async () => {
     const { context, tab, errors } = await open(desktop, "/admin/observability/logs?time=last-15m", { answer: () => ({ delay: 500 }) });
     try {
       const button = tab.getByRole("row", { name: /Upstream mail: Zeitüberschreitung nach 30 s/ }).getByRole("button", { name: "7f3a9c" });
