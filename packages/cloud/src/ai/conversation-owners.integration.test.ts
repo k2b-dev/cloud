@@ -6,6 +6,8 @@ import { migrateCloudAi } from "./migrate";
 import { createAiShortId } from "./short-id";
 import { aiConversations } from "./store";
 
+type OwnerConstraintFixture = { id: string; requestId: string; shortId: string };
+
 databaseSuite()("typed conversation ownership", () => {
   beforeAll(migrateCloudAi);
 
@@ -152,20 +154,47 @@ databaseSuite()("typed conversation ownership", () => {
     }
   });
 
-  test("a conversation cannot have both owners, and a creation requires exactly one", async () => {
+  test.each([
+    {
+      name: "rejects a conversation with two owners",
+      errno: "23514",
+      query: ({ id, shortId }: OwnerConstraintFixture) =>
+        sql`INSERT INTO ai.conversations(short_id,created_by_user_id,created_by_service_account_id)
+          VALUES (${shortId},${id}::uuid,${id}::uuid)`.execute(),
+    },
+    {
+      name: "rejects a creation without an owner",
+      errno: "23514",
+      query: ({ requestId }: OwnerConstraintFixture) =>
+        sql`INSERT INTO ai.conversation_creations(request_id,input_hash)
+          VALUES (${requestId}::uuid,'none')`.execute(),
+    },
+    {
+      name: "rejects a creation with two owners",
+      errno: "23514",
+      query: ({ id, requestId }: OwnerConstraintFixture) =>
+        sql`INSERT INTO ai.conversation_creations(owner_user_id,owner_service_account_id,request_id,input_hash)
+          VALUES (${id}::uuid,${id}::uuid,${requestId}::uuid,'both')`.execute(),
+    },
+    {
+      name: "rejects a conversation with a missing account",
+      errno: "23503",
+      query: ({ shortId }: OwnerConstraintFixture) =>
+        sql`INSERT INTO ai.conversations(short_id,created_by_service_account_id)
+          VALUES (${shortId},${crypto.randomUUID()}::uuid)`.execute(),
+    },
+  ])("$name", async ({ errno, query }) => {
     const id = crypto.randomUUID();
+    const requestId = crypto.randomUUID();
+    const shortId = createAiShortId();
     await sql`INSERT INTO auth.users(id,uid,provider,profile) VALUES (${id}::uuid,${id},'local','user')`;
     await sql`INSERT INTO auth.service_accounts(id,name,kind) VALUES (${id}::uuid,${id},'agent')`;
     try {
-      await expect(sql`INSERT INTO ai.conversations(short_id,created_by_user_id,created_by_service_account_id)
-        VALUES (${createAiShortId()},${id}::uuid,${id}::uuid)`).rejects.toMatchObject({ errno: "23514" });
-      await expect(sql`INSERT INTO ai.conversation_creations(request_id,input_hash)
-        VALUES (${crypto.randomUUID()}::uuid,'none')`).rejects.toMatchObject({ errno: "23514" });
-      await expect(sql`INSERT INTO ai.conversation_creations(owner_user_id,owner_service_account_id,request_id,input_hash)
-        VALUES (${id}::uuid,${id}::uuid,${crypto.randomUUID()}::uuid,'both')`).rejects.toMatchObject({ errno: "23514" });
-      await expect(sql`INSERT INTO ai.conversations(short_id,created_by_service_account_id)
-        VALUES (${createAiShortId()},${crypto.randomUUID()}::uuid)`).rejects.toMatchObject({ errno: "23503" });
+      await expect(query({ id, requestId, shortId })).rejects.toMatchObject({ errno });
     } finally {
+      // Remove even an invalid insert if a missing constraint made the guard fail.
+      await sql`DELETE FROM ai.conversation_creations WHERE request_id=${requestId}::uuid`;
+      await sql`DELETE FROM ai.conversations WHERE short_id=${shortId}`;
       await sql`DELETE FROM auth.users WHERE id=${id}::uuid`;
       await sql`DELETE FROM auth.service_accounts WHERE id=${id}::uuid`;
     }
