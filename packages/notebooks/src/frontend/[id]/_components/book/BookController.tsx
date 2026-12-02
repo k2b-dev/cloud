@@ -9,7 +9,7 @@ import { attachmentFromContentUrl } from "../../../lib/editor/attachment-url";
 import { notebookWorkspaceMessages } from "../../messages";
 import { followFullWidth } from "../full-width";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
-import { followBookReadingPosition, pauseBookAnchoring } from "./book-reading-position";
+import { followBookReadingPosition, restoreBookPosition } from "./book-reading-position";
 import {
   answerBookState,
   BOOK_CONTENT_EVENT,
@@ -202,8 +202,7 @@ export default function BookController(props: Props) {
     // scroll, and the server's article is there already, so the text does not move once more.
     const saved = (history.state as Record<string, unknown> | null)?.[SCROLL_KEY] as ScrollPosition | undefined;
     if (saved && scrollContainer) {
-      onCleanup(pauseBookAnchoring(scrollContainer));
-      scrollContainer.scrollTo(saved.left, saved.top);
+      onCleanup(restoreBookPosition(scrollContainer, saved));
       window.scrollTo(saved.windowX, saved.windowY);
     }
 

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { isServer } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../ui/test/dom";
-import { pauseBookAnchoring } from "./book-reading-position";
+import { restoreBookPosition } from "./book-reading-position";
+import { BOOK_CONTENT_EVENT } from "./book-state";
 
 describe("Book's port while the page's fonts load", () => {
   if (isServer) {
@@ -20,11 +21,28 @@ describe("Book's port while the page's fonts load", () => {
     arrive = ready.resolve;
     Object.defineProperty(document, "fonts", { configurable: true, value: { status, ready: ready.promise } });
   };
+  const restore = () => restoreBookPosition(port, { left: 0, top: 1200 });
+  /** The port scrolls, by the reader or the browser's anchoring; `height` is the article's from then on. */
+  const scroll = (top: number, height = 5000) => {
+    Object.defineProperty(port, "scrollHeight", { configurable: true, value: height });
+    port.scrollTop = top;
+    port.dispatchEvent(new Event("scroll"));
+  };
+  const arrived = async () => {
+    arrive();
+    await document.fonts.ready;
+    frame();
+    frame();
+  };
   const anchoring = () => port.style.getPropertyValue("overflow-anchor");
   let restoreFrames: () => void;
   beforeEach(() => {
     dom = createDomTestHarness();
     port = document.createElement("div");
+    port.scrollTo = ((_left: number, top: number) => {
+      port.scrollTop = top;
+    }) as typeof port.scrollTo;
+    Object.defineProperty(port, "scrollHeight", { configurable: true, value: 5000 });
     frames = [];
     const request = globalThis.requestAnimationFrame;
     const cancel = globalThis.cancelAnimationFrame;
@@ -44,15 +62,16 @@ describe("Book's port while the page's fonts load", () => {
     await dom.cleanup();
   });
 
-  test("with the fonts there already it keeps the browser's anchoring", () => {
+  test("with the fonts there already it puts the position back and keeps the browser's anchoring", () => {
     fonts("loaded");
-    pauseBookAnchoring(port);
+    restore();
+    expect(port.scrollTop).toBe(1200);
     expect(anchoring()).toBe("");
   });
 
   test("fonts that arrive give it back once their layout is done", async () => {
     fonts("loading");
-    pauseBookAnchoring(port);
+    restore();
     expect(anchoring()).toBe("none");
     arrive();
     await document.fonts.ready;
@@ -62,23 +81,55 @@ describe("Book's port while the page's fonts load", () => {
     expect(anchoring()).toBe("");
   });
 
-  test("a stalled font gives it back after three seconds, and a late arrival changes nothing more", async () => {
+  test("a stalled font gives it back after three seconds; a late swap puts the position back once", async () => {
     fonts("loading");
-    pauseBookAnchoring(port);
+    restore();
     jest.advanceTimersByTime(2999);
     expect(anchoring()).toBe("none");
     jest.advanceTimersByTime(1);
     expect(anchoring()).toBe("");
-    port.style.setProperty("overflow-anchor", "auto");
-    arrive();
-    await document.fonts.ready;
-    expect(frames).toHaveLength(0);
-    expect(anchoring()).toBe("auto");
+    // the browser's anchoring follows the rewrapped text: the article is lower, and the port with it
+    scroll(1195, 4995);
+    await arrived();
+    expect(port.scrollTop).toBe(1200);
+    // once: what changes the height later is the browser's
+    scroll(1190, 4990);
+    await arrived();
+    expect(port.scrollTop).toBe(1190);
   });
+
+  for (const [what, act, stays] of [
+    ["the reader scrolled after the limit", () => scroll(900), 900],
+    ["the article changed after the limit", () => void window.dispatchEvent(new Event(BOOK_CONTENT_EVENT)), 1200],
+  ] as const)
+    test(`a late swap leaves the port when ${what}`, async () => {
+      fonts("loading");
+      restore();
+      jest.advanceTimersByTime(3000);
+      act();
+      if (stays === 1200) scroll(1195, 4995);
+      await arrived();
+      expect(port.scrollTop).toBe(stays === 1200 ? 1195 : stays);
+    });
+
+  for (const [what, act] of [
+    ["the reader scrolled", () => scroll(900)],
+    ["the article changed", () => void window.dispatchEvent(new Event(BOOK_CONTENT_EVENT))],
+  ] as const)
+    test(`a late swap leaves the port when ${what} before the limit`, async () => {
+      fonts("loading");
+      restore();
+      act();
+      jest.advanceTimersByTime(3000);
+      expect(anchoring()).toBe("");
+      scroll(700, 4995);
+      await arrived();
+      expect(port.scrollTop).toBe(700);
+    });
 
   test("leaving the page gives it back at once and leaves nothing behind", async () => {
     fonts("loading");
-    const stop = pauseBookAnchoring(port);
+    const stop = restore();
     stop();
     expect(anchoring()).toBe("");
     port.style.setProperty("overflow-anchor", "auto");
@@ -90,9 +141,19 @@ describe("Book's port while the page's fonts load", () => {
     expect(anchoring()).toBe("auto");
   });
 
+  test("leaving after the limit forgets the position", async () => {
+    fonts("loading");
+    const stop = restore();
+    jest.advanceTimersByTime(3000);
+    scroll(1195, 4995);
+    stop();
+    await arrived();
+    expect(port.scrollTop).toBe(1195);
+  });
+
   test("leaving between the fonts' arrival and their layout cancels the frames", async () => {
     fonts("loading");
-    const stop = pauseBookAnchoring(port);
+    const stop = restore();
     arrive();
     await document.fonts.ready;
     frame();

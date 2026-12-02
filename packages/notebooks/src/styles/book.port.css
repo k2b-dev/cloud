@@ -51,6 +51,142 @@
   color: var(--k2-n800);
 }
 
+/* The info boxes, ported from the mockup's `.call`: a tint without an edge, radius 10, padding 12/14, gap 10, text
+   14.5/1.55, sign 18 px in the tone's ink, 6 px above and 16 px below. The mockup draws the info box; the other types
+   take the same box in their tone. Its ground (#f3f7ff) is three parts of the v2 tint on the surface, so dark follows. */
+.k2b-ui .nb-book .notebook-book-content .k2b-notice-card.k2b-callout {
+  --nb-call-ink: var(--k2-n600);
+  --nb-call-tint: var(--k2-n100);
+  grid-template-columns: 18px minmax(0, 1fr);
+  column-gap: 10px;
+  margin-block: 6px 16px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--nb-call-tint) 75%, var(--k2-surface));
+  color: var(--k2-n800);
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+/* The dark tints are saturated; the box takes a lighter share of them, so it stays as calm as on white. */
+:is(.k2b-ui[data-theme="dark"], .k2b-ui.k2b-dark, .dark .k2b-ui) .nb-book .notebook-book-content .k2b-notice-card.k2b-callout {
+  background: color-mix(in srgb, var(--nb-call-tint) 50%, var(--k2-surface));
+}
+.k2b-ui .nb-book .notebook-book-content .k2b-callout :is(h1, h2, h3, h4, h5, h6) {
+  margin-block: 12px 4px;
+  font-size: 15.5px;
+  line-height: 1.4;
+}
+.k2b-ui .nb-book .notebook-book-content .k2b-callout[data-tone="info"] {
+  --nb-call-ink: var(--k2-blue-ink);
+  --nb-call-tint: var(--k2-blue-tint);
+}
+.k2b-ui .nb-book .notebook-book-content .k2b-callout[data-tone="success"] {
+  --nb-call-ink: var(--k2-ok);
+  --nb-call-tint: var(--k2-ok-tint);
+}
+.k2b-ui .nb-book .notebook-book-content .k2b-callout[data-tone="warning"] {
+  --nb-call-ink: var(--k2-warn-ink);
+  --nb-call-tint: var(--k2-warn-tint);
+}
+.k2b-ui .nb-book .notebook-book-content .k2b-callout[data-tone="danger"] {
+  --nb-call-ink: var(--k2-bad);
+  --nb-call-tint: var(--k2-bad-tint);
+}
+.k2b-ui .nb-book .notebook-book-content .k2b-callout > .k2b-callout__icon {
+  width: 18px;
+  color: var(--nb-call-ink);
+}
+.k2b-ui .nb-book .notebook-book-content .k2b-callout > .k2b-notice-card__title {
+  margin: 0;
+  color: var(--nb-call-ink);
+}
+.k2b-ui .nb-book .notebook-book-content .k2b-callout > .k2b-notice-card__title + .k2b-notice-card__body {
+  margin-top: 2px;
+}
+.k2b-ui .nb-book .notebook-book-content .k2b-callout > .k2b-notice-card__body :is(p, li) {
+  color: inherit;
+}
+
+/* Below the mockup's heading (19 px) the next levels step down to the text's size. */
+.nb-book .notebook-book-content h3 {
+  margin: 24px 0 6px;
+  font-size: 17px;
+}
+.nb-book .notebook-book-content :is(h4, h5, h6) {
+  margin: 20px 0 4px;
+  font-size: 16px;
+}
+.nb-book .notebook-book-content li {
+  color: var(--k2-n800);
+}
+.nb-book .notebook-book-content blockquote p {
+  color: var(--k2-n600);
+}
+.nb-book .notebook-book-content hr {
+  margin-block: 24px;
+  border: 0;
+  border-top: var(--k2-hairline);
+}
+.nb-book .notebook-book-content mark {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: var(--k2-note);
+  color: inherit;
+}
+
+/* Tasks, as the mockup draws them in a note (`.task`, `.cb`): the box stands on the text edge instead of a bullet, a
+   done one is quiet and struck through (an entry with further entries below it is only quiet). */
+.nb-book .notebook-book-content li:has(> input[type="checkbox"]),
+.nb-book .notebook-book-content li:has(> p:first-child > input[type="checkbox"]:first-child) {
+  position: relative;
+  margin-left: -1.5rem;
+  padding-left: 26px;
+  list-style: none;
+}
+.nb-book .notebook-book-content li input[type="checkbox"] {
+  position: absolute;
+  top: calc((1lh - 16px) / 2);
+  left: 0;
+  border: 1.5px solid var(--k2-n400);
+  border-radius: 4px;
+  background: var(--k2-surface);
+  box-shadow: none;
+  opacity: 1;
+  cursor: default;
+}
+.nb-book .notebook-book-content li input[type="checkbox"]:checked {
+  border-color: var(--k2-blue);
+  background: var(--k2-blue);
+}
+.nb-book .notebook-book-content li:has(> input[type="checkbox"]:checked) {
+  color: var(--k2-n500);
+}
+.nb-book .notebook-book-content li:has(> input[type="checkbox"]:checked):not(:has(ul, ol)) {
+  text-decoration: line-through;
+}
+.nb-book .notebook-book-content .k2b-callout li:has(> input[type="checkbox"]:checked) {
+  color: var(--k2-n600);
+}
+
+/* Code in the colours of every other code block of Cloud, in one type: a colour span would take the reading font. */
+.nb-book .notebook-book-content pre code * {
+  font-family: inherit;
+}
+.nb-book .notebook-book-content pre .hl-comment {
+  color: var(--k2b-code-comment);
+  font-style: italic;
+}
+.nb-book .notebook-book-content pre .hl-string {
+  color: var(--k2b-code-string);
+}
+.nb-book .notebook-book-content pre .hl-number {
+  color: var(--k2b-code-number);
+}
+.nb-book .notebook-book-content pre .hl-keyword {
+  color: var(--k2b-code-keyword);
+}
+
 /* A table stands on the text edge, as the v2 Prose table does (`.k2-prose` in v2.css): its box does not bleed past the
    paragraphs, the first column starts and the last one ends on their edge. */
 .nb-book .notebook-book-content .md-table-wrap {

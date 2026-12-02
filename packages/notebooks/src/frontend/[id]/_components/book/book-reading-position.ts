@@ -101,31 +101,62 @@ export const followBookReadingPosition = (article: HTMLElement, scroller: HTMLEl
   };
 };
 
-/** A font that takes longer counts as not coming: the swap period of CSS's `font-display: fallback`. */
+/** How long the port takes no anchoring: the swap period of CSS's `font-display: fallback`. */
 const FONT_WAIT_MS = 3000;
 
 /**
- * A saved position counts in the page's own fonts. Where they arrive after it is put back, the text above rewraps, and
- * the browser's scroll anchoring would hold on to the fallback font's line and move the port, a little further with
- * every reload. So the port takes no anchoring until the fonts are there and their layout is done, or they take too
- * long; a page whose fonts are there already keeps it. Returns the stop, which gives the anchoring back at once.
+ * Puts a saved position back. It counts in the page's own fonts: where they arrive after it, the text above rewraps,
+ * and the browser's scroll anchoring would hold on to the fallback font's line and move the port, a little further with
+ * every reload. So the port takes no anchoring until the fonts are there and their layout is done, at most for three
+ * seconds. Plex swaps in later too (`font-display: swap`): then the position is put back once more, unless the reader
+ * scrolled or the article changed meanwhile. Returns the stop, which gives the anchoring back at once and forgets the
+ * position.
  */
-export const pauseBookAnchoring = (scroller: HTMLElement): (() => void) => {
-  if (document.fonts?.status !== "loading") return () => {};
+export const restoreBookPosition = (scroller: HTMLElement, saved: { left: number; top: number }): (() => void) => {
+  const loading = document.fonts?.status === "loading";
+  if (loading) scroller.style.setProperty("overflow-anchor", "none");
+  scroller.scrollTo(saved.left, saved.top);
+  if (!loading) return () => {};
+  const top = scroller.scrollTop;
   let frame = 0;
   let over = false;
+  let late = false;
+  let own = true;
+  let height = 0;
   const stop = () => {
     over = true;
     clearTimeout(timer);
     cancelAnimationFrame(frame);
+    scroller.removeEventListener("scroll", onScroll);
+    window.removeEventListener(BOOK_CONTENT_EVENT, lose);
     scroller.style.removeProperty("overflow-anchor");
   };
-  const timer = setTimeout(stop, FONT_WAIT_MS);
-  scroller.style.setProperty("overflow-anchor", "none");
+  // the position is no longer the one put back: another article, or the reader moved on
+  const lose = () => {
+    if (late) stop();
+    else own = false;
+  };
+  // the browser's anchoring scrolls because the text changed its height; a reader's scroll leaves it as it is
+  const onScroll = () => {
+    const next = scroller.scrollHeight;
+    if (next === height) stop();
+    height = next;
+  };
+  const timer = setTimeout(() => {
+    scroller.style.removeProperty("overflow-anchor");
+    if (!own || scroller.scrollTop !== top) return stop();
+    late = true;
+    height = scroller.scrollHeight;
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+  }, FONT_WAIT_MS);
+  window.addEventListener(BOOK_CONTENT_EVENT, lose);
   void document.fonts.ready.then(() => {
     if (over) return;
     frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(stop);
+      frame = requestAnimationFrame(() => {
+        stop();
+        if (late) scroller.scrollTop = top;
+      });
     });
   });
   return stop;

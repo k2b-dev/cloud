@@ -159,6 +159,21 @@ const SAMPLES: Record<string, Sample> = {
       lastEditedBy: { kind: "user", id: "u-q", displayName: "Q", avatarHash: null },
     },
   },
+  // the blocks the mockup draws or names: the info box and its other types, tasks, code and the heading steps
+  blocks: {
+    html: bookHtml([
+      "# Blöcke",
+      ":::info\nLieferungen nach 14 Uhr buchen wir am nächsten Morgen ein.\n:::",
+      ":::info Gut zu wissen\nLieferungen nach 14 Uhr buchen wir am nächsten Morgen ein.\n:::",
+      ...["success", "warning", "danger", "note"].map((type) => `:::${type}\nEin Satz.\n:::`),
+      "## Zwei",
+      "### Drei",
+      "#### Vier",
+      "- [ ] Offen\n- [x] Erledigt",
+      "```ts\nexport const a = 1; // zwei\n```",
+    ]),
+    noteTitle: "Blöcke",
+  },
   // a notebook without notes
   empty: {
     notebookName: "Leer",
@@ -521,6 +536,72 @@ for (const [sample, path] of breakUi)
       }
     }, 60_000);
 
+for (const width of [1440, 390])
+  test(`${width}: the info boxes have the mockup's measures, headings step down, tasks stand on the text edge, code keeps one type`, async () => {
+    const page = await open(width, "/app/notebooks/book01/notes/note01?mode=book&data=blocks");
+    try {
+      const measured = await page.evaluate(() => {
+        const article = document.getElementById("notebook-book-content")!;
+        const edge = article.querySelector("h1")!.getBoundingClientRect().left;
+        const boxes = [...article.querySelectorAll<HTMLElement>(".k2b-callout")].map((box) => {
+          const style = getComputedStyle(box);
+          const icon = box.querySelector(".k2b-callout__icon")!.getBoundingClientRect();
+          const words = box.querySelector(".k2b-notice-card__body > p")!;
+          return {
+            edge: box.getBoundingClientRect().left - edge,
+            radius: style.borderRadius,
+            padding: style.padding,
+            borders: [style.borderTopWidth, style.borderLeftWidth],
+            margin: [style.marginTop, style.marginBottom],
+            // WebKit computes 1.55 of it as 22.474998 px
+            type: [getComputedStyle(words).fontSize, Math.round(Number.parseFloat(getComputedStyle(words).lineHeight) * 10) / 10],
+            icon: icon.width,
+            gap: Math.round(words.getBoundingClientRect().left - icon.right),
+          };
+        });
+        const grounds = [...article.querySelectorAll<HTMLElement>(".k2b-callout")].map((box) => getComputedStyle(box).backgroundColor);
+        const titled = article.querySelectorAll<HTMLElement>(".k2b-callout")[1]!;
+        const size = (selector: string) => Number.parseFloat(getComputedStyle(article.querySelector(selector)!).fontSize);
+        const boxAt = (index: number) => article.querySelectorAll<HTMLElement>("li")[index]!;
+        return {
+          boxes,
+          tones: new Set(grounds).size,
+          title: getComputedStyle(titled.querySelector(".k2b-notice-card__title")!).color,
+          sign: getComputedStyle(titled.querySelector(".k2b-callout__icon")!).color,
+          headings: ["h1", "h2", "h3", "h4"].map(size),
+          task: [
+            boxAt(0).querySelector("input")!.getBoundingClientRect().left - edge,
+            getComputedStyle(boxAt(0)).listStyleType,
+            getComputedStyle(boxAt(1)).textDecorationLine,
+          ],
+          code: [...article.querySelectorAll("pre code *")].every(
+            (part) => getComputedStyle(part).fontFamily === getComputedStyle(article.querySelector("pre code")!).fontFamily,
+          ),
+        };
+      });
+      for (const box of measured.boxes)
+        expect(box).toEqual({
+          edge: 0,
+          radius: "10px",
+          padding: "12px 14px",
+          borders: ["0px", "0px"],
+          margin: ["6px", "16px"],
+          type: ["14.5px", 22.5],
+          icon: 18,
+          gap: 10,
+        });
+      expect(measured.boxes).toHaveLength(6);
+      // five types, each with its own ground
+      expect(measured.tones).toBe(5);
+      expect(measured.title).toBe(measured.sign);
+      expect(measured.headings).toEqual([width === 390 ? 26 : 30, 19, 17, 16]);
+      expect(measured.task).toEqual([0, "none", "line-through"]);
+      expect(measured.code).toBe(true);
+    } finally {
+      await close(page);
+    }
+  }, 60_000);
+
 test("an address with an anchor opens at its heading, and mounting the islands keeps it there", async () => {
   const page = await open(1440, "/app/notebooks/book01/notes/note01?mode=book#heading-ablauf");
   try {
@@ -654,6 +735,17 @@ test("a reload returns to where the reader was", async () => {
     expect(await page.locator(main).evaluate((port) => port.scrollTop)).toBe(1200);
     // and the browser's anchoring is back for what loads later
     await page.waitForFunction((port) => document.querySelector<HTMLElement>(port)?.style.overflowAnchor === "", main);
+    // and when a font arrives only after the port took its anchoring back (it still swaps in), the place is put back once
+    const late = Promise.withResolvers<void>();
+    fontsHeld = late.promise;
+    await page.reload({ waitUntil: "commit" });
+    await page.waitForFunction(() => (window as BookWindow).bookReady === true);
+    await page.waitForFunction((port) => document.querySelector(port)?.scrollTop === 1200, main);
+    await page.waitForFunction((port) => document.querySelector<HTMLElement>(port)?.style.overflowAnchor === "", main);
+    expect(await page.evaluate(() => document.fonts.status)).toBe("loading");
+    late.resolve();
+    await ready(page);
+    expect(await page.locator(main).evaluate((port) => port.scrollTop)).toBe(1200);
   } finally {
     fontsHeld = undefined;
     await close(page);
