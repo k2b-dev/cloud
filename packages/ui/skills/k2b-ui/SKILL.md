@@ -110,9 +110,8 @@ place: [primitives](references/primitives.md).
   styles `@k2b/ui/v2.css`, under the scope class `k2-ui` on an ancestor. In
   a Cloud app a page opts in with `ui: "v2"` on its layout; elsewhere the
   page template puts `class="k2-ui"` on `<body>`.
-- A screen returns one `Workspace` and renders on the server; only parts
-  that need the browser are islands (`.island.tsx`). Never make the whole
-  screen one island: `attachWorkspaces()` brings the server frame alive.
+- A screen returns one server-rendered `Workspace`; the server fills every initial table, list and record: no client-side first load or first-paint skeleton.
+- Only browser interactions are islands (`.island.tsx`); `attachWorkspaces()` wakes the server frame. Every later load (filter, page, refetch, detail, retry) shows placeholders with the result's rows, heights, columns, lead slots and reserved bands: nothing moves ([loading](references/look.md#loading-without-real-content)).
 - Strings come from the app's message catalog. A v2 island imports only from
   `@k2b/ui/v2`, also `useLocale`.
 
@@ -158,7 +157,7 @@ place: [primitives](references/primitives.md).
 | an answer that opens in place (a question in a FAQ) | `Disclosure` | `settings.tsx` |
 | reading text, an email body, a page of Markdown | `Prose` | `content.tsx`, `mail.tsx` |
 | attachments, media files, like things to press | `Tiles` | `content.tsx`, `mail.tsx` |
-| a state, tag or count; one amount in a head or headline | `Chip`; `amount="in"` / `"out"` only for that single amount. Table amounts are plain right-aligned tabular numbers in the row font, sign/colour per look rule 4 | `table.tsx` |
+| a state, tag or count; one amount in a head or headline | `Chip`; table amounts default to plain right-aligned tabular numbers. Approved money-direction language may use row-weight `Chip amount` in rows, `--k2-amount-in`/`-out` and out `variant="mark"` ([look rule 4](references/look.md#4-rows-keep-one-height)) | `table.tsx` |
 | a banner across the top of a page or detail (a place's picture); `slim` above a task | `Cover` directly in the `Pane` (no `src`: no band) | – |
 | a person's or agent's picture | `Person image` on `Avatar`, `RecordHead avatar`, `Row avatar` (initials stay while it loads or fails) | – |
 | a deed under way (saving, sending) | `Button busy`; a deed that cannot be taken now: `disabled` | `actions.tsx` |
@@ -167,7 +166,7 @@ place: [primitives](references/primitives.md).
 | a free drawing (map, plan) | `Canvas` inside a primitive | `content.tsx`, `record.tsx` |
 | a chart in a v2 screen | `Chart` from `@k2b/ui` (data types in `@k2b/ui/charts`) with `style={{ height: "100%" }}` in a `Canvas` with `height`, directly in its `Section`; no data: `Empty` in place of the `Canvas` | – |
 | nothing to show (yet) | `Empty` holds the sentence and one way out; the hero only the number + one short word; a table takes `empty` | `states.tsx`, `table.tsx` |
-| data still loading | `Loading` in the data's shape, with no real text, numbers, buttons, pagination or group heads; reserve late bands. A table, `Facts` and `Cells.Cell` take `loading` ([loading limits](references/look.md#loading-without-real-content)) | `states.tsx` |
+| data loading later | `Loading rows lines`, `Table loading`, `Facts loading`, `Cells.Cell loading`; keep exact result geometry, blank whole-pane content and reserve bands; limits and query state: [loading](references/look.md#loading-without-real-content) | `states.tsx` |
 | data that failed to load once | `Failed` holds the sentence + retry; the hero only the number or "–" + one short word | `states.tsx` |
 | a search in a head | `HeadSearch` with `label`, `value`, `onInput` (its symbol, "/" and its words come with it); with `end` for a filter | – |
 | a search in a status row | `Input type="search"` with `icon`, `onKeyDown`, `ref`, `end` | – |
@@ -193,7 +192,7 @@ place: [primitives](references/primitives.md).
    waiting, wrong, AI, yours. Size comes from the place.
 5. **Wrong fails at once.** Types reject a missing label; the rule and
    `describeV2` name the fix.
-6. **Recipes for whole screens.** Copy one instead of composing from scratch.
+6. **Link once per screen.** References use quiet underlined `Text href`; overview numbers lead to their target with quiet “›”. States keep their dot, word and tone; their tile/head links. No “›” to content already here, no inner link in a linked row ([rules and API gaps](references/look.md#content-links)). Copy whole-screen recipes.
 7. **Rows share one baseline and at most two type styles** (font, size,
    weight). An accent is colour OR weight, never both; codes use the row
    font, numbers tabular, units the same size, only quiet; icons centre on
