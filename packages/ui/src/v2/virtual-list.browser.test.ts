@@ -431,7 +431,16 @@ test("group heads stay at the top while their rows recycle", async () => {
 
 test("a group's head carries its one action", async () => {
   await withPage({ mode: "group", groupAction: true, initial: 200, total: 200 }, async (page) => {
-    expect(await page.getByRole("link", { name: "Show group 0" }).getAttribute("href")).toBe("#group-0");
+    const action = page.getByRole("link", { name: "Show group 0" });
+    expect(await action.getAttribute("href")).toBe("#group-0");
+    // at the end of the head's line
+    const gap = await action.evaluate((link) => {
+      const head = link.closest(".k2-list-group")!;
+      return (
+        head.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(head).paddingRight) - link.getBoundingClientRect().right
+      );
+    });
+    expect(Math.abs(gap)).toBeLessThanOrEqual(1);
   });
 });
 
