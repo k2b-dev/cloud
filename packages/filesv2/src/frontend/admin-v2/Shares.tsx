@@ -32,8 +32,8 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
   const href = (patch: Partial<AdminLocation>) => adminHref(location(), patch);
   const uploadsTab = () => location().tab === "uploads";
   const open = () => (location().open ? props.shares.items.find((share) => share.id === location().open) : undefined);
-  const RevocationButton = (button: { share: ShareView; detail?: boolean }) => {
-    const revocation = mutation.create({
+  const createRevocation = () =>
+    mutation.create({
       mutation: async (share: ShareView, { abortSignal }) => {
         await read(
           await apiClient.admin.shares[":id"].revoke.$post({ param: { id: share.id } }, { init: { signal: abortSignal } }),
@@ -43,6 +43,17 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
         refreshCurrentPath();
       },
     });
+  const revocations = new Map<string, ReturnType<typeof createRevocation>>();
+  const revocationFor = (id: string) => {
+    let revocation = revocations.get(id);
+    if (!revocation) {
+      revocation = createRevocation();
+      revocations.set(id, revocation);
+    }
+    return revocation;
+  };
+  const RevocationButton = (button: { share: ShareView; detail?: boolean }) => {
+    const revocation = () => revocationFor(button.share.id);
     const revoke = async () => {
       const share = button.share;
       if (
@@ -54,10 +65,10 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
         }))
       )
         return;
-      await revocation.mutate(share);
+      await revocationFor(share.id).mutate(share);
     };
     return (
-      <Button variant={button.detail ? undefined : "ghost"} mutation={revocation} failed={(error) => error.message} action={revoke}>
+      <Button variant={button.detail ? undefined : "ghost"} mutation={revocation()} failed={(error) => error.message} action={revoke}>
         {button.detail ? t().revokeLink : t().revoke}
       </Button>
     );

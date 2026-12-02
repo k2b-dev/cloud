@@ -12,6 +12,7 @@ const moduleDom = isServer ? undefined : createDomTestHarness();
 afterAll(() => moduleDom?.cleanup());
 const requests: Array<{ kind: string; input: unknown; signal: AbortSignal; resolve: (response: Response) => void }> = [];
 let refreshes = 0;
+let onRefresh: (() => void) | undefined;
 if (!isServer) {
   const request = (kind: string) => (input: unknown, options?: { init?: { signal?: AbortSignal } }) =>
     new Promise<Response>((resolve) =>
@@ -33,6 +34,7 @@ if (!isServer) {
         entries: { $delete: request("delete-entry") },
         versions: { $get: request("versions"), $delete: request("delete-version") },
         download: { $post: request("download") },
+        shares: { ":id": { revoke: { $post: request("share-revoke") } } },
         "machine-storage": {
           $post: request("machine-create"),
           ":id": { grants: { $post: request("grant"), ":accessId": { $delete: request("revoke") } } },
@@ -45,6 +47,7 @@ if (!isServer) {
     ...nav,
     refreshCurrentPath: () => {
       refreshes++;
+      onRefresh?.();
     },
   }));
 }
@@ -90,6 +93,7 @@ describe("Files administration on UI v2", () => {
     await settle();
     requests.length = 0;
     refreshes = 0;
+    onRefresh = undefined;
   });
   const mount = (view: () => ReturnType<typeof createComponent>) => {
     const dom = createDomTestHarness();
@@ -137,6 +141,56 @@ describe("Files administration on UI v2", () => {
     return dom;
   };
   const text = (dom: ReturnType<typeof mount>) => dom.document.body.textContent ?? "";
+
+  test("a pending revocation stays busy when another revocation refreshes the share objects", async () => {
+    const { default: FilesAdmin } = await import("../src/frontend/admin-v2/FilesAdmin.island");
+    const { shareStates, shares } = await import("../src/frontend/admin-v2/files-admin.fixture");
+    const initial = shareStates.freigaben!();
+    const [data, setData] = createSignal(initial);
+    const dom = mount(() =>
+      createComponent(FilesAdmin, {
+        nav,
+        clock,
+        get data() {
+          return data();
+        },
+      }),
+    );
+    const revokeButton = (title: string) => {
+      const row = [...dom.root.querySelectorAll("tbody tr")].find((row) => row.textContent?.includes(title))!;
+      return buttonNamed(row, "Revoke")!;
+    };
+    const first = shares[0]!;
+    const second = shares[1]!;
+    const original = revokeButton(first.title);
+    for (const share of [first, second]) {
+      revokeButton(share.title).click();
+      await settle();
+      buttonNamed(lastDialog(dom), "Revoke")!.click();
+      await settle();
+    }
+    expect(requests.map((request) => request.input)).toEqual([{ param: { id: first.id } }, { param: { id: second.id } }]);
+    expect(original.getAttribute("aria-busy")).toBe("true");
+    onRefresh = () => {
+      const refreshed = structuredClone(initial);
+      if (refreshed.view !== "shares") throw new Error("Expected the shares fixture");
+      refreshed.shares.items.find((share) => share.id === second.id)!.state = "revoked";
+      setData(refreshed);
+    };
+    requests[1]!.resolve(Response.json({}));
+    await settle();
+    expect(refreshes).toBe(1);
+    const refreshedButton = revokeButton(first.title);
+    expect(refreshedButton).not.toBe(original);
+    expect(refreshedButton.getAttribute("aria-busy")).toBe("true");
+    refreshedButton.click();
+    await settle();
+    expect(dom.document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(requests).toHaveLength(2);
+    requests[0]!.resolve(Response.json({}));
+    await settle();
+    expect(refreshes).toBe(2);
+  });
 
   test("the first view comes from the server and reads nothing; the figures say how far the last scan confirms them", async () => {
     const cases = [

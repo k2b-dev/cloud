@@ -122,6 +122,15 @@ export default function PublicShareList(props: { token: string; share: PublicSha
       },
     });
   const download = createDownload();
+  const downloads = new Map<string, ReturnType<typeof createDownload>>();
+  const downloadFor = (path: string) => {
+    let download = downloads.get(path);
+    if (!download) {
+      download = createDownload();
+      downloads.set(path, download);
+    }
+    return download;
+  };
   const picture = (size: "small" | "large", path: string) =>
     `/share/filesv2/s/${encodeURIComponent(props.token)}/api/preview?size=${size}&path=${encodeURIComponent(path)}`;
   const file = singleFile(props.share);
@@ -192,7 +201,7 @@ export default function PublicShareList(props: { token: string; share: PublicSha
                   fallback={
                     <For each={page().items}>
                       {(item) => {
-                        const download = createDownload();
+                        const download = downloadFor(item.path);
                         return item.directory ? (
                           <PublicRow
                             sign={markOf(item)}

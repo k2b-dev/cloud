@@ -263,6 +263,59 @@ test("a failed folder read retains the rows and reopening it retries without usi
   }
 }, 60_000);
 
+test("a download stays busy when an invalid pagination cursor replaces the folder rows", async () => {
+  const page = await open("share");
+  let releaseDownload = () => {};
+  let releaseRead = () => {};
+  const pendingDownload = new Promise<void>((resolve) => {
+    releaseDownload = resolve;
+  });
+  const pendingRead = new Promise<void>((resolve) => {
+    releaseRead = resolve;
+  });
+  try {
+    const downloads: string[] = [];
+    const reads: string[] = [];
+    await page.route("**/share/filesv2/s/test-token/api/download", async (route) => {
+      downloads.push(route.request().postDataJSON().path);
+      await pendingDownload;
+      await route.fulfill({ status: 503, json: { code: "unavailable", message: "Offline" } });
+    });
+    await page.route("**/share/filesv2/s/test-token/api?*", async (route) => {
+      reads.push(route.request().url());
+      if (new URL(route.request().url()).searchParams.has("after")) {
+        await route.fulfill({ status: 409, json: { code: "cursor_invalid", message: "List changed" } });
+      } else {
+        await pendingRead;
+        await route.fulfill({
+          json: { path: "", items: [{ path: "Report.txt", name: "Report.txt", directory: false, size: 1200 }], next: null },
+        });
+      }
+    });
+    const download = page.getByRole("button", { name: "Download Report.txt" });
+    const original = await download.elementHandle();
+    await download.click();
+    expect(await download.getAttribute("aria-busy")).toBe("true");
+    await page.getByRole("button", { name: "Load more" }).click();
+    await page.locator('[data-k2-part="Loading"]').waitFor();
+    releaseRead();
+    await download.waitFor();
+    expect(await original!.evaluate((node) => node.isConnected)).toBe(false);
+    expect(reads).toHaveLength(2);
+    expect(new URL(reads[1]!).searchParams.has("after")).toBe(false);
+    expect(await download.getAttribute("aria-busy")).toBe("true");
+    await download.click({ force: true });
+    await settled(page);
+    expect(downloads).toEqual(["Report.txt"]);
+    releaseDownload();
+    await page.getByText("The download could not be prepared.", { exact: true }).waitFor();
+  } finally {
+    releaseRead();
+    releaseDownload();
+    await page.close();
+  }
+}, 60_000);
+
 test("two file downloads prepare their own leases concurrently", async () => {
   const page = await open("parallel");
   let release = () => {};
