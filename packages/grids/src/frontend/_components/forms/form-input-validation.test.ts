@@ -22,7 +22,7 @@ for (const requirement of [{ required: "entry" }, { required: "field" }, { requi
     test(`required checkbox (${requirement.required}) accepts only true: ${String(value)}`, () => {
       const field = { type: "boolean", config: {}, required: requirement.required !== "entry" };
       const entry = { required: requirement.required !== "field" };
-      expect(formFieldError(field, entry, value, context)).toBe(value === true ? undefined : "Bitte einen Wert eingeben.");
+      expect(formFieldError(field, entry, value, context)).toBe(value === true ? undefined : "Bitte bestätige das.");
     });
   }
 }
@@ -32,6 +32,16 @@ for (const value of [undefined, null, false, true]) {
     expect(formFieldError({ type: "boolean", config: {}, required: false }, {}, value, context)).toBeUndefined();
   });
 }
+
+test("a pattern for an address says so, any other pattern stays a pattern", () => {
+  const address = { type: "text", config: { regex: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$" }, required: true };
+  expect(formFieldError(address, {}, "mia.lindqvist@", context)).toBe("Bitte eine vollständige E-Mail-Adresse.");
+  expect(formFieldError(address, {}, "mia.lindqvist@example.org", context)).toBeUndefined();
+  for (const regex of ["^[0-9]{5}$", "^@[a-z]+$", "^[A-Z]{2}-[0-9]+$"])
+    expect(formFieldError({ type: "text", config: { regex }, required: true }, {}, "!", context)).toBe(
+      "Der Text entspricht nicht dem vorgegebenen Muster.",
+    );
+});
 
 test("required object-list boolean columns still accept false", () => {
   const field = {

@@ -28,7 +28,7 @@ export function Fixture(props) {
   form.form.config.fields.find((entry) => entry.fieldId === "F9").defaultValue = "2026-12-02T08:30:00.000Z";
   return <LocaleProvider locale="de">
     {props.document ? <PublicDocumentShare sharedBy="Werkstatt Kern" document={{ filename: "RE-2026-0182.pdf", kind: "PDF",
-      size: "84 KB", issued: "Fr., 27.11.2026", validUntil: "Mi., 03.12.", left: "noch 2 Tage", endsToday: false,
+      size: "84 KB", issued: "Fr., 27.11.2026", validUntil: "Do., 03.12.", left: "noch 2 Tage", endsToday: false,
       downloadHref: "/share/grids/documents/gdl_test/download" }} />
       : <PublicFormScreen org={{ name: "Werkstatt Kern" }} {...form} />}
   </LocaleProvider>;

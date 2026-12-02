@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js";
-import { Button, Check, Choice, Field, Icon, Input, Pane, Section, Text, Workspace } from "../src/v2";
+import { Button, Check, Choice, Field, Icon, Input, Pane, Section, Select, Text, Workspace } from "../src/v2";
 
 export const consent = "Ich bin einverstanden, dass die Werkstatt mich zu diesem Auftrag kontaktiert.";
 export const consentError = "Bitte bestätige das, damit wir dich erreichen können.";
@@ -52,6 +52,20 @@ export function Demo() {
               <Check label="Rückfragen erlauben" />
             </Field>
           </Field.Row>
+          <fieldset disabled>
+            <Field label="Gesperrt" name="locked">
+              <Input value="Mia" />
+            </Field>
+            <Field label="Gesperrte Auswahl" name="locked-select">
+              <Select options={["Rad", "Rolle"]} value="Rad" />
+            </Field>
+            <Field label="Gesperrter Weg" name="locked-choice">
+              <Choice name="locked-way" options={["Bringen", "Holen"]} value="Bringen" />
+            </Field>
+          </fieldset>
+          <Field label="Falsch" name="wrong" error="Bitte prüfen.">
+            <Input value="x" />
+          </Field>
           <Button onClick={() => setInvalid((value) => !value)}>Fehler wechseln</Button>
         </Section>
       </Pane>

@@ -61,7 +61,10 @@ export default function PublicForm(props: PublicFormProps) {
   const [submitting, setSubmitting] = createSignal(false);
   const [dirty, setDirty] = createSignal(false);
   const [pending, setPending] = createSignal<Record<string, unknown> | null>(null);
-  const [error, setError] = createSignal<string | null>(null);
+  /** Why the last send did not arrive: the sentence, and what the server said about it. */
+  const [refusal, setRefusal] = createSignal<{ title: string; text?: string } | null>(null);
+  /** This exact attempt is kept for a retry, so its answers cannot change. */
+  const [locked, setLocked] = createSignal(false);
   const [done, setDone] = createSignal(false);
   const [receipt, setReceipt] = createSignal<PublicReceiptAnswer[]>([]);
   const [sentTime, setSentTime] = createSignal("");
@@ -115,7 +118,8 @@ export default function PublicForm(props: PublicFormProps) {
     setInlineCreates({});
     setAttempted(false);
     setPending(null);
-    setError(null);
+    setLocked(false);
+    setRefusal(null);
     setDone(false);
     setReceipt([]);
     setRelationLabels({});
@@ -147,8 +151,8 @@ export default function PublicForm(props: PublicFormProps) {
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
     if (submitting()) return;
-    setError(null);
     if (!pending()) {
+      setRefusal(null);
       setValues((current) => ({ ...current, ...filledIn() }));
       setAttempted(true);
       const invalid = entries.find((entry) => errors()[entry.fieldId]);
@@ -170,7 +174,9 @@ export default function PublicForm(props: PublicFormProps) {
       if (!response.ok) {
         // a refusal is final: the person may change the form; anything else keeps this exact attempt for a retry
         if (!retrying && [400, 401, 403, 404, 422].includes(response.status)) setPending(null);
-        setError(await errorMessage(response, t().submitFailed));
+        setLocked(pending() !== null);
+        // what a broken server says is no sentence for a visitor
+        setRefusal({ title: p().notSent, text: response.status < 500 ? (await errorMessage(response, "")) || undefined : undefined });
         return;
       }
       setDirty(false);
@@ -195,8 +201,10 @@ export default function PublicForm(props: PublicFormProps) {
       messageFrame(true);
       setDone(true);
       window.scrollTo(0, 0);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : t().submitFailed);
+    } catch {
+      // the answer never came, so nobody knows whether the send arrived; the retry finds out
+      setLocked(pending() !== null);
+      setRefusal({ title: p().connectionLost });
     } finally {
       setSubmitting(false);
     }
@@ -265,7 +273,7 @@ export default function PublicForm(props: PublicFormProps) {
         <Show when={linksNewRecords()}>
           <Notice tone="note">{t().linkedRecordsWarning}</Notice>
         </Show>
-        <PublicFieldset disabled={submitting() || pending() !== null}>
+        <PublicFieldset sending={submitting()} locked={locked()}>
           <For each={sections.groups}>
             {(group) => {
               const grid = () => (
@@ -304,23 +312,13 @@ export default function PublicForm(props: PublicFormProps) {
           </For>
         </PublicFieldset>
         <FormComputedSummary config={props.form.config} fields={props.fields} values={values()} dateConfig={props.dateConfig} />
-        <Show when={error()}>
-          {(message) => (
-            <Notice tone="bad">
-              {message()}
-              <Show when={pending()}>
-                <br />
-                {t().retrySubmission}
-              </Show>
-            </Notice>
-          )}
-        </Show>
         <PublicFormFoot
           error={failureCount() ? p().missingAnswers({ count: failureCount() }) : undefined}
+          refusal={refusal() ?? undefined}
           onlyTo={p().onlyTo({ name: props.recipient })}
           action={
-            <Button variant="primary" type="submit" icon="send" busy={submitting()}>
-              {props.form.config.submitLabel ?? p().submit}
+            <Button variant="primary" type="submit" icon={locked() ? "refresh" : "send"} busy={submitting()}>
+              {locked() ? p().retry : (props.form.config.submitLabel ?? p().submit)}
             </Button>
           }
         />

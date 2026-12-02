@@ -1,3 +1,4 @@
+import { Notice } from "@k2b/ui/v2";
 import { For, type JSX, Show } from "solid-js";
 
 /*
@@ -131,15 +132,34 @@ export function PublicFieldDeed(props: { children: JSX.Element }) {
  * The form's foot: who receives the answers, or how many questions still need an answer, and the one filled action. From 768 px the note
  * stands at the start and the action at the end; on the phone the action takes the column's width, the note under it.
  */
-export function PublicFormFoot(props: { error?: string; onlyTo: string; action: JSX.Element }) {
+export function PublicFormFoot(props: {
+  error?: string;
+  /** A send that did not arrive; it stands in the note's place, so the action keeps its own. */
+  refusal?: { title: string; text?: string };
+  onlyTo: string;
+  action: JSX.Element;
+}) {
   return (
     <div class="gp-pub-foot">
-      <p class="gp-pub-note" data-error={props.error ? "" : undefined} role={props.error ? "alert" : undefined}>
-        <Show when={props.error}>
-          <i class="ti ti-alert-circle" aria-hidden="true" />
-        </Show>
-        <span>{props.error || props.onlyTo}</span>
-      </p>
+      <Show
+        when={props.refusal}
+        fallback={
+          <p class="gp-pub-note" data-error={props.error ? "" : undefined} role={props.error ? "alert" : undefined}>
+            <Show when={props.error}>
+              <i class="ti ti-alert-circle" aria-hidden="true" />
+            </Show>
+            <span>{props.error || props.onlyTo}</span>
+          </p>
+        }
+      >
+        {(refusal) => (
+          <div class="gp-pub-refusal">
+            <Notice tone="bad" inset title={refusal().text ? refusal().title : undefined}>
+              {refusal().text ?? refusal().title}
+            </Notice>
+          </div>
+        )}
+      </Show>
       <span>{props.action}</span>
     </div>
   );
@@ -154,10 +174,13 @@ export function PublicFormLine(props: { tone?: "warn" | "bad"; children: JSX.Ele
   );
 }
 
-/** All fields of the form in one group that a running send disables at once. */
-export function PublicFieldset(props: { disabled: boolean; children: JSX.Element }) {
+/**
+ * All fields of the form in one group. A running send takes no input but keeps the look, since it is over in a moment;
+ * an attempt kept for a retry is locked, and its fields look it.
+ */
+export function PublicFieldset(props: { sending: boolean; locked: boolean; children: JSX.Element }) {
   return (
-    <fieldset class="gp-pub-fields" disabled={props.disabled}>
+    <fieldset class="gp-pub-fields" disabled={props.locked} inert={props.sending || undefined}>
       {props.children}
     </fieldset>
   );

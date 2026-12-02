@@ -103,8 +103,7 @@ export function publicFormFixture(
       { width: "compact", helpText: "Darüber rufen wir an." },
       { decimalPlaces: 2, unit: "EUR" },
     );
-    // left empty until the thank-you: a required number is an error the product really shows
-    add("F10", "Anzahl Räder", "number", options.thanks ? "2" : undefined, { width: "compact" }, { decimalPlaces: 0 });
+    add("F10", "Anzahl Räder", "number", "2", { width: "compact" }, { decimalPlaces: 0 });
     add(
       "F11",
       "Abholung",

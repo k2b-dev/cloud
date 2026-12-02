@@ -39,8 +39,11 @@
 .gp-pub-line { margin-top: 4px; font: var(--k2-t-meta); color: var(--k2-subtle); }
 .gp-pub-line[data-tone="warn"] { color: var(--k2-warn); }
 .gp-pub-line[data-tone="bad"] { color: var(--k2-bad); }
-.gp-pub-foot { display: flex; align-items: center; gap: 16px; margin-top: 8px; }
-.gp-pub-note { flex: 1; min-width: 0; font: var(--k2-t-meta); color: var(--k2-subtle); }
+/* the action keeps its place whatever the note says beside it (on the phone under it) */
+.gp-pub-foot { display: flex; align-items: flex-start; gap: 16px; margin-top: 8px; }
+/* the card of a refused send takes the note's place: its own margins around it fall away */
+.gp-pub-refusal { flex: 1; min-width: 0; margin: -12px calc(-1 * var(--k2-edge)); }
+.gp-pub-note { flex: 1; align-self: center; min-width: 0; font: var(--k2-t-meta); color: var(--k2-subtle); }
 .gp-pub-note[data-error] { display: flex; align-items: flex-start; gap: 6px; font: var(--k2-t-row); color: var(--k2-bad); }
 .gp-pub-note[data-error] > .ti { font-size: 16px; margin-top: 2px; }
 .gp-pub-foot > :last-child { flex: none; }
@@ -86,7 +89,7 @@
   .gp-pub-cell[data-narrow] > * { max-width: none; }
   .gp-pub-foot { flex-direction: column-reverse; align-items: stretch; gap: 12px; }
   .gp-pub-foot > :last-child { display: grid; }
-  .gp-pub-note { text-align: center; }
+  .gp-pub-note { align-self: auto; text-align: center; }
   .gp-pub-note[data-error] { justify-content: center; }
   .gp-pub-head { flex-wrap: wrap; }
   .gp-pub-head > .gp-pub-acts { flex-basis: 100%; display: grid; margin-top: 4px; }

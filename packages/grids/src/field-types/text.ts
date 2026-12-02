@@ -44,7 +44,8 @@ const validateTextValue = (
     } catch {
       return fail(t.regexConfig);
     }
-    if (!re.test(value)) return fail(t.regex);
+    // a pattern that takes a complete address and no bare word asks for an e-mail address: say so
+    if (!re.test(value)) return fail(re.test("name@example.org") && !re.test("name") ? t.email : t.regex);
   }
   return ok(value);
 };

@@ -249,6 +249,7 @@ export function PublicFormField(props: Props): JSX.Element {
       return field(() => (
         <Select
           options={required() ? options() : [{ value: "", label: p().noSelection }, ...options()]}
+          placeholder={p().noSelection}
           value={list(props.value)[0] ?? ""}
           onChange={(value) => props.onChange(value ? [value] : null)}
         />

@@ -35,7 +35,7 @@ render(
                   kind: "PDF",
                   size: "84 KB",
                   issued: "Fr., 27.11.2026",
-                  validUntil: "Mi., 03.12.",
+                  validUntil: "Do., 03.12.",
                   left: "noch 2 Tage",
                   endsToday: false,
                   downloadHref: "/share/grids/documents/gdl_test/download",

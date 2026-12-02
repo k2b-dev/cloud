@@ -236,7 +236,6 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
               expect(await tab.locator(".gp-pub-receipt dd").allTextContents()).toContain(
                 address.includes("worst") ? "150,00\u00a0€" : "Mia Lindqvist",
               );
-              if (address.includes("worst")) expect(await tab.locator(".gp-pub-receipt dd").last().textContent()).toBe("Ja");
               expect(await tab.locator(".gp-pub-thanks > p").textContent()).toContain("heute, 21:14");
             }
             if (state === "02-fehler")
@@ -256,6 +255,9 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
     ["13-fehler-fokus", "/share/grids/forms/frm_test?errors", "focus"],
     ["14-dokument-weg", "/share/grids/documents/gone", ""],
     ["15-dokument-lang", "/share/grids/documents/gdl_test?worst", ""],
+    ["16-termin", "/share/grids/forms/frm_test?worst", "date"],
+    ["17-beleg-ende", "/share/grids/forms/frm_test?worst&thanks", "receipt"],
+    ["18-abgelehnt", "/share/grids/forms/frm_test", "declined"],
   ] as const)
     test(`${state}: a real state beside the approved ones, light/dark, 1440/1024/390`, async () => {
       for (const view of views)
@@ -268,18 +270,63 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
               submitHeld = new Promise((resolve) => {
                 release = resolve;
               });
+              const before = await button.boundingBox();
               await button.click();
-              await tab.locator(".gp-pub-fields:disabled").waitFor();
+              await tab.locator(".gp-pub-fields[inert]").waitFor();
+              // a short send takes no input and keeps the look
+              expect(await tab.locator(".gp-pub-fields:disabled").count()).toBe(0);
+              expect(await tab.locator(".gp-pub-foot button").boundingBox()).toEqual(before);
             }
-            if (prepare === "refused") {
-              submitAnswer = { status: 500, json: {} };
+            if (prepare === "refused" || prepare === "declined") {
+              const before = (await button.boundingBox())!;
+              const scrolled = await tab.evaluate(() => window.scrollY);
+              submitAnswer =
+                prepare === "refused"
+                  ? { status: 500, json: { message: "Internal Server Error" } }
+                  : { status: 422, json: { message: "Diese Anzahl ist nicht verfügbar." } };
               await button.click();
-              await tab.getByText("Formular konnte nicht abgesendet werden").waitFor();
-              // the retry stands on its own line, after the refusal
-              expect(await tab.locator(".gp-pub-form [data-k2-part=Notice] br").count()).toBe(1);
-              // this exact attempt is kept for the retry: the answers are locked, the action is not
-              expect(await tab.locator(".gp-pub-fields:disabled").count()).toBe(1);
-              expect(await button.isEnabled()).toBe(true);
+              const notice = tab.locator(".gp-pub-foot [data-k2-part=Notice][data-inset]");
+              await notice.waitFor();
+              await settled(tab);
+              expect(await notice.innerText()).toBe(
+                prepare === "refused"
+                  ? "Das Formular wurde nicht gesendet."
+                  : "Das Formular wurde nicht gesendet.\nDiese Anzahl ist nicht verfügbar.",
+              );
+              // the action stays where it was pressed (its scroll may have brought it into view first)
+              const action = tab.locator(".gp-pub-foot button");
+              const after = (await action.boundingBox())!;
+              expect(after.y + (await tab.evaluate(() => window.scrollY))).toBe(before.y + scrolled);
+              expect(after.x + after.width).toBe(before.x + before.width);
+              expect(after.height).toBe(before.height);
+              expect(await action.isEnabled()).toBe(true);
+              // an attempt kept for a retry is locked and looks it; a refusal the person can answer stays open
+              expect(await action.innerText()).toBe(prepare === "refused" ? "Erneut versuchen" : "Absenden");
+              expect(await tab.locator(".gp-pub-fields:disabled").count()).toBe(prepare === "refused" ? 1 : 0);
+              const look = await tab.evaluate(() => {
+                const probe = document.createElement("span");
+                probe.style.backgroundColor = "var(--k2-n100)";
+                document.querySelector(".gp-pub")!.append(probe);
+                const well = getComputedStyle(probe).backgroundColor;
+                probe.remove();
+                return {
+                  wells: [...document.querySelectorAll(".gp-pub-fields .k2-input")].map(
+                    (field) => getComputedStyle(field).backgroundColor === well,
+                  ),
+                  choices: [...document.querySelectorAll(".gp-pub-fields .k2-choice")].map((choice) => getComputedStyle(choice).opacity),
+                };
+              });
+              expect(new Set(look.wells)).toEqual(new Set([prepare === "refused"]));
+              expect(new Set(look.choices)).toEqual(new Set([prepare === "refused" ? "0.5" : "1"]));
+            }
+            if (prepare === "date")
+              await tab.locator("[data-grids-form-field=F6]").evaluate((field) => field.scrollIntoView({ block: "center" }));
+            if (prepare === "receipt") {
+              await send(tab);
+              await tab.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+              expect(await tab.locator(".gp-pub-receipt dt").allTextContents()).not.toContain(
+                "Ich bin einverstanden, dass die Werkstatt mich zu diesem Auftrag per E-Mail oder Telefon kontaktiert.",
+              );
             }
             if (prepare === "focus") {
               await button.click();
@@ -288,6 +335,7 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
               expect(await tab.locator("[data-grids-form-field=F2] input").evaluate((input) => input === document.activeElement)).toBe(
                 true,
               );
+              expect(await tab.getByText("Bitte eine vollständige E-Mail-Adresse.").count()).toBe(1);
             }
             await settled(tab);
             await shoot(tab, `${state}-${theme}-${view.name}`);
@@ -297,7 +345,7 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
               // a file name shows no hyphen it does not have
               expect(await tab.locator(".gp-pubdoc h1").evaluate((name) => getComputedStyle(name).hyphens)).toBe("manual");
             }
-            expect(errors.filter((error) => !error.includes("500"))).toEqual([]);
+            expect(errors.filter((error) => !/500|422/.test(error))).toEqual([]);
           } finally {
             release();
             submitHeld = undefined;
@@ -418,17 +466,24 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
     }
   }, 60_000);
 
-  test("money ends at its currency and an empty required number says so beside a self-labelled checkbox", async () => {
+  test("money ends at its currency and an unconfirmed consent says so at its box, also after ticking and unticking it", async () => {
     const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test?worst");
     try {
       const money = tab.locator("[data-grids-form-field=F9] input");
       expect(await money.evaluate((input) => getComputedStyle(input).textAlign)).toBe("end");
       expect(await money.locator("..").textContent()).toContain("€");
       await tab.getByRole("button", { name: "Absenden", exact: true }).click();
-      const field = tab.locator(".k2-field", { has: tab.locator("[data-grids-form-field=F10]") }).last();
-      expect(await field.getByRole("alert").textContent()).toContain("Bitte einen Wert eingeben.");
-      expect(await tab.locator("[data-grids-form-field=F10] input").getAttribute("aria-invalid")).toBe("true");
-      expect(await tab.locator("[data-grids-form-field=F13] .k2-field-label").count()).toBe(0);
+      const consent = tab.locator("[data-grids-form-field=F13]");
+      const box = consent.getByRole("checkbox");
+      expect(await consent.getByRole("alert").textContent()).toContain("Bitte bestätige das.");
+      expect(await box.getAttribute("aria-invalid")).toBe("true");
+      expect(await consent.locator(".k2-field-label").count()).toBe(0);
+      const sent = submissions.length;
+      await box.click();
+      await box.click();
+      await tab.getByRole("button", { name: "Absenden", exact: true }).click();
+      expect(await consent.getByRole("alert").textContent()).toContain("Bitte bestätige das.");
+      expect(submissions).toHaveLength(sent);
     } finally {
       await context.close();
     }

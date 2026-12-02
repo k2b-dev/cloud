@@ -16,6 +16,8 @@ export function publicFormReceipt(input: {
   return input.entries.flatMap((entry) => {
     const field = input.fields.find((field) => field.id === entry.fieldId && !field.deletedAt);
     const value = input.data[entry.fieldId];
+    // a required box is always ticked: its sentence is no answer to read back
+    if (field?.type === "boolean" && (entry.required || field.required)) return [];
     if (!field || value === null || value === undefined || value === "" || (Array.isArray(value) && !value.length)) return [];
     let display: string;
     if (field.type === "relation") {
