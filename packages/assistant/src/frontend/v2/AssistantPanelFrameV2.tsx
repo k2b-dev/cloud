@@ -58,12 +58,10 @@ export default function AssistantPanelFrameV2(frame: { w: AssistantWorkspacePart
   };
   // "New chat" and "All chats" stay under a view as they stand under the chat.
   const chatLinks = () => (
-    <Canvas label={w.t().allChats}>
-      {/* The links are quiet buttons with a padding of their own: their symbols stand on the pane's text edge. */}
-      <div style={{ padding: "8px 0" }}>
-        <w.PanelRow />
-      </div>
-    </Canvas>
+    // The links are quiet buttons with a padding of their own: their symbols stand on the pane's text edge.
+    <div style={{ padding: "8px 0" }}>
+      <w.PanelRow />
+    </div>
   );
   // The search of every chat on mod+shift+k while no chat is open, as v1's panel sidebar registered it; an open chat
   // registers the search of that chat on the same keys.

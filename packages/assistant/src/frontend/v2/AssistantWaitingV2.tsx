@@ -168,7 +168,9 @@ export default function AssistantWaitingV2(
       >
         <Failed text={t().waitingFailed} onRetry={() => void page.loadMore()} />
       </Show>
-      {props.end}
+      <Show when={props.end} keyed>
+        {(end) => <Canvas label={t().waitingForYou}>{end}</Canvas>}
+      </Show>
     </Pane>
   );
 }

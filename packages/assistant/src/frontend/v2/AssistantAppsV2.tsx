@@ -178,7 +178,9 @@ export default function AssistantAppsV2(
           </Show>
         </div>
       </Canvas>
-      {props.end}
+      <Show when={props.end} keyed>
+        {(end) => <Canvas label={t().myCode}>{end}</Canvas>}
+      </Show>
     </Pane>
   );
 }

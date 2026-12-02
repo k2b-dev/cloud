@@ -1285,6 +1285,7 @@ describe("Assistant on v2", () => {
         await shoot(page, `${view.name}-waiting`);
         expect(await layoutProblems(page)).toEqual([]);
         // The approval keeps its whole height: nothing after it starts above its end.
+        await settled(page);
         const [card, secrets] = await Promise.all([
           pane.locator("article.cloud-approval").first().boundingBox(),
           pane.getByText("Secrets", { exact: true }).boundingBox(),
@@ -1312,7 +1313,7 @@ describe("Assistant on v2", () => {
   for (const view of panelViews)
     for (const state of ["usual", "empty"] as const)
       test(`${view.name} ${state}: Code takes the chat's place in the side panel and leads back to a chat`, async () => {
-        const { context, page, errors, unanswered } = await open(view, "/app/assistant/panel?code=1", { state });
+        const { context, page, errors, unanswered } = await open(view, "/app/assistant/panel?code=1", { state, now: APPS_NOW });
         try {
           const pane = page.locator('[data-k2-part="Pane"][aria-label="Code"]');
           await pane.getByRole("button", { name: "Mit Gustav anlegen" }).waitFor();
