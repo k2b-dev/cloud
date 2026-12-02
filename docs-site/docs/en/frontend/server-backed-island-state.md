@@ -58,9 +58,11 @@ repository rule `v2-data-pattern` flags a hand-made busy signal beside a raw
    - "Load more" adds placeholders after the loaded rows.
    - An empty result keeps its empty state.
 3. **A failed load shows one of two forms.**
-   - `Failed` stands only where the data never loaded.
-   - Beside content that stays on screen, a compact `Notice` strip with a
-     retry reports the failed refresh, confirming read or "load more".
+   - `Failed` stands only where the data never loaded. That includes a
+     failed read for another filter, search, range or page: rows of the old
+     one are not its result and must not stay under it.
+   - Beside content of the same source that stays on screen, a compact
+     `Notice` strip with a retry reports the failed refresh, confirming read or "load more".
      It stays until a read works, also while its retry runs, so nothing
      moves. Only a "load more" retry appends placeholders.
 4. **A change is a mutation bound to its button.**

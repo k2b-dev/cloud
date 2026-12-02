@@ -46,12 +46,16 @@ hand-made busy signal beside a raw `fetch`/`$post`, and a query without
 ## Failed loads
 
 - Data that never loaded: `Failed` stands where the data would stand.
-- Content that stays on screen (a failed refresh, confirming read or
+  That includes another filter, search, range or page that failed: rows
+  of the old one are not its result and must not stand under it.
+- Content of the same source that stays (a failed refresh, confirming read or
   "load more"): the compact `Notice` strip with a retry, above the
   content, or after the last row for "load more". Never `Failed`
   beside kept rows or fields.
 - The strip stays until a read works, also while its retry runs, and
-  its height does not change. Nothing on the page moves. Only a
+  its height does not change. Nothing on the page moves. Its retry is
+  not disabled while it runs (a disabled focused button loses focus,
+  and `refresh()` joins a running call). Only a
   "load more" retry appends placeholder rows.
 - Derive it; do not keep a signal for it:
 
@@ -60,7 +64,9 @@ hand-made busy signal beside a raw `fetch`/`$post`, and a query without
     (failed) => Boolean(items.error()) || (items.refreshing() && failed),
     false,
   );
-  <Show when={items.data() && readFailed()}>
+  // the data of the current source, else nothing (`load` returns its source with the data)
+  const shown = () => (items.data()?.source === source() ? items.data() : undefined);
+  <Show when={shown() && readFailed()}>
     <Notice tone="bad" title={t().refreshTitle} actions={[{ label: t().retry, icon: "refresh", onClick: () => void items.refresh() }]}>
       {t().refreshText}
     </Notice>
