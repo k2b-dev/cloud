@@ -26,7 +26,11 @@ const routes = new Hono<AuthContext>()
   .use(requireAppAccess(app.meta, async (_c, message) => new Response(message, { status: 403 })))
   .route("/api", api);
 
-suiteFor("database", "nats", "valkey")("Core identity entry", () => {
+suiteFor(
+  "database",
+  "nats",
+  "valkey",
+)("Core identity entry", () => {
   test("a resource key can identify itself without gaining access to Core", async () => {
     const account = await serviceAccounts.createResourceBound({
       name: "Identity fixture",
