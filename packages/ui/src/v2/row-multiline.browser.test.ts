@@ -43,8 +43,9 @@ for (const width of [1440, 1024, 390])
             };
             return {
               row: row.getBoundingClientRect().height,
+              hairline: Number.parseFloat(getComputedStyle(row).borderBottomWidth),
               action: box(".k2-row-end"),
-              time: box(".k2-row-time"),
+              time: row.hasAttribute("data-time") ? box(".k2-row-time") : null,
               marks: box(".k2-row-marks"),
               text: [...row.querySelectorAll(".k2-row-l1, .k2-row-l2, .k2-row-l3")].map((part) => ({
                 right: part.getBoundingClientRect().right,
@@ -55,18 +56,20 @@ for (const width of [1440, 1024, 390])
           }),
         );
       const sent = await shape();
-      expect(sent).toHaveLength(4);
+      expect(sent).toHaveLength(6);
       for (const found of sent) {
-        expect(found.action.left).toBeGreaterThanOrEqual(found.time.right);
+        if (found.time) {
+          expect(found.action.left).toBeGreaterThanOrEqual(found.time.right);
+          expect(found.action.bottom).toBeGreaterThan(found.time.top);
+          expect(found.action.top).toBeLessThan(found.time.bottom);
+        }
         expect(found.action.left).toBeGreaterThanOrEqual(found.marks.right);
-        expect(found.action.bottom).toBeGreaterThan(found.time.top);
-        expect(found.action.top).toBeLessThan(found.time.bottom);
         for (const text of found.text) {
           expect(text.right).toBeLessThanOrEqual(found.action.left);
           if (text.top < found.marks.bottom && text.bottom > found.marks.top) expect(text.right).toBeLessThanOrEqual(found.marks.left);
         }
-        // Plex's shared baseline can add a pixel to the 72 px shape and its hairline.
-        expect(found.row).toBeLessThanOrEqual(74);
+        // Compare the content shape: a following fixture adds the list's hairline to this row.
+        expect(found.row - found.hairline).toBeLessThanOrEqual(74);
       }
       await page.addScriptTag({ content: client });
       await page.waitForFunction(() => window.__mounted === true);

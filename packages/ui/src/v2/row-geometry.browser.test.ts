@@ -52,7 +52,7 @@ for (const width of [1440, 390])
           return y;
         };
         return [...document.querySelectorAll(".k2-list > .k2-row")].flatMap((row) => {
-          // A labeled action has its own column; its control owns the label's baseline.
+          // A labeled action has its own line on the phone; its control owns the label's baseline.
           if (row.hasAttribute("data-action")) return [];
           const end = row.querySelector(".k2-row-end > .k2-text");
           if (!end) return [];

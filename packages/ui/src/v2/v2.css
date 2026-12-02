@@ -2678,7 +2678,7 @@
 }
 /* A row of one line with a time and a deed or an end keeps the row's height (`--k2-h-row`): the time stands at the end
    of the line and the deed after it, in a column of its own (Valentin 27.11.: no row taller than its neighbours for its
-   deed). Row actions keep their own column on the phone too. */
+   deed). On the phone the one-line row's deed takes the row under the text. */
 .k2-ui .k2-row[data-lines="1"][data-time][data-end] {
   grid-template-columns: auto minmax(0, 1fr) auto auto;
   grid-template-areas: "lead l1 time end";
@@ -2693,7 +2693,7 @@
 }
 /* A row of two or three lines keeps its height with an end (the "…" of its menu, a few icon buttons): the end's button
    stands in its line of 16 or 20 px and reaches 6 px into the lines around it instead of growing the row (52 and
-   72 px). A Row action spans its own column instead. */
+   72 px). A deed with its words keeps the taller row (60 px for two lines without a time). */
 .k2-ui .k2-row:not([data-lines="1"], [data-action]) > .k2-row-end {
   margin-block: calc((16px - var(--k2-h-control-small)) / 2);
 }
@@ -3029,22 +3029,23 @@
   grid-area: end;
 }
 
-/* A row action owns the last column at every width. Time and marks keep the column before it, so neither the
-   third line nor the marks can fall into an implicit phone track (#5117). */
-.k2-ui .k2-row[data-action] {
+/* A multiline row's action owns the last column beside its time. Three-line rows also reserve this column without
+   a time, so neither their third line nor marks fall into an implicit phone track (#5117). One-line rows and
+   two-line rows without a time keep the approved phone deed under their text. */
+.k2-ui .k2-row[data-action]:is([data-lines="3"], [data-lines="2"][data-time]) {
   grid-template-columns: auto minmax(0, 1fr) auto auto;
   grid-template-areas: "lead l1 time end" "lead l2 spare end" "lead l3 marks end";
 }
-.k2-ui .k2-row[data-action]:not(:has(> .k2-row-lead > *)):not(.k2-list:has(> .k2-row > .k2-row-lead > *) > .k2-row) {
+.k2-ui .k2-row[data-action]:is([data-lines="3"], [data-lines="2"][data-time]):not(:has(> .k2-row-lead > *)):not(.k2-list:has(> .k2-row > .k2-row-lead > *) > .k2-row) {
   grid-template-columns: minmax(0, 1fr) auto auto;
   grid-template-areas: "l1 time end" "l2 spare end" "l3 marks end";
 }
-.k2-ui .k2-row[data-action] > .k2-row-end {
+.k2-ui .k2-row[data-action]:is([data-lines="3"], [data-lines="2"][data-time]) > .k2-row-end {
   grid-area: end;
   align-self: center;
 }
-.k2-ui .k2-row[data-action] > .k2-row-l2,
-.k2-ui .k2-row[data-action]:not(:has(> .k2-row-marks)) > .k2-row-l3 {
+.k2-ui .k2-row[data-action]:is([data-lines="3"], [data-lines="2"][data-time]) > .k2-row-l2,
+.k2-ui .k2-row[data-action][data-lines="3"]:not(:has(> .k2-row-marks)) > .k2-row-l3 {
   grid-column-end: end-start;
 }
 /* ── Table: column head 36, a line under every row, none between columns, numbers right ─────────────────────── */
@@ -9473,7 +9474,32 @@
   .k2-ui .k2-row[data-mark][data-lines="1"] {
     min-height: 60px;
   }
-  /* A phone row has room for the deed without reaching into its padding. */
+  .k2-ui .k2-row[data-action]:is([data-lines="1"], [data-lines="2"]:not([data-time])) {
+    grid-template-areas: "lead l1" "lead l2" "lead time";
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .k2-ui .k2-row[data-action]:is([data-lines="1"], [data-lines="2"]:not([data-time])):not(:has(> .k2-row-lead > *)):not(.k2-list:has(> .k2-row > .k2-row-lead > *) > .k2-row) {
+    grid-template-areas: "l1" "l2" "time";
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .k2-ui .k2-row[data-action]:is([data-lines="1"], [data-lines="2"]:not([data-time])) > .k2-row-end {
+    grid-area: time;
+    justify-content: flex-start;
+    padding: 8px 0 4px;
+  }
+  /* The one-line phone row keeps its time top right and its deed under the text. */
+  .k2-ui .k2-row[data-action][data-lines="1"][data-time][data-end] {
+    grid-template-areas: "lead l1 time" "lead l2 l2" "lead end end";
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .k2-ui .k2-row[data-action][data-lines="1"][data-time][data-end]:not(:has(> .k2-row-lead > *)):not(.k2-list:has(> .k2-row > .k2-row-lead > *) > .k2-row) {
+    grid-template-areas: "l1 time" "l2 l2" "end end";
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .k2-ui .k2-row[data-action][data-lines="1"][data-time][data-end] > .k2-row-end {
+    grid-area: end;
+  }
+  /* on the phone the one-line row's deed has a row of its own: it needs no room of the row's padding */
   .k2-ui .k2-row[data-lines="1"][data-end] > .k2-row-end {
     margin-block: 0;
   }

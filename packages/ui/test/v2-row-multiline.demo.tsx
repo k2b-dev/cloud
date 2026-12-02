@@ -8,7 +8,7 @@ export function Demo() {
         <For each={[false, true]}>
           {(lead) => (
             <List label={lead ? "Mit Zeichen" : "Ohne Zeichen"}>
-              <For each={[2, 3]}>
+              <For each={[2, 3, "no-time"] as const}>
                 {(lines) => (
                   <Row
                     icon={lead ? "file-invoice" : undefined}
@@ -17,7 +17,7 @@ export function Demo() {
                         ? ["Kundenkonto Hauptsitz", "Angebot versendet"]
                         : ["Kundenkonto Hauptsitz", "Angebot versendet", "Antwort wird erwartet"]
                     }
-                    time={lines === 2 ? "12:45" : "1.280,00 €"}
+                    time={lines === "no-time" ? undefined : lines === 2 ? "12:45" : "1.280,00 €"}
                     marks={
                       <>
                         <Icon name="paperclip" />
