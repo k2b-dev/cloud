@@ -278,7 +278,20 @@ describe("Venue on v2", () => {
         await rows.first().waitFor();
         const firstPageCount = await rows.count();
         // A shorter second page proves the next placeholders follow that page, not the combined list.
-        await tab.route("**/api/venue/venues/Cafe01/dashboard?*", (route) => route.fulfill({ json: fixtureDashboard({ slots: [lunch] }) }));
+        await tab.route("**/api/venue/venues/Cafe01/dashboard?*", (route) =>
+          route.fulfill({
+            json: fixtureDashboard({
+              slots: [
+                {
+                  ...lunch,
+                  date: "2026-12-10",
+                  startsAt: "2026-12-10T10:00:00.000Z",
+                  endsAt: "2026-12-10T13:00:00.000Z",
+                },
+              ],
+            }),
+          }),
+        );
         const secondPage = tab.waitForResponse("**/api/venue/venues/Cafe01/dashboard?*");
         await dialog.getByRole("button", { name: "Weitere Schichten laden" }).click();
         await secondPage;
