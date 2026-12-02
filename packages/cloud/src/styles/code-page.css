@@ -1034,9 +1034,9 @@ a.cloud-code__row-main:focus-visible {
   .cloud-code__tabs .k2b-view-tabs__tab {
     padding-inline: 0.5rem;
   }
-  /* The date of a next run in another year takes 154 px, so its cell is a little wider than the last run's. */
+  /* A German date with its time takes 161 px in tabular figures, so its cell is wider than the last run's. */
   .cloud-code__lage {
-    grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
     gap: 0.75rem 1rem;
     padding: 0.75rem;
   }
