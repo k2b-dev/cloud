@@ -594,7 +594,10 @@ from its mockup (its own markup in a `Canvas`, the root marked
 `data-port`), a `Row` placed directly in the port's own column starts at
 that column's edge, text and line, as the mockups draw rows in a column; in
 a v2 `List`, `Section`, `Band` or `Group` inside the port it keeps that
-primitive's edge.
+primitive's edge. `Facts`, `Empty`, `Failed`, `Notice inset` and a whole
+`Section` (its head and what it holds) start at the port's edge the same
+way. Do not pull them out with a negative margin; a port whose rows reach
+the pane's edges gives them a padded column. A dialog keeps its own edge.
 
 A row with an amount, a state and a deed in a narrow column (an invoice in
 a 400 px panel): two lines `[customer, "1.280,00 € · fällig 12. Nov."]`,

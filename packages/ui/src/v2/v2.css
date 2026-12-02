@@ -2623,8 +2623,23 @@
 /* A Row placed directly in markup ported from a mockup (`data-port`, a screen's own HTML in a Canvas): the port's
    column is its edge, so its text and its line start there, as the mockups draw rows in a column; a row at a level
    keeps its steps. In a v2 List, Section, Band or Group inside the port it keeps that primitive's edge. */
-.k2-ui [data-port] :not(.k2-list, .k2-sec, .k2-sec-body, .k2-band, .k2-group, .k2-digest) > .k2-row {
+.k2-ui [data-port] :not(.k2-list, .k2-sec, .k2-sec-body, .k2-band, .k2-group, .k2-group-body, .k2-disc-body, .k2-digest) > .k2-row {
   --k2-edge: 0px;
+}
+/* The same for the Facts, the Empty or Failed, the inset Notice and the Section a port places in its column, also as
+   children of its root: a Section brings its head and all it holds to that edge. */
+.k2-ui :is([data-port], [data-port] :not(.k2-list, .k2-sec, .k2-sec-body, .k2-band, .k2-group, .k2-group-body, .k2-disc-body, .k2-digest, .k2-dialog *, .k2-pop *))
+  > :is(.k2-facts, .k2-facts-line, .k2-state, .k2-notice[data-inset], .k2-sec) {
+  --k2-edge: 0px;
+}
+/* a dialog opens in place, from a port too: it is a surface of its own and keeps its edge */
+.k2-ui [data-port] .k2-dialog {
+  --k2-edge: 20px;
+}
+@media not all and (min-width: 768px) {
+  .k2-ui [data-port] .k2-dialog {
+    --k2-edge: 16px;
+  }
 }
 /* a row at a level (Row level): one step further in per level, five steps at the sixth; its line stays edge to
    edge, and nothing folds */

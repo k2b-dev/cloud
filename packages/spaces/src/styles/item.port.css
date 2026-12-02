@@ -27,10 +27,6 @@
 .it-barrow {
   margin-inline: calc(-1 * var(--k2-edge));
 }
-/* Inset notices own their margin; this already padded reading column keeps their card on its text edges. */
-.it-read-notice {
-  margin-inline: calc(-1 * var(--k2-edge));
-}
 .it-step {
   display: flex;
   align-items: center;
