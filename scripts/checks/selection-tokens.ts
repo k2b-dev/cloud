@@ -135,11 +135,6 @@ export const SELECTION_ALLOWLIST: readonly SelectionAllowance[] = [
     reason: "Shell frame: owned by shell-soft-white-canvas.",
   },
   {
-    file: "packages/core/src/pages/admin/settings/_components/CoreSettingsForm.island.tsx",
-    subject: '? "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300"',
-    reason: "Status: custom value-source badge.",
-  },
-  {
     file: "packages/core/src/pages/me/notification-ui.ts",
     subject: 'return { label: t.sending, class: "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300" };',
     reason: "Status: notification is sending.",
