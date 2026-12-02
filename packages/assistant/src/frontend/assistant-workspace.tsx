@@ -39,6 +39,7 @@ import {
   resolveAiModelChoice,
   shouldAttachAiPastedText,
 } from "@k2b/cloud/ai/ui";
+import { aiMessageDialogs } from "@k2b/cloud/ai/v2";
 import { consumeCommandLink, registerCommandHandler, registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import { cloudCommandMenu, createCloudComposerCatalog } from "@k2b/cloud/browser/composer-insert";
 import { chooseFiles } from "@k2b/cloud/browser/files";
@@ -3595,6 +3596,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                       fallback={
                         <AiChatActionsProvider
                           actions={{
+                            // Gustav's v2 frames draw the dialogs of a message's actions in v2; the phone app keeps Cloud's own.
+                            get messageDialogs() {
+                              return v2Tabs() ? aiMessageDialogs : undefined;
+                            },
                             renderWakeupLine: (line, key) => <AssistantWakeupLine line={wakeupLine(line, key)} host={wakeupLineHost} />,
                             renderTurnErrorAction: (error) =>
                               props.canConfigureAi ? <TurnErrorAction error={error} canConfigure /> : undefined,

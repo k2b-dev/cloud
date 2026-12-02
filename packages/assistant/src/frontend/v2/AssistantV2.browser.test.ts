@@ -1489,6 +1489,87 @@ describe("Assistant on v2", () => {
           await context.close();
         }
       }, 60_000);
+  // The dialogs of a message's actions are Cloud's v2 dialogs on Gustav's v2 frames; the phone app keeps the v1 ones.
+  for (const view of [wide, phone])
+    test(`${view.name}: a message's dialogs are v2, keep a failed send open with a way to try again, and give the focus back`, async () => {
+      const { context, page, errors } = await open(view, "/app/assistant", {});
+      try {
+        let feedbackCalls = 0;
+        await page.route(`${ORIGIN}/api/ai/conversations/*/messages/*/feedback`, (route) =>
+          ++feedbackCalls === 1
+            ? route.fulfill({ status: 503, json: { message: "busy" } })
+            : route.fulfill({ json: { feedback: { rating: "down", reasons: ["incomplete"], comment: null, updatedAt: FIXTURE_NOW } } }),
+        );
+        await page.route(`${ORIGIN}/api/ai/conversations/*/messages/*/fork`, (route) =>
+          route.fulfill({ status: 503, json: { message: "busy" } }),
+        );
+        const dialog = page.locator('[data-k2-part="Dialog"]');
+        const shownAndFocused = async (title: string) => {
+          await dialog.getByRole("heading", { name: title }).waitFor();
+          expect(await dialog.count()).toBe(1);
+          expect(await dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+          expect(await page.locator(".k2b-panel-dialog, [data-panel-dialog]").count()).toBe(0);
+        };
+        const answer = page.locator(".k2b-chat-message").filter({ hasText: "Rechnung und Angebot verglichen" }).first();
+        await answer.hover();
+
+        // "Verbesserungswürdig": the send fails first, the dialog stays with the reason and tries again with its primary.
+        const improve = answer.getByRole("button", { name: "Verbesserungswürdig", exact: true });
+        await improve.focus();
+        await page.keyboard.press("Enter");
+        await shownAndFocused("Hilf, diese Antwort zu verbessern");
+        const send = dialog.getByRole("button", { name: "Feedback senden" });
+        expect(await send.isDisabled()).toBe(true);
+        await dialog.getByText("Unvollständig", { exact: true }).click();
+        await send.click();
+        await dialog.locator('[data-k2-part="Notice"]').waitFor();
+        await settled(page);
+        await shoot(page, `${view.name}-message-feedback-failed`);
+        await dialog.getByRole("button", { name: "Noch einmal versuchen" }).click();
+        await dialog.waitFor({ state: "detached" });
+        expect(feedbackCalls).toBe(2);
+        await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label")?.startsWith("Negative Bewertung") ?? false);
+
+        // "Details zur Antwort" from the menu "Mehr": its facts in sections; Escape gives the focus back to the menu.
+        const more = answer.getByRole("button", { name: "Mehr", exact: true });
+        await more.click();
+        await page.getByRole("menuitem", { name: "Details zur Antwort" }).click();
+        await shownAndFocused("Details zur Antwort");
+        expect(await dialog.locator('[data-k2-part="Facts"]').count()).toBeGreaterThan(1);
+        await settled(page);
+        await shoot(page, `${view.name}-message-info`);
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "detached" });
+        await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Mehr");
+
+        // "In neuem Chat fortsetzen": a proposed name; a failed start says so at the field and keeps it.
+        await more.click();
+        await page.getByRole("menuitem", { name: "In neuem Chat fortsetzen" }).click();
+        await shownAndFocused("In neuem Chat fortsetzen");
+        const name = dialog.getByRole("textbox", { name: "Name des Chats" });
+        expect(await name.inputValue()).not.toBe("");
+        await dialog.getByRole("button", { name: "Chat erstellen" }).click();
+        await dialog.getByText("Der neue Chat konnte nicht erstellt werden.").waitFor();
+        await settled(page);
+        await shoot(page, `${view.name}-message-fork-failed`);
+        await dialog.getByRole("button", { name: "Abbrechen" }).click();
+        await dialog.waitFor({ state: "detached" });
+
+        // "Bearbeiten und neu senden" on the person's message: its words to change.
+        const own = page.locator(".k2b-chat-message").filter({ hasText: "Bitte prüfe die Rechnung 2026-118" }).first();
+        await own.hover();
+        await own.getByRole("button", { name: "Bearbeiten und neu senden", exact: true }).click();
+        await shownAndFocused("Bearbeiten und neu senden");
+        expect(await dialog.getByRole("textbox", { name: "Nachricht" }).inputValue()).toContain("Rechnung 2026-118");
+        await settled(page);
+        await shoot(page, `${view.name}-message-edit`);
+        await dialog.getByRole("button", { name: "Abbrechen" }).click();
+        await dialog.waitFor({ state: "detached" });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
   test("1440 and 390: a chat with nothing to show has no panel and no row above it", async () => {
     for (const view of [wide, phone]) {
       const { context, page } = await open(view, "/app/assistant", {});
