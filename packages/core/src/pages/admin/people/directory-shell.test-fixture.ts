@@ -104,7 +104,11 @@ export const openAlive = (
       files: {
         "/__directory-harness.js": { type: "text/javascript; charset=utf-8", body: harness },
         ...Object.fromEntries(
-          Object.entries(page.api).map(([path, body]) => [`GET ${path}`, { type: "application/json", body: JSON.stringify(body) }]),
+          // a key with a method ("DELETE /api/…") answers that method only; a bare path answers GET
+          Object.entries(page.api).map(([path, body]) => [
+            path.includes(" ") ? path : `GET ${path}`,
+            { type: "application/json", body: JSON.stringify(body) },
+          ]),
         ),
       },
     },

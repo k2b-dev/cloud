@@ -2,7 +2,7 @@ import { err, fail, ok } from "@k2b/stdlib";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
-import { PeoplePageSchema } from "../contracts";
+import { PeoplePageSchema, PersonRecordSchema } from "../contracts";
 import { type AuthContext, auth, expectUserBackedActor, getLocale, jsonResponse, requiresAdmin, respond, v } from "../server";
 import { noTransform } from "../server/middleware/no-transform";
 import { AppApprovalError, accountsAppService, appApproval, PwaError, pwaDevices } from "../services";
@@ -107,6 +107,19 @@ export const createAdminPeopleRoutes = (
           }),
         );
       },
+    )
+    .get(
+      "/:id",
+      describeRoute({
+        tags: ["People"],
+        summary: "Show a person, guest or agent",
+        description: "The account with the groups it stands in, directly and through others, and its passkeys.",
+        ...requiresAdmin,
+        responses: { 200: jsonResponse(PersonRecordSchema, "The account") },
+      }),
+      auth.requireOAuthScope("read", "admin"),
+      v("param", IdSchema),
+      async (c) => respond(c, () => service.people.record({ actor: actorOf(c), id: c.req.valid("param").id })),
     )
     .post(
       "/",

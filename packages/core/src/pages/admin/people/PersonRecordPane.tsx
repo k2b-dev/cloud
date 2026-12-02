@@ -1,4 +1,4 @@
-import type { PersonRecord } from "@k2b/cloud/contracts";
+import { type PersonRecord, PersonRecordSchema } from "@k2b/cloud/contracts";
 import { groupDisplayName } from "@k2b/cloud/shared";
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
@@ -37,24 +37,44 @@ export type OpenPerson = {
 };
 
 /** An open account: its head with what needs doing, the groups it stands in, what it signs in with, and its facts. */
-export default function PersonRecordPane(props: { open: OpenPerson; clock: Clock; back: string }) {
+export default function PersonRecordPane(props: {
+  open: OpenPerson;
+  clock: Clock;
+  back: string;
+  /** Something about the account changed: the list beside it reads its rows again. */
+  onChanged?: () => void;
+}) {
   const locale = useLocale();
   const t = () => peopleMessages.resolve([locale()]).t;
   const toast = useToast();
   const [dialog, setDialog] = createSignal<"edit" | "extend" | "groups" | null>(null);
   const [token, setToken] = createSignal<string | null>(null);
-  /** After a deed the page reads the account again, from the server, as it would after a reload. */
+  // the account as the server last said it; a deed reads it again, so scroll and focus stay where they are
+  const [open, setOpen] = createSignal<OpenPerson>(props.open);
+  const reread = async () => {
+    const answer = await personDeed<unknown>("GET", `/${props.open.id}`, undefined, t().notDone);
+    const record = answer.ok ? PersonRecordSchema.safeParse(answer.data) : null;
+    if (record?.success) setOpen((now) => ({ ...now, record: record.data }));
+    else toast(t().notRead, { status: "bad" });
+    props.onChanged?.();
+  };
   const changed = (count: number | boolean) => {
     setDialog(null);
-    if (count) location.reload();
+    if (count) void reread();
   };
+  const deviceGone = (kind: "confirming" | "app", id: string) =>
+    setOpen((now) =>
+      kind === "app"
+        ? { ...now, phones: now.phones?.filter((device) => device.id !== id) ?? null }
+        : { ...now, confirming: now.confirming?.filter((device) => device.id !== id) ?? null },
+    );
   const refused = (text: string) => toast(text, { status: "bad" });
   return (
     <Show
-      when={props.open.record}
+      when={open().record}
       fallback={
         <Pane detail label={t().people} back={{ label: t().people, href: props.back }}>
-          <Show when={props.open.failed} fallback={<Notice tone="warn">{t().personMissing}</Notice>}>
+          <Show when={open().failed} fallback={<Notice tone="warn">{t().personMissing}</Notice>}>
             <Failed text={t().personFailed} onRetry={() => location.reload()} />
           </Show>
         </Pane>
@@ -108,7 +128,7 @@ export default function PersonRecordPane(props: { open: OpenPerson; clock: Clock
                   state(),
                   { label: t().lastSeen, value: seenWords(record().lastSeen, t(), props.clock) },
                   ...(agent()
-                    ? [{ label: t().keys, value: props.open.keys ? String(props.open.keys.total) : "–" }]
+                    ? [{ label: t().keys, value: open().keys ? String(open().keys!.total) : "–" }]
                     : [
                         {
                           label: core() ? t().ends : t().endsInFreeIpa,
@@ -160,13 +180,20 @@ export default function PersonRecordPane(props: { open: OpenPerson; clock: Clock
                 <div class="pl-dcols" data-port="">
                   <div>
                     <Show when={agent()}>
-                      <Keys open={props.open} clock={props.clock} agent />
+                      <Keys open={open()} clock={props.clock} agent />
                     </Show>
-                    <Groups record={record()} add={() => setDialog("groups")} refused={refused} />
+                    <Groups record={record()} add={() => setDialog("groups")} refused={refused} changed={() => void reread()} />
                     <Show when={!agent()}>
-                      <SignIn open={props.open} record={record()} clock={props.clock} refused={refused} sent={() => toast(t().linkSent)} />
-                      <Show when={!props.open.keys || props.open.keys.total > 0}>
-                        <Keys open={props.open} clock={props.clock} />
+                      <SignIn
+                        open={open()}
+                        record={record()}
+                        clock={props.clock}
+                        refused={refused}
+                        sent={() => toast(t().linkSent)}
+                        gone={deviceGone}
+                      />
+                      <Show when={!open().keys || open().keys!.total > 0}>
+                        <Keys open={open()} clock={props.clock} />
                       </Show>
                     </Show>
                   </div>
@@ -250,7 +277,7 @@ export default function PersonRecordPane(props: { open: OpenPerson; clock: Clock
 
 const dayOf = (iso: string, clock: Clock) => dates.formatDate(iso, { locale: clock.locale, timeZone: clock.timeZone, style: "numeric" });
 
-const Groups = (props: { record: PersonRecord; add: () => void; refused: (text: string) => void }) => {
+const Groups = (props: { record: PersonRecord; add: () => void; refused: (text: string) => void; changed: () => void }) => {
   const locale = useLocale();
   const t = () => peopleMessages.resolve([locale()]).t;
   const count = () => props.record.groups.length + props.record.inherited.length;
@@ -289,7 +316,7 @@ const Groups = (props: { record: PersonRecord; add: () => void; refused: (text: 
                         });
                         if (!agreed) return;
                         const result = await removeEntry(group.id, "members", me());
-                        if (result.ok) location.reload();
+                        if (result.ok) props.changed();
                         else props.refused(result.message);
                       }}
                     />
@@ -314,7 +341,14 @@ const Groups = (props: { record: PersonRecord; add: () => void; refused: (text: 
   );
 };
 
-const SignIn = (props: { open: OpenPerson; record: PersonRecord; clock: Clock; refused: (text: string) => void; sent: () => void }) => {
+const SignIn = (props: {
+  open: OpenPerson;
+  record: PersonRecord;
+  clock: Clock;
+  refused: (text: string) => void;
+  sent: () => void;
+  gone: (kind: "confirming" | "app", id: string) => void;
+}) => {
   const locale = useLocale();
   const t = () => peopleMessages.resolve([locale()]).t;
   const passkeys = () => props.record.passkeys;
@@ -339,7 +373,7 @@ const SignIn = (props: { open: OpenPerson; record: PersonRecord; clock: Clock; r
             });
             if (!agreed) return;
             const answer = await personDeed("DELETE", `/${props.record.id}/devices/${kind}/${entry.id}`, undefined, t().notDone);
-            if (answer.ok) location.reload();
+            if (answer.ok) props.gone(kind, entry.id);
             else props.refused(answer.message);
           }}
         />

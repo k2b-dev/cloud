@@ -10,7 +10,7 @@ import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { Hono } from "hono";
 import type { Browser } from "playwright";
 import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
-import { launchBrowser, launchHookMs } from "../../../../../ui/test/browser";
+import { launchBrowser, launchHookMs, settled } from "../../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
 import { axeViolations, buildHarness, openAlive, places, runtime, shellAssets, user } from "../people/directory-shell.test-fixture";
 import type { GroupsScreenProps } from "./GroupsScreen";
@@ -52,6 +52,30 @@ const all: Data = { items: groups, administrators };
 const worst: Data = { items: [...extremes, ...groups], administrators: manyAdministrators };
 const managed: Data = { items: groups.slice(6, 9).map((group) => ({ ...group, apps: [] })), administrators: null, as: manager };
 
+/** What the directory finds while someone types in a dialog. */
+const DIRECTORY = {
+  items: [
+    {
+      kind: "user",
+      user: {
+        id: "0193f2a4-71c8-7000-8000-000000000501",
+        uid: "hannah.stein",
+        displayName: "Hannah Stein",
+        mail: "hannah.stein@solberg-kramer.example",
+        profile: "user",
+      },
+    },
+    {
+      kind: "group",
+      group: {
+        id: "0193f2a4-71c8-7000-9000-000000000502",
+        name: "aushilfen",
+        description: "Saisonkräfte in Laden und Lager",
+        provider: "local",
+      },
+    },
+  ],
+};
 const missing = "0193f2a4-71c8-7000-9000-999999999999";
 const pathOf = (data: Data) => (data.open === undefined ? "/admin/groups" : `/admin/groups/${data.open?.record.id ?? missing}`);
 
@@ -92,7 +116,14 @@ const firstHtml = async (search: string, data: Data) => {
   }
 };
 
-const openGroups = async (search: string, data: Data, width: number, api: object = page([]), members: object = membersPage([])) => {
+const openGroups = async (
+  search: string,
+  data: Data,
+  width: number,
+  api: object = page([]),
+  members: object = membersPage([]),
+  more: Record<string, object> = {},
+) => {
   const html = await firstHtml(search, data);
   const props: GroupsScreenProps = {
     nav: data.as ? null : (JSON.parse(await firstHtml("?nav", data)) as NonNullable<GroupsScreenProps["nav"]>),
@@ -117,7 +148,11 @@ const openGroups = async (search: string, data: Data, width: number, api: object
     width,
     screen: "GroupsScreen",
     props,
-    api: { "/api/admin/core/groups": api, ...(data.open ? { [`/api/admin/core/groups/${data.open.record.id}/members`]: members } : {}) },
+    api: {
+      "/api/admin/core/groups": api,
+      ...(data.open ? { [`/api/admin/core/groups/${data.open.record.id}/members`]: members } : {}),
+      ...more,
+    },
   });
 };
 
@@ -210,32 +245,98 @@ describe("Gruppen in the Cloud shell", () => {
     }
   }, 60_000);
 
-  test("an administrator adds members in a dialog and takes a direct member out after asking", async () => {
-    const { context, tab, errors } = await openGroups("", { ...all, open: workshop }, 1440);
+  test("an administrator adds members in a dialog, takes a direct member out after asking, and the record reads again in place", async () => {
+    const anika = workshop.members.items.find((entry) => entry.name === "Anika Weber")!;
+    const after = membersPage(
+      workshop.members.items.filter((entry) => entry.id !== anika.id),
+      { all: 13, direct: 6 },
+    );
+    const id = workshop.record.id;
+    const { context, tab, errors } = await openGroups("", { ...all, open: workshop }, 1440, page(groups), after, {
+      [`DELETE /api/admin/core/groups/${id}/members/user/${anika.id}`]: {},
+      [`/api/admin/core/groups/${id}`]: workshop.record,
+    });
     try {
       await tab.getByRole("button", { name: "Mitglied", exact: true }).click();
       const dialog = tab.getByRole("dialog", { name: "Mitglieder für Werkstatt" });
       await dialog.waitFor();
       await dialog.getByRole("button", { name: "Abbrechen" }).click();
       await dialog.waitFor({ state: "hidden" });
-      const anika = workshop.members.items.find((entry) => entry.name === "Anika Weber")!;
       // only who stands in the group directly can be taken out here
       expect(await tab.getByRole("button", { name: "Aylin Falk entfernen" }).count()).toBe(0);
+      await tab.evaluate(() => Reflect.set(window, "__stayed", true));
       await tab.getByRole("button", { name: "Anika Weber entfernen" }).click();
       const asked = tab.getByRole("alertdialog").or(tab.getByRole("dialog", { name: "Anika Weber aus Werkstatt entfernen?" }));
       await asked.waitFor();
-      const request = tab.waitForRequest(
-        (wanted) =>
-          wanted.method() === "DELETE" &&
-          new URL(wanted.url()).pathname === `/api/admin/core/groups/${workshop.record.id}/members/user/${anika.id}`,
-      );
       await asked.getByRole("button", { name: "Entfernen" }).click();
-      await request;
-      expect(errors.filter((error) => !error.includes("404"))).toEqual([]);
+      // the members are read again in place: Anika is gone, the count says 13, and the page did not load anew
+      await tab.getByRole("list", { name: "Mitglieder" }).getByText("Anika Weber").waitFor({ state: "detached" });
+      await tab.locator(".k2-ohead-fact").filter({ hasText: "Mitglieder" }).getByText("13").waitFor();
+      expect(await tab.evaluate(() => Reflect.get(window, "__stayed"))).toBe(true);
+      expect(errors).toEqual([]);
     } finally {
       await context.close();
     }
   }, 60_000);
+
+  test("every dialog of a group reads correctly at 1440 and 390 px", async () => {
+    for (const width of [1440, 390]) {
+      const { context, tab, errors } = await openGroups("", { ...all, open: workshop }, width, page(groups), membersPage([]), {
+        "/api/accounts/entities": DIRECTORY,
+      });
+      try {
+        const shot = async (name: string, dialog: ReturnType<typeof tab.getByRole>) => {
+          await dialog.waitFor();
+          await settled(tab);
+          if (shots) await tab.screenshot({ path: join(shots, `dialog-${name}-${width}.png`) });
+          expect({ name, width, axe: await axeViolations(tab) }).toEqual({ name, width, axe: [] });
+        };
+        const close = async (dialog: ReturnType<typeof tab.getByRole>) => {
+          await dialog.getByRole("button", { name: "Abbrechen", exact: true }).click();
+          await dialog.waitFor({ state: "hidden" });
+        };
+        await tab.getByRole("button", { name: "Mitglied", exact: true }).first().click();
+        const members = tab.getByRole("dialog", { name: "Mitglieder für Werkstatt" });
+        await shot("mitglied", members);
+        await close(members);
+        if (width === 1440) {
+          await tab.getByRole("button", { name: "Bearbeiten" }).click();
+          const edit = tab.getByRole("dialog", { name: "Werkstatt bearbeiten" });
+          await shot("gruppe-bearbeiten", edit);
+          await close(edit);
+          await tab.getByRole("button", { name: "Verwalter", exact: true }).click();
+          const managers = tab.getByRole("dialog", { name: "Verwalter für Werkstatt" });
+          await shot("verwalter", managers);
+          await close(managers);
+          await tab.getByRole("button", { name: "Weitere Aktionen" }).click();
+          await tab.getByRole("menuitem", { name: "Gruppe löschen" }).click();
+          const removal = tab.getByRole("dialog", { name: "Werkstatt löschen?" }).or(tab.getByRole("alertdialog"));
+          await shot("gruppe-loeschen", removal);
+          await close(removal);
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+    for (const width of [1440, 390]) {
+      const { context, tab, errors } = await openGroups("", all, width, page(groups), membersPage([]), {
+        "/api/accounts/entities": DIRECTORY,
+      });
+      try {
+        await tab.getByRole("button", { name: "Neue Gruppe" }).first().click();
+        const dialog = tab.getByRole("dialog", { name: "Neue Gruppe" });
+        await dialog.waitFor();
+        await dialog.getByRole("textbox", { name: "Gruppe" }).fill("Einkauf und Lager");
+        await settled(tab);
+        if (shots) await tab.screenshot({ path: join(shots, `dialog-neue-gruppe-${width}.png`) });
+        expect({ width, axe: await axeViolations(tab) }).toEqual({ width, axe: [] });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 180_000);
 
   test("a narrow record shows its members or its details, and the address says which", async () => {
     const { context, tab, errors } = await openGroups("", { ...all, open: workshop }, 1024);

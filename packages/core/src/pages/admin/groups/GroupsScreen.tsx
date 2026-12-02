@@ -221,7 +221,7 @@ export default function GroupsScreen(props: GroupsScreenProps) {
       {(open) => (
         <Pane.Split>
           {pane()}
-          <GroupRecordPane open={open()} admin={admin()} listSearch={search()} apps={props.apps} />
+          <GroupRecordPane open={open()} admin={admin()} listSearch={search()} apps={props.apps} onChanged={() => void list.refresh()} />
         </Pane.Split>
       )}
     </Show>

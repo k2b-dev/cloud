@@ -1,5 +1,6 @@
 import type { PersonRecord } from "@k2b/cloud/contracts";
-import { Button, Check, Choice, DateInput, Dialog, Field, Input, Lookup, type LookupLoad, Notice } from "@k2b/ui/v2";
+import { useLocale } from "@k2b/ui";
+import { Button, Check, Choice, DateInput, Dialog, Field, Input, Lookup, type LookupLoad, Notice, Text } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import type { PeopleMessages } from "./messages";
 
@@ -240,6 +241,7 @@ export function ExtendDialog(props: {
   close: (saved: boolean) => void;
 }) {
   const t = () => props.t;
+  const locale = useLocale();
   // from the later of today and the current last day
   const from = () => [dayOf(props.record.expires), props.today].sort().at(-1)!;
   const shifted = (months: number) => {
@@ -252,8 +254,11 @@ export function ExtendDialog(props: {
   const target = () => (choice() === "3" ? shifted(3) : choice() === "12" ? shifted(12) : day());
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+  // a calendar day in the page's language; the day is a name already, so no time zone moves it
   const words = (iso: string) =>
-    new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
+    new Intl.DateTimeFormat(locale(), { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }).format(
+      new Date(`${iso}T00:00:00Z`),
+    );
   const save = async () => {
     if (busy() || !target()) return;
     setBusy(true);
@@ -280,7 +285,7 @@ export function ExtendDialog(props: {
         </>
       }
     >
-      <Show when={props.record.expires}>{(ends) => <p>{t().endsOnDay({ day: words(dayOf(ends())) })}</p>}</Show>
+      <Show when={props.record.expires}>{(ends) => <Text>{t().endsOnDay({ day: words(dayOf(ends())) })}</Text>}</Show>
       <Choice
         name="extend"
         label={t().extendBy}
@@ -318,7 +323,7 @@ export function TokenDialog(props: { t: PeopleMessages; name: string; link: stri
         </Button>
       }
     >
-      <p>{props.t.tokenText}</p>
+      <Text>{props.t.tokenText}</Text>
       <Field name="link" label={props.t.signInLink}>
         <Input
           value={props.link}

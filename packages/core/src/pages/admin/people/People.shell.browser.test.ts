@@ -10,7 +10,7 @@ import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { Hono } from "hono";
 import type { Browser } from "playwright";
 import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
-import { launchBrowser, launchHookMs } from "../../../../../ui/test/browser";
+import { launchBrowser, launchHookMs, settled } from "../../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
 import { axeViolations, buildHarness, openAlive, places, runtime, shellAssets, user } from "./directory-shell.test-fixture";
 import type { PeopleScreenProps } from "./PeopleScreen";
@@ -54,6 +54,30 @@ type Data = {
   overview: PeopleOverview | null;
   /** The account open beside the list; null: the address names one that does not exist. */
   open?: OpenPerson | null;
+};
+/** What the directory finds while someone types in a dialog. */
+const DIRECTORY = {
+  items: [
+    {
+      kind: "user",
+      user: {
+        id: "0193f2a4-71c8-7000-8000-000000000501",
+        uid: "hannah.stein",
+        displayName: "Hannah Stein",
+        mail: "hannah.stein@solberg-kramer.example",
+        profile: "user",
+      },
+    },
+    {
+      kind: "group",
+      group: {
+        id: "0193f2a4-71c8-7000-9000-000000000502",
+        name: "aushilfen",
+        description: "Saisonkräfte in Laden und Lager",
+        provider: "local",
+      },
+    },
+  ],
 };
 const missing = "0193f2a4-71c8-7000-8000-999999999999";
 const pathOf = (data: Data) => (data.open === undefined ? "/admin/people" : `/admin/people/${data.open?.id ?? missing}`);
@@ -121,7 +145,7 @@ const firstHtml = async (search: string, data: Data) => {
 };
 
 /** The page with its screen alive; `api` answers the list's own requests. */
-const openPeople = async (search: string, data: Data, width: number, api: object = page([])) => {
+const openPeople = async (search: string, data: Data, width: number, api: object = page([]), more: Record<string, object> = {}) => {
   const html = await firstHtml(search, data);
   const nav = JSON.parse(await firstHtml("?nav", data)) as PeopleScreenProps["nav"];
   const props: PeopleScreenProps = {
@@ -143,7 +167,7 @@ const openPeople = async (search: string, data: Data, width: number, api: object
     width,
     screen: "PeopleScreen",
     props,
-    api: { "/api/admin/core/people": api },
+    api: { "/api/admin/core/people": api, ...more },
   });
 };
 
@@ -253,9 +277,14 @@ describe("Personen in the Cloud shell", () => {
   }, 60_000);
 
   test("an account's deeds ask first and go to Core: extend, remove from a group, delete", async () => {
-    const { context, tab, errors } = await openPeople("", { ...all, open: ending }, 1440);
+    const id = ending.record!.id;
+    const extended = { ...ending.record!, expires: "2027-03-03T23:59:59.000Z", need: null };
+    const { context, tab, errors } = await openPeople("", { ...all, open: ending }, 1440, page(all.items!, all.total), {
+      [`PUT /api/admin/core/people/${id}/last-day`]: {},
+      [`/api/admin/core/people/${id}`]: extended,
+    });
     try {
-      const id = ending.record!.id;
+      await tab.evaluate(() => Reflect.set(window, "__stayed", true));
       await tab.getByRole("button", { name: "Verlängern" }).click();
       const extend = tab.getByRole("dialog", { name: "Konto verlängern" });
       await extend.waitFor();
@@ -264,7 +293,10 @@ describe("Personen in the Cloud shell", () => {
       );
       await extend.getByRole("button", { name: /^Bis .* verlängern$/ }).click();
       expect((await set).postDataJSON()).toEqual({ lastDay: "2027-03-03" });
-      await extend.getByRole("button", { name: "Abbrechen" }).click();
+      // the record reads the account again in place: the new last day stands in its head, the page did not load anew
+      await extend.waitFor({ state: "hidden" });
+      await tab.locator(".k2-ohead-fact").filter({ hasText: "Endet" }).getByText("03.03.2027").waitFor();
+      expect(await tab.evaluate(() => Reflect.get(window, "__stayed"))).toBe(true);
 
       const group = ending.record!.groups[0]!;
       await tab.getByRole("button", { name: "Lager entfernen" }).click();
@@ -285,6 +317,77 @@ describe("Personen in the Cloud shell", () => {
       await context.close();
     }
   }, 60_000);
+
+  test("every dialog of an account reads correctly at 1440 and 390 px", async () => {
+    for (const width of [1440, 390]) {
+      const { context, tab, errors } = await openPeople("", { ...all, open: ending }, width, page(all.items!, all.total), {
+        [`POST /api/admin/core/people/${ending.record!.id}/login-token`]: {
+          token: "t",
+          magicLink: "https://cloud.example/auth/t/8K2F-QX41",
+          expiresInSeconds: 900,
+        },
+        "/api/accounts/entities": DIRECTORY,
+      });
+      try {
+        const shot = async (name: string, dialog: ReturnType<typeof tab.getByRole>) => {
+          await dialog.waitFor();
+          await settled(tab);
+          if (shots) await tab.screenshot({ path: join(shots, `dialog-${name}-${width}.png`) });
+          expect({ name, width, axe: await axeViolations(tab) }).toEqual({ name, width, axe: [] });
+        };
+        const close = async (dialog: ReturnType<typeof tab.getByRole>, button = "Abbrechen") => {
+          await dialog.getByRole("button", { name: button, exact: true }).click();
+          await dialog.waitFor({ state: "hidden" });
+        };
+        if (width === 1440) {
+          await tab.getByRole("button", { name: "Bearbeiten" }).click();
+          const edit = tab.getByRole("dialog", { name: "Tom Oswald bearbeiten" });
+          await shot("bearbeiten", edit);
+          await close(edit);
+        }
+        await tab.getByRole("button", { name: "Verlängern" }).click();
+        const extend = tab.getByRole("dialog", { name: "Konto verlängern" });
+        await shot("verlaengern", extend);
+        await close(extend);
+        await tab.getByRole("button", { name: "Zu Gruppe hinzufügen" }).click();
+        const groupsDialog = tab.getByRole("dialog", { name: "Tom Oswald zu Gruppen hinzufügen" });
+        await shot("zugruppe", groupsDialog);
+        await close(groupsDialog);
+        if (width === 1440) {
+          await tab.getByRole("button", { name: "Weitere Aktionen" }).click();
+          await tab.getByRole("menuitem", { name: "Anmeldetoken erstellen" }).click();
+          const token = tab.getByRole("dialog", { name: "Anmeldetoken für Tom Oswald" });
+          await shot("token", token);
+          await close(token, "Fertig");
+        }
+        await tab.getByRole("button", { name: "Löschen", exact: true }).click();
+        const removal = tab.getByRole("dialog", { name: "Tom Oswald löschen?" }).or(tab.getByRole("alertdialog"));
+        await shot("loeschen", removal);
+        await close(removal);
+        expect(errors.filter((error) => !error.includes("404"))).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+    for (const width of [1440, 390]) {
+      const { context, tab, errors } = await openPeople("?view=guests", { ...all }, width, page([]), {
+        "/api/accounts/entities": DIRECTORY,
+      });
+      try {
+        const create = tab.getByRole("button", { name: "Neuer Gast" }).first();
+        await create.click();
+        const dialog = tab.getByRole("dialog", { name: "Neuer Gast" });
+        await dialog.waitFor();
+        await dialog.getByRole("button", { name: "Gast anlegen" }).click();
+        await settled(tab);
+        if (shots) await tab.screenshot({ path: join(shots, `dialog-neuer-gast-${width}.png`) });
+        expect({ width, axe: await axeViolations(tab) }).toEqual({ width, axe: [] });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 180_000);
 
   test("a long list mounts what is in view, loads the next page while scrolling and keeps each account once", async () => {
     const rows = many(230);

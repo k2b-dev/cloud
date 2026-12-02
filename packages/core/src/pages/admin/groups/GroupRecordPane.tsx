@@ -1,10 +1,16 @@
 import { coreClient } from "@k2b/cloud/clients/core";
-import { type GroupMemberEntry, type GroupMembersPage, GroupMembersPageSchema, type GroupRecord } from "@k2b/cloud/contracts";
+import {
+  type GroupMemberEntry,
+  type GroupMembersPage,
+  GroupMembersPageSchema,
+  type GroupRecord,
+  GroupRecordSchema,
+} from "@k2b/cloud/contracts";
 import { groupDisplayName } from "@k2b/cloud/shared";
 import { query as dataQuery } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Button, Canvas, Dialog, Failed, Icon, Input, Mark, Menu, Notice, Pane, RecordHead, useToast, VirtualList } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Match, on, Show, Switch } from "solid-js";
 import { groupColor, Sign } from "../people/people.port";
 import { Line, Lines, LineWords, None, Sec } from "../people/record.port";
 import { AddEntriesDialog, addEntry, type DeedResult, deed, EditGroupDialog, type Entry, removeEntry, searchEntries } from "./group-deeds";
@@ -36,21 +42,39 @@ const standing = (entry: GroupMemberEntry, t: GroupsMessages, locale: string) =>
 };
 
 /** An open group: its head, everyone in it, and what it contains, opens, who manages it and what contains it. */
-export default function GroupRecordPane(props: { open: OpenGroup; admin: boolean; listSearch: string; apps: GroupApps }) {
+export default function GroupRecordPane(props: {
+  open: OpenGroup;
+  admin: boolean;
+  listSearch: string;
+  apps: GroupApps;
+  /** Something about the group changed: the list beside it reads its rows again. */
+  onChanged?: () => void;
+}) {
   const locale = useLocale();
   const t = () => groupsMessages.resolve([locale()]).t;
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const toast = useToast();
   const back = () => groupsHref(props.listSearch);
   const [dialog, setDialog] = createSignal<Dialogs | null>(null);
-  /** After a deed the page reads the group again, from the server, as it would after a reload. */
+  // the group as the server last said it; a deed reads it and its members again, so scroll and focus stay
+  const [current, setCurrent] = createSignal(props.open.record);
+  const [all, setAll] = createSignal(props.open.members?.totals?.all ?? null);
+  const [revision, setRevision] = createSignal(0);
+  const reread = async () => {
+    setRevision((value) => value + 1);
+    const response = await fetch(`/api/admin/core/groups/${props.open.id}`).catch(() => null);
+    const record = response?.ok ? GroupRecordSchema.safeParse(await response.json().catch(() => null)) : null;
+    if (record?.success) setCurrent(record.data);
+    else toast(t().notRead, { status: "bad" });
+    props.onChanged?.();
+  };
   const changed = (count: number | boolean) => {
     setDialog(null);
-    if (count) location.reload();
+    if (count) void reread();
   };
   return (
     <Show
-      when={props.open.record}
+      when={current()}
       fallback={
         <Pane detail label={t().groups} back={{ label: t().groups, href: back() }}>
           <Show when={props.open.failed} fallback={<Notice tone="warn">{t().groupMissing}</Notice>}>
@@ -62,7 +86,6 @@ export default function GroupRecordPane(props: { open: OpenGroup; admin: boolean
       {(record) => {
         const name = () => groupDisplayName(record().name, locale());
         const core = () => record().source === "core";
-        const all = () => props.open.members?.totals?.all ?? null;
         const managers = () => record().managers;
         return (
           <Pane
@@ -123,8 +146,18 @@ export default function GroupRecordPane(props: { open: OpenGroup; admin: boolean
                     <Menu
                       label={t().moreActions}
                       items={[
+                        {
+                          label: t().copyId,
+                          icon: "copy",
+                          onClick: () =>
+                            void navigator.clipboard.writeText(record().id).then(
+                              () => toast(t().copied),
+                              () => toast(t().notCopied, { status: "bad" }),
+                            ),
+                        },
                         ...(core() && props.admin
                           ? [
+                              "separator" as const,
                               {
                                 label: t().deleteGroup,
                                 icon: "trash",
@@ -144,18 +177,8 @@ export default function GroupRecordPane(props: { open: OpenGroup; admin: boolean
                                   else toast(result.message, { status: "bad" });
                                 },
                               },
-                              "separator" as const,
                             ]
                           : []),
-                        {
-                          label: t().copyId,
-                          icon: "copy",
-                          onClick: () =>
-                            void navigator.clipboard.writeText(record().id).then(
-                              () => toast(t().copied),
-                              () => toast(t().notCopied, { status: "bad" }),
-                            ),
-                        },
                       ]}
                     />
                     <Button variant="ghost" icon="x" label={t().close} href={back()} closes />
@@ -172,6 +195,9 @@ export default function GroupRecordPane(props: { open: OpenGroup; admin: boolean
                 listSearch={props.listSearch}
                 apps={props.apps}
                 open-dialog={setDialog}
+                revision={revision()}
+                changed={() => void reread()}
+                total={setAll}
               />
             </Canvas>
             <GroupDialogs which={dialog()} record={record()} name={name()} admin={props.admin} close={changed} />
@@ -256,17 +282,18 @@ const GroupDialogs = (props: {
   );
 };
 
-/** Asks, then takes an entry out; the page reads the group again. */
+/** Asks, then takes an entry out; the record reads the group again. */
 const removal =
   (
     question: { title: string; description: string; confirm: string; cancel: string },
     run: () => Promise<DeedResult>,
     failed: (text: string) => void,
+    done: () => void,
   ) =>
   async () => {
     if (!(await Dialog.confirm(question))) return;
     const result = await run();
-    if (result.ok) location.reload();
+    if (result.ok) done();
     else failed(result.message);
   };
 
@@ -277,6 +304,11 @@ const GroupBody = (props: {
   listSearch: string;
   apps: GroupApps;
   "open-dialog": (which: Dialogs) => void;
+  /** Counts up after each deed: the members are read again. */
+  revision: number;
+  changed: () => void;
+  /** Says how many are in the group, as the members' first page counts them. */
+  total: (count: number) => void;
 }) => {
   const locale = useLocale();
   const t = () => groupsMessages.resolve([locale()]).t;
@@ -307,6 +339,17 @@ const GroupBody = (props: {
       .filter((entry) => !seen.has(entry.id) && seen.add(entry.id));
   });
   const totals = () => list.pages()[0]?.totals ?? null;
+  createEffect(
+    on(
+      () => props.revision,
+      () => void list.refresh(),
+      { defer: true },
+    ),
+  );
+  createEffect(() => {
+    const count = totals()?.all;
+    if (count !== undefined) props.total(count);
+  });
   const current = () => list.pages()[0]?.source === search();
   const failed = () => (list.pages().length === 0 ? !list.loading() : !current() && list.error() !== null);
   const core = () => props.record.source === "core";
@@ -429,6 +472,7 @@ const GroupBody = (props: {
                                   },
                                   () => removeEntry(props.record.id, "members", { type: kindOf(entry), id: entry.id }),
                                   refused,
+                                  props.changed,
                                 ),
                               )
                             : undefined
@@ -463,6 +507,7 @@ const GroupBody = (props: {
                           },
                           () => removeEntry(props.record.id, "members", { type: "group", id: child.id }),
                           refused,
+                          props.changed,
                         ),
                       )}
                     />
@@ -530,6 +575,7 @@ const GroupBody = (props: {
                                     },
                                     () => removeEntry(props.record.id, "managers", { type: kindOf(manager), id: manager.id }),
                                     refused,
+                                    props.changed,
                                   ),
                                 )
                               : undefined
@@ -570,6 +616,7 @@ const GroupBody = (props: {
                                 },
                                 () => removeEntry(parent.id, "members", { type: "group", id: props.record.id }),
                                 refused,
+                                props.changed,
                               ),
                             )
                           : undefined

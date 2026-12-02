@@ -1,7 +1,7 @@
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
-import { BaseGroupSchema, GroupDirectoryPageSchema, GroupMembersPageSchema } from "../contracts";
+import { BaseGroupSchema, GroupDirectoryPageSchema, GroupMembersPageSchema, GroupRecordSchema } from "../contracts";
 import { type AuthContext, auth, expectUserBackedActor, jsonResponse, requiresAdmin, requiresAuth, respond, v } from "../server";
 import { noTransform } from "../server/middleware/no-transform";
 import { accountsAppService } from "../services";
@@ -68,6 +68,18 @@ export const createAdminGroupRoutes = (
         const { q, after } = c.req.valid("query");
         return respond(c, () => service.group.directory({ actor: actorOf(c), search: q?.trim() || undefined, after }));
       },
+    )
+    .get(
+      "/:id",
+      describeRoute({
+        tags: ["Groups"],
+        summary: "Show a group",
+        description: "What it contains, who manages it, what contains it and, for administrators, what it opens.",
+        ...requiresAuth,
+        responses: { 200: jsonResponse(GroupRecordSchema, "The group") },
+      }),
+      v("param", IdSchema),
+      async (c) => respond(c, () => service.group.record({ actor: actorOf(c), id: c.req.valid("param").id })),
     )
     .get(
       "/:id/members",

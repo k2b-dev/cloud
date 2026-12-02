@@ -352,7 +352,7 @@ export default function PeopleScreen(props: PeopleScreenProps) {
         {(open) => (
           <Pane.Split>
             {pane()}
-            <PersonRecordPane open={open()} clock={clock()} back={peopleHref(query(), state())} />
+            <PersonRecordPane open={open()} clock={clock()} back={peopleHref(query(), state())} onChanged={() => void list.refresh()} />
           </Pane.Split>
         )}
       </Show>
