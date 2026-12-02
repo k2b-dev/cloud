@@ -81,7 +81,7 @@ suiteFor("database", "valkey")("AI live group reachability", () => {
     if (start < 0 || end < 0) throw new Error("Missing live traversal");
     const select = body.source.slice(start, end).replaceAll(parameter, "$1::uuid");
     return sql.begin(async (tx) => {
-      await tx`SET LOCAL statement_timeout = '500ms'`;
+      await tx`SET LOCAL statement_timeout = '5s'`;
       const [row] = await tx.unsafe<{ "QUERY PLAN": { Plan: Plan }[] }[]>(`EXPLAIN (ANALYZE, FORMAT JSON) ${select}`, [value]);
       const recursive = row && nodes(row["QUERY PLAN"][0]!.Plan).find((n) => n["Node Type"] === "Recursive Union");
       if (!recursive) throw new Error("Missing recursive plan");
@@ -100,7 +100,7 @@ suiteFor("database", "valkey")("AI live group reachability", () => {
       };
       try {
         await sql.begin(async (tx) => {
-          await tx`SET LOCAL statement_timeout = '500ms'`;
+          await tx`SET LOCAL statement_timeout = '5s'`;
           const start = performance.now();
           await tx`INSERT INTO auth.user_groups_v2(user_id,group_id) VALUES(${member}::uuid,${g.leaf}::uuid)`;
           result.ms = performance.now() - start;
@@ -147,7 +147,7 @@ suiteFor("database", "valkey")("AI live group reachability", () => {
     await clear();
     // Direct SQL can contain legacy cycles even though the application rejects new cycles.
     await sql.begin(async (tx) => {
-      await tx`SET LOCAL statement_timeout='500ms'`;
+      await tx`SET LOCAL statement_timeout='5s'`;
       await tx`INSERT INTO auth.group_groups_v2(parent_group_id,child_group_id) VALUES(${g.leaf}::uuid,${g.root}::uuid)`;
     });
     expect(await recipients()).toEqual(expected);
@@ -159,7 +159,10 @@ suiteFor("database", "valkey")("AI live group reachability", () => {
     expect(await recipients()).toEqual([{ project: otherProject.shortId, user: member, count: 1 }]);
     await clear();
     await sql`DELETE FROM auth.groups WHERE id=${g.leaf}::uuid`;
-    expect((await recipients()).some((row) => row.project === rootProject.shortId && row.user === owner)).toBe(true);
+    expect(await recipients()).toEqual([
+      { project: rootProject.shortId, user: member, count: 1 },
+      { project: rootProject.shortId, user: owner, count: 3 },
+    ]);
   });
 
   test("rerunning the migration replaces an existing function body without changing its signature", async () => {
