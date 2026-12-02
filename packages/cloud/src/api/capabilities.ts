@@ -657,10 +657,10 @@ const runCapabilityDispatch = async (
                         signer,
                         issuer: signer.issuer,
                       },
-                      { db, groupsAdmin: signer.groupsAdmin },
+                      { db },
                     ).then(observeSigned);
                   },
-                  { db, groupsAdmin: signer.groupsAdmin },
+                  { db },
                 );
               },
               { signal, timeoutMs: deadline.remainingMs() },
@@ -759,7 +759,7 @@ const runCapabilityDispatch = async (
                     signer,
                     issuer: signer.issuer,
                   },
-                  { db, groupsAdmin: signer.groupsAdmin },
+                  { db },
                 ).then(observeSigned);
               },
               { signal, timeoutMs: deadline.remainingMs() },

@@ -4,7 +4,7 @@ import { sql } from "../runtime/clients";
 import { isAccountAllowed } from "./account-category-policy";
 import { isAccountExpired } from "./account-model";
 import { IDENTITY_JWKS_MAX_AGE_SECONDS } from "./identity/constants";
-import { getIdentityRuntimeConfig, readIdentityGroupsAdmin } from "./identity/runtime-config";
+import { getIdentityRuntimeConfig } from "./identity/runtime-config";
 import { type ServiceAccount, serviceAccountMayHoldCredentials } from "./service-accounts";
 import { buildProjectedUser, userProjectionJoin, userProjectionSql } from "./session/user";
 
@@ -102,7 +102,6 @@ export const isOAuthTokenEpochCurrent = (payload: JWTPayload, liveEpoch: unknown
 /** Resolve the live OAuth client/principal, then check current account-category policy. */
 export const resolveOAuthTokenActor = async (
   payload: JWTPayload,
-  groupsAdmin: string[],
   query: typeof sql = sql,
 ): Promise<AuthenticatedOAuthToken | null> => {
   const clientId = getStringClaim(payload, "client_id");
@@ -125,7 +124,7 @@ export const resolveOAuthTokenActor = async (
         sa.resource_id,
         sa.created_by AS service_account_created_by,
         sa.created_at AS service_account_created_at,
-        ${userProjectionSql(groupsAdmin)}
+        ${userProjectionSql()}
       FROM oauth.clients c
       JOIN auth.service_accounts sa ON sa.id = ${serviceAccountId}::uuid AND sa.status = 'active'
       LEFT JOIN auth.users u ON u.id = sa.delegated_user_id
@@ -150,7 +149,7 @@ export const resolveOAuthTokenActor = async (
   if (!userId && !uid) return null;
   const predicate = userId ? sql`u.id = ${userId}::uuid` : sql`u.uid = ${uid}`;
   const rows = await query<Record<string, unknown>[]>`
-    SELECT u.auth_epoch, ${userProjectionSql(groupsAdmin)}
+    SELECT u.auth_epoch, ${userProjectionSql()}
     FROM oauth.clients c
     JOIN auth.users u ON ${predicate}
     ${userProjectionJoin()}
@@ -174,15 +173,12 @@ export const isServiceAccountOAuthAuthorityCurrent = async (
     clientId: string;
     expiresAt: string | null | undefined;
   },
-  options: { query?: typeof sql; groupsAdmin?: readonly string[] } = {},
+  options: { query?: typeof sql } = {},
 ): Promise<boolean> => {
   const expiry = authority.expiresAt ? Date.parse(authority.expiresAt) : NaN;
   if (!Number.isFinite(expiry) || expiry <= Date.now()) return false;
-  const groupsAdmin =
-    options.groupsAdmin ?? (options.query ? await readIdentityGroupsAdmin(options.query) : (await getIdentityRuntimeConfig()).groupsAdmin);
   const current = await resolveOAuthTokenActor(
     { client_id: authority.clientId, service_account_id: authority.serviceAccountId },
-    [...groupsAdmin],
     options.query ?? sql,
   );
   return current?.kind === "service_account";
@@ -195,7 +191,6 @@ export const verifyAccessToken = async (
     issuer?: string;
     key?: JWTVerifyGetKey;
     jwksUrl?: URL;
-    groupsAdmin?: string[];
     query?: typeof sql;
   } = {},
 ): Promise<AuthenticatedOAuthToken | null> => {
@@ -204,11 +199,11 @@ export const verifyAccessToken = async (
     const header = decodeProtectedHeader(token);
     if (header.alg !== "RS256" || typeof header.kid !== "string" || header.kid.length === 0 || header.kid.length > 200) return null;
 
-    const completeOverride = Boolean(options.issuer && (options.key || options.jwksUrl) && options.groupsAdmin);
+    const completeOverride = Boolean(options.issuer && (options.key || options.jwksUrl));
     const runtime = completeOverride ? null : await getIdentityRuntimeConfig();
     const issuer = options.issuer ?? runtime!.issuer;
     const jwksUrl = options.jwksUrl ?? runtime?.oauthJwksUrl;
-    const groupsAdmin = options.groupsAdmin ?? runtime!.groupsAdmin;
+
     const state = options.key || !jwksUrl ? null : remoteSet(jwksUrl);
     if (state && jwksUrl) remote = { url: jwksUrl, state };
     let key = options.key ?? state?.key;
@@ -234,7 +229,7 @@ export const verifyAccessToken = async (
     }
 
     if (verified.payload.token_use !== "access") return null;
-    return resolveOAuthTokenActor(verified.payload, groupsAdmin, options.query);
+    return resolveOAuthTokenActor(verified.payload, options.query);
   } catch {
     return null;
   }

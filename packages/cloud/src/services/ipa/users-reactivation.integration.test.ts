@@ -22,7 +22,7 @@ const config = {
   "freeipa.service_user": "fixture",
   "freeipa.service_password": "fixture-only",
   "freeipa.groups.base_sync": ["cloud"],
-  "freeipa.groups.admin": ["cloud-reviewers"],
+  "freeipa.admin_groups": ["cloud-reviewers"],
   "freeipa.groups.base_ipa_realm": ["cloud-users"],
 };
 const notFound = { result: null, error: { code: 4001, name: "NotFound", message: "not found", kind: "rpc" as const }, id: 0 };
@@ -175,7 +175,7 @@ suite("FreeIPA guest reactivation through the real account services", () => {
     expect([...(await sql`SELECT provider,uid,emergency_admin FROM auth.users WHERE id=${id}::uuid`)]).toMatchObject([
       { provider: "ipa", uid: "admin", emergency_admin: false },
     ]);
-    await settings.set("freeipa.groups.admin", ["cloud-users"]);
+    await settings.set("freeipa.admin_groups", ["cloud-users"]);
     await sql`INSERT INTO auth.ipa_user_effective_groups(user_id,group_name) VALUES(${id}::uuid,'cloud-users')`;
     expect(await hasOtherApprovalAdmin(sql, authorId)).toBe(true);
   });

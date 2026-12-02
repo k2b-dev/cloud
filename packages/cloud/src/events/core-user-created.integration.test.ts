@@ -68,7 +68,8 @@ suiteFor("database")("Core user creation events", () => {
       url: "ipa.example.test",
       serviceUser: "fixture",
       servicePassword: "fixture",
-      groupsAdmin: [],
+
+      adminGroups: ["admins"],
       groupsBaseSync: ["people"],
       groupsBaseIpaRealm: ["people"],
       groupsExcluded: [],

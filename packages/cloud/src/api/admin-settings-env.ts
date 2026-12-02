@@ -131,7 +131,7 @@ const requestSettings = async (
           signer,
           issuer: signer.issuer,
         },
-        { db, groupsAdmin: signer.groupsAdmin, signal },
+        { db, signal },
       ),
     { signal, timeoutMs: 5_000 },
   );

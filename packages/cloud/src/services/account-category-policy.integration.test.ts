@@ -232,11 +232,11 @@ suite("isolated account category policy", () => {
       nbf: 1,
       exp: 30,
     };
-    expect(await resolveOAuthTokenActor(oauth, [])).not.toBeNull();
-    expect(await resolveInvocationAuthority(claims, sql, [])).not.toBeNull();
+    expect(await resolveOAuthTokenActor(oauth)).not.toBeNull();
+    expect(await resolveInvocationAuthority(claims, sql)).not.toBeNull();
     await settings.set("user.category.freeipa.enabled", false);
-    expect(await resolveOAuthTokenActor(oauth, [])).toBeNull();
-    expect(await resolveInvocationAuthority(claims, sql, [])).toBeNull();
+    expect(await resolveOAuthTokenActor(oauth)).toBeNull();
+    expect(await resolveInvocationAuthority(claims, sql)).toBeNull();
   });
 
   test("emergency recovery requires a valid token and explicit restoration", async () => {

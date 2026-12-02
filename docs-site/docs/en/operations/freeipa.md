@@ -96,10 +96,15 @@ the service account does not give them administrative access.
 | --- | --- |
 | `freeipa.groups.base_sync` | Groups whose members receive Cloud accounts |
 | `freeipa.groups.base_ipa_realm` | Groups whose members become full users |
-| `freeipa.groups.admin` | Groups that grant the Cloud administrator role |
+| `freeipa.admin_groups` | Groups the FreeIPA source reports as administrators |
 | `freeipa.groups.excluded` | Groups omitted from mirrored memberships and hierarchy |
 
 `base_sync` and `base_ipa_realm` are required. Cloud does not guess them.
+
+Administrator authority is stored on the account. The source's permission to
+set administrators determines whether its reports apply to that field.
+See the [administrator upgrade note](/en/docs/operations/account-admin-upgrade)
+before rolling out this change alongside older applications.
 
 Excluded groups remain available while Cloud evaluates sync scope. Cloud does
 not mirror those groups or their membership and hierarchy edges.

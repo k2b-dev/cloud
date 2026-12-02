@@ -90,7 +90,7 @@ suite("Code version target mandates", () => {
           kid,
           key: signingKey,
           issuer,
-          groupsAdmin: [],
+
           signUntil: new Date(Date.now() + 60_000),
         },
         db,
@@ -107,7 +107,7 @@ suite("Code version target mandates", () => {
       }),
       {
         verify: (token, expected, options) => verifyInvocationToken(token, expected, { ...options, issuer, key: verificationKey }),
-        resolve: (claims) => resolveInvocationAuthority(claims, sql, []),
+        resolve: (claims) => resolveInvocationAuthority(claims, sql),
       },
     ),
     async (c) => {
@@ -157,7 +157,7 @@ suite("Code version target mandates", () => {
         withActiveSigner: withSigner,
         signInvocation: async (params) => {
           expect(params.authority.scopes).toEqual([]);
-          const signed = await issueInvocationToken(params, { db: sql, groupsAdmin: [] });
+          const signed = await issueInvocationToken(params, { db: sql });
           lastClaims = signed.claims;
           return signed;
         },
@@ -233,7 +233,7 @@ suite("Code version target mandates", () => {
   test("Code admission rejects non-mandate credentials and a different version", async () => {
     expect((await invoke(codeMandate, "a")).status).toBe(200);
     if (!lastClaims) throw new Error("No invocation issued");
-    const resolved = await resolveInvocationAuthority(lastClaims, sql, []);
+    const resolved = await resolveInvocationAuthority(lastClaims, sql);
     expect(resolved?.scopes).toEqual([]);
     expect(resolved?.actor.kind === "service_account" && resolved.actor.scopes).toEqual(["read", "write"]);
     for (const changed of [
@@ -242,7 +242,7 @@ suite("Code version target mandates", () => {
       { ...lastClaims, scopes: ["admin"] },
       { ...lastClaims, mandate_revision: lastClaims.mandate_revision! + 1 },
     ])
-      expect(await resolveInvocationAuthority(changed, sql, [])).toBeNull();
+      expect(await resolveInvocationAuthority(changed, sql)).toBeNull();
   });
 
   test("a matching mandate cannot replace the Code grant or inherit a signed-in grant", async () => {
@@ -278,7 +278,7 @@ suite("Code version target mandates", () => {
     });
     expect(paused.ok).toBe(true);
     if (!lastClaims) throw new Error("No invocation issued");
-    expect(await resolveInvocationAuthority(lastClaims, sql, [])).toBeNull();
+    expect(await resolveInvocationAuthority(lastClaims, sql)).toBeNull();
     expect((await invoke(codeMandate, "a")).status).toBe(403);
     if (!paused.ok) throw new Error(paused.error.message);
     const resumed = await mandates.resume({

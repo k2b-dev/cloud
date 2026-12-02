@@ -241,7 +241,6 @@ const subjectAppAccess = async (
   subject: MandateSubject,
   appIds: readonly string[],
   db: SQL,
-  groupsAdmin?: readonly string[],
   serviceAccountKind?: string,
 ): Promise<boolean> => {
   try {
@@ -267,7 +266,6 @@ const subjectAppAccess = async (
       },
       "core",
       db,
-      groupsAdmin,
     );
     for (const appId of new Set(appIds)) await requireRegisteredAppAccess(authority, appId, { db });
     return true;
@@ -725,7 +723,7 @@ export const validateMandateIssueAuthority = async (
     /** Set only inside the authenticated Code runner bridge after run/version admission. */
     codeRun?: boolean;
   },
-  options: { db?: SQL; groupsAdmin?: readonly string[] } = {},
+  options: { db?: SQL } = {},
 ): Promise<Result<MandateIssueAuthority>> => {
   if (!UUID.safeParse(input.mandateId).success) {
     return denyMandateIssue(err.forbidden("Mandate identifier is invalid"));
@@ -803,7 +801,6 @@ export const validateMandateIssueAuthority = async (
       mandate.subject,
       [codeVersion ? "core" : mandate.ownerAppId, target.data],
       db,
-      options.groupsAdmin,
       row.service_account_kind ?? undefined,
     ))
   ) {
@@ -873,10 +870,10 @@ const issueAuditParams = <T>(
 export const withMandateIssueAuthority = <T>(
   input: Parameters<typeof validateMandateIssueAuthority>[0],
   use: (authority: MandateIssueAuthority) => Promise<T>,
-  options: { db?: SQL; groupsAdmin?: readonly string[] } = {},
+  options: { db?: SQL } = {},
 ): Promise<Result<T>> => {
   const run = async (db: SQL): Promise<Result<T>> => {
-    const authority = await validateMandateIssueAuthority(input, { db, groupsAdmin: options.groupsAdmin });
+    const authority = await validateMandateIssueAuthority(input, { db });
     if (!authority.ok) {
       mandateMetrics.increment(metricForIssueDenial(authority.error));
       return audit.recordResult(issueAuditParams(input, authority, input.expectedRevision ?? null, db));

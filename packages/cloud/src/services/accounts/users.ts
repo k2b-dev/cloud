@@ -5,7 +5,7 @@ import { freeipa } from "../../server/services";
 import { createAuthLoginUrl } from "../../shared/redirect";
 import { isAccountCategoryAllowed } from "../account-category-policy";
 import type { AuditActor } from "../audit";
-import { getFreeIpaAdminGroups, getFreeIpaConfig } from "../freeipa-config";
+import { getFreeIpaConfig } from "../freeipa-config";
 import { getServiceIpaSession } from "../ipa/service-account";
 import { toPgTextArray, toPgUuidArray } from "../postgres";
 import { providers } from "../providers";
@@ -14,14 +14,13 @@ import * as settings from "../settings";
 import { buildRoles } from "./authz";
 import { buildBaseUser, resolveProviderProfile } from "./base-user";
 import { managedGroupIdsSubquery, managedGroupsNamesSubquery, recursiveGroupIdsSubquery, recursiveUserGroupsSubquery } from "./group-sql";
-import { type EmergencyIdentityRow, hasReservedEmergencyUid } from "./identity";
+import { adminSql, type EmergencyIdentityRow, hasReservedEmergencyUid } from "./identity";
 import { buildIpaUserData, emptyIpaUserData, userIpaDataColumns, userIpaDataJoin } from "./ipa-data";
 import {
   canPersistStoredAdmin,
   getDefaultAccountExpiry,
   parseManualAccountExpiry,
   resolveAccountExpires,
-  resolveEffectiveAdminState,
   resolveTargetAccountExpiry,
 } from "./model";
 import type { AccountsNotificationSender } from "./notification-sender";
@@ -68,7 +67,7 @@ type UpdateUserData = {
 const buildUserMutationTarget = (row: DbRow): UserMutationTarget => ({
   ...buildBaseUser(row),
   accountExpires: resolveAccountExpires(row)?.toISOString() ?? null,
-  storedAdmin: Boolean(row.admin),
+  storedAdmin: Boolean(row.is_admin),
   emergency_admin: row.emergency_admin === true,
 });
 
@@ -115,7 +114,7 @@ const stringArray = (value: unknown): string[] => {
   return [];
 };
 
-const buildUser = (row: DbRow, groupsAdmin: string[]): User => {
+const buildUser = (row: DbRow): User => {
   const { provider, profile } = resolveProviderProfile(row);
   const displayName = (row.display_name as string) ?? "";
   const mail = (row.mail as string) ?? null;
@@ -123,15 +122,7 @@ const buildUser = (row: DbRow, groupsAdmin: string[]): User => {
   const memberofGroupIds = stringArray(row.member_group_ids);
   const manages = stringArray(row.manages);
   const managesGroupIds = stringArray(row.manages_group_ids);
-  const effectiveAdmin =
-    row.effective_admin !== undefined
-      ? Boolean(row.effective_admin)
-      : resolveEffectiveAdminState({
-          provider,
-          storedAdmin: Boolean(row.admin),
-          memberofGroup,
-          groupsAdmin,
-        });
+  const effectiveAdmin = row.effective_admin !== undefined ? Boolean(row.effective_admin) : Boolean(row.is_admin);
   const roles = buildRoles({
     provider,
     profile,
@@ -176,19 +167,10 @@ export const get = async (params: { id: string } | { uid: string }, options: { d
   const db = options.db ?? sql;
   const whereClause = "id" in params ? db`u.id = ${params.id}` : db`u.uid = ${params.uid}`;
   const userIdExpr = "id" in params ? db`${params.id}` : db`u.id`;
-  const groupsAdmin = options.db ? await getFreeIpaAdminGroups(db) : (await getFreeIpaConfig()).groupsAdmin;
   const rows = await db<DbRow[]>`
     SELECT u.*,
       ${userIpaDataColumns()},
-      CASE
-        WHEN u.provider = 'local' THEN u.admin
-        ELSE EXISTS(
-          SELECT 1
-          FROM auth.ipa_user_effective_groups eg
-          WHERE eg.user_id = u.id
-            AND eg.group_name = ANY(${toPgTextArray(groupsAdmin)}::text[])
-        )
-      END AS effective_admin,
+      ${adminSql("u")} AS effective_admin,
       COALESCE(ARRAY(
         SELECT g.name
         FROM auth.user_groups_v2 ug
@@ -214,13 +196,13 @@ export const get = async (params: { id: string } | { uid: string }, options: { d
     WHERE ${whereClause}
   `;
   if (rows.length === 0) return null;
-  return buildUser(rows[0]!, groupsAdmin);
+  return buildUser(rows[0]!);
 };
 
 export const getMinimal = async (params: { id: string } | { uid: string }): Promise<UserMutationTarget | null> => {
   const whereClause = "id" in params ? sql`id = ${params.id}` : sql`uid = ${params.uid}`;
   const rows = await sql<DbRow[]>`
-    SELECT id, uid, provider, profile, admin, emergency_admin, given_name, sn, display_name, mail, avatar_hash, account_expires
+    SELECT id, uid, provider, profile, is_admin, emergency_admin, given_name, sn, display_name, mail, avatar_hash, account_expires
     FROM auth.users
     WHERE ${whereClause}
   `;
@@ -231,12 +213,8 @@ export const getMinimal = async (params: { id: string } | { uid: string }): Prom
 /** Audience roles for a resolved access subject, including delegated users and group managers. */
 export const getRoles = async (userId: string, options?: { db: typeof sql }): Promise<Role[]> => {
   const db = options?.db ?? sql;
-  const groupsAdmin = options ? await getFreeIpaAdminGroups(db) : (await getFreeIpaConfig()).groupsAdmin;
   const [row] = await db<DbRow[]>`SELECT u.provider, u.profile,
-    CASE WHEN u.provider='local' THEN u.admin ELSE EXISTS (
-      SELECT 1 FROM auth.ipa_user_effective_groups eg WHERE eg.user_id=u.id
-        AND eg.group_name=ANY(${toPgTextArray(groupsAdmin)}::text[])
-    ) END AS effective_admin,
+    ${adminSql("u")} AS effective_admin,
     ARRAY(${managedGroupsNamesSubquery(sql`u.id`)}) AS manages
     FROM auth.users u WHERE u.id=${userId}::uuid`;
   if (!row) return [];
@@ -245,18 +223,9 @@ export const getRoles = async (userId: string, options?: { db: typeof sql }): Pr
 };
 
 export const getByUid = async (params: { uid: string }): Promise<{ id: string; roles: Role[] } | null> => {
-  const { groupsAdmin } = await getFreeIpaConfig();
   const rows = await sql<DbRow[]>`
-    SELECT u.id, u.provider, u.profile, u.admin,
-      CASE
-        WHEN u.provider = 'local' THEN u.admin
-        ELSE EXISTS(
-          SELECT 1
-          FROM auth.ipa_user_effective_groups eg
-          WHERE eg.user_id = u.id
-            AND eg.group_name = ANY(${toPgTextArray(groupsAdmin)}::text[])
-        )
-      END AS effective_admin
+    SELECT u.id, u.provider, u.profile,
+      ${adminSql("u")} AS effective_admin
     FROM auth.users u
     WHERE u.uid = ${params.uid}
   `;
@@ -321,18 +290,9 @@ export const list = async (params: {
   const countRows = await sql<DbRow[]>`SELECT COUNT(*)::int AS count FROM auth.users WHERE ${where}`;
   const total = (countRows[0]?.count as number) ?? 0;
   const totalPages = Math.ceil(total / perPage);
-  const groupsAdmin = (await getFreeIpaConfig()).groupsAdmin;
   const rows = await sql<DbRow[]>`
     SELECT u.*,
-      CASE
-        WHEN u.provider = 'local' THEN u.admin
-        ELSE EXISTS(
-          SELECT 1
-          FROM auth.ipa_user_effective_groups eg
-          WHERE eg.user_id = u.id
-            AND eg.group_name = ANY(${toPgTextArray(groupsAdmin)}::text[])
-        )
-      END AS effective_admin
+      ${adminSql("u")} AS effective_admin
     FROM auth.users u
     WHERE ${where}
     ORDER BY uid

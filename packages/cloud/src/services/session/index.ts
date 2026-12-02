@@ -15,7 +15,6 @@ import { isAccountExpired } from "../account-model";
 import { audit } from "../audit";
 import { IDENTITY_CLOCK_TOLERANCE_SECONDS, IDENTITY_ROLLOUT_MARGIN_MS } from "../identity/constants";
 import { invalidateIdentitySignerCache, type PreparedIdentitySigner, prepareIdentitySigner } from "../identity/key-ring";
-import { getIdentityRuntimeConfig } from "../identity/runtime-config";
 import { type CloudSessionClaims, isSessionJwtCandidate, signSessionToken, verifySessionToken } from "../identity/session-token";
 import {
   announceNewBrowser,
@@ -121,12 +120,10 @@ const endSessions = async (db: SQL, userId: string): Promise<number> => {
 };
 
 const authenticateVerified = async (credential: CloudSessionClaims): Promise<AuthenticatedSession | null> => {
-  const { groupsAdmin } = await getIdentityRuntimeConfig();
   const loaded = await loadJwtSession({
     userId: credential.sub,
     sid: credential.sid,
     authEpoch: credential.auth_epoch,
-    groupsAdmin,
   });
   if (!loaded) return null;
   const { user, pwaDeviceId, idle } = loaded;

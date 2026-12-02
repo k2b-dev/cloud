@@ -1,0 +1,42 @@
+---
+title: Upgrade account administrator authority
+navTitle: Administrator upgrade
+section: Operations
+order: 1252
+description: Preserve administrator access while rolling out account administrator fields.
+tags: [operations, accounts, migrations, freeipa]
+updated: 2026-12-02
+---
+
+# Upgrade account administrator authority
+
+Upgrade Core first, then the applications. Core records administrator authority
+on each account and preserves the exact existing administrator population,
+including locked and expired accounts whose separate access restrictions still
+apply. An unreadable FreeIPA administrator-group setting stops the upgrade;
+restore a readable setting before restarting Core. An existing `cloud:admin`
+group or membership also stops the upgrade; resolve the name conflict first.
+
+The existing FreeIPA administrator-group mapping moves to
+`freeipa.admin_groups`. Leave `freeipa.groups.admin` at its reserved
+`cloud:admin` value: older applications use that compatibility projection.
+Older versions cannot overwrite or reset it. They also cannot delete the new
+source mapping through legacy-setting cleanup.
+
+During the initial rollout, older readers follow directory membership and newer
+readers follow the account field; with the default five-minute sync schedule,
+they converge within 11 minutes 30 seconds (300 seconds of shared cache, up to
+30 seconds for an in-flight settings load, 60 seconds of process cache and 300
+seconds until the next sync), plus the duration of a successful sync, except
+where the last-administrator safeguard retains a withdrawal.
+
+Manual FreeIPA administrator changes and source-ownership changes are blocked
+for six minutes after the migration. Source reports continue during that wait.
+A delayed, older report cannot restore authority removed by a newer report.
+Use Operations to verify that synchronization succeeds; a failed sync or a
+longer configured schedule extends the convergence window.
+
+Rolling back applications retains the account fields and compatibility
+projection. Older applications keep the last stored administrator population.
+Returning authority to directory-group reads requires a separate, verified
+comparison of both populations; do not reset the compatibility setting.

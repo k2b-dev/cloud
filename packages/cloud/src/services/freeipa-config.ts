@@ -1,8 +1,6 @@
 import { X509Certificate } from "node:crypto";
-import type { SQL } from "bun";
 import { setFreeIpaTlsResolver } from "../server/services/freeipa/tls";
 import { coreSettings } from "./settings/api";
-import { readKeyState, SettingUnreadableError } from "./settings/store";
 
 const MAX_CA_CERT_BYTES = 256 * 1024;
 const PEM_CERTIFICATE_PATTERN = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g;
@@ -22,7 +20,7 @@ export type FreeIpaConfig = {
   url: string;
   serviceUser: string;
   servicePassword: string;
-  groupsAdmin: string[];
+  adminGroups: string[];
   groupsBaseSync: string[];
   groupsBaseIpaRealm: string[];
   groupsExcluded: string[];
@@ -84,13 +82,6 @@ const normalizeStringList = (value: unknown, fallback: string[] = []): string[] 
   return normalized.length > 0 ? normalized : fallback;
 };
 
-/** Read the role mapping on the caller's connection during authorization. */
-export const getFreeIpaAdminGroups = async (db: SQL): Promise<string[]> => {
-  const state = await readKeyState("freeipa.groups.admin", db);
-  if (state.stored === "unreadable") throw new SettingUnreadableError("freeipa.groups.admin");
-  return normalizeStringList(state.value, ["admins"]);
-};
-
 /**
  * Read the full FreeIPA config snapshot from settings (Redis cache-aside +
  * Postgres fallback). Always returns within Redis-TTL fresh data — no hidden
@@ -117,7 +108,7 @@ export const getFreeIpaConfig = async (): Promise<FreeIpaConfig> => {
     coreSettings.get<string>("freeipa.service_user"),
     coreSettings.get<string>("freeipa.service_password"),
     coreSettings.get<boolean>("freeipa.enable"),
-    coreSettings.get<string[]>("freeipa.groups.admin"),
+    coreSettings.get<string[]>("freeipa.admin_groups"),
     coreSettings.get<string[]>("freeipa.groups.base_sync"),
     coreSettings.get<string[]>("freeipa.groups.base_ipa_realm"),
     coreSettings.get<string[]>("freeipa.groups.excluded"),
@@ -138,7 +129,7 @@ export const getFreeIpaConfig = async (): Promise<FreeIpaConfig> => {
 
   // "admins" and the excluded list are real FreeIPA defaults; the scope groups
   // are not, so they stay empty and make the config incomplete.
-  const groupsAdmin = normalizeStringList(rawAdmin, ["admins"]);
+  const adminGroups = normalizeStringList(rawAdmin, ["admins"]);
   const groupsBaseSync = normalizeStringList(rawBaseSync);
   const groupsBaseIpaRealm = normalizeStringList(rawBaseIpaRealm);
   const groupsExcluded = normalizeStringList(rawExcluded, ["editors", "trust admins", "admins"]);
@@ -159,7 +150,7 @@ export const getFreeIpaConfig = async (): Promise<FreeIpaConfig> => {
     url,
     serviceUser,
     servicePassword,
-    groupsAdmin,
+    adminGroups,
     groupsBaseSync,
     groupsBaseIpaRealm,
     groupsExcluded,

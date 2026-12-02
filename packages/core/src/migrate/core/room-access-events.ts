@@ -82,6 +82,11 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
       FOR EACH ROW EXECUTE FUNCTION auth.enqueue_identity_access_changed()`.simple();
     await tx`CREATE OR REPLACE TRIGGER room_account_changed AFTER UPDATE OF auth_epoch, account_expires, provider, source, profile, admin OR DELETE ON auth.users
       FOR EACH ROW EXECUTE FUNCTION auth.enqueue_identity_access_changed()`.simple();
+    // Older Core releases replace room_account_changed on every start. Keep
+    // the field invalidation separate so their startup cannot remove it.
+    await tx`CREATE OR REPLACE TRIGGER room_account_admin_changed AFTER UPDATE OF is_admin ON auth.users
+      FOR EACH ROW WHEN (OLD.is_admin IS DISTINCT FROM NEW.is_admin)
+      EXECUTE FUNCTION auth.enqueue_identity_access_changed()`.simple();
     await tx`CREATE OR REPLACE TRIGGER room_account_status_changed AFTER UPDATE OF status ON auth.users
       FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status) EXECUTE FUNCTION auth.enqueue_identity_access_changed()`.simple();
     await tx`CREATE OR REPLACE TRIGGER room_session_changed AFTER UPDATE OF revoked_at, expires_at, signing_kid, legal_pending OR DELETE ON auth.session_families

@@ -159,7 +159,7 @@ suite("every successful web sign-in route remembers its browser", () => {
     "app-approval/v1/login/complete",
   ] as const) {
     test(`${path}: writes after success and leaves no rows after failed verification`, async () => {
-      const user = await loadCurrentUser({ userId, groupsAdmin: [] });
+      const user = await loadCurrentUser({ userId });
       if (!user) throw new Error("Missing route fixture user");
       const [epoch] = await sql<{ auth_epoch: string | number }[]>`SELECT auth_epoch FROM auth.users WHERE id = ${userId}::uuid`;
       const success = { ok: true, userId, user } as const;
@@ -258,7 +258,7 @@ suite("every successful web sign-in route remembers its browser", () => {
   }
 
   test("verify-token: a newly created guest remembers the browser without a sign-in notice", async () => {
-    const user = await loadCurrentUser({ userId, groupsAdmin: [] });
+    const user = await loadCurrentUser({ userId });
     if (!user) throw new Error("Missing route fixture user");
     const email = spyOn(authFlows.magicLink, "verify").mockResolvedValue({ ok: true, userId, user, email: null, createdGuest: true });
     const sender = { notify: async () => {} };

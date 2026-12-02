@@ -747,9 +747,15 @@ export const CORE_SETTINGS = {
   },
   "freeipa.groups.admin": {
     kind: "string_list",
+    label: "Administrator compatibility projection",
+    default: ["cloud:admin"] as readonly string[],
+    description: "Reserved for older Cloud versions during the account administrator upgrade.",
+  },
+  "freeipa.admin_groups": {
+    kind: "string_list",
     label: "Admin Groups",
     default: ["admins"] as readonly string[],
-    description: "FreeIPA groups that imply app admin access.",
+    description: "FreeIPA groups reported as administrators by the account source.",
     placeholder: "admins,cloud-admins",
   },
   "freeipa.groups.base_sync": {

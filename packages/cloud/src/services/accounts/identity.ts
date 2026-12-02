@@ -5,6 +5,9 @@ import { EMERGENCY_ADMIN_UID } from "../providers/local/constants";
 
 export type EmergencyIdentityRow = { uid: string; provider: UserProvider; emergency_admin: boolean };
 
+/** Installation authority is stored on the person; guest profiles suspend the role. */
+export const adminSql = (alias: string): SQLQuery => sql`(${sql(`${alias}.is_admin`)} AND ${sql(`${alias}.profile`)}='user')`;
+
 /** Reserved-name restrictions and the email exemption also apply to unmarked legacy accounts. */
 export const hasReservedEmergencyUid = (row: Pick<EmergencyIdentityRow, "uid" | "provider">): boolean =>
   row.provider === "local" && row.uid === EMERGENCY_ADMIN_UID;

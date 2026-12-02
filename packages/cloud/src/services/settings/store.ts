@@ -391,6 +391,9 @@ export const writeKey = async (key: string, value: unknown, db?: SqlClient, opti
 /** Delete the DB row and invalidate Redis. With `db`, the caller owns post-commit invalidation. */
 export const deleteKey = async (key: string, db?: SqlClient): Promise<void> => {
   const def = SETTINGS_MAP.get(key);
+  // Keep the new source mapping durable when an older release cleans up keys
+  // it does not know. A current reset writes the default instead of deleting it.
+  if (key === "freeipa.admin_groups") return writeKey(key, resolveFallback(def), db);
   const remove = async (tx: SqlClient) => {
     if (touchesLegalDocuments([key])) await lockLegalDocuments(tx);
     await lockSettingChanges(tx, key);
