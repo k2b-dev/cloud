@@ -182,22 +182,16 @@ export default function MailEventsListV2(props: {
   const href = (conversationId: string | null) => (conversationId ? mailEventsHref(props.requestPath, { conversationId }) : undefined);
   const sentence = (row: PresentedMailEvent) =>
     `${row.before}${row.subject ?? ""}${row.after}${row.count > 1 ? ` · ${t().times({ count: row.count })}` : ""}`;
-  const actorTitle = (row: PresentedMailEvent) => (
-    <>
-      {row.actorLabel}
-      <span class="sr-only">{`: ${sentence(row)}`}</span>
-    </>
-  );
-  /** One event as a row: who, what and when; a click opens its conversation beside the feed. */
+  /** One event as a row: what happened, who and when; a click opens its conversation beside the feed. */
   const eventRow = (item: Accessor<PresentedMailEvent>) => (
     <Row
       avatar={{
         name: item().actorLabel,
         image: item().event.actor.kind === "user" ? cloudAvatarSource(item().event.actor.id, item().event.actor.avatarHash) : undefined,
       }}
-      // the row's link is named by its title: the person alone would name many links alike, so the event's sentence
-      // follows for assistive technology, unseen
-      lines={item().detail ? [actorTitle(item()), sentence(item()), item().detail] : [actorTitle(item()), sentence(item())]}
+      // what happened leads, with its subject: it names the row's link, so one person's many events read apart; the
+      // person follows (their face stands before the row)
+      lines={item().detail ? [sentence(item()), item().actorLabel, item().detail] : [sentence(item()), item().actorLabel]}
       time={item().time}
       marks={
         // colour only for a state: a send that failed, or one that is unclear

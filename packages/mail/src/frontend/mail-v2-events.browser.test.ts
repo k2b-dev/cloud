@@ -164,7 +164,7 @@ describe("Mail v2 Events", () => {
   }, 60_000);
 
   // Review of #4597: an event's link is named by more than the person, so one person's many events read apart.
-  test("each event's link has a name of its own: the person and what happened", async () => {
+  test("each event's link has a name of its own: what happened, with its subject", async () => {
     const { page, errors } = await open("?view=events");
     try {
       const names = await rows(page)
@@ -180,7 +180,7 @@ describe("Mail v2 Events", () => {
         );
       expect(names.length).toBeGreaterThan(2);
       expect(new Set(names).size).toBe(names.length);
-      expect(names).toContain("Jonas Weber: Antwort gesendet in Example request 4");
+      expect(names).toContain("Antwort gesendet in Example request 4");
       expect(errors).toEqual([]);
     } finally {
       await page.close();
