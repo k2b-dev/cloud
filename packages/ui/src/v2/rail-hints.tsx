@@ -11,7 +11,6 @@ const Hints = (props: { aside: HTMLElement }) => {
   const aside = props.aside;
   const [hint, setHint] = createSignal("");
   const [rtl, setRtl] = createSignal(false);
-  const hinted = new Map<HTMLElement, { title: string | null; letGo: () => void }>();
   const places = new Map<string, HTMLElement>();
   let made = 0;
   const say = (place: HTMLElement | undefined) => {
@@ -20,20 +19,32 @@ const Hints = (props: { aside: HTMLElement }) => {
     return count ? `${name} · ${count}` : name;
   };
   const tip = useTip(() => ({ onPayloadChange: (payload) => setHint(say(places.get(String(payload)))) }), "visual");
+  // The browser's own titles rest while the hints are there: an entry's everywhere, since the open sidebar shows its words,
+  // a button's while it is a symbol of the rail. A title that comes meanwhile (a new name) is the latest one.
+  const titles = new Map<HTMLElement, string>();
+  const rest = (quiet: ReadonlySet<HTMLElement>) => {
+    for (const place of quiet) {
+      const title = place.getAttribute("title");
+      if (title === null) continue;
+      titles.set(place, title);
+      place.removeAttribute("title");
+    }
+    for (const [place, title] of titles) {
+      if (quiet.has(place)) continue;
+      titles.delete(place);
+      if (!place.hasAttribute("title")) place.setAttribute("title", title);
+    }
+  };
+  const hinted = new Map<HTMLElement, () => void>();
   const hintAll = () => {
-    const symbols = new Set(
-      aside.clientWidth > 0 && aside.clientWidth <= RAIL_PX
-        ? aside.querySelectorAll<HTMLElement>(".k2-ni:not([data-fold]), :is(.k2-nav-primary, .k2-nav-rail) > .k2-btn")
-        : [],
-    );
-    for (const [place, hint] of hinted) {
-      // a name that changes meanwhile comes with a title of its own: the latest one is what the open sidebar shows
-      if (symbols.has(place) && place.hasAttribute("title")) {
-        hint.title = place.getAttribute("title");
-        place.removeAttribute("title");
-      }
+    const narrow = aside.clientWidth > 0 && aside.clientWidth <= RAIL_PX;
+    const entries = aside.querySelectorAll<HTMLElement>(".k2-ni");
+    const buttons = narrow ? aside.querySelectorAll<HTMLElement>(":is(.k2-nav-primary, .k2-nav-rail) > .k2-btn") : [];
+    rest(new Set([...entries, ...buttons]));
+    const symbols = new Set(narrow ? [...entries, ...buttons].filter((place) => place.dataset.fold === undefined) : []);
+    for (const [place, letGo] of hinted) {
       if (symbols.has(place)) continue;
-      hint.letGo();
+      letGo();
       hinted.delete(place);
     }
     for (const place of symbols) {
@@ -41,19 +52,10 @@ const Hints = (props: { aside: HTMLElement }) => {
       made += 1;
       const key = String(made);
       places.set(key, place);
-      // the browser's own hint would show beside it; it comes back with the open sidebar
-      const title = place.getAttribute("title");
-      place.removeAttribute("title");
       const unbind = tip.bindTrigger(place, key);
-      hinted.set(place, {
-        title,
-        letGo: () => {
-          unbind();
-          places.delete(key);
-          // a title that came in this very task is the latest one
-          const last = hinted.get(place)?.title ?? null;
-          if (last !== null && !place.hasAttribute("title")) place.setAttribute("title", last);
-        },
+      hinted.set(place, () => {
+        unbind();
+        places.delete(key);
       });
     }
     setRtl(getComputedStyle(aside).direction === "rtl");
@@ -65,7 +67,8 @@ const Hints = (props: { aside: HTMLElement }) => {
   onCleanup(() => {
     narrowed.disconnect();
     changed.disconnect();
-    for (const hint of hinted.values()) hint.letGo();
+    for (const letGo of hinted.values()) letGo();
+    rest(new Set());
   });
   return (
     <tip.Popup class="k2-tip" data-k2-part="Popover" side={rtl() ? "left" : "right"} sideOffset={8} collisionPadding={8} aria-hidden="true">

@@ -82,16 +82,11 @@ export const mountRail = (aside: HTMLElement, seam: HTMLElement, host: HTMLEleme
     requestAnimationFrame(hand);
   };
 
-  // The hints are a chunk of their own; without it each symbol shows its name as a title.
-  let plain = false;
+  // the hints are a chunk of their own; without it each symbol shows its title
   let gone = false;
   const hints = import("./rail-hints").then(
     ({ mountHints }) => (gone ? undefined : mountHints(aside, host)),
-    () => {
-      plain = true;
-      look();
-      return undefined;
-    },
+    () => undefined,
   );
 
   // The room may take or give the open sidebar too, and a phone's width takes all of it. In the next frame, never in the
@@ -99,12 +94,6 @@ export const mountRail = (aside: HTMLElement, seam: HTMLElement, host: HTMLEleme
   let state: string | undefined;
   const look = () => {
     const now = !aside.clientWidth ? "away" : aside.clientWidth <= RAIL_PX ? "rail" : "open";
-    if (plain)
-      for (const place of aside.querySelectorAll<HTMLElement>(".k2-ni")) {
-        const name = now === "rail" ? place.querySelector(".k2-ni-name")?.textContent : undefined;
-        if (name) place.title = name;
-        else place.removeAttribute("title");
-      }
     if (now !== state) settle();
     state = now;
   };

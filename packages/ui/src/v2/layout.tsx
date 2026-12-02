@@ -19,6 +19,7 @@ import {
   useContext,
 } from "solid-js";
 import { Dynamic, isServer } from "solid-js/web";
+import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import type { PageAccent } from "./accent";
 import { Announcer } from "./announce";
@@ -337,6 +338,7 @@ const HeadBlockContext = createContext<HeadBlock>();
 export const Workspace = (props: WorkspaceProps) => {
   const t = useUiMessages();
   const words = useWorkspaceMessages();
+  const locale = useLocale();
   const layout = useContext(LayoutContext);
   const width = () => props.sidebarWidth ?? sidebarDefault;
   // A part passed as JSX is made once, here, and read from here: reading the prop again would make it again (the
@@ -385,6 +387,7 @@ export const Workspace = (props: WorkspaceProps) => {
     const panes = list.length + (detail ? 1 : 0);
     return width().default + 1 + list.reduce((sum, column) => sum + column.need, 0) + detail + Math.max(0, panes - 1);
   };
+  const railSays = () => rail.look()?.words(locale());
   const collapsible = () => {
     const look = rail.look();
     return !!look && !!sidebar() && !!navs()[0] && navs().every((fits) => fits(look));
@@ -413,7 +416,7 @@ export const Workspace = (props: WorkspaceProps) => {
   const [side, setSide] = createSignal<number>();
   const sideWidth = () => side() ?? width().default;
   const sideGrip = (): SeamGrip => ({
-    label: collapsible() ? (shut() ? words().sidebarSeamCollapsed : words().sidebarSeam) : (props.sidebarLabel ?? "Sidebar"),
+    label: (collapsible() && railSays()?.[shut() ? "sidebarSeamCollapsed" : "sidebarSeam"]) || (props.sidebarLabel ?? "Sidebar"),
     width: width(),
     value: sideWidth,
     onChange: setSide,
@@ -427,7 +430,7 @@ export const Workspace = (props: WorkspaceProps) => {
       ? {
           collapsed: shut,
           onCollapse: (next) => element && rail.look()?.collapse(element, next),
-          text: () => words().sidebarCollapsed,
+          text: () => railSays()?.sidebarCollapsed ?? "",
         }
       : undefined,
   });

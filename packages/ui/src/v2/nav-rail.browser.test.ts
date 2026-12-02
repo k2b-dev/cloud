@@ -127,6 +127,8 @@ test("the rail: 44 px cells in a column of 56 px, the app's mark, then the main 
 test("a hint changes nothing of its symbol but the browser's own title: a link stays a link", async () => {
   await withPage(async (page) => {
     expect(await page.getByRole("link", { name: /^Kunden/ }).getAttribute("type")).toBeNull();
+    // one hint, never the browser's own beside it
+    expect(await page.locator(".k2-ws-side .k2-ni[title]").count()).toBe(0);
   });
 });
 

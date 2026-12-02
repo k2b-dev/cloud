@@ -9,6 +9,8 @@ declare global {
     __more: (visible: boolean) => void;
     /** Shows or hides the first Nav inside the sidebar, while the second stays. */
     __first: (visible: boolean) => void;
+    /** Names the entries of the first Nav. */
+    __entries: (names: string[]) => void;
     /** Shows or hides the whole sidebar: its column and its drawer's button come and go. */
     __sidebar: (visible: boolean) => void;
     /** Makes the sidebar collapsible, or not: its seam then shuts it, or only moves its width. */
@@ -28,6 +30,8 @@ const [collapsible, setCollapsible] = createSignal(false);
 window.__collapsible = setCollapsible;
 window.__more = setMore;
 window.__first = setFirst;
+const [entries, setEntries] = createSignal(["Eingang"]);
+window.__entries = setEntries;
 window.__sidebar = setSidebar;
 window.__pageCollapsed = [];
 // loaded when called, so the frame's own chunk stays apart (the test that holds it back)
@@ -49,7 +53,9 @@ render(
               <Nav
                 title="Auftrag"
                 icon="briefcase"
-                groups={[{ items: [{ label: "Eingang", icon: "inbox", href: "#eingang", current: true }] }]}
+                groups={[
+                  { items: entries().map((label, index) => ({ label, icon: "inbox", href: `#eingang-${index}`, current: index === 0 })) },
+                ]}
               />
             </Show>
             <Show when={more()}>

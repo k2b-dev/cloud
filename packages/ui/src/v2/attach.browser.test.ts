@@ -877,38 +877,68 @@ for (const cookie of [true, false])
     }
   });
 
-test("without the chunk of its hints the rail shows its names as titles, and still hands its focus on to the phone", async () => {
+for (const part of ["rail-hints.tsx", "rail-base.ts"])
+  test(`without ${part} a server's rail still shows its names as titles${part === "rail-base.ts" ? ", also where the room makes it" : ", and hands its focus on to the phone"}`, async () => {
+    const page = await browser.newPage({ viewport: { width: part === "rail-base.ts" ? 800 : 1440, height: 800 } });
+    page.setDefaultTimeout(4000);
+    const errors = pageErrors(page);
+    const built = await splitBuild("frame", part);
+    try {
+      await page.route("https://k2.test/**", async (route) => {
+        const name = new URL(route.request().url()).pathname.slice(1);
+        if (name === "")
+          return route.fulfill({
+            contentType: "text/html",
+            body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body><button class="host" style="position:fixed;left:8px;top:8px;z-index:9">Auftrag</button>${rail}<span hidden data-k2-workspace-layout data-navigation=".host"></span><script type="module" src="/${built.entry}"></script></body></html>`,
+          });
+        if (name === built.liveChunk) return route.abort();
+        return route.fulfill({ contentType: "text/javascript", body: readFileSync(join(built.directory, name), "utf8") });
+      });
+      await page.goto("https://k2.test/");
+      await page.waitForFunction(() => window.__mounted === true);
+      await settled(page);
+      if (part === "rail-hints.tsx") await page.keyboard.press("Control+Alt+KeyS");
+      await becomes(page, ".k2-ws-side", 56);
+      const entry = page.locator(".k2-ws-side a.k2-ni", { hasText: "Eingang" });
+      expect(await entry.getAttribute("title")).toBe("Eingang");
+      if (part === "rail-hints.tsx") {
+        await entry.focus();
+        await page.setViewportSize({ width: 390, height: 800 });
+        await page.waitForFunction(() => document.activeElement?.matches(".host") === true);
+      }
+      // the refused chunk is the page's own report
+      expect(errors.filter((error) => !error.includes(built.liveChunk))).toEqual([]);
+    } finally {
+      await page.close();
+      rmSync(built.directory, { recursive: true, force: true });
+    }
+  });
+
+test("an entry's title follows its name, and a new entry has its own, also without the chunk of the hints", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
   page.setDefaultTimeout(4000);
   const errors = pageErrors(page);
-  const built = await splitBuild("frame", "rail-hints.tsx");
+  const built = await splitBuild("frame-live", "rail-hints.tsx");
   try {
     await page.route("https://k2.test/**", async (route) => {
       const name = new URL(route.request().url()).pathname.slice(1);
       if (name === "")
         return route.fulfill({
           contentType: "text/html",
-          body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body><button class="host" style="position:fixed;left:8px;top:8px;z-index:9">Auftrag</button>${rail}<span hidden data-k2-workspace-layout data-navigation=".host"></span><script type="module" src="/${built.entry}"></script></body></html>`,
+          body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body><div id="root"></div><script type="module" src="/${built.entry}"></script></body></html>`,
         });
       if (name === built.liveChunk) return route.abort();
       return route.fulfill({ contentType: "text/javascript", body: readFileSync(join(built.directory, name), "utf8") });
     });
     await page.goto("https://k2.test/");
     await page.waitForFunction(() => window.__mounted === true);
-    await settled(page);
-    await page.keyboard.press("Control+Alt+KeyS");
-    await becomes(page, ".k2-ws-side", 56);
-    const entry = page.locator(".k2-ws-side .k2-ni", { hasText: "Eingang" });
-    await page.waitForFunction(() => document.querySelector(".k2-ws-side a.k2-ni")?.getAttribute("title") === "Eingang");
-    await entry.focus();
-    await page.setViewportSize({ width: 390, height: 800 });
-    await page.waitForFunction(() => document.activeElement?.matches(".host") === true);
-    // opened again on a wide screen, the sidebar says its names itself
-    await page.setViewportSize({ width: 1440, height: 800 });
-    await page.keyboard.press("Control+Alt+KeyS");
-    await becomes(page, ".k2-ws-side", 248);
-    await page.waitForFunction(() => document.querySelector(".k2-ws-side a.k2-ni")?.hasAttribute("title") === false);
-    // the refused chunk is the page's own report
+    // a sidebar that cannot narrow has no titles
+    expect(await page.locator(".k2-ni[title]").count()).toBe(0);
+    await page.evaluate(() => window.__collapsible(true));
+    await page.locator('.k2-ni[title="Eingang"]').waitFor({ state: "attached" });
+    await page.evaluate(() => window.__entries(["Posteingang", "Entwürfe"]));
+    await page.locator('.k2-ni[title="Posteingang"]').waitFor({ state: "attached" });
+    await page.locator('.k2-ni[title="Entwürfe"]').waitFor({ state: "attached" });
     expect(errors.filter((error) => !error.includes(built.liveChunk))).toEqual([]);
   } finally {
     await page.close();

@@ -1,5 +1,6 @@
 import { type Accessor, createContext, type JSX } from "solid-js";
 import type { NavItem, NavProps } from "./components";
+import type { RailWords } from "./rail-messages";
 
 /**
  * A column of the workspace and what it needs at least: its minimum, or 400 px for a column without a width; a detail
@@ -39,6 +40,8 @@ export type RailFold = { item: NavItem; items: readonly NavItem[]; current: bool
 export type RailLook = {
   /** Whether everything the Nav holds has a symbol; `own`: it holds parts of the app's own (its rows, a switcher). */
   fits: (nav: NavProps, own: boolean) => boolean;
+  /** What the seam says. */
+  words: (locale: string) => RailWords;
   /** Narrows or opens the sidebar of a Workspace as its seam asks. */
   collapse: (workspace: HTMLElement, collapsed: boolean) => void;
   /** A fold's symbol with its menu. */

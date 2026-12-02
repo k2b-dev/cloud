@@ -4,6 +4,7 @@ import type { RailFold, RailLook } from "./columns-context";
 import { countIn, type NavItem } from "./components";
 import { type MenuItem, RailMenu } from "./menu";
 import { keepSidebar } from "./rail-base";
+import { railWords } from "./rail-messages";
 import type { Action } from "./types";
 
 /** Where `attachWorkspace` keeps the way to narrow or open a workspace's sidebar (also in attach.tsx). */
@@ -72,5 +73,6 @@ export const navRail: RailLook = {
     workspace.toggleAttribute("data-collapsed", collapsed);
     if (!keepSidebar(collapsed)) Reflect.set(workspace, collapseKey, collapsed);
   },
+  words: railWords,
   fold: Fold,
 };

@@ -297,6 +297,7 @@ const NavWithMenu = (props: { item: NavItem; level: number; menu: readonly MenuE
 };
 
 const NavLink = (props: { item: NavItem; level: number }) => {
+  const rail = useContext(RailContext);
   // Plain entries need no SSR context; allocate the description id only when a hint first appears.
   let hintId: string | undefined;
   const describedBy = createMemo(() => {
@@ -315,6 +316,8 @@ const NavLink = (props: { item: NavItem; level: number }) => {
       class="k2-ni"
       data-k2-part="Nav.Item"
       aria-label={props.item.spokenLabel}
+      // where the sidebar can narrow to symbols; the rail's own hint takes its place once it is there
+      title={rail?.look() && props.item.label}
       aria-describedby={describedBy()}
       data-hint={props.item.hint ? "" : undefined}
       aria-current={props.item.current ? "page" : undefined}

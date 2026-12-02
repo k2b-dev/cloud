@@ -5,9 +5,9 @@ import { useDrawer } from "./behavior/overlays";
 import { type GripOptions, useGrip } from "./behavior/resize";
 import { custom } from "./marks";
 import { ConfirmDialog, type ConfirmOptions } from "./overlays";
+import { resolveRailWords } from "./rail-messages";
 import { type ToastOptions, Toasts } from "./toast";
 import { writeWidthCookie } from "./width-cookie";
-import { resolveWorkspaceMessages } from "./workspace-messages";
 
 // The parts of an attached Workspace that need @ui-sdk/core: the sidebar's drawer, the alert dialog of
 // `Dialog.confirm` and the toaster. `attachWorkspace` loads this module on their first use, so a page whose person
@@ -207,7 +207,7 @@ const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
   return createRoot((dispose) => {
     const [value, setValue] = createSignal(place.value());
     const workspace = place.collapses;
-    const words = resolveWorkspaceMessages();
+    const words = resolveRailWords();
     // whether the sidebar is shut now, following every change (the seam, Mod+Alt+S)
     const [shut, setShut] = createSignal(workspace?.hasAttribute("data-collapsed") ?? false);
     if (workspace) {
