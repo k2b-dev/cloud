@@ -135,7 +135,8 @@ for (const width of [1440, 390])
       const clear = state.getByRole("button");
       await clear.waitFor();
       await settled(page);
-      const place = () => state.locator(".k2-sign, .k2-state-text").evaluateAll((parts) => parts.map((part) => part.getBoundingClientRect().top));
+      const place = () =>
+        state.locator(".k2-sign, .k2-state-text").evaluateAll((parts) => parts.map((part) => part.getBoundingClientRect().top));
       const stands = await place();
       await clear.focus();
       await page.keyboard.press("Enter");

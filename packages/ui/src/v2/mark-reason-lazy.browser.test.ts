@@ -107,7 +107,8 @@ for (const way of ["the keyboard on the box", "the keyboard on the row", "a tap 
       // until then the browser's own hint has the words
       expect(await page.locator(".k2-mark[title]").count()).toBeGreaterThan(0);
       if (way === "the keyboard on the box") await tab(page, box(page));
-      else if (way === "the keyboard on the row") await tab(page, page.getByRole("button", { name: "List Stadtwerke Auental", exact: true }));
+      else if (way === "the keyboard on the row")
+        await tab(page, page.getByRole("button", { name: "List Stadtwerke Auental", exact: true }));
       else {
         const place = (await box(page).boundingBox())!;
         await page.touchscreen.tap(place.x + place.width / 2, place.y + place.height / 2);
