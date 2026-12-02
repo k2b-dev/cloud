@@ -541,6 +541,67 @@ const defineBrowserQueryTests = () => {
       expect(result.data()).toBe("fresh");
       dispose();
     });
+
+    it("starts no load when the old request's abort listener disposes the owner", async () => {
+      let calls = 0;
+      let disposeOwner = () => {};
+      const { result, dispose } = testRoot(() =>
+        query.create<string, string>({
+          source: () => "/items",
+          load: (_source, { abortSignal }) => {
+            calls++;
+            abortSignal.addEventListener("abort", () => disposeOwner(), { once: true });
+            return new Promise<string>(() => {});
+          },
+        }),
+      );
+      disposeOwner = dispose;
+      await flush();
+      expect(calls).toBe(1);
+
+      // resolves: disposal ends the refresh
+      await result.refresh();
+      await flush();
+
+      expect(calls).toBe(1);
+      expect(result.loading()).toBe(false);
+    });
+
+    it("does not load with a request that a pause ended as it started, and loads when it resumes", async () => {
+      const [enabled, setEnabled] = createSignal(true);
+      const signals: AbortSignal[] = [];
+      const loads = [deferred<string>(), deferred<string>()];
+      const { result, dispose } = testRoot(() =>
+        query.create<string, string, string>({
+          source: () => "/items",
+          initial: { source: "/items", data: "initial" },
+          enabled,
+          load: (_source, { abortSignal }) => {
+            signals.push(abortSignal);
+            return loads[signals.length - 1]!.promise;
+          },
+        }),
+      );
+      const invalidation = result.invalidate("event");
+      await flush();
+      expect(signals).toHaveLength(1);
+      // superseding the load pauses the query while the refresh is starting
+      signals[0]!.addEventListener("abort", () => setEnabled(false), { once: true });
+
+      const refresh = result.refresh();
+      await flush();
+      expect(signals).toHaveLength(1);
+      expect(result.refreshing()).toBe(false);
+
+      setEnabled(true);
+      await flush();
+      expect(signals).toHaveLength(2);
+      expect(signals[1]!.aborted).toBe(false);
+      loads[1]!.resolve("fresh");
+      await Promise.all([invalidation, refresh]);
+      expect(result.data()).toBe("fresh");
+      dispose();
+    });
   });
 
   type Page = {

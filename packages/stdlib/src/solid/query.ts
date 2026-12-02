@@ -328,17 +328,22 @@ const createKernel = <TSource, TData, TInvalidation = void>(
 
     // Internal state changes inside a batch apply immediately; computations
     // reading the signals run when it ends. Start the load even if one throws.
+    let started = false;
     try {
       batch(() => {
         cancelActive(false, "Query request was superseded");
         options.onExternalInterrupt?.();
+        // An abort listener that just ran may have disposed the owner: it starts nothing more.
+        if (disposed) return;
         activeRequest = request;
+        started = true;
         setError(null);
         setLoading(!hasData);
         setRefreshing(hasData);
       });
     } finally {
-      void run();
+      // A computation that reacted at the end of the batch may have paused or disposed the query: that request is over.
+      if (started && activeRequest === request) void run();
     }
   };
 
