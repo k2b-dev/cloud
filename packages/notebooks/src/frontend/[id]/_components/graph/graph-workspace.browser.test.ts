@@ -151,6 +151,25 @@ for (const [sample, path] of samples)
         await page.close();
       }
     }, 60_000);
+test("break-ui worst list: all 1,000 notes have a row, down to the last", async () => {
+  const page = await open("/app/notebooks/wrst01?mode=graph&list=1");
+  try {
+    const rows = await page.evaluate(() => {
+      const list = [...document.querySelectorAll<HTMLElement>('[data-k2-part="Table"] tbody tr')];
+      return {
+        count: list.length,
+        ids: new Set(list.map((row) => row.querySelector("a")?.getAttribute("href"))).size,
+        last: list.at(-1)?.textContent,
+      };
+    });
+    expect(rows.count).toBe(1000);
+    expect(rows.ids).toBe(1000);
+    // the order is the areas': the last area's last note
+    expect(rows.last).toContain("Archiv 110");
+  } finally {
+    await page.close();
+  }
+}, 60_000);
 for (const width of [390, 1440])
   test(`break-ui worst at ${width}: the areas in Which notes stay on one line each, cut with "…", inside the screen`, async () => {
     const page = await open("/app/notebooks/wrst01?mode=graph", width);

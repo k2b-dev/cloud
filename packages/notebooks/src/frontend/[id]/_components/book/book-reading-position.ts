@@ -100,3 +100,33 @@ export const followBookReadingPosition = (article: HTMLElement, scroller: HTMLEl
     scroller.removeEventListener("scroll", onScroll);
   };
 };
+
+/** A font that takes longer counts as not coming: the swap period of CSS's `font-display: fallback`. */
+const FONT_WAIT_MS = 3000;
+
+/**
+ * A saved position counts in the page's own fonts. Where they arrive after it is put back, the text above rewraps, and
+ * the browser's scroll anchoring would hold on to the fallback font's line and move the port, a little further with
+ * every reload. So the port takes no anchoring until the fonts are there and their layout is done, or they take too
+ * long; a page whose fonts are there already keeps it. Returns the stop, which gives the anchoring back at once.
+ */
+export const pauseBookAnchoring = (scroller: HTMLElement): (() => void) => {
+  if (document.fonts?.status !== "loading") return () => {};
+  let frame = 0;
+  let over = false;
+  const stop = () => {
+    over = true;
+    clearTimeout(timer);
+    cancelAnimationFrame(frame);
+    scroller.style.removeProperty("overflow-anchor");
+  };
+  const timer = setTimeout(stop, FONT_WAIT_MS);
+  scroller.style.setProperty("overflow-anchor", "none");
+  void document.fonts.ready.then(() => {
+    if (over) return;
+    frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(stop);
+    });
+  });
+  return stop;
+};

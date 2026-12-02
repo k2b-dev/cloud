@@ -540,6 +540,8 @@ for (const [who, query] of [
 ] as const)
   test(`390: the shell's menu leads ${who} to the notebook, its chapters and its tags`, async () => {
     const page = await open(390, `/app/notebooks/book01/notes/note01?mode=book${query}`);
+    // a reader's next note is read-only too, as the server sends it
+    if (query) await page.route("**/api/notebooks/book01/book?*", (route) => route.fulfill({ json: { ...second, canWrite: false } }));
     try {
       // the phone's title row opens Cloud's menu, which renders the navigation the sidebar provides: the notebook, its
       // pages and its tags
@@ -555,6 +557,16 @@ for (const [who, query] of [
       await menu.getByRole("link", { name: "Wareneingang" }).click();
       await page.locator("#notebook-book-content h1", { hasText: "Wareneingang" }).waitFor();
       expect(new URL(page.url()).pathname).toBe("/app/notebooks/book01/notes/note02");
+      // the rights hold after the move: the head names the new note's person, and only a writer gets the views
+      await page.waitForFunction(
+        () =>
+          document.querySelector('[data-k2-workspace] [data-slot="head"]')?.textContent?.includes("Ada Renz") ||
+          document.querySelector('[data-k2-workspace] [data-slot="head"] [data-k2-part="Avatar"]')?.getAttribute("aria-label") ===
+            "Ada Renz",
+      );
+      expect(await tabs(page).count()).toBe(query ? 0 : 3);
+      const ways = page.locator("[data-k2-workspace] a[href*='mode=write']");
+      expect(await ways.count()).toBe(query ? 0 : 1);
     } finally {
       await close(page);
     }
