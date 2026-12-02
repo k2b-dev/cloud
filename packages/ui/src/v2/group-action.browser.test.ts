@@ -64,6 +64,9 @@ for (const width of [1440, 390])
             const result = {
               height: box.height,
               gap: box.left - count.right,
+              // a list's group head carries its action at the end of its line
+              list: head.classList.contains("k2-list-group"),
+              end: head.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(head).paddingRight) - box.right,
               font: style.fontSize,
               variant: action.getAttribute("data-variant"),
               head: before,
@@ -79,7 +82,8 @@ for (const width of [1440, 390])
           expect(geometry.font).toBe("12px");
           expect(geometry.variant).toBe("text");
           expect(geometry.gap).toBeGreaterThanOrEqual(4);
-          expect(geometry.gap).toBeLessThanOrEqual(8);
+          if (geometry.list) expect(Math.abs(geometry.end)).toBeLessThanOrEqual(1);
+          else expect(geometry.gap).toBeLessThanOrEqual(8);
           expect(geometry.head).toBe(geometry.without);
           expect(Math.abs(geometry.baselineGap)).toBeLessThanOrEqual(0.5);
           // Each case starts without a hash, so the previous case's fragment cannot stand in for this one's. Playwright's
