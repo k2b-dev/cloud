@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
+import { reviewFixture } from "../../_internal/capability-review.test-fixture";
 import { sql } from "../../runtime/clients";
 import { toPgTextArray } from "../postgres";
 import { type ActionApprovalRequestInput, APPROVAL_MAX_WAIT_MS, approvals, migrateApprovals, pruneApprovalRequests } from ".";
@@ -58,6 +59,22 @@ databaseSuite()("platform approvals", () => {
       VALUES (${id}::uuid,'https://cloud.example.test',${userId}::uuid,'Phone',${JSON.stringify({ id })}::text::jsonb,false,${revoked ? new Date() : null})`;
     return id;
   };
+  test("a recorded view that cannot be shown any more can be declined, never approved, and keeps its digest", async () => {
+    const record = await ask();
+    const view = { version: 1, blocks: [{ kind: "Status", items: [{ tone: "ok", text: "Ready" }] }] };
+    const details = JSON.stringify({ ...reviewFixture(), view: JSON.stringify(view) });
+    const [before] = await sql<{ review_digest: string }[]>`UPDATE approvals.requests SET details=${details}::text::jsonb
+      WHERE id=${record.id}::uuid RETURNING review_digest`;
+    expect(await approve(record.id)).toEqual({ ok: false, code: "REVIEW_OUTDATED" });
+    expect(await approvals.decide(record.id, { approved: true, digest: before!.review_digest }, { userId, via: "web_session" })).toEqual({
+      ok: false,
+      code: "REVIEW_OUTDATED",
+    });
+    const shown = await approvals.get(record.id);
+    expect(shown).toMatchObject({ status: "pending", reviewDigest: before!.review_digest });
+    expect(JSON.stringify(shown?.details)).toContain("Needs a new review");
+    expect(await approve(record.id, false)).toMatchObject({ ok: true, status: "rejected" });
+  });
   test("approved normalized calls cannot change their target or refs before consumption", async () => {
     const call = {
       capability: "demo.write",
