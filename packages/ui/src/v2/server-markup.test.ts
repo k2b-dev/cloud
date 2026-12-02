@@ -666,7 +666,7 @@ test("a Workspace's sidebar narrows to a rail from the server on where it asks a
   // an entry names itself in a title from the server on; a sidebar that cannot narrow keeps its markup as it was
   const place = { groups: [{ items: [{ label: "Eingang", icon: "inbox", href: "#e" }] }] };
   expect(page({ collapsible: navRail }, place)).toContain('title="Eingang"');
-  expect(page({}, place)).not.toContain('title="Eingang"');
+  expect(page({}, place)).not.toMatch(/<a [^>]*class="k2-ni"[^>]*title=/);
   expect(page({}, { groups: [{ items: [{ ...fold, icon: "archive" }] }] })).not.toContain("k2-nav-rail");
 });
 

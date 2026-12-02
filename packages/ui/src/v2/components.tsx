@@ -317,7 +317,7 @@ const NavLink = (props: { item: NavItem; level: number }) => {
       data-k2-part="Nav.Item"
       aria-label={props.item.spokenLabel}
       // where the sidebar can narrow to symbols; the rail's own hint takes its place once it is there
-      title={rail?.look() && props.item.label}
+      title={rail?.look() ? props.item.label : undefined}
       aria-describedby={describedBy()}
       data-hint={props.item.hint ? "" : undefined}
       aria-current={props.item.current ? "page" : undefined}
