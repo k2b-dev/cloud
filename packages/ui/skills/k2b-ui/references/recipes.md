@@ -214,9 +214,11 @@ grid read as a grid (4 rows of 7 fields are 28 boxes); this reads as rows.
 - **A state stands on its cell, never on the box or row:** `data-src="ai"`
   (AI tint), `data-need` (warning tint and edge), `data-invalid` (red edge,
   the sentence in `.zk-msg` under the box), `data-locked` (grey, no chevron),
-  focus (2 px blue inside the cell). States with an edge say why in words or
-  with a placeholder; the control carries `aria-invalid` and names its
-  sentence (gap: `Input` takes both only from its `Field`).
+  focus (2 px blue inside the cell). Every problem has a sentence of its own,
+  named by its control: what is wrong shows under the box, what is missing is
+  only heard, since the amber cell keeps its label. The control carries
+  `aria-invalid` or `aria-required` (gap: `Input` takes them only from its
+  `Field`).
 - **Corners:** a cell at a corner of the box carries the box's inner radius
   (`--zk-r`, the radius minus its line) there, in every arrangement, or the
   box cuts the cell's edge.
@@ -224,14 +226,19 @@ grid read as a grid (4 rows of 7 fields are 28 boxes); this reads as rows.
   on its first line. `data-floors` puts the text over the full width and the
   other fields below with their labels (`data-l`): as the "long texts" view
   and where the column is narrow.
-- **The editor follows its column, not the window** (container query): a
-  table from 641 px, two floors from 441 px, below that without grip and
-  without the derived net amount. On the phone a field is 44 px with 16 px
+- **The editor follows its column, not the window** (container query). The
+  switch to floors follows from the sum of its own column minimums (here 636
+  px, so a table from 641); an editor of fewer columns switches later, never
+  at a copied number. Below 768 px the type is 16 px and the minimums grow, so
+  every such column has floors. Here two floors from 441 px, below that without grip and without the derived net amount, and three floors up to
+  350 px (a 320 px phone). Sides are logical properties. On the phone a field is 44 px with 16 px
   type and the row's menu stands in the box, top right.
 - **Keyboard:** Tab goes from cell to cell, then to the row's menu; Enter in
   the last cell of the last row adds a row; Alt+Up and Alt+Down move the row
   from any cell and keep the focus in it. Moving is spoken; the menu and the
-  grip do the same for the pointer.
+  grip do the same for the pointer. After removing, the next row's menu has
+  the focus, else the previous row's, else the empty editor's button; undo
+  puts back that row alone and focuses it.
 - `states`: long texts (floors), one row, empty, and `cells` (every state at
   a first, middle and last cell).
 

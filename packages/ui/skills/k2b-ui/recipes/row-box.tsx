@@ -21,7 +21,7 @@ import {
   Workspace,
 } from "@k2b/ui/v2";
 import { createEffect, createSignal, createUniqueId, For, type JSX, Show } from "solid-js";
-import { createStore, produce } from "solid-js/store";
+import { createStore, produce, unwrap } from "solid-js/store";
 import { Dynamic } from "solid-js/web";
 
 type Field = "text" | "quantity" | "unit" | "price";
@@ -69,6 +69,10 @@ const gross = (row: Position) => {
 /** What a person typed that is no number: it names the row's sentence under its box. */
 const wrong = (row: Position, field: "quantity" | "price") => row[field] !== "" && number(row[field]) === undefined;
 const missing = (row: Position, field: Field) => row.text !== "" && row[field] === "";
+const article = { quantity: "Die Menge", price: "Der Preis" };
+/** What is the matter with a cell, in words of its own. */
+const problem = (row: Position, field: "quantity" | "price") =>
+  wrong(row, field) ? `${article[field]} „${row[field]}“ ist keine Zahl.` : missing(row, field) ? `${article[field]} fehlt.` : undefined;
 
 // The pattern's own CSS, as approved, on the v2 tokens alone: a mockup copies this block and marks the editor
 // data-v2="RowBox". `.zk` draws the columns, `--zk-box` names the columns the box spans.
@@ -79,16 +83,18 @@ const pattern = `
 .zk-head { align-items: end; min-height: 20px; margin-bottom: -2px; font: var(--k2-t-meta); font-weight: 500; color: var(--k2-subtle); }
 /* 1 px of the box + 8 px of the cell: a column head stands over its value */
 .zk-head > span { padding: 0 9px; white-space: nowrap; }
-.zk-head > .r, .zk-c.r { text-align: right; font-variant-numeric: tabular-nums; }
+.zk-head > .r, .zk-c.r { text-align: end; font-variant-numeric: tabular-nums; }
 .zk-row { position: relative; row-gap: 6px; align-items: start; }
 .zk-row:has(> .zk-msg) { padding-bottom: 4px; }
 .zk-lead, .zk-tail { align-self: start; margin-top: 4px; }
 .zk-box { grid-column: var(--zk-box, 1 / -1); display: grid; grid-template-columns: subgrid; min-width: 0; min-height: var(--zk-h); border: 1px solid var(--k2-line-control); border-radius: var(--k2-r-control); background: var(--k2-surface); overflow: hidden; }
 .zk-c { position: relative; display: block; justify-self: stretch; align-self: stretch; min-width: 0; min-height: calc(var(--zk-h) - 2px); padding: var(--zk-pad) 8px; font: var(--k2-t-row); line-height: 20px; color: var(--k2-text); overflow-wrap: anywhere; cursor: text; }
-.zk-c + .zk-c { border-left: 1px solid var(--zk-sep); }
+.zk-c + .zk-c { border-inline-start: 1px solid var(--zk-sep); }
 .zk-c.num { white-space: nowrap; }
 .zk-c:has(> :is(input, select, textarea)) { padding: 0; }
 .zk-c > :is(input, select, textarea) { display: block; width: 100%; min-width: 0; height: calc(var(--zk-h) - 2px); margin: 0; padding: 0 8px; border: 0; border-radius: 0; background: transparent; font: inherit; color: inherit; text-align: inherit; outline: 0; box-shadow: none; }
+/* one text line high, so its text stands on the baseline of a textarea and of plain text in the row */
+.zk-c > input { height: 20px; margin-block: var(--zk-pad); line-height: 20px; }
 .zk-c > textarea { height: auto; min-height: calc(var(--zk-h) - 2px); padding: var(--zk-pad) 8px; line-height: 20px; resize: none; field-sizing: content; }
 .zk-c > select { appearance: none; padding-right: 26px; text-overflow: ellipsis; cursor: pointer; background: no-repeat right 8px center / 14px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
 .zk-c .ph, .zk-c > :is(input, textarea)::placeholder { color: var(--k2-subtle); opacity: 1; }
@@ -104,10 +110,10 @@ const pattern = `
 .zk-c[data-locked] { background: var(--k2-n100); color: var(--k2-subtle); cursor: default; }
 .zk-c[data-locked] > select { background-image: none; padding-right: 8px; cursor: default; }
 .zk-c:focus-visible, .zk-c:focus-within, .zk-c[data-focus] { outline: 2px solid var(--k2-blue); outline-offset: -2px; z-index: 1; }
-.zk-c:is(:focus-visible, :focus-within, [data-focus]) + .zk-c { border-left-color: transparent; }
+.zk-c:is(:focus-visible, :focus-within, [data-focus]) + .zk-c { border-inline-start-color: transparent; }
 /* corners: a cell at a corner of the box carries the box's inner radius there, or the box cuts its outline */
-.zk-box > .zk-c:first-child { border-top-left-radius: var(--zk-r); border-bottom-left-radius: var(--zk-r); }
-.zk-box > .zk-c:last-child { border-top-right-radius: var(--zk-r); border-bottom-right-radius: var(--zk-r); }
+.zk-box > .zk-c:first-child { border-start-start-radius: var(--zk-r); border-end-start-radius: var(--zk-r); }
+.zk-box > .zk-c:last-child { border-start-end-radius: var(--zk-r); border-end-end-radius: var(--zk-r); }
 /* a sentence or a choice for the row: under its box, nearer to it than to the next row */
 .zk-msg { grid-column: var(--zk-box, 1 / -1); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; min-width: 0; padding: 0 9px; font: var(--k2-t-meta); color: var(--k2-text-2); }
 .zk-msg[data-tone="bad"] { color: var(--k2-bad); }
@@ -115,21 +121,44 @@ const pattern = `
 /* floors: the first cell (the long text) over the whole width, the others below it, each with its label */
 .zk-box[data-floors] { grid-template-columns: var(--zk-floor-cols, repeat(auto-fit, minmax(0, 1fr))); }
 .zk-box[data-floors] > .zk-c:first-child { grid-column: 1 / -1; border-radius: var(--zk-r) var(--zk-r) 0 0; border-bottom: 1px solid var(--zk-sep); }
-.zk-box[data-floors] > .zk-c:nth-child(2) { border-left-width: 0; border-bottom-left-radius: var(--zk-r); }
+.zk-box[data-floors] > .zk-c:nth-child(2) { border-inline-start-width: 0; border-end-start-radius: var(--zk-r); }
 .zk-box[data-floors] > .zk-c[data-l] .ph.same { visibility: hidden; }
-.zk-box[data-floors] > .zk-c:last-child { border-top-right-radius: 0; border-bottom-right-radius: var(--zk-r); }
+.zk-box[data-floors] > .zk-c:last-child { border-start-end-radius: 0; border-end-end-radius: var(--zk-r); }
 .zk-box[data-floors] > .zk-c:nth-child(n+2) { padding-top: 5px; padding-bottom: 5px; }
+.zk-box[data-floors] > .zk-c:nth-child(n+2) > input { margin-block: 0; }
 .zk-box[data-floors] > .zk-c[data-l]:nth-child(n+2)::before { content: attr(data-l); display: block; font: var(--k2-t-meta); line-height: 16px; color: var(--k2-subtle); white-space: nowrap; }
+`;
+
+// Two floors: the text over the full width, the other fields below it with their labels.
+const floors = `
+  .positions .zk, .positions .zk[data-long] { --zk-gap: 12px; --zk-box: 2 / -1; grid-template-columns: 28px minmax(0, 1fr); }
+  .positions .zk .zk-head { display: none; }
+  .positions .zk .zk-box, .positions .zk .zk-box[data-floors] { grid-template-columns: 52px 84px minmax(0, 1fr) 56px minmax(0, 1fr) minmax(0, 1fr); }
+  .positions .zk .zk-box > .zk-c:first-child { grid-column: 1 / -1; border-radius: var(--zk-r) var(--zk-r) 0 0; border-bottom: 1px solid var(--zk-sep); }
+  .positions .zk .zk-box > .zk-c:nth-child(2) { border-inline-start-width: 0; border-end-start-radius: var(--zk-r); }
+  .positions .zk .zk-box > .zk-c:last-child { border-start-end-radius: 0; border-end-end-radius: var(--zk-r); }
+  .positions .zk .zk-row .zk-box:is([data-floors], *) .zk-c:nth-child(n+2) { padding: 5px 6px; }
+  .positions .zk .zk-row .zk-box:is([data-floors], *) .zk-c:nth-child(n+2):has(input, button) { padding: 5px 0; }
+  .positions .zk .zk-row .zk-box:is([data-floors], *) .zk-c[data-l]:nth-child(n+2)::before { content: attr(data-l); display: block; font: var(--k2-t-meta); line-height: 16px; color: var(--k2-subtle); white-space: nowrap; }
+  .positions .zk .zk-row .zk-box:is([data-floors], *) .zk-c:nth-child(n+2):has(input, button)::before { padding-inline: 6px; }
+  .positions .zk .zk-row .zk-box:is([data-floors], *) .zk-c:nth-child(n+2) :is(span:has(> input), button, input:not(:where([aria-hidden]))) { min-height: 20px; height: 20px; padding-block: 0; }
+  .positions .zk .zk-row .zk-box:is([data-floors], *) .zk-c:nth-child(n+2) :is(button, input:not(:where([aria-hidden]))) { padding: 0 6px; }
+  .positions .zk .zk-row .zk-box:is([data-floors], *) .zk-c:nth-child(n+2) input::placeholder { color: transparent; }
+  /* the row's menu stands in the box, top right; the text keeps its room */
+  .positions .zk .zk-row .zk-box:is([data-floors], *) .zk-c textarea { padding-inline-end: 40px; }
+  .positions .zk .zk-tail { position: absolute; z-index: 2; top: 0; inset-inline-end: 4px; }
 `;
 
 // This editor's own arrangement: its columns, the floors of a narrow column (container query), and the v2 controls that
 // fill their cell without a frame of their own.
+// The switch to floors follows from the columns' own minimums: 28 + 140 + 56 + 76 + 84 + 56 + 80 + 84 + 32 = 636 px, so
+// the table starts at 641. An editor with fewer columns adds up its own and switches there.
 const arrangement = `
 .positions { container: zk / inline-size; padding: 0 var(--k2-edge) 16px; }
 .positions .zk { --zk-box: 2 / -2; grid-template-columns: 28px minmax(140px, 1fr) minmax(56px, max-content) minmax(76px, max-content) minmax(84px, max-content) minmax(56px, max-content) minmax(80px, max-content) minmax(84px, max-content) 32px; }
 .positions .zk-lead { display: grid; place-items: center; width: 20px; height: 28px; color: var(--k2-subtle); cursor: grab; }
 .positions .zk-tail { display: grid; place-items: center; justify-self: end; height: var(--zk-h); margin: 0; }
-.positions .add { padding: 4px 0 0 28px; }
+.positions .add { padding-block-start: 4px; padding-inline-start: 28px; }
 /* Empty brings the edge of its place itself */
 .positions .none { margin-inline: calc(-1 * var(--k2-edge)); }
 .positions .said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -149,33 +178,32 @@ const arrangement = `
 .positions .zk[data-long] { --zk-gap: 12px; --zk-floor-cols: minmax(56px, 0.6fr) minmax(76px, 0.8fr) minmax(0, 1.2fr) minmax(56px, 0.6fr) minmax(0, 1.2fr) minmax(0, 1.2fr); grid-template-columns: 28px minmax(0, 1fr) 32px; }
 .positions .zk[data-long] .zk-head { display: none; }
 @container zk (max-width: 640px) {
-  .positions .zk, .positions .zk[data-long] { --zk-gap: 12px; --zk-box: 2 / -1; grid-template-columns: 28px minmax(0, 1fr); }
-  .positions .zk .zk-head { display: none; }
-  .positions .zk .zk-box, .positions .zk .zk-box[data-floors] { grid-template-columns: 52px 84px minmax(0, 1fr) 56px minmax(0, 1fr) minmax(0, 1fr); }
-  .positions .zk .zk-box > .zk-c:first-child { grid-column: 1 / -1; border-radius: var(--zk-r) var(--zk-r) 0 0; border-bottom: 1px solid var(--zk-sep); }
-  .positions .zk .zk-box > .zk-c:nth-child(2) { border-left-width: 0; border-bottom-left-radius: var(--zk-r); }
-  .positions .zk .zk-box > .zk-c:last-child { border-top-right-radius: 0; border-bottom-right-radius: var(--zk-r); }
-  .positions .zk .zk-row .zk-box:is([data-floors], *) .zk-c:nth-child(n+2) { padding: 5px 6px; }
-  .positions .zk .zk-row .zk-box:is([data-floors], *) .zk-c:nth-child(n+2):has(input, button) { padding: 5px 0; }
-  .positions .zk .zk-row .zk-box:is([data-floors], *) .zk-c[data-l]:nth-child(n+2)::before { content: attr(data-l); display: block; font: var(--k2-t-meta); line-height: 16px; color: var(--k2-subtle); white-space: nowrap; }
-  .positions .zk .zk-row .zk-box:is([data-floors], *) .zk-c:nth-child(n+2):has(input, button)::before { padding-inline: 6px; }
-  .positions .zk .zk-row .zk-box:is([data-floors], *) .zk-c:nth-child(n+2) :is(span:has(> input), button, input:not(:where([aria-hidden]))) { min-height: 20px; height: 20px; padding-block: 0; }
-  .positions .zk .zk-row .zk-box:is([data-floors], *) .zk-c:nth-child(n+2) :is(button, input:not(:where([aria-hidden]))) { padding: 0 6px; }
-  .positions .zk .zk-row .zk-box:is([data-floors], *) .zk-c:nth-child(n+2) input::placeholder { color: transparent; }
-  /* the row's menu stands in the box, top right; the text keeps its room */
-  .positions .zk .zk-row .zk-box:is([data-floors], *) .zk-c textarea { padding-right: 40px; }
-  .positions .zk .zk-tail { position: absolute; z-index: 2; top: 0; right: 4px; }
+${floors}}
+/* below 768 px a field has 16 px type, and the table's columns need more than any such window has */
+@media not all and (min-width: 768px) {
+  @container zk (max-width: 735px) {
+${floors}  }
 }
 @container zk (max-width: 440px) {
   .positions .zk, .positions .zk[data-long] { --zk-box: 1 / -1; grid-template-columns: minmax(0, 1fr); }
   .positions .zk .zk-lead { display: none; }
   .positions .zk .zk-box, .positions .zk .zk-box[data-floors] { grid-template-columns: 50px 80px minmax(0, 1fr) 50px minmax(0, 1fr); }
   .positions .zk .zk-box > .zk-c:nth-child(6) { display: none; }
-  .positions .add { padding-left: 0; }
+  .positions .add { padding-inline-start: 0; }
+}
+@container zk (max-width: 350px) {
+  .positions .zk .zk-box, .positions .zk .zk-box[data-floors] { grid-template-columns: 60px 84px minmax(0, 1fr); }
+  .positions .zk .zk-box > .zk-c:nth-child(2) { border-end-start-radius: 0; }
+  .positions .zk .zk-box > .zk-c:nth-child(n+5) { border-block-start: 1px solid var(--zk-sep); }
+  .positions .zk .zk-box > .zk-c:nth-child(5) { border-inline-start-width: 0; border-end-start-radius: var(--zk-r); }
+  .positions .zk .zk-box > .zk-c:nth-child(7) { grid-column: 2 / -1; }
 }
 @media not all and (min-width: 768px) {
-  .positions .zk .zk-row .zk-box:is([data-floors], *) .zk-c textarea { padding-right: 48px; }
-  .positions .zk .zk-tail { right: 0; width: 44px; }
+  @container zk (min-width: 441px) and (max-width: 735px) {
+    .positions .zk .zk-box, .positions .zk .zk-box[data-floors] { grid-template-columns: 50px 78px minmax(0, 1fr) 50px minmax(0, 1fr) minmax(0, 1fr); }
+  }
+  .positions .zk .zk-row .zk-box:is([data-floors], *) .zk-c textarea { padding-inline-end: 48px; }
+  .positions .zk .zk-tail { inset-inline-end: 0; width: 44px; }
 }
 `;
 
@@ -225,6 +253,7 @@ const CellInput = (props: {
   label: string;
   value: string;
   placeholder?: string;
+  required?: boolean;
   invalid?: boolean;
   described?: string;
   text?: boolean;
@@ -234,10 +263,11 @@ const CellInput = (props: {
   createEffect(() => {
     const element = control();
     if (!element) return;
-    if (props.invalid) element.setAttribute("aria-invalid", "true");
-    else element.removeAttribute("aria-invalid");
-    if (props.described) element.setAttribute("aria-describedby", props.described);
-    else element.removeAttribute("aria-describedby");
+    const say = (name: string, value: string | undefined) =>
+      value === undefined ? element.removeAttribute(name) : element.setAttribute(name, value);
+    say("aria-required", props.required ? "true" : undefined);
+    say("aria-invalid", props.invalid ? "true" : undefined);
+    say("aria-describedby", props.described);
   });
   return (
     <Input
@@ -279,10 +309,26 @@ function Positions(props: { rows: Position[]; long?: boolean; onRows: (rows: Pos
     if (cell >= 0) controls(to)[cell]?.focus();
     setSaid(`Position ${to + 1} von ${rows.length}`);
   };
+  // a menu closes with its own focus first, then the row that took the place has it
+  const focusSoon = (target: () => HTMLElement | null | undefined) => requestAnimationFrame(() => target()?.focus());
+  const menuOf = (index: number) => grid.querySelectorAll(".zk-row")[index]?.querySelector<HTMLElement>(".zk-tail button");
+  const moveByMenu = (from: number, to: number) => {
+    move(from, to);
+    focusSoon(() => menuOf(to));
+  };
   const remove = (index: number) => {
-    const before = rows.map((row) => ({ ...row }));
+    const [before, removed, after] = [rows[index - 1], unwrap(rows[index]!), rows.slice(index + 1)];
     setRows(produce((list) => list.splice(index, 1)));
-    toast("Position entfernt", { undo: () => setRows(before) });
+    focusSoon(() => menuOf(Math.min(index, rows.length - 1)) ?? grid.parentElement?.querySelector<HTMLElement>(".none button"));
+    toast("Position entfernt", {
+      undo: () => {
+        // only this row comes back, before the row it stood before; what was written meanwhile stays
+        const next = after.map((row) => rows.indexOf(row)).find((at) => at >= 0);
+        const at = next ?? (before ? rows.indexOf(before) : -1) + 1;
+        setRows(produce((list) => list.splice(at, 0, removed)));
+        focusSoon(() => menuOf(at));
+      },
+    });
   };
   const set = (index: number, field: Field, value: string) =>
     setRows(index, (row) => ({ ...row, [field]: value, ai: row.ai?.filter((each) => each !== field) }));
@@ -315,8 +361,18 @@ function Positions(props: { rows: Position[]; long?: boolean; onRows: (rows: Pos
         <For each={rows}>
           {(row, index) => {
             const name = () => `Position ${index() + 1}`;
-            const problem = () => wrong(row, "quantity") || wrong(row, "price");
             const message = `${id}-${createUniqueId()}`;
+            const described = (field: "quantity" | "price") => (problem(row, field) ? `${message}-${field}` : undefined);
+            // a sentence of its own for each cell: seen under the box where it is wrong, only heard where it is missing
+            const sentences = (seen: boolean) => (
+              <For each={["quantity", "price"] as const}>
+                {(field) => (
+                  <Show when={problem(row, field) !== undefined && wrong(row, field) === seen}>
+                    <span id={`${message}-${field}`}>{problem(row, field)}</span>{" "}
+                  </Show>
+                )}
+              </For>
+            );
             const state = (field: Field) => {
               if ((field === "quantity" || field === "price") && wrong(row, field)) return "invalid" as const;
               if (missing(row, field)) return "need" as const;
@@ -359,8 +415,9 @@ function Positions(props: { rows: Position[]; long?: boolean; onRows: (rows: Pos
                       label={`Menge, ${name()}`}
                       value={row.quantity}
                       placeholder="Menge"
+                      required
                       invalid={wrong(row, "quantity")}
-                      described={wrong(row, "quantity") ? message : undefined}
+                      described={described("quantity")}
                       onInput={(value) => set(index(), "quantity", value)}
                     />
                   </Cell>
@@ -377,8 +434,9 @@ function Positions(props: { rows: Position[]; long?: boolean; onRows: (rows: Pos
                       label={`Preis, ${name()}`}
                       value={row.price}
                       placeholder="Preis"
+                      required
                       invalid={wrong(row, "price")}
-                      described={wrong(row, "price") ? message : undefined}
+                      described={described("price")}
                       onInput={(value) => set(index(), "price", value)}
                     />
                   </Cell>
@@ -402,23 +460,24 @@ function Positions(props: { rows: Position[]; long?: boolean; onRows: (rows: Pos
                         icon: "arrow-up",
                         meta: "Alt ↑",
                         disabled: index() === 0,
-                        onClick: () => move(index(), index() - 1),
+                        onClick: () => moveByMenu(index(), index() - 1),
                       },
                       {
                         label: "Nach unten",
                         icon: "arrow-down",
                         meta: "Alt ↓",
                         disabled: index() === rows.length - 1,
-                        onClick: () => move(index(), index() + 1),
+                        onClick: () => moveByMenu(index(), index() + 1),
                       },
                       "separator",
                       { label: "Entfernen", icon: "trash", danger: true, onClick: () => remove(index()) },
                     ]}
                   />
                 </div>
-                <Show when={problem()}>
-                  <div class="zk-msg" data-tone="bad" id={message}>
-                    {wrong(row, "price") ? `Der Preis „${row.price}“ ist keine Zahl.` : `Die Menge „${row.quantity}“ ist keine Zahl.`}
+                <div class="said">{sentences(false)}</div>
+                <Show when={wrong(row, "quantity") || wrong(row, "price")}>
+                  <div class="zk-msg" data-tone="bad">
+                    <span>{sentences(true)}</span>
                   </div>
                 </Show>
               </div>
