@@ -21,7 +21,7 @@ const harnessErrors = new WeakMap<Page, string[]>();
 let entryPath: string;
 let css: string;
 let icons: string;
-/** IBM Plex, which Cloud ships, so the wrap is measured with the product's widths. */
+/** Onest, which Cloud ships, so the wrap is measured with the product's widths. */
 let plex: string;
 beforeAll(async () => {
   const ui = resolve(import.meta.dir, "../../../../ui");
@@ -66,10 +66,10 @@ beforeAll(async () => {
   if (!font) throw new Error("Missing Tabler WOFF2 file");
   fonts.set("/__icons.woff2", resolve(dirname(iconPath), font));
   icons = source.replace(/url\([^)]+\)/, 'url("/__icons.woff2")');
-  const plexPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css"));
+  const plexPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
   plex = await Bun.file(plexPath).text();
   const plexFiles = [...new Set(plex.match(/\.\/fonts\/[^)"']+\.woff2/g) ?? [])];
-  if (!plexFiles.length) throw new Error("Missing IBM Plex WOFF2 files");
+  if (!plexFiles.length) throw new Error("Missing Onest WOFF2 files");
   for (const file of plexFiles) fonts.set(file.slice(1), resolve(dirname(plexPath), file));
   for (const [path, file] of fonts) fontBodies.set(path, await Bun.file(file).arrayBuffer());
   const stylesheet = `${plex}\n${css}\n${icons}`;

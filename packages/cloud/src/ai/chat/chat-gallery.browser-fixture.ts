@@ -44,7 +44,7 @@ export async function startChatGallery(options: { port?: number } = {}) {
   if (!build.success) throw new AggregateError(build.logs, "Chat gallery build failed");
   for (const sheet of [styles, assistant]) if (!sheet.success) throw new AggregateError(sheet.logs, "Stylesheet build failed");
   const harness = await build.outputs[0]!.text();
-  const fonts = ["plex.css", "tabler.css"]
+  const fonts = ["onest.css", "tabler.css"]
     .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, "url($1/ui/"))
     .join("\n");
   const css = [fonts, ...(await Promise.all([styles, assistant].map((sheet) => sheet.outputs[0]!.text())))].join("\n");

@@ -182,7 +182,6 @@
   margin-top: 2px;
   font: var(--k2-t-figure);
   color: var(--k2-text);
-  font-variant-numeric: tabular-nums;
 }
 .db-figure .fig i {
   font-size: 28px;

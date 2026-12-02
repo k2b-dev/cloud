@@ -14,7 +14,7 @@ import { FONT_FALLBACK_HEAD, FONT_PRELOAD_LINKS } from "./font-preloads";
 // It does not show WebKit's mix itself (#4619): this small page never makes WebKit take a late face. The Code page test
 // with the fonts a second late (packages/core/src/code/page.browser.test.ts) is the guard for that.
 
-const presetPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css"));
+const presetPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
 /** The preset's faces with `swap`, as an app outside Cloud or a test fixture serves them, and as Core serves them. */
 const swapFonts = (await readFile(presetPath, "utf8")).replaceAll("./fonts/", "/public/fonts/");
 const fonts = swapFonts.replace(/font-display:\s*swap/g, "font-display:optional");
@@ -31,7 +31,7 @@ const block = (style = "") =>
     ...words.map(
       ([weight, text]) => `<p class="k2-text" style="font-weight:${weight}; margin:0 0 8px; width:max-content; ${style}">${text}</p>`,
     ),
-    `<p style="font-family:'IBM Plex Sans',monospace; margin:0; width:max-content; ${style}">Achsenbeschriftung 2026</p>`,
+    `<p style="font-family:'Onest',monospace; margin:0; width:max-content; ${style}">Achsenbeschriftung 2026</p>`,
   ].join("");
 const page = `<!doctype html><html lang="de"><head><meta charset="utf-8">${FONT_PRELOAD_LINKS}${FONT_FALLBACK_HEAD}<link rel="stylesheet" href="/public/fonts.css"><style>${v2}</style><script>
   // every frame from the first one: the boxes of the server's words, to a tenth of a pixel
@@ -99,7 +99,7 @@ const visit = async (inFlight: boolean) => {
     // fixed wait: the client renders at a moment the network decides, before or after the late faces arrive
     await tab.waitForTimeout(Math.max(0, (inFlight ? slowest - 300 : slowest + 200) - (performance.now() - opened)));
     await tab.evaluate(
-      ([later, sans, mono]) => {
+      ([later, sans, mono, onest]) => {
         const add = (id: string, html: string) => {
           const section = document.createElement("section");
           section.id = id;
@@ -108,11 +108,18 @@ const visit = async (inFlight: boolean) => {
           document.body.append(section);
         };
         add("later", later!);
-        // the fallbacks the page shows without Plex, measured in this page and this engine
+        // the fallbacks the page shows without Onest, measured in this page and this engine
         add("sans", sans!);
         add("mono", mono!);
+        // the same words in Onest itself; without its faces they would be as wide as in monospace
+        add("onest", onest!);
       },
-      [block(), block("font-family:system-ui,sans-serif"), block("font-family:monospace")],
+      [
+        block(),
+        block("font-family:'Onest Fallback',system-ui,sans-serif"),
+        block("font-family:monospace"),
+        block("font-family:'Onest',monospace"),
+      ],
     );
     // fixed wait: every face has arrived
     await tab.waitForTimeout(Math.max(0, slowest + 300 - (performance.now() - opened)));
@@ -128,6 +135,11 @@ const visit = async (inFlight: boolean) => {
         later: of("#later p"),
         sans: of("#sans p"),
         mono: of("#mono p"),
+        onest: of("#onest p"),
+        // the Onest weights the page's text really loaded: by width alone, one could pass for another face
+        loaded: [...document.fonts]
+          .filter((face) => face.family.replace(/["']/g, "") === "Onest" && face.status === "loaded")
+          .map((face) => face.weight),
         fallback: document.documentElement.getAttribute("data-k2-fonts") === "fallback",
       };
     });
@@ -147,16 +159,19 @@ for (const [name, late, fallback] of [
   for (const inFlight of [true, false])
     test(`${name}, rendered ${inFlight ? "while late faces are on their way" : "after they arrived"}: the check decides once, and nothing moves`, async () => {
       delays = late;
-      const { frames, server: shown, later, sans, mono, fallback: decided } = await visit(inFlight);
+      const { frames, server: shown, later, sans, mono, onest, loaded, fallback: decided } = await visit(inFlight);
       expect(decided).toBe(fallback);
       // one geometry from the first frame on, and the same words rendered later look the same
       expect([...new Set(frames)]).toEqual([frames[0]!]);
       expect(later).toEqual(shown);
       // what the page shows: the fallback of each stack (the v2 words in sans-serif, the literal stack in monospace)
-      // without Plex; with Plex the words are differently wide (WebKit's fallback is wider, Chromium's narrower)
-      const withoutPlex = [...sans.slice(0, words.length), mono[words.length]!];
-      if (fallback) expect(shown).toEqual(withoutPlex);
-      else expect(shown.filter((box, index) => Math.abs(box[0]! - withoutPlex[index]![0]!) > 1).length).toBe(shown.length);
+      // without Onest, sized close to it; in time the page shows the words in Onest itself
+      const withoutOnest = [...sans.slice(0, words.length), mono[words.length]!];
+      if (fallback) expect(shown).toEqual(withoutOnest);
+      else {
+        for (const weight of ["400", "500", "600"]) expect(loaded).toContain(weight);
+        expect(shown).toEqual(onest);
+      }
     }, 30_000);
 
 // A `swap` face replaces the fallback on the whole page when it comes, so no page mixes: the check leaves it alone. It
@@ -166,10 +181,10 @@ test("faces served with swap, 1 s late: the check leaves them alone, and the pag
   delays = { "400": 1000, "500": 1000, "600": 1000 };
   display = "swap";
   try {
-    const { server: shown, sans, mono, fallback: decided } = await visit(false);
+    const { server: shown, onest, loaded, fallback: decided } = await visit(false);
     expect(decided).toBe(false);
-    const withoutPlex = [...sans.slice(0, words.length), mono[words.length]!];
-    expect(shown.filter((box, index) => Math.abs(box[0]! - withoutPlex[index]![0]!) > 1).length).toBe(shown.length);
+    for (const weight of ["400", "500", "600"]) expect(loaded).toContain(weight);
+    expect(shown).toEqual(onest);
   } finally {
     display = "optional";
   }

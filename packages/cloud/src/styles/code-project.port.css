@@ -13,7 +13,7 @@
   --cp-tint2: color-mix(in srgb, var(--cp-app) 10%, var(--k2-surface));
   --cp-ink: var(--k2-app-text, var(--cp-app));
   --cp-n700: color-mix(in srgb, var(--k2-n600) 50%, var(--k2-n800));
-  --cp-mono: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  --cp-mono: var(--font-mono, "Geist Mono", ui-monospace, monospace);
   container: cp / inline-size;
   height: 100%;
   min-height: 0;
