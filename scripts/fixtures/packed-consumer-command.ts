@@ -1,3 +1,26 @@
+import { install } from "../ci-install";
+
+/** Use the runner's bound and stall-only retry without inheriting repository credentials. */
+export const installPackedConsumer = async ({
+  cmd,
+  cwd,
+  env,
+  label,
+  limitMs,
+  log,
+}: {
+  cmd: string[];
+  cwd: string;
+  env: Record<string, string | undefined>;
+  label: string;
+  limitMs?: number;
+  log?: (message: string) => void;
+}): Promise<string> => {
+  const result = await install({ command: cmd, cwd, env, captureOutput: true, limitMs, log });
+  if (result.code !== 0) throw packedConsumerCommandError({ cmd, ...result, label });
+  return result.stdout;
+};
+
 /** Keep dependency-policy failures distinct from failures of the installed package. */
 export const packedConsumerCommandError = ({
   cmd,

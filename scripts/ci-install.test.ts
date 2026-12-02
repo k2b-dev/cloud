@@ -7,7 +7,7 @@ import { install } from "./ci-install";
 test("succeeds on the first attempt without cleaning or retrying", async () => {
   const clean = mock(async () => {});
   const log = mock(() => {});
-  expect(await install({ command: ["bun", "-e", "process.exit(0)"], clean, log })).toBe(0);
+  expect((await install({ command: ["bun", "-e", "process.exit(0)"], clean, log })).code).toBe(0);
   expect(clean).not.toHaveBeenCalled();
   expect(log.mock.calls).toHaveLength(1);
   expect(log.mock.calls[0]).toEqual([expect.stringContaining("attempt 1 finished after")]);
@@ -16,7 +16,7 @@ test("succeeds on the first attempt without cleaning or retrying", async () => {
 test("returns a non-stall failure's exit code without cleaning or retrying", async () => {
   const clean = mock(async () => {});
   const log = mock(() => {});
-  expect(await install({ command: ["bun", "-e", "process.exit(3)"], clean, log })).toBe(3);
+  expect((await install({ command: ["bun", "-e", "process.exit(3)"], clean, log })).code).toBe(3);
   expect(clean).not.toHaveBeenCalled();
   expect(log.mock.calls).toEqual([
     [expect.stringContaining("attempt 1 finished after")],
@@ -69,7 +69,7 @@ const stalledInstall = async (bothStall: boolean, ignoreTerm = false) => {
   const clean = mock(async () => {});
   const log = mock(() => {});
   try {
-    const code = await install({
+    const { code } = await install({
       command: [
         "bun",
         "-e",

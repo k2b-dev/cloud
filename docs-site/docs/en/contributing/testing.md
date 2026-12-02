@@ -1709,6 +1709,15 @@ its required version must reach the configured age, or the upstream dependency
 range must be corrected. The check stays failed because consumer validation is
 incomplete. It does not retry, skip validation, or relax the age policy.
 
+The Cloud consumer install uses `scripts/ci-install.ts` with its isolated
+environment and captured output: two minutes per attempt, and one retry only
+after a stall. A retry removes that consumer's partial `node_modules`, retaining
+the tarballs, manifest, age policy and download cache. Ordinary failures,
+including age blocks, fail immediately. Eight recent green packed jobs measured
+p50 1.50 s and p95/max 5.60 s from the install label to the next step, including
+the intervening isolation checks. Other packed commands keep their existing
+bounds.
+
 The release checks parse with the `release-please` root devDependency, which
 `bun install` provides, so they need no download. The `release-please-version`
 check keeps it on the version that the comment of `main.yml`'s
