@@ -85,14 +85,22 @@
   width: 340px;
   border-right: 1px solid var(--k2-line);
   overflow: auto;
-  /* a column that starts to scroll (a failure notice above it) keeps its width: its scrollbar has its room from the start */
-  scrollbar-gutter: stable;
 }
 .spd-main {
   flex: 1;
   min-width: 0;
   overflow: auto;
-  scrollbar-gutter: stable;
+}
+
+/* The columns scroll as a v2 pane does, without a scrollbar of their own: one that appeared when a failure notice took
+   room above them made them 8 px narrower in WebKit, where scrollbar-gutter keeps no room. */
+.spd-side,
+.spd-main {
+  scrollbar-width: none;
+}
+.spd-side::-webkit-scrollbar,
+.spd-main::-webkit-scrollbar {
+  display: none;
 }
 
 /* ── the gauge and the duration (mockup .meas .gauge) ── */
