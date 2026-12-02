@@ -12,8 +12,9 @@ import { addColumns, createIndexes, MIGRATION_LOCK_WAIT_MS, replaceTrigger } fro
 
 const database = testInfra.database ? await useMigratedDatabase("migration_ddl") : undefined;
 afterAll(async () => {
+  if (!database) return;
   await sql.close();
-  await database?.drop();
+  await database.drop();
 });
 
 /** A session that holds `mode` on `table` until `release()`, the way a dump (ACCESS SHARE) or an index build does. */

@@ -128,8 +128,8 @@ export default function CustomerDeliveries(props: Props) {
                 <Facts
                   inline
                   items={[
-                    { label: "Quittung", value: "Q-2611-00009" },
-                    { label: "Vertrag", value: "VT-2610-00031" },
+                    { label: "Quittung", value: <Text href="/receipts/q-2611-00009">Q-2611-00009</Text> },
+                    { label: "Vertrag", value: <Text href="/contracts/vt-2610-00031">VT-2610-00031</Text> },
                   ]}
                   end={
                     <Button variant="text" icon="printer">
