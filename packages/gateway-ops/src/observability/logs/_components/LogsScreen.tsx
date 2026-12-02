@@ -254,18 +254,6 @@ export default function LogsScreen(props: LogsScreenProps) {
     const status = levelStatus[level as keyof typeof levelStatus];
     return status ? <Chip status={status}>{levelWord(level)}</Chip> : <Chip>{levelWord(level)}</Chip>;
   };
-  const visibleRowCount = () => {
-    let count = rows().length;
-    let previous: string | undefined;
-    if (state().group) {
-      for (const row of rows()) {
-        const key = state().group === "source" ? row.source : row.minute;
-        if (key !== previous) count++;
-        previous = key;
-      }
-    }
-    return count;
-  };
   const groupOf = (row: LogRow) => {
     const all = rows();
     if (state().group === "source") {
@@ -422,7 +410,7 @@ export default function LogsScreen(props: LogsScreenProps) {
               <Table
                 label={t().logs}
                 rows={rows()}
-                loading={refreshing() && rows().length > 0 ? { rows: visibleRowCount(), lines: 1 } : false}
+                loading={refreshing() && rows().length > 0 ? { rows: rows().length, lines: 1 } : false}
                 rowKey={(row) => row.id}
                 sticky
                 current={props.entry ?? undefined}

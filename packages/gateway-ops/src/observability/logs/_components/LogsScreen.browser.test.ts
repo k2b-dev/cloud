@@ -237,25 +237,33 @@ describe("the log list on v2", () => {
   test("grouped later reads reserve the visible group heads as well as entries", async () => {
     for (const view of [desktop, { width: 390, height: 844, touch: true }]) {
       for (const group of ["minute", "source"]) {
+        const held = Promise.withResolvers<void>();
         const { context, tab } = await open(view, `/admin/observability/logs?time=last-15m&live=off&group=${group}`, {
-          answer: () => ({ delay: 500 }),
+          answer: () => ({ until: held.promise }),
         });
         try {
           const visible =
             view === desktop
               ? '[data-k2-part="Table"] tbody tr'
               : '.k2-table-phone [data-k2-part="List"] > [data-k2-part="Row"], .k2-table-phone [data-k2-part="List"] > .k2-bar[role="presentation"]';
-          const count = await tab.locator(visible).count();
+          const count = await visibleCount(tab.locator(visible));
+          const heads = tab.locator(
+            view === desktop ? '[data-k2-part="Table"] tr[data-group]' : '.k2-table-phone .k2-bar[role="presentation"]',
+          );
+          const heights = await heads.evaluateAll((heads) => heads.map((head) => head.getBoundingClientRect().height));
           const search = tab.getByRole("searchbox", { name: "Search messages" });
           await search.fill("Greylisting");
           const requested = tab.waitForRequest(listRequest);
           await search.press("Enter");
           await requested;
-          const placeholder =
-            view === desktop ? '[data-k2-part="Table"] tr[data-loading]' : '.k2-table-phone [data-k2-part="Loading"] .k2-row';
-          expect(await tab.locator(placeholder).count()).toBe(count);
+          await settled(tab);
+          const placeholder = view === desktop ? '[data-k2-part="Table"] tr[data-loading]' : ".k2-table-phone.k2-loading .k2-row";
+          expect((await visibleCount(tab.locator(placeholder))) + (await visibleCount(heads))).toBe(count);
+          expect(await heads.evaluateAll((heads) => heads.map((head) => head.getBoundingClientRect().height))).toEqual(heights);
+          held.resolve();
           await tab.getByText("3 of 3 entries").waitFor();
         } finally {
+          held.resolve();
           await context.close();
         }
       }
