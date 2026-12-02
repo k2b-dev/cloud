@@ -30,8 +30,8 @@ const budgets = [
   // Project settings stand in the island so their server data is the first picture: a lazy part of an island cannot
   // keep its server markup until its code arrives (#4419).
   { file: "packages/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3308 },
-  // The panel's own island since the page moved to v2: the same workspace in v1's frame, without v2's.
-  // Measured 2026-11-26 on the test VM: 2,932,794 B (the page's island 3,081,491 B); about 10 % headroom.
+  // The panel's own island: the same workspace in v2's panel frame (`PanelLayout ui="v2"`), with Waiting for you and Code.
+  // Measured 2026-12-02 on the test VM: 2,830,303 B (the page's island 3,303,135 B); about 12 % headroom.
   { file: "packages/assistant/src/frontend/AssistantPanel.island.tsx", kib: 3150 },
   // The Spaces part: "My tasks", a Space as a list per status, one task with its pickers (status, due date, people),
   // and the shared "+" menu of Spaces with its catalog; the quick add field loads when it opens.

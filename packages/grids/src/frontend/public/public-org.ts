@@ -1,4 +1,5 @@
-import type { PublicOrg } from "./PublicTop";
+/** Who receives a public form's answers. The shared reception frame draws the identity. */
+export type PublicOrg = { name: string; logo?: string };
 
 /**
  * The installation that shares a public page, from the request's settings snapshot (which carries Core's app metadata):
