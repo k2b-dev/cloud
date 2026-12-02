@@ -11,3 +11,10 @@ export const AI_CONVERSATION_SIDEBAR_INDEX: ConcurrentIndex = {
   table: "ai.conversations",
   definition: "(created_by_user_id, pinned_at DESC NULLS LAST, last_used_at DESC, id) WHERE archived_at IS NULL",
 };
+
+/** Same ordering for an account's own chats; historical person rows do not enter this index. */
+export const AI_ACCOUNT_CONVERSATION_SIDEBAR_INDEX: ConcurrentIndex = {
+  name: "idx_ai_conversations_account_sidebar",
+  table: "ai.conversations",
+  definition: "(created_by_service_account_id, pinned_at DESC NULLS LAST, last_used_at DESC, id) WHERE archived_at IS NULL AND created_by_service_account_id IS NOT NULL",
+};

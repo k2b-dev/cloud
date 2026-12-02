@@ -23,6 +23,26 @@ selection returns HTTP 403 before a retry changes the conversation.
 [Scheduled chat messages](/en/docs/ai/chat-alarms) use this same queue and send
 receipt contract for one-off and recurring Gustav alarms.
 
+## Store ownership
+
+Trusted platform runtime code using `aiConversations` can pass a typed `owner`:
+`{ type: "user", userId }` or `{ type: "service_account", serviceAccountId }`.
+The exported `AiConversationOwnerInput` accepts either this owner or the
+existing `ownerUserId` input, never both. Legacy callers keep person ownership.
+Creation, replay identities, lists, drafts, metadata, archive and place-chat
+uniqueness distinguish the two principal types, even when their UUIDs match.
+
+`AiConversation.createdByUserId` remains the person's ID or `null`.
+`createdByServiceAccountId` contains the account owner's ID or `null` on updated
+stores. Removing the owner leaves an ownerless conversation; it does not
+assign the chat to an administrator or the account's creator.
+
+The store is a trusted service, not an authorization entry point. Callers must
+resolve current authority and always pass an owner when handling untrusted
+input. Methods that already allow an omitted owner retain that internal
+runtime contract. Typed storage alone does not admit agent accounts to the
+conversation HTTP API or change Cloud confirmations.
+
 ## Queue follow-up messages
 
 Add a client-generated UUID `queueId` to `POST /api/ai/conversations/:id/turns`

@@ -5,7 +5,8 @@ import { buildConcurrentIndexesInBackground } from "../services/concurrent-index
 import { logger } from "../services/logging";
 import { addColumns, createIndexes, replaceTrigger, withTableLock } from "../services/migration-ddl";
 import { migrateAiCapabilityTargets } from "./capability-targets-migrate";
-import { AI_CONVERSATION_SIDEBAR_INDEX } from "./conversation-indexes";
+import { AI_ACCOUNT_CONVERSATION_SIDEBAR_INDEX, AI_CONVERSATION_SIDEBAR_INDEX } from "./conversation-indexes";
+import { migrateAiConversationOwners } from "./conversation-owners-migrate";
 import { migrateAiMaps } from "./map-store";
 import { migrateAiMessageQueue } from "./message-queue";
 import { migrateAiModelAccess } from "./model-access-migrate";
@@ -82,6 +83,7 @@ export const migrateCloudAi = async (): Promise<void> => {
       PRIMARY KEY (owner_user_id, request_id)
     )
   `.simple();
+  await migrateAiConversationOwners(sql);
 
   // AI chat ownership was unreleased and only backed local test data. Make the
   // product-model cut once, then keep only the global conversation contract.
@@ -2522,7 +2524,7 @@ export const migrateCloudAi = async (): Promise<void> => {
   console.log("  ✓ ai conversation tables");
   await migrateAiNextMessages();
   // Built next to live writes after the migration; startup never waits for them, and queries run without them meanwhile.
-  void buildConcurrentIndexesInBackground([AI_INFERENCE_TURN_INDEX, AI_CONVERSATION_SIDEBAR_INDEX], {
+  void buildConcurrentIndexesInBackground([AI_INFERENCE_TURN_INDEX, AI_CONVERSATION_SIDEBAR_INDEX, AI_ACCOUNT_CONVERSATION_SIDEBAR_INDEX], {
     log: logger("ai:migrate"),
     purpose: "AI",
   });
