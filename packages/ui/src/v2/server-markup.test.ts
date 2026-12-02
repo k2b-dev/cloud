@@ -16,7 +16,7 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { Pane, Tiles, Workspace } = await import("./layout");
 const { Check, Choice, Field, Input, Select } = await import("./controls");
 const { List, Row, Table, Text } = await import("./content");
-const { CodeFigure, Nav, Tabs } = await import("./components");
+const { CodeFigure, Nav, Steps, Tabs } = await import("./components");
 const { readWidthCookie, retainedWidth } = await import("./width-cookie");
 const { Button } = await import("./button");
 const { Empty } = await import("./states");
@@ -26,6 +26,20 @@ const { SectionLevel } = await import("./section-level");
 const { Reactions } = await import("./reactions");
 const { checkReactionMessages } = await import("./reaction-messages");
 const { Demo: FieldOverflowDemo, MarkedLabel, longLabel } = await import("../../test/v2-field-overflow.demo");
+
+test("an overdue step arrives with its warning and reason before JavaScript", () => {
+  const markup = renderToString(() =>
+    createComponent(Steps, {
+      label: "Invoice progress",
+      items: [{ label: "Due", state: "late", reason: "14 days overdue" }],
+    }),
+  );
+  expect(markup).toContain('data-state="late"');
+  expect(markup).toContain('data-name="exclamation-mark"');
+  expect(markup).toContain("14 days overdue");
+  expect(markup).not.toContain('data-name="check"');
+  expect(markup).not.toContain('aria-current="step"');
+});
 
 test("a real mutation result binds without a cast and renders loading on the server", async () => {
   const result = Promise.withResolvers<{ name: string }>();

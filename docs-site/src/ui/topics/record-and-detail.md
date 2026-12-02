@@ -93,7 +93,7 @@ Labels with their values; `copy` for what people paste elsewhere, `mono` for key
 
 ### Steps
 
-The way of a thing in a few steps: done, the one running now, and those still to come.
+The way of a thing in a few steps: done, the one running now, and those still to come. A late or overdue step uses `state: "late"` with a required `reason`, such as “14 days overdue”. It shows an amber warning instead of a completion tick. The reason is visible text, also read by assistive technology. Only `now` marks the current step.
 
 <Props of="Steps Step" />
 
