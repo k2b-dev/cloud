@@ -293,6 +293,37 @@ describe("Hosts on v2", () => {
     }
   }, 60_000);
 
+  test("confirming a host deletion again keeps one running request and its retry", async () => {
+    const { context, tab, errors } = await open(desktop, host);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let writes = 0;
+    await context.route("**/api/ipa-hosts/db1.werkstatt.example", async (route) => {
+      writes += 1;
+      await held;
+      return route.fulfill({ status: 503, json: {} });
+    });
+    try {
+      for (let press = 0; press < 2; press += 1) {
+        await tab.getByRole("button", { name: /^Weitere Aktionen für / }).click();
+        await tab.getByRole("menuitem", { name: "Löschen" }).click();
+        await tab.getByRole("alertdialog").getByRole("button", { name: "Löschen" }).click();
+        await tab.getByRole("alertdialog").waitFor({ state: "detached" });
+      }
+      expect(writes).toBe(1);
+      release();
+      await tab.getByRole("button", { name: "Erneut versuchen" }).click();
+      await tab.getByRole("button", { name: "Erneut versuchen" }).waitFor();
+      expect(writes).toBe(2);
+      expect(errors).toEqual([]);
+    } finally {
+      release();
+      await context.close();
+    }
+  }, 30_000);
+
   test("a host group is created, edited and deleted, each with its own request", async () => {
     const { context, tab, errors, calls, bodies } = await open(desktop, "/admin/ipa-hosts");
     try {
@@ -329,6 +360,65 @@ describe("Hosts on v2", () => {
       await group.context.close();
     }
   }, 60_000);
+
+  test("the schedule waits for its read and a failed read retries explicitly", async () => {
+    const { context, tab, calls, errors } = await open(desktop, "/admin/ipa-hosts");
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let releaseRetry!: () => void;
+    const retryHeld = new Promise<void>((resolve) => {
+      releaseRetry = resolve;
+    });
+    let reads = 0;
+    await context.route("**/api/ipa-hosts/settings/sync-cron", async (route) => {
+      reads += 1;
+      if (reads === 1) {
+        await held;
+        await route.fulfill({ status: 503, json: {} });
+      } else {
+        await retryHeld;
+        await route.fulfill({ json: { cron: "*/5 * * * *", timezone: "Europe/Berlin" } });
+      }
+    });
+    try {
+      expect(reads).toBe(0);
+      await tab.getByRole("button", { name: "alle 5 Minuten" }).click();
+      const dialog = tab.getByRole("dialog");
+      const input = dialog.getByRole("textbox", { name: "Zeitplan (Cron)" });
+      await input.waitFor();
+      expect(await input.isDisabled()).toBe(true);
+      expect(await input.inputValue()).toBe("");
+      expect(await dialog.getByRole("button", { name: "Speichern" }).isDisabled()).toBe(true);
+      await settled(tab);
+      const loading = await dialog.locator("[data-k2-part=Field]").boundingBox();
+      release();
+      await dialog.locator("[data-k2-part=Failed]").waitFor();
+      expect(reads).toBe(1);
+      await dialog.getByRole("button", { name: "Erneut versuchen" }).click();
+      await input.waitFor();
+      expect(await input.isDisabled()).toBe(true);
+      releaseRetry();
+      // The field is already visible while its read runs; wait for its own usable state.
+      await dialog.locator("input:not(:disabled)").waitFor();
+      expect(await dialog.locator("[data-k2-part=Failed]").count()).toBe(0);
+      expect(await input.isDisabled()).toBe(false);
+      expect(await input.inputValue()).toBe("*/5 * * * *");
+      expect(reads).toBe(2);
+      await settled(tab);
+      const loaded = await dialog.locator("[data-k2-part=Field]").boundingBox();
+      expect(loading).not.toBeNull();
+      expect(loaded).not.toBeNull();
+      expect(Math.abs(loading!.height - loaded!.height)).toBeLessThan(1);
+      expect(calls).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      release();
+      releaseRetry();
+      await context.close();
+    }
+  }, 30_000);
 
   test("a sync starts at once and then offers its logs; the schedule can only be saved once it was read", async () => {
     const { context, tab, errors, calls } = await open(desktop, "/admin/ipa-hosts");

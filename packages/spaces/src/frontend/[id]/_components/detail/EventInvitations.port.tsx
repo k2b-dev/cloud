@@ -56,7 +56,14 @@ const parseAttendees = (value: string, t: ReturnType<typeof useSpaceMessages>) =
  * Prepares an invitation or a cancellation as a Mail draft: the mailbox, the sender and the attendees. Nothing is sent
  * here; the draft opens in Mail in a new tab. A failure stays in the dialog with the input.
  */
-function InvitationDialog(props: { spaceId: string; itemId: string; title: string; method: "request" | "cancel"; close: () => void }) {
+function InvitationDialog(props: {
+  spaceId: string;
+  itemId: string;
+  title: string;
+  method: "request" | "cancel";
+  initial: InvitationContext;
+  close: () => void;
+}) {
   const locale = useLocale();
   const t = useSpaceMessages();
   const toast = useToast();
@@ -97,6 +104,7 @@ function InvitationDialog(props: { spaceId: string; itemId: string; title: strin
 
   const contextQuery = query.create<string, InvitationContext>({
     source: () => `${props.spaceId}:${props.itemId}`,
+    initial: { source: `${props.spaceId}:${props.itemId}`, data: props.initial },
     load: async (_source, { abortSignal }) => loadContext(props.spaceId, props.itemId, abortSignal, locale()),
   });
   const context = contextQuery.data;
@@ -205,9 +213,10 @@ function InvitationDialog(props: { spaceId: string; itemId: string; title: strin
           <Button
             variant="primary"
             icon="mail-plus"
-            busy={create.loading()}
+            mutation={create}
+            failed={false}
             disabled={contextQuery.loading() || !context() || !mailboxId() || !senderIdentityId()}
-            onClick={createInvitation}
+            action={createInvitation}
           >
             {t.continueInMail}
           </Button>
@@ -314,7 +323,7 @@ export const openEventInvitation = async (
   if (!context.mailboxes.length || (method === "cancel" && !context.canCancel))
     throw new Error(spaceCommandMessages.resolve([locale]).t.invitationUnavailable);
   await openDialog<void>(locale, (close) => (
-    <InvitationDialog spaceId={spaceId} itemId={itemId} title={title} method={method} close={() => close()} />
+    <InvitationDialog spaceId={spaceId} itemId={itemId} title={title} method={method} initial={context} close={() => close()} />
   ));
 };
 
@@ -322,12 +331,15 @@ export const openEventInvitation = async (
 const ATTENDEES_SHOWN = 5;
 
 /** Invitations of an event in its detail: prepare one, or a cancellation once it was sent, as a Mail draft. */
-export default function EventInvitations(props: { spaceId: string; itemId: string; title: string }) {
+export default function EventInvitations(props: { spaceId: string; itemId: string; title: string; initial?: InvitationContext | null }) {
   const locale = useLocale();
   const t = useSpaceMessages();
   const toast = useToast();
+  const [retryRound, setRetryRound] = createSignal(0);
   const contextQuery = query.create<string, InvitationContext>({
     source: () => `${props.spaceId}:${props.itemId}`,
+    initial: props.initial ? { source: `${props.spaceId}:${props.itemId}`, data: props.initial } : undefined,
+    enabled: () => props.initial !== null || retryRound() > 0,
     load: async (_source, { abortSignal }) => loadContext(props.spaceId, props.itemId, abortSignal, locale()),
   });
   const context = contextQuery.data;
@@ -393,8 +405,17 @@ export default function EventInvitations(props: { spaceId: string; itemId: strin
           </Show>
         </span>
       </h3>
-      <Show when={contextQuery.error()}>
-        {(error) => <Failed text={`${t.invitationStatusUnavailable}: ${error().message}`} onRetry={() => void contextQuery.refresh()} />}
+      <Show when={contextQuery.loading()}>
+        <Loading rows={1} lines={2} />
+      </Show>
+      <Show when={!context() && !contextQuery.loading() && (contextQuery.error() || (props.initial === null && retryRound() === 0))}>
+        <Failed
+          text={contextQuery.error() ? `${t.invitationStatusUnavailable}: ${contextQuery.error()!.message}` : t.invitationStatusUnavailable}
+          onRetry={() => {
+            setRetryRound((round) => round + 1);
+            void contextQuery.refresh();
+          }}
+        />
       </Show>
       <Show when={context()}>
         {(value) => (

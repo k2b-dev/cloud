@@ -376,9 +376,15 @@
   .minimal-layout-footer[data-ui="v2"][data-reception] [data-footer-preferences] .k2-btn {
     height: 28px;
     padding: 0 8px;
+    gap: 6px;
+    border: 0;
     font: var(--k2-t-meta);
     font-weight: 500;
     color: var(--k2-subtle);
+  }
+
+  .minimal-layout-footer[data-ui="v2"][data-reception] [data-footer-preferences] .k2-icon {
+    font-size: 14px;
   }
 }
 
@@ -435,6 +441,10 @@
 }
 
 @media (any-pointer: coarse) {
+  .minimal-layout-footer[data-ui="v2"][data-reception] [data-footer-preferences] .k2-btn {
+    min-height: 44px;
+  }
+
   .minimal-layout-footer[data-ui="v2"] nav a {
     min-height: 44px;
   }

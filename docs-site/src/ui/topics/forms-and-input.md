@@ -8,6 +8,8 @@ Fields people fill in and send. Every control has a name; a `Field` holds its qu
 
 Long `Field` and `Setting` labels wrap to at most two lines, including a name without spaces. Longer names end in an ellipsis; the complete label still names the control. String labels supply their own title hint; for inline JSX, pass the plain text as `labelText`. Short labels keep their single 20 px line. In a form bar, `Text` beside a mark in `Inline` ends in an ellipsis on one line; pass the complete name as its `title`.
 
+Put `Field` and `Field.Row` directly in a `Section` when a detail form has a topic heading. Use `Band` for fields without a section title; the fields keep their labels, hints and errors in either container.
+
 ## A form on its own page
 
 A new source with required fields, a range limit, an option and a switch. The server answered the last save with an error at the address and at the interval, and someone else changed the source meanwhile: the conflict is a `Notice` with a way out, and "Speichern" stays dimmed until it is solved. Switch the state: a fresh form, errors at their fields, and the save under way.
@@ -96,7 +98,9 @@ Compact buttons keep their 28 px size. Text-entry fields in bars and filter edit
 
 A text field of one line or several (`multiline`), a number, an address or a search. A field of several lines shows `rows` lines at least (3 by default) and grows with its words up to ten lines, then it scrolls. `autofocus` gives the focus to the one field a page is for, such as the code on a page of its own: the server's markup carries it, and a field rendered anew in the browser takes the focus itself without scrolling, unless the person already put it elsewhere. Never in a dialog or beside other content.
 
-Use `align="end"` for an amount with tabular figures at the end of the field, and `end="€"` for a quiet unit beside it; ordinary inputs keep their usual alignment.
+Use `align="end"` for an amount with tabular figures at the end of the field, and `end="€"` for a quiet unit beside it; a unit or symbol at the end keeps the field's own room there, a button reaches into it; ordinary inputs keep their usual alignment.
+
+Fields and choices in a `<fieldset disabled>` look disabled like fields that are `disabled` themselves. Use it while a whole form is locked, not for a short save: there `busy` on the button is enough.
 
 <Props of="Input" />
 

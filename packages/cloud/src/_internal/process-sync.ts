@@ -208,7 +208,8 @@ export const startProcessSync = async ({ application }: { application: string })
             readerController.abort();
             await Promise.all([...readerStops].map((stop) => stop()));
             readerStops.clear();
-            await active.drain();
+            const result = await active.drain();
+            if (result.timedOut) logger("sync").error("Sync drain exceeded its shutdown budget", { application, ...result });
           } finally {
             try {
               await flushSyncTraceEvents({ stopping: true });

@@ -51,10 +51,31 @@ A mockup ports mechanically when it already speaks the library's language.
   figures; units stay the same size, only quiet. Reserve `--k2-font-mono`
   for sign-by-sign reading/copying in a `Facts` value. Centre icons on the
   text. Table names get free width first, then lose a secondary column,
-  then wrap at word boundaries to at most two lines (look rule 4);
-  never cut mid-word. Mark rows `data-v2="Row"`; `shoot.mjs` warns on baseline drift
+  then wrap between words: two lines are the aim, a longer name wraps and
+  is never cut (look rule 4). Mark rows `data-v2="Row"`; `shoot.mjs` warns on baseline drift
   over 0.5 px per physical line or more than two type styles (family, size, weight)
   across the row.
+- **Row and head marks.** These dotted roles are mockup marks, not component
+  exports. Titles (`data-v2="Row.Title"`) wrap between words and are never
+  cut; two lines are the aim. Mark a multi-line row's amount
+  `"Row.Amount"` and its action `"Row.Action"`: they keep separate columns,
+  beside each other on desktop and phone. Mark the complete record name
+  `"RecordHead.Name"`; it wraps without clipping at every width.
+  `shoot.mjs` warns on a title's locale-segmented word split across lines
+  although it fits on one, a clipped record name, or stacked/overlapping amount and
+  action boxes. Text split across nested inline elements and language-specific
+  sensible breaks need visual review; these marks cannot prove those.
+  Cross-row column alignment stays a visual check: rows can belong to
+  unrelated grids, so comparing every marked amount's x-coordinate is unsafe.
+  Mark drawer/collapsed navigation `"Nav drawer"` and its head-row create
+  action `"Nav.Primary"` inside `"Bar head"`: at 768–1279 px the check
+  requires that action visibly inside the head. Mark a standalone frame
+  `"Workspace standalone"`, its head menu `"Nav.Toggle"`, and its sheet
+  `"Sheet navigation"` (closed is fine); below 768 px it warns when either
+  is missing. In a detail keep the menu beside the back control. The sheet's
+  actual opening, focus and return need an interaction check, not a presence
+  warning. All are non-fatal `console.warn` checks; missing marks hide gaps.
+  See look rules 4, 5 and 11 for the current primitive limits (#5059 35–39).
 - **The structure it will have.** One root per screen with a short scope
   class (`.ao`), short class names for its blocks. Draw the frame at the
   sizes of `Workspace`, `Nav`, `Pane` and the head `Bar`. Mark every block
@@ -64,15 +85,15 @@ A mockup ports mechanically when it already speaks the library's language.
   heads `data-v2="ListGroup"`, its rows `data-v2="Row"`, which the rhythm
   check of `shoot.mjs` reads): the port swaps
   exactly those and keeps the rest as markup.
-- **Text-edge rhythm.** Marked heads keep a fixed 43 px box (the normal
+- **Text-edge rhythm.** Marked list group heads keep a fixed 43 px box (the normal
   one-line `ListGroup` size), with only quiet text-link actions, no button
   or hint inside. `shoot.mjs` measures visible first/last text lines:
   before a head ≥ 1.5 × the median gap between adjacent rows in a group,
   after it ≤ 0.75 ×; heads in one list differ by at most 1 px. The same
   rule covers padded rows and centred 44 px table rows (look rule 6).
-  Detail sub-heads use 16/4 spacing; hero padding is 16/12. Section heads
-  use the actual main/context primitive values, with their differences
-  from the requested uniform 13/600, 52 px head named in look rule 9.
+  Detail sub-heads use 16/4 spacing; the hero has its
+  primitive's padding (`Band` 12/12, `Figures` 16/16), section heads the
+  main/context primitive values (look rule 9).
 - **Marks for large-app checks.** Mark the frame `data-v2="Workspace"`,
   content columns `data-v2="Pane"` (also `"Pane detail"`), and the phone
   head `data-v2="Bar head"`. Menu, short location and `data-v2="Tabs"`
@@ -86,10 +107,36 @@ A mockup ports mechanically when it already speaks the library's language.
   one nav, including hidden entries and ignoring counts and icons.
   Mark an amount chip `data-v2="Chip amount=in"` or `"Chip amount=out"`:
   inside a `tr` or `data-v2="Row"` in a `table` / `data-v2="Table"` it
-  warns; table amounts are plain tabular numbers. At phone widths it warns
+  warns; table amounts default to plain tabular numbers. An app with an
+  approved money-direction language may use amount chips in the row's
+  type and weight, never larger. Silence this warning only for that exception with
+  `data-v2="Chip amount=out direction-language"` (also `in`) on the chip,
+  or `data-v2="Table direction-language"` on its enclosing table. The
+  mockup sets `--k2-amount-in` / `--k2-amount-out` and draws out as a mark;
+  a port sets the same tokens and uses `Chip amount variant="mark"`. The
+  opt-in records approval; it does not grant
+  it or check the colours, size or weight. At phone widths it warns
   on stacked head `Bar`s or two full-width 44 px rows before the content
   panes. These are `console.warn` diagnostics, like rhythm and row type;
   they do not stop screenshots. Missing marks can hide a finding.
+- **Content link marks.** References are quiet underlined value links;
+  overview numbers have a quiet “›” only to a target elsewhere. No link
+  inside a linked row, and each thing linked once per screen (see
+  [content links](look.md#content-links)). Mark rows `data-v2="Row"` and
+  their whole-row opener `data-v2="Row.Link"` (also for a stretched link
+  drawn with CSS). An `a` ancestor, `k2-row-open`, a link covering the row
+  or a generated absolute inset-zero link surface also identifies it;
+  `data-v2="Row href=/records/42"` explicitly names a linked row.
+  A navigation button inside it carries `data-v2="Button href=/people/7"`
+  or `data-href="/people/7"`; a plain button for an in-place deed stays
+  unmarked. Mark overview number links `data-v2="Figure.Link"` or put
+  them inside `data-v2="Figures"`. `shoot.mjs` warns on extra `a[href]`,
+  `[role="link"]` or marked navigation buttons in linked rows, and on a
+  marked overview link containing “›” (or any link ending in “›”) whose
+  fragment resolves to an existing page ID. Hidden links are ignored;
+  missing marks or opaque script navigation can hide findings. These
+  non-fatal `console.warn` checks do not infer missing targets or repeated
+  destinations; review those in the screen itself.
 - **Thread and overlay marks.** Mark the history's scroll container
   `data-v2="Thread"` and its chronological entries `"Thread.Entry"`
   (oldest first, newest last). If the scroller is nested, mark it
@@ -106,16 +153,64 @@ A mockup ports mechanically when it already speaks the library's language.
   composer is present, including
   on the phone: intersecting boxes warn even if a backdrop covers the FAB.
   Both checks use non-fatal `console.warn`, like the other layout checks.
-- **Loading marks and space.** In a loading hash (`#loading`,
-  `#loading-detail`) the `Pane` data area contains blank placeholders only:
-  no visible real text, buttons, pagination or `ListGroup`s. App/nav chrome
-  stays outside it; the loading announcement is screen-reader-only.
+- **SSR first, later loads only.** The server fills every initial table,
+  list and record: no client-side first load and no loading state on first
+  paint. A mockup never draws a first-paint loading screen. Its loading
+  scenes represent later loads: filter/source/page change, explicit reload,
+  opening a detail inside an island, or retry. Quiet refetches after a save,
+  a timer or a live invalidation keep content visible, with no placeholders.
+  Use `#refetch` for a quiet scene; reserve `#loading` for replacement scenes.
+  Load-more keeps existing rows and appends placeholders after them; an
+  empty result stays empty while loading again, with no guessed rows.
+  Set `data-v2-load="later"` on the loading scene's body or data region
+  (`#loading`, `#loading-detail`).
+  Each replacement of a nonempty result shows placeholders in its exact shape:
+  same rows, heights, columns, lead slots and reserved bands; nothing moves
+  on arrival. In a replacement loading hash the `Pane` data area contains
+  blank placeholders only: no visible real text, buttons, pagination or
+  `ListGroup`s. App/nav chrome stays outside the data placeholders; marked
+  `Nav.Toggle` / `Nav.Primary` controls stay reachable in the head while data
+  loads (the loading-content check excludes those controls, not other
+  buttons). The loading announcement is screen-reader-only.
   `shoot.mjs` warns on that real content. Reserve the bands that arrive
   later and mark what follows with a unique `data-v2-anchor="rows"`
   (the starter also has `"detail-body"`). In one run include `default,loading`
-  and `detail,loading-detail`: matching visible layouts compare anchor tops
-  relative to their pane at each width/theme and warn above 1 px of drift.
-  This measures marked anchor shifts, not every possible layout shift.
+  and `detail,loading-detail` (either order): matching layouts compare at
+  each width/theme, with coordinates relative to the owning `Pane`.
+  `shoot.mjs` also compares these geometry marks in DOM order per pane:
+  `data-v2="Row"` for every data/placeholder row (count and each height),
+  `"Table.Column"` on each header cell (x and width), `"Mark"`, `"Avatar"`
+  or `"Loading.Lead"` on each lead slot (count, x, width and height), and
+  `"Band"`, `"Section"`, `"ListGroup"` or `"RecordHead"` on reserved
+  bands/sections (count, y and height). `Table.Column` and `Loading.Lead`
+  are mockup roles, not component exports. Mark both loaded and placeholder
+  counterparts; keep pane order stable. Responsive `display:none` boxes
+  are skipped; held `visibility:hidden` boxes still reserve measurable
+  space. The starter marks its held geometry beneath blank shapes.
+  Differences above 1 px or missing counterparts produce non-fatal
+  `console.warn` diagnostics with the first differences, like the existing
+  anchor check. Include both states in one run; missing marks can hide drift.
+  Use `Loading` (with the rows' slots), `Table loading={{ rows, lines }}`, `Facts loading`
+  and `Cells.Cell loading` where their shape fits. Query `initial` seeds SSR;
+  `refreshing()` retains data but does not distinguish quiet refetch from
+  replacement. The screen owns that decision. `loadingMore()` means append
+  placeholders after `pages()`. An empty first page belongs in `initial.pages`
+  (not zero pages). Query snapshots retain values for replacement geometry;
+  table lead shapes, whole-pane blanking and unknown result sizes are gaps
+  to name, not invented props. See
+  [loading limits](look.md#loading-without-real-content).
+- **Load-more and empty-reload proof.** For `default,loading-more` (or
+  `detail,loading-more-detail`, either order), mark the result region with a
+  unique `data-v2-anchor` in both scenes and `data-v2-load="more"` while
+  appending. Mark every retained `data-v2="Row"` with a stable unique
+  `data-v2-row-key`, and every appended `Row` with `data-v2-placeholder`.
+  `shoot.mjs` compares retained keys/order, visibility and x/y/width/height
+  within 1 px, and warns if placeholders precede or overlap retained rows.
+  For an empty result loading again, put `data-v2-result="empty"` and
+  `data-v2-load="later"` on its data region; the empty message stays visible.
+  Any measurable `Row` with `data-v2-placeholder`, or a `Loading` block in
+  that region, warns. These marks describe mockup scenes, not component APIs.
+  Missing marks or an omitted comparison scene can hide findings.
 - **Behaviour is not designed anew.** Menus, dialogs, popovers, form
   fields, pickers, toasts, focus rings and long lists are drawn in their v2
   look (take it from a recipe or the UI pages in Fibel) and marked.
@@ -160,17 +255,19 @@ Start from the kit beside the skill, not from an empty file:
   when Plex or the symbols did not load. It needs Playwright, pinned so every
   agent sees the same rendering:
   `npm i -D playwright@1.65.1 && npx playwright install chromium`. A state for one width only takes `--widths`:
-  `--states 06-detail=detail --widths 390`.
+  `--states 06-detail=detail --widths 390`. Chromium stays the default;
+  test infrastructure can select `--browser chromium|webkit` and use
+  `--endpoint <ws-url>` to connect to a running Playwright server. The script
+  serves the mockup's directory read-only over loopback HTTP for the run, so
+  a browser in a container with host networking can load its files too.
 
 **Let the data make room.** The starter measures the table's full names
 after `document.fonts.ready` and on resize. If they would be cut with
 the code column in place, it hides that lesser column whole; it restores
 the column when the names fit again. Measure before fitting names and
-before taking screenshots. Table names wrap to at most two lines, then
-shorten at a word boundary with "…"; their full name stays in the title
-of the static mockup and in the detail of a port. Table names wrap only at word boundaries;
-an unbreakable name that cannot fit is a layout gap, with the full name
-available in the detail. A single over-long word in a list wraps. In a port,
+before taking screenshots. Table names and list titles wrap between words
+and are never cut: two lines are the aim, a longer name wraps on. Only a
+word wider than the whole line wraps inside. In a port,
 mark the lesser `Table` column `drop` for its phone behaviour; when data
 needs the room at other widths, the owning screen chooses which columns
 to pass. `drop` itself is a phone rule, not a content measurement.

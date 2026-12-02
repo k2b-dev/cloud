@@ -114,7 +114,7 @@ function SourceDetail(props: { source: Source }) {
             { label: "Art", value: open.kind },
             {
               label: "Zustand",
-              // a state is a dot and its word; OK asks for nothing and stays grey
+              // a state on its own is a dot and its word; OK asks for nothing and stays grey (a chip with a ground keeps its green)
               value: (
                 <Chip status={open.state === "ok" ? "neutral" : open.state} quiet>
                   {stateLabel[open.state]}
@@ -125,7 +125,12 @@ function SourceDetail(props: { source: Source }) {
           ]}
         />
       </Section>
-      <Section icon="list" title="Letzte Ereignisse" count={2} more={{ label: "Alle Ereignisse", forward: true }}>
+      <Section
+        icon="list"
+        title="Letzte Ereignisse"
+        count={2}
+        more={{ label: "Alle Ereignisse", href: `/sources/${open.id}/events`, forward: true }}
+      >
         <Row icon="alert-circle" lines={["Zeitüberschreitung", "nach 30 s"]} time="gestern" />
         <Row icon="check" lines={["38 Ereignisse angenommen"]} time="Mo." />
       </Section>

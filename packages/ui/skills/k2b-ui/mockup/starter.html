@@ -4,18 +4,23 @@
   plex.css and tabler.css, no component).
   Copy this file, keep its frame and its numbers, replace the content with your screen.
   - Pin the @k2b/ui version your app uses in the three <link>s (or point them at node_modules/@k2b/ui/dist/).
+  - SSR fills the initial table/list/record; no first-paint loading screen. #loading and #loading-detail represent
+    an explicit later reload, marked data-v2-load="later"; quiet refetches keep content visible instead.
   - States: open the file with #empty, #loading, #failed, #worst or #detail (the open detail on the phone);
     combine them as #worst-detail: data-state="worst detail", selectors match each token with ~=.
     `shoot.mjs` loads each state fresh and takes every width. Each state is one fixture in the script at the end,
     and every number on the screen is derived from it. #worst holds huge counts, a missing field, an address
     without a place to break, a very long title and a long page.
+    #menu opens the standalone navigation sheet, also combined as #worst-menu.
   - Numbers follow references/look.md. Values without a v2 token stay numbers and are listed here: detail facts
     label 116 px, context column 400 px from 1680 px, object sign 40 px with radius 6 px.
     ListGroup's normal one-line box is 43 px (16 + 20 + 6 + 1); fixed here with the text moved down for
-    text-edge rhythm. The primitive has no fixed-height/action prop and its first head is 38 px: port gap.
-    Hero 16/12 and detail sub-head 16/4 are mockup rules; Band is 12/12, Figures 16/16 in the primitives.
-    Section heads follow the primitives: main 14/600, 52 px minimum; context 13/600, 28 px minimum,
-    rather than the requested uniform 13/600, 52 px. NavItem hint needs the release after #5059.
+    text-edge rhythm. The primitive has no fixed-height prop (its `action` is a quiet text action) and its first head is 38 px: port gap.
+    The hero is a Band (12/12); the detail sub-head 16/4 is a mockup rule.
+    Section heads follow the primitives: main 14/600, 52 px minimum; context 13/600, 28 px minimum.
+    NavItem hint needs the release after #5059.
+    Navigation sheet: the v2 overlay's 48 px top clearance and 44 px touch entries; native dialog keeps it flat
+    and owns focus/escape in this mockup. Standalone Workspace phone navigation is a port gap (#5059 item 39).
   - A newer token is read with its value as fallback, so the file also works with an older published package.
   - Blocks that become a @k2b/ui primitive in the port carry data-v2="<Part>"; the rest is ported as markup.
 -->
@@ -55,6 +60,10 @@
     :where(h1, h2, h3, p, dl, dd, ul) { margin: 0; padding: 0; }
     ul, ol { list-style: none; margin: 0; padding: 0; }
     a { color: inherit; text-decoration: none; }
+    /* Text href: quiet ink and an underline; these references keep their original type and room. */
+    a[data-v2="Text href"] { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--app) 60%, var(--k2-surface)); text-underline-offset: 3px; }
+    .row { position: relative; }
+    .row [data-v2="Row.Link"]::after { content: ""; position: absolute; inset: 0; }
     .ti { font-size: 16px; line-height: 1; }
 
     /* ── frame: sidebar, list, detail (Workspace, Nav, Pane) ── */
@@ -67,9 +76,10 @@
     .nav a b { margin-left: auto; font-weight: 400; color: var(--k2-subtle); font-variant-numeric: tabular-nums; }
     .nav a[aria-current] { background: var(--k2-app-tint); color: var(--k2-app-text); font-weight: 500; }
     .nav a[aria-current] b { color: var(--k2-app-text); }
-    .nav a:has(.nav-hint) { height: 48px; }
+    .nav a:has(.nav-hint) { height: auto; min-height: 48px; padding-block: 4px; }
+    .nav a:has(.nav-hint) b { flex: none; }
     .nav-copy { min-width: 0; }
-    .nav-hint { display: block; font: var(--k2-t-meta); color: var(--k2-subtle); white-space: nowrap; }
+    .nav-hint { display: block; font: var(--k2-t-meta); color: var(--k2-subtle); }
 
     /* a thing's sign: colour of its kind at 13 %, its symbol in 88 % ink */
     .mk { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 6px;
@@ -78,7 +88,7 @@
 
     /* ── list pane: the statement that answers the screen's question, then rows ── */
     .list { border-right: 1px solid var(--k2-line); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-    .sum { display: flex; align-items: center; gap: 14px; padding: 16px var(--k2-edge) 12px; }
+    .sum { display: flex; align-items: center; gap: 14px; padding: 12px var(--k2-edge); }
     .hero { font: var(--figure); color: var(--k2-app-text); font-variant-numeric: tabular-nums; letter-spacing: -0.015em; }
     .sum b { display: block; font: var(--k2-t-body); font-weight: 600; }
     .spark { margin-left: auto; display: grid; justify-items: end; gap: 2px; }
@@ -101,7 +111,7 @@
     .addr { overflow-wrap: anywhere; }
     .sum small { font: var(--k2-t-meta); color: var(--k2-subtle); }
     /* the list's head is one block (statement, exceptions, toolbar): no line inside it, one clear line under it */
-    .tools { display: flex; align-items: center; gap: 8px; height: var(--k2-h-bar, 40px); padding: 0 var(--k2-edge); border-bottom: 1px solid var(--k2-line); font: var(--k2-t-meta); color: var(--k2-subtle); }
+    .tools { flex: none; display: flex; align-items: center; gap: 8px; height: var(--k2-h-bar, 40px); padding: 0 var(--k2-edge); border-bottom: 1px solid var(--k2-line); font: var(--k2-t-meta); color: var(--k2-subtle); }
     .tools .end { margin-left: auto; color: var(--k2-text-2); }
     .rows { overflow: auto; }
     /* a row: its sign, then two lines that each keep their own end, so line 2 never squeezes the name */
@@ -121,7 +131,8 @@
     .ghead + .row { border-top: 0; }
     .row .mk { grid-row: span 2; align-self: start; margin-top: 1px; }
     /* Two type roles, one per line; quiet OR problem colour is its one accent. Tabular figures add no style. */
-    .row .t, .row .m { white-space: nowrap; overflow: hidden; }
+    .row .t { white-space: normal; overflow-wrap: normal; word-break: normal; }
+    .row .m { white-space: nowrap; overflow: hidden; }
     .row .m, .row .when { color: var(--k2-subtle); }
     .row .when { flex: none; font: var(--k2-t-meta); font-variant-numeric: tabular-nums; }
     .row .st { flex: none; font: inherit; }
@@ -129,8 +140,9 @@
     .row[aria-current] { background: var(--k2-app-tint); }
 
     /* a state: a dot and its word; colour only where it asks for something */
-    .st { display: inline-flex; align-items: center; gap: 7px; font: var(--k2-t-meta); white-space: nowrap; }
-    .st::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--k2-n400); }
+    /* Keep the decorative dot out of flex baseline calculation: the text supplies the baseline in every engine. */
+    .st { position: relative; display: inline-flex; align-items: center; padding-inline-start: 14px; font: var(--k2-t-meta); white-space: nowrap; }
+    .st::before { content: ""; position: absolute; inset-inline-start: 0; top: 50%; transform: translateY(-50%); width: 7px; height: 7px; border-radius: 50%; background: var(--k2-n400); }
     .st.warn { color: var(--k2-warn-ink); font-weight: 500; } .st.warn::before { background: var(--k2-warn-dot); }
     .st.bad { color: var(--k2-bad); font-weight: 500; } .st.bad::before { background: var(--k2-bad-dot); }
     .row .st:is(.bad, .warn) { font-weight: 400; }
@@ -212,9 +224,14 @@
       .step-label { margin-top: 0; }
     }
 
-    /* One phone head: menu, short location, views and search share --k2-h-tabs (44 px), never a second bar.
-       Port: Bar start={Inline(location, Tabs)}, end={search}; the host owns the phone menu.
-       k2b-ui gap: Workspace head Bar is 56 px, not 44; its drawer trigger is tablet-only. */
+    /* Standalone phone menu + sheet, and the tablet head create action, are Workspace port gaps (#5059 38–39).
+       One phone head: menu, short location, views and search share --k2-h-tabs (44 px), never a second bar. */
+    .head-create { display: none; flex: none; }
+    .nav-sheet { position: fixed; inset: auto 0 0; width: 100%; max-width: none; max-height: calc(100dvh - 48px); margin: 0; padding: 12px 8px calc(12px + env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--k2-line); border-radius: var(--k2-r-overlay) var(--k2-r-overlay) 0 0; background: var(--k2-surface); color: var(--k2-text); }
+    .nav-sheet .nav a { min-height: 44px; height: auto; padding-block: 6px; }
+    .nav-sheet::backdrop { background: rgb(0 0 0 / 0.3); }
+    .nav-sheet > .ibtn { float: right; }
+    body:has(.nav-sheet[open]) .fab { display: none !important; }
     .phonebar { display: none; align-items: center; gap: 4px; height: var(--k2-h-tabs, 44px); padding: 0 8px; border-bottom: 1px solid var(--k2-line); font: var(--k2-t-body); font-weight: 600; min-width: 0; }
     .phonebar > .ibtn, .phonebar .location { flex: none; }
     .phonebar .location { font: var(--k2-t-row); }
@@ -232,7 +249,7 @@
     .state { display: none; padding: 56px var(--k2-edge) 64px; text-align: center; color: var(--k2-text-2); }
     .state .ti { font-size: 24px; color: var(--k2-n400); }
     .state p { margin-top: 8px; }
-    /* A whole-pane loading skeleton holds the real layout, hidden and inert, under blank measured shapes. */
+    /* A later explicit reload holds the real layout, hidden and inert, under blank measured shapes. Never first paint. */
     .list, .detail { position: relative; }
     [data-loading-held] { visibility: hidden !important; }
     .loading-shape { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
@@ -249,16 +266,18 @@
     .next li:first-child { border-top: 0; }
     .next time { font-variant-numeric: tabular-nums; color: var(--k2-text-2); }
     .next b { min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; }
-    [data-one-word] { white-space: normal !important; overflow-wrap: anywhere; }
+    /* the fitting's answer to a word wider than its line wins over the row's and the table's own wrapping */
+    [data-one-word], [data-one-word] a { white-space: normal !important; overflow-wrap: anywhere !important; }
     .next li > span:last-child { font: var(--k2-t-meta); color: var(--k2-subtle); }
     /* Empty/failed data changes the frame's contents; loading keeps default geometry under blank placeholders. */
     body:is([data-state~="empty"], [data-state~="failed"]) .exc { display: none; }
     body[data-state~="failed"] .spark { visibility: hidden; }
     body[data-state~="loading"] .nav b { visibility: hidden; }
+    body[data-state~="loading"] .tools :is(#count, .end) { visibility: hidden; }
 
     /* ── widths: 1024 drops the sidebar to a drawer, 390 shows one pane at a time ── */
     /* the sidebar becomes a drawer: its trigger stands at the start of the list's first row */
-    @media (max-width: 1279px) { .app { grid-template-columns: 360px minmax(0, 1fr); } .side { display: none; } .drawer { display: inline-grid; } }
+    @media (max-width: 1279px) { .app { grid-template-columns: 360px minmax(0, 1fr); } .side { display: none; } .drawer, .head-create { display: inline-grid; } }
     @media (max-width: 767px) {
       .row { min-height: 56px; }
       .sum { flex-wrap: wrap; }
@@ -266,6 +285,7 @@
       .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
       .phonebar { display: flex; }
       .drawer { display: none; }
+      .head-create { display: none; }
       .detail { display: none; }
       body[data-state~="detail"] .list { display: none; }
       body[data-state~="detail"] .detail { display: flex; }
@@ -299,10 +319,11 @@
   </style>
 </head>
 <body class="k2-ui">
-  <div class="app" data-v2="Workspace">
-    <div class="phonebar" data-v2="Bar head"><button class="ibtn list-only" aria-label="Menü"><i class="ti ti-menu-2"></i></button><button class="ibtn detail-only" aria-label="Zurück zu Offen"><i class="ti ti-arrow-left"></i></button><span class="location list-only">Anfragen</span><nav class="views list-only" aria-label="Ansichten" data-v2="Tabs"><a href="#" aria-current="page">Offen</a><a href="#empty">Erledigt</a></nav><span class="detail-only">Offen</span><span class="end"><button class="ibtn list-only" aria-label="Suchen"><i class="ti ti-search"></i></button><button class="ibtn detail-only" aria-label="Weitere Aktionen"><i class="ti ti-dots"></i></button></span></div>
+  <div class="app" data-v2="Workspace standalone">
+    <div class="phonebar" data-v2="Bar head"><button class="ibtn" aria-label="Menü" aria-controls="nav-sheet" aria-haspopup="dialog" data-v2="Nav.Toggle"><i class="ti ti-menu-2"></i></button><button class="ibtn detail-only" aria-label="Zurück zu Offen"><i class="ti ti-arrow-left"></i></button><span class="location list-only">Anfragen</span><nav class="views list-only" aria-label="Ansichten" data-v2="Tabs"><a href="#" aria-current="page">Offen</a><a href="#empty">Erledigt</a></nav><span class="detail-only">Offen</span><span class="end"><button class="ibtn list-only" aria-label="Suchen"><i class="ti ti-search"></i></button><button class="ibtn detail-only" aria-label="Weitere Aktionen"><i class="ti ti-dots"></i></button></span></div>
+    <dialog class="nav-sheet" id="nav-sheet" aria-label="Navigation" data-v2="Sheet navigation"><button class="ibtn" aria-label="Navigation schließen" autofocus><i class="ti ti-x"></i></button><nav aria-label="Anfragen" data-v2="Nav"></nav></dialog>
     <!-- Nav: the app's name with its two primaries beside it (search, create); places with their counts -->
-    <nav class="side" aria-label="Anfragen" data-v2="Nav">
+    <nav class="side" aria-label="Anfragen" data-v2="Nav drawer">
       <div class="brand"><span class="mk"><i class="ti ti-inbox"></i></span>Anfragen<span class="acts"><button class="ibtn" aria-label="Anfragen durchsuchen" data-v2="Button"><i class="ti ti-search"></i></button><button class="ibtn" aria-label="Neue Anfrage" data-v2="Button primary"><i class="ti ti-plus"></i></button></span></div>
       <div class="nav" id="places"></div>
       <div class="nav-label">Teams</div>
@@ -310,13 +331,14 @@
     </nav>
 
     <section class="list" aria-label="Offene Anfragen" data-v2="Pane">
-      <div class="sum">
+      <div class="sum" data-v2="Band">
+        <!-- Its rows stand below: this overview number stays plain, without a same-page chevron. -->
         <span class="hero" id="hero"></span>
         <div><b id="hero-what"></b><small id="hero-meta"></small></div>
         <span class="spark" role="img" aria-label="Neue Anfragen je Tag, 14 Tage"><span id="spark"></span><small>neu · 14 Tage</small></span>
       </div>
-      <div class="exc" id="exceptions"></div>
-      <div class="tools"><button class="ibtn drawer" aria-label="Seitenleiste öffnen"><i class="ti ti-layout-sidebar"></i></button><span id="count"></span><span class="end">+ Filter</span></div>
+      <div class="exc" id="exceptions" data-v2="Band"></div>
+      <div class="tools" data-v2="Bar head"><button class="ibtn drawer" aria-label="Seitenleiste öffnen" aria-controls="nav-sheet" aria-haspopup="dialog" data-v2="Nav.Toggle"><i class="ti ti-layout-sidebar"></i></button><span id="count"></span><span class="end">+ Filter</span><button class="ibtn head-create" aria-label="Neue Anfrage" data-v2="Nav.Primary"><i class="ti ti-plus"></i></button></div>
       <ul class="rows" id="rows" data-v2-anchor="rows"></ul>
       <a class="btn primary fab list-only" href="#" data-v2="Button">
         <i class="ti ti-plus"></i>Neue Anfrage</a>
@@ -328,7 +350,7 @@
       <header class="ohead" data-v2="RecordHead">
         <div class="ohead-top">
           <span class="mk big" id="open-mark"><i class="ti"></i></span>
-          <div class="ohead-name"><h1 id="open-title"></h1><p class="meta" id="open-meta"></p></div>
+          <div class="ohead-name"><h1 id="open-title" data-v2="RecordHead.Name"></h1><p class="meta" id="open-meta"></p></div>
           <span class="acts"><a class="btn primary" href="#" data-v2="Button primary floats">Antworten</a><button class="ibtn" aria-label="Weitere Aktionen" data-v2="Menu"><i class="ti ti-dots"></i></button><a class="ibtn close" href="#" data-v2="Button closes"><i class="ti ti-x" aria-hidden="true"></i><span class="sr">Anfrage schließen</span></a></span>
         </div>
         <dl class="facts">
@@ -339,8 +361,8 @@
       </header>
       <div class="dcols" data-v2-anchor="detail-body">
         <div class="dmain">
-          <section class="sec"><h2>Daten</h2><dl class="kv" data-v2="Facts"><dt>Standort</dt><dd>Lager 3, Halle Nord</dd><dt>Gerät</dt><dd class="mono">HZ-3-NORD-02</dd></dl><h3>Rückfragen</h3><dl class="kv" data-v2="Facts"><dt>Kontakt</dt><dd class="addr" id="open-contact"></dd></dl></section>
-          <section class="sec"><h2>Weg der Anfrage</h2>
+          <section class="sec" data-v2="Section"><h2>Daten</h2><dl class="kv" data-v2="Facts"><dt>Standort</dt><dd><a data-v2="Text href" href="/locations/north">Lager 3, Halle Nord</a></dd><dt>Gerät</dt><dd class="mono"><a data-v2="Text href" href="/devices/hz-3-nord-02">HZ-3-NORD-02</a></dd></dl><h3>Rückfragen</h3><dl class="kv" data-v2="Facts"><dt>Kontakt</dt><dd class="addr" id="open-contact"></dd></dl></section>
+          <section class="sec" data-v2="Section"><h2>Weg der Anfrage</h2>
             <ol class="steps" data-v2="Steps" aria-label="Weg der Anfrage">
               <li class="step" data-step="done"><span class="step-mark"><i class="ti ti-check"></i></span><span class="step-label">Eingegangen</span><span class="step-meta">Mi. 07:10</span></li>
               <li class="step" data-step="done"><span class="step-mark"><i class="ti ti-check"></i></span><span class="step-label">Zugewiesen</span><span class="step-meta">Mi. 09:30</span></li>
@@ -348,22 +370,22 @@
               <li class="step" data-step="next"><span class="step-mark"></span><span class="step-label">Beantwortet</span><span class="step-meta">noch offen</span></li>
             </ol>
           </section>
-          <section class="sec"><h2>Material</h2>
+          <section class="sec" data-v2="Section"><h2>Material</h2>
             <table class="positions" data-v2="Table" aria-label="Material">
-              <thead><tr><th>Teil</th><th>Menge</th><th class="code-column">Lagerplatz</th><th aria-label="Aktionen"></th></tr></thead>
+              <thead><tr><th data-v2="Table.Column">Teil</th><th data-v2="Table.Column">Menge</th><th class="code-column" data-v2="Table.Column">Lagerplatz</th><th aria-label="Aktionen" data-v2="Table.Column"></th></tr></thead>
               <tbody>
-                <tr data-v2="Row"><td><i class="ti ti-tool" aria-hidden="true"></i> <span class="part">Dichtung</span></td><td><span class="num">12</span> <span class="unit">Stück</span></td><td class="code code-column">B-05-1</td><td><button class="ibtn" aria-label="Aktionen für Dichtung"><i class="ti ti-dots" aria-hidden="true"></i></button></td></tr>
-                <tr data-v2="Row"><td><i class="ti ti-tool" aria-hidden="true"></i> <span class="part">Filter</span></td><td><span class="num">2</span> <span class="unit">Stück</span> <span class="st bad">1 fehlt</span></td><td class="code code-column">EP-2023</td><td><button class="ibtn" aria-label="Aktionen für Filter"><i class="ti ti-dots" aria-hidden="true"></i></button></td></tr>
+                <tr data-v2="Row"><td><i class="ti ti-tool" aria-hidden="true"></i> <a class="part" data-v2="Text href" href="/materials/seal">Dichtung</a></td><td><span class="num">12</span> <span class="unit">Stück</span></td><td class="code code-column"><a data-v2="Text href" href="/storage/b-05-1">B-05-1</a></td><td><button class="ibtn" aria-label="Aktionen für Dichtung"><i class="ti ti-dots" aria-hidden="true"></i></button></td></tr>
+                <tr data-v2="Row"><td><i class="ti ti-tool" aria-hidden="true"></i> <a class="part" data-v2="Text href" href="/materials/filter">Filter</a></td><td><span class="num">2</span> <span class="unit">Stück</span> <span class="st bad">1 fehlt</span></td><td class="code code-column"><a data-v2="Text href" href="/storage/ep-2023">EP-2023</a></td><td><button class="ibtn" aria-label="Aktionen für Filter"><i class="ti ti-dots" aria-hidden="true"></i></button></td></tr>
               </tbody>
             </table>
           </section>
         </div>
         <aside class="ctx" aria-label="Verlauf">
-          <section class="sec"><h2>Verlauf <em>3</em></h2>
+          <section class="sec" data-v2="Section"><h2>Verlauf <em>3</em></h2>
             <ol class="log">
-              <li><span class="av" style="--c:#be185d">HB</span><p><b>Henrik Brandt</b> meldet den Ausfall per Mail<br /><span class="q">„Seit Mittwoch schaltet die Anlage zwischen 02:00 und 04:30 ab, Fehlercode E-0417.“</span></p><time>Mi. 07:10</time></li>
-              <li><span class="av" style="--c:#0f766e">MS</span><p><b>Mira Solberg</b> übernimmt und bittet um das Wartungsprotokoll</p><time>Mi. 09:30</time></li>
-              <li><span class="av" style="--c:#2563eb">TK</span><p><b>Tom Keller</b> plant einen Termin vor Ort ein: <b>Mo. 08:00</b></p><time>Fr. 14:05</time></li>
+              <li><span class="av" style="--c:#be185d" data-v2="Avatar">HB</span><p><b><a data-v2="Text href" href="/people/henrik">Henrik Brandt</a></b> meldet den Ausfall per Mail<br /><span class="q">„Seit Mittwoch schaltet die Anlage zwischen 02:00 und 04:30 ab, Fehlercode E-0417.“</span></p><time>Mi. 07:10</time></li>
+              <li><span class="av" style="--c:#0f766e" data-v2="Avatar">MS</span><p><b>Mira Solberg</b> übernimmt und bittet um das Wartungsprotokoll</p><time>Mi. 09:30</time></li>
+              <li><span class="av" style="--c:#2563eb" data-v2="Avatar">TK</span><p><b><a data-v2="Text href" href="/people/tom">Tom Keller</a></b> plant einen Termin vor Ort ein: <b><a data-v2="Text href" href="/appointments/monday">Mo. 08:00</a></b></p><time>Fr. 14:05</time></li>
             </ol>
           </section>
         </aside>
@@ -372,9 +394,9 @@
       <div class="state failed-detail"><i class="ti ti-clock-pause"></i><p>Die offene Anfrage erscheint hier, sobald die Liste geladen ist.</p></div>
       <section class="sec next empty-detail" aria-label="Als Nächstes"><h2>Als Nächstes <em>morgen, Di. 02.12.</em></h2>
         <ol>
-          <li><time>08:00</time><span class="mk" style="--c:#2563eb"><i class="ti ti-tool"></i></span><b>Wartung Heizung Lager 3</b><span>Tom Keller · vor Ort</span></li>
-          <li><time>10:30</time><span class="mk" style="--c:#7c3aed"><i class="ti ti-truck"></i></span><b>Abholung Altpaletten</b><span>Bauhof Nordtal · Rampe 2</span></li>
-          <li><time>14:00</time><span class="mk" style="--c:#c2410c"><i class="ti ti-receipt"></i></span><b>Gutschrift KW 47 fällig</b><span>Oswald Verpackung</span></li>
+          <li><time>08:00</time><span class="mk" style="--c:#2563eb"><i class="ti ti-tool"></i></span><b><a data-v2="Text href" href="/appointments/maintenance">Wartung Heizung Lager 3</a></b><span><a data-v2="Text href" href="/people/tom">Tom Keller</a> · vor Ort</span></li>
+          <li><time>10:30</time><span class="mk" style="--c:#7c3aed"><i class="ti ti-truck"></i></span><b><a data-v2="Text href" href="/appointments/collection">Abholung Altpaletten</a></b><span><a data-v2="Text href" href="/customers/yard">Bauhof Nordtal</a> · Rampe 2</span></li>
+          <li><time>14:00</time><span class="mk" style="--c:#c2410c"><i class="ti ti-receipt"></i></span><b><a data-v2="Text href" href="/credits/week-47">Gutschrift KW 47 fällig</a></b><span><a data-v2="Text href" href="/customers/packaging">Oswald Verpackung</a></span></li>
         </ol>
       </section>
     </article>
@@ -424,7 +446,7 @@
       return node;
     };
     const mark = (team, big) => {
-      const m = el("span", { className: big ? "mk big" : "mk" }, el("i", { className: `ti ti-${teams[team].icon}` }));
+      const m = el("span", { className: big ? "mk big" : "mk", dataset: { v2: "Mark" } }, el("i", { className: `ti ti-${teams[team].icon}` }));
       m.style.setProperty("--c", teams[team].color);
       return m;
     };
@@ -435,6 +457,8 @@
 
     const states = (location.hash.slice(1) || "default").split("-");
     document.body.dataset.state = states.join(" ");
+    // Loading scenes are later requests after a complete server-rendered first view.
+    if (states.includes("loading")) document.body.dataset.v2Load = "later";
     // Data state and open pane are independent: #worst-detail keeps worst's data and detail's phone layout.
     // Pick the first data fixture; unknown words keep the default. Failed's null means no data, not a fallback.
     const fixture = states.find((word) => Object.hasOwn(fixtures, word)) ?? "default";
@@ -450,6 +474,15 @@
       navItem(el("i", { className: "ti ti-check" }), "Erledigt"),
     );
     for (const t of Object.keys(teams)) $("teams").append(navItem(mark(t), t, ready ? data.teams[t] : undefined));
+    // Same navigation in the standalone sheet; native dialog owns focus, Escape and focus return.
+    const sheet = $("nav-sheet");
+    for (const child of document.querySelector(".side").children) {
+      const copy = child.cloneNode(true);
+      copy.removeAttribute("id");
+      sheet.querySelector("nav").append(copy);
+    }
+    for (const toggle of document.querySelectorAll('[data-v2="Nav.Toggle"]')) toggle.addEventListener("click", () => sheet.showModal());
+    sheet.querySelector("button").addEventListener("click", () => sheet.close());
 
     // the statement: the one number that answers the screen's question, and the exceptions under it
     $("hero").textContent = !ready ? "–" : n(data.today);
@@ -476,13 +509,13 @@
       for (const [title, holds] of groups) {
         const rows = data.rows.filter(holds);
         if (!rows.length) continue;
-        $("rows").append(el("li", { className: "ghead", dataset: { v2: "ListGroup" } }, title, el("em", {}, n(rows.length)), title === "Heute antworten" ? el("a", { href: "#detail" }, "Ansehen") : null));
+        $("rows").append(el("li", { className: "ghead", dataset: { v2: "ListGroup" } }, title, el("em", {}, n(rows.length))));
         rows.forEach((x) => {
         const s = stateOf(x);
         $("rows").append(
           el("li", { className: "row", dataset: { v2: "Row" }, ...(x === data.rows[0] ? { ariaCurrent: "true" } : {}) },
             mark(x.team),
-            el("span", { className: "l" }, el("span", { className: "t" }, x.title), el("span", { className: "when" }, x.when)),
+            el("span", { className: "l" }, el("span", { dataset: { v2: "Row.Title" } }, el("a", { className: "t", href: `/requests/${data.rows.indexOf(x) + 1}`, dataset: { v2: "Row.Link" } }, x.title)), el("span", { className: "when" }, x.when)),
             el("span", { className: "l" }, el("span", { className: "m" }, `${x.customer ?? "ohne Kunde"} · ${x.team}`), el("span", { className: `st ${s.tone}` }, s.word))),
         );
         });
@@ -493,12 +526,12 @@
     if (open) {
       $("open-mark").replaceWith(mark(open.team, true));
       $("open-title").textContent = open.title;
-      $("open-meta").textContent = `A-2026-0412 · ${open.customer ?? "ohne Kunde"} · seit ${n(open.ageDays)} Tagen`;
+      $("open-meta").append("A-2026-0412 · ", open.customer ? el("a", { href: "/customers/current", dataset: { v2: "Text href" } }, open.customer) : "ohne Kunde", ` · seit ${n(open.ageDays)} Tagen`);
       const s = stateOf(open);
       $("open-state").append(el("span", { className: `st ${s.tone}` }, open.ageDays > 3 ? `seit ${n(open.ageDays)} Tagen offen` : s.word));
-      $("open-owner").textContent = open.mine ? "Mira Solberg (du)" : "niemand";
-      $("open-contract").textContent = open.contractEnds ? `endet ${open.contractEnds}` : "Wartung Gold";
-      $("open-contact").textContent = open.contact ?? "—";
+      $("open-owner").append(open.mine ? el("a", { href: "/people/mira", dataset: { v2: "Text href" } }, "Mira Solberg (du)") : "niemand");
+      $("open-contract").append(el("a", { href: "/contracts/maintenance", dataset: { v2: "Text href" } }, open.contractEnds ? `endet ${open.contractEnds}` : "Wartung Gold"));
+      $("open-contact").append(open.contact ? el("a", { href: `mailto:${open.contact}`, dataset: { v2: "Text href" } }, open.contact) : "—");
     }
     if (states.includes("worst")) {
       document.querySelector(".positions .part").textContent = "Dichtung für die Heizungsanlage im Außenlager Halle Nord, Rampe 2–4";
@@ -508,49 +541,41 @@
     const fitColumns = () => document.querySelectorAll(".positions").forEach((table) => {
       if (!table.checkVisibility()) return;
       const names = [...table.querySelectorAll(".part")];
-      for (const name of names) {
-        name.dataset.full ??= name.textContent;
-        name.textContent = name.dataset.full;
-        name.title = name.dataset.full;
-      }
-      table.removeAttribute("data-drop-code");
-      const needsRoom = names.some((name) => {
+      const overflows = (name) => {
         const range = document.createRange();
         range.selectNodeContents(name);
         const cell = name.closest("td");
         return range.getBoundingClientRect().right > cell.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(cell).paddingRight);
-      });
-      table.toggleAttribute("data-drop-code", needsRoom);
-      // Only after free width and the lesser column: at most two lines, ending at a word boundary.
-      // A longer full name remains in the title and belongs in the detail; never clamp through a word.
-      for (const name of names) {
-        const words = name.dataset.full.split(/\s+/);
-        const range = document.createRange();
-        const tooTall = () => {
-          range.selectNodeContents(name);
-          return range.getBoundingClientRect().height > 2 * Number.parseFloat(getComputedStyle(name).lineHeight);
-        };
-        while (words.length > 1 && tooTall()) {
-          words.pop();
-          name.textContent = words.join(" ") + "…";
-        }
-      }
+      };
+      for (const name of names) delete name.dataset.oneWord;
+      table.removeAttribute("data-drop-code");
+      table.toggleAttribute("data-drop-code", names.some(overflows));
+      // After free width and the lesser column the names wrap between words and are never cut (two lines are the
+      // aim); only a word wider than the whole line wraps inside.
+      for (const name of names) if (overflows(name)) name.dataset.oneWord = "";
     });
-    // Keep whole words at a narrow edge, with the full name available. A word too long for the edge wraps whole.
-    const fitNames = () => document.querySelectorAll(".row .t, .row .m, .next b").forEach((node) => {
+    // Row titles wrap between words and are never cut; only a word wider than the title's line wraps inside.
+    const fitTitles = () => document.querySelectorAll('.row [data-v2="Row.Title"]').forEach((node) => {
+      delete node.dataset.oneWord;
+      if (node.scrollWidth > node.clientWidth) node.dataset.oneWord = "";
+    });
+    // Keep secondary names at a word boundary, with their full value available.
+    const fitNames = () => document.querySelectorAll(".row .m, .next b").forEach((node) => {
       if (!node.checkVisibility()) return;
       node.dataset.full ??= node.textContent;
       const full = node.dataset.full;
-      node.textContent = full;
+      // Fit the words without replacing a reference link inside the measured box.
+      const wordsNode = node.querySelector("a") ?? node;
+      wordsNode.textContent = full;
       node.title = full;
       delete node.dataset.oneWord;
       const words = full.split(/\s+/);
       while (words.length > 1 && node.scrollWidth > node.clientWidth) {
         words.pop();
-        node.textContent = words.join(" ") + "…";
+        wordsNode.textContent = words.join(" ") + "…";
       }
       if (node.scrollWidth > node.clientWidth) {
-        node.textContent = full;
+        wordsNode.textContent = full;
         node.dataset.oneWord = "";
       }
     });
@@ -561,7 +586,8 @@
       if (!states.includes("loading")) return;
       for (const pane of document.querySelectorAll('[data-v2^="Pane"]')) {
         pane.querySelector(".loading-shape")?.remove();
-        const held = [...pane.children];
+        // Navigation and creating stay reachable while data refetches; only its count/filter words give way.
+        const held = [...pane.children].filter((child) => !child.matches(".tools"));
         for (const child of held) child.removeAttribute("data-loading-held");
         const box = pane.getBoundingClientRect();
         const skeleton = el("div", { className: "loading-shape", dataset: { v2: "Loading" }, ariaHidden: "true" });
@@ -597,9 +623,9 @@
     };
     const fit = () => {
       for (const held of document.querySelectorAll("[data-loading-held]")) held.removeAttribute("data-loading-held");
-      fitColumns(); fitNames(); loadingShape();
+      fitColumns(); fitTitles(); fitNames(); loadingShape();
     };
-    document.fonts.ready.then(fit);
+    document.fonts.ready.then(() => { fit(); if (states.includes("menu")) sheet.showModal(); });
     addEventListener("resize", fit);
     addEventListener("hashchange", () => location.reload());
   </script>

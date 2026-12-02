@@ -9,7 +9,7 @@ import { newShortId } from "../lib/short-id";
 import { migrate } from "../migrate";
 import type { MailRequestContext } from "./auth";
 import { mergeConversations } from "./conversations";
-import { retireMailRuleBroker } from "./retired-rule-broker";
+import { createMailRuleBrokerRetirement } from "./retired-rule-broker";
 import { readRetiredRuleRuns, readRetiredRunSteps } from "./retired-rule-runs";
 import { retireMailRules } from "./rule-retirement-migrate";
 
@@ -158,8 +158,9 @@ suite("Mail rule retirement", () => {
       VALUES(${mailboxId}::uuid,'system','incoming_automation.backfill.start','confirmed','incoming_automation',${automationId}::uuid,
         ${{ operationId }}::jsonb)`;
     await pump.start({ key, input: { mailboxId } });
-    await retireMailRuleBroker();
-    await retireMailRuleBroker();
+    const retire = createMailRuleBrokerRetirement();
+    expect(await retire()).toBeTrue();
+    expect(await createMailRuleBrokerRetirement()()).toBeTrue();
     expect(await schedules.get({ id })).toBeNull();
     expect(await pump.get({ key })).toMatchObject({ status: "canceled", dispatched: 0 });
   });

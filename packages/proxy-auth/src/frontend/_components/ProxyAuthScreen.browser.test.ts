@@ -201,6 +201,44 @@ describe("Proxy Auth on v2", () => {
     }
   }, 60_000);
 
+  test("a pending create accepts one press and a failed create keeps its draft", async () => {
+    const { context, tab, errors } = await open(desktop, "/admin/proxy-auth");
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const writes: unknown[] = [];
+    await context.route("**/api/proxy-auth", async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      writes.push(route.request().postDataJSON());
+      if (writes.length > 1) return route.fallback();
+      await hold;
+      return route.fulfill({ status: 503, json: {} });
+    });
+    try {
+      await tab.getByRole("button", { name: "Neuer Client" }).click();
+      const dialog = tab.getByRole("dialog");
+      await dialog.getByRole("textbox", { name: "Clientname" }).fill("Wiki");
+      await dialog.getByRole("option", { name: "Betrieb" }).click();
+      const create = dialog.getByRole("button", { name: "Erstellen" });
+      await create.click();
+      await dialog.locator("button[aria-busy=true]").waitFor();
+      await create.dispatchEvent("click");
+      expect(writes.length).toBe(1);
+      release();
+      await dialog.getByText("Client konnte nicht erstellt werden.").waitFor();
+      expect(await dialog.getByRole("textbox", { name: "Clientname" }).inputValue()).toBe("Wiki");
+      expect(await tab.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(0);
+      await create.click();
+      await tab.getByText("https://cloud.example.test/proxy-auth/verify/pa_new", { exact: true }).waitFor();
+      expect(writes).toEqual([writes[0], writes[0]]);
+      expect(errors).toEqual([]);
+    } finally {
+      release();
+      await context.close();
+    }
+  }, 30_000);
+
   test("a client opens beside the list; deleting asks first and sends only when agreed", async () => {
     const { context, tab, errors, calls } = await open(desktop, "/admin/proxy-auth");
     try {

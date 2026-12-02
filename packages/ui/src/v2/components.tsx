@@ -239,7 +239,7 @@ const NavEnd = (props: { item: NavItem; hintId?: string }) => {
       {/* one place for the dot or the running mark, so an entry without either renders as it did before */}
       <Show when={props.item.dot}>
         <Show when={status()} fallback={<NavRunning label={t().running} />}>
-          {(dot) => <Dot status={dot()} />}
+          {(dot) => <Dot status={dot() === "ok" ? "new" : dot()} />}
         </Show>
       </Show>
       <Show when={props.item.count !== undefined}>
@@ -872,6 +872,9 @@ export const Path = (props: PathProps) => {
 
 /** A key figure: words before and after, the value itself in 600 (leave it out for words alone, such as "12 offen"). */
 export type StatusFact = {
+  /** The number's target; omit for state words or a target already on this page. */
+  href?: string;
+  onNavigate?: OnNavigate;
   /** Words before the value, such as "Summe". */
   before?: string;
   /** The value itself, in 600. */
@@ -881,6 +884,9 @@ export type StatusFact = {
 };
 
 export type StatusRowProps = {
+  /** The lead's target. A lead with a status stays a state and ignores this link. */
+  href?: string;
+  onNavigate?: OnNavigate;
   /**
    * The one main statement, such as "7 unread". Where it does not fit before the filters it is cut with "…", so it
    * never runs under them; with two filters that fold to their symbols, about a word stays down to a row of 320 px.
@@ -997,7 +1003,12 @@ export const StatusRow = (props: StatusRowProps) => {
               </Show>
               {/* where the lead is cut with "…", its whole statement stays as a hint on hover */}
               <span class="k2-status-lead" title={props.lead}>
-                {props.lead}
+                <Show when={props.href !== undefined && !props.status} fallback={props.lead}>
+                  <Dynamic component={linkOr(props.href, "span")} class="k2-number-link" href={props.href} onNavigate={props.onNavigate}>
+                    <span class="k2-number-link-value">{props.lead}</span>
+                    <span aria-hidden="true">›</span>
+                  </Dynamic>
+                </Show>
               </span>
               {/* the place of the loading mark is there while the row can refresh, so the mark moves nothing */}
               <Show when={props.loading !== undefined}>
@@ -1015,11 +1026,50 @@ export const StatusRow = (props: StatusRowProps) => {
                 <span class="k2-status-facts">
                   <For each={props.facts}>
                     {(fact) => (
-                      <span class="k2-fact">
+                      <span
+                        class="k2-fact"
+                        ref={(element) => {
+                          onMount(() => {
+                            if (fact.href === undefined) return;
+                            const parent = element.parentElement!;
+                            let frame = 0;
+                            const measure = () => {
+                              frame = 0;
+                              const box = element.getBoundingClientRect();
+                              const limit = parent.getBoundingClientRect();
+                              element.inert = box.top >= limit.bottom - 1;
+                            };
+                            const later = () => {
+                              frame ||= requestAnimationFrame(measure);
+                            };
+                            const sizes = new ResizeObserver(later);
+                            sizes.observe(parent);
+                            sizes.observe(element);
+                            measure();
+                            onCleanup(() => {
+                              cancelAnimationFrame(frame);
+                              sizes.disconnect();
+                            });
+                          });
+                        }}
+                      >
                         {fact.before ?? ""}
                         {fact.before && fact.value !== undefined ? " " : ""}
                         <Show when={fact.value !== undefined}>
-                          <b>{fact.value}</b>
+                          <b>
+                            <Show when={fact.href !== undefined} fallback={fact.value}>
+                              <Dynamic
+                                component={linkOr(fact.href, "span")}
+                                class="k2-number-link"
+                                href={fact.href}
+                                onNavigate={fact.onNavigate}
+                                aria-label={[fact.before, fact.value, fact.after].filter((word) => word !== undefined).join(" ")}
+                              >
+                                <span class="k2-number-link-value">{fact.value}</span>
+                                <span aria-hidden="true">›</span>
+                              </Dynamic>
+                            </Show>
+                          </b>
                         </Show>
                         {fact.after ? ` ${fact.after}` : ""}
                       </span>
@@ -1120,37 +1170,51 @@ export type NoticeProps = NoticeBase &
 const toneIcon = { note: "note", ai: "sparkles", bad: "alert-circle", warn: "alert-triangle" } as const;
 
 /** A band with a sign, a sentence and its consequence, and at most two deeds. The tint is its edge. */
-export const Notice = (props: NoticeProps) => (
-  <div
-    class="k2-notice"
-    data-k2-part="Notice"
-    data-tone={props.tone}
-    data-title={props.title ? "" : undefined}
-    data-inset={props.inset ? "" : undefined}
-    data-bare={props.icon === false ? "" : undefined}
-    role={props.tone === "bad" ? "alert" : "note"}
-  >
-    <Show when={props.icon !== false}>
-      <Icon name={props.icon || toneIcon[props.tone]} />
-    </Show>
-    <Show when={props.title}>
-      <span class="k2-notice-title">
-        {props.title}
-        <Show when={props.meta}>
-          {" "}
-          <span class="k2-notice-meta">· {props.meta}</span>
-        </Show>
-      </span>
-    </Show>
-    <span class="k2-notice-text">{props.children}</span>
-    <Show when={props.actions?.length || props.primary}>
-      <span class="k2-notice-end">
-        <For each={props.actions}>{(action) => <ActionButton action={action} variant="text" />}</For>
-        <Show when={props.primary}>{(primary) => <ActionButton action={primary()} variant="secondary" />}</Show>
-      </span>
-    </Show>
-  </div>
-);
+export const Notice = (props: NoticeProps) => {
+  // Read the caller's getter in one owning computation; a child must not re-read cleared failure state during disposal.
+  const actions = createMemo(() => props.actions ?? []);
+  return (
+    <div
+      class="k2-notice"
+      data-k2-part="Notice"
+      data-tone={props.tone}
+      data-title={props.title ? "" : undefined}
+      data-inset={props.inset ? "" : undefined}
+      data-bare={props.icon === false ? "" : undefined}
+      role={props.tone === "bad" ? "alert" : "note"}
+    >
+      <Show when={props.icon !== false}>
+        <Icon name={props.icon || toneIcon[props.tone]} />
+      </Show>
+      <Show when={props.title}>
+        <span class="k2-notice-title">
+          {props.title}
+          <Show when={props.meta}>
+            {" "}
+            <span class="k2-notice-meta">· {props.meta}</span>
+          </Show>
+        </span>
+      </Show>
+      <span class="k2-notice-text">{props.children}</span>
+      <Show when={actions().length || props.primary}>
+        <span class="k2-notice-end">
+          {/* A deed keeps its words while busy: key those, so rebuilt action data keeps focus and a reorder cannot give it to another deed. */}
+          <For each={actions().map((action) => action.label)}>
+            {(_, index) => {
+              // A shrinking list keeps this deed's last value until For disposes it, never another read of the caller.
+              const action = createMemo<Action>(
+                (previous) => actions()[index()] ?? previous,
+                untrack(() => actions()[index()]!),
+              );
+              return <ActionButton action={action()} variant="text" />;
+            }}
+          </For>
+          <Show when={props.primary}>{(primary) => <ActionButton action={primary()} variant="secondary" />}</Show>
+        </span>
+      </Show>
+    </div>
+  );
+};
 
 // ── Digest ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -1308,11 +1372,17 @@ export type Step = {
   label: string;
   /** A quiet line under the step, such as a date or "10 von 18". */
   meta?: string;
-  /** Done (grey with a tick), the one running now (a blue ring), or still to come (empty). */
-  state: "done" | "now" | "next";
-};
+} & (
+  | { state: "done" | "now" | "next"; reason?: never }
+  | {
+      /** Late or overdue: an amber warning instead of a completion tick. */
+      state: "late";
+      /** Why it is late, in words, such as "14 days overdue". Visible and read by assistive technology. */
+      reason: string;
+    }
+);
 
-/** A way of a few steps: done ones grey with a tick, the running one a blue ring, the coming ones empty. */
+/** A way of a few steps: done grey, running blue, next empty, and late amber with its reason in words. */
 export type StepsProps = {
   /** The steps in their order. */
   items: readonly Step[];
@@ -1335,11 +1405,15 @@ export const Steps = (props: StepsProps) => (
             <Show when={step.state === "done"}>
               <Icon name="check" />
             </Show>
+            <Show when={step.state === "late"}>
+              <Icon name="exclamation-mark" />
+            </Show>
           </span>
           <span class="k2-step-label">{step.label}</span>
           <Show when={step.meta}>
             <span class="k2-t-meta">{step.meta}</span>
           </Show>
+          <Show when={step.state === "late" ? step.reason : undefined}>{(reason) => <span class="k2-t-meta">{reason()}</span>}</Show>
         </li>
       )}
     </For>
@@ -1391,16 +1465,14 @@ export type RecordHeadProps = {
    */
   tabs?: JSX.Element;
   /**
-   * On the phone a long name takes a second line before it is cut with "…", as a column's `wrap` lets its text take
-   * more lines: the head grows from 57 to 73 px, so a rename from one line to two moves the content below by 16 px.
-   * For a head whose name is the page's whole identity, such as a place's visitor page. Without it the phone head
-   * keeps one line. From 768 px the name keeps one line either way.
+   * Show the full name at every width, wrapping between words and breaking a token only when it cannot fit.
+   * The head grows with the name before hydration. Renaming to a longer name can move the content below.
    */
   wrap?: boolean;
   /**
    * A quiet line under the name, such as a run's "Job · Notizbücher · notebooks:reindex": the name and its line stand
    * in the head's 56 px, the mark or avatar before both. On the phone the line gives way to the name, as identifiers
-   * do, so it says nothing that is not also in the record. A name with a line keeps one line (`wrap` does not apply).
+   * do, so it says nothing that is not also in the record. With `wrap`, the name stays complete above the quiet line.
    */
   meta?: string;
   /**
@@ -1503,7 +1575,7 @@ const RecordLine = (props: RecordHeadProps) => (
       }
     >
       {(meta) => (
-        <div class="k2-record-name" data-meta="">
+        <div class="k2-record-name" data-meta="" data-wrap={props.wrap ? "" : undefined}>
           <h1 class="k2-record-title" data-k2-part="RecordHead">
             {props.name}
           </h1>

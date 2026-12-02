@@ -524,7 +524,7 @@ export const Chip = (props: ChipProps) => {
 };
 
 /** A small round dot of a state (internal: a row marks "unread" with it, the sidebar "new"). */
-export const Dot = (props: { status?: State | "app"; label?: string }) => (
+export const Dot = (props: { status?: State | "app" | "new"; label?: string }) => (
   <span class="k2-dot" data-status={props.status} role="img" aria-label={props.label} aria-hidden={props.label ? undefined : "true"} />
 );
 

@@ -17,6 +17,7 @@ import {
 import { createEffect, createSignal, For, Index, onCleanup, Show } from "solid-js";
 import { apiClient } from "../../../api/client";
 import type { PublicField as Field } from "../../../api/public-dto";
+import { EMAIL_PATTERN } from "../../../field-types/email-pattern";
 import { errorMessage } from "../utils/api-helpers";
 import { FormulaExpressionEditor } from "./FormulaExpressionEditor";
 import { gridsFieldMessages } from "./messages";
@@ -29,7 +30,7 @@ import { ObjectListConfigEditor } from "./ObjectListConfigEditor";
 export type FieldConfigState = Record<string, unknown>;
 
 const REGEX_PRESETS = [
-  { label: "Email", value: "^[^ @]+@[^ @]+\\.[^ @]{2,}$" },
+  { label: "Email", value: EMAIL_PATTERN },
   { label: "URL", value: "^https?://.+$" },
   { label: "Phone", value: "^\\+?[0-9 .()\\-]{5,}$" },
   { label: "Slug", value: "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$" },

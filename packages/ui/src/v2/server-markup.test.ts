@@ -13,16 +13,18 @@ import type { ButtonMutation } from "./index";
 const root = mkdtempSync(resolve(tmpdir(), "k2-v2-server-markup-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
-const { Pane, Tiles, Workspace } = await import("./layout");
+const { Cells, Pane, Tiles, Workspace } = await import("./layout");
 const { Check, Choice, Field, Input, Select } = await import("./controls");
 const { List, Row, Table, Text } = await import("./content");
-const { CodeFigure, Nav, Tabs } = await import("./components");
+const { CodeFigure, Nav, Notice, Steps, Tabs } = await import("./components");
 const { readWidthCookie, retainedWidth } = await import("./width-cookie");
-const { Button } = await import("./button");
+const { ActionButton, Button } = await import("./button");
 const { Empty } = await import("./states");
 const { Heat } = await import("./heat");
 const { Section } = await import("./structure");
 const { SectionLevel } = await import("./section-level");
+const { Figures } = await import("./figures");
+const { StatusRow } = await import("./components");
 const { Reactions } = await import("./reactions");
 const { checkReactionMessages } = await import("./reaction-messages");
 const { Demo: FieldOverflowDemo, MarkedLabel, longLabel } = await import("../../test/v2-field-overflow.demo");
@@ -33,6 +35,96 @@ test("standalone Workspace sends its sidebar room and phone trigger without a Cl
   expect(markup).toMatch(/data-k2-room="[1-9]\d*"/);
   expect(markup).toContain("k2-ws-toggle");
   expect(markup).not.toContain("data-k2-host-navigation");
+});
+
+test("busy actions send their state, original name and spinner without native disabling", () => {
+  const action = { label: "Try again", icon: "refresh", busy: true, onClick: () => undefined };
+  const markup = renderToString(() => [
+    createComponent(Notice, { tone: "bad", children: "Delivery updates could not load.", primary: action }),
+    createComponent(Notice, { tone: "bad", children: "Delivery updates could not load.", actions: [{ ...action, icon: undefined }] }),
+    createComponent(Row, { lines: ["Delivery 1042"], action }),
+    createComponent(Empty, { icon: "inbox", text: "No delivery updates loaded.", action }),
+    createComponent(ActionButton, { action, iconOnly: true }),
+  ]);
+  expect(markup.match(/aria-busy="true"/g)).toHaveLength(5);
+  expect(markup.match(/aria-disabled="true"/g)).toHaveLength(5);
+  expect(markup.match(/class="k2-btn-busy"/g)).toHaveLength(5);
+  expect(markup.match(/class="k2-btn-label">Try again/g)).toHaveLength(4);
+  expect(markup).not.toMatch(/ disabled(?:[ =>])/);
+});
+
+test("number targets arrive once with readable names before JavaScript", () => {
+  const markup = renderToString(() => [
+    createComponent(Figures, {
+      value: 0,
+      label: "Accounts",
+      href: "/accounts",
+      figures: [
+        { value: 3, label: "Documents", href: "/documents", link: { label: "Documents again", href: "/documents" } },
+        { value: "2 late", label: "Delayed", status: "warn", href: "/delayed" },
+      ],
+    }),
+    createComponent(StatusRow, {
+      lead: "7 unread",
+      href: "/unread",
+      facts: [{ before: "Today", value: 0, after: "processed", href: "/today" }],
+    }),
+    createComponent(Tiles, {
+      variant: "card",
+      items: [{ title: "Projects", icon: "folder", href: "/projects", stats: [{ label: "4 active", href: "/active" }] }],
+    }),
+  ]);
+  for (const href of ["/accounts", "/documents", "/unread", "/today", "/projects"])
+    expect(markup.match(new RegExp(`href="${href}"`, "g"))).toHaveLength(1);
+  expect(markup).toContain('aria-label="Accounts: 0"');
+  expect(markup).toContain('aria-label="Today 0 processed"');
+  expect(markup).not.toContain('href="/delayed"');
+  expect(markup).not.toContain('href="/active"');
+});
+
+test("numbers without targets retain bare values and empty targets retain their chevrons", () => {
+  const render = (href?: string) =>
+    renderToString(() => [
+      createComponent(Figures, { value: 1, label: "Accounts", href, figures: [{ value: 2, label: "Documents", href }] }),
+      createComponent(StatusRow, { lead: "3 unread", href, facts: [{ value: 4, href }] }),
+      createComponent(Tiles, { variant: "card", items: [{ title: "Inventory", icon: "table", stats: [{ label: "5 tables", href }] }] }),
+    ]).replace(/<!--.*?-->/g, "");
+  const plain = render();
+  expect(plain).not.toContain("k2-number-link");
+  expect(plain).toContain(">2</b>");
+  expect(plain).toContain(">3 unread</span>");
+  expect(plain).toContain(">4</b>");
+  expect(plain).toContain(">5 tables</span>");
+  const linked = render("");
+  expect(linked.match(/href=""/g)).toHaveLength(5);
+  expect(linked.match(/aria-hidden="true">›/g)).toHaveLength(5);
+});
+
+test("an overdue step arrives with its warning and reason before JavaScript", () => {
+  const markup = renderToString(() =>
+    createComponent(Steps, {
+      label: "Invoice progress",
+      items: [{ label: "Due", state: "late", reason: "14 days overdue" }],
+    }),
+  );
+  expect(markup).toContain('data-state="late"');
+  expect(markup).toContain('data-name="exclamation-mark"');
+  expect(markup).toContain("14 days overdue");
+  expect(markup).not.toContain('data-name="check"');
+  expect(markup).not.toContain('aria-current="step"');
+});
+
+test("a current cell sends its state, link and zero count before JavaScript", () => {
+  const markup = renderToString(() =>
+    createComponent(Cells.Cell, { icon: "inbox", label: "Open", value: "0 €", count: 0, current: true, href: "/invoices" }),
+  );
+  expect(markup).toContain('aria-current="true"');
+  expect(markup).toContain('data-current=""');
+  expect(markup).toContain('href="/invoices"');
+  expect(markup).toContain('class="k2-cell-count">0</span>');
+  const other = renderToString(() => createComponent(Cells.Cell, { icon: "check", label: "Paid", value: 12, current: false }));
+  expect(other).not.toContain("aria-current");
+  expect(other).not.toContain("data-current");
 });
 
 test("a real mutation result binds without a cast and renders loading on the server", async () => {
@@ -786,10 +878,12 @@ test("a record head sends a place's mark or a person's avatar before its heading
   expect(person.match(/<span class="k2-av"[^>]*>/)?.[0]).toContain('aria-hidden="true"');
   expect(person.indexOf('class="k2-av"')).toBeLessThan(person.indexOf('class="k2-record-name"'));
   expect(person).not.toContain("k2-mk");
-  // a name that may take a second line on the phone says so in the server's markup; one line is the default
+  // a complete wrapped name says so in the server markup; one line is the default
   expect(person).not.toContain("data-wrap");
   const wrapped = inBar(() => createComponent(RecordHead, { name: "Stadtteilcafé Lindenhof", wrap: true }));
   expect(wrapped.match(/<h1 class="k2-record-name"[^>]*>/)?.[0]).toContain('data-wrap=""');
+  const withMeta = inBar(() => createComponent(RecordHead, { name: "Stadtteilcafé Lindenhof", meta: "Ort · Berlin", wrap: true }));
+  expect(withMeta.match(/<div class="k2-record-name"[^>]*>/)?.[0]).toContain('data-wrap=""');
   // the head writes the places its stylesheet needs itself (no `:has()`): the strut of a two-line name, the mark's place
   expect(wrapped).toContain('<span class="k2-record-strut" aria-hidden="true"');
   expect(person).not.toContain("k2-record-strut");

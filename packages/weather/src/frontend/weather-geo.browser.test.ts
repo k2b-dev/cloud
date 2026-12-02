@@ -399,6 +399,50 @@ test("a save that fails offline keeps the dialog open and says the place was not
   }
 }, 30_000);
 
+for (const width of [1440, 390])
+  test(`a pending place save accepts one press and preserves the choice on failure at ${width}px`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: "light" });
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let writes = 0;
+    const shots = process.env.CLOUD_DATA_PATTERN_SHOTS;
+    if (shots) await mkdir(shots, { recursive: true });
+    await page.route("**/api/weather/locations", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      writes += 1;
+      if (writes > 1) return route.continue();
+      await hold;
+      return route.fulfill({ status: 503, json: { message: "Dieser Ort konnte gerade nicht gespeichert werden." } });
+    });
+    try {
+      searchFailure = false;
+      await page.goto(server.url.href);
+      await page.getByRole("button", { name: "Ort hinzufügen", exact: true }).filter({ visible: true }).first().click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("searchbox").or(dialog.getByRole("combobox")).first().fill("Ulm");
+      await dialog.getByRole("option", { name: /Ulm/ }).click();
+      const add = dialog.getByRole("button", { name: "Hinzufügen", exact: true });
+      await add.click();
+      await dialog.locator("button[aria-busy=true]").waitFor();
+      await add.dispatchEvent("click");
+      expect(writes).toBe(1);
+      if (shots) await page.screenshot({ path: resolve(shots, `weather-save-busy-light-${width}.png`) });
+      release();
+      await dialog.getByText("Dieser Ort konnte gerade nicht gespeichert werden.").waitFor();
+      expect(await add.isDisabled()).toBe(false);
+      expect(await dialog.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(0);
+      if (shots) await page.screenshot({ path: resolve(shots, `weather-save-failed-light-${width}.png`) });
+      await add.click();
+      await page.waitForURL("**/app/weather/abc123");
+      expect(writes).toBe(2);
+    } finally {
+      release();
+      await page.close();
+    }
+  }, 30_000);
+
 test("two places of the same name read apart by their state in the sidebar", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   try {

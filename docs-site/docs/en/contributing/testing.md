@@ -14,6 +14,17 @@ Cloud has two kinds of tests. Unit, render, and behavior tests run anywhere.
 Integration tests need real infrastructure and run only when you point them at
 it explicitly.
 
+Unit tests must also pass with no `CLOUD_TEST_*` targets. CI supplies Valkey,
+so its infrastructure preload initializes the platform clients; without a
+target, it deliberately leaves them uninitialized. Tests that construct SQL
+fragments or spy on native client methods must call `initializeTestPlatform()`
+from `scripts/fixtures/platform.ts` in their setup and close their clients in
+teardown. This creates native handles without requiring a server; database
+executions still need a stub or a gated integration suite. Partial module mocks
+must preserve the real module's other exports instead of relying on the preload
+having loaded them. `scripts/fixtures/platform-offline.test.ts` checks these
+fixtures with all infrastructure targets removed, including in CI.
+
 ## Run every check
 
 ```bash
@@ -1530,6 +1541,12 @@ measurements; Chromium runs inside the unit suites. Equal weights use the suite
 name to order suites; the least-loaded shard wins, with suite count and shard
 index breaking load ties. No unit suite weighs more than nine tenths of the
 15-minute target; a larger one splits into `test:part:*` scripts of its package.
+The unit runner also checks this 810-second planning cap against each completed
+suite's observed time. An overrun emits a warning naming the suite, its elapsed
+time, the cap and the weight-refresh hint before the next suite starts. It does
+not change the exit code or stop the shard because runner speeds vary.
+Runner tests verify that UI, Spaces and Notebooks parts cover every test file exactly once,
+including behavior tests and files inside bracketed route directories.
 A shard names each suite that ran more than 1.2 times its weight, so the table
 is refreshed before the shard reaches its budget. Each suite runs in a session of
 its own. A process that is still running in that session after the suite

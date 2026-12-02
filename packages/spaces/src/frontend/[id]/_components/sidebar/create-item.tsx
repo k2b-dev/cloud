@@ -68,7 +68,7 @@ export function createItemController(props: CreateItemProps) {
             title: options.title,
             templateId: template?.id,
           }}
-          onSubmit={async (data) => close(await createSpaceItem(spaceId, data, t.createItemFailed))}
+          onSubmit={async (data, signal) => close(await createSpaceItem(spaceId, data, t.createItemFailed, signal))}
           onCancel={() => close(null)}
           dateConfig={props.dateConfig}
         />

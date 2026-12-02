@@ -1,9 +1,26 @@
 import { listenPopState, navigate } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
-import { query as queries } from "@k2b/stdlib/solid";
+import { mutation, query as queries } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Avatar, Bar, Button, Canvas, confirm, Empty, Failed, Icon, Loading, Menu, Pane, Tabs, useToast, Workspace } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import {
+  Avatar,
+  Bar,
+  Button,
+  Canvas,
+  confirm,
+  Empty,
+  Failed,
+  Icon,
+  Loading,
+  Menu,
+  Notice,
+  Pane,
+  Tabs,
+  useToast,
+  Workspace,
+} from "@k2b/ui/v2";
+import { createMemo, createRenderEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createStore, reconcile } from "solid-js/store";
 import { apiClient } from "@/api/client";
 import { MY_WORK_ACTIVITY_PAGE, type OverviewView } from "../overview-contracts";
 import { SPACE_MARK_ICON } from "./_components/space-mark";
@@ -74,10 +91,13 @@ export default function SpacesOverview(props: Props) {
   const [initialActivityError, setInitialActivityError] = createSignal(props.initialActivityError);
   // A view's first page carries the counts and the day; "Load more" adds the next page of rows until the list holds
   // every row its count counts. A refresh reloads the pages shown.
-  const work = queries.createInfinite<OverviewView, WorkPage, number>({
-    source: view,
-    initial: { source: props.initialView, pages: [props.initialWork] },
-    loadPage: async (next, { cursor, abortSignal }) => {
+  const [workReadIntent, setWorkReadIntent] = createSignal<"confirm" | "replace">("confirm");
+  const [workRetry, setWorkRetry] = createSignal(0);
+  const work = queries.createInfinite<string, WorkPage, number>({
+    source: () => `${view()}:${workRetry()}`,
+    initial: { source: `${props.initialView}:0`, pages: [props.initialWork] },
+    loadPage: async (source, { cursor, abortSignal }) => {
+      const next: OverviewView = source.startsWith("today:") ? "today" : source.startsWith("upcoming:") ? "upcoming" : "mine";
       // For me on the web is the reader's work, events included; every page asks for the same kinds as the count.
       const query =
         cursor === undefined
@@ -90,10 +110,45 @@ export default function SpacesOverview(props: Props) {
     getNextCursor: (page) => page.nextOffset,
   });
   const firstPage = () => work.pages()[0];
+  const retryWork = () => {
+    if (firstPage()?.view === view()) {
+      setWorkReadIntent("confirm");
+      void work.refresh();
+      return;
+    }
+    setWorkReadIntent("replace");
+    setWorkRetry((round) => round + 1);
+  };
+  const LoadingWork = (loading: { rows: number }) => (
+    <ul class="xp-lst">
+      <For each={Array.from({ length: Math.max(1, loading.rows) })}>
+        {() => (
+          <li class="xp-it">
+            <span class="xp-when">
+              <Loading rows={1} lines={1} />
+            </span>
+            <span />
+            <div class="xp-tm">
+              <div style={{ width: "100%" }}>
+                <Loading rows={1} lines={2} />
+              </div>
+            </div>
+          </li>
+        )}
+      </For>
+    </ul>
+  );
+  const workLoadingRows = () => work.pages().at(-1)?.rows.length ?? 1;
+  const previousGroups = () =>
+    groupWork(
+      work.pages().flatMap((page) => page.rows),
+      now(),
+      props.dateConfig,
+    );
   const activeWork = () => {
     const first = firstPage();
     const pages = work.pages();
-    return first?.view === view()
+    return first?.view === view() && !(work.refreshing() && workReadIntent() === "replace" && pages.some((page) => page.rows.length))
       ? { ...first, rows: pages.flatMap((page) => page.rows), spaces: Object.assign({}, ...pages.map((page) => page.spaces)) }
       : undefined;
   };
@@ -110,6 +165,8 @@ export default function SpacesOverview(props: Props) {
     const failed = work.error();
     return failed && failed === failedWorkPage() ? failed.message : null;
   };
+  const workReadFailed = createMemo<boolean>((failed) => Boolean(work.error() && !workPageError()) || (work.refreshing() && failed), false);
+  const workPageFailed = createMemo<boolean>((failed) => Boolean(workPageError()) || (work.loadingMore() && failed), false);
   const nav = useSpacesNav({
     spaces: props.spaces,
     pinnedSpaceIds: props.initialPinnedSpaceIds,
@@ -122,9 +179,12 @@ export default function SpacesOverview(props: Props) {
     canCreate: props.canCreate ?? true,
   });
 
+  const [activityReadIntent, setActivityReadIntent] = createSignal<"confirm" | "replace">("confirm");
+  const [activityRetry, setActivityRetry] = createSignal(0);
+  const initialActivityPage = { data: props.initialActivity.items, nextCursor: props.initialActivity.nextCursor };
   const activity = queries.createInfinite<string, ActivityPage, string>({
-    source: () => "spaces",
-    initial: { source: "spaces", pages: [{ data: props.initialActivity.items, nextCursor: props.initialActivity.nextCursor }] },
+    source: () => `spaces:${activityRetry()}`,
+    initial: { source: "spaces:0", pages: [initialActivityPage] },
     loadPage: async (_source, { cursor, abortSignal }) => {
       const response = await apiClient.overview.activity.$get(
         { query: { limit: String(MY_WORK_ACTIVITY_PAGE), ...(cursor ? { cursor } : {}) } },
@@ -136,7 +196,13 @@ export default function SpacesOverview(props: Props) {
     },
     getNextCursor: (page) => page.nextCursor,
   });
-  const activityItems = createMemo(() => activity.pages().flatMap((page) => page.data));
+  const [activityProjection, setActivityProjection] = createStore({ items: props.initialActivity.items });
+  createRenderEffect(() => setActivityProjection(reconcile({ items: activity.pages().flatMap((page) => page.data) })));
+  const activityItems = () => activityProjection.items;
+  const activityLoaded = () =>
+    props.initialActivity.items.length > 0 ||
+    props.initialActivityError === null ||
+    activity.pages().some((page) => page !== initialActivityPage);
   const [failedPage, setFailedPage] = createSignal<Error | null>(null);
   const loadMoreActivity = async () => {
     const before = activity.error();
@@ -149,9 +215,17 @@ export default function SpacesOverview(props: Props) {
     return failed && failed === failedPage() ? failed.message : null;
   };
   const activityError = () => (pageError() ? null : (activity.error()?.message ?? initialActivityError()));
+  const activityReadError = createMemo<string | null>((failed) => activityError() || (activity.refreshing() ? failed : null), null);
+  const activityPageFailed = createMemo<boolean>((failed) => Boolean(pageError()) || (activity.loadingMore() && failed), false);
   const reloadActivity = () => {
+    if (activityLoaded()) {
+      setActivityReadIntent("confirm");
+      void activity.refresh();
+      return;
+    }
     setInitialActivityError(null);
-    void activity.refresh();
+    setActivityReadIntent("replace");
+    setActivityRetry((round) => round + 1);
   };
 
   // The page's moment: the server's at first (so both renders agree), then the clock, a minute at a time. The now line
@@ -159,6 +233,7 @@ export default function SpacesOverview(props: Props) {
   const [now, setNow] = createSignal(props.initialWork.day?.at ?? props.now);
   const selectView = (next: OverviewView) => {
     if (view() === next) return;
+    setWorkReadIntent("replace");
     setView(next);
     navigate(viewHref(next), { scroll: "preserve" });
   };
@@ -167,12 +242,15 @@ export default function SpacesOverview(props: Props) {
     onCleanup(() => clearInterval(clock));
     onCleanup(
       subscribeToSpacesDataInvalidation(["view"], async () => {
+        setWorkReadIntent("confirm");
+        setActivityReadIntent("confirm");
         await Promise.all([work.refresh(), activity.refresh()]);
       }),
     );
     onCleanup(
       listenPopState(({ url }) => {
         const value = url.searchParams.get("view");
+        setWorkReadIntent("replace");
         setView(value === "today" || value === "upcoming" ? value : "mine");
       }),
     );
@@ -184,14 +262,18 @@ export default function SpacesOverview(props: Props) {
 
   // ── the list ──
   // For me holds the reader's tasks and events (`kinds: "work"`), so every view groups its own rows.
-  const groups = createMemo(() => {
-    const current = activeWork();
-    return current ? groupWork(current.rows, now(), props.dateConfig) : [];
-  });
+  const groupRows = (rows: readonly WorkRow[]) =>
+    groupWork(rows, now(), props.dateConfig).map((group) => ({
+      ...group,
+      entries: group.entries.map((entry) => ({ ...entry, key: keyOf(entry.item) })),
+    }));
+  // This is the query's rendering projection. Keys retain rows and open menus when a quiet read confirms them.
+  const [projection, setProjection] = createStore({ groups: groupRows(props.initialWork.rows) });
+  createRenderEffect(() => setProjection(reconcile({ groups: groupRows(activeWork()?.rows ?? []) }, { key: "key" })));
+  const groups = () => projection.groups;
   const spaceOf = (item: WorkRow) => activeWork()?.spaces[item.space] ?? { name: "" };
   /** Ticked off here: the row stays, struck through, until the view is read again. */
   const [done, setDone] = createSignal<ReadonlySet<string>>(new Set());
-  const [busy, setBusy] = createSignal<ReadonlySet<string>>(new Set());
   const toggle = (set: ReadonlySet<string>, key: string, on: boolean) => {
     const next = new Set(set);
     if (on) next.add(key);
@@ -200,59 +282,61 @@ export default function SpacesOverview(props: Props) {
   };
   /** The claims a completion here ended (a completion ends any claim): a reopen then names none; a new claim counts again. */
   const [released, setReleased] = createSignal<ReadonlySet<string>>(new Set());
-  const complete = async (item: WorkRow, completed: boolean): Promise<void> => {
-    const key = keyOf(item);
-    // while a change is on its way a second press waits
-    if (busy().has(key)) return;
-    // A claim guards completion, as in the Space's list: the reader's own goes along, someone else's is taken over only
-    // after one question; declining changes nothing.
-    const held = item.claim && !released().has(item.claim.id) ? item.claim : undefined;
-    const name = held?.by;
-    if (name) {
-      const agreed = await confirm({
-        title: t().takeOverTitle,
-        description: completed ? t().takeOverAndComplete({ name }) : t().takeOverAndReopen({ name }),
-        confirm: completed ? t().takeOverAndCompleteAction : t().takeOverAndReopenAction,
-        cancel: t().cancel,
-      });
-      if (!agreed) return;
-    }
-    setBusy((set) => toggle(set, key, true));
-    try {
-      await setItemCompleted(
-        {
-          spaceId: item.space,
-          itemId: item.id,
-          completed,
-          ...(held ? { claimId: held.id, ...(name ? { force: true as const } : {}) } : {}),
-        },
-        t().actionFailed,
-      );
-      // the server ends the claim on a completion and on a take-over; a reopen under the reader's own claim keeps it
-      if (held && (completed || name)) setReleased((set) => toggle(set, held.id, true));
-      setDone((set) => toggle(set, key, completed));
-      toast(completed ? t().completedItem({ title: item.title }) : t().reopenedItem({ title: item.title }), {
-        status: "ok",
-        undo: completed ? () => complete(item, false) : undefined,
-      });
-    } catch (error) {
-      toast(error instanceof Error ? error.message : t().actionFailed, { status: "bad", retry: () => complete(item, completed) });
-    } finally {
-      setBusy((set) => toggle(set, key, false));
-    }
-  };
-  const claim = async (item: WorkRow): Promise<void> => {
-    try {
-      const response = await apiClient[":id"].items[":itemId"].claim.$post({
-        param: { id: item.space, itemId: item.id },
-        json: { claimId: crypto.randomUUID() },
-      });
-      if (!response.ok) throw new Error(await readResponseError(response, t().actionFailed));
-      toast(t().onItDone({ title: item.title }), { status: "ok" });
-      void invalidateSpacesData().catch(() => undefined);
-    } catch (error) {
-      toast(error instanceof Error ? error.message : t().actionFailed, { status: "bad", retry: () => claim(item) });
-    }
+  const rowActions = (item: WorkRow) => {
+    type Intent = { completed: boolean; held: WorkRow["claim"]; takeover: boolean };
+    const completion = mutation.create({
+      mutation: async ({ completed, held, takeover }: Intent, { abortSignal }) => {
+        await setItemCompleted(
+          {
+            spaceId: item.space,
+            itemId: item.id,
+            completed,
+            ...(held ? { claimId: held.id, ...(takeover ? { force: true as const } : {}) } : {}),
+          },
+          t().actionFailed,
+          abortSignal,
+        );
+        if (held && (completed || takeover)) setReleased((set) => toggle(set, held.id, true));
+        setDone((set) => toggle(set, keyOf(item), completed));
+        toast(completed ? t().completedItem({ title: item.title }) : t().reopenedItem({ title: item.title }), {
+          status: "ok",
+          undo: completed ? () => complete(false) : undefined,
+        });
+      },
+      // The tick and the menu share this row's action. Neither is a bound v2 button.
+      onError: (error, _context, run) => toast(error.message, { status: "bad", retry: () => void run.retry() }),
+    });
+    const complete = async (completed: boolean) => {
+      if (completion.loading()) return;
+      const held = item.claim && !released().has(item.claim.id) ? item.claim : undefined;
+      const name = held?.by;
+      if (
+        name &&
+        !(await confirm({
+          title: t().takeOverTitle,
+          description: completed ? t().takeOverAndComplete({ name }) : t().takeOverAndReopen({ name }),
+          confirm: completed ? t().takeOverAndCompleteAction : t().takeOverAndReopenAction,
+          cancel: t().cancel,
+        }))
+      )
+        return;
+      await completion.mutate({ completed, held, takeover: Boolean(name) });
+    };
+    const claimMutation = mutation.create({
+      mutation: async (_: void, { abortSignal }) => {
+        const response = await apiClient[":id"].items[":itemId"].claim.$post(
+          {
+            param: { id: item.space, itemId: item.id },
+            json: { claimId: crypto.randomUUID() },
+          },
+          { init: { signal: abortSignal } },
+        );
+        if (!response.ok) throw new Error(await readResponseError(response, t().actionFailed));
+        toast(t().onItDone({ title: item.title }), { status: "ok" });
+        void invalidateSpacesData().catch(() => undefined);
+      },
+    });
+    return { completion, complete, claimMutation };
   };
 
   const fmt = (options: Intl.DateTimeFormatOptions, value: Date, timeZone = "UTC") =>
@@ -305,7 +389,6 @@ export default function SpacesOverview(props: Props) {
   };
 
   const isDone = (item: WorkRow) => done().has(keyOf(item));
-  const isBusy = (item: WorkRow) => busy().has(keyOf(item));
   const spaceStyle = (color: string | undefined) => ({ "--xp-c": hex(color) });
 
   // ── the activity ──
@@ -383,11 +466,31 @@ export default function SpacesOverview(props: Props) {
                 <Show
                   when={activeWork()}
                   fallback={
-                    <Show when={work.error()} fallback={<Loading rows={5} lines={2} />}>
-                      {(error) => <Failed text={`${t().workLoadFailed}: ${error().message}`} onRetry={() => void work.refresh()} />}
+                    <Show
+                      when={!work.loading() && !work.refreshing() && work.error()}
+                      fallback={
+                        <For each={previousGroups()} fallback={<LoadingWork rows={1} />}>
+                          {(group) => (
+                            <section class="xp-grp">
+                              <h3 class="xp-gh" classList={{ "xp-bad": group.key === "overdue" }}>
+                                {groupLabel(group.key)}
+                                <em>{number(group.entries.length)}</em>
+                              </h3>
+                              <LoadingWork rows={group.entries.length} />
+                            </section>
+                          )}
+                        </For>
+                      }
+                    >
+                      {(error) => <Failed text={`${t().workLoadFailed}: ${error().message}`} onRetry={retryWork} />}
                     </Show>
                   }
                 >
+                  <Show when={workReadFailed()}>
+                    <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: retryWork }]}>
+                      {t().workLoadFailed}
+                    </Notice>
+                  </Show>
                   <Show when={groups().length > 0} fallback={<Empty icon="circle-check" text={`${emptyText()}. ${t().allCaughtUp}`} />}>
                     <For each={groups()}>
                       {(group) => (
@@ -408,103 +511,117 @@ export default function SpacesOverview(props: Props) {
                           </h3>
                           <ul class="xp-lst">
                             <For each={group.entries}>
-                              {(entry, index) => (
-                                <>
-                                  <Show when={group.key === "today" && index() === nowIndex(group.entries, now())}>
-                                    <li class="xp-now" aria-label={`${t().now} ${time(now())}`}>
-                                      <b aria-hidden="true">{time(now())}</b>
-                                    </li>
-                                  </Show>
-                                  <li class="xp-it" classList={{ "xp-past": entry.past, "xp-done": isDone(entry.item) }}>
-                                    <span class="xp-when" classList={{ "xp-bad": group.key === "overdue" }}>
-                                      {when(entry, group.key)}
-                                    </span>
-                                    <Show
-                                      when={!entry.event}
-                                      fallback={
-                                        <span class="xp-evm" style={spaceStyle(spaceOf(entry.item).color)}>
-                                          <Icon name="calendar-event" />
-                                        </span>
-                                      }
-                                    >
-                                      <button
-                                        type="button"
-                                        class="xp-tick"
-                                        aria-pressed={isDone(entry.item)}
-                                        aria-label={t().completeItem({ title: entry.item.title })}
-                                        // a reader may not tick it off: it shows its state, closed; a change on its way waits
-                                        disabled={entry.item.readOnly}
-                                        aria-busy={isBusy(entry.item) ? "true" : undefined}
-                                        onClick={() => void complete(entry.item, !isDone(entry.item))}
-                                      >
-                                        <Icon name="check" />
-                                      </button>
+                              {(entry, index) => {
+                                const actions = rowActions(entry.item);
+                                return (
+                                  <>
+                                    <Show when={group.key === "today" && index() === nowIndex(group.entries, now())}>
+                                      <li class="xp-now" aria-label={`${t().now} ${time(now())}`}>
+                                        <b aria-hidden="true">{time(now())}</b>
+                                      </li>
                                     </Show>
-                                    <div class="xp-tm">
-                                      <a class="xp-t" href={itemHref(entry.item)}>
-                                        {entry.item.title}
-                                      </a>
-                                      <span class="xp-meta">
-                                        <span class="xp-show-p">
-                                          {phoneWhen(entry, group.key)} · {spaceOf(entry.item).name}
-                                          {meta(entry, group.key) ? " · " : ""}
-                                        </span>
-                                        {meta(entry, group.key)}
+                                    <li class="xp-it" classList={{ "xp-past": entry.past, "xp-done": isDone(entry.item) }}>
+                                      <span class="xp-when" classList={{ "xp-bad": group.key === "overdue" }}>
+                                        {when(entry, group.key)}
                                       </span>
-                                    </div>
-                                    <span class="xp-sp">
-                                      <span class="xp-mark" style={spaceStyle(spaceOf(entry.item).color)}>
-                                        <Icon name={SPACE_MARK_ICON} />
-                                      </span>
-                                      <span>{spaceOf(entry.item).name}</span>
-                                    </span>
-                                    <span class="xp-people">
-                                      <Show when={people(entry.item).list.length > 0}>
-                                        <Avatar.Stack people={people(entry.item).list} max={3} label={people(entry.item).label} />
-                                      </Show>
-                                    </span>
-                                    <span class="xp-urg">
-                                      <Show when={entry.item.urgency}>
-                                        <span
-                                          class="xp-state"
-                                          classList={{
-                                            "xp-bad": entry.item.urgency === "urgent",
-                                            "xp-warn": entry.item.urgency === "high",
-                                          }}
+                                      <Show
+                                        when={!entry.event}
+                                        fallback={
+                                          <span class="xp-evm" style={spaceStyle(spaceOf(entry.item).color)}>
+                                            <Icon name="calendar-event" />
+                                          </span>
+                                        }
+                                      >
+                                        <button
+                                          type="button"
+                                          class="xp-tick"
+                                          aria-pressed={isDone(entry.item)}
+                                          aria-label={t().completeItem({ title: entry.item.title })}
+                                          // a reader may not tick it off: it shows its state, closed; a change on its way waits
+                                          disabled={entry.item.readOnly}
+                                          aria-busy={actions.completion.loading() ? "true" : undefined}
+                                          onClick={() => void actions.complete(!isDone(entry.item))}
                                         >
-                                          <span class="xp-dot" />
-                                          {entry.item.urgency === "urgent" ? t().urgent : t().high}
+                                          <Icon name="check" />
+                                        </button>
+                                      </Show>
+                                      <div class="xp-tm">
+                                        <a class="xp-t" href={itemHref(entry.item)}>
+                                          {entry.item.title}
+                                        </a>
+                                        <span class="xp-meta">
+                                          <span class="xp-show-p">
+                                            {phoneWhen(entry, group.key)} · {spaceOf(entry.item).name}
+                                            {meta(entry, group.key) ? " · " : ""}
+                                          </span>
+                                          {meta(entry, group.key)}
                                         </span>
-                                      </Show>
-                                    </span>
-                                    <span class="xp-acts">
-                                      <Show when={!entry.event && !entry.item.readOnly && !isDone(entry.item)}>
-                                        <Button icon="player-play" onClick={() => void claim(entry.item)}>
-                                          {t().onIt}
-                                        </Button>
-                                      </Show>
-                                      <Menu
-                                        label={t().moreFor({ title: entry.item.title })}
-                                        items={[
-                                          { label: t().open, icon: "arrow-up-right", href: itemHref(entry.item) },
-                                          ...(!entry.event && !entry.item.readOnly
-                                            ? [
-                                                ...(isDone(entry.item)
-                                                  ? []
-                                                  : [{ label: t().onIt, icon: "player-play", onClick: () => claim(entry.item) }]),
-                                                {
-                                                  label: isDone(entry.item) ? t().reopen : t().complete,
-                                                  icon: isDone(entry.item) ? "arrow-back-up" : "check",
-                                                  onClick: () => complete(entry.item, !isDone(entry.item)),
-                                                },
-                                              ]
-                                            : []),
-                                        ]}
-                                      />
-                                    </span>
-                                  </li>
-                                </>
-                              )}
+                                      </div>
+                                      <span class="xp-sp">
+                                        <span class="xp-mark" style={spaceStyle(spaceOf(entry.item).color)}>
+                                          <Icon name={SPACE_MARK_ICON} />
+                                        </span>
+                                        <span>{spaceOf(entry.item).name}</span>
+                                      </span>
+                                      <span class="xp-people">
+                                        <Show when={people(entry.item).list.length > 0}>
+                                          <Avatar.Stack people={people(entry.item).list} max={3} label={people(entry.item).label} />
+                                        </Show>
+                                      </span>
+                                      <span class="xp-urg">
+                                        <Show when={entry.item.urgency}>
+                                          <span
+                                            class="xp-state"
+                                            classList={{
+                                              "xp-bad": entry.item.urgency === "urgent",
+                                              "xp-warn": entry.item.urgency === "high",
+                                            }}
+                                          >
+                                            <span class="xp-dot" />
+                                            {entry.item.urgency === "urgent" ? t().urgent : t().high}
+                                          </span>
+                                        </Show>
+                                      </span>
+                                      <span class="xp-acts">
+                                        <Show when={!entry.event && !entry.item.readOnly && !isDone(entry.item)}>
+                                          <Button
+                                            icon="player-play"
+                                            mutation={actions.claimMutation}
+                                            failed={(error) => error.message}
+                                            action={() => actions.claimMutation.mutate()}
+                                          >
+                                            {t().onIt}
+                                          </Button>
+                                        </Show>
+                                        <Menu
+                                          label={t().moreFor({ title: entry.item.title })}
+                                          items={[
+                                            { label: t().open, icon: "arrow-up-right", href: itemHref(entry.item) },
+                                            ...(!entry.event && !entry.item.readOnly
+                                              ? [
+                                                  ...(isDone(entry.item)
+                                                    ? []
+                                                    : [
+                                                        {
+                                                          label: t().onIt,
+                                                          icon: "player-play",
+                                                          onClick: () => actions.claimMutation.mutate(),
+                                                        },
+                                                      ]),
+                                                  {
+                                                    label: isDone(entry.item) ? t().reopen : t().complete,
+                                                    icon: isDone(entry.item) ? "arrow-back-up" : "check",
+                                                    onClick: () => actions.complete(!isDone(entry.item)),
+                                                  },
+                                                ]
+                                              : []),
+                                          ]}
+                                        />
+                                      </span>
+                                    </li>
+                                  </>
+                                );
+                              }}
                             </For>
                             <Show when={group.key === "today" && nowIndex(group.entries, now()) === group.entries.length}>
                               <li class="xp-now" aria-label={`${t().now} ${time(now())}`}>
@@ -516,41 +633,62 @@ export default function SpacesOverview(props: Props) {
                       )}
                     </For>
                     {/* the work's end: how much of the count it shows, and the next page */}
-                    <Show when={work.hasMore() && !workPageError()}>
-                      <div class="xp-more-w">
-                        <span>
-                          {t().shownOf({
-                            shown: number(activeWork()?.rows.length ?? 0),
-                            total: number(counts()[view()]),
-                          })}
-                        </span>
-                        <button type="button" class="xp-more-l" disabled={work.loadingMore()} onClick={() => void loadMoreWork()}>
-                          {t().loadMore}
-                        </button>
-                      </div>
+                    <Show when={workPageFailed()}>
+                      <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void loadMoreWork() }]}>
+                        {t().workLoadFailed}
+                      </Notice>
                     </Show>
-                    <Show when={workPageError()}>{(message) => <Failed text={message()} onRetry={() => void loadMoreWork()} />}</Show>
+                    <Show when={work.loadingMore()}>
+                      <LoadingWork rows={workLoadingRows()} />
+                    </Show>
                   </Show>
+                </Show>
+                <Show when={work.hasMore()}>
+                  <div class="xp-more-w">
+                    <span>
+                      {t().shownOf({
+                        shown: number(work.pages().reduce((count, page) => count + page.rows.length, 0)),
+                        total: number(counts()[view()]),
+                      })}
+                    </span>
+                    <button
+                      type="button"
+                      class="xp-more-l"
+                      disabled={work.loadingMore() || work.loading() || work.refreshing() || !activeWork()}
+                      onClick={() => void loadMoreWork()}
+                    >
+                      {t().loadMore}
+                    </button>
+                  </div>
                 </Show>
                 <div class="xp-reserve" />
               </div>
               {/* Others' activity is secondary: a side column only while it has something to show (a failure included). */}
-              <Show when={activityItems().length > 0 || activityError() || activity.loading()}>
+              <Show when={activityItems().length > 0 || activityError() || activity.loading() || activity.refreshing()}>
                 <aside class="xp-aside" aria-labelledby="xp-act-h">
                   <h3 id="xp-act-h">
                     {t().activity}
                     <span class="xp-scope">{t().allSpaces}</span>
                   </h3>
                   <Show
-                    when={activityItems().length > 0}
+                    when={activityLoaded() && !(activityReadIntent() === "replace" && activity.refreshing())}
                     fallback={
-                      <Show when={activityError()} fallback={<Loading rows={6} lines={2} />}>
+                      <Show
+                        when={!activity.loading() && !activity.refreshing() && activityError()}
+                        fallback={<Loading rows={Math.max(1, activity.pages().at(-1)?.data.length ?? 1)} lines={2} lead="avatar" />}
+                      >
                         {(message) => <Failed text={`${t().couldNotLoadActivity}: ${message()}`} onRetry={reloadActivity} />}
                       </Show>
                     }
                   >
-                    <Show when={activityError()}>
-                      {(message) => <Failed text={`${t().couldNotLoadActivity}: ${message()}`} onRetry={reloadActivity} />}
+                    <Show when={activityReadError()}>
+                      {(message) => (
+                        <div style={{ "margin-inline": "calc(-1 * var(--k2-edge))" }}>
+                          <Notice inset tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: reloadActivity }]}>
+                            {`${t().couldNotLoadActivity}: ${message()}`}
+                          </Notice>
+                        </div>
+                      )}
                     </Show>
                     <ol class="xp-tl">
                       <For each={activityItems()}>
@@ -598,12 +736,26 @@ export default function SpacesOverview(props: Props) {
                         )}
                       </For>
                     </ol>
-                    <Show when={pageError()}>{(message) => <Failed text={message()} onRetry={() => void loadMoreActivity()} />}</Show>
-                    <Show when={activity.hasMore() && !pageError()}>
-                      <button type="button" class="xp-more-l" disabled={activity.loadingMore()} onClick={() => void loadMoreActivity()}>
-                        {activity.loadingMore() ? t().loadingMoreActivity : t().showMore}
-                      </button>
+                    <Show when={activityPageFailed()}>
+                      <div style={{ "margin-inline": "calc(-1 * var(--k2-edge))" }}>
+                        <Notice inset tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void loadMoreActivity() }]}>
+                          {t().couldNotLoadActivity}
+                        </Notice>
+                      </div>
                     </Show>
+                    <Show when={activity.loadingMore()}>
+                      <Loading rows={Math.max(1, activity.pages().at(-1)?.data.length ?? 1)} lines={2} lead="avatar" />
+                    </Show>
+                  </Show>
+                  <Show when={activity.hasMore()}>
+                    <button
+                      type="button"
+                      class="xp-more-l"
+                      disabled={activity.loadingMore() || activity.loading() || activity.refreshing()}
+                      onClick={() => void loadMoreActivity()}
+                    >
+                      {activity.loadingMore() ? t().loadingMoreActivity : t().showMore}
+                    </button>
                   </Show>
                 </aside>
               </Show>

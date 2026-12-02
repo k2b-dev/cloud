@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { measureV2Layout } from "@k2b/ui/v2/testing";
+import { measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
 import {
   emptyDashboard,
@@ -220,6 +220,295 @@ const detail = (tab: Page) => tab.locator('[data-k2-part="Pane"][data-detail]');
 const shiftInUrl = (tab: Page) => new URL(tab.url()).searchParams.get("shift");
 
 describe("Venue on v2", () => {
+  test("creating a venue stays busy after document navigation starts", async () => {
+    const { context, tab, errors, calls } = await open(desktop, "/app/venue");
+    try {
+      // A no-content destination keeps this document present after navigation started.
+      await tab.route("**/app/venue/New001", (route) => route.fulfill({ status: 204 }));
+      await tab.getByRole("button", { name: "Neuer Standort" }).click();
+      const dialog = tab.getByRole("dialog");
+      await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Neues Café");
+      const button = dialog.getByRole("button", { name: "Erstellen", exact: true });
+      const navigation = tab.waitForResponse("**/app/venue/New001");
+      await button.click({ noWaitAfter: true });
+      await navigation;
+      expect(await button.getAttribute("aria-busy")).toBe("true");
+      expect(await dialog.getByRole("button", { name: "Abbrechen" }).isDisabled()).toBe(true);
+      await button.dispatchEvent("click");
+      expect(writes(calls)).toHaveLength(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("server snapshots, including a failed preview, never fetch again on mount", async () => {
+    for (const address of ["/app/venue", "/app/venue/Cafe01/settings", "/app/venue/Cafe01/public"]) {
+      const { context, tab, calls, errors } = await open(desktop, address);
+      try {
+        expect(calls.filter((call) => call.method === "GET")).toEqual([]);
+        expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+    const { context, tab, calls, errors } = await open(desktop, "/app/venue/Cafe01/public", { variant: "preview-failed" });
+    try {
+      const failed = tab.locator('[data-k2-part="Failed"]');
+      await failed.waitFor();
+      expect(calls).toEqual([]);
+      await failed.getByRole("button", { name: "Erneut versuchen" }).click();
+      await failed.waitFor({ state: "detached" });
+      expect(calls.filter((call) => call.path.endsWith("/public-preview"))).toHaveLength(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("loading more shifts appends known row placeholders and a failed page can be retried without losing the list", async () => {
+    for (const view of [desktop, phone]) {
+      const { context, tab, errors } = await open(view, schedule, { permission: "write" });
+      let release: (() => void) | undefined;
+      try {
+        await tab.getByRole("button", { name: "Eintragen" }).first().click();
+        const dialog = tab.getByRole("dialog");
+        const rows = dialog.locator('[data-k2-part="Row"]');
+        await rows.first().waitFor();
+        const firstPageCount = await rows.count();
+        // A shorter second page proves the next placeholders follow that page, not the combined list.
+        await tab.route("**/api/venue/venues/Cafe01/dashboard?*", (route) =>
+          route.fulfill({
+            json: fixtureDashboard({
+              slots: [
+                {
+                  ...lunch,
+                  date: "2026-12-10",
+                  startsAt: "2026-12-10T10:00:00.000Z",
+                  endsAt: "2026-12-10T13:00:00.000Z",
+                },
+              ],
+            }),
+          }),
+        );
+        const secondPage = tab.waitForResponse("**/api/venue/venues/Cafe01/dashboard?*");
+        await dialog.getByRole("button", { name: "Weitere Schichten laden" }).click();
+        await secondPage;
+        await tab.waitForFunction(
+          (count) => document.querySelectorAll('[role="dialog"] [data-k2-part="Row"]').length === count,
+          firstPageCount + 1,
+        );
+        const count = await rows.count();
+        await tab.unroute("**/api/venue/venues/Cafe01/dashboard?*");
+        const first = await rows.first().elementHandle();
+        const rowHeight = await rows.first().evaluate((element) => element.getBoundingClientRect().height);
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await tab.route("**/api/venue/venues/Cafe01/dashboard?*", async (route) => {
+          await held;
+          await route.fulfill({ status: 503, json: { message: "Unavailable" } });
+        });
+        await dialog.getByRole("button", { name: "Weitere Schichten laden" }).click();
+        const loading = dialog.locator('[data-k2-part="Loading"]');
+        await loading.waitFor();
+        await settled(tab);
+        expect(await rows.count()).toBe(count);
+        expect(await visibleCount(loading.locator(".k2-row"))).toBe(1);
+        expect(await first!.evaluate((element) => element.isConnected)).toBe(true);
+        expect(await loading.evaluate((element) => element.previousElementSibling?.getAttribute("data-k2-part"))).toBe("Section");
+        const placeholderHeight = await loading
+          .locator(".k2-row")
+          .first()
+          .evaluate((element) => element.getBoundingClientRect().height);
+        // The shared Loading/Row shape gap is measured rather than hidden behind guessed padding.
+        console.info(`Venue signup ${view.width}: row ${rowHeight}px, placeholder ${placeholderHeight}px`);
+        if (shots) {
+          await loading.scrollIntoViewIfNeeded();
+          await settled(tab);
+        }
+        await shoot(tab, `data-pattern-more-${view.width}`);
+        release!();
+        const failed = dialog.locator('[data-k2-part="Notice"]').filter({ has: tab.getByRole("button", { name: "Erneut versuchen" }) });
+        await failed.waitFor();
+        expect(await dialog.locator('[data-k2-part="Failed"]').count()).toBe(0);
+        expect(await first!.evaluate((element) => element.isConnected)).toBe(true);
+        if (shots) {
+          await failed.scrollIntoViewIfNeeded();
+          await settled(tab);
+        }
+        await shoot(tab, `data-pattern-failed-${view.width}`);
+        await tab.unroute("**/api/venue/venues/Cafe01/dashboard?*");
+        const retryHeld = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await tab.route("**/api/venue/venues/Cafe01/dashboard?*", async (route) => {
+          await retryHeld;
+          await route.fulfill({ json: fixtureDashboard({ slots: [] }) });
+        });
+        await failed.getByRole("button", { name: "Erneut versuchen" }).click();
+        await loading.waitFor();
+        expect(await visibleCount(loading.locator(".k2-row"))).toBe(1);
+        release!();
+        await loading.waitFor({ state: "detached" });
+        await failed.waitFor({ state: "detached" });
+        expect(await rows.count()).toBe(count);
+        expect(errors).toEqual([]);
+      } finally {
+        release?.();
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("a quiet settings read keeps the form and focus; its failure leaves a retry without repeating the save", async () => {
+    const { context, tab, calls, errors } = await open(desktop, "/app/venue/Cafe01/settings");
+    let release: (() => void) | undefined;
+    try {
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await tab.route("**/api/venue/venues/Cafe01/settings-context", async (route) => {
+        await held;
+        await route.fulfill({ status: 503, json: { message: "Unavailable" } });
+      });
+      const input = tab.getByRole("textbox", { name: "Name", exact: true });
+      const original = await input.elementHandle();
+      await input.fill("Campus-Café Süd");
+      const save = tab.getByRole("button", { name: "Speichern" });
+      await save.click();
+      await tab.waitForFunction(() => document.querySelector('[aria-busy="true"]') !== null);
+      await input.focus();
+      expect(await original!.evaluate((element) => element.isConnected && element === document.activeElement)).toBe(true);
+      expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
+      await shoot(tab, "data-pattern-busy-1440");
+      release!();
+      const failed = tab
+        .locator('[data-k2-part="Notice"]')
+        .filter({ hasText: "Die Standorteinstellungen konnten nicht aktualisiert werden" });
+      await failed.waitFor();
+      expect(await tab.locator('[data-k2-part="Failed"]').count()).toBe(0);
+      expect(await input.inputValue()).toBe("Campus-Café Süd");
+      expect(writes(calls)).toHaveLength(1);
+      await tab.unroute("**/api/venue/venues/Cafe01/settings-context");
+      const retryHeld = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await tab.route("**/api/venue/venues/Cafe01/settings-context", async (route) => {
+        await retryHeld;
+        await route.fulfill({ json: fixtureSettings() });
+      });
+      await settled(tab);
+      const height = (await failed.boundingBox())?.height;
+      await failed.getByRole("button", { name: "Erneut versuchen" }).click();
+      // the strip keeps its height through the retry and no loading row is added: the fields do not move
+      expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
+      await settled(tab);
+      expect((await failed.boundingBox())?.height).toBe(height);
+      expect(await original!.evaluate((element) => element.isConnected)).toBe(true);
+      expect(await input.inputValue()).toBe("Campus-Café Süd");
+      release!();
+      await failed.waitFor({ state: "detached" });
+      expect(writes(calls)).toHaveLength(1);
+      expect(await input.inputValue()).toBe("Campus-Café Süd");
+      expect(errors).toEqual([]);
+    } finally {
+      release?.();
+      await context.close();
+    }
+  }, 60_000);
+
+  test("failed settings menu actions report the error without offering a stale retry", async () => {
+    const { context, tab, errors } = await open(desktop, "/app/venue/Cafe01/settings/schedule");
+    try {
+      await tab.route("**/api/venue/venues/Cafe01/templates/Temp01", (route) =>
+        route.fulfill({ status: 503, json: { message: "Shift update unavailable" } }),
+      );
+      await tab
+        .getByRole("button", { name: /Mittagstheke/ })
+        .first()
+        .click();
+      await tab.getByRole("menuitem", { name: /pausieren/i }).click();
+      await tab.getByText("Shift update unavailable", { exact: true }).waitFor();
+      expect(await tab.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("failed public previews keep placeholders during retry even without enabled sections", async () => {
+    for (const variant of ["preview-failed", "preview-failed-empty"]) {
+      const { context, tab, errors } = await open(desktop, "/app/venue/Cafe01/public", { variant });
+      let release: (() => void) | undefined;
+      try {
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await tab.route("**/api/venue/venues/Cafe01/public-preview", async (route) => {
+          await held;
+          await route.fulfill({ json: fixturePreview() });
+        });
+        const failed = tab.locator('[data-k2-part="Failed"]');
+        await failed.getByRole("button", { name: "Erneut versuchen" }).click();
+        const loading = tab.locator('[data-k2-part="Loading"]');
+        await loading.waitFor();
+        expect(await visibleCount(loading.locator(".k2-row"))).toBeGreaterThan(0);
+        expect(await failed.count()).toBe(0);
+        release!();
+        await loading.waitFor({ state: "detached" });
+        expect(await failed.count()).toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        release?.();
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("a failed confirming signup read is a compact strip that stays through its retry and keeps the rows", async () => {
+    const { context, tab, errors } = await open(desktop, schedule, { permission: "write" });
+    let release: (() => void) | undefined;
+    try {
+      await tab.getByRole("button", { name: "Eintragen" }).first().click();
+      const dialog = tab.getByRole("dialog");
+      const rows = dialog.locator('[data-k2-part="Row"]');
+      await rows.first().waitFor();
+      const count = await rows.count();
+      const first = await rows.first().elementHandle();
+      await tab.route("**/api/venue/venues/Cafe01/dashboard?*", (route) =>
+        route.fulfill({ status: 503, json: { message: "Unavailable" } }),
+      );
+      await dialog.getByRole("button", { name: "Austreten" }).first().click();
+      await tab.getByRole("alertdialog").getByRole("button", { name: "Austreten" }).click();
+      const failed = dialog.locator('[data-k2-part="Notice"]').filter({ has: tab.getByRole("button", { name: "Erneut versuchen" }) });
+      await failed.waitFor();
+      expect(await dialog.locator('[data-k2-part="Failed"]').count()).toBe(0);
+      await tab.unroute("**/api/venue/venues/Cafe01/dashboard?*");
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await tab.route("**/api/venue/venues/Cafe01/dashboard?*", async (route) => {
+        await held;
+        await route.fulfill({ json: fixtureDashboard() });
+      });
+      await failed.getByRole("button", { name: "Erneut versuchen" }).click();
+      // the retry runs with the strip still there, so nothing moves and no loading rows stand under the kept rows
+      await tab.waitForFunction(() => document.querySelector('[data-k2-part="Dialog"]') !== null);
+      expect(await failed.count()).toBe(1);
+      expect(await dialog.locator('[data-k2-part="Loading"]').count()).toBe(0);
+      expect(await first!.evaluate((element) => element.isConnected)).toBe(true);
+      release!();
+      await failed.waitFor({ state: "detached" });
+      expect(await rows.count()).toBe(count);
+      expect(errors).toEqual([]);
+    } finally {
+      release?.();
+      await context.close();
+    }
+  }, 60_000);
+
   test("the overview lists the next shifts by day and the venues with how they stand; a shift opens in its schedule", async () => {
     const { context, tab, errors } = await open(desktop, "/app/venue");
     try {

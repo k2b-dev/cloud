@@ -238,6 +238,15 @@ const request = (path: Path, locale: "en" | "de", query = "") =>
     .get(path, ...(pages[path] as (typeof pages)["/me"]))
     .request(`${origin}${path}${query}`, { headers: { Cookie: `cloud.locale=${locale}` } });
 
+test("an unread devices result does not render a failed read", async () => {
+  spyOn(server.auth.session, "getToken").mockReturnValue(null);
+  const devices = spyOn(services.appApproval, "listDevices");
+  devices.mockClear();
+  const html = await content("/me/security", "en");
+  expect(devices).not.toHaveBeenCalled();
+  expect(html).not.toContain('data-k2-part="Failed"');
+});
+
 type View = { width: number; height: number; touch: boolean; name: string };
 const desktop: View = { width: 1440, height: 900, touch: false, name: "1440" };
 const tablet: View = { width: 1024, height: 768, touch: false, name: "1024" };
