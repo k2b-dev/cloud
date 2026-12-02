@@ -795,7 +795,7 @@ test("a sidebar hidden before Book kept it stands again, and nothing hides it", 
         expect((await side.boundingBox())!.width).toBeGreaterThanOrEqual(200);
       };
       await stands();
-      expect(await page.getByRole("button", { name: "Seitenleiste einblenden" }).isVisible()).toBe(false);
+      await page.getByRole("button", { name: "Seitenleiste einblenden" }).waitFor({ state: "hidden" });
       expect(await page.getByRole("button", { name: "Seitenleiste ausblenden" }).count()).toBe(0);
       expect(await page.evaluate(() => window.navigationCommand?.())).toBe(false);
       await page.keyboard.press("Control+Alt+KeyS");
