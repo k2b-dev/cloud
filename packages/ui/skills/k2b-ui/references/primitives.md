@@ -415,6 +415,8 @@ none. The section owns that line, so a
 `Notice` that ends it meets its line. A long title (a
 question, a name) wraps onto more lines and the head grows with it; no word
 is cut. Put `Row`s directly in a section, or a `Digest`, `Facts`, `Group`s.
+A detail form may put `Field` and `Field.Row` directly in a `Section`;
+use `Band` for a form without a section title.
 A section of a list that people fold (Chat's sections) takes `open` and
 `onOpenChange`: a chevron at the end of its head folds it, the app keeps the
 state, and the section keeps its head, rhythm and line, without a frame (a
@@ -890,7 +892,8 @@ screens. Compact buttons keep 28 px.
   control), `optional` (one quiet word at the end of the label line: a unit
   such as "Sekunden", or "optional"), `action` (one quiet deed at the end
   of the label line instead, such as "Auf Standard zurücksetzen"; the field
-  keeps its height), one control as child. `Field.Row`
+  keeps its height), one control as child. Place fields directly in a
+  `Band`, or in a titled `Section` for a detail form. `Field.Row`
   aligns label bottoms and control tops across fields, with hints and errors below their controls (independent stacked fields on the phone). Labels of `Field`
   and `Setting` wrap to at most two lines, breaking a long token only when
   necessary, then end in an ellipsis. The complete label stays the control’s
