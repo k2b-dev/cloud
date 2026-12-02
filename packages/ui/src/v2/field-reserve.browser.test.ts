@@ -58,4 +58,6 @@ for (const width of [1024, 390])
     } finally {
       await page.close();
     }
-  }, 30_000);
+    // one page load and one read: 0.39 to 1.08 s on the test VM in Chromium and WebKit, so ten seconds leave room for a
+    // busy machine without hiding a hang
+  }, 10_000);

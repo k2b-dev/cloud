@@ -488,12 +488,19 @@ describe("Notebook page templates", () => {
       await field.fill("Weekly check-in");
       await field.press("Enter");
       await looked;
+      const lookupCancelled = page.waitForEvent(
+        "requestfailed",
+        (request) => request.method() === "GET" && new URL(request.url()).pathname.endsWith("/page-templates"),
+      );
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached" });
+      await lookupCancelled;
       release();
       listDelay = Promise.resolve();
       onList = () => {};
-      await settled(page);
+      // The lookup was cancelled in the browser, so no answer can reach the closed dialog: what it would have said
+      // is checked at once, without waiting for the page to settle (the menu button that takes the focus back shows
+      // its tooltip meanwhile).
       expect(failed).toEqual(["GET"]);
       expect(await page.getByText("This notebook already has a template", { exact: false }).count()).toBe(0);
     } finally {
