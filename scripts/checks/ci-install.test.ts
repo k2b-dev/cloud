@@ -1,15 +1,19 @@
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { rule } from "./ci-install";
 
-const findings = async (steps: string, file = "ci.yml") => {
+const findings = async (steps: string, file = "ci.yml", dockerfiles: Record<string, string> = {}) => {
   const root = await mkdtemp(join(tmpdir(), "cloud-check-ci-install-"));
   try {
     const directory = join(root, ".github", "workflows");
     await mkdir(directory, { recursive: true });
     await writeFile(join(directory, file), `jobs:\n  test:\n    runs-on: ubuntu-24.04\n    steps:\n${steps}\n`);
+    for (const [path, content] of Object.entries(dockerfiles)) {
+      await mkdir(dirname(join(root, path)), { recursive: true });
+      await writeFile(join(root, path), content);
+    }
     const found = await rule.run({ workspaceRoot: root, fix: false, flags: new Set() });
     return found.map((finding) => `${relative(root, finding.file ?? "")}:${finding.line} ${finding.message}`);
   } finally {
@@ -39,4 +43,34 @@ test("does not flag bun run or bunx", async () => {
 
 test("leaves release.yml alone, which installs from an older release commit", async () => {
   expect(await findings("      - run: bun ci", "release.yml")).toEqual([]);
+});
+
+test("flags direct installs in production, development and nested checker Dockerfiles", async () => {
+  const found = await findings("      - uses: ./.github/actions/install", "ci.yml", {
+    Dockerfile: "FROM oven/bun\nRUN bun install --frozen-lockfile\n",
+    "Dockerfile.dev": "FROM oven/bun\nRUN bun ci\n",
+    "packages/runner/checker.Dockerfile": "FROM oven/bun\nRUN echo setup && \\\n  bun install --ignore-scripts\n",
+  });
+  expect(found).toHaveLength(3);
+  expect(found).toContainEqual(expect.stringContaining("Dockerfile:2 bun install bypasses the image install bound"));
+  expect(found).toContainEqual(expect.stringContaining("Dockerfile.dev:2 bun ci bypasses the image install bound"));
+  expect(found).toContainEqual(
+    expect.stringContaining("packages/runner/checker.Dockerfile:2 bun install bypasses the image install bound"),
+  );
+});
+
+test("flags exec-form and continued install commands", async () => {
+  const found = await findings("      - uses: ./.github/actions/install", "ci.yml", {
+    Dockerfile: 'FROM oven/bun\nRUN ["bun", "install", "--frozen-lockfile"]\nRUN bun \\\n install --ignore-scripts\n',
+  });
+  expect(found).toHaveLength(2);
+});
+
+test("accepts the shared image installer without flagging comments or build commands", async () => {
+  expect(
+    await findings("      - uses: ./.github/actions/install", "ci.yml", {
+      "docs-site/Dockerfile":
+        "FROM oven/bun\n# Old command: bun install\nCOPY scripts/ci-install.ts scripts/\nRUN bun scripts/ci-install.ts --image --ignore-scripts --filter @k2b/cloud-docs\nRUN bun run build\n",
+    }),
+  ).toEqual([]);
 });

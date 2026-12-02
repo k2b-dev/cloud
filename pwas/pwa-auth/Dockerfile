@@ -4,10 +4,11 @@ FROM --platform=$BUILDPLATFORM ghcr.io/k2b-dev/mirror/oven/bun:1.4.4@sha256:1d22
 WORKDIR /workspace
 COPY package.json bun.lock bunfig.toml ./
 COPY patches/ patches/
+COPY scripts/ci-install.ts scripts/
 COPY --parents packages/*/package.json pwas/*/package.json fixtures/*/package.json docs-site/package.json ./
 COPY tsconfig.base.json ./
 COPY packages/ui/tsconfig.json packages/ui/tsconfig.build.json packages/ui/
-RUN bun install --frozen-lockfile --ignore-scripts --filter @k2b/pwa-auth --filter ./
+RUN bun scripts/ci-install.ts --image --ignore-scripts --filter @k2b/pwa-auth --filter ./
 
 COPY packages/cloud/tsconfig.json packages/cloud/
 COPY packages/cloud/src packages/cloud/src

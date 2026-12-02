@@ -7,8 +7,9 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.l
     && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends -y gcc libc6-dev
 COPY package.json bun.lock bunfig.toml ./
 COPY patches/ patches/
+COPY scripts/ci-install.ts scripts/
 COPY --parents packages/*/package.json pwas/*/package.json fixtures/*/package.json docs-site/package.json ./
-RUN bun install --frozen-lockfile --ignore-scripts
+RUN bun scripts/ci-install.ts --image --ignore-scripts
 COPY packages/cloud/src packages/cloud/src
 COPY packages/cloud/scripts/code-check*.ts packages/cloud/scripts/
 COPY packages/runner/native/checker-isolate.c packages/runner/native/namespace-filter.h /app/

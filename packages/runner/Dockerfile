@@ -11,8 +11,9 @@ RUN cc -O2 -Wall -Wextra -Werror /app/native/isolate.c -o /app/runner-isolate \
     && cc -O2 -Wall -Wextra -Werror /app/native/checker-isolate.c -o /app/checker-isolate
 COPY package.json bun.lock bunfig.toml ./
 COPY patches/ patches/
+COPY scripts/ci-install.ts scripts/
 COPY --parents packages/*/package.json pwas/*/package.json fixtures/*/package.json docs-site/package.json ./
-RUN bun install --frozen-lockfile --ignore-scripts
+RUN bun scripts/ci-install.ts --image --ignore-scripts
 # The checker consumes the editor chart schema and its public, browser-free UI core.
 # Build the same public package exports as the application images.
 COPY tsconfig.base.json ./

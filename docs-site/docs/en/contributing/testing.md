@@ -1740,6 +1740,17 @@ buffer to 8 MiB, so a slow browser cannot stall a test server's response; see
 `ci-install` check rejects direct dependency installs in workflows. Only the release workflow keeps a plain `bun ci`, because it can
 finish an older release from a commit without the install action.
 
+Dockerfiles copy the same standalone helper and run
+`bun scripts/ci-install.ts --image --ignore-scripts`, followed by their
+existing production or workspace filters. Image mode uses
+`bun install --frozen-lockfile`; it needs no CI environment or action.
+The two-minute bound also covers image installs: 38 uncached layers across
+eight recent green CI runs took p50 7.8 s, p95 12.9 s and at most 16.2 s.
+Only a stalled attempt is retried once, after removing partial workspace
+installs while retaining the download cache. Other failures stop at once.
+The `ci-install` rule also rejects direct installs in Dockerfiles, including
+development and checker images.
+
 The standalone `cld` test compiles the release target. On Linux x64, Bun
 downloads that target's runtime into its install cache on first use. The
 `unit` job and the nightly `ubuntu-next` job fetch it in a named step before

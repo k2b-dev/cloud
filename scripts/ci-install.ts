@@ -1,7 +1,11 @@
 /**
- * Install CI dependencies with a bound on registry/network hangs.
+ * Install dependencies with a bound on registry/network hangs.
  *
  * Usage: bun scripts/ci-install.ts [bun ci arguments]
+ *        bun scripts/ci-install.ts --image [bun install arguments]
+ *
+ * Images use frozen-lockfile installs, preserving production and filter flags.
+ * The helper needs only Bun and the workspace manifests, including outside CI.
  *
  * Each attempt gets two minutes. Only a stalled install is retried, once,
  * after removing root and workspace node_modules. The Bun cache stays intact.
@@ -19,6 +23,8 @@ const root = join(import.meta.dir, "..");
 
 // Warm-cache installs take ~2–5 s; healthy cold registry installs took at most
 // ~22 s across 480 recent CI installs. Two minutes is a stall, not a slow install.
+// 38 uncached image installs across eight green CI runs on 2026-12-02:
+// p50 7.8 s, p95 12.9 s, max 16.2 s, so images use the same bound.
 export const INSTALL_LIMIT_MS = 2 * 60 * 1000;
 
 const cleanNodeModules = async () => {
@@ -29,7 +35,7 @@ const cleanNodeModules = async () => {
 };
 
 export const install = async ({
-  command = ["bun", "ci", ...Bun.argv.slice(2)],
+  command = Bun.argv[2] === "--image" ? ["bun", "install", "--frozen-lockfile", ...Bun.argv.slice(3)] : ["bun", "ci", ...Bun.argv.slice(2)],
   limitMs = INSTALL_LIMIT_MS,
   killAfterMs = 10_000,
   clean = cleanNodeModules,
@@ -41,6 +47,7 @@ export const install = async ({
   clean?: () => Promise<void>;
   log?: (message: string) => void;
 } = {}): Promise<number> => {
+  const label = command[1] === "install" ? "bun install" : "bun ci";
   for (let attempt = 1; attempt <= 2; attempt++) {
     const started = performance.now();
     const child = Bun.spawn(command, { cwd: root, env: process.env, stdio: ["inherit", "inherit", "inherit"] });
@@ -62,16 +69,18 @@ export const install = async ({
       clearTimeout(limitTimer);
       clearTimeout(killTimer);
     }
-    log(`bun ci attempt ${attempt} finished after ${((performance.now() - started) / 1000).toFixed(1)} seconds`);
+    log(`${label} attempt ${attempt} finished after ${((performance.now() - started) / 1000).toFixed(1)} seconds`);
     if (!stalled) {
-      if (code !== 0) log(`::error title=bun ci failed::bun ci exited with ${code}`);
+      if (code !== 0) log(`::error title=${label} failed::${label} exited with ${code}`);
       return code;
     }
     if (attempt === 2) {
-      log("::error title=bun ci stalled::The second attempt did not finish within 2 minutes: registry/network hang. No retries remain.");
+      log(`::error title=${label} stalled::The second attempt did not finish within 2 minutes: registry/network hang. No retries remain.`);
       return 1;
     }
-    log("::warning title=bun ci stalled::The attempt did not finish within 2 minutes: registry/network hang. The install is retried once.");
+    log(
+      `::warning title=${label} stalled::The attempt did not finish within 2 minutes: registry/network hang. The install is retried once.`,
+    );
     await clean();
   }
   return 1;

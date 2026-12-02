@@ -6,6 +6,7 @@ WORKDIR /app
 #    independently of source changes.
 COPY package.json bun.lock bunfig.toml ./
 COPY patches/ patches/
+COPY scripts/ci-install.ts scripts/
 COPY --parents packages/*/package.json pwas/*/package.json fixtures/*/package.json docs-site/package.json ./
 COPY tsconfig.base.json ./
 
@@ -15,7 +16,7 @@ COPY tsconfig.base.json ./
 # tries to extract the platform-specific binary (@oven/bun-linux-*) and fails
 # inside the build sandbox. We don't need any postinstalls here — services that
 # need native deps (filegate → sharp/libvips) run in their own pre-built images.
-RUN bun install --frozen-lockfile --ignore-scripts
+RUN bun scripts/ci-install.ts --image --ignore-scripts
 
 # 2. Source comes after install. Volume mounts in compose.dev.yml overlay
 #    live source on top of these defaults at runtime.

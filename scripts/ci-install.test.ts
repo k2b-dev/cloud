@@ -1,5 +1,5 @@
 import { expect, mock, test } from "bun:test";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { install } from "./ci-install";
@@ -23,6 +23,44 @@ test("returns a non-stall failure's exit code without cleaning or retrying", asy
     ["::error title=bun ci failed::bun ci exited with 3"],
   ]);
 });
+
+for (const exitCode of [0, 3]) {
+  test(`a standalone image install forwards frozen production/filter flags and returns ${exitCode} without retry`, async () => {
+    const root = await mkdtemp(join(tmpdir(), "cloud-image-install-"));
+    try {
+      await mkdir(join(root, "scripts"));
+      await writeFile(join(root, "scripts/ci-install.ts"), await Bun.file(new URL("./ci-install.ts", import.meta.url)).text());
+      // The copied installer has no repository imports or CI tools available.
+      await writeFile(join(root, "package.json"), JSON.stringify({ workspaces: { packages: [] } }));
+      await writeFile(join(root, "bun"), `#!/bin/sh\nprintf '%s\\n' "$@"\nexit ${exitCode}\n`, { mode: 0o755 });
+      const child = Bun.spawn(
+        [
+          process.execPath,
+          join(root, "scripts/ci-install.ts"),
+          "--image",
+          "--ignore-scripts",
+          "--production",
+          "--filter",
+          "@k2b/cloud-docs",
+        ],
+        {
+          cwd: root,
+          env: { ...process.env, PATH: root },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      const [code, output, error] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+      expect({ code, error }).toEqual({ code: exitCode, error: "" });
+      expect(output).toStartWith("install\n--frozen-lockfile\n--ignore-scripts\n--production\n--filter\n@k2b/cloud-docs\n");
+      expect(output).toContain("bun install attempt 1 finished after");
+      expect(output).not.toContain("attempt 2");
+      if (exitCode !== 0) expect(output).toContain("::error title=bun install failed::bun install exited with 3");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+}
 
 /** A counter records actual process starts, including attempts stopped by the bound. */
 const stalledInstall = async (bothStall: boolean, ignoreTerm = false) => {

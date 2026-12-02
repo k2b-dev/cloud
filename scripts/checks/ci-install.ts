@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { listFiles } from "./files";
 import type { Finding, Rule } from "./rule";
 
 const workflowSchema = z.object({
@@ -13,10 +14,10 @@ const workflowSchema = z.object({
  */
 const exempt = new Set(["release.yml"]);
 
-/** Workflows install only through the cache restore and bounded install action. */
+/** Workflows and images use the same bounded installer. */
 export const rule: Rule = {
   name: "ci-install",
-  description: "workflow dependency installs use ./.github/actions/install",
+  description: "workflow and Dockerfile dependency installs use the bounded installer",
   run: async ({ workspaceRoot }) => {
     const directory = join(workspaceRoot, ".github", "workflows");
     const findings: Finding[] = [];
@@ -45,6 +46,21 @@ export const rule: Rule = {
             });
             if (index !== -1) cursor = index + match[0].length;
           }
+        }
+      }
+    }
+    for (const file of listFiles(workspaceRoot, /^(?:Dockerfile(?:\..+)?|.+\.Dockerfile)$/).sort()) {
+      const text = readFileSync(file, "utf8");
+      for (const instruction of text.matchAll(/^RUN\b(?:[^\n]*\\\r?\n)*[^\n]*/gim)) {
+        // Join continued shell commands and JSON exec-form tokens. Comments outside
+        // RUN are not commands and must not make an otherwise bounded image fail.
+        const command = instruction[0].replace(/\\\r?\n/g, " ").replace(/["',\[\]]/g, " ");
+        for (const match of command.matchAll(/\bbun\s+(?:ci|install)\b/g)) {
+          findings.push({
+            file,
+            line: text.slice(0, instruction.index).split("\n").length,
+            message: `${match[0]} bypasses the image install bound; copy scripts/ci-install.ts and run bun scripts/ci-install.ts --image instead`,
+          });
         }
       }
     }
