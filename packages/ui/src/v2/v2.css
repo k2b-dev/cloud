@@ -9371,6 +9371,10 @@
     --k2-ws-toggle: inline-flex;
     --k2-ws-drawer: 1;
   }
+  /* also where the sidebar's Nav holds the button that puts it away (the head then reserves no room on a wide screen) */
+  .k2-ui .k2-ws[data-k2-room]:not(:is([data-k2-host-navigation], [data-k2-host-search], [data-k2-host-menu]) .k2-ws) > .k2-ws-main > [data-slot="head"] {
+    --k2-ws-drawer: 1;
+  }
   .k2-ui .k2-ws[data-k2-room]:not(:is([data-k2-host-navigation], [data-k2-host-search], [data-k2-host-menu]) .k2-ws) > .k2-ws-main > [data-slot="head"]:not(:has(> .k2-bar > .k2-bar-start > .k2-record-name)) {
     --k2-h-head: var(--k2-h-tabs);
   }

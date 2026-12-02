@@ -122,3 +122,47 @@ for (const { scope, marker } of scopes)
         await page.close();
       }
     }, 20_000);
+
+for (const state of ["collapsible", "collapsed"] as const)
+  for (const width of [390, 320])
+    test(`${width}px: the menu button covers nothing of the head of a ${state} workspace, before and after mounting`, async () => {
+      const [sentMarkup, script] = await Promise.all([serverMarkup(`../v2-phone-nav-${state}`), demoBundle(`../v2-phone-nav-${state}`)]);
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      page.setDefaultTimeout(2000);
+      const errors = pageErrors(page);
+      try {
+        await page.route("http://phone-nav.test/**", (route) => {
+          const path = new URL(route.request().url()).pathname;
+          return path === "/"
+            ? route.fulfill({
+                contentType: "text/html",
+                body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>body{margin:0}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${sentMarkup}</div></body></html>`,
+              })
+            : route.fulfill({ path: resolve(dist, `.${path}`) });
+        });
+        await page.goto("http://phone-nav.test/");
+        await page.evaluate(() => document.fonts.ready);
+        const room = () =>
+          page.evaluate(() => {
+            const button = document.querySelector(".k2-ws-toggle")!.getBoundingClientRect();
+            const start = document.querySelector('[data-slot="head"] > .k2-bar > .k2-bar-start')!.getBoundingClientRect();
+            return { shown: button.width > 0, gap: start.left - button.right, collapse: document.querySelector(".k2-ws-collapse")!.getBoundingClientRect().width };
+          });
+        await settled(page);
+        const sent = await room();
+        expect(sent.shown).toBe(true);
+        expect(sent.gap).toBeGreaterThanOrEqual(0);
+        // the button that puts the sidebar away has no place on the phone
+        expect(sent.collapse).toBe(0);
+        await page.locator("#root").evaluate((root) => {
+          root.replaceChildren();
+        });
+        await page.addScriptTag({ content: script });
+        await page.waitForFunction(() => window.__mounted === true);
+        await settled(page);
+        expect(await room()).toEqual(sent);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 20_000);

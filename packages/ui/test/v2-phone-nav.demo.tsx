@@ -1,11 +1,13 @@
 import { createSignal } from "solid-js";
 import { Bar, Inline, Nav, Pane, Tabs, Text, Workspace } from "../src/v2";
 
-export function Demo() {
+export function Demo(props: { collapsible?: boolean; collapsed?: boolean }) {
   const [query, setQuery] = createSignal("");
   return (
     <Workspace
       detail
+      collapsible={props.collapsible}
+      sidebarCollapsed={props.collapsed}
       sidebar={
         <Nav
           title="Anfragen"
