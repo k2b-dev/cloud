@@ -113,7 +113,8 @@ headline under the dashboard greeting.
 
 The result may also carry `widget: { title?, note? }`, for the tile alone:
 `title` (at most 80 characters) replaces the Query's title in the tile's head,
-and `note` (at most 120) stands as one quiet line above the view. The tile
+and `note` (at most 120) stands as one quiet line above the view, or under the
+`Status` the view opens with. The tile
 opens the result's first `open` link, otherwise the application. Return
 `widget` whenever the Query is called; every caller but a tile gets the result
 without it.

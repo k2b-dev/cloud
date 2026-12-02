@@ -200,6 +200,10 @@ export function WidgetBody(props: {
     const widget = answer();
     return widget && "view" in widget ? widget.view : undefined;
   };
+  /** The state comes first: a view that opens with a Status has the note under it, every other answer above it. */
+  const opening = () => (view()?.blocks[0]?.kind === "Status" ? 1 : 0);
+  const lead = () => view()?.blocks.slice(0, opening()) ?? [];
+  const rest = () => view()?.blocks.slice(opening()) ?? [];
   const legacyBlocks = () => {
     const widget = answer();
     return widget && "blocks" in widget ? widget.blocks : [];
@@ -209,6 +213,7 @@ export function WidgetBody(props: {
       <Match when={answer()}>
         {(widget) => (
           <>
+            <WidgetBlockTree blocks={lead()} locale={locale()} timeZone={props.timeZone} accent={props.widget.appAccent} />
             <Show when={widget().meta}>
               <Text type="meta">{widget().meta}</Text>
             </Show>
@@ -222,9 +227,7 @@ export function WidgetBody(props: {
                 </For>
               }
             >
-              {(view) => (
-                <WidgetBlockTree blocks={view().blocks} locale={locale()} timeZone={props.timeZone} accent={props.widget.appAccent} />
-              )}
+              <WidgetBlockTree blocks={rest()} locale={locale()} timeZone={props.timeZone} accent={props.widget.appAccent} />
             </Show>
           </>
         )}

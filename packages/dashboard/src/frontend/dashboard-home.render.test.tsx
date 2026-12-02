@@ -144,4 +144,15 @@ test("a capability widget renders its bound view through WidgetBlockTree in SSR 
   const named = render(ownInput);
   for (const text of ["Studio", "2 of 9", "/app/spaces/studio"]) expect(named).toContain(text);
   expect(named.indexOf("2 of 9")).toBeLessThan(named.indexOf("A capability answer"));
+  // the state stays first: a view that opens with a Status has the note under it
+  const status = { kind: "Status" as const, items: [{ tone: "warning" as const, text: "Two apps need attention" }] };
+  const stateInput = {
+    ...input,
+    answered: {
+      "spaces/today": { ...own, widget: { ...own.widget, view: { version: 1 as const, blocks: [status, ...own.widget.view.blocks] } } },
+    },
+  };
+  const state = render(stateInput);
+  expect(state.indexOf("Two apps need attention")).toBeLessThan(state.indexOf("2 of 9"));
+  expect(state.indexOf("2 of 9")).toBeLessThan(state.indexOf("A capability answer"));
 });
