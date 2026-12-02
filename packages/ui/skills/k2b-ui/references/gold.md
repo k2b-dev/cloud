@@ -57,7 +57,10 @@ decides.
    centred on the text. Table names get free width first, then lose a
    secondary column, then wrap at word boundaries to at most two lines
    (look rule 4 and its primitive gap); never cut mid-word. Table amounts
-   are plain tabular numbers; `Chip amount` is for one head/headline amount.
+   default to plain tabular numbers; `Chip amount` normally marks one
+   head/headline amount. An approved money-direction language may use
+   row-weight amount chips, never larger, with `--k2-amount-in` /
+   `--k2-amount-out` and out `variant="mark"` ([look rule 4](look.md#4-rows-keep-one-height)).
    `shoot.mjs` warns on baseline drift over 0.5 px
    or more than two styles; mono is for a `Facts` value read/copied sign by
    sign. A red 500 state beside a 600 name and a 12 px mono code fails this
@@ -92,7 +95,7 @@ decides.
    edge, no gradient. The state colours (green, amber, red) only for
    state, the filled blue only for the one primary action, the app colour
    only for identity (point 3):
-   OK is a grey dot and its word, a problem a coloured dot with its word in
+   OK is normal: a quiet grey dot and its word; a problem has a coloured dot with its word in
    that colour (a state column in a table is fine as dot and word, a pill in
    every row is not). Only the open row is tinted.
 7. **Nothing moves.** Within a state nothing jumps: a loaded image, an

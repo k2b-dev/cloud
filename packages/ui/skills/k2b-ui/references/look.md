@@ -112,6 +112,40 @@ and one short word, such as "offen" or "unbekannt". The sentence and the
 one way out belong to `Empty` or `Failed` in the data's place; never repeat
 the state's explanation in the hero or its meta line.
 
+### Content links
+
+Every value that points to something (a person, contract, place, document
+or address) is a quiet underlined link: `Text href` keeps the text's ink
+and draws the underline. Link the value, not its label; do not turn it blue
+or give it a button frame. A value with no destination stays text.
+
+Every overview number, in a hero or a strip of figures, leads to what it
+counts with a quiet “›” after it. These limits apply to both rules:
+
+- A state is not a reference: keep its dot and word in its tone, including
+  a state count or `Chip`. Never turn it into a link. The enclosing tile
+  or its head carries the target and quiet “›”.
+- No “›” when its target is already visible on this page, such as a count
+  whose list stands right below it. Keep that number plain.
+- No inner link in a row with its own `href`: the row is the link. Keep
+  references inside it plain, including navigation buttons. Ordinary deeds
+  such as a menu, selection or editing in place may remain.
+- Link each thing only once per screen. Choose the most useful place;
+  later mentions stay text. A summary and its `Section more` must not both
+  link to the same list. Controls that close/cancel or offer a deed are
+  not extra content references.
+
+Use the real APIs: `Cells.Cell href` stretches its label's link across
+the cell and draws a quiet chevron at the end; put no reference links
+inside it. A secondary `Figure.link` (`label`, `href`, `onNavigate?`)
+draws quiet words followed by “›” beside the value; the value itself is
+plain. `Figures`' main value has no `href`, and `StatusRow` has no link
+prop for its lead or numeric facts. Name those gaps where a target is needed;
+do not invent props. In a mockup or an approved `Canvas` port, draw the
+number link and its quiet “›” without changing its type or reserved room.
+`Section more` is the one way to a fuller list elsewhere, with its `href`;
+omit it when all of the target is already shown here.
+
 ### 2. The app's colour says whose thing it is
 
 The shell's tint (page background, rail) says where you are. The app's
@@ -174,14 +208,18 @@ Codes such as `B-05-1` and `EP-2023` use the row's font and size, with
 tabular figures. Monospace is for reading or copying sign by sign, such as
 a `Facts` value with `mono` and `copy`, not for another voice in a row.
 
-An amount in a table is right-aligned in the row font, with tabular figures
-and its sign. For direction, `Chip amount="in"` / `"out"` may stand in a row:
-as a badge, or `variant="mark"` for the arrow in a circle and the number
-without a badge ground. Both keep the row's weight, so colour adds no third
-type style. The host may set `--k2-amount-in` and `--k2-amount-out` as readable
-inks for each theme; the badge derives a 10% tint. Without them, incoming is
-text on the surface and outgoing secondary text on n100. The arrow names
-the direction in the inherited locale.
+An amount in a table defaults to a plain right-aligned number in the row
+font, with tabular figures and its sign. If direction needs colour, use
+colour OR weight, never both. `Chip amount="in"` or `"out"` normally marks
+a single amount in a head or headline. One exception: an app with an
+approved money-direction language may use amount chips in rows, as a badge
+or as `variant="mark"` for the arrow in a circle and the number without a
+badge ground. Both keep the row's type and weight, never larger, so colour
+adds no third type style. The host sets `--k2-amount-in` and
+`--k2-amount-out` as readable inks for each theme; the badge derives a 10%
+tint. Without them, incoming is text on the surface and outgoing secondary
+text on n100. The arrow names the direction in the inherited locale.
+Mockups opt in with the [direction-language mark](mockups.md).
 
 Codes and names stay whole: never `EP-20…`. For a long table name, use
 free width first (`Table` column `rest`), then drop a secondary column,
@@ -216,6 +254,14 @@ can hide it. Do not use `yours` to imitate selection.
 
 ### Loading without real content
 
+The server fills every initial table, list and record. No client-side first
+load and no loading state on first paint; the island starts from that snapshot.
+Every later load (filter change, next page, refetch, opening a detail inside
+an island, retry) shows placeholders in the exact shape of its result: the
+same row count, row heights, columns, lead slots and reserved bands. When the
+data arrives, nothing moves. Reserve the result's space before starting it;
+if its shape is unknown, name that gap rather than guess a smaller skeleton.
+
 Draw the shape that will arrive, with no visible real labels, numbers,
 buttons, "N of M · Load more", or group heads in the loading list/detail.
 The app name, navigation and phone head may remain outside that data area;
@@ -227,14 +273,31 @@ content with `visibility: hidden`, `inert` and `aria-hidden`, and draws only
 blank measured placeholders over its reserved layout.
 
 `Loading rows lines` supplies blank rows; `Table loading` keeps its column
-head, and `Facts loading` keeps its labels. These primitives do not blank
+head (`loading={{ rows, lines }}`), and `Facts loading` keeps its labels.
+`Facts loading` and `Cells.Cell loading` hold existing values unseen, retaining
+wrapping; keep the previous values supplied while refetching.
+`Loading lead="mark"` or `"avatar"` reserves the rows' lead; table
+placeholders have no per-cell lead shape prop. These primitives do not blank
 every label in a whole page. Name that gap if the entire data area must be
 a skeleton; never claim their `loading` prop hides all headings or labels.
+`StatusRow loading` is a reserved busy indicator in chrome, not a result
+placeholder; it does not replace the shaped loading area.
 For `shoot.mjs`, mark list/detail bodies `data-v2="Pane"`; it warns on
 visible real text, buttons and `ListGroup`s there in a loading hash.
-Mark a stable downstream element `data-v2-anchor="rows"` (unique name),
-so loading/default captures at the same width, theme and detail mode can
-warn when a late band moves it. Compare both states in the same run.
+In Cloud, seed `query.create({ initial: { source, data }, ... })` or
+`query.createInfinite({ initial: { source, pages }, ... })` from SSR
+(`@k2b/stdlib/solid`). A matching source avoids a mount fetch; `refreshing()`
+retains previous data, while `loading()` means no snapshot. Drive later-load
+placeholders from both, plus `loadingMore()` for infinite queries; retained
+data describes the shape, not fresh results for a different source. Queries
+do not reserve UI space or know the next result's row count.
+Mark later loads `data-v2-load="later"` and rows, columns, leads and bands
+as described in [mockups](mockups.md#2-build-a-mockup-that-ports). Compare
+loaded/loading states in one run: `shoot.mjs` warns above 1 px of drift.
+
+A `RecordHead wrap` in a head bar shows its full name at every width.
+The head grows with the name, with the same height before and after
+hydration. Break between words; break a token only when it cannot fit.
 
 ### 5. The open object has a tinted head
 
@@ -299,7 +362,7 @@ The primitives draw two lines. Do not add your own.
 
 ### 7. Colour only for problems
 
-An OK state is a small dot and the plain word in normal ink, without a
+An OK state is normal: a small grey dot and the plain word in normal ink, without a
 ground ("● Liefert"). A warning is an amber dot with its word in amber,
 in the row's weight; a failure a red dot with its word in red, also in the
 row's weight. Colour and mark carry the state; a paused or empty
@@ -431,12 +494,12 @@ wider list, never an empty half.
 **A list of sign-in clients.** The head holds the views and "Neuer
 Client". Under it the hero: "178 aktive Verbindungen", "97 Personen · 23
 neu in 7 Tagen", beside it 30 days of new connections as bars, today in
-the app colour; below, two exceptions: "2 selbst registriert · Claude Code
-neu seit Mo." and "● 1 ungenutzt seit 30 Tagen · MCP Inspector". The table
+the app colour; below, two exceptions: "2 selbst registriert · Terminal
+neu seit Mo." and "● 1 ungenutzt seit 30 Tagen · Testzugang". The table
 shows each client with its letter mark, its kind as a quiet badge, who may
 use it, a stack of the people connected, the count and the last use. The
-open client, Paperless, has its row in the tint and a tinted head: its
-sign, "Paperless", "Belegablage der Buchhaltung · vertraulich" and three
+open client, Belegablage, has its row in the tint and a tinted head: its
+sign, "Belegablage", "Belege der Buchhaltung · vertraulich" and three
 facts: "Verbunden 6 von 6", "Zuletzt vor 1 Std", "Angelegt 02.10.2026". On
 a large screen the detail shows people per day, access and technical facts
 on the left, the connected people and the history on the right.
