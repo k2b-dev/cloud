@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GeoMapSnapshotManifestSchema } from "@k2b/cloud/contracts/geo-snapshot";
 import type { Browser, Page } from "playwright";
-import { launchBrowser } from "../../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../ui/test/browser";
 import { notebookMapRevision, parseNotebookMapBlocks } from "../../lib/map-blocks";
 import { createNotebookMapFixtureServer } from "./notebook-maps.browser-server";
 
@@ -494,7 +494,14 @@ test("ordinary notes retain the existing PDF format-first dialog", async () => {
     expect(await dialog.getByRole("button", { name: "PDF herunterladen", exact: true }).isVisible()).toBe(true);
     expect(await dialog.getByRole("button", { name: "Drucken", exact: true }).count()).toBe(0);
     expect(await dialog.locator(".notebook-map-export__preview").count()).toBe(0);
-    await dialog.getByRole("button", { name: "Abbrechen", exact: true }).click();
+    // what the PDF left out takes the room the dialog kept for it: the buttons stay where they were
+    const download = dialog.getByRole("button", { name: "PDF herunterladen", exact: true });
+    const before = await download.boundingBox();
+    await download.click();
+    await dialog.locator("[data-pdf-omissions]").waitFor();
+    await settled(page);
+    expect(await download.boundingBox()).toEqual(before);
+    await dialog.getByRole("button", { name: "Schließen", exact: true }).last().click();
     await dialog.waitFor({ state: "detached" });
   } finally {
     await context.close();

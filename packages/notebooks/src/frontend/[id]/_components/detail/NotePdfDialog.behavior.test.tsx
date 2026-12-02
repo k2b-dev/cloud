@@ -52,6 +52,8 @@ describe("the note PDF dialog", () => {
       closed: () => closed,
       dialog,
       report: () => dom.document.querySelector("[data-pdf-omissions]"),
+      /** The state of the PDF that shows; the others only keep their room. */
+      shown: () => dom.document.querySelector("[data-layer][data-shown]"),
       // What assistive technology was told through the page's polite live region.
       said: () => Array.from(dom.document.querySelectorAll('[data-k2-news="polite"]')).map((region) => region.textContent ?? ""),
       list: () => Array.from(dom.document.querySelectorAll("[data-pdf-omission-list] li")).map((item) => item.textContent ?? ""),
@@ -106,11 +108,11 @@ describe("the note PDF dialog", () => {
       expect(report?.querySelector('[data-k2-part="Notice"]')?.getAttribute("data-tone")).toBe("warn");
       expect(report?.textContent).toContain("3 items are not in the PDF.");
       // The summary takes the data notice's place; it does not stand beside it.
-      expect(page.dialog()?.textContent).not.toContain("processed in memory");
+      expect(page.shown()?.textContent).not.toContain("processed in memory");
       // The summary is said politely, after the live region's short burst.
       await new Promise((resolve) => setTimeout(resolve, 300));
       expect(page.said()).toContain("3 items are not in the PDF.");
-      const details = page.button("Details")!;
+      const details = Array.from(report!.querySelectorAll("button")).find((button) => button.textContent?.includes("Details"))!;
       expect(details.getAttribute("aria-expanded")).toBe("false");
       expect(page.list()).toEqual([]);
       details.click();

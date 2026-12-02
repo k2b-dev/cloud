@@ -139,6 +139,8 @@ const ctx = (): NotebookContext => ({
 /** What the fake server received, in order. */
 const requests: { method: string; path: string; body?: unknown }[] = [];
 let listDelay: Promise<void> = Promise.resolve();
+/** Called when the list of templates is asked for, before `listDelay` holds the answer. */
+let onList = () => {};
 
 const handleApi = async (request: Request, path: string): Promise<Response> => {
   const body = request.method === "GET" ? undefined : await request.json().catch(() => undefined);
@@ -147,6 +149,7 @@ const handleApi = async (request: Request, path: string): Promise<Response> => {
     return Response.json({ notebook, favoriteNoteIds: [], tags: [], attachmentCount: 0, pageTemplates: templates });
   if (path === "tree/levels") return Response.json({ levels: ctx().sidebarTree.levels, expandedIds: [] });
   if (path === "page-templates" && request.method === "GET") {
+    onList();
     await listDelay;
     return Response.json(templates);
   }
@@ -433,8 +436,16 @@ describe("Notebook page templates", () => {
       // A failed save keeps the dialog and the name, says why at the field and offers the save again.
       ({ dialog, field } = await openDialog());
       await field.fill("Broken");
-      await dialog.getByRole("button", { name: "Save as template" }).click();
+      const save = dialog.getByRole("button", { name: "Save as template" });
+      await settled(page);
+      const before = (await save.boundingBox())!;
+      await save.click();
       await dialog.getByText("The template store is not reachable.").waitFor();
+      await settled(page);
+      // the error takes the hint's place and its room: the buttons stay where they were
+      const after = (await dialog.getByRole("button", { name: "Retry" }).boundingBox())!;
+      // its words are shorter, so only its line and its end stay
+      expect([after.y, after.height, after.x + after.width]).toEqual([before.y, before.height, before.x + before.width]);
       expect(await field.inputValue()).toBe("Broken");
       expect(await field.getAttribute("aria-invalid")).toBe("true");
       expect(await dialog.getByRole("button", { name: "Retry" }).isEnabled()).toBe(true);
@@ -444,6 +455,47 @@ describe("Notebook page templates", () => {
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached" });
       expect(requests.filter((entry) => entry.method !== "GET")).toEqual([]);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test("Closed while it looks up a taken name, Save as template lets the lookup go and asks nothing afterwards", async () => {
+    const page = await open({ doc: "# Dock schedule\n\nMonday: crane\n" });
+    const openDialog = async () => {
+      await page.getByRole("button", { name: "Actions for New Document" }).click();
+      await page.getByRole("menuitem", { name: "Save as template…" }).click();
+      const dialog = page.getByRole("dialog", { name: "Save as template" });
+      const field = dialog.getByRole("textbox", { name: "Template name" });
+      await field.waitFor();
+      return { dialog, field };
+    };
+    try {
+      // Closed while it still looks up the taken name, the dialog lets the lookup go and asks nothing afterwards.
+      let release = () => {};
+      listDelay = new Promise<void>((done) => {
+        release = done;
+      });
+      const looked = new Promise<void>((done) => {
+        onList = done;
+      });
+      const failed: string[] = [];
+      page.on("requestfailed", (request) => {
+        // only the lookup: the refused save's unread answer may be dropped too
+        if (request.method() === "GET" && new URL(request.url()).pathname.endsWith("/page-templates")) failed.push(request.method());
+      });
+      const { dialog, field } = await openDialog();
+      await field.fill("Weekly check-in");
+      await field.press("Enter");
+      await looked;
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      release();
+      listDelay = Promise.resolve();
+      onList = () => {};
+      await settled(page);
+      expect(failed).toEqual(["GET"]);
+      expect(await page.getByText("This notebook already has a template", { exact: false }).count()).toBe(0);
     } finally {
       await page.context().close();
     }

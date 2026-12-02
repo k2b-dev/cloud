@@ -1364,6 +1364,10 @@
 /* The PDF preview of a note with maps: the page as it prints, a white sheet in the v2 dialog's Canvas, on the dialog's
    text edges (20 px, 16 on the phone) with room for the sheet's hairline and shadow. Always light, like paper. */
 .notebook-map-export { container-type: inline-size; padding: 2px 20px 12px; }
+/* What the PDF dialog says: its states stand in one cell that keeps the room of the largest, so the buttons stay. */
+.notebook-pdf-feedback { display: grid; }
+.notebook-pdf-feedback > [data-layer] { grid-area: 1 / 1; min-width: 0; }
+.notebook-pdf-feedback > [data-layer]:not([data-shown]) { visibility: hidden; }
 .notebook-map-export[data-map-document] .notebook-map-export__preview {
   display: flex;
   flex-direction: column;

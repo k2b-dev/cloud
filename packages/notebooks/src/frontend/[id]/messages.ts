@@ -611,6 +611,7 @@ export const notebookWorkspaceMessages = i18n.define({
       cancel: "Cancel",
       customCssDescription: "This replaces the print template. External resources are not supported. Maximum 32 KiB.",
       pdfDataNotice: "The current note and CSS are processed in memory and are not stored as a PDF.",
+      pdfStatus: "About the PDF",
       pdfGenerationFailed: "PDF generation failed",
       pdfOmissionsTitle: ({ count }: { count: number }) =>
         count === 1 ? "1 item is not in the PDF." : `${count} items are not in the PDF.`,
@@ -1212,6 +1213,7 @@ export const notebookWorkspaceMessages = i18n.define({
       cancel: "Abbrechen",
       customCssDescription: "Ersetzt die Druckvorlage vollständig. Externe Ressourcen werden nicht geladen. Maximal 32 KiB.",
       pdfDataNotice: "Die aktuelle Notiz und das CSS werden im Arbeitsspeicher verarbeitet. Das PDF wird nicht gespeichert.",
+      pdfStatus: "Zum PDF",
       pdfGenerationFailed: "PDF-Erstellung fehlgeschlagen",
       pdfOmissionsTitle: ({ count }) => (count === 1 ? "1 Inhalt fehlt im PDF." : `${count} Inhalte fehlen im PDF.`),
       pdfOmissionsDetails: "Details",

@@ -13,8 +13,13 @@ type Messages = ReturnType<(typeof notebookWorkspaceMessages)["resolve"]>["t"];
 type Saved = { template: PageTemplateSummary; replaced: boolean };
 
 /** The notebook's own template with this name, ignoring case, as the server compares names. */
-const ownTemplateNamed = async (notebookId: string, name: string, locale: string): Promise<PageTemplateSummary | null> => {
-  const res = await apiClient[":id"]["page-templates"].$get({ param: { id: notebookId } });
+const ownTemplateNamed = async (
+  notebookId: string,
+  name: string,
+  locale: string,
+  signal: AbortSignal,
+): Promise<PageTemplateSummary | null> => {
+  const res = await apiClient[":id"]["page-templates"].$get({ param: { id: notebookId } }, { init: { signal } });
   if (!res.ok) return null;
   const needle = sameName(name, locale);
   return (await res.json()).find((template) => !template.builtIn && template.name.toLocaleLowerCase(locale) === needle) ?? null;
@@ -73,7 +78,9 @@ function SaveAsTemplateDialog(props: {
           { init: { signal: abortSignal } },
         );
         if (res.status === 409) {
-          const existing = await ownTemplateNamed(props.notebookId, trimmed, props.locale);
+          const existing = await ownTemplateNamed(props.notebookId, trimmed, props.locale, abortSignal);
+          // a dialog closed meanwhile asks nothing any more
+          abortSignal.throwIfAborted();
           if (existing) {
             setReplacing(existing);
             announce(t().replaceTemplateConfirm({ name: existing.name }));
@@ -81,7 +88,9 @@ function SaveAsTemplateDialog(props: {
           }
         }
         if (!res.ok) throw new Error(await readErrorMessage(res, t().failedSaveTemplate));
-        return { template: (await res.json()) as PageTemplateSummary, replaced: false };
+        const template = (await res.json()) as PageTemplateSummary;
+        abortSignal.throwIfAborted();
+        return { template, replaced: false };
       } catch (cause) {
         if (abortSignal.aborted) throw cause;
         const message = cause instanceof Error ? cause.message : t().failedSaveTemplate;

@@ -1,6 +1,6 @@
 import { mutation } from "@k2b/stdlib/solid";
 import { announce, Button, Canvas, Dialog, Disclosure, Field, Input, Notice, Select, Text, useLocale } from "@k2b/ui/v2";
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { notePdfOmissionText } from "@/lib/book-renderer-messages";
 import { decodeNotePdfOmissions, NOTE_PDF_OMISSIONS_HEADER, type NotePdfOmissionReport } from "@/lib/pdf-omissions";
@@ -18,6 +18,9 @@ type NotePdfDialogProps = {
   noteTitle: string;
   markdown: string;
 };
+
+/** A report of one left-out map: it only holds the room a real report takes, before one came. */
+const RESERVED_REPORT: NotePdfOmissionReport = { items: [{ code: "not_rendered", kind: "map", label: "" }], more: 0 };
 
 const MAX_MARKDOWN_BYTES = 256 * 1024;
 const MAX_CUSTOM_CSS_BYTES = 32 * 1024;
@@ -309,11 +312,11 @@ function NotePdfDialog(props: NotePdfDialogProps & { close: () => void }) {
     </>
   );
   // What the last PDF left out: the summary in place of the data notice, its list behind "Details".
-  const omissions = (current: NotePdfOmissionReport) => (
-    <div data-pdf-omissions="">
+  const omissions = (current: NotePdfOmissionReport, shown: boolean) => (
+    <div data-pdf-omissions={shown ? "" : undefined}>
       <Notice tone="warn">{omissionSummary()}</Notice>
-      <Disclosure title={t().pdfOmissionsDetails} open={detailsOpen()} onOpenChange={setDetailsOpen}>
-        <ul data-pdf-omission-list="">
+      <Disclosure title={t().pdfOmissionsDetails} open={shown && detailsOpen()} onOpenChange={setDetailsOpen}>
+        <ul data-pdf-omission-list={shown ? "" : undefined}>
           <For each={current.items}>
             {(item) => {
               const text = () => notePdfOmissionText(item, locale());
@@ -331,13 +334,29 @@ function NotePdfDialog(props: NotePdfDialogProps & { close: () => void }) {
       </Disclosure>
     </div>
   );
-  const generationError = () => (
-    <Show when={error()}>
-      <Notice tone="bad" title={t().pdfGenerationFailed}>
-        {error()}
-      </Notice>
-    </Show>
-  );
+  /**
+   * What the dialog says about the PDF, in one place that keeps the room of its largest state from the start: the quiet
+   * line, the report of what the PDF left out (its list opens under it when asked) or a failure. So the buttons under it
+   * stay where they are when an answer comes.
+   */
+  const feedback = (line: () => JSX.Element) => {
+    const state = () => (error() ? "error" : report() ? "report" : "line");
+    return (
+      <>
+        <div data-layer="" data-shown={state() === "line" ? "" : undefined}>
+          {line()}
+        </div>
+        <div data-layer="" data-shown={state() === "report" ? "" : undefined}>
+          {omissions(report() ?? RESERVED_REPORT, state() === "report")}
+        </div>
+        <div data-layer="" data-shown={state() === "error" ? "" : undefined}>
+          <Notice tone="bad" title={t().pdfGenerationFailed}>
+            {error() || t().pdfFailed}
+          </Notice>
+        </div>
+      </>
+    );
+  };
 
   return (
     <Dialog
@@ -380,10 +399,13 @@ function NotePdfDialog(props: NotePdfDialogProps & { close: () => void }) {
         fallback={
           <>
             {templateField()}
-            <Show when={report()} fallback={<Text type="meta">{t().pdfDataNotice}</Text>}>
-              {(current) => omissions(current())}
-            </Show>
-            {generationError()}
+            <Canvas label={t().pdfStatus}>
+              <div class="notebook-pdf-feedback">
+                {feedback(() => (
+                  <Text type="meta">{t().pdfDataNotice}</Text>
+                ))}
+              </div>
+            </Canvas>
           </>
         }
       >
@@ -397,17 +419,15 @@ function NotePdfDialog(props: NotePdfDialogProps & { close: () => void }) {
             {mapReason()}
           </Notice>
         </Show>
-        <Show
-          when={report() && !mapWaiting() ? report() : null}
-          fallback={
-            <Show when={!mapFailure()}>
-              <Text type="meta">{mapWaiting() ? mt().printWaiting : mt().printReady}</Text>
-            </Show>
-          }
-        >
-          {(current) => omissions(current())}
-        </Show>
-        {generationError()}
+        <Canvas label={t().pdfStatus}>
+          <div class="notebook-pdf-feedback">
+            {feedback(() => (
+              <Show when={!mapFailure()}>
+                <Text type="meta">{mapWaiting() ? mt().printWaiting : mt().printReady}</Text>
+              </Show>
+            ))}
+          </div>
+        </Canvas>
         <Canvas label={mt().pdfPreview}>
           {/* The page as it prints: the note's own markup, drawn on a white sheet by the notebook's CSS. */}
           <div class="notebook-map-export" data-map-document="">
