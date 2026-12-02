@@ -332,6 +332,9 @@
   gap: 12px;
   margin-top: 16px;
 }
+.spd-w {
+  white-space: nowrap;
+}
 .spd-cmd {
   display: grid;
   grid-template-columns: 96px minmax(0, 1fr);

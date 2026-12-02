@@ -33,6 +33,14 @@ const Gauge = (props: { value: number; max: number; text: string; label: string 
   );
 };
 
+/**
+ * Text of a command or a terminal that breaks only between its words: each word stands whole in a span of its own
+ * (a browser also breaks after a hyphen, which would split "--mode"); spaces and line ends stay as written.
+ */
+const Words = (props: { text: string }) => (
+  <For each={props.text.split(/(\s+)/)}>{(part) => (/^\s*$/.test(part) ? part : <span class="spd-w">{part}</span>)}</For>
+);
+
 /** One figure of the strip: its sign and name, the value with its unit, and what it means. */
 export type SpeedtestFigure = { icon: string; label: string; value: string; unit: string; note: string };
 
@@ -202,7 +210,9 @@ export const SpeedtestView = (props: {
             </h3>
             {/* the terminal scrolls by keyboard too */}
             <div class="spd-term" role="group" tabIndex={0} aria-label={props.terminal.label}>
-              <pre>{props.terminal.text}</pre>
+              <pre>
+                <Words text={props.terminal.text} />
+              </pre>
             </div>
             <div class="spd-run">
               {props.terminal.run}
@@ -210,7 +220,9 @@ export const SpeedtestView = (props: {
               <dl class="spd-cmd">
                 <dt>{props.terminal.command.label}</dt>
                 <dd>
-                  <code>{props.terminal.command.text}</code>
+                  <code>
+                    <Words text={props.terminal.command.text} />
+                  </code>
                   {props.terminal.command.copy}
                 </dd>
               </dl>
