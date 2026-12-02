@@ -1,9 +1,12 @@
+import { createSignal, Show } from "solid-js";
 import { Bar, Button, List, Menu, type MenuEntry, Nav, Pane, Row, Text, Workspace } from "../src/v2";
 
 declare global {
   interface Window {
     /** The deeds of the sidebar a person chose, in order. */
     __navDeeds?: string[];
+    /** Puts another row in the place of the sidebar's one, as a list that loads anew does. */
+    __navReplaceRow?: () => void;
   }
 }
 
@@ -21,6 +24,8 @@ const choices: readonly MenuEntry[] = [
 // and groups of money with amounts as counts; its main action ("Neue Rechnung") also stands in the head while the
 // sidebar is collapsed or a drawer. The numbers of nav-compact.browser.test come from that mockup.
 export function Frame(props: { headless?: boolean }) {
+  const [row, setRow] = createSignal("Küchenfront Eiche");
+  if (typeof window !== "undefined") window.__navReplaceRow = () => setRow("Küchenfront Nussbaum");
   return (
     <Workspace
       head={props.headless ? undefined : <Bar start={<Text type="lead">Wir bekommen</Text>} />}
@@ -35,7 +40,9 @@ export function Frame(props: { headless?: boolean }) {
             props.headless ? (
               <List label="Zuletzt">
                 <Menu.Context items={choices}>
-                  <Row lines={["Küchenfront Eiche"]} href="#kuechenfront" />
+                  <Show when={row()} keyed>
+                    {(name) => <Row lines={[name]} href="#kuechenfront" />}
+                  </Show>
                 </Menu.Context>
               </List>
             ) : undefined

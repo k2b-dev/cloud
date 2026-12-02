@@ -5,6 +5,13 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
 
+declare global {
+  interface Window {
+    /** The demo's way to put another row in the place of the sidebar's one. */
+    __navReplaceRow?: () => void;
+  }
+}
+
 // The compact sidebar (Valentin 01.12.): the numbers an approved mockup's sidebar measures, as the defaults of every
 // `Nav`. Entries 32 px high and 2 px apart (34 px pitch), 8 px from the column's edges, a 16 px symbol 10 px in and
 // 10 px before the words (they start 36 px into the entry), each level 16 px further in, counts in the entry's own
@@ -543,15 +550,19 @@ for (const open of [false, true])
     );
   });
 
-for (const menu of ["closed", "open"] as const)
-  test(`a row of the sidebar whose own menu is ${menu}: the focus ${menu === "open" ? "goes to the seam" : "stays in the page"} as the sidebar shuts`, async () => {
+for (const menu of ["closed", "open", "open while another row takes its place"] as const)
+  test(`a row of the sidebar whose own menu is ${menu}: the focus ${menu !== "closed" ? "goes to the seam" : "stays in the page"} as the sidebar shuts`, async () => {
     await withPage(
       async (page) => {
         const row = page.locator(".k2-nav-list .k2-row");
-        if (menu === "open") {
+        if (menu !== "closed") {
           await row.click({ button: "right" });
           await page.getByRole("menuitem", { name: "Rechnung", exact: true }).waitFor({ state: "visible" });
           await page.getByRole("menuitem", { name: "Rechnung", exact: true }).focus();
+          if (menu !== "open") {
+            await page.evaluate(() => window.__navReplaceRow?.());
+            await page.getByText("Küchenfront Nussbaum").waitFor({ state: "visible" });
+          }
         } else {
           // it was open once, and is closed
           await row.click({ button: "right" });
@@ -564,7 +575,8 @@ for (const menu of ["closed", "open"] as const)
         await page.locator(".k2-ws-side").waitFor({ state: "hidden" });
         await settled(page);
         const at = await page.evaluate(() => (document.activeElement?.matches(".k2-grip") ? "seam" : document.activeElement?.textContent));
-        expect(at).toBe(menu === "open" ? "seam" : "Beleg öffnen");
+        expect(at).toBe(menu !== "closed" ? "seam" : "Beleg öffnen");
+        expect(await page.getByRole("menu").count()).toBe(0);
       },
       { head: false },
     );
