@@ -79,6 +79,15 @@ const wouldCreateLocalGroupCycle = async (
   return Boolean(row);
 };
 
+/** Composite membership writers acquire this before any authorization row lock. */
+export const lockLocalGroupNesting = async (db: TransactionSQL): Promise<string> => {
+  const [transaction] = await db<{ isolation: string }[]>`
+    SELECT current_setting('transaction_isolation') AS isolation,
+      pg_advisory_xact_lock(hashtextextended('cloud.core.local-group-nesting', 0))
+  `;
+  return transaction!.isolation;
+};
+
 export const get = async (params: { id: string }): Promise<BaseGroup | null> => {
   const [row] = await sql<DbRow[]>`
     SELECT g.id, g.provider, g.name, g.description, g.gid_number, personal_owner.*
@@ -443,9 +452,18 @@ export const addMember = async (
   },
   db: typeof sql | TransactionSQL = sql,
 ): Promise<MutationResult<void>> => {
+  if (params.group) {
+    if (!("savepoint" in db)) return db.begin((tx) => addMember(params, tx));
+    // All Core nesting edits serialize the check and insert until commit or
+    // rollback. Keep the graph read in a separate statement after the wait:
+    // read committed then sees the preceding writer's committed edge.
+    if ((await lockLocalGroupNesting(db)) !== "read committed") {
+      return { ok: false, error: "Local group nesting requires a read committed transaction", status: 400 };
+    }
+  }
   const group = await getLocalGroupById(params.id, db);
   if (!group) return { ok: false, error: "Group not found", status: 404 };
-  const [personal] = await sql`SELECT 1 FROM auth.personal_groups
+  const [personal] = await db`SELECT 1 FROM auth.personal_groups
     WHERE group_id = ${group.id}::uuid OR group_id = ${params.group ?? null}::uuid`;
   if (personal) return { ok: false, error: "Personal Linux groups cannot be used in group relationships", status: 409 };
 
