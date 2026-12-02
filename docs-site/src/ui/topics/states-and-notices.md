@@ -15,7 +15,7 @@ Incoming goods of a workshop. Switch the state: "Empty" and "Filtered" are two d
 Every state keeps these rules:
 
 - **In place.** The state stands where the rows will stand. The head and the status row stay; only the place of the data changes.
-- **No layout shift.** `Loading` gets as many `rows` and the same `lines` as the rows that usually come, so nothing moves when they arrive. A `Table` takes `loading` and `empty` itself and keeps its head.
+- **No layout shift.** `Loading` gets as many `rows` and the same `lines` as the rows that usually come, plus `lead="mark"` or `lead="avatar"` when they have a lead, so nothing moves when they arrive. A `Table` takes `loading` and `empty` itself and keeps its head.
 - **A way out.** `Empty` names the one next deed ("Einlieferung erfassen", "Filter zurücksetzen"); `Failed` loads again. "Erneut versuchen" belongs to `Failed` only.
 - **The right sentence.** "Heute ist noch nichts angekommen." is not "Keine Einlieferung an Tor 2.": say whether nothing exists or the filter found nothing.
 
@@ -50,7 +50,7 @@ Nothing to show (yet): a round sign, one sentence, the way out, and at most a se
 
 ### Loading
 
-Placeholder rows where the list will stand, as high as the rows that will come.
+Skeleton rows where the list will stand, as high as the rows that will come. Set `lead="mark"` or `lead="avatar"` to reserve the real lead size and text edge at every width; omit it for rows without a lead.
 
 <Props of="Loading" />
 

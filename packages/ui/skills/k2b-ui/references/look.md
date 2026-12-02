@@ -174,11 +174,14 @@ Codes such as `B-05-1` and `EP-2023` use the row's font and size, with
 tabular figures. Monospace is for reading or copying sign by sign, such as
 a `Facts` value with `mono` and `copy`, not for another voice in a row.
 
-An amount in a table is a plain right-aligned number in the row font, with
-tabular figures and its sign. If direction needs colour, use colour OR
-weight, never both; no pill per row. `Chip amount="in"` or `"out"` is only
-for a single amount in a head or headline. Today both directions use AI
-plum and differ by their arrow; do not imply direction colours exist.
+An amount in a table is right-aligned in the row font, with tabular figures
+and its sign. For direction, `Chip amount="in"` / `"out"` may stand in a row:
+as a badge, or `variant="mark"` for the arrow in a circle and the number
+without a badge ground. Both keep the row's weight, so colour adds no third
+type style. The host may set `--k2-amount-in` and `--k2-amount-out` as readable
+inks for each theme; the badge derives a 10% tint. Without them, incoming is
+text on the surface and outgoing secondary text on n100. The arrow names
+the direction in the inherited locale.
 
 Codes and names stay whole: never `EP-20…`. For a long table name, use
 free width first (`Table` column `rest`), then drop a secondary column,
@@ -263,7 +266,9 @@ The primitives draw two lines. Do not add your own.
   apart: a head from its content, a column head from the rows, a list from
   its detail, one section from the next, a frame.
 - The quiet line (`--k2-hairline-subtle`, n100, where your version of
-  `@k2b/ui` has it) separates rows of a list or table.
+  `@k2b/ui` has it) separates every pair of rows of a list or table, including
+  selected, current and tinted rows. The last list or plain table row draws
+  no bottom line; a grid table keeps its existing clear end line.
 - No lines between the columns of a table, and never two lines at one
   edge.
 - Air carries the same hierarchy, measured **text edge to text edge**:
@@ -292,7 +297,8 @@ The primitives draw two lines. Do not add your own.
 
 An OK state is a small dot and the plain word in normal ink, without a
 ground ("● Liefert"). A warning is an amber dot with its word in amber,
-weight 500; a failure a red dot with its word in red; a paused or empty
+in the row's weight; a failure a red dot with its word in red, also in the
+row's weight. Colour and mark carry the state; a paused or empty
 state a grey dot with a muted word. No green chips, no tinted pills for
 OK, no chip in every row.
 
@@ -372,17 +378,16 @@ accessible name and tooltip.
 One short hint line under a **nav entry** is allowed where its domain
 needs it, such as "Dokumente, die wir schreiben"; never a description
 paragraph. In the mockup it is a quiet 12px/16px second line of that entry.
-Port with `NavItem hint` from the release after #5059; the current type
-has no `hint` prop. Group-level description lines and worded group actions
-stay forbidden.
+Port with `NavItem hint`, also on a folding entry. Group-level description
+lines and worded group actions stay forbidden.
 
-A fold must stay open while one of its entries is active. Show that in a
-mockup with the active child visible and `aria-expanded="true"`; its toggle
-must not hide that child. Current primitive gap: `NavFold` starts open for
-a direct `current` child and reopens when it becomes current, but still
-allows manual closing and does not search nested descendants. Do not claim
-it locks open. The requested scroll-end fade is also a gap in this version:
-the nav groups scroll, but only pane content has the vertical fade.
+A fold starts open while one of its descendants is current, at any depth,
+including in server markup. Show that in a mockup with the active child
+visible and `aria-expanded="true"`. A person can close it; that choice lasts
+through model refreshes until navigation makes another descendant current.
+Unrelated folds keep their visit state, with no persisted state between
+visits. The requested scroll-end fade remains a gap in this version: the
+nav groups scroll, but only pane content has the vertical fade.
 
 ### Steps: a thing's way
 
