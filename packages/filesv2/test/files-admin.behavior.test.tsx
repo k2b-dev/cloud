@@ -374,12 +374,42 @@ describe("Files administration on UI v2", () => {
     const dialog = lastDialog(dom);
     expect(dialog.textContent).not.toContain("private backend detail");
     expect(dialog.textContent).toContain("Failed");
-    buttonNamed(dialog, "Try again")!.click();
+    buttonNamed(dialog, "Retry")!.click();
     await flush();
     expect(requests[1]!.signal.aborted).toBe(false);
     close();
     await flush();
     expect(requests[1]!.signal.aborted).toBe(true);
+  });
+
+  test("a saved version deletion keeps rows mounted during its quiet refresh and reports a failed refresh", async () => {
+    const { dom } = await versions();
+    const version = { id: "v1", created: "2026-09-19T12:00:00Z", size: 42, pinned: false, comment: "Old draft", author: "Alice" };
+    requests[0]!.resolve(Response.json([version]));
+    await flush();
+    const dialog = lastDialog(dom);
+    const table = dialog.querySelector("table");
+    dialog.querySelector<HTMLButtonElement>('button[aria-label^="Delete the version of"]')!.click();
+    const typed = [...dialog.querySelectorAll<HTMLInputElement>("input")].at(-1)!;
+    typed.value = "home/alice/report.txt";
+    typed.dispatchEvent(new Event("input", { bubbles: true }));
+    buttonNamed(dialog, "Delete for good")!.click();
+    await flush();
+    requests[1]!.resolve(Response.json({ deleted: true }));
+    await settle();
+    expect(dialog.querySelector("table")).toBe(table);
+    expect(dialog.querySelector('[data-k2-part="Loading"]')).toBeNull();
+    requests[2]!.resolve(Response.json({ code: "unavailable", message: "private detail" }, { status: 503 }));
+    await settle();
+    expect(dialog.textContent).toContain("Old draft");
+    expect(dialog.querySelector('[data-k2-part="Failed"]')).not.toBeNull();
+    expect(dialog.textContent).not.toContain("private detail");
+    buttonNamed(dialog, "Retry")!.click();
+    await flush();
+    expect(dialog.querySelector('table[aria-busy="true"]')).not.toBeNull();
+    requests[3]!.resolve(Response.json([]));
+    await settle();
+    expect(dialog.textContent).toContain("This file has no saved versions.");
   });
 
   test("files offer their versions only while versioning is on; folders never do", async () => {

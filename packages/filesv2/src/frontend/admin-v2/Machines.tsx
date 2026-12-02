@@ -1,5 +1,6 @@
 import { type PickedPrincipal, PrincipalPicker } from "@k2b/cloud/access/v2";
 import { refreshCurrentPath } from "@k2b/ssr/nav";
+import { mutation } from "@k2b/stdlib/solid";
 import { Button, confirm, Dialog, Field, Input, Select, Text, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { apiClient } from "../../api/client";
@@ -46,26 +47,39 @@ export const createMachines = (props: {
   const open = () => (props.location().open ? props.storages().items.find((storage) => storage.id === props.location().open) : undefined);
   const levelWord = (level: string) => (level === "admin" ? t().levelAdmin : level === "write" ? t().levelWrite : t().levelRead);
   const stateWord = (state: string) => (state === "active" ? t().machineReady : t().machineSettingUp);
-  const [busy, setBusy] = createSignal(false);
-  const run = async (deed: () => Promise<unknown>) => {
-    if (busy()) return false;
-    setBusy(true);
-    try {
-      await deed();
+  type Change =
+    | { kind: "create"; ownerId: string }
+    | { kind: "grant"; id: string; principal: MachineGrant["principal"]; path: string; permission: Level };
+  const change = mutation.create({
+    mutation: async (input: Change, { abortSignal }) => {
+      const options = { init: { signal: abortSignal } };
+      if (input.kind === "create")
+        await read(await endpoint.$post({ json: { ownerId: input.ownerId, area: "cloud" } }, options), t().failed);
+      else if (input.kind === "grant")
+        await read(
+          await endpoint[":id"].grants.$post(
+            { param: { id: input.id }, json: { principal: input.principal, path: input.path, permission: input.permission } },
+            options,
+          ),
+          t().failed,
+        );
       toast(t().done, { status: "ok" });
       refreshCurrentPath();
-      return true;
-    } catch (error) {
-      toast(error instanceof Error && error.message ? error.message : t().failed, { status: "bad" });
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
+    },
+  });
+  const revocation = mutation.create({
+    mutation: async (input: { id: string; accessId: string }, { abortSignal }) => {
+      await read(await endpoint[":id"].grants[":accessId"].$delete({ param: input }, { init: { signal: abortSignal } }), t().failed);
+      toast(t().done, { status: "ok" });
+      refreshCurrentPath();
+    },
+  });
+  const busy = () => change.loading() || revocation.loading();
 
   // a new storage: its owner, an agent or a standalone service account
   const [owner, setOwner] = createSignal<PickedPrincipal[]>([]);
   const create = async () => {
+    if (busy()) return;
     const picked = owner()[0];
     if (
       !picked ||
@@ -76,7 +90,7 @@ export const createMachines = (props: {
       return;
     }
     const ownerId = picked.principal.serviceAccountId;
-    if (await run(async () => read(await endpoint.$post({ json: { ownerId, area: "cloud" } }), t().failed))) {
+    if ((await change.mutate({ kind: "create", ownerId })) === "success") {
       setOwner([]);
       props.onCreating(false);
     }
@@ -88,19 +102,15 @@ export const createMachines = (props: {
   const [path, setPath] = createSignal("");
   const [level, setLevel] = createSignal<Level>("read");
   const grant = async (storage: MachineStorage) => {
+    if (busy()) return;
     const picked = who()[0];
     if (!picked) return;
     const principal = picked.principal;
     if (principal.type !== "user" && principal.type !== "group" && principal.type !== "service_account") return;
     // a Code account never manages: the level stops at write, as in every share dialog
     const permission = picked.display.serviceAccountKind === "code" && level() === "admin" ? "write" : level();
-    const done = await run(async () =>
-      read(
-        await endpoint[":id"].grants.$post({ param: { id: storage.id }, json: { principal, path: path().trim(), permission } }),
-        t().failed,
-      ),
-    );
-    if (done) {
+    const outcome = await change.mutate({ kind: "grant", id: storage.id, principal, path: path().trim(), permission });
+    if (outcome === "success") {
       setGranting(false);
       setWho([]);
       setPath("");
@@ -108,6 +118,7 @@ export const createMachines = (props: {
     }
   };
   const revoke = async (storage: MachineStorage, entry: MachineGrant) => {
+    if (busy()) return;
     const name = entry.displayName ?? t().unknownAccount;
     if (
       !(await confirm({
@@ -118,9 +129,9 @@ export const createMachines = (props: {
       }))
     )
       return;
-    await run(async () =>
-      read(await endpoint[":id"].grants[":accessId"].$delete({ param: { id: storage.id, accessId: entry.id } }), t().failed),
-    );
+    const outcome = await revocation.mutate({ id: storage.id, accessId: entry.id });
+    // The row menu has no mutation binding. Its failure still gets the same retryable feedback.
+    if (outcome === "error") toast(revocation.error()?.message || t().failed, { status: "bad", retry: () => void revoke(storage, entry) });
   };
   const Dialogs = () => (
     <>
@@ -135,7 +146,13 @@ export const createMachines = (props: {
                 <Button disabled={busy()} onClick={() => setGranting(false)}>
                   {t().cancel}
                 </Button>
-                <Button variant="primary" busy={busy()} disabled={who().length === 0} onClick={() => void grant(storage())}>
+                <Button
+                  variant="primary"
+                  mutation={change}
+                  failed={(error) => error.message}
+                  disabled={who().length === 0}
+                  action={() => grant(storage())}
+                >
                   {t().grantAccess}
                 </Button>
               </>
@@ -177,7 +194,7 @@ export const createMachines = (props: {
             <Button disabled={busy()} onClick={() => props.onCreating(false)}>
               {t().cancel}
             </Button>
-            <Button variant="primary" busy={busy()} disabled={owner().length === 0} onClick={() => void create()}>
+            <Button variant="primary" mutation={change} failed={(error) => error.message} disabled={owner().length === 0} action={create}>
               {t().createStorage}
             </Button>
           </>

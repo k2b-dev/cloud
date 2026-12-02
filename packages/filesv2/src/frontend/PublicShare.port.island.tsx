@@ -1,13 +1,14 @@
 import { downloadArchive } from "@k2b/filegate/utils";
 import { fileIcons, text } from "@k2b/stdlib";
-import { Button, Icon, Notice, useLocale, useToast } from "@k2b/ui/v2";
-import { createSignal, For, onCleanup, Show } from "solid-js";
+import { mutation, query } from "@k2b/stdlib/solid";
+import { Button, Icon, Notice, useLocale } from "@k2b/ui/v2";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { ErrorSchema, type PublicShare } from "../contracts";
 import { entryPictureKind } from "../entry-picture";
 import { useBrowserMessages } from "./browser-messages";
 import { apiFailure } from "./file-preview";
 import { useFilesMessages } from "./messages";
-import { PublicEntries, PublicHead, PublicNote, PublicPreview, PublicRow, PublicTask } from "./public.port";
+import { PublicEntries, PublicHead, PublicNote, PublicPreview, PublicRow, PublicRowsLoading, PublicTask } from "./public.port";
 import { publicClient } from "./public-client";
 import { singleFile } from "./public-facts";
 import { usePublicMessages } from "./public-messages";
@@ -45,80 +46,80 @@ export default function PublicShareList(props: { token: string; share: PublicSha
   const t = useFilesMessages();
   const p = usePublicMessages();
   const locale = useLocale();
-  const toast = useToast();
   const bytes = (value: number) => text.pprintBytes(value, { mode: "si", locale: locale() });
-  const [busy, setBusy] = createSignal<string | null>(null);
   const param = { token: props.token };
-  const [page, setPage] = createSignal(props.share);
+  const [folder, setFolder] = createSignal(props.share.path);
+  const [revision, setRevision] = createSignal(0);
+  const source = createMemo(() => ({ path: folder(), revision: revision() }));
   const [history, setHistory] = createSignal<string[]>([]);
-  const [loading, setLoading] = createSignal(false);
   const [resetNotice, setResetNotice] = createSignal(false);
-  const [browseFailure, setBrowseFailure] = createSignal<string | null>(null);
-  let controller: AbortController | undefined;
-  onCleanup(() => controller?.abort());
-  const browse = async (path: string, append = false, back = false) => {
-    controller?.abort();
-    const pending = new AbortController();
-    controller = pending;
-    setLoading(true);
-    setBrowseFailure(null);
-    try {
-      let response = await publicClient.s[":token"].api.$get(
-        { param, query: { path, ...(append && page().next ? { after: page().next! } : {}) } },
-        { init: { signal: pending.signal } },
+  class CursorInvalid extends Error {}
+  const pages = query.createInfinite({
+    source,
+    initial: { source: source(), pages: [props.share] },
+    loadPage: async (target, { cursor, abortSignal }) => {
+      const response = await publicClient.s[":token"].api.$get(
+        { param, query: { path: target.path, ...(cursor ? { after: cursor } : {}) } },
+        { init: { signal: abortSignal } },
       );
-      let restarted = false;
-      if (!response.ok && append) {
+      if (!response.ok && cursor) {
         const error = ErrorSchema.safeParse(await response.clone().json());
-        if (error.success && error.data.code === "cursor_invalid" && !pending.signal.aborted) {
-          restarted = true;
-          setPage((current) => ({ ...current, items: [], next: null }));
-          setResetNotice(true);
-          response = await publicClient.s[":token"].api.$get({ param, query: { path } }, { init: { signal: pending.signal } });
-        }
+        if (error.success && error.data.code === "cursor_invalid") throw new CursorInvalid();
       }
       if (!response.ok) await apiFailure(response, b().publicLinkUnavailableDescription);
-      const result = await response.json();
-      if (pending.signal.aborted) return;
-      if (!append && path !== page().path) setHistory((current) => (back ? current.slice(0, -1) : [...current, page().path]));
-      setPage((current) => (append && !restarted ? { ...result, items: [...current.items, ...result.items] } : result));
-    } catch (error) {
-      if (!pending.signal.aborted) setBrowseFailure(error instanceof Error ? error.message : b().publicLinkUnavailableDescription);
-    } finally {
-      if (!pending.signal.aborted) setLoading(false);
+      return response.json();
+    },
+    getNextCursor: (result: PublicShare) => result.next,
+  });
+  const page = createMemo(() => ({
+    ...(pages.pages()[0] ?? props.share),
+    items: pages.pages().flatMap((page) => page.items),
+    next: pages.pages().at(-1)?.next ?? null,
+  }));
+  const loading = () => pages.loading() || pages.refreshing();
+  let goingBack = false;
+  let committedPath = props.share.path;
+  createEffect(() => {
+    const path = page().path;
+    if (path === committedPath) return;
+    const previous = committedPath;
+    committedPath = path;
+    setHistory((current) => (goingBack ? current.slice(0, -1) : [...current, previous]));
+    goingBack = false;
+  });
+  const browse = (path: string, back = false) => {
+    goingBack = back;
+    if (path === folder()) setRevision((value) => value + 1);
+    else setFolder(path);
+  };
+  const more = async () => {
+    await pages.loadMore();
+    if (pages.error() instanceof CursorInvalid) {
+      setResetNotice(true);
+      setRevision((value) => value + 1);
     }
   };
-  const download = async (path: string) => {
-    setBusy(path);
-    try {
-      const response = await publicClient.s[":token"].api.download.$post({ param, json: { path } });
-      if (!response.ok) await apiFailure(response, t().downloadFailed);
-      const lease = await response.json();
-      const link = document.createElement("a");
-      link.href = lease.url;
-      link.download = path.split("/").at(-1)!;
-      link.rel = "noreferrer";
-      document.body.append(link);
-      link.click();
-      link.remove();
-    } catch {
-      toast(p().downloadNotPrepared, { status: "bad", retry: () => void download(path) });
-    } finally {
-      setBusy(null);
-    }
-  };
-  const downloadAll = async () => {
-    setBusy("*");
-    try {
-      const response = await publicClient.s[":token"].api.archive.$post({ param });
-      if (!response.ok) await apiFailure(response, t().downloadFailed);
-      downloadArchive(await response.json());
-    } catch {
-      toast(p().downloadNotPrepared, { status: "bad", retry: () => void downloadAll() });
-    } finally {
-      setBusy(null);
-    }
-  };
+  const download = mutation.create({
+    mutation: async (path: string | null, { abortSignal }) => {
+      const options = { init: { signal: abortSignal } };
+      if (path === null) {
+        const response = await publicClient.s[":token"].api.archive.$post({ param }, options);
+        if (!response.ok) await apiFailure(response, t().downloadFailed);
+        downloadArchive(await response.json());
+      } else {
+        const response = await publicClient.s[":token"].api.download.$post({ param, json: { path } }, options);
+        if (!response.ok) await apiFailure(response, t().downloadFailed);
+        const lease = await response.json();
+        const link = document.createElement("a");
+        link.href = lease.url;
+        link.download = path.split("/").at(-1)!;
+        link.rel = "noreferrer";
+        document.body.append(link);
+        link.click();
+        link.remove();
+      }
+    },
+  });
   const picture = (size: "small" | "large", path: string) =>
     `/share/filesv2/s/${encodeURIComponent(props.token)}/api/preview?size=${size}&path=${encodeURIComponent(path)}`;
   const file = singleFile(props.share);
@@ -132,11 +133,17 @@ export default function PublicShareList(props: { token: string; share: PublicSha
   };
   const action = () =>
     file ? (
-      <Button variant="primary" icon="download" busy={busy() === file.path} onClick={() => void download(file.path)}>
+      <Button
+        variant="primary"
+        icon="download"
+        mutation={download}
+        failed={p().downloadNotPrepared}
+        action={() => download.mutate(file.path)}
+      >
         {p().download}
       </Button>
     ) : (
-      <Button variant="primary" icon="file-zip" busy={busy() === "*"} onClick={() => void downloadAll()}>
+      <Button variant="primary" icon="file-zip" mutation={download} failed={p().downloadNotPrepared} action={() => download.mutate(null)}>
         {p().downloadAll}
       </Button>
     );
@@ -154,12 +161,7 @@ export default function PublicShareList(props: { token: string; share: PublicSha
             loading={loading()}
             open={history().length > 0}
             back={
-              <Button
-                variant="text"
-                icon="arrow-left"
-                disabled={loading()}
-                onClick={() => void browse(history().at(-1) ?? "", false, true)}
-              >
+              <Button variant="text" icon="arrow-left" disabled={loading()} onClick={() => void browse(history().at(-1) ?? "", true)}>
                 {p().back}
               </Button>
             }
@@ -171,10 +173,10 @@ export default function PublicShareList(props: { token: string; share: PublicSha
                     {b().cursorReset}
                   </Notice>
                 </Show>
-                <Show when={browseFailure()}>
+                <Show when={pages.error()}>
                   {(message) => (
-                    <Notice tone="bad" inset actions={[{ label: b().retry, onClick: () => void browse(page().path) }]}>
-                      {message()}
+                    <Notice tone="bad" inset actions={[{ label: b().retry, onClick: () => setRevision((value) => value + 1) }]}>
+                      {message().message}
                     </Notice>
                   )}
                 </Show>
@@ -182,41 +184,54 @@ export default function PublicShareList(props: { token: string; share: PublicSha
             }
             filled={page().items.length > 0}
             rows={
-              <For each={page().items}>
-                {(item) =>
-                  item.directory ? (
-                    <PublicRow
-                      sign={markOf(item)}
-                      name={item.name}
-                      meta={p().folder}
-                      onOpen={loading() ? undefined : () => void browse(item.path)}
-                      end={<Icon name="chevron-right" />}
-                    />
-                  ) : (
-                    <PublicRow
-                      sign={markOf(item)}
-                      picture={entryPictureKind(item.name) === "image" ? picture("small", item.path) : undefined}
-                      name={item.name}
-                      meta={bytes(item.size)}
-                      end={
-                        <Button
-                          variant="ghost"
-                          icon="download"
-                          label={p().downloadFile(item.name)}
-                          busy={busy() === item.path}
-                          disabled={loading()}
-                          onClick={() => void download(item.path)}
-                        />
+              <>
+                <Show
+                  when={loading() && page().items.length > 0}
+                  fallback={
+                    <For each={page().items}>
+                      {(item) =>
+                        item.directory ? (
+                          <PublicRow
+                            sign={markOf(item)}
+                            name={item.name}
+                            meta={p().folder}
+                            onOpen={loading() ? undefined : () => void browse(item.path)}
+                            end={<Icon name="chevron-right" />}
+                          />
+                        ) : (
+                          <PublicRow
+                            sign={markOf(item)}
+                            picture={entryPictureKind(item.name) === "image" ? picture("small", item.path) : undefined}
+                            name={item.name}
+                            meta={bytes(item.size)}
+                            end={
+                              <Button
+                                variant="ghost"
+                                icon="download"
+                                label={p().downloadFile(item.name)}
+                                mutation={download}
+                                failed={p().downloadNotPrepared}
+                                disabled={loading()}
+                                action={() => download.mutate(item.path)}
+                              />
+                            }
+                          />
+                        )
                       }
-                    />
-                  )
-                }
-              </For>
+                    </For>
+                  }
+                >
+                  <PublicRowsLoading rows={page().items.length} lines={2} />
+                </Show>
+                <Show when={pages.loadingMore() && page().items.length > 0}>
+                  <PublicRowsLoading rows={page().items.length} lines={2} />
+                </Show>
+              </>
             }
             empty={p().empty}
             hasMore={!!page().next}
             more={
-              <Button busy={loading()} onClick={() => void browse(page().path, true)}>
+              <Button busy={pages.loadingMore()} disabled={loading() || page().path !== folder()} onClick={() => void more()}>
                 {b().moreShares}
               </Button>
             }

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdirSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
@@ -83,6 +84,81 @@ const open = async (state: string) => {
   return page;
 };
 const posted = (path: string) => sent.filter((request) => request.method !== "GET" && request.path === path);
+
+test("a failed server activity read waits for Retry and reports a failed retry in place", async () => {
+  const page = await open("aktivitaet-fehler");
+  try {
+    expect(sent).toEqual([]);
+    await page.locator('[data-k2-part="Failed"]').waitFor();
+    await page.route("**/api/filesv2/activity*", (route) =>
+      route.fulfill({ status: 503, json: { code: "unavailable", message: "Offline" } }),
+    );
+    const request = page.waitForRequest("**/api/filesv2/activity*");
+    await page.getByRole("button", { name: "Erneut versuchen" }).click();
+    await request;
+    await page.locator('[data-k2-part="Failed"]').waitFor();
+    expect(await page.getByRole("searchbox").count()).toBe(1);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test.each([1440, 390])(
+  "activity source changes hold the current rows and table head with placeholders (%s)",
+  async (width) => {
+    const page = await open("aktivitaet");
+    let release = () => {};
+    try {
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      expect(sent).toEqual([]);
+      const selector = width === 1440 ? ".fa-t tbody tr:not([data-day])" : ".fa-prow";
+      const count = await page.locator(selector).count();
+      const list = page.locator(width === 1440 ? ".fa-t" : ".fa");
+      const height = await list.evaluate((node) => node.getBoundingClientRect().height);
+      await page.route("**/api/filesv2/activity*", async (route) => {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await route.fulfill({
+          json: {
+            items: [],
+            next: null,
+            visibleCount: 0,
+            batches: [],
+            exhausted: true,
+            scanLimitReached: false,
+            searchLimitReached: false,
+          },
+        });
+      });
+      await page.getByRole("searchbox").fill("Missing file");
+      await page.getByRole("searchbox").press("Enter");
+      const placeholders = list.locator(
+        width === 1440 ? 'tbody [data-k2-part="Loading"] .k2-row' : '.fa-prow [data-k2-part="Loading"] .k2-row',
+      );
+      await placeholders.first().waitFor();
+      expect(await placeholders.count()).toBe(count);
+      if (width === 1440) expect(await page.getByRole("columnheader").count()).toBe(6);
+      const pending = await list.evaluate((node) => node.getBoundingClientRect().height);
+      console.info(`activity geometry ${width}: loaded=${height}px placeholder=${pending}px gap=${pending - height}px`);
+      if (process.env.FILESV2_DATA_SHOTS) {
+        mkdirSync(process.env.FILESV2_DATA_SHOTS, { recursive: true });
+        await page.screenshot({
+          path: resolve(process.env.FILESV2_DATA_SHOTS, `activity-placeholders-light-${width}.png`),
+          fullPage: true,
+        });
+      }
+      release();
+      await page.getByText("Nichts gefunden", { exact: true }).waitFor();
+      expect(await list.locator('[data-k2-part="Loading"]').count()).toBe(0);
+    } finally {
+      release();
+      await page.close();
+    }
+  },
+  60_000,
+);
 
 /** Saving reloads this document. The old bar can detach before that reload commits. */
 const saveSettings = async (page: Page) => {

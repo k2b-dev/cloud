@@ -6,6 +6,7 @@ import {
   Bar,
   Button,
   Canvas,
+  Failed,
   HeadSearch,
   Icon,
   Loading,
@@ -16,7 +17,7 @@ import {
   Text,
   useLocale,
 } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Match, on, Show, Switch, untrack } from "solid-js";
 import {
   type ActivityBasesPage,
   ActivityBasesPageSchema,
@@ -57,7 +58,7 @@ export type ActivityData = {
   timeZone: string;
   retentionDays: number;
   bases: ActivityBasesPage | null;
-  baseLabels?: AdminActivityBase[];
+  baseLabels?: AdminActivityBase[] | null;
   initial?: { filters: AdminActivityFilters; page: ActivityPage } | null;
 };
 
@@ -115,20 +116,14 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
       await read(await apiClient.admin.activity.bases.$get({ query: input }, { init: { signal } }), t().failed),
     );
 
-  const [labels, setLabels] = createSignal<AdminActivityBase[]>([...(props.bases?.items ?? []), ...(props.baseLabels ?? [])]);
-  const byBinding = createMemo(() => new Map(labels().map((base) => [base.bindingId, base])));
-  const env = createMemo<HistoryEnvironment>(() => ({
-    now: props.now,
-    timeZone: props.timeZone,
-    describePlace: adminPlaceDescriber(byBinding(), a(), locale()),
-  }));
+  const [pickedLabels, setLabels] = createSignal<AdminActivityBase[]>([...(props.bases?.items ?? []), ...(props.baseLabels ?? [])]);
   const source = () => filterKey(filters());
   const pages = query.createInfinite({
     source,
-    initial:
-      props.initial && filterKey(props.initial.filters) === source()
-        ? { source: source(), pages: [{ source: source(), page: props.initial.page }] }
-        : undefined,
+    initial: {
+      source: source(),
+      pages: [{ source: source(), page: props.initial && filterKey(props.initial.filters) === source() ? props.initial.page : null }],
+    },
     loadPage: async (key, { cursor, abortSignal }) => ({
       source: key,
       page: await loadActivity(
@@ -137,54 +132,54 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
         h().errorTitle,
       ),
     }),
-    getNextCursor: (result: { source: string; page: ActivityPage }) => result.page.next,
+    getNextCursor: (result: { source: string; page: ActivityPage | null }) => result.page?.next,
   });
   const visiblePages = createMemo(() =>
     pages
       .pages()
       .filter((result) => result.source === source())
-      .map((result) => result.page),
+      .flatMap((result) => (result.page ? [result.page] : [])),
   );
   const entries = createMemo(() => visiblePages().flatMap((page) => page.items));
+  // Later pages resolve only the metadata they need. The initial result, including failure, belongs to SSR.
+  const labelSource = createMemo(() => ({ entries: entries(), selected: filters().baseId }));
+  const labelRead = query.create({
+    source: labelSource,
+    initial: { source: labelSource(), data: props.baseLabels === null ? null : pickedLabels() },
+    enabled: () => visiblePages().length > 0 && !filters().baseId?.startsWith("freeipa:"),
+    load: (input, { abortSignal }) => loadAdminBaseLabels(input.entries, untrack(labels), input.selected, loadBases, abortSignal),
+  });
+  const labels = (): AdminActivityBase[] => [
+    ...new Map([...pickedLabels(), ...(labelRead.data() ?? [])].map((base) => [base.bindingId, base])).values(),
+  ];
+  const byBinding = createMemo(() => new Map(labels().map((base) => [base.bindingId, base])));
+  const env = createMemo<HistoryEnvironment>(() => ({
+    now: props.now,
+    timeZone: props.timeZone,
+    describePlace: adminPlaceDescriber(byBinding(), a(), locale()),
+  }));
   const rows = createMemo(() => historyRows(entries(), { batches: true }));
   const groups = createMemo(() => dayGroups(rows(), locale(), h(), env()));
   const limited = () => visiblePages().some((page) => page.searchLimitReached);
   const unavailable = () => filters().baseId?.startsWith("freeipa:") || isHistoryUnavailable(pages.error());
 
-  // the storages of entries not yet named: one bounded lookup per loaded page; a failure says so and can be retried
-  const [labelsLoading, setLabelsLoading] = createSignal(false);
-  const [labelsFailed, setLabelsFailed] = createSignal(false);
-  const [retryLabels, setRetryLabels] = createSignal(0);
-  let metadata: AbortController | undefined;
-  createEffect(
-    on(
-      () => [JSON.stringify(entries().map((entry) => entry.id)), filters().baseId, retryLabels()],
-      () => {
-        metadata?.abort();
-        if (filters().baseId?.startsWith("freeipa:")) {
-          setLabelsLoading(false);
-          setLabelsFailed(false);
-          return;
-        }
-        const controller = new AbortController();
-        metadata = controller;
-        setLabelsLoading(true);
-        setLabelsFailed(false);
-        void loadAdminBaseLabels(entries(), labels(), filters().baseId, loadBases, controller.signal)
-          .then((loaded) => {
-            if (!controller.signal.aborted)
-              setLabels((known) => [...new Map([...known, ...loaded].map((base) => [base.bindingId, base])).values()]);
-          })
-          .catch(() => {
-            if (!controller.signal.aborted) setLabelsFailed(true);
-          })
-          .finally(() => {
-            if (!controller.signal.aborted) setLabelsLoading(false);
-          });
-      },
+  const labelsFailed = () => !!labelRead.error() || labelRead.data() === null;
+  const labelsLoading = () => labelRead.loading() || labelRead.refreshing();
+  const initialFailed = () => pages.pages().some((result) => result.source === source() && result.page === null);
+  const [readPresentation, setReadPresentation] = createSignal<"explicit" | "quiet">("quiet");
+  const retry = async () => {
+    setReadPresentation("explicit");
+    await pages.refresh();
+    setReadPresentation("quiet");
+  };
+  const previousRows = createMemo(() =>
+    historyRows(
+      pages.pages().flatMap((result) => result.page?.items ?? []),
+      { batches: true },
     ),
   );
-  onCleanup(() => metadata?.abort());
+  const placeholders = () => (pages.loading() || pages.refreshing()) && (visiblePages().length === 0 || readPresentation() === "explicit");
+  const shownGroups = createMemo(() => (placeholders() ? dayGroups(previousRows(), locale(), h(), env()) : groups()));
 
   // people to filter by are the actors seen so far; the reader has no directory of them
   const people = createMemo(() => {
@@ -351,17 +346,7 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
               </div>
             </Show>
             <Show when={labelsFailed()}>
-              <div class="fa-notice" role="alert">
-                <span class="fa-ic">
-                  <Icon name="alert-triangle" />
-                </span>
-                <div>
-                  {a().basesFailed}{" "}
-                  <Button variant="text" onClick={() => setRetryLabels((value) => value + 1)}>
-                    {a().retry}
-                  </Button>
-                </div>
-              </div>
+              <Failed text={a().basesFailed} onRetry={() => void labelRead.refresh()} />
             </Show>
             <Switch>
               <Match when={unavailable()}>
@@ -372,34 +357,20 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                   <div class="fa-t2">{h().historyUnavailable}</div>
                 </div>
               </Match>
-              <Match when={visiblePages().length === 0 && pages.error()}>
-                <div class="fa-empty">
-                  <span class="fa-ic" data-tone="bad">
-                    <Icon name="alert-triangle" />
-                  </span>
-                  <div class="fa-t1">{h().errorTitle}</div>
-                  <div class="fa-t2">{h().errorText}</div>
-                  <div class="fa-acts">
-                    <Button icon="refresh" onClick={() => void pages.refresh()}>
-                      {h().retry}
-                    </Button>
-                  </div>
-                </div>
+              <Match when={visiblePages().length === 0 && (pages.error() || initialFailed())}>
+                <Failed text={`${h().errorTitle} ${h().errorText}`} onRetry={retry} />
               </Match>
-              <Match when={visiblePages().length === 0}>
-                <Loading rows={9} />
-              </Match>
-              <Match when={rows().length === 0 && (pages.hasMore() || pages.error())}>
+              <Match when={previousRows().length === 0 && (pages.hasMore() || pages.error())}>
                 <div class="fa-empty">
                   <div class="fa-t2">{h().nothingVisibleYet}</div>
                   <div class="fa-acts">
-                    <Button busy={pages.loadingMore()} onClick={() => void (pages.hasMore() ? pages.loadMore() : pages.refresh())}>
+                    <Button busy={pages.loadingMore()} onClick={() => void (pages.hasMore() ? pages.loadMore() : retry())}>
                       {pages.error() ? h().retry : h().loadOlder}
                     </Button>
                   </div>
                 </div>
               </Match>
-              <Match when={rows().length === 0}>
+              <Match when={previousRows().length === 0 || (!placeholders() && rows().length === 0)}>
                 <div class="fa-empty">
                   <span class="fa-ic">
                     <Icon name="history" />
@@ -415,7 +386,7 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                   </Show>
                 </div>
               </Match>
-              <Match when={rows().length > 0}>
+              <Match when={rows().length > 0 || (placeholders() && previousRows().length > 0)}>
                 <table class="fa-t" data-rows="">
                   <thead>
                     <tr>
@@ -428,7 +399,7 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                     </tr>
                   </thead>
                   <tbody>
-                    <For each={groups()}>
+                    <For each={shownGroups()}>
                       {(group) => (
                         <>
                           <tr data-day="">
@@ -441,59 +412,77 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                           </tr>
                           <For each={group.rows}>
                             {(row) => (
-                              <tr>
-                                <td class="fa-muted fa-tab">
-                                  <time datetime={row.lead.time}>{adminTime(row.lead, locale(), env())}</time>
-                                </td>
-                                <td data-fit="">
-                                  <div class="fa-cell">
-                                    <Show
-                                      when={signOf(row.lead).person}
-                                      fallback={
-                                        <span class="fa-sign" data-kind={signOf(row.lead).tone} aria-hidden="true">
-                                          <Icon name={signOf(row.lead).icon} />
-                                        </span>
-                                      }
-                                    >
-                                      {(name) => <Avatar name={name()} decorative />}
-                                    </Show>
-                                    <span class="fa-ttl fa-trunc">{adminWho(row.lead, h(), a(), env())}</span>
-                                  </div>
-                                </td>
-                                <td>
-                                  <span class="fa-what">
-                                    <Show when={statusOf(row.lead, h())}>
-                                      {(status) => (
-                                        <span class="fa-state" data-tone={STATUS_TONE[status().tone]}>
-                                          {status().label}
-                                        </span>
-                                      )}
-                                    </Show>
-                                    <Show when={whatTone(row)} fallback={adminWhat(row, a())}>
-                                      {(tone) => (
-                                        <span class="fa-state" data-tone={tone()}>
-                                          {adminWhat(row, a())}
-                                        </span>
-                                      )}
-                                    </Show>
-                                  </span>
-                                </td>
-                                <td data-fit="">
-                                  <span class="fa-ttl fa-trunc">{adminItem(row, a()) ?? "–"}</span>
-                                </td>
-                                <td data-fit="">
-                                  <span class="fa-trunc">{baseOf(row)}</span>
-                                </td>
-                                <td class="fa-muted">{adminChannel(row.lead, h(), a(), env()) ?? "–"}</td>
-                              </tr>
+                              <Show
+                                when={!placeholders()}
+                                fallback={
+                                  <tr>
+                                    <td colSpan={6}>
+                                      <Loading rows={1} lines={1} lead="avatar" />
+                                    </td>
+                                  </tr>
+                                }
+                              >
+                                <tr>
+                                  <td class="fa-muted fa-tab">
+                                    <time datetime={row.lead.time}>{adminTime(row.lead, locale(), env())}</time>
+                                  </td>
+                                  <td data-fit="">
+                                    <div class="fa-cell">
+                                      <Show
+                                        when={signOf(row.lead).person}
+                                        fallback={
+                                          <span class="fa-sign" data-kind={signOf(row.lead).tone} aria-hidden="true">
+                                            <Icon name={signOf(row.lead).icon} />
+                                          </span>
+                                        }
+                                      >
+                                        {(name) => <Avatar name={name()} decorative />}
+                                      </Show>
+                                      <span class="fa-ttl fa-trunc">{adminWho(row.lead, h(), a(), env())}</span>
+                                    </div>
+                                  </td>
+                                  <td>
+                                    <span class="fa-what">
+                                      <Show when={statusOf(row.lead, h())}>
+                                        {(status) => (
+                                          <span class="fa-state" data-tone={STATUS_TONE[status().tone]}>
+                                            {status().label}
+                                          </span>
+                                        )}
+                                      </Show>
+                                      <Show when={whatTone(row)} fallback={adminWhat(row, a())}>
+                                        {(tone) => (
+                                          <span class="fa-state" data-tone={tone()}>
+                                            {adminWhat(row, a())}
+                                          </span>
+                                        )}
+                                      </Show>
+                                    </span>
+                                  </td>
+                                  <td data-fit="">
+                                    <span class="fa-ttl fa-trunc">{adminItem(row, a()) ?? "–"}</span>
+                                  </td>
+                                  <td data-fit="">
+                                    <span class="fa-trunc">{baseOf(row)}</span>
+                                  </td>
+                                  <td class="fa-muted">{adminChannel(row.lead, h(), a(), env()) ?? "–"}</td>
+                                </tr>
+                              </Show>
                             )}
                           </For>
                         </>
                       )}
                     </For>
+                    <Show when={pages.loadingMore() && rows().length > 0}>
+                      <tr>
+                        <td colSpan={6}>
+                          <Loading rows={rows().length} lines={1} lead="avatar" />
+                        </td>
+                      </tr>
+                    </Show>
                   </tbody>
                 </table>
-                <For each={groups()}>
+                <For each={shownGroups()}>
                   {(group) => (
                     <>
                       <div class="fa-pday">
@@ -504,31 +493,49 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                       </div>
                       <For each={group.rows}>
                         {(row) => (
-                          <div class="fa-prow">
-                            <Show
-                              when={signOf(row.lead).person}
-                              fallback={
-                                <span class="fa-sign" data-kind={signOf(row.lead).tone} aria-hidden="true">
-                                  <Icon name={signOf(row.lead).icon} />
-                                </span>
-                              }
-                            >
-                              {(name) => <Avatar name={name()} decorative />}
-                            </Show>
-                            <div class="fa-pb">
-                              <div class="fa-l1">{adminItem(row, a()) ?? "–"}</div>
-                              <div class="fa-l2">
-                                <Show when={statusOf(row.lead, h())}>{(status) => <>{status().label} · </>}</Show>
-                                {adminWhat(row, a())} · {adminWho(row.lead, h(), a(), env())} · {baseOf(row)}
+                          <Show
+                            when={!placeholders()}
+                            fallback={
+                              <div class="fa-prow">
+                                <div class="fa-pb">
+                                  <Loading rows={1} lines={2} lead="avatar" />
+                                </div>
                               </div>
+                            }
+                          >
+                            <div class="fa-prow">
+                              <Show
+                                when={signOf(row.lead).person}
+                                fallback={
+                                  <span class="fa-sign" data-kind={signOf(row.lead).tone} aria-hidden="true">
+                                    <Icon name={signOf(row.lead).icon} />
+                                  </span>
+                                }
+                              >
+                                {(name) => <Avatar name={name()} decorative />}
+                              </Show>
+                              <div class="fa-pb">
+                                <div class="fa-l1">{adminItem(row, a()) ?? "–"}</div>
+                                <div class="fa-l2">
+                                  <Show when={statusOf(row.lead, h())}>{(status) => <>{status().label} · </>}</Show>
+                                  {adminWhat(row, a())} · {adminWho(row.lead, h(), a(), env())} · {baseOf(row)}
+                                </div>
+                              </div>
+                              <span class="fa-muted fa-small fa-tab">{adminTime(row.lead, locale(), env())}</span>
                             </div>
-                            <span class="fa-muted fa-small fa-tab">{adminTime(row.lead, locale(), env())}</span>
-                          </div>
+                          </Show>
                         )}
                       </For>
                     </>
                   )}
                 </For>
+                <Show when={pages.loadingMore() && rows().length > 0}>
+                  <div class="fa-prow">
+                    <div class="fa-pb">
+                      <Loading rows={rows().length} lines={2} lead="avatar" />
+                    </div>
+                  </div>
+                </Show>
                 <Show when={pages.error()}>
                   <div class="fa-notice" role="alert">
                     <span class="fa-ic">
@@ -539,7 +546,7 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                 </Show>
                 <Show when={pages.hasMore() || pages.error()}>
                   <div class="fa-lfoot">
-                    <Button busy={pages.loadingMore()} onClick={() => void (pages.hasMore() ? pages.loadMore() : pages.refresh())}>
+                    <Button busy={pages.loadingMore()} onClick={() => void (pages.hasMore() ? pages.loadMore() : retry())}>
                       {pages.error() ? h().retry : h().loadOlder}
                     </Button>
                   </div>

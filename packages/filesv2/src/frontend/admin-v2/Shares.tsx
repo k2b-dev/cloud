@@ -1,7 +1,8 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { refreshCurrentPath } from "@k2b/ssr/nav";
+import { mutation } from "@k2b/stdlib/solid";
 import { Avatar, Bar, Button, Canvas, confirm, Facts, Icon, type NavProps, Pane, Tabs, useLocale, useToast } from "@k2b/ui/v2";
-import { createSignal, For, Show } from "solid-js";
+import { For, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { SharePage, ShareView } from "../../contracts";
 import { type AdminLocation, type AdminSnapshot, adminHref } from "../admin-location";
@@ -31,9 +32,18 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
   const href = (patch: Partial<AdminLocation>) => adminHref(location(), patch);
   const uploadsTab = () => location().tab === "uploads";
   const open = () => (location().open ? props.shares.items.find((share) => share.id === location().open) : undefined);
-  const [busy, setBusy] = createSignal(false);
+  const revocation = mutation.create({
+    mutation: async (share: ShareView, { abortSignal }) => {
+      await read(
+        await apiClient.admin.shares[":id"].revoke.$post({ param: { id: share.id } }, { init: { signal: abortSignal } }),
+        t().failed,
+      );
+      toast(t().revoked, { status: "ok" });
+      refreshCurrentPath();
+    },
+  });
   const revoke = async (share: ShareView) => {
-    if (busy()) return;
+    if (revocation.loading()) return;
     if (
       !(await confirm({
         title: t().revokeQuestion({ name: share.title }),
@@ -43,16 +53,7 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
       }))
     )
       return;
-    setBusy(true);
-    try {
-      await read(await apiClient.admin.shares[":id"].revoke.$post({ param: { id: share.id } }), t().failed);
-      toast(t().revoked, { status: "ok" });
-      refreshCurrentPath();
-    } catch (error) {
-      toast(error instanceof Error && error.message ? error.message : t().failed, { status: "bad" });
-    } finally {
-      setBusy(false);
-    }
+    await revocation.mutate(share);
   };
   const kindWord = (share: ShareView) => (share.kind === "inbox" ? t().uploadLink : t().downloadLink);
   const expiry = (share: ShareView) =>
@@ -182,7 +183,12 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
                                   <td data-end="">
                                     <Show when={share.state === "active"}>
                                       <span class="fa-ra">
-                                        <Button variant="ghost" disabled={busy()} onClick={() => void revoke(share)}>
+                                        <Button
+                                          variant="ghost"
+                                          mutation={revocation}
+                                          failed={(error) => error.message}
+                                          action={() => void revoke(share)}
+                                        >
                                           {t().revoke}
                                         </Button>
                                       </span>
@@ -252,7 +258,7 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
                               </div>
                               <Show when={share().state === "active"}>
                                 <div class="fa-acts">
-                                  <Button disabled={busy()} onClick={() => void revoke(share())}>
+                                  <Button mutation={revocation} failed={(error) => error.message} action={() => void revoke(share())}>
                                     {t().revokeLink}
                                   </Button>
                                 </div>

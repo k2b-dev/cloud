@@ -189,6 +189,7 @@ describe("Files administration history", () => {
     options: {
       filters?: AdminActivityFilters;
       bases?: ActivityBasesPage | null;
+      baseLabels?: AdminActivityBase[] | null;
       loadBases?: AdminBasesLoader;
       initial?: ActivityPage;
       locale?: string;
@@ -208,6 +209,7 @@ describe("Files administration history", () => {
           timeZone={env.timeZone}
           retentionDays={365}
           bases={options.bases === undefined ? { items: [vertrieb], next: null } : options.bases}
+          baseLabels={options.baseLabels}
           initial={options.initial ? { filters, page: options.initial } : null}
         />
       ),
@@ -349,8 +351,10 @@ describe("Files administration history", () => {
   test("loads, fails and retries in place with its filters, offers a reset when empty, and recovers an older page", async () => {
     const loads: Load[] = [];
     await history({ loads });
-    expect(dom.root.querySelector('[data-k2-part="Loading"]')).not.toBeNull();
-    expect(dom.root.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(loads).toHaveLength(0);
+    expect(dom.root.querySelector('[data-k2-part="Failed"]')).not.toBeNull();
+    buttonNamed(dom.root, "Erneut versuchen")!.click();
+    await flush();
     expect(loads[0]!.request).toEqual({ from: "2026-09-20T12:30:00.000Z" });
     loads[0]!.reply.reject(new Error("offline"));
     await flush();
@@ -403,19 +407,23 @@ describe("Files administration history", () => {
     await history({
       locale: "en",
       initial: page([entry({ action: "item.trash", before: archivedSide })]),
+      baseLabels: null,
       bases: { items: [vertrieb], next: vertrieb.bindingId },
       loadBases: (input) => {
         requests.push(input);
         return replies[requests.length - 1]!.promise;
       },
     });
+    expect(requests).toEqual([]);
+    buttonNamed(dom.root, "Retry")!.click();
+    await flush();
     expect(requests).toEqual([{ bindingIds: later.bindingId }]);
     replies[0]!.reject(new Error("offline"));
     await flush();
     expect(text()).toContain("Storage names could not be loaded.");
     // Retry is visible beside the history; loaded rows and filters stay intact.
     expect(text()).toContain("report.pdf");
-    buttonNamed(dom.root, "Try again")!.click();
+    buttonNamed(dom.root, "Retry")!.click();
     await flush();
     expect(requests).toEqual([{ bindingIds: later.bindingId }, { bindingIds: later.bindingId }]);
     replies[1]!.resolve({ items: [later], next: null });

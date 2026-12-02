@@ -407,6 +407,10 @@ Each new document, file created from bytes or a template, and Office save gets i
 own entry. Direct-write responses confirm completion; a lost response remains
 uncertain. Template-created files retain the template reference.
 
+The administration activity view keeps a failed initial read visible until you
+choose **Retry**. If storage names could not be loaded, their retry appears
+beside the activity; the entries and filters remain available.
+
 ### Find changes in Activity
 
 **Activity** in the sidebar lists visible history across storage, newest
@@ -503,6 +507,11 @@ For operators: guests behind one shared address share the upload budget. This
 includes NAT, VPN and one IPv6 /64 network, such as campus Wi-Fi. Under heavy
 shared use, 429 responses with `Retry-After` on upload routes are expected and
 are not an outage.
+
+Public links open with the entries or received names loaded by the server.
+Opening another folder shows placeholders for the current rows; **Load more**
+keeps the existing entries while the next page loads. Failed reads offer
+**Retry**. A failed download offers **Try again** for that file or ZIP.
 
 A share is either a download bundle of entries or an upload inbox for one
 folder, always inside one base. Download shares show the current contents,

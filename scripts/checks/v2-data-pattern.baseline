@@ -57,14 +57,6 @@ packages/core/src/pages/me/SignInSection.tsx | 1
 packages/core/src/pages/me/freeipa-request.tsx | 1
 packages/core/src/pages/me/profile-actions.tsx | 2
 packages/dashboard/src/frontend/dashboard-home.tsx | 1
-packages/filesv2/src/frontend/PublicInbox.port.island.tsx | 1
-packages/filesv2/src/frontend/PublicShare.port.island.tsx | 2
-packages/filesv2/src/frontend/PublicShareUnlock.port.island.tsx | 1
-packages/filesv2/src/frontend/admin-v2/Activity.tsx | 1
-packages/filesv2/src/frontend/admin-v2/Machines.tsx | 1
-packages/filesv2/src/frontend/admin-v2/Shares.tsx | 1
-packages/filesv2/src/frontend/admin-v2/Templates.tsx | 1
-packages/filesv2/src/frontend/admin-v2/Versions.tsx | 2
 packages/gateway-ops/src/observability/logs/_components/LogsScreen.tsx | 2
 packages/gateway-ops/src/observability/metrics/_components/MetricsScreen.tsx | 2
 packages/gateway-ops/src/observability/notifications/_components/NotificationsScreen.tsx | 2

@@ -4,7 +4,13 @@ import FilesAdmin from "./FilesAdmin.island";
 import * as fixtures from "./files-admin.fixture";
 
 // The Files administration in the browser with its islands running: `?state=` names a fixture of the mockup's states.
-const states = { ...fixtures.storageStates, ...fixtures.shareStates, ...fixtures.templateStates, ...fixtures.settingsStates };
+const states = {
+  ...fixtures.storageStates,
+  ...fixtures.shareStates,
+  ...fixtures.templateStates,
+  ...fixtures.settingsStates,
+  ...fixtures.activityStates,
+};
 const state = new URL(location.href).searchParams.get("state") ?? "ablagen";
 render(
   () => (
