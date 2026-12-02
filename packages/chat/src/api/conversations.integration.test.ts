@@ -12,7 +12,7 @@ import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import { chatCapabilities } from "../capabilities";
 import { app as chatApp } from "../config";
 import { migrate } from "../migrate";
-import { conversationAccessQuery, requireConversation } from "../service/access";
+import { conversationAccessQuery, memberUsers, requireConversation } from "../service/access";
 import {
   ChangesPageSchema,
   ChatSnapshotSchema,
@@ -233,6 +233,20 @@ suite("chat conversations, people, and directory groups", () => {
       await sql`DELETE FROM auth.users WHERE id = ANY(${toPgUuidArray(users.slice(start, start + 500))}::uuid[])`;
   };
   afterEach(cleanup);
+
+  test("correlated member expansion keeps the outer conversation alias and nested Core people", async () => {
+    const owner = await user();
+    const member = await user();
+    const chat = await fixture(owner);
+    const parent = await group([]);
+    const child = await group([member]);
+    await sql`INSERT INTO auth.group_groups_v2 VALUES(${parent}::uuid,${child}::uuid)`;
+    await groupGrant(chat, parent, owner);
+    const [row] = await sql<{ people: string[] }[]>`SELECT ARRAY(
+      SELECT id FROM (${memberUsers(sql`c.id`)}) members ORDER BY id
+    ) AS people FROM chat.conversations c WHERE c.id=${chat.id}::uuid`;
+    expect(row?.people).toEqual([owner, member].sort());
+  });
 
   test("a failed cleanup releases its fixtures before the next test starts", async () => {
     const owner = await user();
@@ -1012,12 +1026,14 @@ suite("chat conversations, people, and directory groups", () => {
     expect(JSON.stringify(rows)).not.toContain("ti ti-lock");
     expect(rows.every((row) => row.target_label === null)).toBeTrue();
   });
-  test("bounds effective group size at 500, expands nested groups, and terminates cycles", async () => {
+  test("bounds effective group size at 500, expands nested groups, and terminates FreeIPA cycles", async () => {
     const owner = await user();
     const headers = await cookie(owner);
     const ids = await bulkUsers(501);
     const child = await group(ids.slice(0, 500));
     const parent = await group([ids[0]!, ids[500]!]);
+    await sql`UPDATE auth.users SET provider='ipa' WHERE id=ANY(${toPgUuidArray(ids)}::uuid[])`;
+    await sql`UPDATE auth.groups SET provider='ipa' WHERE id IN (${parent}::uuid,${child}::uuid)`;
     await sql`INSERT INTO auth.group_groups_v2 (parent_group_id, child_group_id) VALUES (${parent}::uuid, ${child}::uuid), (${child}::uuid, ${parent}::uuid)`;
     for (const [locale, text] of [
       ["en", "A group with more than 500 people cannot be a chat member. Use “Discoverable by” for larger groups."],

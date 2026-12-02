@@ -692,15 +692,7 @@ export const canAuthorizeUser = async (params: { client: OAuthClient; userId: st
   if (params.client.accessMode !== "specific") return true;
 
   const [row] = await sql<{ allowed: boolean }[]>`
-    WITH RECURSIVE user_all_groups(group_id) AS (
-      SELECT ug.group_id
-      FROM auth.user_groups_v2 ug
-      WHERE ug.user_id = ${params.userId}::uuid
-      UNION
-      SELECT gg.parent_group_id
-      FROM auth.group_groups_v2 gg
-      JOIN user_all_groups ag ON ag.group_id = gg.child_group_id
-    )
+    WITH user_all_groups AS (SELECT * FROM auth.user_group_ids(${params.userId}::uuid))
     SELECT EXISTS (
       SELECT 1
       FROM oauth.client_access_users cau

@@ -717,9 +717,14 @@ export async function listAccessRecipientUserIds(
 ): Promise<string[]> {
   if (!params.accessIds.length) return [];
   const rows = await db<{ id: string }[]>`WITH RECURSIVE memberships(user_id,group_id) AS (
-    SELECT user_id,group_id FROM auth.user_groups_v2
+    SELECT ug.user_id,ug.group_id FROM auth.user_groups_v2 ug
     UNION
-    SELECT m.user_id,g.parent_group_id FROM memberships m JOIN auth.group_groups_v2 g ON g.child_group_id=m.group_id
+    SELECT ug.user_id,c.ancestor_id FROM auth.user_groups_v2 ug
+      JOIN auth.core_group_closure c ON c.descendant_id=ug.group_id
+    UNION
+    SELECT m.user_id,g.parent_group_id FROM memberships m
+      JOIN auth.groups child ON child.id=m.group_id AND child.provider='ipa'
+      JOIN auth.group_groups_v2 g ON g.child_group_id=m.group_id
   ) SELECT u.id FROM auth.users u WHERE u.profile='user'
     AND u.id>${params.afterId ?? "00000000-0000-0000-0000-000000000000"}::uuid
     AND (${params.userId ?? null}::uuid IS NULL OR u.id=${params.userId ?? null}::uuid)
@@ -771,8 +776,8 @@ export const listUsersWithAccess = async (params: {
         SELECT
           a.group_id,
           COALESCE(NULLIF(g.name, ''), g.cn),
-          a.group_id,
-          ARRAY[a.group_id]::uuid[],
+          COALESCE(c.descendant_id, a.group_id),
+          ARRAY[COALESCE(c.descendant_id, a.group_id)]::uuid[],
           a.permission,
           CASE a.permission
             WHEN 'admin' THEN 4
@@ -782,6 +787,7 @@ export const listUsersWithAccess = async (params: {
           END
         FROM auth.access a
         JOIN auth.groups g ON g.id = a.group_id
+        LEFT JOIN auth.core_group_closure c ON c.ancestor_id=g.id
         WHERE a.id = ANY(${toPgUuidArray(accessIds)}::uuid[])
           AND a.group_id IS NOT NULL
           AND CASE a.permission
@@ -802,6 +808,7 @@ export const listUsersWithAccess = async (params: {
           rg.permission_rank
         FROM auth.group_groups_v2 gg
         JOIN root_groups rg ON rg.group_id = gg.parent_group_id
+        JOIN auth.groups parent ON parent.id=rg.group_id AND parent.provider='ipa'
         WHERE NOT gg.child_group_id = ANY(rg.group_ids)
       ),
       candidate_users AS (

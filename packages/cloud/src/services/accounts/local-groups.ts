@@ -57,23 +57,8 @@ const wouldCreateLocalGroupCycle = async (
   if (params.parentGroupId === params.childGroupId) return true;
 
   const [row] = await db<DbRow[]>`
-    WITH RECURSIVE descendants AS (
-      SELECT gg.child_group_id
-      FROM auth.group_groups_v2 gg
-      JOIN auth.groups g ON g.id = gg.child_group_id
-      WHERE gg.parent_group_id = ${params.childGroupId}::uuid
-        AND g.provider = 'local'
-      UNION
-      SELECT gg.child_group_id
-      FROM auth.group_groups_v2 gg
-      JOIN auth.groups g ON g.id = gg.child_group_id
-      JOIN descendants d ON d.child_group_id = gg.parent_group_id
-      WHERE g.provider = 'local'
-    )
-    SELECT 1
-    FROM descendants
-    WHERE child_group_id = ${params.parentGroupId}::uuid
-    LIMIT 1
+    SELECT 1 FROM auth.core_group_closure
+    WHERE ancestor_id = ${params.childGroupId}::uuid AND descendant_id = ${params.parentGroupId}::uuid
   `;
 
   return Boolean(row);
@@ -192,14 +177,8 @@ export const getMembers = async (params: { id: string; type?: GroupMember["type"
   if (!params.type || params.type === "user") {
     const userRows = params.recursive
       ? await sql<DbRow[]>`
-          WITH RECURSIVE local_group_tree AS (
-            SELECT ${group.id}::uuid AS group_id
-            UNION
-            SELECT gg.child_group_id
-            FROM auth.group_groups_v2 gg
-            JOIN auth.groups g ON g.id = gg.child_group_id
-            JOIN local_group_tree tree ON tree.group_id = gg.parent_group_id
-            WHERE g.provider = 'local'
+          WITH local_group_tree AS (
+            SELECT descendant_id AS group_id FROM auth.core_group_closure WHERE ancestor_id=${group.id}::uuid
           )
           SELECT DISTINCT u.id, u.uid, u.display_name
           FROM local_group_tree tree
@@ -222,18 +201,9 @@ export const getMembers = async (params: { id: string; type?: GroupMember["type"
   if (!params.type || params.type === "group") {
     const groupRows = params.recursive
       ? await sql<DbRow[]>`
-          WITH RECURSIVE local_group_tree AS (
-            SELECT gg.child_group_id
-            FROM auth.group_groups_v2 gg
-            JOIN auth.groups g ON g.id = gg.child_group_id
-            WHERE gg.parent_group_id = ${group.id}::uuid
-              AND g.provider = 'local'
-            UNION
-            SELECT gg.child_group_id
-            FROM auth.group_groups_v2 gg
-            JOIN auth.groups g ON g.id = gg.child_group_id
-            JOIN local_group_tree tree ON tree.child_group_id = gg.parent_group_id
-            WHERE g.provider = 'local'
+          WITH local_group_tree AS (
+            SELECT descendant_id AS child_group_id FROM auth.core_group_closure
+            WHERE ancestor_id=${group.id}::uuid AND descendant_id<>${group.id}::uuid
           )
           SELECT DISTINCT g.id, g.name
           FROM local_group_tree tree
@@ -296,17 +266,10 @@ export const getManagers = async (params: {
     // would inherit rights on the parent team).
     const userRows = params.recursive
       ? await sql<DbRow[]>`
-          WITH RECURSIVE manager_groups AS (
-            SELECT gmg.manager_group_id AS group_id
-            FROM auth.group_manager_groups_v2 gmg
-            JOIN auth.groups g_manager ON g_manager.id = gmg.manager_group_id
-            WHERE gmg.group_id = ${group.id} AND g_manager.provider = 'local'
-            UNION
-            SELECT gg.parent_group_id AS group_id
-            FROM auth.group_groups_v2 gg
-            JOIN auth.groups g_parent ON g_parent.id = gg.parent_group_id
-            JOIN manager_groups mg ON gg.child_group_id = mg.group_id
-            WHERE g_parent.provider = 'local'
+          WITH manager_groups AS (
+            SELECT DISTINCT c.ancestor_id AS group_id FROM auth.group_manager_groups_v2 gmg
+            JOIN auth.core_group_closure c ON c.descendant_id=gmg.manager_group_id
+            WHERE gmg.group_id=${group.id}::uuid
           )
           SELECT DISTINCT u.id, u.uid, u.display_name
           FROM (
@@ -369,18 +332,9 @@ export const getParents = async (params: { id: string; recursive?: boolean }): P
 
   const rows = params.recursive
     ? await sql<DbRow[]>`
-        WITH RECURSIVE local_parent_tree AS (
-          SELECT gg.parent_group_id
-          FROM auth.group_groups_v2 gg
-          JOIN auth.groups g ON g.id = gg.parent_group_id
-          WHERE gg.child_group_id = ${group.id}::uuid
-            AND g.provider = 'local'
-          UNION
-          SELECT gg.parent_group_id
-          FROM auth.group_groups_v2 gg
-          JOIN auth.groups g ON g.id = gg.parent_group_id
-          JOIN local_parent_tree tree ON tree.parent_group_id = gg.child_group_id
-          WHERE g.provider = 'local'
+        WITH local_parent_tree AS (
+          SELECT ancestor_id AS parent_group_id FROM auth.core_group_closure
+          WHERE descendant_id=${group.id}::uuid AND ancestor_id<>${group.id}::uuid
         )
         SELECT DISTINCT parent_group_id
         FROM local_parent_tree tree
@@ -405,14 +359,8 @@ export const getManagedGroups = async (params: { id: string; recursive?: boolean
 
   const rows = params.recursive
     ? await sql<DbRow[]>`
-        WITH RECURSIVE local_manager_tree AS (
-          SELECT ${group.id}::uuid AS manager_group_id
-          UNION
-          SELECT gg.child_group_id
-          FROM auth.group_groups_v2 gg
-          JOIN auth.groups g ON g.id = gg.child_group_id
-          JOIN local_manager_tree tree ON tree.manager_group_id = gg.parent_group_id
-          WHERE g.provider = 'local'
+        WITH local_manager_tree AS (
+          SELECT descendant_id AS manager_group_id FROM auth.core_group_closure WHERE ancestor_id=${group.id}::uuid
         )
         SELECT DISTINCT gmg.group_id
         FROM local_manager_tree tree
@@ -492,7 +440,13 @@ export const addMember = async (
     if (await wouldCreateLocalGroupCycle({ parentGroupId: group.id, childGroupId: params.group }, db)) {
       return { ok: false, error: "Local group nesting cannot create cycles", status: 400 };
     }
-    await db`INSERT INTO auth.group_groups_v2 (parent_group_id, child_group_id) VALUES (${group.id}, ${params.group}) ON CONFLICT DO NOTHING`;
+    try {
+      await db`INSERT INTO auth.group_groups_v2 (parent_group_id, child_group_id) VALUES (${group.id}, ${params.group}) ON CONFLICT DO NOTHING`;
+    } catch (error) {
+      if (error instanceof Error && "constraint" in error && error.constraint === "core_group_closure_acyclic")
+        return { ok: false, error: "Local group nesting cannot create cycles", status: 400 };
+      throw error;
+    }
     return { ok: true, data: undefined };
   }
 

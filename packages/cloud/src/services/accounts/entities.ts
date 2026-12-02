@@ -86,13 +86,18 @@ const buildMemberOfGroupSpec = (groupId: string, recursive: boolean): EntityQuer
           JOIN auth.group_groups_v2 gg ON gg.parent_group_id = tg.id
           JOIN auth.groups g_child ON g_child.id = gg.child_group_id
           WHERE g_child.provider = tg.provider
+            AND tg.provider = 'ipa'
+          UNION
+          SELECT c.descendant_id AS group_id FROM target_group tg
+          JOIN auth.core_group_closure c ON c.ancestor_id=tg.id
+          WHERE c.descendant_id<>tg.id
           UNION
           SELECT gg.child_group_id AS group_id
           FROM auth.group_groups_v2 gg
           JOIN auth.groups g_child ON g_child.id = gg.child_group_id
           JOIN member_group_tree tree ON gg.parent_group_id = tree.group_id
           JOIN target_group tg ON TRUE
-          WHERE g_child.provider = tg.provider
+          WHERE tg.provider = 'ipa' AND g_child.provider = tg.provider
         ),
         member_user_rel AS (
           SELECT ug.user_id AS entity_id, TRUE AS direct
@@ -184,13 +189,19 @@ const buildManagerOfGroupSpec = (groupId: string, recursive: boolean): EntityQue
           JOIN auth.group_manager_groups_v2 gmg ON gmg.group_id = tg.id
           JOIN auth.groups g_manager ON g_manager.id = gmg.manager_group_id
           WHERE g_manager.provider = tg.provider
+            AND tg.provider = 'ipa'
+          UNION
+          SELECT c.ancestor_id AS group_id FROM target_group tg
+          JOIN auth.group_manager_groups_v2 gmg ON gmg.group_id=tg.id
+          JOIN auth.core_group_closure c ON c.descendant_id=gmg.manager_group_id
+          WHERE tg.provider='local'
           UNION
           SELECT gg.parent_group_id AS group_id
           FROM auth.group_groups_v2 gg
           JOIN auth.groups g_parent ON g_parent.id = gg.parent_group_id
           JOIN manager_group_tree tree ON gg.child_group_id = tree.group_id
           JOIN target_group tg ON TRUE
-          WHERE g_parent.provider = tg.provider
+          WHERE tg.provider = 'ipa' AND g_parent.provider = tg.provider
         ),
         manager_user_rel AS (
           SELECT gmu.user_id AS entity_id, TRUE AS direct
@@ -282,13 +293,18 @@ const buildParentGroupSpec = (groupId: string, recursive: boolean): EntityQueryS
           JOIN auth.group_groups_v2 gg ON gg.child_group_id = tg.id
           JOIN auth.groups g_parent ON g_parent.id = gg.parent_group_id
           WHERE g_parent.provider = tg.provider
+            AND tg.provider = 'ipa'
+          UNION
+          SELECT c.ancestor_id AS group_id FROM target_group tg
+          JOIN auth.core_group_closure c ON c.descendant_id=tg.id
+          WHERE c.ancestor_id<>tg.id
           UNION
           SELECT gg.parent_group_id AS group_id
           FROM auth.group_groups_v2 gg
           JOIN auth.groups g_parent ON g_parent.id = gg.parent_group_id
           JOIN parent_group_tree tree ON gg.child_group_id = tree.group_id
           JOIN target_group tg ON TRUE
-          WHERE g_parent.provider = tg.provider
+          WHERE tg.provider = 'ipa' AND g_parent.provider = tg.provider
         ),
         parent_group_rel AS (
           SELECT gg.parent_group_id AS entity_id, TRUE AS direct

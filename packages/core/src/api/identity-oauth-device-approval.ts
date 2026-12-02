@@ -26,11 +26,7 @@ const RequestSchema = z
 /** Same profile, direct-user and recursive-group grants as the OAuth application. */
 const clientAccess = async (tx: SQL, clientId: string, user: { id: string; profile: "guest" | "user" }): Promise<boolean> => {
   const [row] = await tx<{ allowed: boolean }[]>`
-    WITH RECURSIVE user_all_groups(group_id) AS (
-      SELECT group_id FROM auth.user_groups_v2 WHERE user_id=${user.id}::uuid
-      UNION
-      SELECT gg.parent_group_id FROM auth.group_groups_v2 gg JOIN user_all_groups ag ON ag.group_id=gg.child_group_id
-    )
+    WITH user_all_groups AS (SELECT * FROM auth.user_group_ids(${user.id}::uuid))
     SELECT (${user.profile}=ANY(c.allowed_profiles) AND (
       c.access_mode='profiles' OR (c.access_mode='specific' AND (
         EXISTS (SELECT 1 FROM oauth.client_access_users g WHERE g.client_id=c.id AND g.user_id=${user.id}::uuid)

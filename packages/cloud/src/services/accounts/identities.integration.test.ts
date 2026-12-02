@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { SQL } from "bun";
 import { createDisposableDatabase, databaseSuite } from "../../../../../scripts/fixtures/test-infra";
+import { migrateCoreGroupClosure } from "../../../../core/src/migrate/core/group-closure";
 import { migratePosix } from "../../../../core/src/migrate/core/posix";
 import type { RequestActor, UserProvider } from "../../contracts/shared";
 import { buildProjectedUser } from "../session/user";
@@ -41,6 +42,7 @@ suite("public account identity reads against isolated Postgres", () => {
     await db`CREATE TABLE IF NOT EXISTS auth.group_groups_v2(parent_group_id uuid REFERENCES auth.groups(id),child_group_id uuid REFERENCES auth.groups(id),PRIMARY KEY(parent_group_id,child_group_id))`.simple();
     await db`CREATE TABLE IF NOT EXISTS auth.ipa_user_effective_groups(user_id uuid REFERENCES auth.users(id),group_name text)`.simple();
     await db`CREATE TABLE IF NOT EXISTS settings.entries(key text PRIMARY KEY,value text NOT NULL)`.simple();
+    await migrateCoreGroupClosure(db);
     service = createAccountIdentityService(db);
   });
   beforeEach(async () => {
@@ -129,7 +131,7 @@ suite("public account identity reads against isolated Postgres", () => {
     const crossProvider = await group("invalid-parent", "ipa", 100006);
     await group("unrelated", "local", 200006);
     await db`INSERT INTO auth.user_groups_v2 VALUES(${actor.user.id}::uuid,${direct}::uuid),(${actor.user.id}::uuid,${external}::uuid)`;
-    await db`INSERT INTO auth.group_groups_v2 VALUES(${parent}::uuid,${direct}::uuid),(${direct}::uuid,${parent}::uuid),(${crossProvider}::uuid,${direct}::uuid)`;
+    await db`INSERT INTO auth.group_groups_v2 VALUES(${parent}::uuid,${direct}::uuid),(${crossProvider}::uuid,${direct}::uuid)`;
     expect((await service.groups(actor)).items.map((item) => item.id).sort()).toEqual([direct, parent, external].sort());
     await db`DELETE FROM auth.user_groups_v2 WHERE group_id=${direct}::uuid`;
     expect((await service.groups(actor)).items.map((item) => item.id)).toEqual([external]);
@@ -145,8 +147,11 @@ suite("public account identity reads against isolated Postgres", () => {
       (${actor.user.id}::uuid,${workshop}::uuid),(${colleague.user.id}::uuid,${workshop}::uuid),
       (${colleague.user.id}::uuid,${apprentices}::uuid),(${helper.user.id}::uuid,${apprentices}::uuid),
       (${colleague.user.id}::uuid,${foreign}::uuid),(${helper.user.id}::uuid,${foreign}::uuid)`;
-    // the apprentices belong to the workshop; a cycle back must not count anyone twice
-    await db`INSERT INTO auth.group_groups_v2 VALUES(${workshop}::uuid,${apprentices}::uuid),(${apprentices}::uuid,${workshop}::uuid)`;
+    // Duplicate membership paths count a person only once; Core cycles are rejected.
+    await db`INSERT INTO auth.group_groups_v2 VALUES(${workshop}::uuid,${apprentices}::uuid)`;
+    await expect(db`INSERT INTO auth.group_groups_v2 VALUES(${apprentices}::uuid,${workshop}::uuid)`).rejects.toMatchObject({
+      constraint: "core_group_closure_acyclic",
+    });
     expect(await service.groupMemberCounts(actor, [workshop, foreign])).toEqual([{ groupId: workshop, members: 3 }]);
     // an expired account no longer counts
     await db`UPDATE auth.users SET account_expires=now() - interval '1 day' WHERE id=${helper.user.id}::uuid`;

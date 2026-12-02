@@ -285,18 +285,7 @@ const resolveAuthorityState = async (params: { request: OAuthTokenRequest; db?: 
   if (!clientId) return null;
   const grantUserId = grant?.user_id ?? null;
   const [row] = await db<AuthorityRow[]>`
-    WITH RECURSIVE user_all_groups AS (
-      SELECT ug.group_id, g.provider
-      FROM auth.user_groups_v2 ug
-      JOIN auth.groups g ON g.id = ug.group_id
-      WHERE ug.user_id = ${grantUserId}::uuid
-      UNION
-      SELECT gg.parent_group_id, parent.provider
-      FROM auth.group_groups_v2 gg
-      JOIN auth.groups parent ON parent.id = gg.parent_group_id
-      JOIN user_all_groups child ON child.group_id = gg.child_group_id
-      WHERE parent.provider = child.provider
-    )
+    WITH user_all_groups AS (SELECT * FROM auth.user_group_ids(${grantUserId}::uuid))
     SELECT c.client_id, c.name AS client_name, c.scopes AS client_scopes, c.audiences AS client_audiences, c.service_account_id AS client_service_account_id,
       c.registration_kind, c.allowed_profiles, c.access_mode,
       (

@@ -46,9 +46,10 @@ export const countAudience = async (db: TransactionSQL, entries: Entry[], contex
       await tx`SELECT set_config('statement_timeout', ${`${timeoutMs}ms`}, true)`;
       const [row] = await tx<{ count: number }[]>`
     WITH RECURSIVE groups(id, provider) AS (
-      SELECT id, provider FROM auth.groups WHERE id = ANY(${toPgUuidArray(ids)}::uuid[])
+      SELECT COALESCE(c.descendant_id,g.id),g.provider FROM auth.groups g
+      LEFT JOIN auth.core_group_closure c ON c.ancestor_id=g.id WHERE g.id = ANY(${toPgUuidArray(ids)}::uuid[])
       UNION SELECT child.id, child.provider FROM groups parent JOIN auth.group_groups_v2 gg ON gg.parent_group_id = parent.id
-      JOIN auth.groups child ON child.id = gg.child_group_id AND child.provider = parent.provider
+      JOIN auth.groups child ON child.id = gg.child_group_id AND child.provider = parent.provider WHERE parent.provider='ipa'
     ) SELECT COUNT(*)::int AS count FROM auth.users u WHERE (u.account_expires IS NULL OR u.account_expires > now())
       AND (${authenticated} OR (u.profile <> 'guest' AND u.id IN (SELECT ug.user_id FROM groups g JOIN auth.user_groups_v2 ug ON ug.group_id = g.id)))`;
       await tx`SELECT set_config('statement_timeout', ${previous!.timeout}, true)`;

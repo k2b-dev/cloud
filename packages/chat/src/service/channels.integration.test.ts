@@ -209,7 +209,7 @@ suite("channel authorization, publication and audience bounds", () => {
     expect(await chatLiveChannels.list.authorize(`l:${chat.shortId}`, [viewer])).toEqual(new Set());
   });
 
-  test("audience counts deduplicate cyclic groups and count only people for authenticated access", async () => {
+  test("audience counts deduplicate FreeIPA cycles and count only people for authenticated access", async () => {
     const owner = await f.person("Owner");
     const first = await f.person("First");
     const shared = await f.person("Shared");
@@ -217,6 +217,8 @@ suite("channel authorization, publication and audience bounds", () => {
     const parent = await f.group([first, shared]);
     const sibling = await f.group([shared]);
     const child = await f.group([shared, last]);
+    await sql`UPDATE auth.users SET provider='ipa' WHERE id IN (${first.id}::uuid,${shared.id}::uuid,${last.id}::uuid)`;
+    await sql`UPDATE auth.groups SET provider='ipa' WHERE id IN (${parent}::uuid,${sibling}::uuid,${child}::uuid)`;
     await sql`INSERT INTO auth.group_groups_v2 (parent_group_id, child_group_id) VALUES
       (${parent}::uuid, ${child}::uuid), (${sibling}::uuid, ${child}::uuid), (${child}::uuid, ${parent}::uuid)`;
     const entries = [parent, sibling, child].map((groupId) => ({

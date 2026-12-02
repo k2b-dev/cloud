@@ -5,6 +5,7 @@ import { migrateAppKeys } from "./app-keys";
 import { migrateAppMigration } from "./app-migration";
 import { migrateCodeAccountHandles } from "./code-account-handles";
 import { enrollDevelopmentAppKeys } from "./development-app-keys";
+import { migrateCoreGroupClosure } from "./group-closure";
 import { repairEncodedMetadata } from "./jsonb-metadata";
 import { migratePosix } from "./posix";
 import { migrate as migrateServiceAccountGroupManagers } from "./service-account-group-managers";
@@ -1305,6 +1306,7 @@ export const migrate = async (): Promise<void> => {
       END;
     END $$;
   `.simple();
+  await migrateCoreGroupClosure();
   console.log("  ✓ auth upgrade-safe ALTERs applied");
 };
 

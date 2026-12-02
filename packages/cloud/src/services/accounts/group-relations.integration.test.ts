@@ -8,19 +8,19 @@ import type { AccountsActor } from "./authz";
 
 const suite = databaseSuite();
 
-const insertGroup = async (suffix: string, label: string) => {
+const insertGroup = async (suffix: string, label: string, provider: "local" | "ipa" = "local") => {
   const [row] = await sql<{ id: string }[]>`
     INSERT INTO auth.groups (cn, provider, name)
-    VALUES (${`relations-${label}-${suffix}`}, 'local', ${`Relations ${label} ${suffix}`})
+    VALUES (${`relations-${label}-${suffix}`}, ${provider}, ${`Relations ${label} ${suffix}`})
     RETURNING id
   `;
   return row!.id;
 };
 
-const insertUser = async (suffix: string, label: string) => {
+const insertUser = async (suffix: string, label: string, provider: "local" | "ipa" = "local") => {
   const [row] = await sql<{ id: string }[]>`
     INSERT INTO auth.users (uid, provider, profile, display_name, mail)
-    VALUES (${`relations-${label}-${suffix}`}, 'local', 'user', ${`Relations ${label}`}, ${`relations-${label}-${suffix}@example.test`})
+    VALUES (${`relations-${label}-${suffix}`}, ${provider}, 'user', ${`Relations ${label}`}, ${`relations-${label}-${suffix}@example.test`})
     RETURNING id
   `;
   return row!.id;
@@ -38,7 +38,7 @@ suite("group relations (integration)", () => {
   test("levels, back edges, and cycles around one group, in two statements at any depth", async () => {
     const suffix = crypto.randomUUID().slice(0, 8);
     const [all, tech, platform, oncall, sales, north, lead] = await Promise.all(
-      ["all", "tech", "platform", "oncall", "sales", "north", "lead"].map((label) => insertGroup(suffix, label)),
+      ["all", "tech", "platform", "oncall", "sales", "north", "lead"].map((label) => insertGroup(suffix, label, "ipa")),
     );
     for (const [parent, child] of [
       [all, tech],
@@ -51,7 +51,7 @@ suite("group relations (integration)", () => {
       await contains(parent!, child!);
     await manages(lead!, sales!);
     await manages(sales!, lead!);
-    const member = await insertUser(suffix, "member");
+    const member = await insertUser(suffix, "member", "ipa");
     await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${member}::uuid, ${tech}::uuid)`;
     const actor = admin(await insertUser(suffix, "admin"));
 
@@ -163,7 +163,8 @@ suite("group relations (integration)", () => {
     await sql`INSERT INTO auth.personal_groups (group_id, owner_id, group_name, gid_number)
       VALUES (${personal}::uuid, ${owner}::uuid, ${`relations-personal-${suffix}`}, ${gid})`;
     await contains(team!, personal!);
-    await contains(personal!, team!);
+    // The database now rejects a local cycle, including through a personal group.
+    await expect(contains(personal!, team!)).rejects.toMatchObject({ constraint: "core_group_closure_acyclic" });
     const actor = admin(await insertUser(suffix, "admin"));
     const asFocus = await accountsAppService.group.relations({ actor, focus: personal, depth: 2, managers: false, view: "graph" });
     expect(asFocus.ok ? null : asFocus.error.status).toBe(404);
@@ -172,7 +173,7 @@ suite("group relations (integration)", () => {
     expect(around.data.columns).toEqual([]);
     expect(around.data.nodes.map((node) => node.id)).not.toContain(personal);
     expect(around.data.selected).toMatchObject({ parents: { total: 0 }, children: { total: 0 } });
-    // The cycle runs through the personal group, so it is not one here.
+    // Hidden personal membership does not appear as a graph relationship.
     expect(around.data.selected?.cycle).toBeNull();
   });
 

@@ -5,18 +5,7 @@ type SqlFragment = SQLQuery;
 type SqlValue = SQLQuery | string;
 
 export const recursiveUserGroupsSubquery = (params: { userId: SqlValue; select: SqlFragment }) => sql`
-  WITH RECURSIVE user_all_groups AS (
-    SELECT ug.group_id, g.provider
-    FROM auth.user_groups_v2 ug
-    JOIN auth.groups g ON g.id = ug.group_id
-    WHERE ug.user_id = ${params.userId}::uuid
-    UNION
-    SELECT gg.parent_group_id, g_parent.provider
-    FROM auth.group_groups_v2 gg
-    JOIN auth.groups g_parent ON g_parent.id = gg.parent_group_id
-    JOIN user_all_groups ag ON gg.child_group_id = ag.group_id
-    WHERE g_parent.provider = ag.provider
-  )
+  WITH user_all_groups AS (SELECT * FROM auth.user_group_ids(${params.userId}::uuid))
   ${params.select}
 `;
 
@@ -108,23 +97,13 @@ export const buildManagedGroupScopeCondition = (params: { userId: SqlValue; grou
 
 /** Local recipient membership only; never supplies user roles or directory identity. */
 export const recursiveServiceAccountGroupIdsSubquery = (serviceAccountId: SqlValue) => sql`
-  WITH RECURSIVE account_subject AS (
-    -- Resolve a correlated column before introducing aliases used by directory callers (for example sa.id).
+  WITH account_subject AS (
     SELECT ${serviceAccountId}::uuid AS id
-  ), account_groups AS (
-    SELECT sg.group_id
-    FROM auth.service_account_groups sg
-    JOIN auth.service_accounts sa ON sa.id = sg.service_account_id
-    JOIN account_subject subject ON subject.id = sa.id
-    JOIN auth.groups g ON g.id = sg.group_id
-    WHERE sa.status = 'active' AND sa.kind IN ('standalone', 'agent')
-      AND g.provider = 'local'
-    UNION
-    SELECT gg.parent_group_id
-    FROM auth.group_groups_v2 gg
-    JOIN auth.groups parent ON parent.id = gg.parent_group_id
-    JOIN account_groups ag ON ag.group_id = gg.child_group_id
-    WHERE parent.provider = 'local'
   )
-  SELECT group_id FROM account_groups
+  SELECT DISTINCT c.ancestor_id AS group_id
+  FROM auth.service_account_groups sg
+  JOIN auth.service_accounts sa ON sa.id = sg.service_account_id
+  JOIN account_subject subject ON subject.id = sa.id
+  JOIN auth.core_group_closure c ON c.descendant_id = sg.group_id
+  WHERE sa.status = 'active' AND sa.kind IN ('standalone', 'agent')
 `;

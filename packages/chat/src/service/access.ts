@@ -146,13 +146,14 @@ export const requireConversation = async (
 
 export const memberUsers = (conversationId: string | SQLQuery, db: typeof sql = sql) => db`
   WITH RECURSIVE member_groups(id, provider) AS (
-    SELECT g.id, g.provider FROM chat.conversation_access ca
+    SELECT COALESCE(closure.descendant_id,g.id), g.provider FROM chat.conversation_access ca
     JOIN auth.access a ON a.id = ca.access_id JOIN auth.groups g ON g.id = a.group_id
+    LEFT JOIN auth.core_group_closure closure ON closure.ancestor_id=g.id
     WHERE ca.conversation_id = ${conversationId}::uuid AND ca.role = 'member' AND a.permission IN ('read', 'write', 'admin')
     UNION
     SELECT child.id, child.provider FROM member_groups parent
     JOIN auth.group_groups_v2 gg ON gg.parent_group_id = parent.id
-    JOIN auth.groups child ON child.id = gg.child_group_id AND child.provider = parent.provider
+    JOIN auth.groups child ON child.id = gg.child_group_id AND child.provider = parent.provider WHERE parent.provider='ipa'
   )
   SELECT u.id FROM auth.users u WHERE u.id IN (
     SELECT a.user_id FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
@@ -163,11 +164,12 @@ export const memberUsers = (conversationId: string | SQLQuery, db: typeof sql = 
 `;
 export const groupUsers = (groupId: string | SQLQuery, db: typeof sql = sql) => db`
   WITH RECURSIVE member_groups(id, provider) AS (
-    SELECT id, provider FROM auth.groups WHERE id = ${groupId}::uuid
+    SELECT COALESCE(closure.descendant_id,g.id),g.provider FROM auth.groups g
+    LEFT JOIN auth.core_group_closure closure ON closure.ancestor_id=g.id WHERE g.id = ${groupId}::uuid
     UNION
     SELECT child.id, child.provider FROM member_groups parent
     JOIN auth.group_groups_v2 gg ON gg.parent_group_id = parent.id
-    JOIN auth.groups child ON child.id = gg.child_group_id AND child.provider = parent.provider
+    JOIN auth.groups child ON child.id = gg.child_group_id AND child.provider = parent.provider WHERE parent.provider='ipa'
   )
   SELECT DISTINCT ug.user_id AS id FROM member_groups g
   JOIN auth.user_groups_v2 ug ON ug.group_id = g.id JOIN auth.users u ON u.id = ug.user_id

@@ -195,9 +195,12 @@ const resolveCandidates = async (rawSelection: NotificationBatchSelection): Prom
       group_tree(group_id) AS (
         SELECT group_id FROM selected_groups
         UNION
+        SELECT c.descendant_id FROM selected_groups sg JOIN auth.core_group_closure c ON c.ancestor_id=sg.group_id
+        UNION
         SELECT gg.child_group_id
         FROM auth.group_groups_v2 gg
         JOIN group_tree tree ON tree.group_id = gg.parent_group_id
+        JOIN auth.groups parent ON parent.id=tree.group_id AND parent.provider='ipa'
       ),
       candidates(user_id) AS (
         SELECT user_id FROM selected_users

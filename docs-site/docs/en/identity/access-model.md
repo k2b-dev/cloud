@@ -42,7 +42,9 @@ notification view.
 A group can contain other groups. A member of the inner group is also a member
 of every group that contains it, at any depth, so a permission for the outer
 group reaches them too. Local groups refuse a nesting that would lead back to
-the same group. Groups from FreeIPA can form such a cycle; then the members of
+the same group, including when two changes happen concurrently. Local membership
+changes and inherited permissions take effect in the same transaction.
+Groups from FreeIPA can form such a cycle; then the members of
 every group in the cycle count in each of them.
 
 Administrators see which groups contain which under **Accounts → Groups →

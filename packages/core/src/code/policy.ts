@@ -48,22 +48,18 @@ export async function readCodePolicySnapshot(db: SQL = sql): Promise<CodePolicy>
   if (!row) throw new Error("Code policy unavailable");
   return codePolicySnapshotFromRow(row);
 }
-/** Current same-provider ancestry, using UNION to terminate cycles. IPA effective memberships are peers. */
+/** Core ancestry uses the transactional closure. Existing IPA effective memberships remain peers. */
 export const codePolicyGroupRowsQuery = (userId: string | null, db: SQL, authorVersionId?: string) => db<CodePolicyGroupRow[]>`
-    WITH RECURSIVE members(id) AS (
+    WITH members(id) AS (
       SELECT group_id FROM auth.user_groups_v2 WHERE user_id=COALESCE(${userId}::uuid,(SELECT created_by FROM code.versions WHERE id=${authorVersionId ?? null}::uuid))
       UNION SELECT g.id FROM auth.ipa_user_effective_groups m JOIN auth.groups g ON g.provider='ipa' AND g.name=m.group_name
         WHERE m.user_id=COALESCE(${userId}::uuid,(SELECT created_by FROM code.versions WHERE id=${authorVersionId ?? null}::uuid))
-      UNION SELECT edge.parent_group_id FROM members m JOIN auth.groups child ON child.id=m.id
-        JOIN auth.group_groups_v2 edge ON edge.child_group_id=m.id
-        JOIN auth.groups parent ON parent.id=edge.parent_group_id AND parent.provider=child.provider
-        WHERE child.provider<>'ipa'
+      UNION SELECT c.ancestor_id FROM auth.user_groups_v2 m
+        JOIN auth.core_group_closure c ON c.descendant_id=m.group_id
+        WHERE m.user_id=COALESCE(${userId}::uuid,(SELECT created_by FROM code.versions WHERE id=${authorVersionId ?? null}::uuid))
     ), ancestry(id,ancestor_id) AS (
       SELECT id,id FROM members
-      UNION SELECT a.id,edge.parent_group_id FROM ancestry a JOIN auth.groups child ON child.id=a.ancestor_id
-        JOIN auth.group_groups_v2 edge ON edge.child_group_id=a.ancestor_id
-        JOIN auth.groups parent ON parent.id=edge.parent_group_id AND parent.provider=child.provider
-        WHERE child.provider<>'ipa'
+      UNION SELECT m.id,c.ancestor_id FROM members m JOIN auth.core_group_closure c ON c.descendant_id=m.id
     ) SELECT a.id,g.provider,a.ancestor_id FROM ancestry a JOIN auth.groups g ON g.id=a.id`;
 export function codePolicyGroupsFromRows(rows: CodePolicyGroupRow[]): CodePolicyGroups {
   return {
@@ -80,20 +76,16 @@ export async function readCodePolicyGroupsOf(userIds: readonly string[], db: SQL
   const ids = [...new Set(userIds)];
   if (!ids.length) return new Map();
   const rows = await db<(CodePolicyGroupRow & { user_id: string })[]>`
-    WITH RECURSIVE members(user_id,id) AS (
+    WITH members(user_id,id) AS (
       SELECT user_id,group_id FROM auth.user_groups_v2 WHERE user_id=ANY(${db.array(ids, "uuid")})
       UNION SELECT m.user_id,g.id FROM auth.ipa_user_effective_groups m JOIN auth.groups g ON g.provider='ipa' AND g.name=m.group_name
         WHERE m.user_id=ANY(${db.array(ids, "uuid")})
-      UNION SELECT m.user_id,edge.parent_group_id FROM members m JOIN auth.groups child ON child.id=m.id
-        JOIN auth.group_groups_v2 edge ON edge.child_group_id=m.id
-        JOIN auth.groups parent ON parent.id=edge.parent_group_id AND parent.provider=child.provider
-        WHERE child.provider<>'ipa'
+      UNION SELECT m.user_id,c.ancestor_id FROM auth.user_groups_v2 m
+        JOIN auth.core_group_closure c ON c.descendant_id=m.group_id
+        WHERE m.user_id=ANY(${db.array(ids, "uuid")})
     ), ancestry(user_id,id,ancestor_id) AS (
       SELECT user_id,id,id FROM members
-      UNION SELECT a.user_id,a.id,edge.parent_group_id FROM ancestry a JOIN auth.groups child ON child.id=a.ancestor_id
-        JOIN auth.group_groups_v2 edge ON edge.child_group_id=a.ancestor_id
-        JOIN auth.groups parent ON parent.id=edge.parent_group_id AND parent.provider=child.provider
-        WHERE child.provider<>'ipa'
+      UNION SELECT m.user_id,m.id,c.ancestor_id FROM members m JOIN auth.core_group_closure c ON c.descendant_id=m.id
     ) SELECT a.user_id,a.id,g.provider,a.ancestor_id FROM ancestry a JOIN auth.groups g ON g.id=a.id`;
   return new Map(ids.map((id) => [id, codePolicyGroupsFromRows(rows.filter((row) => row.user_id === id))]));
 }

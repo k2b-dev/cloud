@@ -328,11 +328,16 @@ export const createAccountIdentityService = (injectedDb?: typeof sql, upstreamId
             AND (g.provider = 'local' OR ${state.freeipaEnabled})
             AND ${buildMemberGroupScopeCondition({ userId: row.id, groupProvider: sql`g.provider` })}
           UNION
+          SELECT g.id, c.descendant_id, g.provider FROM auth.groups g
+          JOIN auth.core_group_closure c ON c.ancestor_id=g.id
+          WHERE g.id = ANY(${ids}::uuid[])
+            AND ${buildMemberGroupScopeCondition({ userId: row.id, groupProvider: sql`g.provider` })}
+          UNION
           SELECT w.root_id, gg.child_group_id, w.provider
           FROM wanted w
           JOIN auth.group_groups_v2 gg ON gg.parent_group_id = w.group_id
           JOIN auth.groups child ON child.id = gg.child_group_id
-          WHERE child.provider = w.provider
+          WHERE w.provider = 'ipa' AND child.provider = w.provider
         )
         SELECT w.root_id AS group_id, count(DISTINCT ug.user_id)::integer AS members
         FROM wanted w JOIN auth.user_groups_v2 ug ON ug.group_id = w.group_id

@@ -95,7 +95,11 @@ export const loadAssignmentReviewChange = async (params: {
         OR u.id IN (SELECT ca.principal_id FROM mail.conversation_assignees ca JOIN requested c ON c.id = ca.conversation_id)
     ), memberships(user_id, group_id) AS (
       SELECT ug.user_id, ug.group_id FROM auth.user_groups_v2 ug JOIN changes c ON c.user_id = ug.user_id
-      UNION SELECT m.user_id, gg.parent_group_id FROM memberships m JOIN auth.group_groups_v2 gg ON gg.child_group_id = m.group_id
+      UNION SELECT ug.user_id,closure.ancestor_id FROM auth.user_groups_v2 ug
+        JOIN changes c ON c.user_id=ug.user_id JOIN auth.core_group_closure closure ON closure.descendant_id=ug.group_id
+      UNION SELECT m.user_id, gg.parent_group_id FROM memberships m
+        JOIN auth.groups child ON child.id=m.group_id AND child.provider='ipa'
+        JOIN auth.group_groups_v2 gg ON gg.child_group_id = m.group_id
     ), grants AS (
       SELECT c.*, EXISTS (
         SELECT 1 FROM mail.mailbox_access ma JOIN auth.access a ON a.id = ma.access_id
