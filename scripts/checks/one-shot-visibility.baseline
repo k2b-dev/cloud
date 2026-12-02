@@ -5,7 +5,6 @@ packages/assistant/src/frontend/AssistantChatSidebar.browser.test.ts | 1
 packages/assistant/src/frontend/AssistantGustav.browser.test.ts | 1
 packages/assistant/src/frontend/AssistantQueue.browser.test.ts | 2
 packages/assistant/src/frontend/AssistantQuotes.browser.test.ts | 1
-packages/assistant/src/frontend/AssistantSidebar.browser.test.ts | 2
 packages/assistant/src/frontend/s5-surface.browser.test.ts | 4
 packages/assistant/src/pwa/AssistantPwa.browser.test.ts | 1
 packages/assistant/src/pwa/AssistantPwa.more.browser.test.ts | 2
