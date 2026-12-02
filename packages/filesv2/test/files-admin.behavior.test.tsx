@@ -197,7 +197,7 @@ describe("Files administration on UI v2", () => {
     const { shareStates, shares } = await import("../src/frontend/admin-v2/files-admin.fixture");
     const initial = shareStates.freigaben!();
     if (initial.view !== "shares") throw new Error("Expected shares");
-    const [data, setData] = createSignal({ ...initial, location: { ...initial.location, open: shares[0]!.id } });
+    const [data, setData] = createSignal<typeof initial>({ ...initial, location: { ...initial.location, open: shares[0]!.id } });
     const dom = mount(() =>
       createComponent(FilesAdmin, {
         nav,
