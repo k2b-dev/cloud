@@ -13,8 +13,8 @@ import type { RouteTable } from "./trie";
 import { matchRoute } from "./trie";
 import { type RequestFailureCode, requestFailedAnswer } from "./unavailable-answer";
 
-// Bun's largest idle timeout keeps the client socket open until the upstream timeout
-// (REQUEST_IDLE_TIMEOUT_MAX_SECONDS, ~8 s timer granularity) has answered 504.
+// Leave room for the JavaScript header deadline to answer 504 before Bun's
+// coarse client idle timer closes the socket (255 s setting, ~252–256 s).
 const CLIENT_WAIT_SECONDS = 255;
 
 // ─── Proxy statistics ────────────────────────────────────────────────────────
@@ -201,7 +201,6 @@ export const proxyRequest = async (
   }
   appStats.count++;
   trackRoute(stats, match.matchedPrefix, false);
-  let upstreamStarted = start;
 
   try {
     const targetUrl = upstreamUrl(match.baseUrl, url);
@@ -230,32 +229,35 @@ export const proxyRequest = async (
 
     // Bun parses headers before calling fetch, so slow headers keep the default timeout.
     let waitingForHeaders = true;
+    const headersAbort = new AbortController();
+    let headersTimer: ReturnType<typeof setTimeout> | undefined;
     const raiseTimeout = () => {
-      if (waitingForHeaders) timeout(req, CLIENT_WAIT_SECONDS);
+      if (!waitingForHeaders || headersTimer !== undefined) return;
+      timeout(req, CLIENT_WAIT_SECONDS);
+      // runtime-timer: an absolute header deadline after upload, independent of Bun's coarse native idle timer.
+      headersTimer = setTimeout(
+        () => headersAbort.abort(new DOMException("Upstream response headers timed out", "TimeoutError")),
+        REQUEST_IDLE_TIMEOUT_MAX_SECONDS * 1000,
+      );
     };
     const body = req.body?.pipeThrough(new TransformStream({ flush: raiseTimeout }));
     // Ask the app to close successful bodyless responses, reducing TIME_WAIT
     // pressure on gateway source ports. Simultaneous closes can still retain it.
     if (!body) fwdHeaders.set("Connection", "close");
     const codeRoute = match.appId === "core" && url.pathname.startsWith("/code/");
-    const headersAbort = new AbortController();
-    // runtime-timer: preserve the existing header budget while Code's operator deadline owns its response stream.
-    const headersTimer = codeRoute
-      ? setTimeout(
-          () => headersAbort.abort(new DOMException("Upstream response headers timed out", "TimeoutError")),
-          REQUEST_IDLE_TIMEOUT_MAX_SECONDS * 1000,
-        )
-      : undefined;
     let proxyRes: Response;
     try {
       const init: BunFetchRequestInit & { duplex?: "half" } = {
         method: req.method,
         headers: fwdHeaders,
         body,
-        // Code headers use headersAbort; its response stream uses the operator deadline below.
+        // Headers use headersAbort. Bun pads 240 s to its 300 s minute wheel;
+        // keep that coarse timer only as the body idle limit. Code streams
+        // use the operator deadline below instead.
+        // https://github.com/oven-sh/bun/blob/bun-v1.4.4/src/http/lib.rs#L340-L365
         timeout: codeRoute ? false : REQUEST_IDLE_TIMEOUT_MAX_SECONDS * 1000,
         // A client disconnect cancels the upstream request, so the app's request signal aborts too.
-        signal: codeRoute ? AbortSignal.any([req.signal, headersAbort.signal]) : req.signal,
+        signal: AbortSignal.any([req.signal, headersAbort.signal]),
         // Bun fetch decompresses upstream responses by default while preserving
         // Content-Encoding headers. A reverse proxy must forward the wire body
         // unchanged so precompressed static assets stay valid and small.
@@ -271,7 +273,6 @@ export const proxyRequest = async (
         redirect: "manual",
       };
       if (!req.body) raiseTimeout();
-      upstreamStarted = performance.now();
       proxyRes = await fetch(targetUrl.href, init);
     } finally {
       clearTimeout(headersTimer);
@@ -392,12 +393,9 @@ export const proxyRequest = async (
     // Bun exposes an idle close as ECONNRESET, just like other peer closes.
     // It proves neither an idle timeout nor that the app is unreachable.
     const closed = transport.code === "ECONNRESET";
-    // ETIMEDOUT also covers a kernel connect timeout (normally well before
-    // our budget). Bun pads its timer wheel so the configured wait cannot
-    // expire early: only a timeout at/after that budget is our upstream wait.
-    const timedOut =
-      transport.error === "TimeoutError" ||
-      (transport.code === "ETIMEDOUT" && performance.now() - upstreamStarted >= REQUEST_IDLE_TIMEOUT_MAX_SECONDS * 1000);
+    // The JavaScript header timer aborts with TimeoutError. Native ETIMEDOUT
+    // is a transport failure, regardless of elapsed time.
+    const timedOut = transport.error === "TimeoutError";
     const exhausted = transport.code === "EADDRNOTAVAIL" || transport.code === "EMFILE" || transport.code === "ENFILE";
     const departed = availability && !availability.isLive(match.appId);
     const status = disconnected ? 499 : departed ? 503 : timedOut ? 504 : closed || exhausted || publicTarget || availability ? 503 : 502;

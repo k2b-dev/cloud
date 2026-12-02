@@ -169,9 +169,11 @@ traffic. After reading and validating the body, a handler that needs more time
 can call `setRequestTimeout(c, seconds)` from `@k2b/cloud/server`. Each call
 restarts the idle timer. Only integer values from 0 to 240 are accepted; other
 values throw `RangeError`. The 240-second maximum matches how long the gateway
-waits for an app's response headers. It stays below Bun's limit of 255 seconds
-per connection, so the gateway can still answer its own expired upstream wait
-with 504.
+waits for an app's response headers after receiving the request body. A separate
+JavaScript timer ends that header wait with `504 upstream_timeout`; it starts
+immediately for a bodyless request and after the upload otherwise. The gateway
+keeps its client connection at Bun's 255-second maximum while waiting, leaving
+time to deliver that answer. Upload time is not part of the header budget.
 
 A GET that computes silently for longer than the app's 10-second idle timeout
 loses its upstream connection unless the handler raises the timeout **before**

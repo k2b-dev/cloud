@@ -139,38 +139,156 @@ describe("upstream delivery", () => {
 });
 
 describe("transport failure classification", () => {
-  test("Code's header deadline answers 504 without a real four-minute wait", async () => {
+  test("the JavaScript deadline returns a 504 through real gateway and upstream sockets", async () => {
     jest.useFakeTimers();
-    // Do not leave a future timestamp in the proxy's process-wide log throttle
-    // when the fake clock advances and real time is restored after this test.
     const now = spyOn(Date, "now").mockReturnValue(0);
     const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
     const started = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<Response>();
+    const upstream = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      idleTimeout: 0,
+      fetch: () => {
+        started.resolve();
+        return answer.promise;
+      },
+    });
+    const table = buildRouteTable([{ prefix: "/app/files", appId: "files", baseUrl: upstream.url.href }]);
+    const gateway = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (req, server) => proxyRequest(req, table, createProxyStats(), () => {}, null, server.timeout.bind(server)),
+    });
+    try {
+      const pending = fetch(new URL("/app/files/report", gateway.url), { keepalive: false });
+      await started.promise;
+      jest.advanceTimersByTime(240_000);
+      const response = await pending;
+      expect(response.status).toBe(504);
+      expect(response.headers.get("Content-Type")).toBe("application/problem+json");
+      expect(response.headers.get("X-Cloud-Unavailable")).toBeNull();
+      expect(response.headers.get("Retry-After")).toBeNull();
+      expect(await response.json()).toMatchObject({ status: 504, code: "upstream_timeout", appId: "files" });
+      expect(telemetry).toHaveBeenLastCalledWith(expect.objectContaining({ status: 504, errorKind: "upstream_timeout" }));
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      answer.resolve(new Response("cleanup"));
+      await gateway.stop(true);
+      await upstream.stop(true);
+      now.mockRestore();
+      jest.useRealTimers();
+      telemetry.mockRestore();
+    }
+  });
+
+  test.each([
+    { path: "/code/report", appId: "core", prefix: "/code" },
+    { path: "/app/files/report", appId: "files", prefix: "/app/files" },
+  ])("$appId header deadline answers 504 without a real four-minute wait", async ({ path, appId, prefix }) => {
+    jest.useFakeTimers();
+    const now = spyOn(Date, "now").mockReturnValue(0);
+    const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
+    const started = Promise.withResolvers<void>();
+    const response = Promise.withResolvers<Response>();
+    let signal: AbortSignal | undefined;
     const upstream = spyOn(globalThis, "fetch").mockImplementation(
       Object.assign(
-        (_url: RequestInfo | URL, init?: BunFetchRequestInit) =>
-          new Promise<Response>((_resolve, reject) => {
-            init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
-            started.resolve();
-          }),
+        (_url: RequestInfo | URL, init?: BunFetchRequestInit) => {
+          signal = init?.signal ?? undefined;
+          signal?.addEventListener("abort", () => response.reject(signal?.reason), { once: true });
+          started.resolve();
+          return response.promise;
+        },
         { preconnect: fetch.preconnect },
       ),
     );
+    let pending: Promise<Response> | undefined;
     try {
-      const pending = proxyRequest(
-        new Request("http://cloud.test/code/report"),
-        buildRouteTable([{ prefix: "/code", appId: "core", baseUrl: "http://upstream" }]),
+      pending = proxyRequest(
+        new Request(`http://cloud.test${path}`),
+        buildRouteTable([{ prefix, appId, baseUrl: "http://upstream" }]),
         createProxyStats(),
         () => {},
         null,
         () => {},
       );
       await started.promise;
-      jest.advanceTimersByTime(240_000);
-      expect((await pending).status).toBe(504);
+      jest.advanceTimersByTime(239_999);
+      expect(signal?.aborted).toBe(false);
+      jest.advanceTimersByTime(1);
+      expect(signal?.aborted).toBe(true);
+      const answer = await pending;
+      expect(answer.status).toBe(504);
+      expect(answer.headers.get("Content-Type")).toBe("application/problem+json");
+      expect(answer.headers.get("X-Cloud-Unavailable")).toBeNull();
+      expect(answer.headers.get("Retry-After")).toBeNull();
+      expect(await answer.json()).toMatchObject({ status: 504, code: "upstream_timeout", appId });
       expect(telemetry).toHaveBeenCalledWith(expect.objectContaining({ status: 504, errorKind: "upstream_timeout" }));
       expect(jest.getTimerCount()).toBe(0);
     } finally {
+      response.resolve(new Response("cleanup"));
+      await pending;
+      now.mockRestore();
+      jest.useRealTimers();
+      upstream.mockRestore();
+      telemetry.mockRestore();
+    }
+  });
+
+  test.each(["files", "core"])("%s starts its header deadline after the upload, then clears it on answer", async (appId) => {
+    jest.useFakeTimers();
+    const now = spyOn(Date, "now").mockReturnValue(0);
+    const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
+    const started = Promise.withResolvers<void>();
+    const uploaded = Promise.withResolvers<void>();
+    const headers = Promise.withResolvers<Response>();
+    const controller = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
+    const body = new ReadableStream<Uint8Array>({ start: (value) => controller.resolve(value) });
+    let uploadClosed = false;
+    let signal: AbortSignal | undefined;
+    const upstream = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async (_url: RequestInfo | URL, init?: BunFetchRequestInit) => {
+          signal = init?.signal ?? undefined;
+          signal?.addEventListener("abort", () => headers.reject(signal?.reason), { once: true });
+          started.resolve();
+          if (!(init?.body instanceof ReadableStream)) throw new Error("Missing upload");
+          expect(await new Response(init.body).text()).toBe("upload");
+          uploaded.resolve();
+          return headers.promise;
+        },
+        { preconnect: fetch.preconnect },
+      ),
+    );
+    const pending = proxyRequest(
+      new Request(`http://cloud.test/${appId === "core" ? "code" : "app/files"}/upload`, { method: "POST", body }),
+      buildRouteTable([{ prefix: "/", appId, baseUrl: "http://upstream" }]),
+      createProxyStats(),
+      () => {},
+      null,
+      () => {},
+    );
+    try {
+      await started.promise;
+      expect(jest.getTimerCount()).toBe(0);
+      jest.advanceTimersByTime(300_000);
+      expect(signal?.aborted).toBe(false);
+      const upload = await controller.promise;
+      upload.enqueue(new TextEncoder().encode("upload"));
+      upload.close();
+      uploadClosed = true;
+      await uploaded.promise;
+      expect(jest.getTimerCount()).toBe(1);
+      jest.advanceTimersByTime(239_999);
+      expect(signal?.aborted).toBe(false);
+      headers.resolve(new Response("ok"));
+      expect((await pending).status).toBe(200);
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      if (!uploadClosed) (await controller.promise).close();
+      headers.resolve(new Response("cleanup"));
+      await pending;
       now.mockRestore();
       jest.useRealTimers();
       upstream.mockRestore();
@@ -181,7 +299,7 @@ describe("transport failure classification", () => {
   test.each([
     { code: "ECONNRESET", status: 503, kind: "upstream_connection_closed", unavailable: false },
     { code: "ETIMEDOUT", elapsed: 127_000, status: 503, kind: "upstream_unavailable", unavailable: true },
-    { code: "ETIMEDOUT", elapsed: 240_000, status: 504, kind: "upstream_timeout", unavailable: false },
+    { code: "ETIMEDOUT", elapsed: 240_000, status: 503, kind: "upstream_unavailable", unavailable: true },
     { code: "EADDRNOTAVAIL", status: 503, kind: "gateway_resource_exhausted", unavailable: false },
     { code: "EMFILE", status: 503, kind: "gateway_resource_exhausted", unavailable: false },
     { code: "ENFILE", status: 503, kind: "gateway_resource_exhausted", unavailable: false },
@@ -231,6 +349,59 @@ describe("transport failure classification", () => {
       telemetry.mockRestore();
     }
   });
+});
+
+test.each([
+  { error: Object.assign(new TypeError("closed"), { code: "ECONNRESET" }), code: "upstream_connection_closed", status: 503 },
+  { error: new DOMException("Header deadline", "TimeoutError"), code: "upstream_timeout", status: 504 },
+  { error: Object.assign(new TypeError("no ports"), { code: "EADDRNOTAVAIL" }), code: "gateway_resource_exhausted", status: 503 },
+])("$code without availability preserves the response contract on both hosts", async ({ error, code, status }) => {
+  const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
+  const upstream = spyOn(globalThis, "fetch").mockRejectedValue(error);
+  const table = buildRouteTable([{ prefix: "/", appId: "files", baseUrl: "http://upstream" }]);
+  try {
+    for (const publicHost of [false, true])
+      for (const format of ["json", "html"])
+        for (const method of ["GET", "HEAD"]) {
+          const html = format === "html";
+          const response = await proxyRequest(
+            new Request("http://cloud.test/report", { method, headers: { Accept: html ? "text/html" : "application/json" } }),
+            table,
+            createProxyStats(),
+            () => {},
+            null,
+            () => {},
+            publicHost
+              ? { appId: "files", baseUrl: "http://upstream", host: "site.test", authority: "site.test", scheme: "https" }
+              : undefined,
+          );
+          expect(response.status).toBe(status);
+          expect(response.headers.get("Content-Type")).toBe(html ? "text/html; charset=utf-8" : "application/problem+json");
+          expect(response.headers.get("Cache-Control")).toBe("no-store");
+          expect(response.headers.get("X-Cloud-Unavailable")).toBeNull();
+          expect(response.headers.get("Retry-After")).toBeNull();
+          expect(response.headers.get("X-Gateway-App")).toBeNull();
+          const body = await response.text();
+          if (method === "HEAD") expect(body).toBe("");
+          else if (html) {
+            expect(body).toContain("Cloud");
+            expect(body).toContain(`<h1>${status === 504 ? "Request took too long" : "Request failed"}</h1>`);
+            expect(body).not.toContain("<script");
+            expect(response.headers.get("Content-Security-Policy")).toContain("default-src 'none'");
+            expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
+          } else
+            expect(JSON.parse(body)).toEqual({
+              type: "about:blank",
+              title: status === 504 ? "Gateway Timeout" : "Request failed",
+              status,
+              code,
+              appId: "files",
+            });
+        }
+  } finally {
+    upstream.mockRestore();
+    telemetry.mockRestore();
+  }
 });
 
 test("bodyless requests ask Bun upstream to close first", async () => {

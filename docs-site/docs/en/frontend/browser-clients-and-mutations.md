@@ -69,7 +69,8 @@ the Cloud is in maintenance or the app restarts:
   waits, and every caller gets its own copy of the one answer. At most 64
   addresses wait per page; a further read gets the `503` an action gets. Pass
   an `AbortSignal` as usual; aborting ends the wait with the signal's reason.
-- Every other request is an action. It is sent once and never repeated. It
+- Every other request is an action. The maintenance notice sends it once and
+  does not repeat it. It
   answers `503` with the gateway's problem fields and a `message` in the
   person's language that names the reason. Show it as for any failed action,
   such as `prompts.error(error.message)` from your mutation's `onError`. Keep
@@ -86,8 +87,9 @@ see.
 An individual request can fail while its app remains registered. The gateway
 returns `upstream_connection_closed` (`503`), `upstream_timeout` (`504`) or
 `gateway_resource_exhausted` (`503`) as problem JSON without
-`X-Cloud-Unavailable`. These failures are returned immediately, without a
-maintenance notice, a pending read or an automatic repeat. Show the failure
+`X-Cloud-Unavailable`. The maintenance notice returns these failures without
+holding or repeating the read. Page navigation can still fall back to a full
+load after a non-200 page-swap response. Show the failure
 and preserve input. A lost response does not prove a mutation failed; check
 its outcome before sending it again.
 

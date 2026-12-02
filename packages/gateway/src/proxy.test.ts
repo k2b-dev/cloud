@@ -58,8 +58,12 @@ describe("upstream response wait", () => {
           expect(calls[0]).toBeGreaterThanOrEqual(REQUEST_IDLE_TIMEOUT_MAX_SECONDS + 10);
           calls.push("fetch");
           expect(init?.timeout).toBe(240_000);
-          expect(init?.signal).toBe(req.signal);
-          if (outcome === "disconnect") controller.abort();
+          expect(init?.signal).toBeInstanceOf(AbortSignal);
+          expect(init?.signal?.aborted).toBe(false);
+          if (outcome === "disconnect") {
+            controller.abort();
+            expect(init?.signal?.aborted).toBe(true);
+          }
           if (outcome === "timeout") throw new DOMException("Upstream timed out", "TimeoutError");
           if (outcome !== "success") throw new Error("upstream failed");
           return new Response("ok");
@@ -88,7 +92,7 @@ describe("upstream response wait", () => {
         expect(telemetry).toHaveBeenCalledWith(expect.objectContaining({ status: 504, errorKind: "upstream_timeout" }));
       }
       expect(upstream).toHaveBeenCalledTimes(1);
-      expect(upstream.mock.calls[0]?.[1]).toMatchObject({ timeout: 240_000, signal: req.signal });
+      expect(upstream.mock.calls[0]?.[1]).toMatchObject({ timeout: 240_000 });
     } finally {
       upstream.mockRestore();
       telemetry.mockRestore();

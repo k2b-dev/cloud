@@ -79,7 +79,8 @@ Application servers use a 10-second connection idle timeout. A GET that computes
 without sending data beyond that interval loses its connection unless its
 handler calls `setRequestTimeout(c, seconds)` before the work, then restores
 `REQUEST_IDLE_TIMEOUT_SECONDS` in `finally`. The timer is coarse; elapsed time
-can exceed the configured interval. The gateway's 240-second upstream wait
+can exceed the configured interval. The gateway's separate 240-second response-header
+deadline starts after the upload (immediately for bodyless requests) and
 does not raise the app's timeout. See [Answer slow requests](/en/docs/server/http#answer-slow-requests)
 for the public helper and a GET example. Stream with regular traffic or use a
 background job when the work exceeds the 240-second synchronous budget.
@@ -112,11 +113,19 @@ per case at concurrency 1, 8 and 32. Without the close header, the gateway had
 a simultaneous close. Client connections stayed at 1/8/32. These were short
 bursts, not a sustained-capacity test.
 
-Bun's `keepalive: false` also disables TCP keepalive probes. A half-open
-bodyless response therefore relies on the gateway's 240-second idle budget
-instead of Bun's approximately 70-second TCP probe detection. Code attachment
-streams use their operator deadline instead. HTTPS and half-open network
-behaviour need validation for the operator's deployment.
+Bun's `keepalive: false` also disables its approximately 70-second TCP
+keepalive probe detection. Before response headers, half-open connections
+instead rely on the gateway's 240-second JavaScript deadline. After headers,
+Bun's configured 240-second upstream body idle timer can take 240–300 seconds
+to fire; application and client idle timers may close the connection sooner.
+Code attachment streams use their operator deadline instead. HTTPS and
+half-open network behaviour need validation for the operator's deployment.
+
+Bun 1.4.4 [pads a 240-second fetch timeout to 300 seconds](https://github.com/oven-sh/bun/blob/bun-v1.4.4/src/http/lib.rs#L340-L365)
+on its 60-second timer wheel. That native timer cannot enforce a 240-second
+header deadline ahead of the gateway's 255-second client idle setting. The
+gateway therefore uses its own header timer and clears it on headers, failure
+or cancellation; Bun's timer remains the coarse upstream body idle limit.
 
 Before response headers, failures have these outcomes:
 
@@ -124,7 +133,7 @@ Before response headers, failures have these outcomes:
 | --- | --- | --- | --- |
 | Upstream closes the connection, including an app idle timeout | 503 | `upstream_connection_closed` | Unchanged |
 | Gateway's upstream wait expires | 504 | `upstream_timeout` | Unchanged |
-| App cannot be reached, such as a refused connection, DNS failure or connect timeout before the gateway wait budget | 503 | `upstream_unavailable` | Temporarily unavailable |
+| App cannot be reached, such as a refused connection, DNS failure or native connect timeout | 503 | `upstream_unavailable` | Temporarily unavailable |
 | Gateway runs out of local ports or file descriptors (`EADDRNOTAVAIL`, `EMFILE`, `ENFILE`) | 503 | `gateway_resource_exhausted` | Unchanged |
 | Client disconnects | 499 in telemetry | `null` | Unchanged |
 
@@ -139,9 +148,10 @@ body failure. A request without a registered route still returns 502.
 While the app remains registered, peer closes, gateway wait expiry and local
 resource exhaustion return a static HTML page for navigations or
 `application/problem+json` with the corresponding telemetry code for other
-requests. They carry no `X-Cloud-Unavailable` or `Retry-After` header and do not
-hold or resend browser reads. If the app left the registry during the request,
-the normal app-unavailable page and client signal take over. Only maintenance
+requests. They carry no `X-Cloud-Unavailable` or `Retry-After` header. The
+maintenance notice does not hold or resend these reads. Page navigation can
+still fall back to a full load after a non-200 page-swap response. If the app
+left the registry during the request, the normal app-unavailable page and client signal take over. Only maintenance
 and app-unavailable responses mean `cld` exit code 75; a failed individual
 request remains an ordinary error. See [Maintenance mode](/en/docs/operations/maintenance-mode#what-people-and-programs-see).
 
@@ -154,8 +164,8 @@ Actions at 30 seconds. See [Deadlines and cancellation](/en/docs/platform/capabi
 The framework's JSON invocation handlers keep their request idle timeout at
 the operation budget plus 10 seconds of transport headroom and restore the
 normal 10 seconds after answering or failing. The gateway still waits up to
-240 seconds for upstream response headers; its client-side idle maximum stays
-255 seconds. An operator-owned reverse proxy must allow the synchronous
+240 seconds for upstream response headers after the upload, enforced by a
+JavaScript timer; its client-side idle maximum stays 255 seconds. An operator-owned reverse proxy must allow the synchronous
 response to arrive. App-owned query limits, queues, and cancellation cleanup
 still bound the underlying work; the larger transport budget adds no SQL
 execution time and requires no new environment variable.
