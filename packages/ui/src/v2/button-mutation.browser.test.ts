@@ -265,7 +265,20 @@ test("a call no button pressed (a hotkey, a floating copy) is retried as it was 
   }
 });
 
-for (const now of ["enabled", "folded", "floating", "disabled", "busy", "hidden", "invisible", "gone"] as const)
+for (const now of [
+  "enabled",
+  "folded",
+  "floating",
+  "disabled",
+  "busy",
+  "hidden",
+  "invisible",
+  "inert",
+  "aria-hidden",
+  "modal",
+  "folded inert",
+  "gone",
+] as const)
   test(`Retry repeats the failed call and not what is selected now; a button that is ${now} then`, async () => {
     const page = await open("selection");
     const errors = pageErrors(page);
@@ -280,12 +293,15 @@ for (const now of ["enabled", "folded", "floating", "disabled", "busy", "hidden"
       if (now === "disabled") await page.evaluate(() => window.__buttonMutation.disable(true));
       if (now === "busy") await page.evaluate(() => window.__buttonMutation.occupy(true));
       // "folded" and "floating" hide the button where its "…" or the floating button stands for it: those count
-      if (["hidden", "invisible", "folded", "floating"].includes(now))
+      if (!["enabled", "disabled", "busy", "gone"].includes(now))
         await save.evaluate((button, now) => {
           if (now === "hidden") button.parentElement!.style.display = "none";
           if (now === "invisible") button.parentElement!.style.visibility = "hidden";
-          if (now === "folded") button.setAttribute("data-k2-folded", "");
-          if (now === "folded") button.style.display = "none";
+          if (now === "aria-hidden") button.parentElement!.setAttribute("aria-hidden", "true");
+          if (now.includes("inert")) button.parentElement!.inert = true;
+          if (now === "modal") document.body.appendChild(document.createElement("dialog")).showModal();
+          if (now.startsWith("folded")) button.setAttribute("data-k2-folded", "");
+          if (now.startsWith("folded")) button.style.display = "none";
           if (now !== "floating") return;
           button.setAttribute("data-floats", "");
           button.style.display = "none";
@@ -297,7 +313,10 @@ for (const now of ["enabled", "folded", "floating", "disabled", "busy", "hidden"
         }, now);
       if (now === "gone") await page.evaluate(() => window.__buttonMutation.unmount());
       await settled(page);
-      await toast.getByRole("button", { name: "Erneut versuchen" }).click();
+      const retry = toast.locator("button", { hasText: "Erneut versuchen" });
+      // the modal dialog takes the toast from the pointer too: the press comes from code
+      if (now === "modal") await retry.evaluate((button) => (button as HTMLElement).click());
+      else await retry.click();
       if (now === "enabled" || now === "folded" || now === "floating") {
         await status(page, "loading");
         expect(await page.evaluate(() => window.__buttonMutation.names())).toEqual(["A", "A"]);

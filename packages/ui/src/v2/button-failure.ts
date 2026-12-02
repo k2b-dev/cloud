@@ -15,12 +15,19 @@ const reported = new WeakMap<object, number>();
 /** The Buttons on the page that are bound to a mutation: each one's element while it takes a press, by its own rule. */
 const bound = new WeakMap<object, Set<() => HTMLElement | undefined>>();
 
-const visible = (element: Element | null | undefined) => element?.checkVisibility({ visibilityProperty: true, checkVisibilityCSS: true });
-/** Whether a person can reach the Button: it is visible, or what stands for it is (the bar's "…", the floating button). */
-const inSight = (button: HTMLElement) =>
-  visible(button) ||
-  (button.closest("[data-k2-folded]") !== null && visible(button.closest(".k2-bar"))) ||
-  (button.matches("[data-floats]") && visible(button.closest("[data-k2-workspace]")?.querySelector(".k2-fab")));
+const visible = (element: Element) => element.checkVisibility({ visibilityProperty: true, checkVisibilityCSS: true });
+/** Taken from the person by an ancestor or by the open native modal dialog (the last one, as in `overlayParent`). */
+const takenAway = (element: Element) =>
+  element.closest('[inert], [aria-hidden="true"]') !== null ||
+  [...document.querySelectorAll("dialog:modal")].at(-1)?.contains(element) === false;
+/** Whether a person can press the Button: it is visible, or what stands for it is (the bar's "…", the floating button). */
+const inSight = (button: HTMLElement) => {
+  if (takenAway(button)) return false;
+  if (visible(button)) return true;
+  const bar = button.closest("[data-k2-folded]")?.closest(".k2-bar");
+  const floating = button.matches("[data-floats]") ? button.closest("[data-k2-workspace]")?.querySelector(".k2-fab") : undefined;
+  return (bar && visible(bar)) || (floating && !takenAway(floating) && visible(floating));
+};
 
 const running = (mutation: ButtonMutation) => mutation.status() === "pending" || mutation.status() === "loading";
 
