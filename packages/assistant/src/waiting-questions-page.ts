@@ -138,9 +138,11 @@ export function connectWaitingQuestions(
       const added = new Set(next.items.filter((item) => item.kind !== "approval" && !known.has(item.id)).map((item) => item.id));
       setPaging(next);
       if (document.activeElement === focused || document.activeElement === document.body) {
-        const row = [...(state.element()?.querySelectorAll<HTMLElement>("[data-waiting-question]") ?? [])].find((element) =>
+        const entry = [...(state.element()?.querySelectorAll<HTMLElement>("[data-waiting-question]") ?? [])].find((element) =>
           added.has(element.dataset.waitingQuestion ?? ""),
         );
+        // The v1 view marks the row itself, the v2 view the title in its `Row`.
+        const row = entry?.closest<HTMLElement>('[data-k2-part="Row"]') ?? entry;
         (row?.querySelector<HTMLElement>("button, a[href]") ?? row)?.focus();
       }
     } catch {
