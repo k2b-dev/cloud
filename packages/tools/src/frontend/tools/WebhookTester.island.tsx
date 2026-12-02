@@ -9,6 +9,7 @@ import {
   Failed,
   Field,
   HeadSearch,
+  Inline,
   Input,
   Menu,
   type MenuEntry,
@@ -405,23 +406,29 @@ function Received(props: { data: WebhookTesterData }) {
       end={
         <>
           {/* MOCKUP PORT: the "+ Filter" of the head; a set filter stands as a sentence in the list's statement */}
-          <Canvas label={t().addFilter}>
-            <FilterTrigger text={t().addFilter}>
-              <Menu
-                icon="filter"
-                label={t().addFilter}
-                items={[
-                  {
-                    title: t().filterEndpoint,
-                    choice: state().filters.endpoint ?? "",
-                    onChoose: (value) => filter(query().set(state(), "endpoint", value)),
-                    items: endpoints().map((endpoint) => ({ label: endpoint.name, value: endpoint.id, ...endpointMarkOf(endpoint.name) })),
-                  },
-                  methodSection(t(), state().filters.method, (value) => filter(query().set(state(), "method", value))),
-                ]}
-              />
-            </FilterTrigger>
-          </Canvas>
+          <Inline>
+            <Canvas label={t().addFilter}>
+              <FilterTrigger text={t().addFilter}>
+                <Menu
+                  icon="filter"
+                  label={t().addFilter}
+                  items={[
+                    {
+                      title: t().filterEndpoint,
+                      choice: state().filters.endpoint ?? "",
+                      onChoose: (value) => filter(query().set(state(), "endpoint", value)),
+                      items: endpoints().map((endpoint) => ({
+                        label: endpoint.name,
+                        value: endpoint.id,
+                        ...endpointMarkOf(endpoint.name),
+                      })),
+                    },
+                    methodSection(t(), state().filters.method, (value) => filter(query().set(state(), "method", value))),
+                  ]}
+                />
+              </FilterTrigger>
+            </Canvas>
+          </Inline>
           <SearchInput t={t()} value={state().search ?? ""} onSearch={search} />
           <Button variant="primary" floats icon="plus" onClick={openCreate}>
             {t().newEndpoint}
@@ -812,15 +819,17 @@ function Sent(props: { data: WebhookTesterData }) {
       end={
         <>
           {/* MOCKUP PORT: the "+ Filter" of the head; a set filter stands as a sentence in the list's statement */}
-          <Canvas label={t().addFilter}>
-            <FilterTrigger text={t().addFilter}>
-              <Menu
-                icon="filter"
-                label={t().addFilter}
-                items={[methodSection(t(), state().filters.method, (value) => filter(query().set(state(), "method", value)))]}
-              />
-            </FilterTrigger>
-          </Canvas>
+          <Inline>
+            <Canvas label={t().addFilter}>
+              <FilterTrigger text={t().addFilter}>
+                <Menu
+                  icon="filter"
+                  label={t().addFilter}
+                  items={[methodSection(t(), state().filters.method, (value) => filter(query().set(state(), "method", value)))]}
+                />
+              </FilterTrigger>
+            </Canvas>
+          </Inline>
           <SearchInput t={t()} value={state().search ?? ""} onSearch={search} />
           <Button variant="primary" floats icon="send" onClick={() => setComposing(true)}>
             {t().sendRequestTitle}
