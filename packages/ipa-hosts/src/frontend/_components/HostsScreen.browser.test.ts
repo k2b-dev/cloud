@@ -330,6 +330,48 @@ describe("Hosts on v2", () => {
     }
   }, 60_000);
 
+  test("the schedule waits for its read and a failed read retries explicitly", async () => {
+    const { context, tab, calls, errors } = await open(desktop, "/admin/ipa-hosts");
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reads = 0;
+    await context.route("**/api/ipa-hosts/settings/sync-cron", async (route) => {
+      reads += 1;
+      if (reads === 1) {
+        await held;
+        await route.fulfill({ status: 503, json: {} });
+      } else {
+        await route.fulfill({ json: { cron: "*/5 * * * *", timezone: "Europe/Berlin" } });
+      }
+    });
+    try {
+      expect(reads).toBe(0);
+      await tab.getByRole("button", { name: "alle 5 Minuten" }).click();
+      const dialog = tab.getByRole("dialog");
+      await dialog.locator("[data-k2-part=Loading]").waitFor();
+      expect(await dialog.getByRole("button", { name: "Speichern" }).isDisabled()).toBe(true);
+      const loading = await dialog.locator("[data-k2-part=Loading]").boundingBox();
+      release();
+      await dialog.locator("[data-k2-part=Failed]").waitFor();
+      expect(reads).toBe(1);
+      await dialog.getByRole("button", { name: "Erneut versuchen" }).click();
+      await dialog.getByRole("textbox", { name: "Zeitplan (Cron)" }).waitFor();
+      expect(reads).toBe(2);
+      expect(await dialog.locator("[data-k2-part=Failed]").count()).toBe(0);
+      console.info("ipa-hosts schedule geometry", {
+        loadingHeight: loading?.height,
+        fieldHeight: (await dialog.locator("[data-k2-part=Field]").boundingBox())?.height,
+      });
+      expect(calls).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      release();
+      await context.close();
+    }
+  }, 30_000);
+
   test("a sync starts at once and then offers its logs; the schedule can only be saved once it was read", async () => {
     const { context, tab, errors, calls } = await open(desktop, "/admin/ipa-hosts");
     try {
