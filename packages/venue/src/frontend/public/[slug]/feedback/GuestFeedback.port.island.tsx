@@ -1,3 +1,4 @@
+import { mutation } from "@k2b/stdlib/solid";
 import { announce, Button, Field, Input, Rating, useLocale } from "@k2b/ui/v2";
 import { createSignal, Match, Switch } from "solid-js";
 import { apiClient } from "../../../../api/client";
@@ -29,7 +30,6 @@ export default function GuestFeedback(props: GuestFeedbackProps) {
   const t = () => venueMessages.resolve([locale()]).t;
   const [rating, setRating] = createSignal<number | null>(null);
   const [comment, setComment] = createSignal("");
-  const [sending, setSending] = createSignal(false);
   const [failure, setFailure] = createSignal<Failure | null>(null);
   const [sent, setSent] = createSignal<Sent | null>(null);
   const [closed, setClosed] = createSignal(false);
@@ -37,27 +37,29 @@ export default function GuestFeedback(props: GuestFeedbackProps) {
   const back = () => (props.venueName.length > 28 ? t().backToVenuePage : t().backToVenue({ name: props.venueName }));
   const reading = (count: number) => t().ratingReading({ count, word: t().ratingWord({ count }) });
 
-  const send = async () => {
+  const submission = mutation.create({
+    mutation: async (input: Sent, { abortSignal }) => {
+      const response = await apiClient.public[":id"].feedback.$post(
+        { param: { id: props.venueId }, json: input },
+        { init: { signal: abortSignal } },
+      );
+      // the form sends only what the server takes, so a refusal means feedback closed or the page went away
+      if (response.status === 404 || response.status === 400) {
+        setClosed(true);
+        return;
+      }
+      if (!response.ok) throw new Error(response.status === 429 ? "limited" : "connection");
+      setFailure(null);
+      setSent(input);
+      announce(t().feedbackThanks);
+    },
+    onError: (error) => setFailure(error.message === "limited" ? "limited" : "connection"),
+  });
+  const sending = () => submission.loading();
+  const send = () => {
     const stars = rating();
     if (stars === null || sending()) return;
-    const input = { rating: stars, comment: comment().trim() || null };
-    setSending(true);
-    try {
-      const response = await apiClient.public[":id"].feedback.$post({ param: { id: props.venueId }, json: input });
-      // the form sends only what the server takes, so a refusal means feedback closed or the page went away
-      if (response.status === 404 || response.status === 400) setClosed(true);
-      else if (response.status === 429) setFailure("limited");
-      else if (!response.ok) setFailure("connection");
-      else {
-        setFailure(null);
-        setSent(input);
-        announce(t().feedbackThanks);
-      }
-    } catch {
-      setFailure("connection");
-    } finally {
-      setSending(false);
-    }
+    return submission.mutate({ rating: stars, comment: comment().trim() || null });
   };
 
   return (
@@ -100,7 +102,7 @@ export default function GuestFeedback(props: GuestFeedbackProps) {
             </Button>
           }
           send={
-            <Button variant="primary" busy={sending()} disabled={rating() === null} onClick={() => void send()}>
+            <Button variant="primary" mutation={submission} failed={false} disabled={rating() === null} action={send}>
               {failure() ? t().sendAgain : t().sendFeedback}
             </Button>
           }
